@@ -102,6 +102,122 @@ camera 0,2,0 | -3,2,-3 | 42",
 }
 
 #[test]
+fn nightfall_builders_work_both_ends_and_leave_the_porch_ready() -> Result<()> {
+    let film = Script::parse(HERO)?;
+    let rise = &film.shots[2];
+    let mut scene = Scene::new(rise)?;
+    let mut behind = [false; 2];
+    let mut front = [false; 2];
+    let mut above = [false; 2];
+    for frame in 0..rise.length {
+        step(&film, rise, &mut scene, frame)?;
+        for (i, name) in ["scout", "keeper"].into_iter().enumerate() {
+            let peer = scene.peers.iter().find(|p| p.name == name).unwrap();
+            let [x, y, z] = peer.feet;
+            let floor = [
+                x.floor() as i32,
+                (y - 0.01).floor() as i32,
+                z.floor() as i32,
+            ];
+            let top = rustcraft_voxel::player::standing_on(&mut scene.world, floor);
+            assert_eq!(
+                top.map(|p| p[1]),
+                Some(y),
+                "{name} at {floor:?}, frame {frame}"
+            );
+            let local = IVec3::from_array(floor) - scene.origin;
+            behind[i] |= local.x < -4 && peer.swing != 0;
+            front[i] |= local.x > 4 && peer.swing != 0;
+            above[i] |= local.y >= 3 && peer.swing != 0;
+        }
+    }
+    assert_eq!((behind, front, above), ([true; 2], [true; 2], [true; 2]));
+
+    // Check the whole lot through the cut, including disassembled scaffolding.
+    let porch = &film.shots[3];
+    let mut next = Scene::new(porch)?;
+    step(&film, porch, &mut next, 0)?;
+    assert_eq!(scene.origin, next.origin);
+    for x in -13..=13 {
+        for z in -14..=14 {
+            for y in -1..=10 {
+                let cell = (scene.origin + IVec3::new(x, y, z)).to_array();
+                assert_eq!(
+                    scene.world.loaded_block(cell),
+                    next.world.loaded_block(cell),
+                    "{cell:?}"
+                );
+            }
+        }
+    }
+    for p in &scene.peers {
+        let same = next.peers.iter().find(|q| q.name == p.name).unwrap();
+        assert!((glam::Vec3::from(p.feet) - glam::Vec3::from(same.feet)).length() < 0.25);
+    }
+    Ok(())
+}
+
+#[test]
+fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
+    let film = Script::parse(HERO)?;
+    let charge = &film.shots[5];
+    let mut scene = Scene::new(charge)?;
+    step(&film, charge, &mut scene, 0)?;
+    let allies: Vec<_> = scene.peers.iter().map(|p| p.feet[2]).collect();
+    let foes: Vec<_> = scene.life.entities.iter().map(|e| e.at[2]).collect();
+    for frame in 0..charge.length {
+        if frame > 0 {
+            step(&film, charge, &mut scene, frame)?;
+        }
+        // Flying projectiles and blazes have their own overhead paths.
+        let ground = scene.peers.iter().map(|p| p.feet).chain(
+            scene
+                .life
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Creature(_)) && e.at[1] == scene.origin.y as f32)
+                .map(|e| e.at),
+        );
+        let mut occupied = Vec::new();
+        for feet in ground {
+            for cell in rustcraft_voxel::player::occupied_cells(feet) {
+                assert_eq!(
+                    scene.world.loaded_block(cell),
+                    Some(Block::Air),
+                    "obstruction at {cell:?} on frame {frame}"
+                );
+            }
+            let at = glam::Vec3::from(feet);
+            for other in &occupied {
+                assert!(
+                    at.distance_squared(*other) > 0.6 * 0.6,
+                    "overlapping ranks at {at:?} and {other:?} on frame {frame}"
+                );
+            }
+            occupied.push(at);
+        }
+    }
+    let advancing = scene
+        .peers
+        .iter()
+        .zip(allies)
+        .filter(|(p, z)| p.feet[2] < *z - 2.)
+        .count();
+    let oncoming = scene
+        .life
+        .entities
+        .iter()
+        .zip(foes)
+        .filter(|(e, z)| e.at[2] > *z + 2.)
+        .count();
+    assert!(
+        advancing >= 100 && oncoming >= 150,
+        "{advancing} vs {oncoming}"
+    );
+    Ok(())
+}
+
+#[test]
 fn seeded_world_cameras_and_interactions_rehearse_without_an_adapter() -> Result<()> {
     check_text(STARTER)?;
     smoke_test()

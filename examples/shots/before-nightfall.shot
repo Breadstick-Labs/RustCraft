@@ -47,32 +47,520 @@ at 63 pose keeper 2.27, 0, 0.72 | -1.08, 0.55
 shot Rise 180
 world 16427 805 69 -660
 stage lot
-// Construction edits advance each frame. Show each pair of courses together.
-remesh 2
-build cottage 180
-let a = ease(u)
-let angle = 1.43 - 1.74*a
+// The builders meet at the door, work around opposite walls, then climb
+// the west scaffold. The eaves carry the roofers back and forth.
+let a = ease((t-5)/78)
+let back = ease((t-80)/94)
+let angle = 0.37 + 1.99*a - 2.16*back
 let sine, cosine = sincos(angle)
 let lift = sin(pi*u)
-let radius = 20.5 + 5.3*lift
+let radius = 15.6 + 5.5*lift + 6.1*back
 clock 3600 + 7890*u
-camera radius*cosine, 4.2+12*lift, radius*sine | -sine*4.5, 1.25+2.85*a, cosine*4.5 | 46
-let ramp = min(min(max((t-66)/3,0),9), min(max((137-t)/2,0),9))
-let roof = ease((t-90)/14) * (1-ease((t-107)/13))
-let x = 6 + 2*ease((t-139)/22)
-let z = 5 - 3.9*ease((t-139)/19)
+camera radius*cosine, 5.8+10.1*lift, radius*sine | 1.5-3*a+4*back, 0.7+4.55*a-2.3*back+0.65*lift, 1.6*lift | 51
 player scout coast
 player keeper keeper
-pose scout x, ramp, z | -pi/2+(0.38+0.68*roof), -0.48
-pose keeper x, ramp, -z | -pi/2-(0.38+0.68*roof), -0.48
-hold scout 17
-hold keeper 17
-swing scout 6 - frame%6
-swing keeper 6 - frame%6
-at 90 hold scout 45
-at 90 hold keeper 45
 
-// Preserve the master’s dusk exposure, evaluated at each whole sky tick.
+pose scout -4, 0, -2.5 | 1.802, -0.74
+at 9 pose scout linear -1, 0, -3 | 1.422, -0.68
+at 22 pose scout linear 4, 0, -2 | 1.742, -0.87
+at 27 pose scout linear 6, 0, -1 | 4.692, -0.68
+at 32 pose scout linear 6, 0, -2 | 4.992, 0.18
+at 39 pose scout linear 6, 0, -5 | 4.592, 0.22
+at 43 pose scout linear 4, 0, -6.7 | 3.422, -0.12
+at 51 pose scout linear 0, 0, -6.7 | 3.262, 0.25
+at 59 pose scout linear -4, 0, -6.7 | 3.222, -0.14
+at 64 pose scout linear -6, 0, -5 | 1.932, 0.12
+at 72 pose scout linear -6, 0, -1 | 1.572, 0.3
+at 73 pose scout -6, 0, -1 | 0.182, -0.65
+at 75 pose scout -6, 1, -2 | 0.182, -0.65
+at 77 pose scout -6, 2, -3 | 0.182, -0.65
+at 79 pose scout -6, 3, -4 | 0.672, -0.34
+at 81 pose scout -6, 4, -5 | 1.862, -0.23
+at 83 pose scout linear -5, 4, -5 | 1.242, -0.62
+at 98 pose scout linear 5, 4, -5 | 0.992, -0.51
+at 99 pose scout 6, 4, -5 | -1.642, -0.29
+at 100 pose scout 5, 5, -5 | -1.922, -0.42
+at 115 pose scout linear -5, 5, -5 | -2.482, -0.37
+at 116 pose scout -5, 6, -4 | -3.892, -0.34
+at 129 pose scout linear 5, 6, -4 | -3.672, -0.13
+at 130 pose scout 5, 7, -3 | -2.512, 0.06
+at 141 pose scout linear -3, 7, -3 | -2.692, 0.14
+at 143 pose scout linear -3, 7, -3 | -3.962, 0.13
+at 152 pose scout linear 5, 7, -3 | -4.542, -0.54
+at 153 pose scout 5, 6, -4 | -6.002, -0.78
+at 154 pose scout 5, 5, -5 | -5.802, -0.81
+at 155 pose scout 6, 4, -5 | -4.712, -0.62
+at 156 pose scout 7, 3, -5 | -4.712, -0.62
+at 157 pose scout 8, 2, -5 | -4.712, -0.62
+at 158 pose scout 9, 1, -5 | -4.712, -0.62
+at 159 pose scout 10, 0, -5 | -3.892, -0.62
+at 162 pose scout linear 10.4, 0, -4 | -1.692, -0.73
+at 168 pose scout linear 10.25, 0, -1 | -1.212, -0.65
+at 174 pose scout linear 8.7, 0, -0.96 | -1.402, -0.24
+at 179 pose scout linear 8.2, 0, -0.96 | -1.572, 0.24
+hold scout 5
+at 27 hold scout 17
+at 70 hold scout 5
+at 81 hold scout 108
+at 138 hold scout 98
+at 152 hold scout 5
+at 160 hold scout 85
+at 171 hold scout 50
+swing scout 6 - (frame+0)%6
+at 82 crouch scout on
+at 98 crouch scout off
+at 130 crouch scout on
+at 151 crouch scout off
+at 171 swing scout 0
+
+pose keeper -4, 0, 2.5 | 1.34, -0.74
+at 9 pose keeper linear -1, 0, 3 | 1.72, -0.68
+at 22 pose keeper linear 4, 0, 2 | 1.4, -0.87
+at 27 pose keeper linear 6, 0, 1 | -1.55, -0.68
+at 32 pose keeper linear 6, 0, 2 | -1.85, 0.18
+at 39 pose keeper linear 6, 0, 5 | -1.45, 0.22
+at 43 pose keeper linear 4, 0, 6.7 | -0.28, -0.12
+at 51 pose keeper linear 0, 0, 6.7 | -0.12, 0.25
+at 59 pose keeper linear -4, 0, 6.7 | -0.08, -0.14
+at 64 pose keeper linear -6, 0, 5 | 1.21, 0.12
+at 72 pose keeper linear -6, 0, 1 | 1.57, 0.3
+at 73 pose keeper -6, 0, 1 | 2.96, -0.65
+at 75 pose keeper -6, 1, 2 | 2.96, -0.65
+at 77 pose keeper -6, 2, 3 | 2.96, -0.65
+at 79 pose keeper -6, 3, 4 | 2.47, -0.34
+at 81 pose keeper -6, 4, 5 | 1.28, -0.23
+at 83 pose keeper linear -5, 4, 5 | 1.9, -0.62
+at 98 pose keeper linear 5, 4, 5 | 2.15, -0.51
+at 99 pose keeper 6, 4, 5 | 4.783, -0.29
+at 100 pose keeper 5, 5, 5 | 5.063, -0.42
+at 115 pose keeper linear -5, 5, 5 | 5.623, -0.37
+at 116 pose keeper -5, 6, 4 | 7.033, -0.34
+at 129 pose keeper linear 5, 6, 4 | 6.813, -0.13
+at 130 pose keeper 5, 7, 3 | 5.653, 0.06
+at 141 pose keeper linear -3, 7, 3 | 5.833, 0.14
+at 143 pose keeper linear -3, 7, 3 | 7.103, 0.13
+at 152 pose keeper linear 5, 7, 3 | 7.683, -0.54
+at 153 pose keeper 5, 6, 4 | 9.143, -0.78
+at 154 pose keeper 5, 5, 5 | 8.943, -0.81
+at 155 pose keeper 6, 4, 5 | 7.853, -0.62
+at 156 pose keeper 7, 3, 5 | 7.853, -0.62
+at 157 pose keeper 8, 2, 5 | 7.853, -0.62
+at 158 pose keeper 9, 1, 5 | 7.853, -0.62
+at 159 pose keeper 10, 0, 5 | 7.033, -0.62
+at 162 pose keeper linear 10.4, 0, 4 | 4.833, -0.73
+at 168 pose keeper linear 10.25, 0, 1 | 4.353, -0.65
+at 174 pose keeper linear 8.7, 0, 0.96 | 4.543, -0.24
+at 179 pose keeper linear 8.2, 0, 0.96 | 4.713, 0.24
+hold keeper 5
+at 27 hold keeper 17
+at 70 hold keeper 5
+at 81 hold keeper 108
+at 138 hold keeper 98
+at 152 hold keeper 5
+at 160 hold keeper 85
+at 171 hold keeper 50
+swing keeper 6 - (frame+2)%6
+at 82 crouch keeper on
+at 98 crouch keeper off
+at 130 crouch keeper on
+at 151 crouch keeper off
+at 171 swing keeper 0
+
+// Floor and stone footings
+at 2 fill -4 -1 -5 -4 -1 5 StoneBricks
+at 4 fill -3 -1 -5 -3 -1 5 Planks
+at 5 place -3 -1 -5 StoneBricks
+at 5 place -3 -1 5 StoneBricks
+at 6 fill -2 -1 -5 -2 -1 5 Planks
+at 7 place -2 -1 -5 StoneBricks
+at 7 place -2 -1 5 StoneBricks
+at 8 fill -1 -1 -5 -1 -1 5 Planks
+at 9 place -1 -1 -5 StoneBricks
+at 9 place -1 -1 5 StoneBricks
+at 10 fill 0 -1 -5 0 -1 5 Planks
+at 11 place 0 -1 -5 StoneBricks
+at 11 place 0 -1 5 StoneBricks
+at 12 fill 1 -1 -5 1 -1 5 Planks
+at 13 place 1 -1 -5 StoneBricks
+at 13 place 1 -1 5 StoneBricks
+at 14 fill 2 -1 -5 2 -1 5 Planks
+at 15 place 2 -1 -5 StoneBricks
+at 15 place 2 -1 5 StoneBricks
+at 16 fill 3 -1 -5 3 -1 5 Planks
+at 17 place 3 -1 -5 StoneBricks
+at 17 place 3 -1 5 StoneBricks
+at 18 fill 4 -1 -5 4 -1 5 StoneBricks
+at 20 fill 5 -1 -5 5 -1 5 Planks
+at 21 place 5 -1 -5 StoneBricks
+at 21 place 5 -1 5 StoneBricks
+
+// Doorway, wall panels and windows
+at 27 place 4 0 0 WoodDoorEast
+at 27 place 4 1 0 UpperWoodDoorEast
+at 28 place 4 2 0 Planks
+at 29 fill 4 0 -1 4 3 -1 Log
+at 29 place 4 3 0 Log
+at 29 fill 4 0 1 4 3 1 Log
+at 31 place 4 0 -2 StoneBricks
+at 31 place 4 0 2 StoneBricks
+at 32 fill 4 1 -2 4 2 -2 Glass
+at 32 fill 4 1 2 4 2 2 Glass
+at 33 place 4 0 -3 StoneBricks
+at 33 place 4 3 -2 Log
+at 33 place 4 3 2 Log
+at 33 place 4 0 3 StoneBricks
+at 34 fill 4 1 -3 4 2 -3 Glass
+at 34 fill 4 1 3 4 2 3 Glass
+at 35 place 4 0 -4 StoneBricks
+at 35 place 4 3 -3 Log
+at 35 place 4 3 3 Log
+at 35 place 4 0 4 StoneBricks
+at 36 fill 4 1 -4 4 2 -4 Planks
+at 36 fill 4 1 4 4 2 4 Planks
+at 37 fill 4 0 -5 4 3 -5 Log
+at 37 place 4 3 -4 Log
+at 37 place 4 3 4 Log
+at 37 fill 4 0 5 4 3 5 Log
+at 40 place 2 0 -2 Planks
+at 40 place 2 0 2 Planks
+at 41 place 2 1 -2 Torch
+at 41 place 2 1 2 Torch
+at 44 place 3 0 -5 StoneBricks
+at 44 place 3 0 5 StoneBricks
+at 45 fill 3 1 -5 3 2 -5 Planks
+at 45 fill 3 1 5 3 2 5 Planks
+at 46 place 2 0 -5 StoneBricks
+at 46 place 2 0 5 StoneBricks
+at 46 place 3 3 -5 Log
+at 46 place 3 3 5 Log
+at 47 fill 2 1 -5 2 2 -5 Glass
+at 47 fill 2 1 5 2 2 5 Glass
+at 48 place 1 0 -5 StoneBricks
+at 48 place 1 0 5 StoneBricks
+at 48 place 2 3 -5 Log
+at 48 place 2 3 5 Log
+at 49 fill 1 1 -5 1 2 -5 Planks
+at 49 fill 1 1 5 1 2 5 Planks
+at 50 fill 0 0 -5 0 3 -5 Log
+at 50 fill 0 0 5 0 3 5 Log
+at 50 place 1 3 -5 Log
+at 50 place 1 3 5 Log
+at 52 place -1 0 -5 StoneBricks
+at 52 place -1 0 5 StoneBricks
+at 53 fill -1 1 -5 -1 2 -5 Planks
+at 53 fill -1 1 5 -1 2 5 Planks
+at 54 place -2 0 -5 StoneBricks
+at 54 place -2 0 5 StoneBricks
+at 54 place -1 3 -5 Log
+at 54 place -1 3 5 Log
+at 55 fill -2 1 -5 -2 2 -5 Glass
+at 55 fill -2 1 5 -2 2 5 Glass
+at 56 place -3 0 -5 StoneBricks
+at 56 place -3 0 5 StoneBricks
+at 56 place -2 3 -5 Log
+at 56 place -2 3 5 Log
+at 57 fill -3 1 -5 -3 2 -5 Planks
+at 57 fill -3 1 5 -3 2 5 Planks
+at 58 place -3 3 -5 Log
+at 58 place -3 3 5 Log
+
+// Rear wall and temporary steps
+at 62 fill -4 0 -5 -4 3 -5 Log
+at 62 fill -4 0 5 -4 3 5 Log
+at 64 place -4 0 -4 StoneBricks
+at 64 place -4 0 4 StoneBricks
+at 65 fill -4 1 -4 -4 2 -4 Planks
+at 65 fill -4 1 4 -4 2 4 Planks
+at 66 place -4 3 -4 Log
+at 66 place -4 0 -3 StoneBricks
+at 66 place -4 0 3 StoneBricks
+at 66 place -4 3 4 Log
+at 67 fill -4 1 -3 -4 2 -3 Glass
+at 67 fill -4 1 3 -4 2 3 Glass
+at 68 place -4 3 -3 Log
+at 68 place -4 0 -2 StoneBricks
+at 68 place -4 0 2 StoneBricks
+at 68 place -4 3 3 Log
+at 69 fill -4 1 -2 -4 2 -2 Glass
+at 69 fill -4 1 2 -4 2 2 Glass
+at 70 place -4 3 -2 Log
+at 70 fill -4 0 -1 -4 3 -1 Log
+at 70 fill -4 0 1 -4 3 1 Log
+at 70 place -4 3 2 Log
+at 72 place -4 0 0 StoneBricks
+at 73 fill -4 1 0 -4 2 0 Planks
+at 73 place -6 0 2 Log
+at 73 place -6 0 -2 Log
+at 74 place -4 3 0 Log
+at 75 fill -6 0 3 -6 1 3 Log
+at 75 fill -6 0 -3 -6 1 -3 Log
+at 77 fill -6 0 4 -6 2 4 Log
+at 77 fill -6 0 -4 -6 2 -4 Log
+at 79 fill -6 0 5 -6 3 5 Log
+at 79 fill -6 0 -5 -6 3 -5 Log
+at 79 fill -4 4 -4 -4 4 4 Log
+at 80 place -5 3 5 Planks
+at 80 place -5 3 -5 Planks
+at 80 fill -4 5 -3 -4 5 3 Planks
+at 80 place -4 5 0 Glass
+at 81 place 5 3 5 Planks
+at 81 place 5 3 -5 Planks
+at 81 fill -4 6 -2 -4 6 2 Planks
+at 81 place -4 6 0 Log
+
+// Gables, eaves and lower courses
+at 82 fill -4 7 -1 -4 7 1 Planks
+at 82 place -4 7 0 Log
+at 82 place -5 3 -6 StoneBrickStairs
+at 82 place -5 3 6 StoneBrickStairsNorth
+at 83 place -4 8 0 Planks
+at 83 place -4 8 0 Log
+at 83 place -4 3 -6 BrickStairs
+at 83 place -4 3 6 BrickStairsNorth
+at 85 place -5 4 -5 StoneBrickStairs
+at 85 place -5 4 5 StoneBrickStairsNorth
+at 85 place -3 3 -6 BrickStairs
+at 85 place -3 3 6 BrickStairsNorth
+at 86 place -4 4 -5 BrickStairs
+at 86 place -4 4 5 BrickStairsNorth
+at 86 place -2 3 -6 BrickStairs
+at 86 place -2 3 6 BrickStairsNorth
+at 88 place -3 4 -5 BrickStairs
+at 88 place -3 4 5 BrickStairsNorth
+at 88 place -1 3 -6 BrickStairs
+at 88 place -1 3 6 BrickStairsNorth
+at 89 place -6 0 2 Air
+at 89 place -6 0 -2 Air
+at 89 place -6 0 -2 Flower
+at 89 place -2 4 -5 BrickStairs
+at 89 place -2 4 5 BrickStairsNorth
+at 89 place 0 3 -6 BrickStairs
+at 89 place 0 3 6 BrickStairsNorth
+at 90 fill -6 0 3 -6 1 3 Air
+at 90 fill -6 0 -3 -6 1 -3 Air
+at 90 place -6 0 -3 TallGrass
+at 91 fill -6 0 4 -6 2 4 Air
+at 91 fill -6 0 -4 -6 2 -4 Air
+at 91 place -6 0 -4 TallGrass
+at 91 place -1 4 -5 BrickStairs
+at 91 place -1 4 5 BrickStairsNorth
+at 91 place 1 3 -6 BrickStairs
+at 91 place 1 3 6 BrickStairsNorth
+at 92 fill -6 0 5 -6 3 5 Air
+at 92 fill 6 0 5 6 3 5 Log
+at 92 fill -6 0 -5 -6 3 -5 Air
+at 92 place -6 0 -5 TallGrass
+at 92 fill 6 0 -5 6 3 -5 Log
+at 92 place 0 4 -5 BrickStairs
+at 92 place 0 4 5 BrickStairsNorth
+at 92 place 2 3 -6 BrickStairs
+at 92 place 2 3 6 BrickStairsNorth
+at 93 place -5 3 5 Air
+at 93 fill 7 0 5 7 2 5 Log
+at 93 place -5 3 -5 Air
+at 93 fill 7 0 -5 7 2 -5 Log
+at 94 fill 8 0 5 8 1 5 Log
+at 94 fill 8 0 -5 8 1 -5 Log
+at 94 fill 4 4 -4 4 4 4 Log
+at 94 place 1 4 -5 BrickStairs
+at 94 place 1 4 5 BrickStairsNorth
+at 94 place 3 3 -6 BrickStairs
+at 94 place 3 3 6 BrickStairsNorth
+at 95 place 9 0 5 Log
+at 95 place 9 0 -5 Log
+at 95 fill 4 5 -3 4 5 3 Planks
+at 95 place 4 5 0 Glass
+at 95 place 2 4 -5 BrickStairs
+at 95 place 2 4 5 BrickStairsNorth
+at 95 place 4 3 -6 BrickStairs
+at 95 place 4 3 6 BrickStairsNorth
+at 96 fill 4 6 -2 4 6 2 Planks
+at 96 place 4 6 0 Log
+at 97 fill 4 7 -1 4 7 1 Planks
+at 97 place 4 7 0 Log
+at 97 place 3 4 -5 BrickStairs
+at 97 place 3 4 5 BrickStairsNorth
+at 97 place 5 3 -6 StoneBrickStairs
+at 97 place 5 3 6 StoneBrickStairsNorth
+at 98 place 4 8 0 Planks
+at 98 place 4 8 0 Log
+at 98 place 4 4 -5 BrickStairs
+at 98 place 4 4 5 BrickStairsNorth
+at 99 place 5 4 -5 StoneBrickStairs
+at 99 place 5 4 5 StoneBrickStairsNorth
+
+// Work back along each pitch
+at 100 place 5 5 -4 StoneBrickStairs
+at 100 place 5 5 4 StoneBrickStairsNorth
+at 101 place 4 5 -4 BrickStairs
+at 101 place 4 5 4 BrickStairsNorth
+at 102 place 5 3 5 Air
+at 102 place 5 3 -5 Air
+at 102 place 3 5 -4 BrickStairs
+at 102 place 3 5 4 BrickStairsNorth
+at 104 place 2 5 -4 BrickStairs
+at 104 place 2 5 4 BrickStairsNorth
+at 105 place 1 5 -4 BrickStairs
+at 105 place 1 5 4 BrickStairsNorth
+at 107 place 0 5 -4 BrickStairs
+at 107 place 0 5 4 BrickStairsNorth
+at 108 place -1 5 -4 BrickStairs
+at 108 place -1 5 4 BrickStairsNorth
+at 109 place -2 5 -4 BrickStairs
+at 109 place -2 5 4 BrickStairsNorth
+at 111 place -3 5 -4 BrickStairs
+at 111 place -3 5 4 BrickStairsNorth
+at 112 place -4 5 -4 BrickStairs
+at 112 place -4 5 4 BrickStairsNorth
+at 114 place -5 5 -4 StoneBrickStairs
+at 114 place -5 5 4 StoneBrickStairsNorth
+at 116 place -5 6 -3 StoneBrickStairs
+at 116 place -5 6 3 StoneBrickStairsNorth
+at 117 place -4 6 -3 BrickStairs
+at 117 place -4 6 3 BrickStairsNorth
+at 118 place -5 7 -2 StoneBrickStairs
+at 118 place -5 7 2 StoneBrickStairsNorth
+at 118 place -3 6 -3 BrickStairs
+at 118 place -3 6 3 BrickStairsNorth
+at 119 place -4 7 -2 BrickStairs
+at 119 place -4 7 2 BrickStairsNorth
+at 119 place -2 6 -3 BrickStairs
+at 119 place -2 6 3 BrickStairsNorth
+at 120 place -3 7 -2 BrickStairs
+at 120 place -3 7 2 BrickStairsNorth
+at 120 place -1 6 -3 BrickStairs
+at 120 place -1 6 3 BrickStairsNorth
+at 121 place -2 7 -2 BrickStairs
+at 121 place -2 7 2 BrickStairsNorth
+at 122 place -1 7 -2 BrickStairs
+at 122 place -1 7 2 BrickStairsNorth
+at 122 place 0 6 -3 BrickStairs
+at 122 place 0 6 3 BrickStairsNorth
+at 123 place 1 6 -3 BrickStairs
+at 123 place 1 6 3 BrickStairsNorth
+at 124 place 0 7 -2 BrickStairs
+at 124 place 0 7 2 BrickStairsNorth
+at 124 place 2 6 -3 BrickStairs
+at 124 place 2 6 3 BrickStairsNorth
+at 125 place 1 7 -2 BrickStairs
+at 125 place 1 7 2 BrickStairsNorth
+at 125 place 3 6 -3 BrickStairs
+at 125 place 3 6 3 BrickStairsNorth
+at 126 place 2 7 -2 BrickStairs
+at 126 place 2 7 2 BrickStairsNorth
+at 126 place 4 6 -3 BrickStairs
+at 126 place 4 6 3 BrickStairsNorth
+at 127 place 3 7 -2 BrickStairs
+at 127 place 3 7 2 BrickStairsNorth
+at 128 place 4 7 -2 BrickStairs
+at 128 place 4 7 2 BrickStairsNorth
+at 128 place 5 6 -3 StoneBrickStairs
+at 128 place 5 6 3 StoneBrickStairsNorth
+
+// Cap the ridge and chimney
+at 130 place 5 7 -2 StoneBrickStairs
+at 130 place 5 8 -1 StoneBrickStairs
+at 130 place 5 7 2 StoneBrickStairsNorth
+at 130 place 5 8 1 StoneBrickStairsNorth
+at 131 place 4 8 -1 BrickStairs
+at 131 place 4 8 1 BrickStairsNorth
+at 132 place 3 8 -1 BrickStairs
+at 132 place 3 8 1 BrickStairsNorth
+at 132 place 5 9 0 StoneBricks
+at 133 place 2 8 -1 BrickStairs
+at 133 place 2 8 1 BrickStairsNorth
+at 133 place 4 9 0 StoneBricks
+at 134 place 1 8 -1 BrickStairs
+at 134 place 1 8 1 BrickStairsNorth
+at 134 place 3 9 0 StoneBricks
+at 135 place 0 8 -1 BrickStairs
+at 135 place 0 8 1 BrickStairsNorth
+at 135 place 2 9 0 StoneBricks
+at 136 place -1 8 -1 BrickStairs
+at 136 place -1 8 1 BrickStairsNorth
+at 136 place 1 9 0 StoneBricks
+at 137 place -2 8 -1 BrickStairs
+at 137 place -2 8 1 BrickStairsNorth
+at 137 place 0 9 0 StoneBricks
+at 138 place -3 8 -1 BrickStairs
+at 138 place -3 8 1 BrickStairsNorth
+at 138 place -1 9 0 StoneBricks
+at 139 place -4 8 -1 BrickStairs
+at 139 place -4 8 1 BrickStairsNorth
+at 139 place -2 9 0 StoneBricks
+at 140 place -5 8 -1 StoneBrickStairs
+at 140 place -5 8 1 StoneBrickStairsNorth
+at 140 place -3 9 0 StoneBricks
+at 141 place -4 9 0 StoneBricks
+at 142 place -5 9 0 StoneBricks
+at 146 fill -2 4 -3 -2 7 -3 Bricks
+at 147 place -2 8 -3 Bricks
+at 148 place -2 9 -3 StoneBricks
+
+// Strike the last supports. Light the path before dusk.
+at 160 fill 6 0 5 6 3 5 Air
+at 160 fill 7 0 5 7 2 5 Air
+at 160 fill 8 0 5 8 1 5 Air
+at 160 place 9 0 5 Air
+at 160 fill 6 0 -5 6 3 -5 Air
+at 160 fill 7 0 -5 7 2 -5 Air
+at 160 fill 8 0 -5 8 1 -5 Air
+at 160 place 9 0 -5 Air
+at 160 fill 13 -1 -1 13 -1 1 Gravel
+at 161 place 8 0 -6 Rose
+at 161 fill 9 0 -6 9 0 -2 Fence
+at 161 place 8 0 6 Rose
+at 161 fill 9 0 2 9 0 6 Fence
+at 161 fill 12 -1 -1 12 -1 1 Gravel
+at 162 place 8 0 -5 Flower
+at 162 place 7 0 -6 Flower
+at 162 fill 5 0 -7 9 0 -7 Fence
+at 162 place 8 0 5 Flower
+at 162 place 7 0 6 Flower
+at 162 fill 5 0 7 9 0 7 Fence
+at 162 fill 11 -1 -1 11 -1 1 Gravel
+at 162 place 11 -1 -1 StoneBricks
+at 163 place 8 0 -4 Rose
+at 163 place 7 0 -5 Rose
+at 163 place 6 0 -6 Rose
+at 163 place 8 0 4 Rose
+at 163 place 7 0 5 Rose
+at 163 place 6 0 6 Rose
+at 163 fill 10 -1 -1 10 -1 1 Gravel
+at 163 place 10 -1 0 StoneBricks
+at 164 place 8 0 -3 Flower
+at 164 place 7 0 -4 Flower
+at 164 place 6 0 -5 Flower
+at 164 place 8 0 3 Flower
+at 164 place 7 0 4 Flower
+at 164 place 6 0 5 Flower
+at 164 fill 9 -1 -1 9 -1 1 Gravel
+at 164 place 9 -1 1 StoneBricks
+at 165 place 5 2 -5 WallTorchWest
+at 165 place 8 0 -2 Rose
+at 165 place 7 0 -3 Rose
+at 165 place 6 0 -4 Rose
+at 165 place 5 2 5 WallTorchWest
+at 165 place 8 0 2 Rose
+at 165 place 7 0 3 Rose
+at 165 place 6 0 4 Rose
+at 165 fill 8 -1 -1 8 -1 1 Gravel
+at 166 place 7 0 -2 Flower
+at 166 place 6 0 -3 Flower
+at 166 place 7 0 2 Flower
+at 166 place 6 0 3 Flower
+at 166 fill 7 -1 -1 7 -1 1 Gravel
+at 167 place 6 0 -2 Rose
+at 167 place 6 0 2 Rose
+at 167 fill 6 -1 -1 6 -1 1 Gravel
+at 167 place 6 -1 -1 StoneBricks
+at 168 place 9 0 -2 Log
+at 168 place 9 0 2 Log
+at 169 place 5 2 -1 WallTorchWest
+at 169 place 9 1 -2 Torch
+at 169 place 5 2 1 WallTorchWest
+at 169 place 9 1 2 Torch
+
 shot Porch 87
 world 16427 805 69 -660
 stage cottage
@@ -93,14 +581,203 @@ hold keeper 50
 shot Crossing 114
 world 37338 -460 84 405
 stage bridge
-let a = ease(u)
-let z = 13 - 19*u
-let angle = 1.54*a
-let sine, cosine = sincos(angle)
+stage tree -14 -17 7
+stage tree -10 -21 9
+stage tree 14 -18 6
+stage tree -12 18 7
+stage tree 10 20 7
+
+// Carry the woodland right to the edges of the gorge.
+fill -16 -19 -19 -12 -2 -15 Stone
+fill -16 -1 -19 -12 -1 -15 Grass
+fill -12 -19 -23 -8 -2 -19 Stone
+fill -12 -1 -23 -8 -1 -19 Grass
+fill 12 -19 -20 16 -2 -16 Stone
+fill 12 -1 -20 16 -1 -16 Grass
+fill -14 -19 16 -10 -2 20 Stone
+fill -14 -1 16 -10 -1 20 Grass
+fill 8 -19 18 12 -2 22 Stone
+fill 8 -1 18 12 -1 22 Grass
+
+// Cut away the temporary trestles. Tie the oak deck to a stone string course.
+fill -2 -21 -14 2 -2 14 Air
+fill -2 -2 -16 2 -2 16 StoneBricks
+fill -2 -1 -18 -2 -1 18 SpruceLog
+fill 2 -1 -18 2 -1 18 SpruceLog
+fill -2 -22 -7 2 -3 -5 StoneBricks
+fill -3 -22 -8 3 -19 -4 MossyCobblestone
+fill -3 -18 -7 3 -17 -5 Cobblestone
+fill -3 -10 -7 3 -9 -5 Cobblestone
+fill -3 -6 -7 3 -6 -5 StoneBricks
+fill -3 -16 -6 -3 -3 -6 Cobblestone
+place -3 -5 -6 GoldBlock
+place -3 -4 -6 StoneBricks
+fill -3 -2 -7 -3 -1 -5 StoneBricks
+place -3 0 -6 StoneBrickSlab
+fill 3 -16 -6 3 -3 -6 Cobblestone
+place 3 -5 -6 GoldBlock
+place 3 -4 -6 StoneBricks
+fill 3 -2 -7 3 -1 -5 StoneBricks
+place 3 0 -6 StoneBrickSlab
+fill -2 -22 5 2 -3 7 StoneBricks
+fill -3 -22 4 3 -19 8 MossyCobblestone
+fill -3 -18 5 3 -17 7 Cobblestone
+fill -3 -10 5 3 -9 7 Cobblestone
+fill -3 -6 5 3 -6 7 StoneBricks
+fill -3 -16 6 -3 -3 6 Cobblestone
+place -3 -5 6 GoldBlock
+place -3 -4 6 StoneBricks
+fill -3 -2 5 -3 -1 7 StoneBricks
+place -3 0 6 StoneBrickSlab
+fill 3 -16 6 3 -3 6 Cobblestone
+place 3 -5 6 GoldBlock
+place 3 -4 6 StoneBricks
+fill 3 -2 5 3 -1 7 StoneBricks
+place 3 0 6 StoneBrickSlab
+
+// Three stepped spans. The deeper shoulders land on the two river piers.
+fill -2 -8 -14 2 -3 -14 Cobblestone
+fill -2 -5 -13 2 -3 -13 StoneBricks
+fill -2 -4 -12 2 -3 -12 StoneBricks
+fill -2 -8 -8 2 -3 -8 Cobblestone
+fill -2 -5 -9 2 -3 -9 StoneBricks
+fill -2 -4 -10 2 -3 -10 StoneBricks
+fill -2 -3 -13 2 -3 -9 StoneBricks
+place -2 -3 -11 StoneBricks
+place -2 -4 -11 MossyStoneBricks
+place 2 -3 -11 StoneBricks
+place 2 -4 -11 MossyStoneBricks
+place 2 -2 -14 CrackedStoneBricks
+place 2 -2 -11 CrackedStoneBricks
+place 2 -2 -8 CrackedStoneBricks
+fill -2 -8 -4 2 -3 -4 Cobblestone
+fill -2 -5 -3 2 -3 -3 StoneBricks
+fill -2 -4 -2 2 -3 -2 StoneBricks
+fill -2 -8 4 2 -3 4 Cobblestone
+fill -2 -5 3 2 -3 3 StoneBricks
+fill -2 -4 2 2 -3 2 StoneBricks
+fill -2 -3 -3 2 -3 3 StoneBricks
+place -2 -3 0 StoneBricks
+place -2 -4 0 MossyStoneBricks
+place 2 -3 0 StoneBricks
+place 2 -4 0 MossyStoneBricks
+place 2 -2 -4 CrackedStoneBricks
+place 2 -2 -1 CrackedStoneBricks
+place 2 -2 2 CrackedStoneBricks
+fill -2 -8 8 2 -3 8 Cobblestone
+fill -2 -5 9 2 -3 9 StoneBricks
+fill -2 -4 10 2 -3 10 StoneBricks
+fill -2 -8 14 2 -3 14 Cobblestone
+fill -2 -5 13 2 -3 13 StoneBricks
+fill -2 -4 12 2 -3 12 StoneBricks
+fill -2 -3 9 2 -3 13 StoneBricks
+place -2 -3 11 StoneBricks
+place -2 -4 11 MossyStoneBricks
+place 2 -3 11 StoneBricks
+place 2 -4 11 MossyStoneBricks
+place 2 -2 8 CrackedStoneBricks
+place 2 -2 11 CrackedStoneBricks
+place 2 -2 14 CrackedStoneBricks
+fill -3 -20 -17 3 -2 -15 Cobblestone
+fill -3 -4 -17 3 -2 -15 StoneBricks
+fill -2 -1 -15 -2 3 -15 StoneBricks
+place -2 4 -15 StoneBrickSlab
+place -2 2 -15 Glowstone
+place -2 1 -15 BlueWool
+place -2 0 -16 StoneBricks
+place -2 1 -16 StoneBrickSlab
+place -2 0 -14 StoneBricks
+place -2 1 -14 StoneBrickSlab
+fill 2 -1 -15 2 3 -15 StoneBricks
+place 2 4 -15 StoneBrickSlab
+place 2 2 -15 Glowstone
+place 2 1 -15 BlueWool
+place 2 0 -16 StoneBricks
+place 2 1 -16 StoneBrickSlab
+place 2 0 -14 StoneBricks
+place 2 1 -14 StoneBrickSlab
+fill -3 -20 15 3 -2 17 Cobblestone
+fill -3 -4 15 3 -2 17 StoneBricks
+fill -2 -1 15 -2 3 15 StoneBricks
+place -2 4 15 StoneBrickSlab
+place -2 2 15 Glowstone
+place -2 1 15 BlueWool
+place -2 0 14 StoneBricks
+place -2 1 14 StoneBrickSlab
+place -2 0 16 StoneBricks
+place -2 1 16 StoneBrickSlab
+fill 2 -1 15 2 3 15 StoneBricks
+place 2 4 15 StoneBrickSlab
+place 2 2 15 Glowstone
+place 2 1 15 BlueWool
+place 2 0 14 StoneBricks
+place 2 1 14 StoneBrickSlab
+place 2 0 16 StoneBricks
+place 2 1 16 StoneBrickSlab
+
+// Break up the ravine edges with shelves, wet rock and a spring on the far bank.
+fill -29 -21 -19 -19 -9 -11 Stone
+fill -29 -8 -19 -19 -8 -11 MossyCobblestone
+fill -28 -7 -18 -20 -7 -12 Grass
+fill -23 -21 -17 -15 -13 -11 Stone
+fill -23 -12 -17 -15 -12 -11 MossyCobblestone
+fill -22 -11 -16 -16 -11 -12 Grass
+fill -17 -21 -15 -11 -10 -11 Stone
+fill -17 -9 -15 -11 -9 -11 MossyCobblestone
+fill -16 -8 -14 -12 -8 -12 Grass
+fill -11 -21 -17 -5 -15 -11 Stone
+fill -11 -14 -17 -5 -14 -11 MossyCobblestone
+fill -10 -13 -16 -6 -13 -12 Grass
+fill -9 -21 -14 -5 -9 -12 Stone
+fill -9 -8 -14 -5 -8 -12 MossyCobblestone
+fill -8 -7 -13 -6 -7 -13 Grass
+fill -24 -21 10 -16 -8 16 Stone
+fill -24 -7 10 -16 -7 16 MossyCobblestone
+fill -23 -6 11 -17 -6 15 Grass
+fill -18 -21 10 -10 -13 18 Stone
+fill -18 -12 10 -10 -12 18 MossyCobblestone
+fill -17 -11 11 -11 -11 17 Grass
+fill -13 -21 9 -9 -14 15 Stone
+fill -13 -13 9 -9 -13 15 MossyCobblestone
+fill -12 -12 10 -10 -12 14 Grass
+fill -8 -21 10 -4 -7 16 Stone
+fill -8 -6 10 -4 -6 16 MossyCobblestone
+fill -7 -5 11 -5 -5 15 Grass
+fill 4 -21 -16 10 -9 -12 Stone
+fill 4 -8 -16 10 -8 -12 MossyCobblestone
+fill 5 -7 -15 9 -7 -13 Grass
+fill 10 -21 -18 14 -13 -10 Stone
+fill 10 -12 -18 14 -12 -10 MossyCobblestone
+fill 11 -11 -17 13 -11 -11 Grass
+fill 5 -21 10 9 -12 16 Stone
+fill 5 -11 10 9 -11 16 MossyCobblestone
+fill 6 -10 11 8 -10 15 Grass
+fill -20 -19 -14 -20 -7 -14 MossyCobblestone
+fill -21 -6 -15 -19 -4 -13 Leaves
+fill -18 -19 14 -18 -7 14 MossyCobblestone
+fill -19 -6 13 -17 -4 15 Leaves
+fill -7 -19 -13 -7 -7 -13 MossyCobblestone
+fill -8 -6 -14 -6 -5 -12 Leaves
+fill -6 -19 14 -6 -7 14 MossyCobblestone
+fill -7 -6 13 -5 -4 15 Leaves
+fill 9 -19 -14 9 -7 -14 MossyCobblestone
+fill 8 -6 -15 10 -4 -13 Leaves
+fill -14 -21 -12 -12 -6 -10 Stone
+fill -16 -15 -15 -10 -7 -13 Stone
+fill -16 -6 -15 -10 -6 -13 Grass
+fill -15 -5 -15 -11 -5 -13 MossyCobblestone
+fill -14 -5 -14 -12 -5 -8 Water
+fill -14 -22 -9 -12 -6 -8 Water
+fill -14 -21 -11 -12 -21 -6 Water
+
+// Stay close to the pair, then drop outside the parapet to reveal the spans.
+let a = ease((t-6)/107)
+let z = 13 - 21*u
+let late = ease((t-53)/58)
 let sun = 12600 + 300*u
 clock sun
 daylight 1 - min(0.84, max(0, (floor(sun)-12000)*0.00042))
-camera -0.21+13*sine*a, 1.54+15*a, z+(4.5+2*a)*cosine | -1.15+0.9*a, 1, z-0.6+3.1*a | 46
+camera -0.21+24.5*a, 1.62+6.45*sin(pi*u)+1.6*late, z+5.2+4.8*a | -0.65+0.65*a, 1.25-4.55*late, z-0.6+5.5*a | 48
 player scout coast
 player keeper keeper
 pose scout -0.86, 0, z-0.55 | 0, 0
@@ -108,52 +785,1907 @@ pose keeper 0.86, 0, z | 0, 0
 
 shot Charge 156
 world 16427 805 69 -660
-stage gate
-let z = 12 - 14.5*u
-let rise = ease((t-35)/66)
-let wipe = ease((t-120)/34)
-let sun = 12850 + 350*u
+stage meadow 48 48
+// Two banks of woodland frame the open ground before the fortress.
+stage tree -24 -15 6
+stage tree -28 -15 8
+stage tree -31 -17 6
+stage tree -35 -19 9
+stage tree -37 -14 5
+stage tree -40 -16 8
+stage tree -26 -11 6
+stage tree -25 -4 5
+stage tree -29 -9 7
+stage tree -31 -5 5
+stage tree -34 -7 8
+stage tree -36 -3 7
+stage tree -41 -6 6
+stage tree -24 4 5
+stage tree -27 2 7
+stage tree -33 5 5
+stage tree -37 7 6
+stage tree -26 11 7
+stage tree -29 12 6
+stage tree -34 11 8
+stage tree -25 22 6
+stage tree 24 -15 6
+stage tree 28 -13 8
+stage tree 31 -15 6
+stage tree 35 -15 9
+stage tree 37 -12 5
+stage tree 40 -14 8
+stage tree 26 -7 6
+stage tree 25 -2 5
+stage tree 29 -5 7
+stage tree 31 -3 5
+stage tree 34 -5 8
+stage tree 36 -3 7
+stage tree 41 -2 6
+stage tree 24 4 5
+stage tree 27 2 7
+stage tree 33 5 5
+stage tree 37 9 6
+stage tree 26 15 7
+stage tree 29 16 6
+stage tree 34 13 8
+stage tree 25 24 6
+
+// A cobbled causeway runs under the portcullis. Leave a clear field on each side.
+fill -23 0 -33 23 1 30 Air
+fill -5 -1 -40 5 -1 31 Cobblestone
+fill -4 -1 -40 4 -1 31 StoneBricks
+fill -1 -1 -36 -1 -1 -35 MossyStoneBricks
+place -4 -1 -34 CrackedStoneBricks
+place -5 -1 -36 StoneBricks
+fill 1 -1 -36 1 -1 -35 MossyStoneBricks
+place 4 -1 -34 CrackedStoneBricks
+place 5 -1 -36 StoneBricks
+fill -2 -1 -32 -2 -1 -31 MossyStoneBricks
+place -4 -1 -30 CrackedStoneBricks
+place -5 -1 -32 StoneBricks
+fill 2 -1 -32 2 -1 -31 MossyStoneBricks
+place 4 -1 -30 CrackedStoneBricks
+place 5 -1 -32 StoneBricks
+fill -3 -1 -28 -3 -1 -27 MossyStoneBricks
+place -4 -1 -26 CrackedStoneBricks
+place -5 -1 -28 StoneBricks
+fill 3 -1 -28 3 -1 -27 MossyStoneBricks
+place 4 -1 -26 CrackedStoneBricks
+place 5 -1 -28 StoneBricks
+fill -1 -1 -24 -1 -1 -23 MossyStoneBricks
+place -4 -1 -22 CrackedStoneBricks
+place -5 -1 -24 StoneBricks
+fill 1 -1 -24 1 -1 -23 MossyStoneBricks
+place 4 -1 -22 CrackedStoneBricks
+place 5 -1 -24 StoneBricks
+fill -2 -1 -20 -2 -1 -19 MossyStoneBricks
+place -4 -1 -18 CrackedStoneBricks
+place -5 -1 -20 StoneBricks
+fill 2 -1 -20 2 -1 -19 MossyStoneBricks
+place 4 -1 -18 CrackedStoneBricks
+place 5 -1 -20 StoneBricks
+fill -3 -1 -16 -3 -1 -15 MossyStoneBricks
+place -4 -1 -14 CrackedStoneBricks
+place -5 -1 -16 StoneBricks
+fill 3 -1 -16 3 -1 -15 MossyStoneBricks
+place 4 -1 -14 CrackedStoneBricks
+place 5 -1 -16 StoneBricks
+fill -1 -1 -12 -1 -1 -11 MossyStoneBricks
+place -4 -1 -10 CrackedStoneBricks
+place -5 -1 -12 StoneBricks
+fill 1 -1 -12 1 -1 -11 MossyStoneBricks
+place 4 -1 -10 CrackedStoneBricks
+place 5 -1 -12 StoneBricks
+fill -2 -1 -8 -2 -1 -7 MossyStoneBricks
+place -4 -1 -6 CrackedStoneBricks
+place -5 -1 -8 StoneBricks
+fill 2 -1 -8 2 -1 -7 MossyStoneBricks
+place 4 -1 -6 CrackedStoneBricks
+place 5 -1 -8 StoneBricks
+fill -3 -1 -4 -3 -1 -3 MossyStoneBricks
+place -4 -1 -2 CrackedStoneBricks
+place -5 -1 -4 StoneBricks
+fill 3 -1 -4 3 -1 -3 MossyStoneBricks
+place 4 -1 -2 CrackedStoneBricks
+place 5 -1 -4 StoneBricks
+fill -1 -1 0 -1 -1 1 MossyStoneBricks
+place -4 -1 2 CrackedStoneBricks
+place -5 -1 0 StoneBricks
+fill 1 -1 0 1 -1 1 MossyStoneBricks
+place 4 -1 2 CrackedStoneBricks
+place 5 -1 0 StoneBricks
+fill -2 -1 4 -2 -1 5 MossyStoneBricks
+place -4 -1 6 CrackedStoneBricks
+place -5 -1 4 StoneBricks
+fill 2 -1 4 2 -1 5 MossyStoneBricks
+place 4 -1 6 CrackedStoneBricks
+place 5 -1 4 StoneBricks
+fill -3 -1 8 -3 -1 9 MossyStoneBricks
+place -4 -1 10 CrackedStoneBricks
+place -5 -1 8 StoneBricks
+fill 3 -1 8 3 -1 9 MossyStoneBricks
+place 4 -1 10 CrackedStoneBricks
+place 5 -1 8 StoneBricks
+fill -1 -1 12 -1 -1 13 MossyStoneBricks
+place -4 -1 14 CrackedStoneBricks
+place -5 -1 12 StoneBricks
+fill 1 -1 12 1 -1 13 MossyStoneBricks
+place 4 -1 14 CrackedStoneBricks
+place 5 -1 12 StoneBricks
+fill -2 -1 16 -2 -1 17 MossyStoneBricks
+place -4 -1 18 CrackedStoneBricks
+place -5 -1 16 StoneBricks
+fill 2 -1 16 2 -1 17 MossyStoneBricks
+place 4 -1 18 CrackedStoneBricks
+place 5 -1 16 StoneBricks
+fill -3 -1 20 -3 -1 21 MossyStoneBricks
+place -4 -1 22 CrackedStoneBricks
+place -5 -1 20 StoneBricks
+fill 3 -1 20 3 -1 21 MossyStoneBricks
+place 4 -1 22 CrackedStoneBricks
+place 5 -1 20 StoneBricks
+fill -1 -1 24 -1 -1 25 MossyStoneBricks
+place -4 -1 26 CrackedStoneBricks
+place -5 -1 24 StoneBricks
+fill 1 -1 24 1 -1 25 MossyStoneBricks
+place 4 -1 26 CrackedStoneBricks
+place 5 -1 24 StoneBricks
+fill -2 -1 28 -2 -1 29 MossyStoneBricks
+place -4 -1 30 CrackedStoneBricks
+place -5 -1 28 StoneBricks
+fill 2 -1 28 2 -1 29 MossyStoneBricks
+place 4 -1 30 CrackedStoneBricks
+place 5 -1 28 StoneBricks
+fill -31 0 -15 -25 1 -12 Stone
+fill -31 2 -15 -25 2 -12 Grass
+fill -36 0 -15 -30 2 -12 Stone
+fill -36 3 -15 -30 3 -12 Grass
+fill -41 0 -15 -35 3 -12 Stone
+fill -41 4 -15 -35 4 -12 Grass
+fill -36 0 7 -27 2 10 Stone
+fill -36 3 7 -27 3 10 Grass
+fill 25 0 -15 31 1 -12 Stone
+fill 25 2 -15 31 2 -12 Grass
+fill 30 0 -15 36 2 -12 Stone
+fill 30 3 -15 36 3 -12 Grass
+fill 35 0 -15 41 3 -12 Stone
+fill 35 4 -15 41 4 -12 Grass
+fill 27 0 7 36 2 10 Stone
+fill 27 3 7 36 3 10 Grass
+
+// Curtain walls with projecting buttresses, arrow loops and a covered walk.
+fill -44 0 -30 -13 8 -25 StoneBricks
+fill -44 0 -25 -13 1 -24 MossyStoneBricks
+fill -44 7 -25 -13 7 -24 Cobblestone
+fill -44 8 -25 -13 8 -24 StoneBricks
+fill -15 9 -25 -14 10 -24 StoneBricks
+place -14 6 -25 CrackedStoneBricks
+place -14 2 -25 MossyStoneBricks
+fill -14 3 -26 -14 5 -26 Glowstone
+fill -14 3 -25 -14 5 -25 IronBars
+fill -18 9 -25 -17 10 -24 StoneBricks
+place -17 6 -25 CrackedStoneBricks
+place -17 2 -25 MossyStoneBricks
+fill -17 0 -24 -17 6 -23 Cobblestone
+place -17 7 -23 StoneBrickSlab
+fill -21 9 -25 -20 10 -24 StoneBricks
+place -20 6 -25 CrackedStoneBricks
+place -20 2 -25 MossyStoneBricks
+fill -20 3 -26 -20 5 -26 Glowstone
+fill -20 3 -25 -20 5 -25 IronBars
+fill -24 9 -25 -23 10 -24 StoneBricks
+place -23 6 -25 CrackedStoneBricks
+place -23 2 -25 MossyStoneBricks
+fill -23 0 -24 -23 6 -23 Cobblestone
+place -23 7 -23 StoneBrickSlab
+fill -27 9 -25 -26 10 -24 StoneBricks
+place -26 6 -25 CrackedStoneBricks
+place -26 2 -25 MossyStoneBricks
+fill -26 3 -26 -26 5 -26 Glowstone
+fill -26 3 -25 -26 5 -25 IronBars
+fill -30 9 -25 -29 10 -24 StoneBricks
+place -29 6 -25 CrackedStoneBricks
+place -29 2 -25 MossyStoneBricks
+fill -29 0 -24 -29 6 -23 Cobblestone
+place -29 7 -23 StoneBrickSlab
+fill -33 9 -25 -32 10 -24 StoneBricks
+place -32 6 -25 CrackedStoneBricks
+place -32 2 -25 MossyStoneBricks
+fill -32 3 -26 -32 5 -26 Glowstone
+fill -32 3 -25 -32 5 -25 IronBars
+fill -36 9 -25 -35 10 -24 StoneBricks
+place -35 6 -25 CrackedStoneBricks
+place -35 2 -25 MossyStoneBricks
+fill -35 0 -24 -35 6 -23 Cobblestone
+place -35 7 -23 StoneBrickSlab
+fill -39 9 -25 -38 10 -24 StoneBricks
+place -38 6 -25 CrackedStoneBricks
+place -38 2 -25 MossyStoneBricks
+fill -38 3 -26 -38 5 -26 Glowstone
+fill -38 3 -25 -38 5 -25 IronBars
+fill -42 9 -25 -41 10 -24 StoneBricks
+place -41 6 -25 CrackedStoneBricks
+place -41 2 -25 MossyStoneBricks
+fill -41 0 -24 -41 6 -23 Cobblestone
+place -41 7 -23 StoneBrickSlab
+fill -16 0 -43 -14 8 -30 Cobblestone
+fill -16 9 -43 -14 9 -43 StoneBricks
+fill -16 9 -40 -14 9 -40 StoneBricks
+fill -16 9 -37 -14 9 -37 StoneBricks
+fill -16 9 -34 -14 9 -34 StoneBricks
+fill -16 9 -31 -14 9 -31 StoneBricks
+fill 13 0 -30 44 8 -25 StoneBricks
+fill 13 0 -25 44 1 -24 MossyStoneBricks
+fill 13 7 -25 44 7 -24 Cobblestone
+fill 13 8 -25 44 8 -24 StoneBricks
+fill 14 9 -25 15 10 -24 StoneBricks
+place 14 6 -25 CrackedStoneBricks
+place 14 2 -25 MossyStoneBricks
+fill 14 3 -26 14 5 -26 Glowstone
+fill 14 3 -25 14 5 -25 IronBars
+fill 17 9 -25 18 10 -24 StoneBricks
+place 17 6 -25 CrackedStoneBricks
+place 17 2 -25 MossyStoneBricks
+fill 17 0 -24 17 6 -23 Cobblestone
+place 17 7 -23 StoneBrickSlab
+fill 20 9 -25 21 10 -24 StoneBricks
+place 20 6 -25 CrackedStoneBricks
+place 20 2 -25 MossyStoneBricks
+fill 20 3 -26 20 5 -26 Glowstone
+fill 20 3 -25 20 5 -25 IronBars
+fill 23 9 -25 24 10 -24 StoneBricks
+place 23 6 -25 CrackedStoneBricks
+place 23 2 -25 MossyStoneBricks
+fill 23 0 -24 23 6 -23 Cobblestone
+place 23 7 -23 StoneBrickSlab
+fill 26 9 -25 27 10 -24 StoneBricks
+place 26 6 -25 CrackedStoneBricks
+place 26 2 -25 MossyStoneBricks
+fill 26 3 -26 26 5 -26 Glowstone
+fill 26 3 -25 26 5 -25 IronBars
+fill 29 9 -25 30 10 -24 StoneBricks
+place 29 6 -25 CrackedStoneBricks
+place 29 2 -25 MossyStoneBricks
+fill 29 0 -24 29 6 -23 Cobblestone
+place 29 7 -23 StoneBrickSlab
+fill 32 9 -25 33 10 -24 StoneBricks
+place 32 6 -25 CrackedStoneBricks
+place 32 2 -25 MossyStoneBricks
+fill 32 3 -26 32 5 -26 Glowstone
+fill 32 3 -25 32 5 -25 IronBars
+fill 35 9 -25 36 10 -24 StoneBricks
+place 35 6 -25 CrackedStoneBricks
+place 35 2 -25 MossyStoneBricks
+fill 35 0 -24 35 6 -23 Cobblestone
+place 35 7 -23 StoneBrickSlab
+fill 38 9 -25 39 10 -24 StoneBricks
+place 38 6 -25 CrackedStoneBricks
+place 38 2 -25 MossyStoneBricks
+fill 38 3 -26 38 5 -26 Glowstone
+fill 38 3 -25 38 5 -25 IronBars
+fill 41 9 -25 42 10 -24 StoneBricks
+place 41 6 -25 CrackedStoneBricks
+place 41 2 -25 MossyStoneBricks
+fill 41 0 -24 41 6 -23 Cobblestone
+place 41 7 -23 StoneBrickSlab
+fill 14 0 -43 16 8 -30 Cobblestone
+fill 14 9 -43 16 9 -43 StoneBricks
+fill 14 9 -40 16 9 -40 StoneBricks
+fill 14 9 -37 16 9 -37 StoneBricks
+fill 14 9 -34 16 9 -34 StoneBricks
+fill 14 9 -31 16 9 -31 StoneBricks
+
+// Twin gate towers and flanking keeps. Recess each face between four dressed corners.
+fill -14 0 -28 -6 15 -20 StoneBricks
+fill -14 0 -20 -6 1 -20 MossyStoneBricks
+fill -14 0 -20 -14 13 -19 Cobblestone
+fill -14 0 -27 -14 1 -18 StoneBricks
+place -14 4 -19 StoneBrickSlab
+place -14 5 -19 StoneBricks
+place -14 9 -19 StoneBrickSlab
+place -14 10 -19 StoneBricks
+fill -14 0 -28 -14 14 -28 Cobblestone
+fill -14 2 -25 -14 8 -25 NetherBricks
+fill -6 0 -20 -6 13 -19 Cobblestone
+fill -6 0 -27 -6 1 -18 StoneBricks
+place -6 4 -19 StoneBrickSlab
+place -6 5 -19 StoneBricks
+place -6 9 -19 StoneBrickSlab
+place -6 10 -19 StoneBricks
+fill -6 0 -28 -6 14 -28 Cobblestone
+fill -6 2 -25 -6 8 -25 NetherBricks
+fill -13 3 -21 -13 5 -21 Glowstone
+fill -13 3 -20 -13 5 -20 IronBars
+fill -13 9 -21 -13 11 -21 Glowstone
+fill -13 9 -20 -13 11 -20 IronBars
+fill -7 3 -21 -7 5 -21 Glowstone
+fill -7 3 -20 -7 5 -20 IronBars
+fill -7 9 -21 -7 11 -21 Glowstone
+fill -7 9 -20 -7 11 -20 IronBars
+fill -15 13 -29 -5 13 -19 Cobblestone
+fill -15 14 -29 -5 14 -19 StoneBricks
+fill -15 15 -19 -15 16 -19 StoneBricks
+fill -15 15 -29 -15 16 -29 StoneBricks
+fill -15 15 -29 -15 16 -29 StoneBricks
+fill -5 15 -29 -5 16 -29 StoneBricks
+fill -13 15 -19 -13 16 -19 StoneBricks
+fill -13 15 -29 -13 16 -29 StoneBricks
+fill -15 15 -27 -15 16 -27 StoneBricks
+fill -5 15 -27 -5 16 -27 StoneBricks
+fill -11 15 -19 -11 16 -19 StoneBricks
+fill -11 15 -29 -11 16 -29 StoneBricks
+fill -15 15 -25 -15 16 -25 StoneBricks
+fill -5 15 -25 -5 16 -25 StoneBricks
+fill -9 15 -19 -9 16 -19 StoneBricks
+fill -9 15 -29 -9 16 -29 StoneBricks
+fill -15 15 -23 -15 16 -23 StoneBricks
+fill -5 15 -23 -5 16 -23 StoneBricks
+fill -7 15 -19 -7 16 -19 StoneBricks
+fill -7 15 -29 -7 16 -29 StoneBricks
+fill -15 15 -21 -15 16 -21 StoneBricks
+fill -5 15 -21 -5 16 -21 StoneBricks
+fill -5 15 -19 -5 16 -19 StoneBricks
+fill -5 15 -29 -5 16 -29 StoneBricks
+fill -15 15 -19 -15 16 -19 StoneBricks
+fill -5 15 -19 -5 16 -19 StoneBricks
+fill -13 16 -27 -7 16 -21 NetherBricks
+fill -12 17 -26 -8 17 -22 NetherBricks
+fill -11 18 -25 -9 18 -23 NetherBricks
+place -10 19 -24 NetherBricks
+fill -10 20 -24 -10 24 -24 SpruceLog
+fill -14 22 -24 -11 24 -24 RedWool
+fill -12 22 -24 -12 24 -24 YellowWool
+place -14 23 -24 Air
+fill -12 12 -19 -8 12 -19 SpruceLog
+fill -11 5 -19 -9 11 -19 RedWool
+place -11 9 -19 YellowWool
+place -9 9 -19 YellowWool
+place -10 10 -19 YellowWool
+place -10 8 -19 YellowWool
+place -10 9 -19 GoldBlock
+place -10 5 -19 Air
+fill -34 0 -29 -26 12 -21 StoneBricks
+fill -34 0 -21 -26 1 -21 MossyStoneBricks
+fill -34 0 -21 -34 10 -20 Cobblestone
+fill -34 0 -28 -34 1 -19 StoneBricks
+place -34 4 -20 StoneBrickSlab
+place -34 5 -20 StoneBricks
+place -34 9 -20 StoneBrickSlab
+place -34 10 -20 StoneBricks
+fill -34 0 -29 -34 11 -29 Cobblestone
+fill -34 2 -26 -34 8 -26 NetherBricks
+fill -26 0 -21 -26 10 -20 Cobblestone
+fill -26 0 -28 -26 1 -19 StoneBricks
+place -26 4 -20 StoneBrickSlab
+place -26 5 -20 StoneBricks
+place -26 9 -20 StoneBrickSlab
+place -26 10 -20 StoneBricks
+fill -26 0 -29 -26 11 -29 Cobblestone
+fill -26 2 -26 -26 8 -26 NetherBricks
+fill -33 3 -22 -33 5 -22 Glowstone
+fill -33 3 -21 -33 5 -21 IronBars
+fill -33 6 -22 -33 8 -22 Glowstone
+fill -33 6 -21 -33 8 -21 IronBars
+fill -27 3 -22 -27 5 -22 Glowstone
+fill -27 3 -21 -27 5 -21 IronBars
+fill -27 6 -22 -27 8 -22 Glowstone
+fill -27 6 -21 -27 8 -21 IronBars
+fill -35 10 -30 -25 10 -20 Cobblestone
+fill -35 11 -30 -25 11 -20 StoneBricks
+fill -35 12 -20 -35 13 -20 StoneBricks
+fill -35 12 -30 -35 13 -30 StoneBricks
+fill -35 12 -30 -35 13 -30 StoneBricks
+fill -25 12 -30 -25 13 -30 StoneBricks
+fill -33 12 -20 -33 13 -20 StoneBricks
+fill -33 12 -30 -33 13 -30 StoneBricks
+fill -35 12 -28 -35 13 -28 StoneBricks
+fill -25 12 -28 -25 13 -28 StoneBricks
+fill -31 12 -20 -31 13 -20 StoneBricks
+fill -31 12 -30 -31 13 -30 StoneBricks
+fill -35 12 -26 -35 13 -26 StoneBricks
+fill -25 12 -26 -25 13 -26 StoneBricks
+fill -29 12 -20 -29 13 -20 StoneBricks
+fill -29 12 -30 -29 13 -30 StoneBricks
+fill -35 12 -24 -35 13 -24 StoneBricks
+fill -25 12 -24 -25 13 -24 StoneBricks
+fill -27 12 -20 -27 13 -20 StoneBricks
+fill -27 12 -30 -27 13 -30 StoneBricks
+fill -35 12 -22 -35 13 -22 StoneBricks
+fill -25 12 -22 -25 13 -22 StoneBricks
+fill -25 12 -20 -25 13 -20 StoneBricks
+fill -25 12 -30 -25 13 -30 StoneBricks
+fill -35 12 -20 -35 13 -20 StoneBricks
+fill -25 12 -20 -25 13 -20 StoneBricks
+fill -33 13 -28 -27 13 -22 NetherBricks
+fill -32 14 -27 -28 14 -23 NetherBricks
+fill -31 15 -26 -29 15 -24 NetherBricks
+place -30 16 -25 NetherBricks
+fill -30 17 -25 -30 21 -25 SpruceLog
+fill -34 19 -25 -31 21 -25 RedWool
+fill -32 19 -25 -32 21 -25 YellowWool
+place -34 20 -25 Air
+fill -32 9 -20 -28 9 -20 SpruceLog
+fill -31 2 -20 -29 8 -20 RedWool
+place -31 6 -20 YellowWool
+place -29 6 -20 YellowWool
+place -30 7 -20 YellowWool
+place -30 5 -20 YellowWool
+place -30 6 -20 GoldBlock
+place -30 2 -20 Air
+fill 6 0 -28 14 15 -20 StoneBricks
+fill 6 0 -20 14 1 -20 MossyStoneBricks
+fill 6 0 -20 6 13 -19 Cobblestone
+fill 6 0 -27 6 1 -18 StoneBricks
+place 6 4 -19 StoneBrickSlab
+place 6 5 -19 StoneBricks
+place 6 9 -19 StoneBrickSlab
+place 6 10 -19 StoneBricks
+fill 6 0 -28 6 14 -28 Cobblestone
+fill 6 2 -25 6 8 -25 NetherBricks
+fill 14 0 -20 14 13 -19 Cobblestone
+fill 14 0 -27 14 1 -18 StoneBricks
+place 14 4 -19 StoneBrickSlab
+place 14 5 -19 StoneBricks
+place 14 9 -19 StoneBrickSlab
+place 14 10 -19 StoneBricks
+fill 14 0 -28 14 14 -28 Cobblestone
+fill 14 2 -25 14 8 -25 NetherBricks
+fill 7 3 -21 7 5 -21 Glowstone
+fill 7 3 -20 7 5 -20 IronBars
+fill 7 9 -21 7 11 -21 Glowstone
+fill 7 9 -20 7 11 -20 IronBars
+fill 13 3 -21 13 5 -21 Glowstone
+fill 13 3 -20 13 5 -20 IronBars
+fill 13 9 -21 13 11 -21 Glowstone
+fill 13 9 -20 13 11 -20 IronBars
+fill 5 13 -29 15 13 -19 Cobblestone
+fill 5 14 -29 15 14 -19 StoneBricks
+fill 5 15 -19 5 16 -19 StoneBricks
+fill 5 15 -29 5 16 -29 StoneBricks
+fill 5 15 -29 5 16 -29 StoneBricks
+fill 15 15 -29 15 16 -29 StoneBricks
+fill 7 15 -19 7 16 -19 StoneBricks
+fill 7 15 -29 7 16 -29 StoneBricks
+fill 5 15 -27 5 16 -27 StoneBricks
+fill 15 15 -27 15 16 -27 StoneBricks
+fill 9 15 -19 9 16 -19 StoneBricks
+fill 9 15 -29 9 16 -29 StoneBricks
+fill 5 15 -25 5 16 -25 StoneBricks
+fill 15 15 -25 15 16 -25 StoneBricks
+fill 11 15 -19 11 16 -19 StoneBricks
+fill 11 15 -29 11 16 -29 StoneBricks
+fill 5 15 -23 5 16 -23 StoneBricks
+fill 15 15 -23 15 16 -23 StoneBricks
+fill 13 15 -19 13 16 -19 StoneBricks
+fill 13 15 -29 13 16 -29 StoneBricks
+fill 5 15 -21 5 16 -21 StoneBricks
+fill 15 15 -21 15 16 -21 StoneBricks
+fill 15 15 -19 15 16 -19 StoneBricks
+fill 15 15 -29 15 16 -29 StoneBricks
+fill 5 15 -19 5 16 -19 StoneBricks
+fill 15 15 -19 15 16 -19 StoneBricks
+fill 7 16 -27 13 16 -21 NetherBricks
+fill 8 17 -26 12 17 -22 NetherBricks
+fill 9 18 -25 11 18 -23 NetherBricks
+place 10 19 -24 NetherBricks
+fill 10 20 -24 10 24 -24 SpruceLog
+fill 11 22 -24 14 24 -24 RedWool
+fill 12 22 -24 12 24 -24 YellowWool
+place 14 23 -24 Air
+fill 8 12 -19 12 12 -19 SpruceLog
+fill 9 5 -19 11 11 -19 RedWool
+place 9 9 -19 YellowWool
+place 11 9 -19 YellowWool
+place 10 10 -19 YellowWool
+place 10 8 -19 YellowWool
+place 10 9 -19 GoldBlock
+place 10 5 -19 Air
+fill 26 0 -29 34 12 -21 StoneBricks
+fill 26 0 -21 34 1 -21 MossyStoneBricks
+fill 26 0 -21 26 10 -20 Cobblestone
+fill 26 0 -28 26 1 -19 StoneBricks
+place 26 4 -20 StoneBrickSlab
+place 26 5 -20 StoneBricks
+place 26 9 -20 StoneBrickSlab
+place 26 10 -20 StoneBricks
+fill 26 0 -29 26 11 -29 Cobblestone
+fill 26 2 -26 26 8 -26 NetherBricks
+fill 34 0 -21 34 10 -20 Cobblestone
+fill 34 0 -28 34 1 -19 StoneBricks
+place 34 4 -20 StoneBrickSlab
+place 34 5 -20 StoneBricks
+place 34 9 -20 StoneBrickSlab
+place 34 10 -20 StoneBricks
+fill 34 0 -29 34 11 -29 Cobblestone
+fill 34 2 -26 34 8 -26 NetherBricks
+fill 27 3 -22 27 5 -22 Glowstone
+fill 27 3 -21 27 5 -21 IronBars
+fill 27 6 -22 27 8 -22 Glowstone
+fill 27 6 -21 27 8 -21 IronBars
+fill 33 3 -22 33 5 -22 Glowstone
+fill 33 3 -21 33 5 -21 IronBars
+fill 33 6 -22 33 8 -22 Glowstone
+fill 33 6 -21 33 8 -21 IronBars
+fill 25 10 -30 35 10 -20 Cobblestone
+fill 25 11 -30 35 11 -20 StoneBricks
+fill 25 12 -20 25 13 -20 StoneBricks
+fill 25 12 -30 25 13 -30 StoneBricks
+fill 25 12 -30 25 13 -30 StoneBricks
+fill 35 12 -30 35 13 -30 StoneBricks
+fill 27 12 -20 27 13 -20 StoneBricks
+fill 27 12 -30 27 13 -30 StoneBricks
+fill 25 12 -28 25 13 -28 StoneBricks
+fill 35 12 -28 35 13 -28 StoneBricks
+fill 29 12 -20 29 13 -20 StoneBricks
+fill 29 12 -30 29 13 -30 StoneBricks
+fill 25 12 -26 25 13 -26 StoneBricks
+fill 35 12 -26 35 13 -26 StoneBricks
+fill 31 12 -20 31 13 -20 StoneBricks
+fill 31 12 -30 31 13 -30 StoneBricks
+fill 25 12 -24 25 13 -24 StoneBricks
+fill 35 12 -24 35 13 -24 StoneBricks
+fill 33 12 -20 33 13 -20 StoneBricks
+fill 33 12 -30 33 13 -30 StoneBricks
+fill 25 12 -22 25 13 -22 StoneBricks
+fill 35 12 -22 35 13 -22 StoneBricks
+fill 35 12 -20 35 13 -20 StoneBricks
+fill 35 12 -30 35 13 -30 StoneBricks
+fill 25 12 -20 25 13 -20 StoneBricks
+fill 35 12 -20 35 13 -20 StoneBricks
+fill 27 13 -28 33 13 -22 NetherBricks
+fill 28 14 -27 32 14 -23 NetherBricks
+fill 29 15 -26 31 15 -24 NetherBricks
+place 30 16 -25 NetherBricks
+fill 30 17 -25 30 21 -25 SpruceLog
+fill 31 19 -25 34 21 -25 RedWool
+fill 32 19 -25 32 21 -25 YellowWool
+place 34 20 -25 Air
+fill 28 9 -20 32 9 -20 SpruceLog
+fill 29 2 -20 31 8 -20 RedWool
+place 29 6 -20 YellowWool
+place 31 6 -20 YellowWool
+place 30 7 -20 YellowWool
+place 30 5 -20 YellowWool
+place 30 6 -20 GoldBlock
+place 30 2 -20 Air
+
+// A vaulted tunnel, raised iron grille and lit guards room span the roadway.
+fill -5 9 -29 5 12 -21 StoneBricks
+fill -3 8 -29 -3 8 -21 StoneBricks
+fill -3 8 -20 -3 11 -20 Cobblestone
+fill -4 7 -29 -4 8 -21 StoneBricks
+fill -4 7 -20 -4 11 -20 Cobblestone
+fill -5 6 -29 -5 8 -21 StoneBricks
+fill -5 6 -20 -5 11 -20 Cobblestone
+fill -5 0 -29 -5 5 -21 SpruceLog
+fill -4 0 -27 -4 5 -25 SprucePlanks
+place -4 4 -27 Glowstone
+fill -5 0 -27 -5 6 -27 Cobblestone
+place -4 4 -23 Glowstone
+fill -5 0 -23 -5 6 -23 Cobblestone
+fill -4 10 -20 -4 11 -20 StoneBricks
+place -4 12 -20 Fire
+fill 3 8 -29 3 8 -21 StoneBricks
+fill 3 8 -20 3 11 -20 Cobblestone
+fill 4 7 -29 4 8 -21 StoneBricks
+fill 4 7 -20 4 11 -20 Cobblestone
+fill 5 6 -29 5 8 -21 StoneBricks
+fill 5 6 -20 5 11 -20 Cobblestone
+fill 5 0 -29 5 5 -21 SpruceLog
+fill 4 0 -27 4 5 -25 SprucePlanks
+place 4 4 -27 Glowstone
+fill 5 0 -27 5 6 -27 Cobblestone
+place 4 4 -23 Glowstone
+fill 5 0 -23 5 6 -23 Cobblestone
+fill 4 10 -20 4 11 -20 StoneBricks
+place 4 12 -20 Fire
+fill -2 9 -20 2 11 -20 Cobblestone
+fill -4 7 -22 4 8 -22 IronBars
+place -4 6 -22 IronBars
+place -2 6 -22 IronBars
+place 0 6 -22 IronBars
+place 2 6 -22 IronBars
+place 4 6 -22 IronBars
+fill -3 11 -21 3 11 -21 Glowstone
+fill -3 11 -20 3 11 -20 IronBars
+place 0 10 -20 GoldBlock
+fill -5 13 -22 -5 14 -21 StoneBricks
+fill -3 13 -22 -3 14 -21 StoneBricks
+fill -1 13 -22 -1 14 -21 StoneBricks
+fill 1 13 -22 1 14 -21 StoneBricks
+fill 3 13 -22 3 14 -21 StoneBricks
+fill 5 13 -22 5 14 -21 StoneBricks
+fill -12 0 -46 12 8 -42 StoneBricks
+fill -12 9 -44 -11 10 -42 Cobblestone
+fill -12 4 -43 -12 6 -43 Glowstone
+fill -12 4 -42 -12 6 -42 IronBars
+fill -9 9 -44 -8 10 -42 Cobblestone
+fill -9 4 -43 -9 6 -43 Glowstone
+fill -9 4 -42 -9 6 -42 IronBars
+fill -6 9 -44 -5 10 -42 Cobblestone
+fill -6 4 -43 -6 6 -43 Glowstone
+fill -6 4 -42 -6 6 -42 IronBars
+fill -3 9 -44 -2 10 -42 Cobblestone
+fill -3 4 -43 -3 6 -43 Glowstone
+fill -3 4 -42 -3 6 -42 IronBars
+fill 0 9 -44 1 10 -42 Cobblestone
+fill 0 4 -43 0 6 -43 Glowstone
+fill 0 4 -42 0 6 -42 IronBars
+fill 3 9 -44 4 10 -42 Cobblestone
+fill 3 4 -43 3 6 -43 Glowstone
+fill 3 4 -42 3 6 -42 IronBars
+fill 6 9 -44 7 10 -42 Cobblestone
+fill 6 4 -43 6 6 -43 Glowstone
+fill 6 4 -42 6 6 -42 IronBars
+fill 9 9 -44 10 10 -42 Cobblestone
+fill 9 4 -43 9 6 -43 Glowstone
+fill 9 4 -42 9 6 -42 IronBars
+fill 12 9 -44 13 10 -42 Cobblestone
+fill 12 4 -43 12 6 -43 Glowstone
+fill 12 4 -42 12 6 -42 IronBars
+
+// Set the keep behind the curtain wall. Lit windows mark three floors beneath the roof.
+fill -6 8 -46 6 16 -42 StoneBricks
+fill -6 9 -41 6 9 -41 Cobblestone
+fill -4 10 -43 -4 11 -43 Glowstone
+fill -4 10 -42 -4 11 -42 IronBars
+fill -2 10 -43 -2 11 -43 Glowstone
+fill -2 10 -42 -2 11 -42 IronBars
+fill 0 10 -43 0 11 -43 Glowstone
+fill 0 10 -42 0 11 -42 IronBars
+fill 2 10 -43 2 11 -43 Glowstone
+fill 2 10 -42 2 11 -42 IronBars
+fill 4 10 -43 4 11 -43 Glowstone
+fill 4 10 -42 4 11 -42 IronBars
+fill -6 13 -41 6 13 -41 Cobblestone
+fill -4 14 -43 -4 15 -43 Glowstone
+fill -4 14 -42 -4 15 -42 IronBars
+fill -2 14 -43 -2 15 -43 Glowstone
+fill -2 14 -42 -2 15 -42 IronBars
+fill 0 14 -43 0 15 -43 Glowstone
+fill 0 14 -42 0 15 -42 IronBars
+fill 2 14 -43 2 15 -43 Glowstone
+fill 2 14 -42 2 15 -42 IronBars
+fill 4 14 -43 4 15 -43 Glowstone
+fill 4 14 -42 4 15 -42 IronBars
+fill -7 17 -48 7 17 -40 NetherBricks
+fill -6 18 -47 6 18 -41 NetherBricks
+fill -5 19 -46 5 19 -42 NetherBricks
+fill -4 20 -45 4 20 -43 NetherBricks
+fill -3 21 -44 3 21 -44 NetherBricks
+fill -9 8 -47 -5 18 -41 StoneBricks
+fill -9 18 -47 -5 18 -40 Cobblestone
+fill -7 12 -42 -7 15 -42 Glowstone
+fill -7 12 -41 -7 15 -41 IronBars
+fill -10 19 -47 -4 19 -41 NetherBricks
+fill -9 20 -46 -5 20 -42 NetherBricks
+fill -8 21 -45 -6 21 -43 NetherBricks
+place -7 22 -44 NetherBricks
+place -7 23 -44 GoldBlock
+fill 5 8 -47 9 18 -41 StoneBricks
+fill 5 18 -47 9 18 -40 Cobblestone
+fill 7 12 -42 7 15 -42 Glowstone
+fill 7 12 -41 7 15 -41 IronBars
+fill 4 19 -47 10 19 -41 NetherBricks
+fill 5 20 -46 9 20 -42 NetherBricks
+fill 6 21 -45 8 21 -43 NetherBricks
+place 7 22 -44 NetherBricks
+place 7 23 -44 GoldBlock
+
+// Worn flanking paths lead out of the wings and converge at the foot of each tower.
+fill -11 -1 -18 -10 -1 -16 Dirt
+fill -11 -1 -17 -10 -1 -17 Gravel
+place -7 -1 -18 MossyCobblestone
+fill -12 -1 -15 -10 -1 -13 Dirt
+fill -11 -1 -14 -10 -1 -14 Gravel
+place -12 -1 -15 MossyCobblestone
+fill -12 -1 -12 -11 -1 -10 Dirt
+fill -12 -1 -11 -11 -1 -11 Gravel
+place -17 -1 -12 MossyCobblestone
+fill -13 -1 -9 -11 -1 -7 Dirt
+fill -12 -1 -8 -11 -1 -8 Gravel
+place -8 -1 -9 MossyCobblestone
+fill -13 -1 -6 -12 -1 -4 Dirt
+fill -13 -1 -5 -12 -1 -5 Gravel
+place -13 -1 -6 MossyCobblestone
+fill -14 -1 -3 -12 -1 -1 Dirt
+fill -13 -1 -2 -12 -1 -2 Gravel
+place -18 -1 -3 MossyCobblestone
+fill -14 -1 0 -13 -1 2 Dirt
+fill -14 -1 1 -13 -1 1 Gravel
+place -9 -1 0 MossyCobblestone
+fill -15 -1 3 -13 -1 5 Dirt
+fill -14 -1 4 -13 -1 4 Gravel
+place -14 -1 3 MossyCobblestone
+fill -15 -1 6 -14 -1 8 Dirt
+fill -15 -1 7 -14 -1 7 Gravel
+place -19 -1 6 MossyCobblestone
+fill -16 -1 9 -14 -1 11 Dirt
+fill -15 -1 10 -14 -1 10 Gravel
+place -10 -1 9 MossyCobblestone
+fill -15 -1 12 -14 -1 14 Dirt
+fill -15 -1 13 -14 -1 13 Gravel
+place -15 -1 12 MossyCobblestone
+fill -16 -1 15 -14 -1 17 Dirt
+fill -15 -1 16 -14 -1 16 Gravel
+place -20 -1 15 MossyCobblestone
+fill 10 -1 -18 11 -1 -16 Dirt
+fill 10 -1 -17 11 -1 -17 Gravel
+place 7 -1 -18 MossyCobblestone
+fill 10 -1 -15 12 -1 -13 Dirt
+fill 10 -1 -14 11 -1 -14 Gravel
+place 12 -1 -15 MossyCobblestone
+fill 11 -1 -12 12 -1 -10 Dirt
+fill 11 -1 -11 12 -1 -11 Gravel
+place 17 -1 -12 MossyCobblestone
+fill 11 -1 -9 13 -1 -7 Dirt
+fill 11 -1 -8 12 -1 -8 Gravel
+place 8 -1 -9 MossyCobblestone
+fill 12 -1 -6 13 -1 -4 Dirt
+fill 12 -1 -5 13 -1 -5 Gravel
+place 13 -1 -6 MossyCobblestone
+fill 12 -1 -3 14 -1 -1 Dirt
+fill 12 -1 -2 13 -1 -2 Gravel
+place 18 -1 -3 MossyCobblestone
+fill 13 -1 0 14 -1 2 Dirt
+fill 13 -1 1 14 -1 1 Gravel
+place 9 -1 0 MossyCobblestone
+fill 13 -1 3 15 -1 5 Dirt
+fill 13 -1 4 14 -1 4 Gravel
+place 14 -1 3 MossyCobblestone
+fill 14 -1 6 15 -1 8 Dirt
+fill 14 -1 7 15 -1 7 Gravel
+place 19 -1 6 MossyCobblestone
+fill 14 -1 9 16 -1 11 Dirt
+fill 14 -1 10 15 -1 10 Gravel
+place 10 -1 9 MossyCobblestone
+fill 14 -1 12 15 -1 14 Dirt
+fill 14 -1 13 15 -1 13 Gravel
+place 15 -1 12 MossyCobblestone
+fill 14 -1 15 16 -1 17 Dirt
+fill 14 -1 16 15 -1 16 Gravel
+place 20 -1 15 MossyCobblestone
+
+// Pairs of braziers separate the road from the two flanking forces.
+fill -5 0 -17 -5 1 -17 StoneBricks
+place -5 2 -17 Netherrack
+place -5 3 -17 Fire
+place -5 -1 -18 Glowstone
+place -5 -1 -16 Glowstone
+fill 5 0 -17 5 1 -17 StoneBricks
+place 5 2 -17 Netherrack
+place 5 3 -17 Fire
+place 5 -1 -18 Glowstone
+place 5 -1 -16 Glowstone
+fill -5 0 -10 -5 1 -10 StoneBricks
+place -5 2 -10 Netherrack
+place -5 3 -10 Fire
+place -5 -1 -11 Glowstone
+place -5 -1 -9 Glowstone
+fill 5 0 -10 5 1 -10 StoneBricks
+place 5 2 -10 Netherrack
+place 5 3 -10 Fire
+place 5 -1 -11 Glowstone
+place 5 -1 -9 Glowstone
+fill -5 0 -3 -5 1 -3 StoneBricks
+place -5 2 -3 Netherrack
+place -5 3 -3 Fire
+place -5 -1 -4 Glowstone
+place -5 -1 -2 Glowstone
+fill 5 0 -3 5 1 -3 StoneBricks
+place 5 2 -3 Netherrack
+place 5 3 -3 Fire
+place 5 -1 -4 Glowstone
+place 5 -1 -2 Glowstone
+fill -5 0 4 -5 1 4 StoneBricks
+place -5 2 4 Netherrack
+place -5 3 4 Fire
+place -5 -1 3 Glowstone
+place -5 -1 5 Glowstone
+fill 5 0 4 5 1 4 StoneBricks
+place 5 2 4 Netherrack
+place 5 3 4 Fire
+place 5 -1 3 Glowstone
+place 5 -1 5 Glowstone
+fill -5 0 11 -5 1 11 StoneBricks
+place -5 2 11 Netherrack
+place -5 3 11 Fire
+place -5 -1 10 Glowstone
+place -5 -1 12 Glowstone
+fill 5 0 11 5 1 11 StoneBricks
+place 5 2 11 Netherrack
+place 5 3 11 Fire
+place 5 -1 10 Glowstone
+place 5 -1 12 Glowstone
+fill -5 0 18 -5 1 18 StoneBricks
+place -5 2 18 Netherrack
+place -5 3 18 Fire
+place -5 -1 17 Glowstone
+place -5 -1 19 Glowstone
+fill 5 0 18 5 1 18 StoneBricks
+place 5 2 18 Netherrack
+place 5 3 18 Fire
+place 5 -1 17 Glowstone
+place 5 -1 19 Glowstone
+fill -5 0 25 -5 1 25 StoneBricks
+place -5 2 25 Netherrack
+place -5 3 25 Fire
+place -5 -1 24 Glowstone
+place -5 -1 26 Glowstone
+fill 5 0 25 5 1 25 StoneBricks
+place 5 2 25 Netherrack
+place 5 3 25 Fire
+place 5 -1 24 Glowstone
+place 5 -1 26 Glowstone
+
+// Start between the two scouts, lift above the standards, then chase their last few strides.
+let rise = ease((t-17)/53)
+let dive = ease((t-97)/50)
+let crest = rise-dive
+let z = 14-15.25*u
+let side = 6.8*rise-6.35*dive
+let sun = 12820+320*u
 clock sun
-daylight 1 - min(0.84, max(0, (floor(sun)-12000)*0.00042))
-camera -0.8+0.4*rise+3.45*wipe, 1.3+4*rise-2.09*wipe, z+5.5+3*rise+3.76*wipe | -1.05+0.1*rise, 1.35+0.5*rise, z-1.8 | 44
+daylight 1 - min(0.76, max(0, (floor(sun)-12000)*0.00042))
+camera side, 1.52+20.6*crest+0.85*dive, z+5.25+20*crest | -0.25+0.4*rise, 1.44+6.35*crest, z-2.1-11*crest | 48+8*crest
 player scout coast
 player keeper keeper
-pose scout 1.06, 0, z-0.25 | 0, 0
-pose keeper -1.06, 0, z | 0, 0
-let advance = 6.9*u
-mob crowd0 Blaze
-pose crowd0 0*1.03-2.53, 0, -10.9-1.73*0+advance+0.5*sin(0*8.7)
-mob crowd1 Zombie
-pose crowd1 1*1.03-2.53, 0, -10.9-1.73*0+advance+0.5*sin(1*8.7)
-mob crowd2 Skeleton
-pose crowd2 2*1.03-2.53, 0, -10.9-1.73*0+advance+0.5*sin(2*8.7)
-mob crowd3 Creeper
-pose crowd3 3*1.03-2.53, 0, -10.9-1.73*0+advance+0.5*sin(3*8.7)
-mob crowd4 Zombie
-pose crowd4 4*1.03-2.53, 0, -10.9-1.73*0+advance+0.5*sin(4*8.7)
-mob crowd5 Skeleton
-pose crowd5 5*1.03-2.53, 0, -10.9-1.73*0+advance+0.5*sin(5*8.7)
-mob crowd6 Skeleton
-pose crowd6 0*1.03-2.53, 0, -10.9-1.73*1+advance+0.5*sin(6*8.7)
-mob crowd7 Blaze
-pose crowd7 1*1.03-2.53, 0, -10.9-1.73*1+advance+0.5*sin(7*8.7)
-mob crowd8 Zombie
-pose crowd8 2*1.03-2.53, 0, -10.9-1.73*1+advance+0.5*sin(8*8.7)
-mob crowd9 Skeleton
-pose crowd9 3*1.03-2.53, 0, -10.9-1.73*1+advance+0.5*sin(9*8.7)
-mob crowd10 Creeper
-pose crowd10 4*1.03-2.53, 0, -10.9-1.73*1+advance+0.5*sin(10*8.7)
-mob crowd11 Zombie
-pose crowd11 5*1.03-2.53, 0, -10.9-1.73*1+advance+0.5*sin(11*8.7)
-mob crowd12 Skeleton
-pose crowd12 0*1.03-2.53, 0, -10.9-1.73*2+advance+0.5*sin(12*8.7)
-mob crowd13 Skeleton
-pose crowd13 1*1.03-2.53, 0, -10.9-1.73*2+advance+0.5*sin(13*8.7)
-mob crowd14 Blaze
-pose crowd14 2*1.03-2.53, 0, -10.9-1.73*2+advance+0.5*sin(14*8.7)
-mob crowd15 Zombie
-pose crowd15 3*1.03-2.53, 0, -10.9-1.73*2+advance+0.5*sin(15*8.7)
-mob crowd16 Skeleton
-pose crowd16 4*1.03-2.53, 0, -10.9-1.73*2+advance+0.5*sin(16*8.7)
-mob crowd17 Creeper
-pose crowd17 5*1.03-2.53, 0, -10.9-1.73*2+advance+0.5*sin(17*8.7)
+pose scout 1.06+0.16*sin(5*u), 0, z-0.25 | 0.05, 0.02
+pose keeper -1.06+0.12*sin(5.5*u), 0, z | -0.04, 0
+hold scout 267
+hold keeper 276
+at 137 swing scout
+at 146 swing scout
+at 141 swing keeper
+at 150 swing keeper
+let flank = 11.45-12.65*u
+let counter = -11.2+8.6*u
+let road = -12.3+9.4*u
+
+// The outer companies start ahead of the scouts. Keep the center of the road clear.
+player West0_0 grove
+pose West0_0 -6.7+0.17*sin(10+4*u), 0, flank-0.24+0.19*cos(10+4*u) | 0.065, 0
+hold West0_0 267
+at 151 swing West0_0
+player West0_1 grove
+pose West0_1 -8.453+0.17*sin(2+4*u), 0, flank+0.05+0.19*cos(2+4*u) | 0.065, 0
+hold West0_1 272
+at 143 swing West0_1
+player West0_2 grove
+pose West0_2 -10.115+0.17*sin(5+4*u), 0, flank+0.429+0.19*cos(5+4*u) | 0.065, 0
+hold West0_2 267
+at 146 swing West0_2
+player West0_3 grove
+pose West0_3 -11.956+0.17*sin(8+4*u), 0, flank+0.133+0.19*cos(8+4*u) | 0.065, 0
+hold West0_3 258
+at 149 swing West0_3
+player West0_4 grove
+pose West0_4 -13.534+0.17*sin(0+4*u), 0, flank+0.462+0.19*cos(0+4*u) | 0.065, 0
+hold West0_4 276
+at 141 swing West0_4
+player West0_5 grove
+pose West0_5 -15.454+0.17*sin(3+4*u), 0, flank+0.675+0.19*cos(3+4*u) | 0.065, 0
+hold West0_5 267
+at 144 swing West0_5
+player West0_6 grove
+pose West0_6 -16.96+0.17*sin(6+4*u), 0, flank+0.092+0.19*cos(6+4*u) | 0.065, 0
+hold West0_6 272
+at 147 swing West0_6
+player West0_7 grove
+pose West0_7 -18.944+0.17*sin(9+4*u), 0, flank+0.153+0.19*cos(9+4*u) | 0.065, 0
+hold West0_7 267
+at 150 swing West0_7
+player West0_8 grove
+pose West0_8 -20.395+0.17*sin(1+4*u), 0, flank+0.252+0.19*cos(1+4*u) | 0.065, 0
+hold West0_8 258
+at 142 swing West0_8
+player West1_0 grove
+pose West1_0 -6.547+0.17*sin(4+4*u), 0, flank+1.36+0.19*cos(4+4*u) | 0.065, 0
+hold West1_0 267
+player West1_1 grove
+pose West1_1 -8.588+0.17*sin(7+4*u), 0, flank+1.77+0.19*cos(7+4*u) | 0.065, 0
+hold West1_1 258
+player West1_2 grove
+pose West1_2 -10.0+0.17*sin(10+4*u), 0, flank+2.269+0.19*cos(10+4*u) | 0.065, 0
+hold West1_2 276
+player West1_3 grove
+pose West1_3 -12.048+0.17*sin(2+4*u), 0, flank+2.093+0.19*cos(2+4*u) | 0.065, 0
+hold West1_3 267
+player West1_4 grove
+pose West1_4 -13.466+0.17*sin(5+4*u), 0, flank+2.062+0.19*cos(5+4*u) | 0.065, 0
+hold West1_4 272
+player West1_5 grove
+pose West1_5 -15.496+0.17*sin(8+4*u), 0, flank+2.395+0.19*cos(8+4*u) | 0.065, 0
+hold West1_5 267
+player West1_6 grove
+pose West1_6 -16.945+0.17*sin(0+4*u), 0, flank+1.932+0.19*cos(0+4*u) | 0.065, 0
+hold West1_6 258
+player West1_7 grove
+pose West1_7 -18.932+0.17*sin(3+4*u), 0, flank+2.113+0.19*cos(3+4*u) | 0.065, 0
+hold West1_7 276
+player West1_8 grove
+pose West1_8 -20.434+0.17*sin(6+4*u), 0, flank+1.852+0.19*cos(6+4*u) | 0.065, 0
+hold West1_8 267
+player West2_0 grove
+pose West2_0 -6.613+0.17*sin(9+4*u), 0, flank+2.96+0.19*cos(9+4*u) | 0.065, 0
+hold West2_0 276
+player West2_1 grove
+pose West2_1 -8.497+0.17*sin(1+4*u), 0, flank+3.49+0.19*cos(1+4*u) | 0.065, 0
+hold West2_1 267
+player West2_2 grove
+pose West2_2 -10.114+0.17*sin(4+4*u), 0, flank+3.629+0.19*cos(4+4*u) | 0.065, 0
+hold West2_2 272
+player West2_3 grove
+pose West2_3 -11.914+0.17*sin(7+4*u), 0, flank+3.573+0.19*cos(7+4*u) | 0.065, 0
+hold West2_3 267
+player West2_4 grove
+pose West2_4 -13.619+0.17*sin(10+4*u), 0, flank+3.662+0.19*cos(10+4*u) | 0.065, 0
+hold West2_4 258
+player West2_5 grove
+pose West2_5 -15.329+0.17*sin(2+4*u), 0, flank+4.115+0.19*cos(2+4*u) | 0.065, 0
+hold West2_5 276
+player West2_6 grove
+pose West2_6 -17.123+0.17*sin(5+4*u), 0, flank+3.292+0.19*cos(5+4*u) | 0.065, 0
+hold West2_6 267
+player West2_7 grove
+pose West2_7 -18.745+0.17*sin(8+4*u), 0, flank+3.593+0.19*cos(8+4*u) | 0.065, 0
+hold West2_7 272
+player West2_8 grove
+pose West2_8 -20.625+0.17*sin(0+4*u), 0, flank+3.452+0.19*cos(0+4*u) | 0.065, 0
+hold West2_8 267
+player West3_0 grove
+pose West3_0 -6.804+0.17*sin(3+4*u), 0, flank+4.56+0.19*cos(3+4*u) | 0.065, 0
+hold West3_0 272
+player West3_1 grove
+pose West3_1 -8.31+0.17*sin(6+4*u), 0, flank+5.21+0.19*cos(6+4*u) | 0.065, 0
+hold West3_1 267
+player West3_2 grove
+pose West3_2 -10.294+0.17*sin(9+4*u), 0, flank+5.469+0.19*cos(9+4*u) | 0.065, 0
+hold West3_2 258
+player West3_3 grove
+pose West3_3 -11.745+0.17*sin(1+4*u), 0, flank+5.053+0.19*cos(1+4*u) | 0.065, 0
+hold West3_3 276
+player West3_4 grove
+pose West3_4 -13.773+0.17*sin(4+4*u), 0, flank+5.262+0.19*cos(4+4*u) | 0.065, 0
+hold West3_4 267
+player West3_5 grove
+pose West3_5 -15.192+0.17*sin(7+4*u), 0, flank+5.835+0.19*cos(7+4*u) | 0.065, 0
+hold West3_5 272
+player West3_6 grove
+pose West3_6 -17.24+0.17*sin(10+4*u), 0, flank+5.132+0.19*cos(10+4*u) | 0.065, 0
+hold West3_6 267
+player West3_7 grove
+pose West3_7 -18.651+0.17*sin(2+4*u), 0, flank+5.073+0.19*cos(2+4*u) | 0.065, 0
+hold West3_7 258
+player West3_8 grove
+pose West3_8 -20.694+0.17*sin(5+4*u), 0, flank+5.052+0.19*cos(5+4*u) | 0.065, 0
+hold West3_8 276
+player West4_0 grove
+pose West4_0 -6.846+0.17*sin(8+4*u), 0, flank+6.16+0.19*cos(8+4*u) | 0.065, 0
+hold West4_0 258
+player West4_1 grove
+pose West4_1 -8.295+0.17*sin(0+4*u), 0, flank+6.45+0.19*cos(0+4*u) | 0.065, 0
+hold West4_1 276
+player West4_2 grove
+pose West4_2 -10.282+0.17*sin(3+4*u), 0, flank+6.829+0.19*cos(3+4*u) | 0.065, 0
+hold West4_2 267
+player West4_3 grove
+pose West4_3 -11.784+0.17*sin(6+4*u), 0, flank+6.533+0.19*cos(6+4*u) | 0.065, 0
+hold West4_3 272
+player West4_4 grove
+pose West4_4 -13.708+0.17*sin(9+4*u), 0, flank+6.862+0.19*cos(9+4*u) | 0.065, 0
+hold West4_4 267
+player West4_5 grove
+pose West4_5 -15.281+0.17*sin(1+4*u), 0, flank+7.075+0.19*cos(1+4*u) | 0.065, 0
+hold West4_5 258
+player West4_6 grove
+pose West4_6 -17.127+0.17*sin(4+4*u), 0, flank+6.492+0.19*cos(4+4*u) | 0.065, 0
+hold West4_6 276
+player West4_7 grove
+pose West4_7 -18.785+0.17*sin(7+4*u), 0, flank+6.553+0.19*cos(7+4*u) | 0.065, 0
+hold West4_7 267
+player West4_8 grove
+pose West4_8 -20.543+0.17*sin(10+4*u), 0, flank+6.652+0.19*cos(10+4*u) | 0.065, 0
+hold West4_8 272
+player West5_0 grove
+pose West5_0 -6.679+0.17*sin(2+4*u), 0, flank+7.76+0.19*cos(2+4*u) | 0.065, 0
+hold West5_0 267
+player West5_1 grove
+pose West5_1 -8.473+0.17*sin(5+4*u), 0, flank+8.17+0.19*cos(5+4*u) | 0.065, 0
+hold West5_1 272
+player West5_2 grove
+pose West5_2 -10.095+0.17*sin(8+4*u), 0, flank+8.669+0.19*cos(8+4*u) | 0.065, 0
+hold West5_2 267
+player West5_3 grove
+pose West5_3 -11.975+0.17*sin(0+4*u), 0, flank+8.493+0.19*cos(0+4*u) | 0.065, 0
+hold West5_3 258
+player West5_4 grove
+pose West5_4 -13.517+0.17*sin(3+4*u), 0, flank+8.462+0.19*cos(3+4*u) | 0.065, 0
+hold West5_4 276
+player West5_5 grove
+pose West5_5 -15.469+0.17*sin(6+4*u), 0, flank+8.795+0.19*cos(6+4*u) | 0.065, 0
+hold West5_5 267
+player West5_6 grove
+pose West5_6 -16.947+0.17*sin(9+4*u), 0, flank+8.332+0.19*cos(9+4*u) | 0.065, 0
+hold West5_6 272
+player West5_7 grove
+pose West5_7 -18.954+0.17*sin(1+4*u), 0, flank+8.513+0.19*cos(1+4*u) | 0.065, 0
+hold West5_7 267
+player West5_8 grove
+pose West5_8 -20.387+0.17*sin(4+4*u), 0, flank+8.252+0.19*cos(4+4*u) | 0.065, 0
+hold West5_8 258
+player West6_0 grove
+pose West6_0 -6.542+0.17*sin(7+4*u), 0, flank+9.36+0.19*cos(7+4*u) | 0.065, 0
+hold West6_0 267
+player West6_1 grove
+pose West6_1 -8.59+0.17*sin(10+4*u), 0, flank+9.89+0.19*cos(10+4*u) | 0.065, 0
+hold West6_1 258
+player West6_2 grove
+pose West6_2 -10.001+0.17*sin(2+4*u), 0, flank+10.029+0.19*cos(2+4*u) | 0.065, 0
+hold West6_2 276
+player West6_3 grove
+pose West6_3 -12.044+0.17*sin(5+4*u), 0, flank+9.973+0.19*cos(5+4*u) | 0.065, 0
+hold West6_3 267
+player West6_4 grove
+pose West6_4 -13.473+0.17*sin(8+4*u), 0, flank+10.062+0.19*cos(8+4*u) | 0.065, 0
+hold West6_4 272
+player West6_5 grove
+pose West6_5 -15.486+0.17*sin(0+4*u), 0, flank+10.515+0.19*cos(0+4*u) | 0.065, 0
+hold West6_5 267
+player West6_6 grove
+pose West6_6 -16.957+0.17*sin(3+4*u), 0, flank+9.692+0.19*cos(3+4*u) | 0.065, 0
+hold West6_6 258
+player West6_7 grove
+pose West6_7 -18.917+0.17*sin(6+4*u), 0, flank+9.993+0.19*cos(6+4*u) | 0.065, 0
+hold West6_7 276
+player West6_8 grove
+pose West6_8 -20.451+0.17*sin(9+4*u), 0, flank+9.852+0.19*cos(9+4*u) | 0.065, 0
+hold West6_8 267
+player WestGuard0_0 coast
+pose WestGuard0_0 -2.55, 0, z+1.4 | 0, 0
+hold WestGuard0_0 267
+player WestGuard0_1 coast
+pose WestGuard0_1 -3.7, 0, z+1.75 | 0, 0
+hold WestGuard0_1 267
+player WestGuard1_0 coast
+pose WestGuard1_0 -2.55, 0, z+3 | 0, 0
+hold WestGuard1_0 267
+player WestGuard1_1 coast
+pose WestGuard1_1 -3.7, 0, z+3.35 | 0, 0
+hold WestGuard1_1 267
+player WestGuard2_0 coast
+pose WestGuard2_0 -2.55, 0, z+4.6 | 0, 0
+hold WestGuard2_0 267
+player WestGuard2_1 coast
+pose WestGuard2_1 -3.7, 0, z+4.95 | 0, 0
+hold WestGuard2_1 267
+player WestGuard3_0 coast
+pose WestGuard3_0 -2.55, 0, z+6.2 | 0, 0
+hold WestGuard3_0 267
+player WestGuard3_1 coast
+pose WestGuard3_1 -3.7, 0, z+6.55 | 0, 0
+hold WestGuard3_1 267
+player WestGuard4_0 coast
+pose WestGuard4_0 -2.55, 0, z+7.8 | 0, 0
+hold WestGuard4_0 267
+player WestGuard4_1 coast
+pose WestGuard4_1 -3.7, 0, z+8.15 | 0, 0
+hold WestGuard4_1 267
+player WestGuard5_0 coast
+pose WestGuard5_0 -2.55, 0, z+9.4 | 0, 0
+hold WestGuard5_0 267
+player WestGuard5_1 coast
+pose WestGuard5_1 -3.7, 0, z+9.75 | 0, 0
+hold WestGuard5_1 267
+player East0_0 keeper
+pose East0_0 6.7+0.17*sin(1+4*u), 0, flank-0.24+0.19*cos(1+4*u) | -0.065, 0
+hold East0_0 267
+at 142 swing East0_0
+player East0_1 keeper
+pose East0_1 8.453+0.17*sin(4+4*u), 0, flank+0.05+0.19*cos(4+4*u) | -0.065, 0
+hold East0_1 272
+at 145 swing East0_1
+player East0_2 keeper
+pose East0_2 10.115+0.17*sin(7+4*u), 0, flank+0.429+0.19*cos(7+4*u) | -0.065, 0
+hold East0_2 267
+at 148 swing East0_2
+player East0_3 keeper
+pose East0_3 11.956+0.17*sin(10+4*u), 0, flank+0.133+0.19*cos(10+4*u) | -0.065, 0
+hold East0_3 258
+at 151 swing East0_3
+player East0_4 keeper
+pose East0_4 13.534+0.17*sin(2+4*u), 0, flank+0.462+0.19*cos(2+4*u) | -0.065, 0
+hold East0_4 276
+at 143 swing East0_4
+player East0_5 keeper
+pose East0_5 15.454+0.17*sin(5+4*u), 0, flank+0.675+0.19*cos(5+4*u) | -0.065, 0
+hold East0_5 267
+at 146 swing East0_5
+player East0_6 keeper
+pose East0_6 16.96+0.17*sin(8+4*u), 0, flank+0.092+0.19*cos(8+4*u) | -0.065, 0
+hold East0_6 272
+at 149 swing East0_6
+player East0_7 keeper
+pose East0_7 18.944+0.17*sin(0+4*u), 0, flank+0.153+0.19*cos(0+4*u) | -0.065, 0
+hold East0_7 267
+at 141 swing East0_7
+player East0_8 keeper
+pose East0_8 20.395+0.17*sin(3+4*u), 0, flank+0.252+0.19*cos(3+4*u) | -0.065, 0
+hold East0_8 258
+at 144 swing East0_8
+player East1_0 keeper
+pose East1_0 6.547+0.17*sin(6+4*u), 0, flank+1.36+0.19*cos(6+4*u) | -0.065, 0
+hold East1_0 267
+player East1_1 keeper
+pose East1_1 8.588+0.17*sin(9+4*u), 0, flank+1.77+0.19*cos(9+4*u) | -0.065, 0
+hold East1_1 258
+player East1_2 keeper
+pose East1_2 10.0+0.17*sin(1+4*u), 0, flank+2.269+0.19*cos(1+4*u) | -0.065, 0
+hold East1_2 276
+player East1_3 keeper
+pose East1_3 12.048+0.17*sin(4+4*u), 0, flank+2.093+0.19*cos(4+4*u) | -0.065, 0
+hold East1_3 267
+player East1_4 keeper
+pose East1_4 13.466+0.17*sin(7+4*u), 0, flank+2.062+0.19*cos(7+4*u) | -0.065, 0
+hold East1_4 272
+player East1_5 keeper
+pose East1_5 15.496+0.17*sin(10+4*u), 0, flank+2.395+0.19*cos(10+4*u) | -0.065, 0
+hold East1_5 267
+player East1_6 keeper
+pose East1_6 16.945+0.17*sin(2+4*u), 0, flank+1.932+0.19*cos(2+4*u) | -0.065, 0
+hold East1_6 258
+player East1_7 keeper
+pose East1_7 18.932+0.17*sin(5+4*u), 0, flank+2.113+0.19*cos(5+4*u) | -0.065, 0
+hold East1_7 276
+player East1_8 keeper
+pose East1_8 20.434+0.17*sin(8+4*u), 0, flank+1.852+0.19*cos(8+4*u) | -0.065, 0
+hold East1_8 267
+player East2_0 keeper
+pose East2_0 6.613+0.17*sin(0+4*u), 0, flank+2.96+0.19*cos(0+4*u) | -0.065, 0
+hold East2_0 276
+player East2_1 keeper
+pose East2_1 8.497+0.17*sin(3+4*u), 0, flank+3.49+0.19*cos(3+4*u) | -0.065, 0
+hold East2_1 267
+player East2_2 keeper
+pose East2_2 10.114+0.17*sin(6+4*u), 0, flank+3.629+0.19*cos(6+4*u) | -0.065, 0
+hold East2_2 272
+player East2_3 keeper
+pose East2_3 11.914+0.17*sin(9+4*u), 0, flank+3.573+0.19*cos(9+4*u) | -0.065, 0
+hold East2_3 267
+player East2_4 keeper
+pose East2_4 13.619+0.17*sin(1+4*u), 0, flank+3.662+0.19*cos(1+4*u) | -0.065, 0
+hold East2_4 258
+player East2_5 keeper
+pose East2_5 15.329+0.17*sin(4+4*u), 0, flank+4.115+0.19*cos(4+4*u) | -0.065, 0
+hold East2_5 276
+player East2_6 keeper
+pose East2_6 17.123+0.17*sin(7+4*u), 0, flank+3.292+0.19*cos(7+4*u) | -0.065, 0
+hold East2_6 267
+player East2_7 keeper
+pose East2_7 18.745+0.17*sin(10+4*u), 0, flank+3.593+0.19*cos(10+4*u) | -0.065, 0
+hold East2_7 272
+player East2_8 keeper
+pose East2_8 20.625+0.17*sin(2+4*u), 0, flank+3.452+0.19*cos(2+4*u) | -0.065, 0
+hold East2_8 267
+player East3_0 keeper
+pose East3_0 6.804+0.17*sin(5+4*u), 0, flank+4.56+0.19*cos(5+4*u) | -0.065, 0
+hold East3_0 272
+player East3_1 keeper
+pose East3_1 8.31+0.17*sin(8+4*u), 0, flank+5.21+0.19*cos(8+4*u) | -0.065, 0
+hold East3_1 267
+player East3_2 keeper
+pose East3_2 10.294+0.17*sin(0+4*u), 0, flank+5.469+0.19*cos(0+4*u) | -0.065, 0
+hold East3_2 258
+player East3_3 keeper
+pose East3_3 11.745+0.17*sin(3+4*u), 0, flank+5.053+0.19*cos(3+4*u) | -0.065, 0
+hold East3_3 276
+player East3_4 keeper
+pose East3_4 13.773+0.17*sin(6+4*u), 0, flank+5.262+0.19*cos(6+4*u) | -0.065, 0
+hold East3_4 267
+player East3_5 keeper
+pose East3_5 15.192+0.17*sin(9+4*u), 0, flank+5.835+0.19*cos(9+4*u) | -0.065, 0
+hold East3_5 272
+player East3_6 keeper
+pose East3_6 17.24+0.17*sin(1+4*u), 0, flank+5.132+0.19*cos(1+4*u) | -0.065, 0
+hold East3_6 267
+player East3_7 keeper
+pose East3_7 18.651+0.17*sin(4+4*u), 0, flank+5.073+0.19*cos(4+4*u) | -0.065, 0
+hold East3_7 258
+player East3_8 keeper
+pose East3_8 20.694+0.17*sin(7+4*u), 0, flank+5.052+0.19*cos(7+4*u) | -0.065, 0
+hold East3_8 276
+player East4_0 keeper
+pose East4_0 6.846+0.17*sin(10+4*u), 0, flank+6.16+0.19*cos(10+4*u) | -0.065, 0
+hold East4_0 258
+player East4_1 keeper
+pose East4_1 8.295+0.17*sin(2+4*u), 0, flank+6.45+0.19*cos(2+4*u) | -0.065, 0
+hold East4_1 276
+player East4_2 keeper
+pose East4_2 10.282+0.17*sin(5+4*u), 0, flank+6.829+0.19*cos(5+4*u) | -0.065, 0
+hold East4_2 267
+player East4_3 keeper
+pose East4_3 11.784+0.17*sin(8+4*u), 0, flank+6.533+0.19*cos(8+4*u) | -0.065, 0
+hold East4_3 272
+player East4_4 keeper
+pose East4_4 13.708+0.17*sin(0+4*u), 0, flank+6.862+0.19*cos(0+4*u) | -0.065, 0
+hold East4_4 267
+player East4_5 keeper
+pose East4_5 15.281+0.17*sin(3+4*u), 0, flank+7.075+0.19*cos(3+4*u) | -0.065, 0
+hold East4_5 258
+player East4_6 keeper
+pose East4_6 17.127+0.17*sin(6+4*u), 0, flank+6.492+0.19*cos(6+4*u) | -0.065, 0
+hold East4_6 276
+player East4_7 keeper
+pose East4_7 18.785+0.17*sin(9+4*u), 0, flank+6.553+0.19*cos(9+4*u) | -0.065, 0
+hold East4_7 267
+player East4_8 keeper
+pose East4_8 20.543+0.17*sin(1+4*u), 0, flank+6.652+0.19*cos(1+4*u) | -0.065, 0
+hold East4_8 272
+player East5_0 keeper
+pose East5_0 6.679+0.17*sin(4+4*u), 0, flank+7.76+0.19*cos(4+4*u) | -0.065, 0
+hold East5_0 267
+player East5_1 keeper
+pose East5_1 8.473+0.17*sin(7+4*u), 0, flank+8.17+0.19*cos(7+4*u) | -0.065, 0
+hold East5_1 272
+player East5_2 keeper
+pose East5_2 10.095+0.17*sin(10+4*u), 0, flank+8.669+0.19*cos(10+4*u) | -0.065, 0
+hold East5_2 267
+player East5_3 keeper
+pose East5_3 11.975+0.17*sin(2+4*u), 0, flank+8.493+0.19*cos(2+4*u) | -0.065, 0
+hold East5_3 258
+player East5_4 keeper
+pose East5_4 13.517+0.17*sin(5+4*u), 0, flank+8.462+0.19*cos(5+4*u) | -0.065, 0
+hold East5_4 276
+player East5_5 keeper
+pose East5_5 15.469+0.17*sin(8+4*u), 0, flank+8.795+0.19*cos(8+4*u) | -0.065, 0
+hold East5_5 267
+player East5_6 keeper
+pose East5_6 16.947+0.17*sin(0+4*u), 0, flank+8.332+0.19*cos(0+4*u) | -0.065, 0
+hold East5_6 272
+player East5_7 keeper
+pose East5_7 18.954+0.17*sin(3+4*u), 0, flank+8.513+0.19*cos(3+4*u) | -0.065, 0
+hold East5_7 267
+player East5_8 keeper
+pose East5_8 20.387+0.17*sin(6+4*u), 0, flank+8.252+0.19*cos(6+4*u) | -0.065, 0
+hold East5_8 258
+player East6_0 keeper
+pose East6_0 6.542+0.17*sin(9+4*u), 0, flank+9.36+0.19*cos(9+4*u) | -0.065, 0
+hold East6_0 267
+player East6_1 keeper
+pose East6_1 8.59+0.17*sin(1+4*u), 0, flank+9.89+0.19*cos(1+4*u) | -0.065, 0
+hold East6_1 258
+player East6_2 keeper
+pose East6_2 10.001+0.17*sin(4+4*u), 0, flank+10.029+0.19*cos(4+4*u) | -0.065, 0
+hold East6_2 276
+player East6_3 keeper
+pose East6_3 12.044+0.17*sin(7+4*u), 0, flank+9.973+0.19*cos(7+4*u) | -0.065, 0
+hold East6_3 267
+player East6_4 keeper
+pose East6_4 13.473+0.17*sin(10+4*u), 0, flank+10.062+0.19*cos(10+4*u) | -0.065, 0
+hold East6_4 272
+player East6_5 keeper
+pose East6_5 15.486+0.17*sin(2+4*u), 0, flank+10.515+0.19*cos(2+4*u) | -0.065, 0
+hold East6_5 267
+player East6_6 keeper
+pose East6_6 16.957+0.17*sin(5+4*u), 0, flank+9.692+0.19*cos(5+4*u) | -0.065, 0
+hold East6_6 258
+player East6_7 keeper
+pose East6_7 18.917+0.17*sin(8+4*u), 0, flank+9.993+0.19*cos(8+4*u) | -0.065, 0
+hold East6_7 276
+player East6_8 keeper
+pose East6_8 20.451+0.17*sin(0+4*u), 0, flank+9.852+0.19*cos(0+4*u) | -0.065, 0
+hold East6_8 267
+player EastGuard0_0 coast
+pose EastGuard0_0 2.55, 0, z+1.4 | 0, 0
+hold EastGuard0_0 267
+player EastGuard0_1 coast
+pose EastGuard0_1 3.7, 0, z+1.75 | 0, 0
+hold EastGuard0_1 267
+player EastGuard1_0 coast
+pose EastGuard1_0 2.55, 0, z+3 | 0, 0
+hold EastGuard1_0 267
+player EastGuard1_1 coast
+pose EastGuard1_1 3.7, 0, z+3.35 | 0, 0
+hold EastGuard1_1 267
+player EastGuard2_0 coast
+pose EastGuard2_0 2.55, 0, z+4.6 | 0, 0
+hold EastGuard2_0 267
+player EastGuard2_1 coast
+pose EastGuard2_1 3.7, 0, z+4.95 | 0, 0
+hold EastGuard2_1 267
+player EastGuard3_0 coast
+pose EastGuard3_0 2.55, 0, z+6.2 | 0, 0
+hold EastGuard3_0 267
+player EastGuard3_1 coast
+pose EastGuard3_1 3.7, 0, z+6.55 | 0, 0
+hold EastGuard3_1 267
+player EastGuard4_0 coast
+pose EastGuard4_0 2.55, 0, z+7.8 | 0, 0
+hold EastGuard4_0 267
+player EastGuard4_1 coast
+pose EastGuard4_1 3.7, 0, z+8.15 | 0, 0
+hold EastGuard4_1 267
+player EastGuard5_0 coast
+pose EastGuard5_0 2.55, 0, z+9.4 | 0, 0
+hold EastGuard5_0 267
+player EastGuard5_1 coast
+pose EastGuard5_1 3.7, 0, z+9.75 | 0, 0
+hold EastGuard5_1 267
+
+// The central column emerges from the deep gate. The wings spread along the wall.
+mob Gate0_0 Skeleton
+pose Gate0_0 -3.99+0.12*sin(5+4*u), 0, road-0.36+0.13*cos(5+6*u)
+mob Gate0_1 Skeleton
+pose Gate0_1 -2.66+0.12*sin(12+4*u), 0, road-0.24+0.13*cos(12+6*u)
+mob Gate0_2 Zombie
+pose Gate0_2 -1.33+0.12*sin(6+4*u), 0, road-0.12+0.13*cos(6+6*u)
+mob Gate0_3 Zombie
+pose Gate0_3 0+0.12*sin(0+4*u), 0, road-0+0.13*cos(0+6*u)
+mob Gate0_4 Pigman
+pose Gate0_4 1.33+0.12*sin(7+4*u), 0, road-0.12+0.13*cos(7+6*u)
+mob Gate0_5 Skeleton
+pose Gate0_5 2.66+0.12*sin(1+4*u), 0, road-0.24+0.13*cos(1+6*u)
+mob Gate0_6 Skeleton
+pose Gate0_6 3.99+0.12*sin(8+4*u), 0, road-0.36+0.13*cos(8+6*u)
+mob Gate1_0 Skeleton
+pose Gate1_0 -3.99+0.12*sin(10+4*u), 0, road-1.77+0.13*cos(10+6*u)
+mob Gate1_1 Zombie
+pose Gate1_1 -2.66+0.12*sin(4+4*u), 0, road-1.65+0.13*cos(4+6*u)
+mob Gate1_2 Creeper
+pose Gate1_2 -1.33+0.12*sin(11+4*u), 0, road-1.53+0.13*cos(11+6*u)
+mob Gate1_3 Zombie
+pose Gate1_3 0+0.12*sin(5+4*u), 0, road-1.41+0.13*cos(5+6*u)
+mob Gate1_4 Zombie
+pose Gate1_4 1.33+0.12*sin(12+4*u), 0, road-1.53+0.13*cos(12+6*u)
+mob Gate1_5 Skeleton
+pose Gate1_5 2.66+0.12*sin(6+4*u), 0, road-1.65+0.13*cos(6+6*u)
+mob Gate1_6 Skeleton
+pose Gate1_6 3.99+0.12*sin(0+4*u), 0, road-1.77+0.13*cos(0+6*u)
+mob Gate2_0 Skeleton
+pose Gate2_0 -3.99+0.12*sin(2+4*u), 0, road-3.18+0.13*cos(2+6*u)
+mob Gate2_1 Zombie
+pose Gate2_1 -2.66+0.12*sin(9+4*u), 0, road-3.06+0.13*cos(9+6*u)
+mob Gate2_2 Zombie
+pose Gate2_2 -1.33+0.12*sin(3+4*u), 0, road-2.94+0.13*cos(3+6*u)
+mob Gate2_3 Pigman
+pose Gate2_3 0+0.12*sin(10+4*u), 0, road-2.82+0.13*cos(10+6*u)
+mob Gate2_4 Skeleton
+pose Gate2_4 1.33+0.12*sin(4+4*u), 0, road-2.94+0.13*cos(4+6*u)
+mob Gate2_5 Skeleton
+pose Gate2_5 2.66+0.12*sin(11+4*u), 0, road-3.06+0.13*cos(11+6*u)
+mob Gate2_6 Zombie
+pose Gate2_6 3.99+0.12*sin(5+4*u), 0, road-3.18+0.13*cos(5+6*u)
+mob Gate3_0 Zombie
+pose Gate3_0 -3.99+0.12*sin(7+4*u), 0, road-4.59+0.13*cos(7+6*u)
+mob Gate3_1 Creeper
+pose Gate3_1 -2.66+0.12*sin(1+4*u), 0, road-4.47+0.13*cos(1+6*u)
+mob Gate3_2 Zombie
+pose Gate3_2 -1.33+0.12*sin(8+4*u), 0, road-4.35+0.13*cos(8+6*u)
+mob Gate3_3 Zombie
+pose Gate3_3 0+0.12*sin(2+4*u), 0, road-4.23+0.13*cos(2+6*u)
+mob Gate3_4 Skeleton
+pose Gate3_4 1.33+0.12*sin(9+4*u), 0, road-4.35+0.13*cos(9+6*u)
+mob Gate3_5 Skeleton
+pose Gate3_5 2.66+0.12*sin(3+4*u), 0, road-4.47+0.13*cos(3+6*u)
+mob Gate3_6 Zombie
+pose Gate3_6 3.99+0.12*sin(10+4*u), 0, road-4.59+0.13*cos(10+6*u)
+mob Gate4_0 Zombie
+pose Gate4_0 -3.99+0.12*sin(12+4*u), 0, road-6+0.13*cos(12+6*u)
+mob Gate4_1 Zombie
+pose Gate4_1 -2.66+0.12*sin(6+4*u), 0, road-5.88+0.13*cos(6+6*u)
+mob Gate4_2 Pigman
+pose Gate4_2 -1.33+0.12*sin(0+4*u), 0, road-5.76+0.13*cos(0+6*u)
+mob Gate4_3 Skeleton
+pose Gate4_3 0+0.12*sin(7+4*u), 0, road-5.64+0.13*cos(7+6*u)
+mob Gate4_4 Skeleton
+pose Gate4_4 1.33+0.12*sin(1+4*u), 0, road-5.76+0.13*cos(1+6*u)
+mob Gate4_5 Zombie
+pose Gate4_5 2.66+0.12*sin(8+4*u), 0, road-5.88+0.13*cos(8+6*u)
+mob Gate4_6 Creeper
+pose Gate4_6 3.99+0.12*sin(2+4*u), 0, road-6+0.13*cos(2+6*u)
+mob Gate5_0 Creeper
+pose Gate5_0 -3.99+0.12*sin(4+4*u), 0, road-7.41+0.13*cos(4+6*u)
+mob Gate5_1 Zombie
+pose Gate5_1 -2.66+0.12*sin(11+4*u), 0, road-7.29+0.13*cos(11+6*u)
+mob Gate5_2 Zombie
+pose Gate5_2 -1.33+0.12*sin(5+4*u), 0, road-7.17+0.13*cos(5+6*u)
+mob Gate5_3 Skeleton
+pose Gate5_3 0+0.12*sin(12+4*u), 0, road-7.05+0.13*cos(12+6*u)
+mob Gate5_4 Skeleton
+pose Gate5_4 1.33+0.12*sin(6+4*u), 0, road-7.17+0.13*cos(6+6*u)
+mob Gate5_5 Zombie
+pose Gate5_5 2.66+0.12*sin(0+4*u), 0, road-7.29+0.13*cos(0+6*u)
+mob Gate5_6 Zombie
+pose Gate5_6 3.99+0.12*sin(7+4*u), 0, road-7.41+0.13*cos(7+6*u)
+mob Gate6_0 Zombie
+pose Gate6_0 -3+0.12*sin(9+4*u), 0, road-8.82+0.13*cos(9+6*u)
+mob Gate6_1 Pigman
+pose Gate6_1 -2+0.12*sin(3+4*u), 0, road-8.7+0.13*cos(3+6*u)
+mob Gate6_2 Skeleton
+pose Gate6_2 -1+0.12*sin(10+4*u), 0, road-8.58+0.13*cos(10+6*u)
+mob Gate6_3 Skeleton
+pose Gate6_3 0+0.12*sin(4+4*u), 0, road-8.46+0.13*cos(4+6*u)
+mob Gate6_4 Zombie
+pose Gate6_4 1+0.12*sin(11+4*u), 0, road-8.58+0.13*cos(11+6*u)
+mob Gate6_5 Creeper
+pose Gate6_5 2+0.12*sin(5+4*u), 0, road-8.7+0.13*cos(5+6*u)
+mob Gate6_6 Zombie
+pose Gate6_6 3+0.12*sin(12+4*u), 0, road-8.82+0.13*cos(12+6*u)
+mob Gate7_0 Zombie
+pose Gate7_0 -3+0.12*sin(1+4*u), 0, road-10.23+0.13*cos(1+6*u)
+mob Gate7_1 Zombie
+pose Gate7_1 -2+0.12*sin(8+4*u), 0, road-10.11+0.13*cos(8+6*u)
+mob Gate7_2 Skeleton
+pose Gate7_2 -1+0.12*sin(2+4*u), 0, road-9.99+0.13*cos(2+6*u)
+mob Gate7_3 Skeleton
+pose Gate7_3 0+0.12*sin(9+4*u), 0, road-9.87+0.13*cos(9+6*u)
+mob Gate7_4 Zombie
+pose Gate7_4 1+0.12*sin(3+4*u), 0, road-9.99+0.13*cos(3+6*u)
+mob Gate7_5 Zombie
+pose Gate7_5 2+0.12*sin(10+4*u), 0, road-10.11+0.13*cos(10+6*u)
+mob Gate7_6 Pigman
+pose Gate7_6 3+0.12*sin(4+4*u), 0, road-10.23+0.13*cos(4+6*u)
+mob Gate8_0 Pigman
+pose Gate8_0 -3+0.12*sin(6+4*u), 0, road-11.64+0.13*cos(6+6*u)
+mob Gate8_1 Skeleton
+pose Gate8_1 -2+0.12*sin(0+4*u), 0, road-11.52+0.13*cos(0+6*u)
+mob Gate8_2 Skeleton
+pose Gate8_2 -1+0.12*sin(7+4*u), 0, road-11.4+0.13*cos(7+6*u)
+mob Gate8_3 Zombie
+pose Gate8_3 0+0.12*sin(1+4*u), 0, road-11.28+0.13*cos(1+6*u)
+mob Gate8_4 Creeper
+pose Gate8_4 1+0.12*sin(8+4*u), 0, road-11.4+0.13*cos(8+6*u)
+mob Gate8_5 Zombie
+pose Gate8_5 2+0.12*sin(2+4*u), 0, road-11.52+0.13*cos(2+6*u)
+mob Gate8_6 Zombie
+pose Gate8_6 3+0.12*sin(9+4*u), 0, road-11.64+0.13*cos(9+6*u)
+mob Gate9_0 Zombie
+pose Gate9_0 -3+0.12*sin(11+4*u), 0, road-13.05+0.13*cos(11+6*u)
+mob Gate9_1 Skeleton
+pose Gate9_1 -2+0.12*sin(5+4*u), 0, road-12.93+0.13*cos(5+6*u)
+mob Gate9_2 Skeleton
+pose Gate9_2 -1+0.12*sin(12+4*u), 0, road-12.81+0.13*cos(12+6*u)
+mob Gate9_3 Zombie
+pose Gate9_3 0+0.12*sin(6+4*u), 0, road-12.69+0.13*cos(6+6*u)
+mob Gate9_4 Zombie
+pose Gate9_4 1+0.12*sin(0+4*u), 0, road-12.81+0.13*cos(0+6*u)
+mob Gate9_5 Pigman
+pose Gate9_5 2+0.12*sin(7+4*u), 0, road-12.93+0.13*cos(7+6*u)
+mob Gate9_6 Skeleton
+pose Gate9_6 3+0.12*sin(1+4*u), 0, road-13.05+0.13*cos(1+6*u)
+mob Gate10_0 Skeleton
+pose Gate10_0 -3+0.12*sin(3+4*u), 0, road-14.46+0.13*cos(3+6*u)
+mob Gate10_1 Skeleton
+pose Gate10_1 -2+0.12*sin(10+4*u), 0, road-14.34+0.13*cos(10+6*u)
+mob Gate10_2 Zombie
+pose Gate10_2 -1+0.12*sin(4+4*u), 0, road-14.22+0.13*cos(4+6*u)
+mob Gate10_3 Creeper
+pose Gate10_3 0+0.12*sin(11+4*u), 0, road-14.1+0.13*cos(11+6*u)
+mob Gate10_4 Zombie
+pose Gate10_4 1+0.12*sin(5+4*u), 0, road-14.22+0.13*cos(5+6*u)
+mob Gate10_5 Zombie
+pose Gate10_5 2+0.12*sin(12+4*u), 0, road-14.34+0.13*cos(12+6*u)
+mob Gate10_6 Skeleton
+pose Gate10_6 3+0.12*sin(6+4*u), 0, road-14.46+0.13*cos(6+6*u)
+mob Left0_0 Skeleton
+pose Left0_0 -6.6+0.16*cos(12+5*u), 0, counter-0+0.18*sin(12+7*u)
+mob Left0_1 Skeleton
+pose Left0_1 -8.01+0.16*cos(2+5*u), 0, counter--0.178+0.18*sin(2+7*u)
+mob Left0_2 Creeper
+pose Left0_2 -9.42+0.16*cos(5+5*u), 0, counter--0.041+0.18*sin(5+7*u)
+mob Left0_3 Pigman
+pose Left0_3 -10.83+0.16*cos(8+5*u), 0, counter-0.341+0.18*sin(8+7*u)
+mob Left0_4 Skeleton
+pose Left0_4 -12.24+0.16*cos(11+5*u), 0, counter-0.28+0.18*sin(11+7*u)
+mob Left0_5 Zombie
+pose Left0_5 -13.65+0.16*cos(1+5*u), 0, counter-0.198+0.18*sin(1+7*u)
+mob Left0_6 Zombie
+pose Left0_6 -15.06+0.16*cos(4+5*u), 0, counter--0.028+0.18*sin(4+7*u)
+mob Left0_7 Zombie
+pose Left0_7 -16.47+0.16*cos(7+5*u), 0, counter--0.024+0.18*sin(7+7*u)
+mob Left0_8 Skeleton
+pose Left0_8 -17.88+0.16*cos(10+5*u), 0, counter--0.018+0.18*sin(10+7*u)
+mob Left0_9 Zombie
+pose Left0_9 -19.29+0.16*cos(0+5*u), 0, counter-0.33+0.18*sin(0+7*u)
+mob Left0_10 Zombie
+pose Left0_10 -20.7+0.16*cos(3+5*u), 0, counter-0.373+0.18*sin(3+7*u)
+mob Left1_0 Zombie
+pose Left1_0 -6.6+0.16*cos(6+5*u), 0, counter-1.4+0.18*sin(6+7*u)
+mob Left1_1 Skeleton
+pose Left1_1 -8.01+0.16*cos(9+5*u), 0, counter-1.222+0.18*sin(9+7*u)
+mob Left1_2 Skeleton
+pose Left1_2 -9.42+0.16*cos(12+5*u), 0, counter-1.359+0.18*sin(12+7*u)
+mob Left1_3 Creeper
+pose Left1_3 -10.83+0.16*cos(2+5*u), 0, counter-1.741+0.18*sin(2+7*u)
+mob Left1_4 Pigman
+pose Left1_4 -12.24+0.16*cos(5+5*u), 0, counter-1.68+0.18*sin(5+7*u)
+mob Left1_5 Skeleton
+pose Left1_5 -13.65+0.16*cos(8+5*u), 0, counter-1.598+0.18*sin(8+7*u)
+mob Left1_6 Zombie
+pose Left1_6 -15.06+0.16*cos(11+5*u), 0, counter-1.372+0.18*sin(11+7*u)
+mob Left1_7 Zombie
+pose Left1_7 -16.47+0.16*cos(1+5*u), 0, counter-1.376+0.18*sin(1+7*u)
+mob Left1_8 Zombie
+pose Left1_8 -17.88+0.16*cos(4+5*u), 0, counter-1.382+0.18*sin(4+7*u)
+mob Left1_9 Skeleton
+pose Left1_9 -19.29+0.16*cos(7+5*u), 0, counter-1.73+0.18*sin(7+7*u)
+mob Left1_10 Zombie
+pose Left1_10 -20.7+0.16*cos(10+5*u), 0, counter-1.773+0.18*sin(10+7*u)
+mob Left2_0 Zombie
+pose Left2_0 -6.6+0.16*cos(0+5*u), 0, counter-2.8+0.18*sin(0+7*u)
+mob Left2_1 Zombie
+pose Left2_1 -8.01+0.16*cos(3+5*u), 0, counter-2.622+0.18*sin(3+7*u)
+mob Left2_2 Skeleton
+pose Left2_2 -9.42+0.16*cos(6+5*u), 0, counter-2.759+0.18*sin(6+7*u)
+mob Left2_3 Skeleton
+pose Left2_3 -10.83+0.16*cos(9+5*u), 0, counter-3.141+0.18*sin(9+7*u)
+mob Left2_4 Creeper
+pose Left2_4 -12.24+0.16*cos(12+5*u), 0, counter-3.08+0.18*sin(12+7*u)
+mob Left2_5 Pigman
+pose Left2_5 -13.65+0.16*cos(2+5*u), 0, counter-2.998+0.18*sin(2+7*u)
+mob Left2_6 Skeleton
+pose Left2_6 -15.06+0.16*cos(5+5*u), 0, counter-2.772+0.18*sin(5+7*u)
+mob Left2_7 Zombie
+pose Left2_7 -16.47+0.16*cos(8+5*u), 0, counter-2.776+0.18*sin(8+7*u)
+mob Left2_8 Zombie
+pose Left2_8 -17.88+0.16*cos(11+5*u), 0, counter-2.782+0.18*sin(11+7*u)
+mob Left2_9 Zombie
+pose Left2_9 -19.29+0.16*cos(1+5*u), 0, counter-3.13+0.18*sin(1+7*u)
+mob Left2_10 Skeleton
+pose Left2_10 -20.7+0.16*cos(4+5*u), 0, counter-3.173+0.18*sin(4+7*u)
+mob Left3_0 Skeleton
+pose Left3_0 -6.6+0.16*cos(7+5*u), 0, counter-4.2+0.18*sin(7+7*u)
+mob Left3_1 Zombie
+pose Left3_1 -8.01+0.16*cos(10+5*u), 0, counter-4.022+0.18*sin(10+7*u)
+mob Left3_2 Zombie
+pose Left3_2 -9.42+0.16*cos(0+5*u), 0, counter-4.159+0.18*sin(0+7*u)
+mob Left3_3 Skeleton
+pose Left3_3 -10.83+0.16*cos(3+5*u), 0, counter-4.541+0.18*sin(3+7*u)
+mob Left3_4 Skeleton
+pose Left3_4 -12.24+0.16*cos(6+5*u), 0, counter-4.48+0.18*sin(6+7*u)
+mob Left3_5 Creeper
+pose Left3_5 -13.65+0.16*cos(9+5*u), 0, counter-4.398+0.18*sin(9+7*u)
+mob Left3_6 Pigman
+pose Left3_6 -15.06+0.16*cos(12+5*u), 0, counter-4.172+0.18*sin(12+7*u)
+mob Left3_7 Skeleton
+pose Left3_7 -16.47+0.16*cos(2+5*u), 0, counter-4.176+0.18*sin(2+7*u)
+mob Left3_8 Zombie
+pose Left3_8 -17.88+0.16*cos(5+5*u), 0, counter-4.182+0.18*sin(5+7*u)
+mob Left3_9 Zombie
+pose Left3_9 -19.29+0.16*cos(8+5*u), 0, counter-4.53+0.18*sin(8+7*u)
+mob Left3_10 Zombie
+pose Left3_10 -20.7+0.16*cos(11+5*u), 0, counter-4.573+0.18*sin(11+7*u)
+mob Left4_0 Zombie
+pose Left4_0 -6.6+0.16*cos(1+5*u), 0, counter-5.6+0.18*sin(1+7*u)
+mob Left4_1 Skeleton
+pose Left4_1 -8.01+0.16*cos(4+5*u), 0, counter-5.422+0.18*sin(4+7*u)
+mob Left4_2 Zombie
+pose Left4_2 -9.42+0.16*cos(7+5*u), 0, counter-5.559+0.18*sin(7+7*u)
+mob Left4_3 Zombie
+pose Left4_3 -10.83+0.16*cos(10+5*u), 0, counter-5.941+0.18*sin(10+7*u)
+mob Left4_4 Skeleton
+pose Left4_4 -12.24+0.16*cos(0+5*u), 0, counter-5.88+0.18*sin(0+7*u)
+mob Left4_5 Skeleton
+pose Left4_5 -13.65+0.16*cos(3+5*u), 0, counter-5.798+0.18*sin(3+7*u)
+mob Left4_6 Creeper
+pose Left4_6 -15.06+0.16*cos(6+5*u), 0, counter-5.572+0.18*sin(6+7*u)
+mob Left4_7 Pigman
+pose Left4_7 -16.47+0.16*cos(9+5*u), 0, counter-5.576+0.18*sin(9+7*u)
+mob Left4_8 Skeleton
+pose Left4_8 -17.88+0.16*cos(12+5*u), 0, counter-5.582+0.18*sin(12+7*u)
+mob Left4_9 Zombie
+pose Left4_9 -19.29+0.16*cos(2+5*u), 0, counter-5.93+0.18*sin(2+7*u)
+mob Left4_10 Zombie
+pose Left4_10 -20.7+0.16*cos(5+5*u), 0, counter-5.973+0.18*sin(5+7*u)
+mob LeftFire0 Blaze
+pose LeftFire0 -6.7+0.65*sin(4*u+0), 3.65+0.55*cos(9*u+0), -18+11*u+0
+mob LeftFire1 Blaze
+pose LeftFire1 -9.9+0.65*sin(4*u+1), 3.65+0.55*cos(9*u+1), -18+11*u+1
+mob LeftFire2 Blaze
+pose LeftFire2 -13.1+0.65*sin(4*u+2), 3.65+0.55*cos(9*u+2), -18+11*u+2
+mob LeftFire3 Blaze
+pose LeftFire3 -16.3+0.65*sin(4*u+3), 3.65+0.55*cos(9*u+3), -18+11*u+0
+mob LeftFire4 Blaze
+pose LeftFire4 -19.5+0.65*sin(4*u+4), 3.65+0.55*cos(9*u+4), -18+11*u+1
+mob Right0_0 Skeleton
+pose Right0_0 6.6+0.16*cos(1+5*u), 0, counter-0+0.18*sin(1+7*u)
+mob Right0_1 Creeper
+pose Right0_1 8.01+0.16*cos(4+5*u), 0, counter--0.178+0.18*sin(4+7*u)
+mob Right0_2 Pigman
+pose Right0_2 9.42+0.16*cos(7+5*u), 0, counter--0.041+0.18*sin(7+7*u)
+mob Right0_3 Skeleton
+pose Right0_3 10.83+0.16*cos(10+5*u), 0, counter-0.341+0.18*sin(10+7*u)
+mob Right0_4 Zombie
+pose Right0_4 12.24+0.16*cos(0+5*u), 0, counter-0.28+0.18*sin(0+7*u)
+mob Right0_5 Zombie
+pose Right0_5 13.65+0.16*cos(3+5*u), 0, counter-0.198+0.18*sin(3+7*u)
+mob Right0_6 Zombie
+pose Right0_6 15.06+0.16*cos(6+5*u), 0, counter--0.028+0.18*sin(6+7*u)
+mob Right0_7 Skeleton
+pose Right0_7 16.47+0.16*cos(9+5*u), 0, counter--0.024+0.18*sin(9+7*u)
+mob Right0_8 Zombie
+pose Right0_8 17.88+0.16*cos(12+5*u), 0, counter--0.018+0.18*sin(12+7*u)
+mob Right0_9 Zombie
+pose Right0_9 19.29+0.16*cos(2+5*u), 0, counter-0.33+0.18*sin(2+7*u)
+mob Right0_10 Skeleton
+pose Right0_10 20.7+0.16*cos(5+5*u), 0, counter-0.373+0.18*sin(5+7*u)
+mob Right1_0 Skeleton
+pose Right1_0 6.6+0.16*cos(8+5*u), 0, counter-1.4+0.18*sin(8+7*u)
+mob Right1_1 Skeleton
+pose Right1_1 8.01+0.16*cos(11+5*u), 0, counter-1.222+0.18*sin(11+7*u)
+mob Right1_2 Creeper
+pose Right1_2 9.42+0.16*cos(1+5*u), 0, counter-1.359+0.18*sin(1+7*u)
+mob Right1_3 Pigman
+pose Right1_3 10.83+0.16*cos(4+5*u), 0, counter-1.741+0.18*sin(4+7*u)
+mob Right1_4 Skeleton
+pose Right1_4 12.24+0.16*cos(7+5*u), 0, counter-1.68+0.18*sin(7+7*u)
+mob Right1_5 Zombie
+pose Right1_5 13.65+0.16*cos(10+5*u), 0, counter-1.598+0.18*sin(10+7*u)
+mob Right1_6 Zombie
+pose Right1_6 15.06+0.16*cos(0+5*u), 0, counter-1.372+0.18*sin(0+7*u)
+mob Right1_7 Zombie
+pose Right1_7 16.47+0.16*cos(3+5*u), 0, counter-1.376+0.18*sin(3+7*u)
+mob Right1_8 Skeleton
+pose Right1_8 17.88+0.16*cos(6+5*u), 0, counter-1.382+0.18*sin(6+7*u)
+mob Right1_9 Zombie
+pose Right1_9 19.29+0.16*cos(9+5*u), 0, counter-1.73+0.18*sin(9+7*u)
+mob Right1_10 Zombie
+pose Right1_10 20.7+0.16*cos(12+5*u), 0, counter-1.773+0.18*sin(12+7*u)
+mob Right2_0 Zombie
+pose Right2_0 6.6+0.16*cos(2+5*u), 0, counter-2.8+0.18*sin(2+7*u)
+mob Right2_1 Skeleton
+pose Right2_1 8.01+0.16*cos(5+5*u), 0, counter-2.622+0.18*sin(5+7*u)
+mob Right2_2 Skeleton
+pose Right2_2 9.42+0.16*cos(8+5*u), 0, counter-2.759+0.18*sin(8+7*u)
+mob Right2_3 Creeper
+pose Right2_3 10.83+0.16*cos(11+5*u), 0, counter-3.141+0.18*sin(11+7*u)
+mob Right2_4 Pigman
+pose Right2_4 12.24+0.16*cos(1+5*u), 0, counter-3.08+0.18*sin(1+7*u)
+mob Right2_5 Skeleton
+pose Right2_5 13.65+0.16*cos(4+5*u), 0, counter-2.998+0.18*sin(4+7*u)
+mob Right2_6 Zombie
+pose Right2_6 15.06+0.16*cos(7+5*u), 0, counter-2.772+0.18*sin(7+7*u)
+mob Right2_7 Zombie
+pose Right2_7 16.47+0.16*cos(10+5*u), 0, counter-2.776+0.18*sin(10+7*u)
+mob Right2_8 Zombie
+pose Right2_8 17.88+0.16*cos(0+5*u), 0, counter-2.782+0.18*sin(0+7*u)
+mob Right2_9 Skeleton
+pose Right2_9 19.29+0.16*cos(3+5*u), 0, counter-3.13+0.18*sin(3+7*u)
+mob Right2_10 Zombie
+pose Right2_10 20.7+0.16*cos(6+5*u), 0, counter-3.173+0.18*sin(6+7*u)
+mob Right3_0 Zombie
+pose Right3_0 6.6+0.16*cos(9+5*u), 0, counter-4.2+0.18*sin(9+7*u)
+mob Right3_1 Zombie
+pose Right3_1 8.01+0.16*cos(12+5*u), 0, counter-4.022+0.18*sin(12+7*u)
+mob Right3_2 Skeleton
+pose Right3_2 9.42+0.16*cos(2+5*u), 0, counter-4.159+0.18*sin(2+7*u)
+mob Right3_3 Skeleton
+pose Right3_3 10.83+0.16*cos(5+5*u), 0, counter-4.541+0.18*sin(5+7*u)
+mob Right3_4 Creeper
+pose Right3_4 12.24+0.16*cos(8+5*u), 0, counter-4.48+0.18*sin(8+7*u)
+mob Right3_5 Pigman
+pose Right3_5 13.65+0.16*cos(11+5*u), 0, counter-4.398+0.18*sin(11+7*u)
+mob Right3_6 Skeleton
+pose Right3_6 15.06+0.16*cos(1+5*u), 0, counter-4.172+0.18*sin(1+7*u)
+mob Right3_7 Zombie
+pose Right3_7 16.47+0.16*cos(4+5*u), 0, counter-4.176+0.18*sin(4+7*u)
+mob Right3_8 Zombie
+pose Right3_8 17.88+0.16*cos(7+5*u), 0, counter-4.182+0.18*sin(7+7*u)
+mob Right3_9 Zombie
+pose Right3_9 19.29+0.16*cos(10+5*u), 0, counter-4.53+0.18*sin(10+7*u)
+mob Right3_10 Skeleton
+pose Right3_10 20.7+0.16*cos(0+5*u), 0, counter-4.573+0.18*sin(0+7*u)
+mob Right4_0 Skeleton
+pose Right4_0 6.6+0.16*cos(3+5*u), 0, counter-5.6+0.18*sin(3+7*u)
+mob Right4_1 Zombie
+pose Right4_1 8.01+0.16*cos(6+5*u), 0, counter-5.422+0.18*sin(6+7*u)
+mob Right4_2 Zombie
+pose Right4_2 9.42+0.16*cos(9+5*u), 0, counter-5.559+0.18*sin(9+7*u)
+mob Right4_3 Skeleton
+pose Right4_3 10.83+0.16*cos(12+5*u), 0, counter-5.941+0.18*sin(12+7*u)
+mob Right4_4 Skeleton
+pose Right4_4 12.24+0.16*cos(2+5*u), 0, counter-5.88+0.18*sin(2+7*u)
+mob Right4_5 Creeper
+pose Right4_5 13.65+0.16*cos(5+5*u), 0, counter-5.798+0.18*sin(5+7*u)
+mob Right4_6 Pigman
+pose Right4_6 15.06+0.16*cos(8+5*u), 0, counter-5.572+0.18*sin(8+7*u)
+mob Right4_7 Skeleton
+pose Right4_7 16.47+0.16*cos(11+5*u), 0, counter-5.576+0.18*sin(11+7*u)
+mob Right4_8 Zombie
+pose Right4_8 17.88+0.16*cos(1+5*u), 0, counter-5.582+0.18*sin(1+7*u)
+mob Right4_9 Zombie
+pose Right4_9 19.29+0.16*cos(4+5*u), 0, counter-5.93+0.18*sin(4+7*u)
+mob Right4_10 Zombie
+pose Right4_10 20.7+0.16*cos(7+5*u), 0, counter-5.973+0.18*sin(7+7*u)
+mob RightFire0 Blaze
+pose RightFire0 6.7+0.65*sin(4*u+0), 3.65+0.55*cos(9*u+0), -18+11*u+0
+mob RightFire1 Blaze
+pose RightFire1 9.9+0.65*sin(4*u+1), 3.65+0.55*cos(9*u+1), -18+11*u+1
+mob RightFire2 Blaze
+pose RightFire2 13.1+0.65*sin(4*u+2), 3.65+0.55*cos(9*u+2), -18+11*u+2
+mob RightFire3 Blaze
+pose RightFire3 16.3+0.65*sin(4*u+3), 3.65+0.55*cos(9*u+3), -18+11*u+0
+mob RightFire4 Blaze
+pose RightFire4 19.5+0.65*sin(4*u+4), 3.65+0.55*cos(9*u+4), -18+11*u+1
+
+// Volley from the defenders followed by a return from both wings.
+let pHigh0 = (t-49)/54
+projectile High0 SkeletonArrow
+pose High0 -2.7+0.85*pHigh0, 8*(1-pHigh0)+32*pHigh0*(1-pHigh0), -18+25*pHigh0
+show High0 off
+at 49 show High0 on
+at 103 show High0 off
+let pHigh1 = (t-56)/54
+projectile High1 SkeletonArrow
+pose High1 2.7-0.85*pHigh1, 8*(1-pHigh1)+32*pHigh1*(1-pHigh1), -18+25*pHigh1
+show High1 off
+at 56 show High1 on
+at 110 show High1 off
+let pHigh2 = (t-54)/54
+projectile High2 SkeletonArrow
+pose High2 -6.1+0.85*pHigh2, 8*(1-pHigh2)+32*pHigh2*(1-pHigh2), -18+25*pHigh2
+show High2 off
+at 54 show High2 on
+at 108 show High2 off
+let pHigh3 = (t-52)/54
+projectile High3 SkeletonArrow
+pose High3 6.1-0.85*pHigh3, 8*(1-pHigh3)+32*pHigh3*(1-pHigh3), -18+25*pHigh3
+show High3 off
+at 52 show High3 on
+at 106 show High3 off
+let pHigh4 = (t-50)/54
+projectile High4 SkeletonArrow
+pose High4 -9.5+0.85*pHigh4, 8*(1-pHigh4)+32*pHigh4*(1-pHigh4), -18+25*pHigh4
+show High4 off
+at 50 show High4 on
+at 104 show High4 off
+let pHigh5 = (t-57)/54
+projectile High5 SkeletonArrow
+pose High5 9.5-0.85*pHigh5, 8*(1-pHigh5)+32*pHigh5*(1-pHigh5), -18+25*pHigh5
+show High5 off
+at 57 show High5 on
+at 111 show High5 off
+let pHigh6 = (t-55)/54
+projectile High6 SkeletonArrow
+pose High6 -12.9+0.85*pHigh6, 8*(1-pHigh6)+32*pHigh6*(1-pHigh6), -18+25*pHigh6
+show High6 off
+at 55 show High6 on
+at 109 show High6 off
+let pHigh7 = (t-53)/54
+projectile High7 SkeletonArrow
+pose High7 12.9-0.85*pHigh7, 8*(1-pHigh7)+32*pHigh7*(1-pHigh7), -18+25*pHigh7
+show High7 off
+at 53 show High7 on
+at 107 show High7 off
+let pHigh8 = (t-51)/54
+projectile High8 SkeletonArrow
+pose High8 -16.3+0.85*pHigh8, 8*(1-pHigh8)+32*pHigh8*(1-pHigh8), -18+25*pHigh8
+show High8 off
+at 51 show High8 on
+at 105 show High8 off
+let pHigh9 = (t-49)/54
+projectile High9 SkeletonArrow
+pose High9 16.3-0.85*pHigh9, 8*(1-pHigh9)+32*pHigh9*(1-pHigh9), -18+25*pHigh9
+show High9 off
+at 49 show High9 on
+at 103 show High9 off
+let pReturn0 = (t-81)/36
+projectile Return0 Arrow
+pose Return0 -2.7+0.85*pReturn0, 1.4*(1-pReturn0)+18*pReturn0*(1-pReturn0), 6-17*pReturn0
+show Return0 off
+at 81 show Return0 on
+at 117 show Return0 off
+let pReturn1 = (t-88)/36
+projectile Return1 Arrow
+pose Return1 2.7-0.85*pReturn1, 1.4*(1-pReturn1)+18*pReturn1*(1-pReturn1), 6-17*pReturn1
+show Return1 off
+at 88 show Return1 on
+at 124 show Return1 off
+let pReturn2 = (t-86)/36
+projectile Return2 Arrow
+pose Return2 -6.1+0.85*pReturn2, 1.4*(1-pReturn2)+18*pReturn2*(1-pReturn2), 6-17*pReturn2
+show Return2 off
+at 86 show Return2 on
+at 122 show Return2 off
+let pReturn3 = (t-84)/36
+projectile Return3 Arrow
+pose Return3 6.1-0.85*pReturn3, 1.4*(1-pReturn3)+18*pReturn3*(1-pReturn3), 6-17*pReturn3
+show Return3 off
+at 84 show Return3 on
+at 120 show Return3 off
+let pReturn4 = (t-82)/36
+projectile Return4 Arrow
+pose Return4 -9.5+0.85*pReturn4, 1.4*(1-pReturn4)+18*pReturn4*(1-pReturn4), 6-17*pReturn4
+show Return4 off
+at 82 show Return4 on
+at 118 show Return4 off
+let pReturn5 = (t-89)/36
+projectile Return5 Arrow
+pose Return5 9.5-0.85*pReturn5, 1.4*(1-pReturn5)+18*pReturn5*(1-pReturn5), 6-17*pReturn5
+show Return5 off
+at 89 show Return5 on
+at 125 show Return5 off
+let pReturn6 = (t-87)/36
+projectile Return6 Arrow
+pose Return6 -12.9+0.85*pReturn6, 1.4*(1-pReturn6)+18*pReturn6*(1-pReturn6), 6-17*pReturn6
+show Return6 off
+at 87 show Return6 on
+at 123 show Return6 off
+let pReturn7 = (t-85)/36
+projectile Return7 Arrow
+pose Return7 12.9-0.85*pReturn7, 1.4*(1-pReturn7)+18*pReturn7*(1-pReturn7), 6-17*pReturn7
+show Return7 off
+at 85 show Return7 on
+at 121 show Return7 off
+let pReturn8 = (t-83)/36
+projectile Return8 Arrow
+pose Return8 -16.3+0.85*pReturn8, 1.4*(1-pReturn8)+18*pReturn8*(1-pReturn8), 6-17*pReturn8
+show Return8 off
+at 83 show Return8 on
+at 119 show Return8 off
+let pReturn9 = (t-81)/36
+projectile Return9 Arrow
+pose Return9 16.3-0.85*pReturn9, 1.4*(1-pReturn9)+18*pReturn9*(1-pReturn9), 6-17*pReturn9
+show Return9 off
+at 81 show Return9 on
+at 117 show Return9 off
+let pLow0 = (t-113)/34
+projectile Low0 SkeletonArrow
+pose Low0 -2.7+0.85*pLow0, 1.4*(1-pLow0)+9.6*pLow0*(1-pLow0), -7+7*pLow0
+show Low0 off
+at 113 show Low0 on
+at 147 show Low0 off
+let pLow1 = (t-120)/34
+projectile Low1 SkeletonArrow
+pose Low1 2.7-0.85*pLow1, 1.4*(1-pLow1)+9.6*pLow1*(1-pLow1), -7+7*pLow1
+show Low1 off
+at 120 show Low1 on
+at 154 show Low1 off
+let pLow2 = (t-118)/34
+projectile Low2 SkeletonArrow
+pose Low2 -6.1+0.85*pLow2, 1.4*(1-pLow2)+9.6*pLow2*(1-pLow2), -7+7*pLow2
+show Low2 off
+at 118 show Low2 on
+at 152 show Low2 off
+let pLow3 = (t-116)/34
+projectile Low3 SkeletonArrow
+pose Low3 6.1-0.85*pLow3, 1.4*(1-pLow3)+9.6*pLow3*(1-pLow3), -7+7*pLow3
+show Low3 off
+at 116 show Low3 on
+at 150 show Low3 off
+let pLow4 = (t-114)/34
+projectile Low4 SkeletonArrow
+pose Low4 -9.5+0.85*pLow4, 1.4*(1-pLow4)+9.6*pLow4*(1-pLow4), -7+7*pLow4
+show Low4 off
+at 114 show Low4 on
+at 148 show Low4 off
+let pLow5 = (t-121)/34
+projectile Low5 SkeletonArrow
+pose Low5 9.5-0.85*pLow5, 1.4*(1-pLow5)+9.6*pLow5*(1-pLow5), -7+7*pLow5
+show Low5 off
+at 121 show Low5 on
+at 155 show Low5 off
+let pLow6 = (t-119)/34
+projectile Low6 SkeletonArrow
+pose Low6 -12.9+0.85*pLow6, 1.4*(1-pLow6)+9.6*pLow6*(1-pLow6), -7+7*pLow6
+show Low6 off
+at 119 show Low6 on
+at 153 show Low6 off
+let pLow7 = (t-117)/34
+projectile Low7 SkeletonArrow
+pose Low7 12.9-0.85*pLow7, 1.4*(1-pLow7)+9.6*pLow7*(1-pLow7), -7+7*pLow7
+show Low7 off
+at 117 show Low7 on
+at 151 show Low7 off
+let pLow8 = (t-115)/34
+projectile Low8 SkeletonArrow
+pose Low8 -16.3+0.85*pLow8, 1.4*(1-pLow8)+9.6*pLow8*(1-pLow8), -7+7*pLow8
+show Low8 off
+at 115 show Low8 on
+at 149 show Low8 off
+let pLow9 = (t-113)/34
+projectile Low9 SkeletonArrow
+pose Low9 16.3-0.85*pLow9, 1.4*(1-pLow9)+9.6*pLow9*(1-pLow9), -7+7*pLow9
+show Low9 off
+at 113 show Low9 on
+at 147 show Low9 off
