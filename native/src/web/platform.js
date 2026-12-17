@@ -109,6 +109,13 @@ export function screen(name, activity, unsaved, resting) {
     else canvas.removeAttribute('aria-description')
   }
 }
+// Only the loopback launcher provides a server hint. Never read invites from a URL.
+export function lan_server() {
+  const server = document.querySelector('meta[name="rustcraft-lan"]')?.content
+  const hint = document.getElementById('local-server')
+  if (server && hint) hint.textContent = 'To switch LAN servers, restart the local launcher with the new address.'
+  return server
+}
 export function home() { location.assign('/') }
 export function screenshot() {
   const a = document.createElement('a')

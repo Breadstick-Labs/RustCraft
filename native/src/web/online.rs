@@ -9,9 +9,24 @@ use rustcraft_net::{
     COLLECTION_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL, Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
-use wasm_bindgen::{JsCast, closure::Closure};
+use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
 use web_sys::{MessageEvent, WebSocket};
 use web_time::{Duration, Instant};
+
+mod address;
+
+#[wasm_bindgen(module = "/src/web/platform.js")]
+extern "C" {
+    fn lan_server() -> Option<String>;
+}
+
+fn local_page() -> bool {
+    web_sys::window().is_some_and(|window| {
+        window.is_secure_context()
+            && web_sys::Url::new(&window.origin())
+                .is_ok_and(|page| address::local_page(&page.protocol(), &page.hostname()))
+    })
+}
 
 enum Phase {
     Challenge,
@@ -58,12 +73,7 @@ impl Connection {
         let url = web_sys::Url::new(addr)
             .ok()
             .context("Enter a WebSocket URL")?;
-        ensure!(
-            url.protocol() == "wss:"
-                || (url.protocol() == "ws:"
-                    && matches!(url.hostname().as_str(), "localhost" | "127.0.0.1")),
-            "Use wss:// for remote games or ws:// on this computer"
-        );
+        address::check(&url.protocol(), &url.hostname(), menu.local)?;
         ensure!(
             url.username().is_empty()
                 && url.password().is_empty()
@@ -86,7 +96,7 @@ impl Connection {
             signature: vec![],
             skin: menu.skin.clone(),
         };
-        Self::open(addr, Box::new(key), hello)
+        Self::open(&url.href(), Box::new(key), hello)
     }
 
     fn open(addr: &str, key: Box<SigningKey>, hello: Hello) -> Result<Self> {
@@ -142,7 +152,7 @@ impl Connection {
                         );
                     }
                     bail!(
-                        "Cannot reach the local server. Check the browser port and allow local network access."
+                        "Cannot reach the server. Check the WebSocket address, firewall and local network permission."
                     );
                 }
                 bail!("Disconnected from the server.");
@@ -253,28 +263,29 @@ pub struct Online {
     pub skin: Vec<u8>,
     name: String,
     address: String,
+    local: bool,
     code: String,
     connection: Option<Connection>,
-    notice: String,
 }
 
 impl Online {
     pub fn new(_: &Path) -> Self {
+        let local = local_page();
+        let preset = if local { lan_server() } else { None };
         Self {
             open: false,
             playing: false,
             skin: vec![],
             name: "Explorer".into(),
-            address: "ws://127.0.0.1:45211".into(),
+            local,
+            address: preset.unwrap_or_else(|| "ws://127.0.0.1:45211".into()),
             code: String::new(),
             connection: None,
-            notice: String::new(),
         }
     }
     pub fn show(&mut self) {
         self.open = true;
         self.code.clear();
-        self.notice.clear();
     }
     pub fn leave(&mut self) {
         self.connection = None;
@@ -291,8 +302,7 @@ impl Online {
             }
             Err(e) => {
                 self.leave();
-                self.notice = e.to_string();
-                vec![Update::Closed(self.notice.clone())]
+                vec![Update::Closed(e.to_string())]
             }
         }
     }
@@ -312,7 +322,7 @@ impl Online {
         chat.push_back(text);
         true
     }
-    pub fn join_menu(&mut self, ui: &mut egui::Ui) {
+    pub fn join_menu(&mut self, ui: &mut egui::Ui, error: &mut String) {
         let back = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
         ui.heading("Join game");
         ui.add_space(4.);
@@ -321,7 +331,11 @@ impl Online {
             ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY));
             ui.label("Server WebSocket URL");
             ui.add(egui::TextEdit::singleline(&mut self.address).desired_width(f32::INFINITY));
-            ui.label("Use wss:// for a remote server. You can join from the browser, but hosting requires a desktop or dedicated server.");
+            ui.label(if self.local {
+                "Use ws:// with a private IPv4 address only on a trusted LAN. The invite and game traffic are unencrypted. Use wss:// elsewhere."
+            } else {
+                "Use wss:// for a remote server. To join a trusted LAN over ws://, run scripts/lan-browser.py on this computer. See the server guide."
+            });
             ui.label("Private join code (optional)");
             let code = ui.add(
                 egui::TextEdit::singleline(&mut self.code)
@@ -333,22 +347,21 @@ impl Online {
             ui.columns(2, |cols| {
                 if cols[0].button("Back").clicked() || back {
                     self.open = false;
+                    error.clear();
                 } else if crate::game_app::primary(&mut cols[1], "Connect") || submit {
                     match Connection::connect(self) {
                         Ok(c) => {
                             self.connection = Some(c);
-                            self.notice = "Connecting…".into();
+                            error.clear();
                         }
-                        Err(e) => self.notice = e.to_string(),
+                        Err(e) => *error = e.to_string(),
                     }
                 }
             });
         } else if ui.button("Cancel").clicked() || back {
             self.leave();
-            self.notice.clear();
-        }
-        if !self.notice.is_empty() {
-            ui.label(&self.notice);
+        } else {
+            ui.label("Connecting…");
         }
     }
 }

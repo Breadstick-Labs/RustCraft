@@ -153,7 +153,7 @@ docker compose exec server cat /data/join-code
 
 From a source checkout, use `docker compose up -d --build --wait` for the first command to build locally. In **Join game**, paste the code into **Private join code**, enter `127.0.0.1:45210` in **Direct IP and UDP port** and choose **Direct connect**. The separate **Join by code** button uses a directory. Run `docker compose down` to save and stop. Keep the same project folder and volume to resume.
 
-In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. On a phone, tablet or another computer use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Download the [settings template](server.env.example) separately.
+In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. From a second computer on a trusted LAN, use the [local browser launcher](docs/server.md#join-a-trusted-lan-without-a-certificate) to connect over unencrypted `ws://` without a certificate. For phones, tablets or the published site on a different device, use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Download the [settings template](server.env.example) separately.
 
 ### Run without Docker
 

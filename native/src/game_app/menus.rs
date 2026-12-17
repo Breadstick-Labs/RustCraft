@@ -152,7 +152,7 @@ impl Desktop {
             Menu::Fallen => self.fallen_menu(ui),
             Menu::Paused => self.pause_menu(ui, ctx),
             #[cfg(target_arch = "wasm32")]
-            Menu::Multiplayer => self.online.join_menu(ui),
+            Menu::Multiplayer => self.online.join_menu(ui, &mut self.error),
             #[cfg(not(target_arch = "wasm32"))]
             Menu::Multiplayer => return,
             Menu::Title | Menu::Play => return,
@@ -421,6 +421,7 @@ impl Desktop {
         }
         #[cfg(target_arch = "wasm32")]
         if title_button(ui, "Join game", false) {
+            self.error.clear();
             self.online.show();
             self.menu = Menu::Multiplayer;
         }
