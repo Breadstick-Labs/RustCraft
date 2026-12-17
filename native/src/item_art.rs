@@ -114,7 +114,9 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         21 | 22 => [69, 102, 168],
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         35 => DYES[(meta as usize) & 15],
-        251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
+        159 => rustcraft_voxel::maps::TERRACOTTA[meta as usize & 15],
+        172 => rustcraft_voxel::maps::TERRACOTTA[16],
+        235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
         37 => GOLD,
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
         45 | 108 => [177, 95, 72],
@@ -129,7 +131,17 @@ const STATES: usize = rustcraft_voxel::Block::ALL.len();
 // Three faces per state, sixteen 16px tiles per row. Power-of-two
 // growth keeps nearest sampling stable on existing icons when new
 // states are appended, even when the texture has to double in height.
-const ICON_HEIGHT: usize = (STATES * 3).next_power_of_two();
+// Glazed motifs use a fourth rotation, shared by the four placed
+// directions of a given color.
+const ICON_HEIGHT: usize = (STATES * 3 + 16).next_power_of_two();
+
+fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
+    if face == 3 && block.launch_id() == 235 {
+        STATES * 3 + usize::from(block.variant())
+    } else {
+        block as usize * 3 + face
+    }
+}
 struct Icons {
     atlas: egui::TextureHandle,
     visible: [bool; STATES],
@@ -154,23 +166,33 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let mut out = image::RgbaImage::new(256, ICON_HEIGHT as u32);
     let mut visible = [false; STATES];
     let variants = crate::textures::variants::row(pixels);
+    let glaze = crate::textures::glaze::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
         let flat = flat_icon_face(block);
-        for face in 0..3 {
+        let glazed = block.launch_id() == 235;
+        for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
             let tile = packed & 511;
-            let (pixels, src) = if tile >= crate::textures::variants::START {
+            let motif = crate::textures::glaze::decode(tile);
+            let (pixels, src) = if motif.is_some() {
+                (&glaze, tile)
+            } else if tile >= crate::textures::variants::START {
                 (&variants, tile - crate::textures::variants::START)
             } else {
                 (pixels, tile)
             };
-            let dest = id as u32 * 3 + face;
+            let dest = icon_tile(block, face as usize) as u32;
             let mut painted = false;
             for y in 0..16 {
                 for x in 0..16 {
-                    let mut pixel = pixels[(src % 16 * 16 + x, src / 16 * 16 + y)];
+                    let source = if let Some((color, turn)) = motif {
+                        crate::textures::glaze::texel(color, turn, x, y)
+                    } else {
+                        (src % 16 * 16 + x, src / 16 * 16 + y)
+                    };
+                    let mut pixel = pixels[source];
                     painted |= pixel[3] != 0;
                     if packed & crate::terrain::VARIANT_TINT != 0 {
                         pixel = crate::textures::variants::tint(pixel, block);
@@ -225,13 +247,16 @@ impl BlockIcon {
     // Variant tiles may start on any column, including a single shared
     // plant tile. Resolve from the same assignments as the game mesh.
     pub fn face(&self, tile: u32) -> usize {
+        if let Some((_, turn)) = crate::textures::glaze::decode(tile & 511) {
+            return turn as usize;
+        }
         (0..3)
             .find(|&i| crate::terrain::face_tile(self.block, i) & 511 == tile & 511)
             .unwrap_or(0) as usize
     }
 
     pub fn uv(&self, face: usize, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        let tile = self.block as usize * 3 + face;
+        let tile = icon_tile(self.block, face);
         Rect::from_min_size(
             egui::pos2(
                 ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
@@ -612,4 +637,67 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
         }
     }
     assert_eq!(seen.len(), 64);
+}
+
+#[test]
+fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
+    use crate::{
+        terrain,
+        textures::{Look, glaze},
+    };
+    use rustcraft_voxel::Block;
+    let mut selectors = std::collections::BTreeSet::new();
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let motifs = glaze::row(&pack);
+        for color in 0..16 {
+            let stack = rustcraft_survival::Stack {
+                id: 235,
+                meta: color,
+                count: 1,
+            };
+            let block = Block::from_item(235, color).unwrap();
+            let icon = BlockIcon {
+                texture: egui::TextureId::default(),
+                block,
+            };
+            assert!(visible[block as usize]);
+            for rotation in 0..4 {
+                let selector = terrain::face_tile(block, rotation);
+                selectors.insert(selector);
+                assert!(matches!(selector, 434..=479 | 481..=498));
+                let index = selector - 434 - u32::from(selector > 480);
+                assert_eq!(index, u32::from(block.variant()) + 16 * rotation);
+                let face = icon.face(selector | terrain::MINIATURE | (511 << 9));
+                assert_eq!(face as u32, rotation);
+                let target = icon_tile(block, face) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        // The shader reads one of the sixteen physical tiles
+                        // at y=400. Evaluate the four turns independently.
+                        let (mut u, mut v) = (x, y);
+                        for _ in 0..index / 16 {
+                            (u, v) = (v, 15 - u);
+                        }
+                        let texel = motifs[((index % 16) * 16 + u, v)];
+                        assert_eq!(texel[3], 255);
+                        assert_eq!(icons[(target % 16 * 16 + x, target / 16 * 16 + y)], texel);
+                    }
+                }
+            }
+            let mut model = Vec::new();
+            crate::avatars::miniature(&mut model, [1., 2., 3.], 0.8, stack);
+            assert_eq!(model.len(), 36);
+            for (i, face) in model.as_chunks::<6>().0.iter().enumerate() {
+                let turn = terrain::face_index(block, i / 2, i % 2 == 1);
+                let selector = terrain::face_tile(block, turn);
+                assert!(
+                    face.iter()
+                        .all(|v| v.tile & 511 == selector && v.tile & terrain::MINIATURE != 0)
+                );
+            }
+        }
+    }
+    assert_eq!(selectors.len(), 64);
 }

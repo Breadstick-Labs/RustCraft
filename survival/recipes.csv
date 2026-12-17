@@ -53,3 +53,36 @@ CP013,shapeless,,,252:12:8,Brown Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0
 CP014,shapeless,,,252:13:8,Green Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:2:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Green Dye
 CP015,shapeless,,,252:14:8,Red Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:1:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Red Dye
 CP016,shapeless,,,252:15:8,Black Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:0:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Black Dye
+FT001,furnace,,,172:0:1,Terracotta,82:0:1,Clay Block
+TC001,shaped,3,3,159:0:8,White Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:15:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | White Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC002,shaped,3,3,159:1:8,Orange Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:14:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Orange Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC003,shaped,3,3,159:2:8,Magenta Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:13:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Magenta Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC004,shaped,3,3,159:3:8,Light Blue Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:12:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Light Blue Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC005,shaped,3,3,159:4:8,Yellow Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:11:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Yellow Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC006,shaped,3,3,159:5:8,Lime Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:10:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Lime Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC007,shaped,3,3,159:6:8,Pink Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:9:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Pink Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC008,shaped,3,3,159:7:8,Gray Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:8:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Gray Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC009,shaped,3,3,159:8:8,Light Gray Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:7:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Light Gray Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC010,shaped,3,3,159:9:8,Cyan Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:6:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Cyan Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC011,shaped,3,3,159:10:8,Purple Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:5:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Purple Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC012,shaped,3,3,159:11:8,Blue Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:4:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Blue Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC013,shaped,3,3,159:12:8,Brown Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:3:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Brown Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC014,shaped,3,3,159:13:8,Green Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:2:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Green Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC015,shaped,3,3,159:14:8,Red Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:1:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Red Dye | Terracotta / Terracotta | Terracotta | Terracotta
+TC016,shaped,3,3,159:15:8,Black Terracotta,172:0:1 | 172:0:1 | 172:0:1 / 172:0:1 | 351:0:1 | 172:0:1 / 172:0:1 | 172:0:1 | 172:0:1,Terracotta | Terracotta | Terracotta / Terracotta | Black Dye | Terracotta / Terracotta | Terracotta | Terracotta
+FG001,furnace,,,235:0:1,White Glazed Terracotta,159:0:1,White Terracotta
+FG002,furnace,,,235:1:1,Orange Glazed Terracotta,159:1:1,Orange Terracotta
+FG003,furnace,,,235:2:1,Magenta Glazed Terracotta,159:2:1,Magenta Terracotta
+FG004,furnace,,,235:3:1,Light Blue Glazed Terracotta,159:3:1,Light Blue Terracotta
+FG005,furnace,,,235:4:1,Yellow Glazed Terracotta,159:4:1,Yellow Terracotta
+FG006,furnace,,,235:5:1,Lime Glazed Terracotta,159:5:1,Lime Terracotta
+FG007,furnace,,,235:6:1,Pink Glazed Terracotta,159:6:1,Pink Terracotta
+FG008,furnace,,,235:7:1,Gray Glazed Terracotta,159:7:1,Gray Terracotta
+FG009,furnace,,,235:8:1,Light Gray Glazed Terracotta,159:8:1,Light Gray Terracotta
+FG010,furnace,,,235:9:1,Cyan Glazed Terracotta,159:9:1,Cyan Terracotta
+FG011,furnace,,,235:10:1,Purple Glazed Terracotta,159:10:1,Purple Terracotta
+FG012,furnace,,,235:11:1,Blue Glazed Terracotta,159:11:1,Blue Terracotta
+FG013,furnace,,,235:12:1,Brown Glazed Terracotta,159:12:1,Brown Terracotta
+FG014,furnace,,,235:13:1,Green Glazed Terracotta,159:13:1,Green Terracotta
+FG015,furnace,,,235:14:1,Red Glazed Terracotta,159:14:1,Red Terracotta
+FG016,furnace,,,235:15:1,Black Glazed Terracotta,159:15:1,Black Terracotta

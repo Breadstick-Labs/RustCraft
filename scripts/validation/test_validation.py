@@ -224,6 +224,11 @@ class Probes(unittest.TestCase):
         with patch.dict(cycles["0/both"], longest=59464), self.assertRaisesRegex(ValueError, "longest"):
             run.validate_mining(cases, 306)
 
+    def test_smelting_distinguishes_exact_inputs_and_launch_wildcards(self):
+        self.assertEqual(run.smelt_key("17:-1:1"), "17")
+        for color in range(16):
+            self.assertEqual(run.smelt_key(f"159:{color}:1"), f"159:{color}")
+
     def test_content_compares_grid_metadata_quantities_and_fuel(self):
         items = [dict(id="7", reference_name="Tile", max_stack="2", max_damage_value="0", fuel_ticks="10")]
         rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",

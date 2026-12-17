@@ -159,7 +159,7 @@ fn every_smelting_recipe_handles_a_full_slot_and_restart_midway() {
             ..output
         };
         let mut f = Furnace {
-            input: Some(Stack::one(input)),
+            input: Some(input.stack),
             fuel: Some(Stack::one(263)),
             output: Some(full),
             ..Default::default()
@@ -180,13 +180,17 @@ fn every_smelting_recipe_handles_a_full_slot_and_restart_midway() {
             if tick < 200 {
                 assert_eq!(f.cook_ticks, tick);
                 assert!(f.output.is_none());
-                assert_eq!(f.input, Some(Stack::one(input)));
+                assert_eq!(f.input, Some(input.stack));
             }
         }
         assert_eq!(f.output, Some(output));
         assert!(f.input.is_none() && f.fuel.is_none());
         assert_eq!(f.cook_ticks, 0);
-        record("smelt", input, json!({"output":f.output,"ticks":completed}));
+        record(
+            "smelt",
+            super::smelt_key(input),
+            json!({"output":f.output,"ticks":completed}),
+        );
     }
 }
 

@@ -62,6 +62,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 119
             | 120 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
+            235 => ("push_only", PistonHeadEast, b, Air),
             _ => ("move", PistonHeadEast, b, b),
         };
         assert_eq!(
@@ -88,7 +89,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
         m.tick(&mut w, 1);
         assert_eq!(
             (read(&mut w, head), read(&mut w, end)),
-            (restored, Air),
+            (restored, if response == "push_only" { b } else { Air }),
             "{b:?} pull"
         );
         assert!(m.take_effects().is_empty(), "{b:?} duplicate harvest");

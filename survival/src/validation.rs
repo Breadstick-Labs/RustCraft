@@ -20,6 +20,15 @@ mod workshop;
 use serde::Serialize;
 use std::fmt::Display;
 
+pub(crate) fn smelt_key(input: crate::Ingredient) -> String {
+    let stack = input.stack;
+    if input == crate::Ingredient::any(stack.id) {
+        stack.id.to_string()
+    } else {
+        format!("{}:{}", stack.id, stack.meta)
+    }
+}
+
 pub(crate) fn record(group: &str, case: impl Display, facts: impl Serialize) {
     if std::env::var_os("RUSTCRAFT_REPORT").is_some() {
         let row = serde_json::json!({"group":group,"case":case.to_string(),"facts":facts});

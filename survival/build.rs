@@ -47,7 +47,7 @@ fn main() {
         .unwrap();
     }
     generated.push_str("];\npub static RECIPES: &[Recipe] = &[\n");
-    let mut furnace = String::from("pub static SMELTING: &[(u16, Stack)] = &[\n");
+    let mut furnace = String::from("pub static SMELTING: &[(Ingredient, Stack)] = &[\n");
     // Reuse a reference row to refine a launch recipe in place. For example,
     // C137 now requires oak. Keep the historical CSV and recipe order intact.
     let launch = fs::read_to_string(recipes).unwrap();
@@ -70,7 +70,9 @@ fn main() {
         let (id, meta, count) = token(raw_output);
         let output = format!("Stack {{ id:{id}, meta:{meta}, count:{count} }}");
         if kind == "furnace" {
-            writeln!(furnace, "({}, {output}),", token(raw_inputs).0).unwrap();
+            let (id, meta, count) = token(raw_inputs);
+            assert_eq!(count, 1, "Furnaces consume one input");
+            writeln!(furnace, "(Ingredient::new({id}, {meta}), {output}),").unwrap();
             continue;
         }
         let (width, height) = match kind {

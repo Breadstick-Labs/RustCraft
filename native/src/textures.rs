@@ -7,6 +7,7 @@ pub(crate) mod concrete;
 mod currents;
 mod devices;
 mod geology;
+pub(crate) mod glaze;
 mod grove;
 mod look;
 mod millwater;
@@ -264,7 +265,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(HEIGHT + 16),
+        size: extent(HEIGHT + 32),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -291,18 +292,20 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         },
         extent(HEIGHT),
     );
-    let mut destination = texture.as_image_copy();
-    destination.origin.y = HEIGHT;
-    queue.write_texture(
-        destination,
-        variants::row(pixels).as_raw(),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(WIDTH * 4),
-            rows_per_image: None,
-        },
-        extent(16),
-    );
+    for (offset, row) in [(0, variants::row(pixels)), (16, glaze::row(pixels))] {
+        let mut destination = texture.as_image_copy();
+        destination.origin.y = HEIGHT + offset;
+        queue.write_texture(
+            destination,
+            row.as_raw(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(WIDTH * 4),
+                rows_per_image: None,
+            },
+            extent(16),
+        );
+    }
 }
 #[cfg(test)]
 mod tests {

@@ -71,6 +71,9 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some(facing) = block.glaze_turn() {
+        return crate::textures::glaze::turn(facing, axis, positive);
+    }
     let direction = if positive { 1 } else { -1 };
     if let Some(front) = block.device_front() {
         return match (block.launch_id(), front[axis] * direction) {
@@ -95,6 +98,9 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if block.launch_id() == 235 {
+        return crate::textures::glaze::selector(block, face);
+    }
     if let Some(i) = crate::textures::variants::index(block, face) {
         return crate::textures::variants::START + i;
     }
@@ -106,6 +112,8 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     match block.launch_id() {
         0 => return 0,
+        159 | 172 => return VARIANT_TINT | (82 * 3 + face),
+        235 => return crate::textures::glaze::CLAY,
         251 => return VARIANT_TINT | 1,
         252 => return VARIANT_TINT | 2,
         _ => {}
@@ -184,7 +192,13 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             61 | 62 => [0.32, 0.34, 0.34],
             26 => [0.7, 0.18, 0.16],
             35 => [0.86, 0.87, 0.81],
-            id @ (251 | 252) => {
+            159 | 172 => rustcraft_voxel::maps::TERRACOTTA[if block.launch_id() == 172 {
+                16
+            } else {
+                usize::from(block.variant())
+            }]
+            .map(|v| f32::from(v) / 255.),
+            id @ (235 | 251 | 252) => {
                 crate::textures::concrete::pigment(id, block.variant()).map(|v| f32::from(v) / 255.)
             }
             10 | 11 => [0.97, 0.38, 0.07],

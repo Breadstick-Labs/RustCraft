@@ -466,7 +466,11 @@ def recipes(db, cases, links):
             target = material_page(links, output["id"], output.get("meta"))
             if not target:
                 continue
-            inputs = case["inputs"] if group == "craft" else [(int(key), -1)]
+            if group == "craft":
+                inputs = case["inputs"]
+            else:
+                item, _, meta = key.partition(":")
+                inputs = [(int(item), int(meta or -1))]
             ingredients = [(material_page(links, i, meta) or {}).get("key", "?") if i else None
                            for i, meta in inputs]
             occupied = [name for name in ingredients if name]

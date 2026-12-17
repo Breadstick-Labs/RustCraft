@@ -32,9 +32,9 @@ impl Plan {
         }
     }
 
-    fn smelt(&(id, output): &(u16, Stack)) -> Self {
+    fn smelt(&(input, output): &(Ingredient, Stack)) -> Self {
         let mut cells = [None; 9];
-        cells[0] = Some(Ingredient::any(id));
+        cells[0] = Some(input);
         Self {
             output,
             cells,

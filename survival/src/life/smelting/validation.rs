@@ -69,10 +69,18 @@ fn xp(a: &Explorer) -> u32 {
 
 #[test]
 fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
-    let rates = [2u32, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7];
-    assert_eq!(SMELTING.len(), rates.len());
+    let rates = [2u32, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7, 7]
+        .into_iter()
+        .chain([2; 16]);
+    assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
-        let (mut l, mut w, mut a, mut b) = start(stack(input, 20), stack(263, 3));
+        let (mut l, mut w, mut a, mut b) = start(
+            Stack {
+                count: 20,
+                ..input.stack
+            },
+            stack(263, 3),
+        );
         advance(&mut l, &mut w, 199);
         assert!(l.furnace_xp.is_empty());
         assert!(l.forge(SITE).output.is_none());
@@ -137,7 +145,7 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         assert!(l.encounter.view(AIM.feet).rewards.is_empty());
         record(
             "smelt_xp",
-            input,
+            crate::validation::smelt_key(input),
             json!({"output":output,"items":20,"ticks":4000,"burn_left":801,
            "first_items":7,"second_items":13,"first_xp":xp(&a),"second_xp":xp(&b),"total_xp":rate}),
         );
@@ -274,12 +282,21 @@ fn a_legacy_stack_has_no_retroactive_payout_even_if_new_items_are_appended() {
 fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
     let inputs: Vec<_> = SMELTING
         .iter()
-        .flat_map(|&(id, product)| {
-            (0..if id == 17 { 3 } else { 1 })
-                .map(move |meta| (Stack { id, meta, count: 1 }, product))
+        .flat_map(|&(input, product)| {
+            let stack = input.stack;
+            let count = if stack.id == 17 { 3 } else { 1 };
+            (0..count).map(move |offset| {
+                (
+                    Stack {
+                        meta: stack.meta + offset,
+                        ..stack
+                    },
+                    product,
+                )
+            })
         })
         .collect();
-    assert_eq!(inputs.len(), 17);
+    assert_eq!(inputs.len(), 34);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -341,7 +358,8 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     })
                 );
                 assert_eq!(f.burn_left, stop);
-                let changed = old.id != new.id && !ignored;
+                let changed =
+                    (old.id != new.id || old.id == 159 && old.meta != new.meta) && !ignored;
                 assert_eq!(f.cook_ticks, if changed { 0 } else { 199 });
                 l = reload(&l);
                 advance(&mut l, &mut w, 1);
@@ -363,15 +381,15 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 17, 272)
+                (0, 34, 1122)
             } else {
-                (266, 23, 0)
+                (1116, 40, 0)
             }
         );
         record(
             "smelt_swap",
             route,
-            json!({"pairs":289,"reset":reset,"kept":kept,"rejected":rejected,"prior_ticks":199}),
+            json!({"pairs":1156,"reset":reset,"kept":kept,"rejected":rejected,"prior_ticks":199}),
         );
     }
 }

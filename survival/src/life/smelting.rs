@@ -2,19 +2,19 @@
 //! there between collections, so splitting a stack cannot change its yield.
 use super::*;
 
-// All fifteen products have exact integer rates in twentieths of a point.
+// All products have exact integer rates in twentieths of a point.
 // At most one stack and a fractional point can be outstanding at a time.
 const POINT: u16 = 20;
 
 pub(super) fn value(product: Stack, count: u8) -> u16 {
     let rate = match (product.id, product.meta) {
-        (1 | 20 | 263, 0) => 2,             // stone, glass, coal
-        (263, 1) => 3,                      // charcoal
-        (351, 4) => 4,                      // lapis
-        (336, 0) => 6,                      // brick
-        (320 | 350 | 364 | 366, 0) => 7,    // food
-        (265 | 331, 0) => 14,               // iron, redstone
-        (264 | 266, 0) | (351, 2) => POINT, // diamond, gold, green dye
+        (1 | 20 | 263, 0) | (235, 0..=15) => 2, // stone, glass, coal, glazed terracotta
+        (263, 1) => 3,                          // charcoal
+        (351, 4) => 4,                          // lapis
+        (336, 0) => 6,                          // brick
+        (172 | 320 | 350 | 364 | 366, 0) => 7,  // terracotta, food
+        (265 | 331, 0) => 14,                   // iron, redstone
+        (264 | 266, 0) | (351, 2) => POINT,     // diamond, gold, green dye
         _ => 0,
     };
     u16::from(count) * rate

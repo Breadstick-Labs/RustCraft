@@ -1,6 +1,6 @@
 //! Describe the current local or host snapshot. Reopening a menu isn't a completion event.
 use super::*;
-use rustcraft_survival::{SMELTING, alchemy::BrewingStand, item};
+use rustcraft_survival::{alchemy::BrewingStand, item};
 
 fn brew_status(b: &BrewingStand) -> String {
     let filled = b.bottles.iter().flatten().count();
@@ -49,7 +49,7 @@ fn furnace_status(f: &Furnace) -> &'static str {
             "Add input"
         };
     };
-    if SMELTING.binary_search_by_key(&input.id, |r| r.0).is_err() {
+    if Furnace::result_for(input).is_none() {
         "No recipe"
     } else if f.product().is_none() {
         "Take result"

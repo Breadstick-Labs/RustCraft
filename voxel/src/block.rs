@@ -532,6 +532,37 @@ materials! {
         PurpleConcretePowder, BlueConcretePowder, BrownConcretePowder,
         GreenConcretePowder, RedConcretePowder, BlackConcretePowder
     ],
+    Terracotta = 172 => [],
+    WhiteTerracotta = 159 => [
+        OrangeTerracotta, MagentaTerracotta, LightBlueTerracotta,
+        YellowTerracotta, LimeTerracotta, PinkTerracotta,
+        GrayTerracotta, LightGrayTerracotta, CyanTerracotta,
+        PurpleTerracotta, BlueTerracotta, BrownTerracotta,
+        GreenTerracotta, RedTerracotta, BlackTerracotta
+    ],
+    WhiteGlazedTerracotta = 235 => [
+        OrangeGlazedTerracotta, MagentaGlazedTerracotta, LightBlueGlazedTerracotta,
+        YellowGlazedTerracotta, LimeGlazedTerracotta, PinkGlazedTerracotta,
+        GrayGlazedTerracotta, LightGrayGlazedTerracotta, CyanGlazedTerracotta,
+        PurpleGlazedTerracotta, BlueGlazedTerracotta, BrownGlazedTerracotta,
+        GreenGlazedTerracotta, RedGlazedTerracotta, BlackGlazedTerracotta,
+        WhiteGlazedTerracottaEast, OrangeGlazedTerracottaEast, MagentaGlazedTerracottaEast,
+        LightBlueGlazedTerracottaEast, YellowGlazedTerracottaEast, LimeGlazedTerracottaEast,
+        PinkGlazedTerracottaEast, GrayGlazedTerracottaEast, LightGrayGlazedTerracottaEast,
+        CyanGlazedTerracottaEast, PurpleGlazedTerracottaEast, BlueGlazedTerracottaEast,
+        BrownGlazedTerracottaEast, GreenGlazedTerracottaEast, RedGlazedTerracottaEast,
+        BlackGlazedTerracottaEast, WhiteGlazedTerracottaSouth, OrangeGlazedTerracottaSouth,
+        MagentaGlazedTerracottaSouth, LightBlueGlazedTerracottaSouth, YellowGlazedTerracottaSouth,
+        LimeGlazedTerracottaSouth, PinkGlazedTerracottaSouth, GrayGlazedTerracottaSouth,
+        LightGrayGlazedTerracottaSouth, CyanGlazedTerracottaSouth, PurpleGlazedTerracottaSouth,
+        BlueGlazedTerracottaSouth, BrownGlazedTerracottaSouth, GreenGlazedTerracottaSouth,
+        RedGlazedTerracottaSouth, BlackGlazedTerracottaSouth, WhiteGlazedTerracottaWest,
+        OrangeGlazedTerracottaWest, MagentaGlazedTerracottaWest, LightBlueGlazedTerracottaWest,
+        YellowGlazedTerracottaWest, LimeGlazedTerracottaWest, PinkGlazedTerracottaWest,
+        GrayGlazedTerracottaWest, LightGrayGlazedTerracottaWest, CyanGlazedTerracottaWest,
+        PurpleGlazedTerracottaWest, BlueGlazedTerracottaWest, BrownGlazedTerracottaWest,
+        GreenGlazedTerracottaWest, RedGlazedTerracottaWest, BlackGlazedTerracottaWest
+    ],
 }
 
 mod orientation;
@@ -710,6 +741,13 @@ impl Block {
             _ => Self::palette(id),
         }
     }
+    /// Glazed blocks have one color palette per compass direction, starting
+    /// at north. Only the color goes into the inventory.
+    pub fn glaze_turn(self) -> Option<u8> {
+        (self.launch_id() == 235)
+            .then(|| ((self as usize - Self::WhiteGlazedTerracotta as usize) / 16) as u8)
+    }
+
     pub fn hardened(self) -> Option<Self> {
         if self.launch_id() != 252 {
             return None;
@@ -719,6 +757,9 @@ impl Block {
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
         let palette = Self::palette(id);
         if !palette.is_empty() {
+            if metadata >= 16 {
+                return None;
+            }
             return palette.get(usize::try_from(metadata).ok()?).copied();
         }
         if id == 26 && metadata != 0 {
@@ -736,6 +777,9 @@ impl Block {
             return (self.bed_offset() / 8) as u8;
         }
         match self {
+            _ if self.launch_id() == 235 => {
+                return ((self as usize - Self::WhiteGlazedTerracotta as usize) % 16) as u8;
+            }
             Self::PlacedSpruceLeaves => return 1,
             Self::PlacedBirchLeaves => return 2,
             _ => {}

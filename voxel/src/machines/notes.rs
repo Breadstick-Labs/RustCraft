@@ -44,6 +44,9 @@ impl Instrument {
             | 116
             | 120
             | 121
+            | 159
+            | 172
+            | 235
             | 251 => Self::Drum,
             _ => Self::Harp,
         }

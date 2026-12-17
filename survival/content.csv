@@ -8,3 +8,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 383,Spawn Egg,,item.monsterPlacer,64,0,0
 251,Concrete,concrete,concrete,64,0,0
 252,Concrete Powder,concrete_powder,concrete_powder,64,0,0
+172,Terracotta,terracotta,terracotta,64,0,0
+159,Terracotta,stained_terracotta,stained_terracotta,64,0,0
+235,Glazed Terracotta,glazed_terracotta,glazed_terracotta,64,0,0

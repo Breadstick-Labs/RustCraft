@@ -24,7 +24,16 @@ enum Match {
 }
 
 impl Ingredient {
-    pub fn any(id: u16) -> Self {
+    pub(crate) const fn new(id: u16, meta: i16) -> Self {
+        let mut input = Self::any(id);
+        if meta >= 0 {
+            input.stack.meta = meta as u64;
+            input.kind = Match::Exact;
+        }
+        input
+    }
+
+    pub const fn any(id: u16) -> Self {
         Self {
             stack: Stack::one(id),
             kind: Match::Any,
@@ -57,11 +66,8 @@ impl Ingredient {
 
 impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
-        let mut input = Ingredient::any(id);
-        if meta >= 0 {
-            input.stack.meta = meta as u64;
-            input.kind = Match::Exact;
-        } else if id == 355 && self.output.id == 355 {
+        let mut input = Ingredient::new(id, meta);
+        if meta < 0 && id == 355 && self.output.id == 355 {
             // Dye can change any other bed. Avoid consuming a matching dye
             // for no change, and show a usable input even for the red bed.
             input.kind = Match::OtherBed(self.output.meta);

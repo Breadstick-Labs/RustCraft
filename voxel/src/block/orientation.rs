@@ -161,6 +161,10 @@ impl Block {
             .find_map(|(dir, row)| row.iter().position(|&b| b == self).map(|part| (dir, part)))
     }
     pub(super) fn turn_to(self, turn: usize) -> Self {
+        if self.launch_id() == 235 {
+            let facing = (turn + 2) % 4;
+            return Self::palette(235)[facing * 16 + usize::from(self.variant())];
+        }
         if self.is_furnace() {
             return Self::FURNACES[(turn + 2) % 4][usize::from(self.launch_id() == 62)];
         }

@@ -9,13 +9,13 @@ pub struct Stack {
 }
 
 impl Stack {
-    pub fn one(id: u16) -> Self {
+    pub const fn one(id: u16) -> Self {
         Self {
             id,
             // Default stacks used by registries and inspectors need a real
             // species. Metadata zero does not identify an egg.
             meta: if id == 383 {
-                u64::from(crate::eggs::EGGS[0].meta)
+                crate::eggs::EGGS[0].meta as u64
             } else {
                 0
             },

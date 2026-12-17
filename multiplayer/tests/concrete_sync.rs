@@ -38,7 +38,7 @@ fn face(player: &Player, [x, y, z]: [i32; 3], height: f32) -> Input {
     }
 }
 
-fn room(folder: &std::path::Path) -> Result<(Config, i32)> {
+fn room(folder: &std::path::Path, water: bool) -> Result<(Config, i32)> {
     let seed = 64;
     let y = rustcraft_voxel::spawn(seed)[1];
     let mut world = World::new(seed);
@@ -53,7 +53,9 @@ fn room(folder: &std::path::Path) -> Result<(Config, i32)> {
     // Backstops leave one clear shaft above turf and one above water.
     world.set(0, y + 3, -3, Block::Stone);
     world.set(3, y + 3, 0, Block::Stone);
-    world.set(2, y, 0, Block::Water);
+    if water {
+        world.set(2, y, 0, Block::Water);
+    }
     let path = folder.join("room.rcvox");
     world.save(&path)?;
     let config = Config {
@@ -94,7 +96,7 @@ async fn select(client: &mut Client, id: u16, meta: u16) -> Result<Stack> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pigments_survive_host_flight_placement_water_and_restart() -> Result<()> {
     let folder = tempfile::tempdir()?;
-    let (config, y) = room(folder.path())?;
+    let (config, y) = room(folder.path(), true)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
     let owner = folder.path().join("owner");
@@ -187,6 +189,97 @@ async fn pigments_survive_host_flight_placement_water_and_restart() -> Result<()
     apply(&mut restored, view);
     assert_eq!(restored.get(0, y, -2), Block::BlackConcrete);
     assert_eq!(restored.get(2, y, 0), Block::BlueConcrete);
+    drop(builder);
+    host.shutdown().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (config, y) = room(folder.path(), false)?;
+    let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
+    let target = || Target::direct(host.address, String::new());
+    let owner = folder.path().join("potter");
+    let (mut builder, arrival) = Client::connect(target(), "Potter", &owner).await?;
+    let (mut peer, observer) =
+        Client::connect(target(), "Visitor", &folder.path().join("visitor")).await?;
+    let mut local = World::with_generator(arrival.seed, arrival.generator);
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    let mut saved = Vec::new();
+    let mut held = None;
+    for (id, colors) in [(172, 1), (159, 16), (235, 16)] {
+        for meta in 0..colors {
+            let chosen = select(&mut builder, id, meta).await?;
+            held = Some(chosen);
+            let turns = if id == 235 { 4 } else { 1 };
+            for (turn, [x, z]) in [[0, 2], [-2, 0], [0, -2], [2, 0]]
+                .into_iter()
+                .take(turns)
+                .enumerate()
+            {
+                let p = [x, y, z];
+                let base = Block::from_item(id, u64::from(meta)).unwrap();
+                let block = base.facing([x as f32, 0., z as f32]);
+                if id == 235 {
+                    assert_eq!(block.glaze_turn(), Some(turn as u8));
+                }
+                let view = builder
+                    .exchange(Input {
+                        edit: Some(Edit::Place(p)),
+                        ..face(&arrival.player, p, 0.)
+                    })
+                    .await?;
+                assert_eq!(view.explorer.pack.items.belt[0], Some(chosen));
+                assert_eq!(
+                    view.placement.map(|(_, sid)| sid),
+                    Some(block.state_id()),
+                    "{block:?}"
+                );
+                let view = peer
+                    .exchange(Input {
+                        command: Some(Command::PickBlock),
+                        ..face(&observer.player, p, 0.5)
+                    })
+                    .await?;
+                assert_eq!(view.peers[0].held, Some(chosen));
+                assert_eq!(
+                    view.explorer.pack.items.belt[0],
+                    rustcraft_survival::placement::pick(block)
+                );
+                apply(&mut local, view);
+                assert_eq!(local.get(x, y, z), block);
+                if id == 235 && meta == 15 {
+                    saved.push((p, block));
+                    continue;
+                }
+                builder
+                    .exchange(Input {
+                        edit: Some(Edit::Mine(p)),
+                        ..face(&arrival.player, p, 0.5)
+                    })
+                    .await?;
+                apply(&mut local, peer.exchange(Input::default()).await?);
+                assert_eq!(local.get(x, y, z), Block::Air);
+            }
+        }
+    }
+    drop((builder, peer));
+    host.shutdown().await?;
+    let host = RunningHost::start(config).await?;
+    let (mut builder, welcome) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Potter",
+        &owner,
+    )
+    .await?;
+    let mut restored = World::with_generator(welcome.seed, welcome.generator);
+    let view = builder.exchange(Input::default()).await?;
+    assert_eq!(view.explorer.pack.items.belt[0], held);
+    apply(&mut restored, view);
+    assert_eq!(saved.len(), 4);
+    for ([x, y, z], block) in saved {
+        assert_eq!(restored.get(x, y, z), block);
+    }
     drop(builder);
     host.shutdown().await
 }

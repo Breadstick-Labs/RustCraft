@@ -11,18 +11,25 @@ pub struct Furnace {
 }
 
 impl Furnace {
+    /// Resolve the actual stack, including its color. A launch wildcard
+    /// (e.g. any kind of log) still selects the same recipe for every variant.
+    pub fn result_for(stack: Stack) -> Option<Stack> {
+        SMELTING
+            .iter()
+            .find(|(input, _)| input.accepts(stack))
+            .map(|&(_, output)| output)
+    }
+
     /// Progress belongs to the recipe. Fuel continues to burn across swaps.
     pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
-        if previous.map(|s| s.id) != self.input.map(|s| s.id) {
+        if previous.and_then(Self::result_for) != self.input.and_then(Self::result_for) {
             self.cook_ticks = 0;
         }
     }
 
     /// The next product if the current recipe fits the result slot, regardless of fuel.
     pub fn product(&self) -> Option<Stack> {
-        let id = self.input?.id;
-        let i = SMELTING.binary_search_by_key(&id, |r| r.0).ok()?;
-        let product = SMELTING[i].1;
+        let product = Self::result_for(self.input?)?;
         if let Some(held) = self.output
             && (!held.matches(product)
                 || u16::from(held.count) + u16::from(product.count)

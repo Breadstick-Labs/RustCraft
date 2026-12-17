@@ -209,7 +209,13 @@ impl Machines {
             self.emit(time, p, DeviceSound::Piston(false));
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);
-                if self.movable(from, read(w, from)) && push(w, Stroke::pull(head, d)) {
+                // Glazed terracotta can be pushed, but its smooth surface
+                // never sticks to the retracting head.
+                let block = read(w, from);
+                if block.launch_id() != 235
+                    && self.movable(from, block)
+                    && push(w, Stroke::pull(head, d))
+                {
                     self.shift(w, from, head);
                 }
             }

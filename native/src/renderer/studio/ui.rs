@@ -470,7 +470,7 @@ impl Studio {
                     let state = &self.states[rows[row]];
                     (
                         state.item.map(|i| &self.items[i]),
-                        &state.name,
+                        state.list_name(&self.items),
                         &state.caption,
                     )
                 } else {
@@ -1315,7 +1315,15 @@ mod tests {
                 let names = items
                     .iter()
                     .map(|i| &i.name)
-                    .chain(states.iter().map(|s| &s.name));
+                    .chain(states.iter().map(|s| s.list_name(&items)));
+                for state in &states {
+                    let caption = painter.layout_no_wrap(
+                        state.caption.clone(),
+                        FontId::monospace(12.),
+                        Color32::WHITE,
+                    );
+                    assert!(caption.size().x <= available, "{}", state.caption);
+                }
                 for name in names {
                     let label = painter.layout_no_wrap(
                         name.clone(),

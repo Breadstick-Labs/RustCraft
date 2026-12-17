@@ -57,8 +57,9 @@ impl Tiles {
                 BTreeMap::new()
             },
             procedural: block
-                .filter(|&b| crate::machine_art::special(b))
+                .filter(|&b| crate::machine_art::special(b) || b.launch_id() == 235)
                 .map(|b| match b {
+                    b if b.launch_id() == 235 => "textures::glaze",
                     Block::StandingSign | Block::WallSign => "field_art::sign_board",
                     _ => "machine_art::device",
                 }),
@@ -172,6 +173,17 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Keep the full serialized name in the export. In the compact list,
+    /// the caption carries the compass direction below the item name.
+    pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
+        if self.block.glaze_turn().is_some()
+            && let Some(index) = self.item
+        {
+            return &items[index].name;
+        }
+        &self.name
+    }
+
     pub fn matches(&self, query: &str, items: &[Entry]) -> bool {
         if query.starts_with('#') {
             state_query(query) == Some(self.block)
@@ -204,6 +216,12 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 search.push_str(&items[i].search);
                 i
             });
+            if let Some(turn) = block.glaze_turn() {
+                let side = ["North", "East", "South", "West"][usize::from(turn)];
+                caption.push_str(&format!(" · {side}"));
+                search.push(' ');
+                search.push_str(&side.to_lowercase());
+            }
             State {
                 block,
                 item,
@@ -401,6 +419,9 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
+            } else if block.launch_id() == 235 {
+                assert_eq!(tiles.procedural, Some("textures::glaze"));
+                assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));
             } else {
                 assert!(tiles.procedural.is_none());
             }

@@ -78,6 +78,11 @@ def rows(path):
         yield from csv.DictReader(source)
 
 
+def smelt_key(token):
+    item, meta, _ = token.split(":")
+    return item if meta == "-1" else f"{item}:{meta}"
+
+
 def validate_content(cases, items, recipes):
     for row in items:
         key = row["id"]
@@ -93,7 +98,7 @@ def validate_content(cases, items, recipes):
         output = dict(id=item, meta=meta, count=count)
         recipe = row["input_id_meta_count"]
         if row["type"] == "furnace":
-            key = recipe.split(":")[0]
+            key = smelt_key(recipe)
             expect(cases["smelt"][key], f"smelt/{key}", output=output)
             continue
         inputs = []
@@ -605,7 +610,7 @@ def validate(cases):
             recipes_by_key[key] = row
     recipes = list(recipes_by_key.values())
     require("smelt", cases["smelt"].keys(),
-            (r["input_id_meta_count"].split(":")[0] for r in recipes if r["type"] == "furnace"))
+            (smelt_key(r["input_id_meta_count"]) for r in recipes if r["type"] == "furnace"))
     if len(recipes) != registry["recipes"] + registry["smelting"] or len(items) != registry["items"]:
         raise ValueError("registry and checked-in content sizes disagree")
 

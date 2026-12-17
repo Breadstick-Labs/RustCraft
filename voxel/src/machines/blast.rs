@@ -14,7 +14,7 @@ pub struct Blast {
 }
 
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
-/// Later concrete and powder use their own resistance values.
+/// Newer materials use their own resistance values.
 fn resistance(block: Block) -> f32 {
     if block.is_hall_fixture() {
         return 3_600_000.0;
@@ -24,6 +24,8 @@ fn resistance(block: Block) -> f32 {
         | 114 => 6.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
         3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 252 => 0.5,
+        159 | 172 => 4.2,
+        235 => 1.4,
         251 => 1.8,
         5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 => 3.0,
         7 | 119 | 120 => 3600000.0,

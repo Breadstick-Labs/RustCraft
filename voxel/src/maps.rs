@@ -26,11 +26,33 @@ pub const CONCRETE: [[u8; 3]; 16] = [
     [29, 30, 39],
 ];
 
+/// Earthier than dyes. The uncolored clay comes last, after all wool colors.
+pub const TERRACOTTA: [[u8; 3]; 17] = [
+    [213, 184, 163],
+    [167, 87, 40],
+    [151, 84, 110],
+    [115, 111, 143],
+    [194, 135, 37],
+    [107, 124, 54],
+    [166, 81, 84],
+    [62, 49, 44],
+    [137, 111, 100],
+    [87, 97, 99],
+    [125, 75, 95],
+    [79, 64, 94],
+    [88, 60, 46],
+    [78, 85, 44],
+    [154, 65, 47],
+    [45, 32, 27],
+    [155, 98, 72],
+];
+
 /// Only these colors, never the underlying block ID, are visible on a held map.
 pub fn ink(id: u8) -> Option<[u8; 3]> {
     Some(match id {
         0 => return None,
         128..=143 => CONCRETE[usize::from(id - 128)],
+        144..=160 => TERRACOTTA[usize::from(id - 144)],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 => [217, 199, 140],
@@ -93,7 +115,9 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     id @ 0..=127 => id as u8,
-                    251 | 252 => 128 + b.variant(),
+                    159 => 144 + b.variant(),
+                    172 => 160,
+                    235 | 251 | 252 => 128 + b.variant(),
                     _ => 2,
                 };
             }

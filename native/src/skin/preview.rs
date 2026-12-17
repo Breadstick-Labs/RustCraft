@@ -92,7 +92,9 @@ impl Wardrobe {
         let texture = |face: &[crate::terrain::Vertex; 6]| match face[0].tile & 511 {
             400 => Some(self.texture.id()),
             480 => Some(sprites),
-            0..=399 => block.as_ref().map(|b| b.texture),
+            tile if tile < 400 || crate::textures::glaze::decode(tile).is_some() => {
+                block.as_ref().map(|b| b.texture)
+            }
             _ => None,
         };
         for run in faces.chunk_by(|a, b| texture(a) == texture(b)) {
@@ -109,7 +111,7 @@ impl Wardrobe {
                     // Miniature UVs in the terrain shader start at bottom left.
                     let [bl, tl, tr, br] = points;
                     let side = block.face(face[0].tile);
-                    let shade = [220, 255, 155][side];
+                    let shade = [220, 255, 155, 220][side];
                     let uv = block.uv(side, 0., 0., 16., 16.);
                     if face[0].color[2] < 0. {
                         // Partial pieces already carry per-corner UVs in
@@ -193,4 +195,37 @@ fn inventory_draws_equipped_panels_from_the_shared_sprite_sheet() {
             .filter_map(crate::item_art::armor_tile)
             .collect()
     );
+}
+
+#[test]
+fn glazed_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
+    let ctx = egui::Context::default();
+    let outfit = Wardrobe::new(&ctx, super::ranger());
+    crate::item_art::install(&ctx, &crate::textures::original());
+    for meta in 0..16 {
+        let block = rustcraft_voxel::Block::from_item(235, meta).unwrap();
+        let faces = crate::item_art::block_icon(&ctx, block).unwrap();
+        let held = rustcraft_survival::Stack {
+            id: 235,
+            meta,
+            count: 1,
+        };
+        let frame = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                outfit.inventory(ui, egui::vec2(192., 256.), [0; 4], Some(held));
+            });
+        });
+        let mut count = 0;
+        for shape in frame.shapes {
+            if let egui::Shape::Mesh(mesh) = shape.shape
+                && mesh.texture_id == faces.texture
+            {
+                for v in &mesh.vertices {
+                    assert!((0..4).any(|turn| faces.uv(turn, 0., 0., 16., 16.).contains(v.uv)));
+                }
+                count += mesh.indices.len();
+            }
+        }
+        assert!(count >= 6);
+    }
 }

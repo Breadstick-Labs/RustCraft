@@ -269,6 +269,12 @@ fn has_cutout(id: u32) -> bool {
         || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u || id == 124u;
 }
 
+// Material selectors 400..433 are skins and 480 is the sprite sheet.
+// The four turns of each glaze share one physical tile at atlas y=400.
+fn glazed(tile: u32) -> bool {
+    return tile >= 434u && tile < 499u && tile != 480u;
+}
+
 fn block_color(
     s: Surface,
     normal: vec3<f32>,
@@ -287,8 +293,19 @@ fn block_color(
         let cell = floor(s.pos + normal * 0.001);
         uv += fract(vec2(dot(cell, vec3(5., 3., 9.)), dot(cell, vec3(7., 11., 3.))) / 16.);
     }
-    let origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
-    let texel = textureLoad(atlas, origin + vec2<i32>(floor(fract(uv) * 16.)), 0);
+    var origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
+    var pos = vec2<i32>(floor(fract(uv) * 16.));
+    if glazed(tile) {
+        let index = tile - 434u - select(0u, 1u, tile > 480u);
+        origin = vec2<i32>(i32(index % 16u) * 16, 400);
+        switch index / 16u {
+            case 1u: { pos = vec2<i32>(pos.y, 15 - pos.x); }
+            case 2u: { pos = vec2<i32>(15) - pos; }
+            case 3u: { pos = vec2<i32>(15 - pos.y, pos.x); }
+            default: {}
+        }
+    }
+    let texel = textureLoad(atlas, origin + pos, 0);
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
     let variant_plant = tile >= 384u && tile < 388u;
@@ -483,7 +500,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
     let tile = s.tile & TILE_MASK;
     var base = s.color;
-    if tile < 400u {
+    if tile < 400u || glazed(tile) {
         base = block_color(s, normal, base, 0., 0.);
     } else if tile == 400u {
         base = skin_color(s, 0);
@@ -556,7 +573,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
     }
 
-    if tile < 400u {
+    if tile < 400u || glazed(tile) {
         base = block_color(s, normal, base, mottling, dist);
     } else if tile == 480u {
         let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
@@ -568,7 +585,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base = skin_color(s, i32(tile - 400u));
     }
 
-    if (s.tile & MINIATURE) == 0u && (tile < 400u || tile == 509u)
+    if (s.tile & MINIATURE) == 0u && (tile < 400u || glazed(tile) || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }

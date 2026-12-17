@@ -1,7 +1,7 @@
 //! Inventory gestures are atomic host actions. Only slot addresses travel
 //! from the client. Read the actual stacks after checking the live station.
 use super::*;
-use crate::{SMELTING, item, progress::Mode};
+use crate::{item, progress::Mode};
 
 /// One bit per writable address. A sweep is one bounded, duplicate-free
 /// action even when the pointer crosses a whole chest between server ticks.
@@ -376,9 +376,7 @@ impl Life {
                 {
                     targets.push(Slot::Armor(((stack.id - 298) % 4) as u8))
                 }
-                Station::Furnace(_)
-                    if SMELTING.binary_search_by_key(&stack.id, |r| r.0).is_ok() =>
-                {
+                Station::Furnace(_) if crate::Furnace::result_for(stack).is_some() => {
                     targets.push(Slot::SmeltInput)
                 }
                 Station::Furnace(_) if accepts(Slot::Fuel, stack) => targets.push(Slot::Fuel),
