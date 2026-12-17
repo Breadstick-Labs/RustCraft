@@ -390,6 +390,8 @@ impl Life {
     ) -> Vec<(usize, Mob)> {
         let now = self.time;
         let mut mobs = Vec::new();
+        let mut drops = Vec::new();
+        let mut regroup = now.is_multiple_of(40);
         let sky = (self.daylight() * 15.).round() as u8;
         for (index, e) in self.entities.iter_mut().enumerate() {
             if e.health == 0 {
@@ -443,8 +445,17 @@ impl Life {
                     mobs.push((index, mob));
                 }
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
-                self.pickups.advance(w, e);
+                let previous = cell(e.at);
+                let landed = self.pickups.advance(w, e);
+                if e.age < 6000 {
+                    drops.push(index);
+                    regroup |=
+                        landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));
+                }
             }
+        }
+        if regroup && drops.len() > 1 {
+            self.pickups.group(&mut self.entities, &drops);
         }
         mobs
     }

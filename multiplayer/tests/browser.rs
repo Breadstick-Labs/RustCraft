@@ -36,6 +36,87 @@ async fn frame(web: &mut Browser, text: &str) -> Result<Frame> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
+    use rustcraft_survival::{
+        creative,
+        life::{Body, Command},
+        progress::Mode,
+    };
+    let dir = tempfile::tempdir()?;
+    let host = RunningHost::start_with_web(
+        Config {
+            bind: "127.0.0.1:0".parse()?,
+            advertised: None,
+            directory: None,
+            name: "Ground items".into(),
+            seed: "64".into(),
+            folder: dir.path().join("save"),
+            import: None,
+            capacity: 2,
+            code: String::new(),
+            lan: false,
+        },
+        Mode::Creative,
+        true,
+        Default::default(),
+        Some("127.0.0.1:0".parse()?),
+    )
+    .await?;
+    let (mut native, _) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Builder",
+        &dir.path().join("player"),
+    )
+    .await?;
+    let url = format!("ws://{}", host.web_address.unwrap());
+    let (mut web, welcome) = join(&url, &SigningKey::from_bytes(&[8; 32]), "").await?;
+    assert!(matches!(welcome, Welcome::Ready(_)));
+    let block = creative::stack(0).unwrap();
+    let piles = |frame: Frame| {
+        frame
+            .entities
+            .into_iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if s.id == block.id => Some((e.id, s.count)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let command = |cmd| Input {
+        pitch: -1.54,
+        command: Some(cmd),
+        ..Default::default()
+    };
+    for cmd in [Command::Inventory, Command::CreativeSlot(0), Command::Close] {
+        native.exchange(command(cmd)).await?;
+    }
+    for count in 1..=5 {
+        let current = piles(native.exchange(command(Command::Toss)).await?);
+        assert_eq!(current.iter().map(|p| p.1).sum::<u8>(), count);
+    }
+    let mut result = Vec::new();
+    for _ in 0..24 {
+        result = piles(native.exchange(Input::default()).await?);
+        if result.len() == 1 {
+            break;
+        }
+    }
+    assert!(matches!(result.as_slice(), [(_, 5)]), "{result:?}");
+    let snapshot = browser::exchange(
+        &mut web,
+        Request {
+            input: Input::default(),
+            chat: None,
+        },
+    )
+    .await?;
+    assert_eq!(piles(snapshot), result);
+    drop((web, native));
+    host.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let cfg = Config {

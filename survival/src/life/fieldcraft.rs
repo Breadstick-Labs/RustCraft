@@ -67,7 +67,7 @@ impl Life {
                     s.count = 1;
                     let [x, y, z] = aim.feet;
                     self.drop_stack([x, y + 1.25, z], s);
-                    self.pickups.toss(self.next_id, aim.direction);
+                    self.pickups.toss(self.next_id, aim.direction, a.owner);
                 }
             }
             Command::PickBlock if free => {

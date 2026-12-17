@@ -78,8 +78,18 @@ fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
         assert_eq!(w.get(x, 109, 0), Block::Farmland);
         assert_eq!(w.get(x, 110, 0), Block::water((x - 12) as u8));
     }
-    assert_eq!(drops(&life, 295).len(), 7);
-    assert_eq!(drops(&life, 296).len(), 4);
+    // The seven plants yield 2+1+3+1+3+1+2 seeds for this seed and
+    // schedule. Moving piles can combine before the last plant washes out.
+    let harvest = |life: &Life, id| {
+        life.entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if s.id == id => Some(usize::from(s.count)),
+                _ => None,
+            })
+            .sum::<usize>()
+    };
+    assert_eq!((harvest(&life, 295), harvest(&life, 296)), (13, 4));
     // Pause with the current still carrying the earliest drops. Rejoin with
     // the saved velocities, growth states, and empty bucket in the dispenser.
     let mut bytes = vec![];
@@ -95,8 +105,8 @@ fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
     assert!(life.machines.interact(&mut w, button, life.time));
     advance(&mut life, &mut w, 100);
     assert!((12..=19).all(|x| w.get(x, 110, 0) == Block::Air));
-    assert_eq!(drops(&life, 295).len(), 7);
-    assert_eq!(drops(&life, 296).len(), 4);
+    assert_eq!((harvest(&life, 295), harvest(&life, 296)), (13, 4));
+    assert_eq!((drops(&life, 295).len(), drops(&life, 296).len()), (1, 1));
     assert!(drops(&life, 325).is_empty() && drops(&life, 326).is_empty());
     assert!(life.machines.interact(&mut w, button, life.time));
     advance(&mut life, &mut w, 5);

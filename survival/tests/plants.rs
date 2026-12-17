@@ -92,7 +92,10 @@ fn cane_needs_side_water_and_collapses_once_when_the_last_supply_is_removed() {
             life.tick(&mut w, &[NEAR]);
         }
         assert!((110..=113).all(|y| w.get(15, y, 0) == Block::Air));
-        assert_eq!(drops(&life, 338), vec![Stack::one(338); 4]);
+        // The falling cuttings may already have joined one another.
+        let cane = drops(&life, 338);
+        assert!(cane.iter().all(|s| s.meta == 0 && s.count > 0));
+        assert_eq!(cane.iter().map(|s| u32::from(s.count)).sum::<u32>(), 4);
     }
 }
 

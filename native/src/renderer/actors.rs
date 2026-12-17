@@ -26,6 +26,72 @@ use wgpu::util::DeviceExt;
 pub(super) const MAX_ACTORS: usize = 512;
 pub(super) const MAX_OFFSETS: usize = MAX_ACTORS + MAX_PEERS + 1;
 
+// Offset copies in the rotating item's local space. They share one motion
+// sample, light probe, shadow and authoritative entity, even at count 64.
+fn pile(vertices: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, stack: rustcraft_survival::Stack) {
+    const OFFSETS: [[f32; 3]; 4] = [
+        [0.14, 0.10, -0.09],
+        [-0.10, 0.06, 0.13],
+        [0.09, 0.15, 0.12],
+        [-0.13, 0.12, -0.11],
+    ];
+    let start = vertices.len();
+    avatars::miniature(vertices, at, yaw, stack);
+    if stack.count <= 1 {
+        return;
+    }
+    let end = vertices.len();
+    let turn = glam::Quat::from_rotation_y(-yaw);
+    let copies = usize::from(stack.count.div_ceil(16)).min(4);
+    for offset in &OFFSETS[..copies] {
+        let shift = turn * glam::Vec3::from_array(*offset);
+        let first = vertices.len();
+        vertices.extend_from_within(start..end);
+        for v in &mut vertices[first..] {
+            v.pos = (glam::Vec3::from_array(v.pos) + shift).to_array();
+        }
+    }
+}
+
+#[test]
+fn pile_copy_counts_are_stable_for_both_blocks_and_sprites() {
+    use rustcraft_survival::Stack;
+    for id in [45, 264] {
+        let mut mesh = Vec::new();
+        avatars::miniature(&mut mesh, [0.; 3], 0., Stack::one(id));
+        let size = mesh.len();
+        assert_ne!(size, 0);
+        for (count, copies) in [
+            (1, 1),
+            (2, 2),
+            (5, 2),
+            (16, 2),
+            (17, 3),
+            (32, 3),
+            (33, 4),
+            (48, 4),
+            (49, 5),
+            (64, 5),
+        ] {
+            mesh.clear();
+            pile(
+                &mut mesh,
+                [0.; 3],
+                0.8,
+                Stack {
+                    count,
+                    ..Stack::one(id)
+                },
+            );
+            assert_eq!(mesh.len(), size * copies);
+            for i in 1..copies {
+                let offset = glam::Vec3::from(mesh[i * size].pos) - glam::Vec3::from(mesh[0].pos);
+                assert!((0.1..0.25).contains(&offset.length()));
+            }
+        }
+    }
+}
+
 /// The upper 12 bits are free after lighting. Store a one-based index so a
 /// whole item can move between snapshots without growing every vertex.
 fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f32; 4]) {
@@ -369,7 +435,7 @@ impl Actors {
                     Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
                 self.motion.insert(entity.id, motion);
                 self.contacts.add(frame.world, entity.at, prior, 0.19);
-                avatars::miniature(vertices, pos, phase, stack);
+                pile(vertices, pos, phase, stack);
                 // Actor-height sampling can hit the solid log above a pickup.
                 columns.illuminate_at(&mut vertices[start..], pos);
                 interpolate(

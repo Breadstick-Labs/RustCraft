@@ -31,6 +31,8 @@ mod millwater_tests;
 #[cfg(test)]
 mod note_tests;
 #[cfg(test)]
+mod pickup_tests;
+#[cfg(test)]
 mod pressure_tests;
 #[cfg(test)]
 mod push_tests;
