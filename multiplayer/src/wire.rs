@@ -33,6 +33,19 @@ pub const EQUESTRIAN_PROTOCOL: u32 = SHAPE_PROTOCOL | (1 << 26);
 /// Acknowledges generator 13, cutter station and input-bound requests.
 pub const CUTTER_PROTOCOL: u32 = EQUESTRIAN_PROTOCOL | (1 << 24);
 
+pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
+    use rustcraft_survival::ItemSet;
+    match protocol {
+        #[cfg(not(target_arch = "wasm32"))]
+        AGENT_PROTOCOL => ItemSet::Current,
+        CUTTER_PROTOCOL => ItemSet::Current,
+        EQUESTRIAN_PROTOCOL => ItemSet::Horses,
+        SHAPE_PROTOCOL => ItemSet::Shapes,
+        EMERALD_PROTOCOL => ItemSet::Emeralds,
+        _ => ItemSet::Original,
+    }
+}
+
 pub fn supports_horses(protocol: u32) -> bool {
     matches!(protocol, EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL)
 }
@@ -256,6 +269,13 @@ type VillageSnapshot = (
 );
 
 impl Frame {
+    /// The item set belongs to this connection. It is omitted from the
+    /// serialized Explorer and must be restored after every packet.
+    pub fn with_protocol(mut self, protocol: u32) -> Self {
+        self.explorer.item_set = item_set(protocol);
+        self
+    }
+
     pub fn with_horses(
         (snapshot, horses): (
             (VillageSnapshot, bool),

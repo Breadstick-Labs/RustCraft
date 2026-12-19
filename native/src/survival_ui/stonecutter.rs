@@ -21,6 +21,13 @@ impl super::Palette {
     }
 }
 
+fn available(actor: &Explorer, input: Stack) -> impl Iterator<Item = Stack> {
+    let items = actor.item_set;
+    choices(input).filter(move |&output| {
+        items.allows(Stack::one(149)) && items.allows(input) && items.allows(output)
+    })
+}
+
 impl Selection {
     // Retain a selection as the same pile is cut down or topped up.
     // Changing the material must clear it, even if both can make the slab.
@@ -30,7 +37,7 @@ impl Selection {
         (actor.station == Station::Stonecutter(cell)
             && source.id == live.id
             && source.meta == live.meta
-            && choices(live).any(|choice| choice == output))
+            && available(actor, live).any(|choice| choice == output))
         .then_some(output)
     }
 
@@ -91,7 +98,7 @@ impl Selection {
                 let (board, _) = ui.allocate_exact_size(board, egui::Sense::hover());
                 let mut count = 0;
                 if let Some(source) = input {
-                    for (i, output) in choices(source).enumerate() {
+                    for (i, output) in available(actor, source).enumerate() {
                         count += 1;
                         let offset = egui::vec2((i % 4) as f32, (i / 4) as f32) * (side + gap);
                         let rect = Rect::from_min_size(board.min + offset, egui::Vec2::splat(side));

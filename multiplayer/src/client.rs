@@ -179,6 +179,15 @@ impl Client {
     ) -> Result<(Self, wire::Arrival)> {
         Self::connect_with_skin(target, name, identity_dir, Vec::new()).await
     }
+    #[cfg(test)]
+    pub(crate) async fn connect_version(
+        target: Target,
+        identity_dir: &Path,
+        protocol: u32,
+    ) -> Result<(Self, Welcome)> {
+        Self::open(target, "Legacy", identity_dir, Vec::new(), "", protocol).await
+    }
+
     pub async fn connect_with_skin(
         target: Target,
         name: &str,
@@ -324,7 +333,7 @@ pub struct Frames<'a>(&'a mut quinn::RecvStream, u32);
 impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
-        tokio::time::timeout(Duration::from_secs(8), async {
+        let frame = tokio::time::timeout(Duration::from_secs(8), async {
             if wire::supports_horses(self.1) {
                 Frame::with_horses(wire::receive(self.0, wire::MAX_FRAME).await?)
                     .context("Invalid horse world view")
@@ -346,7 +355,8 @@ impl Frames<'_> {
                 wire::receive(self.0, wire::MAX_FRAME).await
             }
         })
-        .await?
+        .await??;
+        Ok(frame.with_protocol(self.1))
     }
 }
 /// Text-only session. This handshake never receives an Arrival or a Frame.

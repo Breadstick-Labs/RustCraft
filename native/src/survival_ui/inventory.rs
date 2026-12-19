@@ -76,6 +76,14 @@ pub(super) fn craft_arrow(ui: &egui::Ui, center: egui::Pos2, side: f32) {
     }
 }
 
+fn craft_preview(actor: &Explorer, table: bool) -> Option<Stack> {
+    actor
+        .pack
+        .grid
+        .result(table)
+        .filter(|&stack| actor.item_set.allows(stack))
+}
+
 fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     let table = matches!(actor.station, Station::Table(_));
     let n = if table { 3 } else { 2 };
@@ -111,7 +119,7 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
         craft_arrow(ui, arrow.center(), if table { 1.45 * side } else { side });
         grid_button(
             ui,
-            actor.pack.grid.result(table),
+            craft_preview(actor, table),
             Slot::CraftResult,
             false,
             actions,
@@ -165,7 +173,7 @@ fn equipment(
             if touch {
                 ui.add_space((side * 0.46 - 6.).max(0.));
                 if recipes(ui) {
-                    *guide = Some(guide::Guide::new());
+                    *guide = Some(guide::Guide::new(actor.item_set));
                 }
             } else {
                 ui.add_space(side * 0.46);
@@ -252,7 +260,7 @@ pub(super) fn panel(
                             actions.cmd = Some(Command::Close);
                         }
                         if (table || pack && !panel.touch) && recipes(ui) {
-                            panel.guide = Some(guide::Guide::new());
+                            panel.guide = Some(guide::Guide::new(actor.item_set));
                         }
                     });
                 });
@@ -603,3 +611,18 @@ mod tests {
 
 #[cfg(test)]
 mod gestures;
+
+#[test]
+fn a_worktable_never_previews_an_unavailable_cutter() {
+    let mut actor = Explorer::default();
+    let grid = &mut actor.pack.grid.slots;
+    grid[1] = Some(Stack::one(265));
+    grid[3..6].fill(Some(Stack::one(1)));
+    for (set, supported) in [(ItemSet::Horses, false), (ItemSet::Current, true)] {
+        actor.item_set = set;
+        assert_eq!(
+            craft_preview(&actor, true),
+            supported.then_some(Stack::one(149))
+        );
+    }
+}

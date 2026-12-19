@@ -23,8 +23,8 @@ pub(super) struct Guide {
 }
 
 impl Guide {
-    pub fn new() -> Self {
-        let catalog = Catalog::new();
+    pub fn new(items: ItemSet) -> Self {
+        let catalog = Catalog::new(items);
         let results = (0..catalog.items.len()).collect();
         Self {
             catalog,

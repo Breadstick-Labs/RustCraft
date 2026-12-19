@@ -76,13 +76,22 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web: &mut WebSocketStream<S>,
     req: Request,
 ) -> Result<Frame> {
+    exchange_version(web, req, CUTTER_PROTOCOL).await
+}
+
+pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
+    web: &mut WebSocketStream<S>,
+    req: Request,
+    protocol: u32,
+) -> Result<Frame> {
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
     let msg = web.next().await.context("missing frame")??;
     let data = msg.into_data();
     let (frame, rest) = postcard::take_from_bytes(&data)?;
     anyhow::ensure!(rest.is_empty(), "unexpected extension for a current client");
-    Frame::with_horses(frame).context("Invalid world view")
+    let frame = Frame::with_horses(frame).context("Invalid world view")?;
+    Ok(frame.with_protocol(protocol))
 }
 
 #[cfg(test)]

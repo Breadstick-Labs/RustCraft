@@ -12,7 +12,7 @@ mod tabs;
 mod tooltip_tests;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
-    Furnace, Slot, Stack, creative,
+    Furnace, ItemSet, Slot, Stack, creative,
     labels::{durability, name},
     life::{Command, Explorer, Station},
 };
@@ -174,6 +174,7 @@ pub struct Palette {
     query: String,
     tab: tabs::Tab,
     pub typing: bool,
+    item_set: ItemSet,
     entries: Vec<(u16, Stack, String)>,
     panel: inventory::Panel,
 }
@@ -288,7 +289,7 @@ impl Palette {
 
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query)
-            .filter(|(_, stack, _)| self.tab.accepts(*stack))
+            .filter(|(_, stack, _)| self.item_set.allows(*stack) && self.tab.accepts(*stack))
             .collect();
     }
     fn show(&mut self, ctx: &egui::Context, active: usize, carrying: bool) -> Option<Command> {
@@ -342,7 +343,7 @@ impl Palette {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     if inventory::recipes(ui) {
-                                        self.panel.guide = Some(guide::Guide::new());
+                                        self.panel.guide = Some(guide::Guide::new(self.item_set));
                                     }
                                 },
                             );
@@ -480,10 +481,20 @@ pub fn hud(
     furnace: Option<&Furnace>,
     chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
+    // The local palette survives a change of server. Never reuse indices,
+    // selected recipes or pointer payloads from a more capable session.
+    let switched = palette.item_set != actor.item_set;
+    if switched {
+        palette.item_set = actor.item_set;
+        palette.close_guide();
+        palette.panel.cutter = Default::default();
+        palette.refresh();
+    }
     let mut belt = sweep::Grid::default();
     let catalog_open = matches!(actor.station, Station::Pack)
         && actor.mode == rustcraft_survival::progress::Mode::Creative;
-    if matches!(actor.station, Station::Closed)
+    if switched
+        || matches!(actor.station, Station::Closed)
         || actor.vitals.health == 0
         || palette.panel.guide.is_some()
         || !catalog_open && palette.press.is_some()

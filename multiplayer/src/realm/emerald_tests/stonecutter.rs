@@ -32,6 +32,12 @@ fn choose(input: Stack, result: Stack) -> Input {
         target: Destination::Cursor,
     }))
 }
+async fn horse(web: &mut browser::Browser, input: Input) -> Result<Frame> {
+    let frame =
+        browser::exchange_version(web, Request { input, chat: None }, EQUESTRIAN_PROTOCOL).await?;
+    assert_eq!(frame.explorer.item_set, rustcraft_survival::ItemSet::Horses);
+    Ok(frame)
+}
 async fn current(web: &mut browser::Browser, input: Input) -> Result<Frame> {
     browser::exchange(web, Request { input, chat: None }).await
 }
@@ -284,6 +290,18 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
     w.set(7, 115, 0, WhiteWoolSlab.slab().unwrap().double);
     let id = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
     let host = start(root, Some(w), Mode::Creative).await?;
+    let (mut prior, joined) = Client::connect_version(
+        Target::direct(host.address, String::new()),
+        &root.join("prior"),
+        EQUESTRIAN_PROTOCOL,
+    )
+    .await?;
+    assert!(matches!(joined, Welcome::Ready(_)));
+    for _ in 0..2 {
+        let frame = prior.exchange(Input::default()).await?;
+        assert_eq!(frame.explorer.item_set, rustcraft_survival::ItemSet::Horses);
+    }
+    drop(prior);
     let (mut old, joined) = join(&host, EQUESTRIAN_PROTOCOL).await?;
     assert!(matches!(joined, Welcome::Ready(_)));
     let (mut new, _) =
@@ -309,7 +327,7 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
     let original = new.exchange(Input::default()).await?;
     let note = new.exchange(command(Use)).await?;
     assert_eq!(note.notes.last().unwrap().instrument, Instrument::Guitar);
-    let f = current(&mut old, Input::default()).await?;
+    let f = horse(&mut old, Input::default()).await?;
     assert!(f.chat.iter().any(|s| s.contains("read-only beds")));
     assert_eq!(f.peers[0].held, Some(cutter));
     assert!(
@@ -328,7 +346,7 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         assert_eq!(patch(&original, pos), Some(b.state_id()));
     }
     for cmd in [Use, RepeatUse, PickBlock, Attack] {
-        let f = current(
+        let f = horse(
             &mut old,
             Input {
                 pitch: -0.1,
@@ -341,7 +359,7 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         assert!(f.explorer.pack.cursor.is_none());
         assert_eq!(f.explorer.pack.items, Default::default());
     }
-    current(
+    horse(
         &mut old,
         Input {
             pitch: -0.1,
@@ -350,7 +368,7 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         },
     )
     .await?;
-    current(&mut old, command(Inventory)).await?;
+    horse(&mut old, command(Inventory)).await?;
     for action in [
         CreativeSlot(index),
         CreativePick(index, false),
@@ -361,11 +379,11 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
             index: Some(index),
         },
     ] {
-        let a = current(&mut old, command(action)).await?.explorer;
+        let a = horse(&mut old, command(action)).await?.explorer;
         assert!(a.pack.cursor.is_none());
         assert_eq!(a.pack.items, Default::default());
     }
-    current(&mut old, command(Close)).await?;
+    horse(&mut old, command(Close)).await?;
     host.with_realm(|r| {
         let layer = &r.layers[&Dimension::Overworld];
         assert_eq!(layer.world.edited_block([0, 116, 0]), Some(Stonecutter));
@@ -381,7 +399,7 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         }
     })
     .await;
-    assert!(current(&mut old, command(Use)).await?.chest.is_some());
+    assert!(horse(&mut old, command(Use)).await?.chest.is_some());
     assert!(new.exchange(command(Use)).await?.chest.is_some());
     let store = new.exchange(command(QuickMove(Belt(0)))).await?;
     assert_eq!(store.chest.unwrap()[0], Some(cutter));
@@ -391,15 +409,15 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         MoveStack(Slot::Chest(0), Bag(2)),
         SwapBelt(Slot::Chest(0), 0),
     ] {
-        let protected = current(&mut old, command(cmd)).await?;
+        let protected = horse(&mut old, command(cmd)).await?;
         assert_eq!(protected.chest.unwrap()[0], Some(cutter));
         assert!(protected.explorer.pack.cursor.is_none());
         assert_eq!(protected.explorer.pack.items, Default::default());
     }
-    current(&mut old, command(Close)).await?;
+    horse(&mut old, command(Close)).await?;
     host.with_realm(|r| r.online.get_mut(&id).unwrap().relocate([5.5, 115., 3.5]))
         .await;
-    let f = current(&mut old, command(Use)).await?;
+    let f = horse(&mut old, command(Use)).await?;
     assert_eq!(f.explorer.station, Station::Table([5, 116, 0]));
     host.with_realm(|r| {
         let grid = &mut r.explorers.get_mut(&id).unwrap().pack.grid;
@@ -416,12 +434,12 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         SwapBelt(CraftResult, 0),
         TakeOutput(CraftResult),
     ] {
-        let a = current(&mut old, command(action)).await?.explorer;
+        let a = horse(&mut old, command(action)).await?.explorer;
         assert_eq!(a.pack.grid.result(true), Some(cutter));
         assert!(a.pack.cursor.is_none());
         assert_eq!(a.pack.items, Default::default());
     }
-    current(&mut old, command(Close)).await?;
+    horse(&mut old, command(Close)).await?;
     drop((old, new));
     host.shutdown().await?;
     let host = start(root, None, Mode::Creative).await?;

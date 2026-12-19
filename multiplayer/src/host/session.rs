@@ -97,17 +97,6 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     Ok(())
 }
 
-fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
-    use rustcraft_survival::ItemSet;
-    match protocol {
-        wire::AGENT_PROTOCOL | wire::CUTTER_PROTOCOL => ItemSet::Current,
-        wire::EQUESTRIAN_PROTOCOL => ItemSet::Horses,
-        wire::SHAPE_PROTOCOL => ItemSet::Shapes,
-        wire::EMERALD_PROTOCOL => ItemSet::Emeralds,
-        _ => ItemSet::Original,
-    }
-}
-
 impl GameHost {
     fn admit(
         &mut self,
@@ -115,7 +104,7 @@ impl GameHost {
         session: &watch::Sender<()>,
         h: Hello,
     ) -> Result<(Arrival, Baseline)> {
-        let items = item_set(h.protocol);
+        let items = wire::item_set(h.protocol);
         // Reject unsupported terrain before consuming a one-time ticket.
         if items != rustcraft_survival::ItemSet::Current {
             self.realm.check_legacy(&h.key, items)?;
@@ -250,7 +239,7 @@ async fn play(
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            let items = item_set(protocol);
+            let items = wire::item_set(protocol);
             if items != rustcraft_survival::ItemSet::Current {
                 frame.legacy_view(items, &mut warned);
             }

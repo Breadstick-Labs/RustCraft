@@ -216,6 +216,7 @@ impl Connection {
                 } else {
                     packet(&data)?
                 };
+                let frame = frame.with_protocol(self.protocol);
                 Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
             }
         };

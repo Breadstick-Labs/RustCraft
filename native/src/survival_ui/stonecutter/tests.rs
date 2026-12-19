@@ -2,6 +2,25 @@ use super::*;
 use egui::{Event, Modifiers, PointerButton, Pos2};
 
 #[test]
+fn a_cut_selected_on_a_newer_host_cannot_be_sent_to_an_older_host() {
+    let mut a = Explorer::default();
+    a.station = Station::Stonecutter([0; 3]);
+    let input = Stack::one(4);
+    a.pack.grid.slots[0] = Some(input);
+    for output in choices(input) {
+        let selection = Selection {
+            selected: Some(([0; 3], input, output)),
+        };
+        let click = Command::QuickMove(Slot::CraftResult);
+        a.item_set = rustcraft_survival::ItemSet::Current;
+        assert!(selection.command(&a, click).is_some());
+        a.item_set = rustcraft_survival::ItemSet::Horses;
+        assert!(available(&a, input).next().is_none());
+        assert!(selection.command(&a, click).is_none());
+    }
+}
+
+#[test]
 fn changing_the_bench_or_ingredient_invalidates_a_shared_result() {
     let mut a = Explorer::default();
     a.station = Station::Stonecutter([0; 3]);
