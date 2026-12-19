@@ -133,6 +133,8 @@ impl Life {
         if dist(aim.feet, center(p)) <= super::interactions::STATION_REACH_SQUARED
             && let Some(slot) = actor.pack.items.belt.get_mut(aim.slot)
             && let Some(held) = *slot
+            && held.valid()
+            && actor.item_set.allows(held)
             && let Some(item) = crate::item(held.id)
             && self
                 .machines

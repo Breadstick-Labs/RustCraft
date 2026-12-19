@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 mod activity;
 mod arrows;
+mod cargo;
 mod collection;
 pub use collection::{Collected, Collection};
 mod gesture;
@@ -318,7 +319,7 @@ pub struct Life {
     next_id: u64,
     #[serde(default = "crate::environment::Environment::legacy")]
     pub environment: crate::environment::Environment,
-    #[serde(default)]
+    #[serde(default, with = "cargo")]
     pub machines: rustcraft_voxel::machines::Machines,
     #[serde(default)]
     pub fleet: rustcraft_voxel::vehicles::Fleet,

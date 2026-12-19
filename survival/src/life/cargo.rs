@@ -1,0 +1,217 @@
+//! Magazines persist voxel tuples rather than Stack. Only wrap machines
+//! when a previous reader would silently accept an unsupported item.
+use crate::Stack;
+use rustcraft_voxel::machines::Machines;
+use serde::{
+    Deserialize, Deserializer, Serialize, Serializer,
+    de::{Error, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer},
+};
+use std::fmt;
+
+fn guarded(m: &Machines) -> impl Iterator<Item = Stack> + '_ {
+    m.stored_stacks()
+        .map(|(id, meta, count)| Stack { id, meta, count })
+        .filter(|s| s.guarded_item())
+}
+
+const TAG: &str = "guarded_cargo";
+
+pub(super) fn serialize<S: Serializer>(m: &Machines, serializer: S) -> Result<S::Ok, S::Error> {
+    if serializer.is_human_readable() && guarded(m).next().is_some() {
+        (TAG, m).serialize(serializer)
+    } else {
+        m.serialize(serializer)
+    }
+}
+
+pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, D::Error> {
+    struct Read;
+    impl<'de> Visitor<'de> for Read {
+        type Value = Machines;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("machines or a tagged cargo pair")
+        }
+        // Forward maps without buffering the entire circuit or converting
+        // JSON object keys to strings (the due queue has numeric keys).
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Machines, A::Error> {
+            Machines::deserialize(MapAccessDeserializer::new(map))
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Machines, A::Error> {
+            if seq.next_element::<String>()?.as_deref() != Some(TAG) {
+                return Err(A::Error::custom("unknown cargo tag"));
+            }
+            let m = seq
+                .next_element()?
+                .ok_or_else(|| A::Error::custom("missing machines"))?;
+            if seq.next_element::<serde::de::IgnoredAny>()?.is_some()
+                || guarded(&m).next().is_none()
+            {
+                return Err(A::Error::custom("invalid tagged machines"));
+            }
+            Ok(m)
+        }
+    }
+    let m = if de.is_human_readable() {
+        de.deserialize_any(Read)?
+    } else {
+        Machines::deserialize(de)?
+    };
+    if guarded(&m).any(|s| !s.valid()) {
+        return Err(D::Error::custom("invalid dispenser cargo"));
+    }
+    Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::life::Life;
+    use rustcraft_voxel::{Block, World};
+    use serde_json::{from_value, to_value};
+
+    const AT: [i32; 3] = [3, 114, -2];
+
+    fn loaded(id: u16, meta: u64) -> Life {
+        let mut w = World::new(222);
+        let mut l = Life::default();
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        assert!(l.machines.load_dispenser(&mut w, AT, id, meta, 1));
+        l
+    }
+
+    #[test]
+    fn ordinary_circuits_keep_their_save_shape() {
+        let l = loaded(35, 8);
+        let data = to_value(&l).unwrap();
+        assert_eq!(data["machines"], to_value(&l.machines).unwrap());
+        let saved: Machines = from_value(data["machines"].clone()).unwrap();
+        assert_eq!(saved.stored_stacks().collect::<Vec<_>>(), [(35, 8, 1)]);
+        assert_eq!(
+            to_value(from_value::<Life>(data.clone()).unwrap()).unwrap(),
+            data
+        );
+    }
+
+    #[test]
+    fn old_cargo_migrates_on_save_including_a_pending_spill() {
+        for (id, meta) in [
+            (149, 0),
+            (383, 100),
+            (417, 0),
+            (418, 0),
+            (419, 0),
+            (512, 0),
+            (513, 0),
+            (514, 0),
+        ] {
+            let mut l = loaded(id, meta);
+            for spilling in [false, true] {
+                if spilling {
+                    l.machines.reconcile_storage(AT, Block::Air);
+                }
+                let mut data = to_value(&l).unwrap();
+                assert_eq!(data["machines"][0], TAG);
+                // The former schema was just Machines. It must reject
+                // this stream before it can replace any of the cargo.
+                assert!(from_value::<Machines>(data["machines"].clone()).is_err());
+                let mut again = from_value::<Life>(data.clone()).unwrap();
+                assert_eq!(
+                    again.machines.stored_stacks().collect::<Vec<_>>(),
+                    [(id, meta, 1)]
+                );
+                if spilling {
+                    assert_eq!(again.machines.take_spills(), [(AT, id, meta, 1)]);
+                    assert!(again.machines.take_spills().is_empty());
+                    assert!(to_value(&again).unwrap()["machines"].is_object());
+                }
+                let expected = data.clone();
+                data["machines"] = to_value(&l.machines).unwrap();
+                let old = from_value::<Life>(data).unwrap();
+                assert_eq!(to_value(old).unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_tags_extra_fields_and_invalid_armor_fail_closed() {
+        let mut data = to_value(loaded(419, 0)).unwrap();
+        data["machines"][0] = "bad".into();
+        assert!(from_value::<Life>(data.clone()).is_err());
+        data["machines"][0] = TAG.into();
+        data["machines"].as_array_mut().unwrap().push(false.into());
+        assert!(from_value::<Life>(data).is_err());
+        let cutter = to_value(loaded(149, 1)).unwrap();
+        assert!(from_value::<Life>(cutter).is_err());
+        let mut broken = to_value(loaded(419, 1)).unwrap();
+        assert!(from_value::<Life>(broken.clone()).is_err());
+        broken["machines"] = broken["machines"][1].take();
+        assert!(from_value::<Life>(broken).is_err());
+    }
+}
+
+#[cfg(test)]
+mod acceptance {
+    use crate::{
+        ItemSet, Stack,
+        life::{Aim, Explorer, Life},
+    };
+    use rustcraft_voxel::{Block, World, machines::Machines};
+
+    const AT: [i32; 3] = [3, 114, -2];
+
+    #[test]
+    fn unsupported_or_invalid_cutters_stay_in_the_hand() {
+        let mut w = World::new(222);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        let aim = Aim {
+            feet: [3.5, 114., -0.5],
+            direction: [0., 0., -1.],
+            hit: Some((AT, [0, 0, 1])),
+            slot: 0,
+            can_place: false,
+        };
+        for (items, meta) in [(ItemSet::Horses, 0), (ItemSet::Current, 1)] {
+            let held = Some(Stack {
+                id: 149,
+                meta,
+                count: 4,
+            });
+            actor.item_set = items;
+            actor.pack.items.belt[0] = held;
+            assert!(life.load_device(&mut w, &mut actor, aim));
+            assert_eq!(actor.pack.items.belt[0], held);
+        }
+        life.machines.reconcile_storage(AT, Block::Air);
+        assert!(life.machines.take_spills().is_empty());
+    }
+
+    #[test]
+    fn a_mixed_magazine_and_pending_drops_round_trip_without_old_reader_loss() {
+        let mut w = World::new(222);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        let mut life = Life::default();
+        for (id, meta, count) in [(35, 4, 2), (149, 0, 64)] {
+            for _ in 0..count {
+                assert!(life.machines.load_dispenser(&mut w, AT, id, meta, 64));
+            }
+        }
+        for removed in [false, true] {
+            if removed {
+                life.machines.reconcile_storage(AT, Block::Air);
+            }
+            let bytes = serde_json::to_vec(&life).unwrap();
+            let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(serde_json::from_value::<Machines>(saved["machines"].clone()).is_err());
+            let mut reloaded: Life = serde_json::from_slice(&bytes).unwrap();
+            reloaded.machines.reconcile_storage(AT, Block::Air);
+            assert_eq!(
+                reloaded.machines.take_spills(),
+                [(AT, 35, 4, 2), (AT, 149, 0, 64)]
+            );
+            assert!(reloaded.machines.take_spills().is_empty());
+            assert!(serde_json::to_value(reloaded).unwrap()["machines"].is_object());
+        }
+    }
+}

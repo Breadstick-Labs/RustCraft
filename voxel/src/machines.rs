@@ -282,6 +282,19 @@ impl Machines {
     pub fn take_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.effects)
     }
+    /// Items awaiting a dispenser pulse or a spill into the world. The
+    /// survival layer owns item metadata and save compatibility checks.
+    pub fn stored_stacks(&self) -> impl Iterator<Item = (u16, u64, u8)> + '_ {
+        self.nodes
+            .values()
+            .flat_map(|n| n.magazine.iter().copied())
+            .chain(
+                self.spills
+                    .iter()
+                    .map(|&(_, id, meta, count)| (id, meta, count)),
+            )
+    }
+
     /// Does not advance the circuit or consume unrelated pending effects.
     pub fn take_spills(&mut self) -> Vec<(Cell, u16, u64, u8)> {
         std::mem::take(&mut self.spills)

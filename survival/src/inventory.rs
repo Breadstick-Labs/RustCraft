@@ -137,6 +137,11 @@ impl Stack {
         self.id == 149
     }
 
+    /// Guard these item identities in dispenser storage as well as ordinary slots.
+    pub(crate) fn guarded_item(self) -> bool {
+        self.horse_item() || self.guarded_material()
+    }
+
     fn horse_item(self) -> bool {
         self.id == 383 && self.meta == 100 || Armor::from_item(self.id).is_some()
     }
