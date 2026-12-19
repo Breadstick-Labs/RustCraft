@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url'
 // Graded 1.5.0 master, Apple M2 Pro / Metal, Rust 1.100.1 desktop,
 // FFmpeg 9.0.1 with libx264. Per-frame hashes use output order.
 const reference = {
-  scene: '52cef754e6d444027202f5ae4ac39c9310d2ecd63886714421efe6ed52626b8e',
-  rgba: 'f462f396a88aa8bf94b116402603c32253592317e5783e00539d14b6acd27f94',
-  mp4: '5f98707aeec6ebe209bca8bb4b0125babab8715ae78964bd5fe53a97a40f1381'
+  scene: '8bfbd033b6144dcbf5116822a5659b25eba4da8db01c2e71c3f43d6710564506',
+  rgba: 'aeaf9316403f8f84f377ca54da787ebc1bde35d04d8d888b13f713d6569e09fa',
+  mp4: '8b36c754cffbabc1222259e7ab5e737fff97dcf27a13481a9111fd6937041f95'
 }
 
 const usage = 'node scripts/record-hero.mjs OUTPUT [--pack terrain.png] [--verify]'
@@ -90,7 +90,7 @@ function record({ dir, pack, verify }) {
         throw new Error(`Changed ${key} hash. Compare takes on the same CPU architecture, adapter, driver, toolchain and encoder.`)
       }
     }
-    console.log(pack ? 'Verified staging. Artwork changes allowed.' : 'Verified the original 1.5.0 master.')
+    console.log(pack ? 'Verified staging. Artwork changes allowed.' : 'Verified the 1.5.0 master.')
   }
 }
 

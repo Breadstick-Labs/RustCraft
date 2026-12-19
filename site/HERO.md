@@ -8,18 +8,20 @@ The site ships the encoded files in [public/hero](public/hero/) and the link ima
 
 The [Before Nightfall script](../examples/shots/before-nightfall.shot) is the shot list, action and camera source for this loop. In [RustCraft Studio](../docs/item-studio.md), choose **Scripts → Examples → Before Nightfall**. Use [the language guide](../docs/shot-scripting.md) to change a keyframe or rehearse a cut. For an artwork refresh, leave the script unchanged and use a separate output directory for each take.
 
-The 1.5.0 master used the renderer and assets from gameplay revision `39dea71`. The old recorder revision `923b80d` was unavailable, so the 1.5.0 shoot reconstructed the six shots from the 1.2.1 film, its frame counts and seeds. The script preserves the 1.5.0 staging, including the original dusk brightness calculation. The [recorder](../native/src/renderer/studio/cinema.rs) draws the game’s terrain, sky, avatars, particles and creatures without the HUD. The explorers wear the Shore Scout and Lantern Keeper outfits. The [sets](../native/src/renderer/studio/cinema/sets.rs) exist in disposable wilderness worlds. The script compresses construction and time of day.
+The 1.5.0 master uses the script and game renderer at revision `85bc09f`. The [recorder](../native/src/renderer/studio/cinema.rs) draws terrain, sky, avatars, particles and creatures without the HUD in disposable wilderness [sets](../native/src/renderer/studio/cinema/sets.rs). The Shore Scout and Lantern Keeper build a cottage from opposite sides, cross a stone bridge and lead a charge at the fortress. The script compresses construction and time of day.
 
 | Shot | Frames at 30 fps | Output frames, inclusive | Direction |
 | --- | ---: | --- | --- |
 | Dawn | 108 | 705–719, then 0–92 | Seed 21333. Follow both players through the flowers toward sunrise. |
 | Timber | 75 | 93–167 | Seed 16427. Move close enough to see the wood chips. |
-| Rise | 180 | 168–347 | Orbit the site as the floor, walls, roof, chimney, lights and garden appear. |
+| Rise | 180 | 168–347 | Follow the builders around the walls, up the scaffolds, across the roof and back down to light the path. |
 | Porch | 87 | 348–434 | Hold on the finished house. Have the players turn together. |
-| Crossing | 114 | 435–548 | Seed 37338. Lift the camera over the bridge. |
-| Charge | 156 | 549–704 | Return to seed 16427. Reveal the crowd, then pass behind the timber post. |
+| Crossing | 114 | 435–548 | Seed 37338. Follow the pair along the deck, then drop past the parapet to reveal three spans over the gorge. |
+| Charge | 156 | 549–704 | Return to seed 16427. Lift above the two flanks, then dive back to the scouts as both sides converge at the gate. |
 
-`start 15` puts the export boundary 15 frames into Dawn. Output frames 719 and 0 are local frames 14 and 15 on one continuous move. Review that seam, the timber wipe at 704–705 and both sides of every cut. Sample frames 45, 124, 300, 395, 485 and 641 to check all six shots. Keep the action on the right to clear the desktop headline. Review the scaffold ascent and descent, roof, bridge, gate and wipe at phone and ultrawide widths.
+`start 15` puts the export boundary 15 frames into Dawn. Output frames 719 and 0 are local frames 14 and 15 on one continuous move. Review that seam, the cut into the tree trunk at 704–705 and both sides of every cut. Sample frames 45, 124, 300, 395, 485 and 641 to check all six shots. Keep the action on the right to clear the desktop headline. Review the scaffold ascent and descent, roof, bridge, gate and wipe at phone and ultrawide widths.
+
+For a construction check, output 156 shows wood chips in Timber. Rise 156 is output 324, when the builders descend. Check the floor torches at 209, the wall torches at 333 and the door and path lights at 337. Inspect their supports from the first lit frame. In Charge, look for two flanking forces, the column leaving the gate and the exchange of volleys. The script stages 152 players, 197 mobs and 30 projectiles.
 
 ### Record a local master
 
@@ -33,9 +35,9 @@ node scripts/record-hero.mjs target/cinema --verify
 
 | Reference | SHA-256 |
 | --- | --- |
-| Scene | `52cef754e6d444027202f5ae4ac39c9310d2ecd63886714421efe6ed52626b8e` |
-| Decoded RGBA | `f462f396a88aa8bf94b116402603c32253592317e5783e00539d14b6acd27f94` |
-| Graded MP4 | `5f98707aeec6ebe209bca8bb4b0125babab8715ae78964bd5fe53a97a40f1381` |
+| Scene | `8bfbd033b6144dcbf5116822a5659b25eba4da8db01c2e71c3f43d6710564506` |
+| Decoded RGBA | `aeaf9316403f8f84f377ca54da787ebc1bde35d04d8d888b13f713d6569e09fa` |
+| Graded MP4 | `8b36c754cffbabc1222259e7ab5e737fff97dcf27a13481a9111fd6937041f95` |
 
 For the first two rows, concatenate the 720 corresponding lowercase hex hashes from `film.json` in output order without separators, then hash that ASCII string. Each PNG combines three camera exposures at 3840 × 2160 into one 1920 × 1080 image. For each local frame `f`, samples `i = 0, 1, 2` use `f + (i + 0.5) * 0.55 / 3`. Actors advance once per frame at sample zero. Studio checks camera clearance at each exposure.
 
@@ -72,7 +74,7 @@ ffmpeg -framerate 30 -i target/cinema/frames/%04d.png -frames:v 720 \
 
 ## Encode and publish the website assets
 
-Use the master above. FFmpeg needs libvpx-vp9, libx264, libwebp and the MJPEG encoder.
+Use the master above with FFmpeg, libvpx-vp9, libx264 and the MJPEG encoder. If FFmpeg lacks the libwebp encoder, install the site dependencies with `npm ci --prefix site` to use Sharp for the posters.
 
 ```sh
 node site/scripts/render-hero.mjs target/cinema/before-nightfall.mp4
@@ -83,11 +85,11 @@ The [encoder](scripts/render-hero.mjs) produces two-pass VP9 and a fast-start H.
 
 | Initial viewport | WebM | WebM bytes | WebP bytes |
 | --- | --- | ---: | ---: |
-| Below 740 px | 960 × 540 | 2,833,084 | 44,858 |
-| 740–1439 px | 1280 × 720 | 4,899,333 | 69,246 |
-| 1440 px and up | 1920 × 1080 | 8,959,947 | 122,124 |
+| Below 740 px | 960 × 540 | 2,818,110 | 43,804 |
+| 740–1439 px | 1280 × 720 | 4,894,067 | 65,884 |
+| 1440 px and up | 1920 × 1080 | 8,942,055 | 114,856 |
 
-Each WebP comes from **frame zero of its encoded WebM**. The encoder converts the BT.709 video color matrix to BT.601 for lossy WebP. On the capture Mac, FFmpeg lacked libwebp, so the poster step decoded BT.709 to RGB and used Sharp’s WebP encoder at quality 90 and effort 6. Both paths go through the same poster checks. Always use the site posters with the hero. The full-range 1280 × 720 MP4 fallback uses the same master and start time and is 5,402,110 bytes. The encoder compares each poster with the first decoded frame of both video formats at 320 × 180. A mean absolute RGB difference of four or more on the 0–255 scale stops the export.
+Each WebP comes from **frame zero of its encoded WebM**. The encoder converts the BT.709 video color matrix to BT.601 for lossy WebP. On systems without libwebp in FFmpeg, including the capture Mac, the script decodes BT.709 to RGB and uses Sharp at quality 90 and effort 6. Both paths go through the same poster checks. Always use the site posters with the hero. The full-range 1280 × 720 MP4 fallback uses the same master and start time and is 5,488,015 bytes. The encoder compares each poster with the first decoded frame of both video formats at 320 × 180. A mean absolute RGB difference of four or more on the 0–255 scale stops the export.
 
 ## Playback
 
@@ -102,7 +104,7 @@ The [build](scripts/build.mjs) writes [metadata](scripts/metadata.mjs) into the 
 
 The production origin defaults to `https://rustcraft.breadsticklabs.com`. If the public host changes, set `RUSTCRAFT_SITE_URL` to the HTTPS origin at build time and check that it agrees with the deployment. Keep preview assets on public, directly accessible URLs.
 
-[render-share.mjs](scripts/render-share.mjs) extracts two 1200 × 630 JPEGs from the committed 1080p WebM. The [home card](public/share/rustcraft-ridge-150.jpg) uses frame 43. The [play card](public/share/rustcraft-porch-150.jpg) uses frame 395. Both players fit in the central square for compact thumbnails. Put titles in HTML so they stay readable. When replacing a card, change the filename and update its alt text in the metadata. Social clients can keep their own cached copy.
+[render-share.mjs](scripts/render-share.mjs) extracts two 1200 × 630 JPEGs from the committed 1080p WebM. The [home card](public/share/rustcraft-ridge-150-v2.jpg) uses frame 43. The [play card](public/share/rustcraft-porch-150-v2.jpg) uses frame 395. Both players fit in the central square for compact thumbnails. Put titles in HTML so they stay readable. When replacing a card, change the filename and update its alt text in the metadata. Social clients can keep their own cached copy.
 
 See the [Open Graph image properties](https://ogp.me/#structured), [Apple Messages guidance](https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages), [Teams preview fields](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/share-to-teams-from-web-apps#craft-your-website-preview) and [VideoGame schema](https://schema.org/VideoGame).
 

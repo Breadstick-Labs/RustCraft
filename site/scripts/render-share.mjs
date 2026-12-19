@@ -8,8 +8,8 @@ mkdirSync('share', { recursive: true })
 
 // Center both players within the square thumbnail as well as the wide card.
 for (const [name, frame, crop] of [
-  ['ridge-150', 43, '1440:756:480:104'],
-  ['porch-150', 395, '1200:630:590:362'],
+  ['ridge-150-v2', 43, '1440:756:480:104'],
+  ['porch-150-v2', 395, '1200:630:590:362'],
 ]) {
   const filter = [
     `select=eq(n\\,${frame})`, 'crop=' + crop,
