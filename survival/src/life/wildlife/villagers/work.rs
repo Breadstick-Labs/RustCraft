@@ -75,11 +75,11 @@ impl Offer {
     }
 }
 
-/// A workshop uses existing blocks. Distinct bases let settlements assign
-/// familiar benches without competing for the same table.
+/// Keep the original workbench combinations for established villages.
+/// A stonecutter designates a mason's post on any foundation.
 fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
     use Profession::*;
-    if !(1..HEIGHT as i32).contains(&y) {
+    if !(0..HEIGHT as i32).contains(&y) {
         return None;
     }
     let top = w.loaded_block([x, y, z])?.launch_id();
@@ -94,7 +94,7 @@ fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
         (58, 13) => Fletcher,
         (118, _) => Leatherworker,
         (47, 5) => Librarian,
-        (58, 1) => Mason,
+        (58, 1) | (149, _) => Mason,
         (58, 35) => Shepherd,
         (58, 42) => Toolsmith,
         (61 | 62, 4) => Weaponsmith,
@@ -450,5 +450,116 @@ mod tests {
         assert_eq!(reached, [11, 71, 151, 250]);
         assert_eq!(career.experience, 250);
         assert!(!career.advance(GOLD));
+    }
+
+    #[test]
+    fn the_village_saw_is_an_exclusive_mason_post_that_restocks_after_reload() {
+        let mut w = World::new(15);
+        let site = [130, 72, 92];
+        let visitor = [131.5, 72., 90.5];
+        assert_eq!(w.get(130, 72, 92), Block::Stonecutter);
+        let mut l = Life::default();
+        l.rules.spawn_animals = false;
+        l.rules.spawn_monsters = false;
+        l.set_world_time(2500);
+        for feet in [[131.5, 72., 92.5], [130.5, 72., 91.5]] {
+            l.entity(feet, Body::Creature(Creature::Villager), 20);
+        }
+        l.tick(&mut w, &[visitor]);
+        let id = l.entities[0].id;
+        assert_eq!(l.careers.len(), 1);
+        assert_eq!(l.careers[&id].site, Some(site));
+        assert_eq!(
+            l.entities[0].villager().unwrap().profession,
+            Profession::Mason
+        );
+        assert_eq!(
+            l.entities[1].villager().unwrap().profession,
+            Profession::Unemployed
+        );
+        let mut customer = Explorer::default();
+        let aim = Aim {
+            feet: visitor,
+            direction: [0., 0., 1.],
+            hit: None,
+            slot: 0,
+            can_place: false,
+        };
+        for _ in 0..STOCK {
+            customer.pack.items.belt[0] = Some(stack(337, 10));
+            assert!(l.villager_use(&mut w, &mut customer, aim, 0, None));
+            assert_eq!(customer.pack.items.belt[0], Some(Stack::one(EMERALD)));
+        }
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert!(l.entities[0].sold_out());
+        w.set(130, 72, 92, Block::Air);
+        l.set_world_time(5600);
+        for _ in 0..21 {
+            l.tick(&mut w, &[visitor]);
+        }
+        assert_eq!(l.careers[&id].site, None);
+        assert!(l.entities[0].sold_out());
+        assert_eq!(
+            l.entities[0].villager().unwrap().profession,
+            Profession::Mason
+        );
+        // A customer has locked the career, but only an available post
+        // permits a second shift. No duplicate claim during the test.
+        // Return the mason to the shop at the next work check. While
+        // unemployed residents roam, they can climb the neighboring table
+        // and lose the clear approach to this post.
+        while (l.time + 1) % 20 != id % 20 {
+            l.tick(&mut w, &[visitor]);
+        }
+        l.entities[0].at = [131.5, 72., 92.5];
+        l.entities[1].at = [140.5, 72., 92.5];
+        w.set(130, 72, 92, Block::StonecutterWest);
+        for _ in 0..21 {
+            l.tick(&mut w, &[visitor]);
+        }
+        assert_eq!(l.careers[&id].site, Some(site));
+        assert!(!l.entities[0].sold_out());
+    }
+
+    #[test]
+    fn a_free_saw_works_in_every_orientation_and_an_untraded_mason_can_leave() {
+        for b in [
+            Block::Stonecutter,
+            Block::StonecutterEast,
+            Block::StonecutterSouth,
+            Block::StonecutterWest,
+        ] {
+            let mut w = World::new(15);
+            for anchor in [Block::Air, Block::Stone, Block::Planks] {
+                w.set(0, 115, 0, anchor);
+                w.set(0, 116, 0, b);
+                assert_eq!(workshop(&w, [0, 116, 0]), Some(Profession::Mason));
+            }
+            let mut l = Life::default();
+            l.rules.spawn_animals = false;
+            l.rules.spawn_monsters = false;
+            l.set_world_time(2500);
+            l.entity([1.5, 116., 0.5], Body::Creature(Creature::Villager), 20);
+            for x in -2..=3 {
+                for z in -3..=3 {
+                    w.set(x, 115, z, Block::Stone);
+                }
+            }
+            let nearby = [[1.5, 116., 2.5]];
+            l.tick(&mut w, &nearby);
+            assert_eq!(
+                l.entities[0].villager().unwrap().profession,
+                Profession::Mason
+            );
+            w.set(0, 116, 0, Block::Air);
+            for _ in 0..21 {
+                l.tick(&mut w, &nearby);
+            }
+            assert!(l.careers.is_empty());
+            assert_eq!(
+                l.entities[0].villager().unwrap().profession,
+                Profession::Unemployed
+            );
+        }
     }
 }

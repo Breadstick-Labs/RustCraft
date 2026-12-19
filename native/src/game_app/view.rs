@@ -197,6 +197,7 @@ impl Desktop {
         self.inscription.reset();
         self.chime = Default::default();
         self.audio.reset_wildlife();
+        self.audio.reset_masons();
         self.previous_feet = None;
         self.remote = Default::default();
         self.stride = Default::default();
@@ -228,6 +229,14 @@ impl Desktop {
                 };
                 &local
             };
+            self.audio.mason_work(
+                entities,
+                &self.world,
+                self.life.time,
+                self.life.world_time(),
+                self.player.feet,
+                self.prefs.sound,
+            );
             self.audio.wildlife(
                 entities,
                 self.life.time,

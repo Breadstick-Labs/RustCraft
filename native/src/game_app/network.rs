@@ -349,6 +349,16 @@ impl Desktop {
         }
         self.encounter = frame.encounter;
         self.furnishings = frame.furnishings;
+        if self.gameplay_audio()
+            && self.remote.action_clock.is_some_and(|tick| {
+                frame.simulation_clock > tick
+                    && frame.simulation_clock - tick <= rustcraft_voxel::SOUND_WINDOW
+            })
+            && let Some(order) = crate::audio::stonecutter::Order::active(&self.explorer)
+        {
+            self.audio
+                .cutter_result(order, &frame.explorer, self.prefs.sound);
+        }
         self.explorer = frame.explorer;
         self.explorer.interaction = frame.interaction;
         let previous = self.life.time;

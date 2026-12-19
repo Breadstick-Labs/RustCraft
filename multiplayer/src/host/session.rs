@@ -100,7 +100,8 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
 fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
-        wire::AGENT_PROTOCOL | wire::EQUESTRIAN_PROTOCOL => ItemSet::Current,
+        wire::AGENT_PROTOCOL | wire::CUTTER_PROTOCOL => ItemSet::Current,
+        wire::EQUESTRIAN_PROTOCOL => ItemSet::Horses,
         wire::SHAPE_PROTOCOL => ItemSet::Shapes,
         wire::EMERALD_PROTOCOL => ItemSet::Emeralds,
         _ => ItemSet::Original,
@@ -256,7 +257,7 @@ async fn play(
             if wire::supports_emeralds(protocol) {
                 let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
                 let terrain = (snapshot, frame.explorer.journey.home_emeralds);
-                if protocol == wire::EQUESTRIAN_PROTOCOL {
+                if wire::supports_horses(protocol) {
                     time::timeout(WRITE_TIMEOUT, link.send(&(terrain, &frame.horses))).await??;
                 } else {
                     time::timeout(WRITE_TIMEOUT, link.send(&terrain)).await??;

@@ -15,6 +15,7 @@ mod mining;
 pub mod placement;
 pub mod progress;
 pub mod rules;
+pub mod stonecutting;
 pub use mining::{Harvest, contact_wear, harvest, wear_tool};
 mod vitals;
 pub use interaction::{Pack, Slot};

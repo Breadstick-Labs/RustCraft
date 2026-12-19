@@ -116,13 +116,14 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
         (-1, -1),
         (0, 0),
         (2, -1),
+        (8, 5), // Seed 15 has a mason house at (130, 72, 92).
         (9, 18),
         (41, -3),
     ]
     .map(|(x, z)| ChunkPos { x, z });
-    for seed in [64, 9472, u64::MAX, 0] {
+    for seed in [15, 64, 9472, u64::MAX, 0] {
         for (structures, generator) in [
-            (true, Generator::EmeraldHighlands),
+            (true, Generator::MasonVillages),
             (false, Generator::EmeraldHighlandsWilderness),
         ] {
             let mut solo = World::with_generator(seed, generator);
@@ -141,6 +142,9 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
             let (arrival, _) = host.join([6; 32], "Hiker".into(), 2)?;
             assert_eq!((arrival.seed, arrival.generator), (seed, generator));
             let hosted = &mut host.layers.get_mut(&Dimension::Overworld).unwrap().world;
+            if seed == 15 {
+                assert_eq!(hosted.get(130, 72, 92) == Block::Stonecutter, structures);
+            }
             for pos in positions.into_iter().rev() {
                 assert_eq!(
                     digest(hosted, pos),

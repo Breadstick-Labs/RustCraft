@@ -191,6 +191,7 @@ impl Desktop {
             self.life.world_time(),
             &self.world,
         );
+        let previous = self.palette.selected_cut(&self.explorer);
         if let Some(cmd) = crate::survival_ui::hud(
             ctx,
             &self.explorer,
@@ -201,6 +202,12 @@ impl Desktop {
             chest,
         ) {
             self.input.inventory_action(cmd);
+        }
+        if self.gameplay_audio()
+            && let Some(chosen) = self.palette.selected_cut(&self.explorer)
+            && Some(chosen) != previous
+        {
+            self.audio.cutter_selection(self.prefs.sound);
         }
     }
 

@@ -184,6 +184,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let variants = crate::textures::variants::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
+    let cutter = crate::terrain::stonecutter::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
@@ -205,6 +206,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&glaze, tile)
             } else if let Some(index) = crate::textures::masonry::index(tile) {
                 (&masonry, index)
+            } else if let Some(index) = crate::terrain::stonecutter::index(tile) {
+                (&cutter, index)
             } else if tile >= crate::textures::variants::START {
                 (&variants, tile - crate::textures::variants::START)
             } else {

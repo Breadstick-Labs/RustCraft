@@ -30,15 +30,23 @@ pub const SHAPE_PROTOCOL: u32 = EMERALD_PROTOCOL | (1 << 25);
 /// Genuine horse bodies and rider links require agreement on both ends.
 pub const EQUESTRIAN_PROTOCOL: u32 = SHAPE_PROTOCOL | (1 << 26);
 
+/// Acknowledges generator 13, cutter station and input-bound requests.
+pub const CUTTER_PROTOCOL: u32 = EQUESTRIAN_PROTOCOL | (1 << 24);
+
+pub fn supports_horses(protocol: u32) -> bool {
+    matches!(protocol, EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL)
+}
+
 pub fn supports_emeralds(protocol: u32) -> bool {
     matches!(
         protocol,
-        EMERALD_PROTOCOL | SHAPE_PROTOCOL | EQUESTRIAN_PROTOCOL
+        EMERALD_PROTOCOL | SHAPE_PROTOCOL | EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        CUTTER_PROTOCOL => Some(EQUESTRIAN_PROTOCOL),
         EQUESTRIAN_PROTOCOL => Some(SHAPE_PROTOCOL),
         SHAPE_PROTOCOL => Some(EMERALD_PROTOCOL),
         EMERALD_PROTOCOL => Some(VILLAGE_PROTOCOL),

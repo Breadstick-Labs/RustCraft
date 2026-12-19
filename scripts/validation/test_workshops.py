@@ -99,7 +99,7 @@ class Workshops(unittest.TestCase):
     def test_first_open_and_removal_keep_the_original_loot_once(self):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
         for source, count in [("Dungeon", 4), ("Mine", 4), ("Stronghold", 4)]:
-            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands"]:
+            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands", "MasonVillages"]:
                 cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:

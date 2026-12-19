@@ -1878,3 +1878,66 @@ test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {
   expect(info.life.time + info.life.day_offset).toBeGreaterThanOrEqual(24000)
   expect(info.life.time + info.life.day_offset).toBeLessThan(30000)
 })
+
+test('stonecutter choices, full slab yields and the station survive an IndexedDB restart', async ({ page }) => {
+  const saw = { id: 149, count: 1, meta: { material: 0 } }
+  await survivalFixture(page, ({ player, explorer }) => {
+    Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+    explorer.pack.items.belt.splice(0, 2, { ...saw, count: 2 }, { id: 1, count: 3, meta: 0 })
+  })
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const quick = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.keyboard.up('Shift')
+  }
+  const verify = async () => {
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+    const { explorer } = (await savedWorld(page)).info
+    const { cursor, grid, items } = explorer.pack
+    expect(cursor).toBeNull()
+    expect(grid.slots.filter(Boolean)).toEqual([])
+    expect(items.belt[0]).toEqual(saw)
+    expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([saw, { id: 44, count: 6, meta: 0 }])
+    expect(explorer.journal.made['44']).toBe(6)
+  }
+  await page.screenshot({ path: test.info().outputPath('stonecutter-held.png') })
+  await use()
+  const world = await page.screenshot({ path: test.info().outputPath('stonecutter-world.png') })
+  // A fallback gray mesh has the right shape but loses the entire atlas row.
+  // Check for the warm wood rails across the front of the placed base.
+  const rails = await page.evaluate(async base64 => {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const ctx = new OffscreenCanvas(1280, 720).getContext('2d')
+    ctx.drawImage(image, 0, 0, 1280, 720)
+    image.close()
+    const pixels = ctx.getImageData(598, 342, 150, 57).data
+    let painted = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > pixels[i + 1] + 22 && pixels[i + 1] > pixels[i + 2] + 5) painted++
+    }
+    return painted
+  }, world.toString('base64'))
+  expect(rails).toBeGreaterThan(100)
+  await use()
+  await screen(page, 'inventory')
+  await page.screenshot({ path: test.info().outputPath('stonecutter-open.png') })
+  await quick(511, 512)
+  await page.screenshot({ path: test.info().outputPath('stonecutter-choices.png') })
+  await page.mouse.click(611, 235)
+  await frames(page, 4)
+  await page.screenshot({ path: test.info().outputPath('stonecutter-slab.png') })
+  await quick(768, 279)
+  await verify()
+  await reopenWorld(page)
+  await use()
+  await screen(page, 'inventory')
+  await verify()
+})

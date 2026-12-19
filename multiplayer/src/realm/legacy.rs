@@ -1,7 +1,7 @@
 //! Build compatibility views on the recipient's private frame, after
 //! replication. Keep the real blocks, stacks and other peers unchanged.
 use super::*;
-use rustcraft_survival::{Furnace, ItemSet, Slot, creative, life::Body};
+use rustcraft_survival::{Furnace, ItemSet, Slot, Stack, creative, life::Body};
 use rustcraft_voxel::{Block, machines::Instrument};
 
 fn carrying(a: &Explorer, items: ItemSet) -> bool {
@@ -38,7 +38,10 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     let old = items == ItemSet::Original;
     match block.launch_id() {
         142..=144 if old => Some(Block::Stone),
-        145 | 147 if !matches!(items, ItemSet::Current | ItemSet::Shapes) => {
+        // Old readers know the original one-cell bed. It shares the saw's
+        // solid 9/16 height. Never run a bed action against this placeholder.
+        149 if !items.allows(Stack::one(149)) => Some(Block::Bed),
+        145 | 147 if !items.allows(Stack::one(145)) => {
             let slab = if block.is_double_slab() {
                 Block::DoubleSlab
             } else if block.is_upper_slab() {
@@ -51,7 +54,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             };
             Some(slab.with_waterlogged(!old && block.is_waterlogged()))
         }
-        146 | 148 if !matches!(items, ItemSet::Current | ItemSet::Shapes) => {
+        146 | 148 if !items.allows(Stack::one(146)) => {
             let step = block.stair()?;
             if old && step.upper {
                 return Some(Block::Stone);
@@ -73,7 +76,13 @@ impl Realm {
             "Update RustCraft to join. This world requires emerald support."
         );
         ensure!(
-            !self.explorers.get(id).is_some_and(|a| carrying(a, items)),
+            !self.settings().generator.has_mason_houses() || items.allows(Stack::one(149)),
+            "Update RustCraft to join. This world requires stonecutter support."
+        );
+        ensure!(
+            !self.explorers.get(id).is_some_and(|a| carrying(a, items)
+                || (matches!(a.station, Station::Stonecutter(_))
+                    && !items.allows(Stack::one(149)))),
             "Update RustCraft to join. Your saved inventory includes newer items."
         );
         Ok(())
@@ -109,8 +118,16 @@ pub(super) fn action(
             })
         });
     let cmd = cmd.filter(|&action| match action {
-        Dismount | HorseSlot { .. } => false,
+        Dismount | HorseSlot { .. } => items.supports_horses(),
         PickBlock => !protected,
+        Cut(_) => items.allows(Stack::one(149)),
+        Use | RepeatUse | Attack if !items.allows(Stack::one(149)) => {
+            !aim.hit.is_some_and(|(cell, _)| {
+                world
+                    .loaded_block(cell)
+                    .is_some_and(|b| b.launch_id() == 149)
+            })
+        }
         CreativeSlot(i)
         | CreativeAssign(i, _)
         | CreativePick(i, _)
@@ -148,18 +165,20 @@ impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
         use rustcraft_survival::life::Creature;
         let mut affected = false;
-        self.entities.retain(|e| {
-            if matches!(
-                e.body,
-                Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
-            ) {
-                affected = true;
-                false
-            } else {
-                true
-            }
-        });
-        self.courting.retain(|&id| self.horses.animal(id).is_none());
+        if !items.supports_horses() {
+            self.entities.retain(|e| {
+                if matches!(
+                    e.body,
+                    Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+                ) {
+                    affected = true;
+                    false
+                } else {
+                    true
+                }
+            });
+            self.courting.retain(|&id| self.horses.animal(id).is_none());
+        }
         for patch in &mut self.patches {
             for (_, state) in &mut patch.cells {
                 if let Some(block) = Block::from_state_id(*state).and_then(|b| proxy(b, items)) {
@@ -169,7 +188,7 @@ impl Frame {
             }
         }
         for note in &mut self.notes {
-            if note.instrument == Instrument::Guitar && items != ItemSet::Shapes
+            if (note.instrument == Instrument::Guitar && !items.allows(Stack::one(145)))
                 || (note.instrument == Instrument::Bit && items == ItemSet::Original)
             {
                 note.instrument = Instrument::Harp;
@@ -196,7 +215,7 @@ impl Frame {
                     .any(|&s| !items.allows(s))
                 || self.furnace.as_ref().is_some_and(|f| smelting(f, items)))
         {
-            self.chat.push("Update RustCraft to see horses and use newer items. Some blocks appear as stone, some notes play as harp, and containers with newer items are read-only.".into());
+            self.chat.push("Update RustCraft to see horses and use newer items. Some blocks appear as stone, cutters as read-only beds, notes as harp. Containers with newer items are read-only.".into());
             *warned = true;
         }
     }

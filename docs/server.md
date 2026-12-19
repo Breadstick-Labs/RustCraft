@@ -6,6 +6,8 @@ New emerald terrain requires a client with emerald support, including when retur
 
 Update all riders before introducing [horses](horse-care.md). Compatible older clients can still join with supported inventories, but cannot see or mount horses. The host keeps each horse and its gear when its rider disconnects. A current operator can use `/give Pat 383:100` for a spawn egg or `/give Pat 514` for netherite horse armor. Replace `Pat` with the player’s name. [Back up the world](#keep-and-manage-your-world) before an upgrade. Earlier servers cannot open saves containing horses, horse eggs, horse spawners or horse armor.
 
+Update clients before starting a new world with mason houses. These worlds require stonecutter support. On earlier terrain, clients without that support see placed stonecutters as read-only beds. An operator can give the station to a current player with `/give Pat 149`. Players can share one saw. Each keeps a separate input, and unused blocks return when the player closes the menu or disconnects. Back up the world before upgrading. Earlier servers cannot load stonecutter saves.
+
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
 ## Start with Docker

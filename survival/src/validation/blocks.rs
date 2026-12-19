@@ -393,7 +393,12 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
 #[test]
 fn supported_ice_leaves_water_only_where_it_can_persist() {
     use rustcraft_voxel::Generator;
-    for generator in [Generator::Uplands, Generator::CURRENT, Generator::Nether] {
+    for generator in [
+        Generator::Uplands,
+        Generator::EmeraldHighlands,
+        Generator::CURRENT,
+        Generator::Nether,
+    ] {
         let mut w = World::with_generator(64, generator);
         for support in [Block::Stone, Block::Water, Block::Air] {
             let (_, drops) = break_block(&mut w, Block::Ice, Stack::one(278), 1, support);

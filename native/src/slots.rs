@@ -383,6 +383,40 @@ mod modes {
     }
 
     #[test]
+    fn guarded_material_cursor_is_returned_after_reopening() -> io::Result<()> {
+        use rustcraft_survival::{Stack, life::Station};
+        let root = tempfile::tempdir()?;
+        let (mut slot, world) = Slot::create(root.path(), "Mason".into(), 529)?;
+        let path = slot.path.clone();
+        let stack = Stack {
+            count: 6,
+            ..Stack::one(149)
+        };
+        slot.info.explorer.station = Station::Pack;
+        slot.info.explorer.pack.cursor = Some(stack);
+        slot.info.explorer.pack.items.belt[2] = Some(stack);
+        slot.save(&world)?;
+        drop(slot);
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(path.join("player.json"))?)?;
+        assert_eq!(raw["explorer"]["pack"]["cursor"]["meta"]["material"], 0);
+        let (mut reopened, w) = Slot::open(path.clone())?;
+        let info = &mut reopened.info;
+        assert_eq!(info.explorer.pack.cursor, Some(stack));
+        for _ in 0..2 {
+            info.life.close(&mut info.explorer, info.player.feet);
+        }
+        reopened.save(&w)?;
+        drop(reopened);
+        let (saved, _) = Slot::open(path)?;
+        assert_eq!(saved.info.explorer.pack.cursor, None);
+        assert_eq!(
+            saved.info.explorer.pack.items.belt[2],
+            Some(Stack { count: 12, ..stack })
+        );
+        Ok(())
+    }
+
+    #[test]
     fn immediate_save_of_removed_storage_keeps_every_stack_on_disk() -> io::Result<()> {
         use rustcraft_survival::{
             Stack,

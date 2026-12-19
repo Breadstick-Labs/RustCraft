@@ -170,6 +170,7 @@ pub(crate) fn digging_state(
         143 => (450, Tool::Pick, 3, 388),
         58 => (250, Tool::Axe, 0, 58),
         61 | 62 => (350, Tool::Pick, 1, 61),
+        149 => (350, Tool::Pick, 1, 149),
         73 | 74 => (300, Tool::Pick, 3, 331),
         79 => (50, Tool::Pick, 0, 0),
         82 => (60, Tool::Shovel, 0, 337),

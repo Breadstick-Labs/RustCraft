@@ -371,7 +371,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 shape.add([1, 9, 1], [15, 10, 8]);
             }
         }
-        26 => shape.add([0, 0, 0], [16, 9, 16]),
+        26 | 149 => shape.add([0, 0, 0], [16, 9, 16]),
         27 | 28 | 66 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {
             let d = block.head_direction().unwrap_or([0, 1, 0]);

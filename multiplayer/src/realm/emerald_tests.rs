@@ -1,5 +1,6 @@
 //! Real QUIC, browser and text clients, including a strict base-24 reader.
 mod shapes;
+mod stonecutter;
 use super::*;
 use crate::{
     COLLECTION_PROTOCOL, EMERALD_PROTOCOL, PROTOCOL, Request, SCENE_PROTOCOL, VILLAGE_PROTOCOL,
@@ -100,7 +101,8 @@ fn patch(frame: &Frame, [x, y, z]: [i32; 3]) -> Option<u16> {
 async fn emerald_admission_checks_the_overworld_before_join_even_while_away() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    let host = start(root, None, Mode::Survival).await?;
+    let legacy = World::with_generator(79, Generator::EmeraldHighlands);
+    let host = start(root, Some(legacy), Mode::Survival).await?;
     assert_eq!(
         crate::previous_protocol(EMERALD_PROTOCOL),
         Some(VILLAGE_PROTOCOL)
@@ -134,7 +136,7 @@ async fn emerald_admission_checks_the_overworld_before_join_even_while_away() ->
         chat: None,
     };
     assert!(
-        browser::exchange(&mut web, request())
+        browser::exchange_emerald(&mut web, request())
             .await?
             .explorer
             .journey
@@ -160,7 +162,7 @@ async fn emerald_admission_checks_the_overworld_before_join_even_while_away() ->
     );
     let (mut web, welcome) = join(&host, EMERALD_PROTOCOL).await?;
     assert!(matches!(welcome,Welcome::Ready(a) if a.generator==Generator::Nether));
-    let f = browser::exchange(&mut web, request()).await?;
+    let f = browser::exchange_emerald(&mut web, request()).await?;
     assert!(f.explorer.journey.emerald_market(f.generator));
     drop(web);
     host.shutdown().await
@@ -435,7 +437,7 @@ async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()
     let (mut web, joined) = join(&host, EMERALD_PROTOCOL).await?;
     assert!(matches!(joined, Welcome::Ready(_)));
     host.console("give Guest 144 5").await?;
-    let got = browser::exchange(
+    let got = browser::exchange_emerald(
         &mut web,
         Request {
             input: Input::default(),
@@ -461,7 +463,7 @@ async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()
     );
     let (mut web, joined) = join(&host, EMERALD_PROTOCOL).await?;
     assert!(matches!(joined, Welcome::Ready(_)));
-    let kept = browser::exchange(
+    let kept = browser::exchange_emerald(
         &mut web,
         Request {
             input: Input::default(),

@@ -5,6 +5,7 @@ mod guide;
 mod inventory;
 #[cfg(test)]
 mod palette_tests;
+mod stonecutter;
 mod sweep;
 mod tabs;
 #[cfg(test)]
@@ -495,6 +496,11 @@ pub fn hud(
     }
     if matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
         palette.panel = Default::default();
+    }
+    if !matches!(actor.station, Station::Stonecutter(_)) {
+        palette.panel.cutter = Default::default();
+    } else {
+        palette.panel.guide = None;
     }
     if let Some(guide) = &mut palette.panel.guide {
         if guide.show(ctx, actor) {

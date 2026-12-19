@@ -8,10 +8,12 @@ def validate(cases):
     rows = cases.get("climate", {})
     launch = ("Ocean", "Plains", "Desert", "ExtremeHills", "Forest", "Taiga", "Swamp",
               "River", "FrozenRiver", "IcePlains", "MushroomIsland", "MushroomShore")
-    maps = {"Launch": launch, "Uplands": launch + ("HighPeaks", "BirchGrove", "SandstoneBluffs")}
-    maps["EmeraldHighlands"] = maps["Uplands"]
-    require("climate", rows.keys(), (f"{gen}{suffix}/{name}" for gen, names in maps.items()
-                                     for suffix in ("", "Wilderness") for name in names))
+    uplands = launch + ("HighPeaks", "BirchGrove", "SandstoneBluffs")
+    maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands}
+    maps.update({f"{gen}Wilderness": names for gen, names in maps.items()})
+    # Structure-free worlds still use EmeraldHighlandsWilderness.
+    maps["MasonVillages"] = uplands
+    require("climate", rows.keys(), (f"{gen}/{name}" for gen, names in maps.items() for name in names))
     for key, row in rows.items():
         generator, name = key.split("/")
         kind = "Rain"
@@ -27,9 +29,9 @@ def validate(cases):
             other = rows[f"{generator.removesuffix('Wilderness')}/{name}"]
             expect(row, f"climate/{key}", x=other["x"], z=other["z"])
     clocks = cases.get("climate_clock", {})
-    require("climate_clock", clocks.keys(), ("Nether", "End", "Uplands", "EmeraldHighlands"))
+    require("climate_clock", clocks.keys(), ("Nether", "End", "Uplands", "EmeraldHighlands", "MasonVillages"))
     for name, row in clocks.items():
-        rains = name in ("Uplands", "EmeraldHighlands")
+        rains = name in ("Uplands", "EmeraldHighlands", "MasonVillages")
         expect(row, f"climate_clock/{name}", seed=79, tick=250000,
                sky="Rain" if rains else "Clear", precipitation="Rain" if rains else None)
     fires = cases.get("climate_fire", {})

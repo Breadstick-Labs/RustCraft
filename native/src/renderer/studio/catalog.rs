@@ -60,10 +60,11 @@ impl Tiles {
                 .map(terrain::stair_surface)
                 .filter(|&b| {
                     crate::machine_art::special(b)
-                        || b.launch_id() == 235
+                        || matches!(b.launch_id(), 149 | 235)
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
+                    b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if b.launch_id() == 235 => "textures::glaze",
                     b if crate::textures::masonry::selector(b, 0).is_some() => "textures::masonry",
                     Block::StandingSign | Block::WallSign => "field_art::sign_board",
@@ -81,6 +82,7 @@ impl Tiles {
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 => Some(["Wood", "Light", "Band"]),
                 117 => Some(["Side", "Arms", "Stone"]),
+                149 => Some(["Blade", "Deck", "Wood"]),
                 54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
                 64 | 71 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 => Some(["Lower", "Upper", "Edge"]),
@@ -233,8 +235,12 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 search.push_str(&items[i].search);
                 i
             });
-            if let Some(turn) = block.glaze_turn() {
-                let side = ["North", "East", "South", "West"][usize::from(turn)];
+            let turn = block
+                .glaze_turn()
+                .map(usize::from)
+                .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
+            if let Some(turn) = turn {
+                let side = ["North", "East", "South", "West"][turn];
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
@@ -479,6 +485,10 @@ mod tests {
             ) {
                 assert_eq!(tiles.procedural, Some("textures::masonry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if block.launch_id() == 149 {
+                assert_eq!(tiles.procedural, Some("terrain::stonecutter"));
+                assert_eq!(tiles.terrain, Some([126, 3, 15]));
+                assert_eq!(tiles.roles, Some(["Blade", "Deck", "Wood"]));
             } else if block.launch_id() == 235 {
                 assert_eq!(tiles.procedural, Some("textures::glaze"));
                 assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));
@@ -514,6 +524,32 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn single_cutter_stack_links_four_searchable_orientations_and_pack_faces() {
+        let catalog = items();
+        let key = Stack::one(149);
+        let entry = catalog.iter().find(|e| e.stack == key).unwrap();
+        assert_eq!(entry.name, "Stonecutter");
+        assert!(entry.creative);
+        let mut count = 0;
+        for row in states(&catalog)
+            .into_iter()
+            .filter(|s| s.block.launch_id() == 149)
+        {
+            assert_eq!(catalog[row.item.unwrap()].stack, key);
+            let heading = ["North", "East", "South", "West"][row.block.stonecutter_turn()];
+            assert!(row.caption.ends_with(heading));
+            assert!(row.matches(&heading.to_lowercase(), &catalog));
+            for material in [126, 3, 15] {
+                let q = format!("terrain:{material}");
+                assert!(row.matches(&q, &catalog));
+                assert!(entry.matches(&q));
+            }
+            count += 1;
+        }
+        assert_eq!(count, 4);
     }
 
     #[test]

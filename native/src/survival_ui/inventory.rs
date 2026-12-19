@@ -181,6 +181,7 @@ fn equipment(
 pub(super) struct Panel {
     pub touch: bool,
     pub tack: Option<rustcraft_survival::life::horses::Tack>,
+    pub cutter: stonecutter::Selection,
     pub guide: Option<guide::Guide>,
     pub drag: Option<sweep::Drag>,
     pub press: Option<sweep::Press>,
@@ -206,6 +207,7 @@ pub(super) fn panel(
         Station::Pack => "Inventory",
         Station::Horse(_) => "Horse gear",
         Station::Table(_) => "Crafting table",
+        Station::Stonecutter(_) => "Stonecutter",
         Station::Furnace(_) => "Furnace",
         _ => unreachable!(),
     };
@@ -262,6 +264,8 @@ pub(super) fn panel(
                 let station_contents = |ui: &mut egui::Ui| {
                     if let Station::Horse(id) = actor.station {
                         station::horse(ui, id, panel.tack, &mut actions.cmd);
+                    } else if matches!(actor.station, Station::Stonecutter(_)) {
+                        panel.cutter.show(ui, actor, &mut actions);
                     } else if matches!(actor.station, Station::Brew(_)) {
                         if let Some(b) = &actor.gear.stand {
                             ui.horizontal(|ui| {
@@ -448,6 +452,7 @@ pub(super) fn panel(
     actions
         .cmd
         .map(|c| tap.map_or(Tap::Stack, |mode| *mode).command(c))
+        .and_then(|command| panel.cutter.command(actor, command))
 }
 
 pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {

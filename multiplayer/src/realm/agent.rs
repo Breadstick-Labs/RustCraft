@@ -67,6 +67,23 @@ fn command(a: &Action, actor: &Explorer, life: &Life) -> Result<Option<Command>>
             a.secondary,
         )),
         Search if menu::palette(actor) => None,
+        Choose if matches!(actor.station, Station::Stonecutter(_)) => {
+            use rustcraft_survival::stonecutting::{Cut, Target, choices};
+            let Station::Stonecutter(station) = actor.station else {
+                unreachable!()
+            };
+            let input = actor.pack.grid.slots[0].context("Insert one stone material first")?;
+            let result = index
+                .checked_sub(1)
+                .and_then(|i| choices(input).nth(usize::from(i)))
+                .context("Choose an available cutting result")?;
+            Some(Command::Cut(Cut {
+                station,
+                input,
+                result,
+                target: Target::Cursor,
+            }))
+        }
         Choose if menu::palette(actor) => {
             ensure!(
                 (1..=creative::PALETTE.len()).contains(&usize::from(index)),

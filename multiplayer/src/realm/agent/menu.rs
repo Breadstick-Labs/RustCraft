@@ -123,6 +123,11 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             }
             slots.push(("result".into(), Slot::CraftResult, pack.grid.result(table)));
         }
+        Station::Stonecutter(_) => slots.push((
+            "input".into(),
+            rustcraft_survival::stonecutting::INPUT,
+            pack.grid.slots[0],
+        )),
         Station::Chest(pos) => {
             for (i, item) in life
                 .chest_view(pos)
@@ -181,6 +186,17 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
         Station::Horse(_) => "horse",
         Station::Pack => "inventory",
         Station::Table(_) => "table",
+        Station::Stonecutter(_) => {
+            let choices: Vec<_> = actor.pack.grid.slots[0]
+                .into_iter()
+                .flat_map(rustcraft_survival::stonecutting::choices)
+                .enumerate()
+                .map(|(i, output)| json!({"index":i+1,"name":label(Some(output))}))
+                .collect();
+            result["actions"] = json!(["click", "choose", "close"]);
+            result["choices"] = json!(choices);
+            "stonecutter"
+        }
         Station::Chest(_) => "chest",
         Station::Brew(_) => {
             if let Some(b) = &actor.gear.stand

@@ -107,6 +107,11 @@ impl Brush<'_> {
             self.box_fill([hx - 4, y + 5, hz - 4], [hx + 4, y + 5, hz + 4], Planks);
             self.box_fill([hx - 2, y + 6, hz - 3], [hx + 2, y + 6, hz + 3], Planks);
             self.at(hx + 1, y as i32 + 1, hz + 1, CraftingTable);
+            // The northwestern house keeps the usual bench and a free
+            // approach to the saw. Older villages retain this empty cell.
+            if (dx, dz) == (-7, -12) && self.generator.has_mason_houses() {
+                self.at(hx - 1, y as i32 + 1, hz + 1, Stonecutter);
+            }
         }
         let fx = x + 8;
         let fz = z - 15;

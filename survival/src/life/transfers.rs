@@ -143,7 +143,8 @@ impl Life {
         };
         if !matches!(
             cmd,
-            Command::Spread(_)
+            Command::Cut(_)
+                | Command::Spread(_)
                 | Command::QuickMove(_)
                 | Command::MoveStack(..)
                 | Command::SwapBelt(..)
@@ -212,6 +213,9 @@ impl Life {
                 }
                 actor.pack.cursor = cursor;
             }
+            Command::Cut(cut) => {
+                actor.cut_stone(cut);
+            }
             Command::QuickMove(slot) => self.quick_move(actor, slot),
             Command::MoveStack(from, to) => self.move_stack(actor, from, to, false),
             Command::SwapBelt(from, index) => self.move_stack(actor, from, Slot::Belt(index), true),
@@ -235,6 +239,7 @@ impl Life {
             (_, Slot::Belt(i)) => actor.pack.items.belt.get_mut(i as usize),
             (_, Slot::Bag(i)) => actor.pack.items.bag.get_mut(i as usize),
             (Station::Pack, Slot::Armor(i)) => actor.gear.armor.get_mut(i as usize),
+            (Station::Stonecutter(_), Slot::Grid(0)) => Some(&mut actor.pack.grid.slots[0]),
             (Station::Pack, Slot::Grid(i @ (0 | 1 | 3 | 4)))
             | (Station::Table(_), Slot::Grid(i)) => actor.pack.grid.slots.get_mut(i as usize),
             (Station::Chest(p), Slot::Chest(i)) => self.storage_slot(*p, i),
@@ -369,6 +374,9 @@ impl Life {
         } else {
             let mut targets = Vec::new();
             match actor.station {
+                Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
+                    targets.push(crate::stonecutting::INPUT)
+                }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
                 Station::Pack
                     if (298..318).contains(&stack.id)

@@ -220,6 +220,7 @@ impl Desktop {
             .hit
             .map(|([x, y, z], _)| self.world.get(x, y, z))
             .unwrap_or(Block::Air);
+        let order = crate::audio::stonecutter::Order::active(&self.explorer);
         let result = self.life.act_from(
             &mut self.world,
             &mut self.explorer,
@@ -228,6 +229,12 @@ impl Desktop {
             cmd,
             Some(&self.player),
         );
+        if let Some(order) = order
+            && self.gameplay_audio()
+        {
+            self.audio
+                .cutter_result(order, &self.explorer, self.prefs.sound);
+        }
         for [x, _, z] in self.life.take_changes() {
             self.scene.invalidate(x, z);
         }

@@ -9,6 +9,7 @@ mod interaction;
 mod materials;
 #[cfg(not(target_arch = "wasm32"))]
 mod output;
+pub(crate) mod stonecutter;
 mod wildlife;
 use materials::Impact;
 use rustcraft_survival::life::{ActionSound, Explorer, FieldAction};
@@ -26,6 +27,7 @@ enum Cue {
     Ignite,
     Blast,
     Button,
+    Saw(stonecutter::Saw),
     Hurt,
     Music,
     Title,
@@ -64,6 +66,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Grow => (372., 0.32, 0.049),
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),
+        Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
         Cue::Button => (392., 0.13, 0.035),
         Cue::Hurt => (99., 0.27, 0.098),
         Cue::Action(sound) => return interaction::render(t, sound),
@@ -137,6 +140,7 @@ pub struct Audio {
     #[cfg(not(target_arch = "wasm32"))]
     tx: Option<SyncSender<Tone>>,
     wildlife: wildlife::Nearby,
+    masons: stonecutter::Masons,
     previous_feet: Option<[f32; 3]>,
     previous_health: Option<u8>,
     stride: f32,
@@ -283,6 +287,7 @@ impl Audio {
     }
     pub fn pause(&mut self) {
         self.reset_wildlife();
+        self.reset_masons();
         self.ambient.set(0.);
         self.previous_feet = None;
         self.previous_health = None;

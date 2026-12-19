@@ -55,6 +55,12 @@ impl Block {
             Self::UpperOpenIronDoorWest,
         ],
     ];
+    const STONECUTTERS: [Self; 4] = [
+        Self::Stonecutter,
+        Self::StonecutterEast,
+        Self::StonecutterSouth,
+        Self::StonecutterWest,
+    ];
     const LADDERS: [Self; 4] = [
         Self::Ladder,
         Self::LadderEast,
@@ -160,7 +166,17 @@ impl Block {
             .enumerate()
             .find_map(|(dir, row)| row.iter().position(|&b| b == self).map(|part| (dir, part)))
     }
+    /// Quarter turns clockwise from north for the blade and feed slot.
+    pub fn stonecutter_turn(self) -> usize {
+        Self::STONECUTTERS
+            .iter()
+            .position(|&b| b == self)
+            .unwrap_or(0)
+    }
     pub(super) fn turn_to(self, turn: usize) -> Self {
+        if self.launch_id() == 149 {
+            return Self::STONECUTTERS[(turn + 2) % 4];
+        }
         if self.launch_id() == 235 {
             let facing = (turn + 2) % 4;
             return Self::palette(235)[facing * 16 + usize::from(self.variant())];
@@ -218,6 +234,7 @@ impl Block {
             65 => Self::LADDERS.iter().position(|&b| b == self).unwrap_or(0),
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
             107 => usize::from(Self::GATES[1].contains(&self)),
+            149 => self.stonecutter_turn(),
             _ => 0,
         }
     }

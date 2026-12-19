@@ -142,6 +142,9 @@ fn slab_surface(block: Block) -> Block {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if block.launch_id() == 149 {
+        return pack_tile(stonecutter::selector(block, face));
+    }
     let block = stair_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return pack_tile(tile);
@@ -166,6 +169,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     let block = slab_surface(block);
     match block.launch_id() {
         0 => return 0,
+        149 => return [126, 3, 15][face as usize],
         159 | 172 => return VARIANT_TINT | (82 * 3 + face),
         160 => return VARIANT_TINT | (102 * 3 + face),
         253 => return VARIANT_TINT | (20 * 3 + face),
@@ -437,12 +441,14 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 117
                 | 118
                 | 122
+                | 149
                 | 160
         )
 }
 mod details;
 mod models;
 mod stairs;
+pub(crate) mod stonecutter;
 pub(crate) use details::{mesh_parts, part_face, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 

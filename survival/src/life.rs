@@ -38,6 +38,7 @@ mod pickups;
 mod player;
 mod smelting;
 mod splash;
+mod stonecutting;
 mod storage;
 pub mod trail;
 mod transfers;
@@ -65,6 +66,7 @@ pub enum Station {
     Enchant(Cell),
     Sign(Cell),
     Horse(u64),
+    Stonecutter(Cell),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -123,6 +125,7 @@ pub enum Command {
         slot: horses::TackSlot,
         expected: Option<Stack>,
     },
+    Cut(crate::stonecutting::Cut),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {

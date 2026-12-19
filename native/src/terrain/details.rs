@@ -16,6 +16,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         },
         117 => &STAND,
         122 => &EGG,
+        149 => super::stonecutter::parts(block),
         65 => {
             const LADDERS: [[Bounds; 6]; 5] = [
                 ladder(false, 7),

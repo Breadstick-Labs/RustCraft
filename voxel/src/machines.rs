@@ -271,6 +271,11 @@ impl Machines {
     pub fn take_changes(&mut self) -> impl Iterator<Item = Cell> {
         std::mem::take(&mut self.changed).into_iter()
     }
+    /// A piston may refill a cell within one stroke. Window owners need
+    /// its removal history before the attachment pass consumes this set.
+    pub fn lost_supports(&self) -> impl Iterator<Item = Cell> + '_ {
+        self.lost_supports.iter().copied()
+    }
     pub fn take_lost_supports(&mut self) -> BTreeSet<Cell> {
         std::mem::take(&mut self.lost_supports)
     }

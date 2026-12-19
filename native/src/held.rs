@@ -1,6 +1,8 @@
 //! Grip-relative models shared by the first-person camera, articulated
 //! explorers and the inventory preview. Dimensions are in source texels.
 mod model;
+#[cfg(test)]
+mod stonecutter;
 #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
 pub(crate) use model::append as inspect_model;
 
@@ -255,6 +257,11 @@ impl Hand {
             // The paired exhibit fits two mattresses across a single grip.
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
+        }
+        if self.stack.is_some_and(|s| s.id == 149) {
+            // Keep the wood frame and the moving teeth visible together.
+            pose.wrist.y += 4.5 * pose.size;
+            pose.rotation *= Quat::from_rotation_y(0.2);
         }
         if self.stack.is_some_and(is_axe) {
             // Leave room for the outward bevel at rest. The swing still
@@ -657,6 +664,22 @@ mod tests {
             }
         }
         assert_eq!(count, 49);
+    }
+
+    #[test]
+    fn the_saw_rises_above_a_visible_deck_while_the_frame_meets_the_hand() {
+        for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+            let mesh = model(Some(Stack::one(149)), 0., aspect);
+            let (deck, base) = projected_extents(&mesh[..36], aspect);
+            let (blade, _) = projected_extents(&mesh[36..], aspect);
+            assert!(base.y >= 1. && deck.y < 0.9, "{aspect}: {deck:?}..{base:?}");
+            // The entire grip scales with width in a portrait viewport.
+            let compact = (aspect / (16. / 9.)).min(1.);
+            assert!(
+                blade.y + 0.04 * compact < deck.y,
+                "{aspect}: {blade:?}..{deck:?}"
+            );
+        }
     }
 
     #[test]

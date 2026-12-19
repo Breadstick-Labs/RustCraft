@@ -2,7 +2,7 @@ use super::*;
 use crate::SHAPE_PROTOCOL;
 
 async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    let f = browser::exchange(web, Request { input, chat: None }).await?;
+    let f = browser::exchange_emerald(web, Request { input, chat: None }).await?;
     assert!(
         f.patches
             .iter()
@@ -129,7 +129,7 @@ async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -
     let (mut latest, welcome) = join(&host, SHAPE_PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     host.console("give Guest 148 1").await?;
-    let f = browser::exchange(
+    let f = browser::exchange_emerald(
         &mut latest,
         Request {
             input: Input::default(),

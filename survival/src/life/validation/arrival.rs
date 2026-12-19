@@ -330,6 +330,7 @@ fn a_missing_bed_returns_to_safe_ground_without_emptying_a_station() {
     for generator in [
         Generator::Uplands,
         Generator::UplandsWilderness,
+        Generator::EmeraldHighlands,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {

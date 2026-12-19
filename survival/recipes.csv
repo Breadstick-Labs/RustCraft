@@ -329,3 +329,4 @@ C160,shapeless,,,35:0:1,White Wool,351:15:1 + 35:-1:1,White Dye + Other Wool
 HA01,shaped,3,3,512:0:1,Leather Horse Armor,334:0:1 | - | 334:0:1 / 334:0:1 | 334:0:1 | 334:0:1 / 334:0:1 | - | 334:0:1,Leather | _ | Leather / Leather | Leather | Leather / Leather | _ | Leather
 HA02,shaped,3,2,329:0:1,Saddle,- | 334:0:1 | - / 334:0:1 | 265:0:1 | 334:0:1,_ | Leather | _ / Leather | Iron Ingot | Leather
 HA03,furnace,,,371:0:1,Gold Nugget,418:0:1,Golden Horse Armor
+SC01,shaped,3,2,149:0:1,Stonecutter,- | 265:0:1 | - / 1:0:1 | 1:0:1 | 1:0:1,_ | Iron Ingot | _ / Stone | Stone | Stone

@@ -896,6 +896,9 @@ materials! {
     UpperBlackWoolStairs = BlackWoolStairs => [UpperBlackWoolStairsNorth, UpperBlackWoolStairsEast, UpperBlackWoolStairsWest],
     WetBlackWoolStairs = BlackWoolStairs => [WetBlackWoolStairsNorth, WetBlackWoolStairsEast, WetBlackWoolStairsWest],
     WetUpperBlackWoolStairs = BlackWoolStairs => [WetUpperBlackWoolStairsNorth, WetUpperBlackWoolStairsEast, WetUpperBlackWoolStairsWest];
+
+    Stonecutter = 149 => [];
+    StonecutterEast = Stonecutter => [StonecutterSouth, StonecutterWest];
 }
 
 mod orientation;

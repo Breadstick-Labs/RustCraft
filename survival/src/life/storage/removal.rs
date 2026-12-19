@@ -3,12 +3,17 @@ use super::*;
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117
+        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149
     )
 }
 
 impl Life {
     pub(in crate::life) fn drop_machine_contents(&mut self) {
+        // Shifting a row of benches can leave an identical block under an
+        // open window. Return the private input at the next validation.
+        for p in self.machines.lost_supports() {
+            self.windows.ids.remove(&p);
+        }
         for (p, id, meta, count) in self.machines.take_spills() {
             self.drop_stack(center(p), Stack { id, meta, count });
         }
@@ -23,8 +28,7 @@ impl Life {
     pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
-        // Crafting and enchanting tables do not own storage, but an open window must
-        // still expire if another player replaces the block in place.
+        // Windows without shared storage also expire on replacement.
         if block == Block::Air {
             self.windows.ids.remove(&p);
         }

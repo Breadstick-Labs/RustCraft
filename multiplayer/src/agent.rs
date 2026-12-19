@@ -138,7 +138,7 @@ pub fn schema() -> Value {
             "slot":{"type":"integer","minimum":1,"maximum":9,"description":"Select a hotbar slot."},
             "target":{"type":"string","description":"Slot to click, e.g. belt1, bag3, grid1, result."},
             "secondary":{"type":"boolean","description":"Right click to split a stack or place one."},
-            "index":{"type":"integer","description":"Creative choice, enchantment offer or sign line (1-based)."},
+            "index":{"type":"integer","description":"Creative or stonecutter choice, enchantment offer or sign line (1-based)."},
             "text":{"type":"string","description":"Chat message, Creative search query or sign line."}
         }
     })

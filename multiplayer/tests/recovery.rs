@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    EMERALD_PROTOCOL, Frame, Hello, Input, Request, Welcome, backup_world,
+    CUTTER_PROTOCOL, Frame, Hello, Input, Request, Welcome, backup_world,
     client::{Client, Target},
     host::{Config, RuleOptions, RunningHost},
     identity::private_join_code,

@@ -11,9 +11,10 @@ pub struct Stack {
     pub count: u8,
 }
 
-// A pre-horse world reader would otherwise accept a numeric stack of
-// unsupported tack, then lose the piece the next time it saves. Tag only
-// horse-specific JSON. Binary peers still use the original three fields.
+// Older readers otherwise accept unknown numeric items, turn cursor stacks
+// into loose drops on Close, then discard them as uncollectible. Keep their
+// original horse tag and refuse unknown material tags at load time. Binary
+// peers still use the three numeric fields and negotiated item set.
 #[derive(Serialize, Deserialize)]
 struct StoredStack<M> {
     id: u16,
@@ -27,6 +28,12 @@ struct HorseData {
     horse_item: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaterialData {
+    material: u64,
+}
+
 impl Serialize for Stack {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let Self { id, meta, count } = *self;
@@ -34,6 +41,13 @@ impl Serialize for Stack {
             StoredStack {
                 id,
                 meta: HorseData { horse_item: meta },
+                count,
+            }
+            .serialize(serializer)
+        } else if serializer.is_human_readable() && self.guarded_material() {
+            StoredStack {
+                id,
+                meta: MaterialData { material: meta },
                 count,
             }
             .serialize(serializer)
@@ -51,20 +65,37 @@ impl<'de> Deserialize<'de> for Stack {
         enum Data {
             Value(u64),
             Horse(HorseData),
+            Material(MaterialData),
         }
-        let (id, meta, count, horse) = if de.is_human_readable() {
-            let StoredStack { id, meta, count } = StoredStack::<Data>::deserialize(de)?;
-            match meta {
-                Data::Value(meta) => (id, meta, count, false),
-                Data::Horse(data) => (id, data.horse_item, count, true),
-            }
+        let human = de.is_human_readable();
+        let StoredStack { id, meta, count } = if human {
+            StoredStack::<Data>::deserialize(de)?
         } else {
             let StoredStack { id, meta, count } = StoredStack::<u64>::deserialize(de)?;
-            (id, meta, count, false)
+            StoredStack {
+                id,
+                meta: Data::Value(meta),
+                count,
+            }
         };
-        let stack = Self { id, meta, count };
-        if (horse && !stack.horse_item()) || (stack.horse_item() && !stack.valid()) {
+        let stack = Self {
+            id,
+            meta: match &meta {
+                Data::Value(n) => *n,
+                Data::Horse(d) => d.horse_item,
+                Data::Material(d) => d.material,
+            },
+            count,
+        };
+        if (matches!(meta, Data::Horse(_)) && !stack.horse_item())
+            || (stack.horse_item() && !stack.valid())
+        {
             return Err(D::Error::custom("Invalid horse item"));
+        }
+        if (matches!(meta, Data::Material(_)) && !stack.guarded_material())
+            || (human && stack.guarded_material() && !stack.valid())
+        {
+            return Err(D::Error::custom("Invalid material stack"));
         }
         Ok(stack)
     }
@@ -77,18 +108,21 @@ pub enum ItemSet {
     Original,
     Emeralds,
     Shapes,
+    Horses,
     #[default]
     Current,
 }
 
 impl ItemSet {
     pub fn supports_horses(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Horses)
     }
 
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.id == 149 => false,
+            Self::Horses => true,
             _ if stack.horse_item() => false,
             Self::Shapes => true,
             Self::Original if stack.is_emerald() => false,
@@ -98,6 +132,11 @@ impl ItemSet {
 }
 
 impl Stack {
+    // Only new material IDs. Do not relabel older stacks on resave.
+    fn guarded_material(self) -> bool {
+        self.id == 149
+    }
+
     fn horse_item(self) -> bool {
         self.id == 383 && self.meta == 100 || Armor::from_item(self.id).is_some()
     }
@@ -157,7 +196,7 @@ impl Stack {
                 || TackSlot::accepts(self) == Some(TackSlot::Armor))
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (self.id != 388 || self.meta == 0)
-            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=148)
+            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=149)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

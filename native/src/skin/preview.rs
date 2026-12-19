@@ -95,7 +95,8 @@ impl Wardrobe {
                 480 => Some(sprites),
                 tile if tile < 400
                     || crate::textures::glaze::decode(tile).is_some()
-                    || crate::textures::masonry::index(tile).is_some() =>
+                    || crate::textures::masonry::index(tile).is_some()
+                    || crate::terrain::stonecutter::index(tile).is_some() =>
                 {
                     block.as_ref().map(|b| b.texture)
                 }

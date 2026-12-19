@@ -97,10 +97,14 @@ def validate_content(cases, items, recipes):
     index = 0
     for row in recipes:
         item, meta, count = map(int, row["output_id_meta_count"].split(":"))
-        # The save format tags horse gear and eggs to stop older readers
-        # from silently discarding them on the next save.
-        horse = item in (417, 418, 419, 512, 513, 514) or (item, meta) == (383, 100)
-        output = dict(id=item, meta={"horse_item": meta} if horse else meta, count=count)
+        # Tag new stacks so older readers cannot silently discard them.
+        if item in (417, 418, 419, 512, 513, 514) or (item, meta) == (383, 100):
+            output_meta = {"horse_item": meta}
+        elif item == 149:
+            output_meta = {"material": meta}
+        else:
+            output_meta = meta
+        output = dict(id=item, meta=output_meta, count=count)
         recipe = row["input_id_meta_count"]
         if row["type"] == "furnace":
             key = smelt_key(recipe)
@@ -460,7 +464,8 @@ def validate_samples(cases):
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
     require("ice", cases["ice"].keys(),
-            (f"{world}/{floor}" for world in ("Uplands", "EmeraldHighlands", "Nether") for floor in ("Stone", "Water", "Air")))
+            (f"{world}/{floor}" for world in ("Uplands", "EmeraldHighlands", "MasonVillages", "Nether")
+             for floor in ("Stone", "Water", "Air")))
 
     parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch"
     require("moving_floor", cases["moving_floor"].keys(),

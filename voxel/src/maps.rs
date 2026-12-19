@@ -120,7 +120,7 @@ impl MapSheet {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
                     id @ 0..=127 => id as u8,
-                    128 | 129 | 142 => 1,
+                    128 | 129 | 142 | 149 => 1,
                     143 => 161,
                     144 => 162,
                     130..=132 => 24,

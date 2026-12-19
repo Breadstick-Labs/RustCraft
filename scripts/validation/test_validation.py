@@ -260,6 +260,18 @@ class Probes(unittest.TestCase):
             with patch.dict(armor, meta=incorrect), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], rows)
 
+    def test_stonecutter_recipe_requires_a_material_tag_on_the_output(self):
+        rows = [dict(type="shaped", width="3", height="2",
+                     input_id_meta_count="- | 265:0:1 | - / 1:0:1 | 1:0:1 | 1:0:1",
+                     output_id_meta_count="149:0:1")]
+        cutter = dict(id=149, meta={"material": 0}, count=1)
+        cases = {"craft": {"0": dict(inputs=[[0, 0], [265, 0], [0, 0], [1, 0], [1, 0], [1, 0]],
+                                     width=3, height=2, output=cutter)}}
+        run.validate_content(cases, [], rows)
+        for incorrect in (0, {"horse_item": 0}, {"material": 1}):
+            with patch.dict(cutter, meta=incorrect), self.assertRaisesRegex(ValueError, "output"):
+                run.validate_content(cases, [], rows)
+
     def test_layout_count_distinguishes_mirrors_and_repeated_ingredients(self):
         a, b = [8, 0], [1, -1]
         for w, h, cells, layouts, personal in (

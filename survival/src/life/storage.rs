@@ -222,6 +222,15 @@ impl Life {
         actor.window = Some(self.windows.identify([Some(p), None]));
     }
 
+    /// A reloaded player can recover the cursor and input but never a
+    /// stale cutting request, even if a new saw occupies the same cell.
+    pub(super) fn open_cutter(&mut self, actor: &mut Explorer, p: Cell) {
+        if actor.item_set.allows(Stack::one(149)) {
+            actor.station = Station::Stonecutter(p);
+            actor.window = Some(self.windows.identify([Some(p), None]));
+        }
+    }
+
     /// Check each command and each view against live terrain. Closing also
     /// returns the cursor and crafting grid to their owner exactly once.
     pub fn validate_station(&mut self, w: &mut World, actor: &mut Explorer, feet: Point) -> bool {
@@ -229,6 +238,12 @@ impl Life {
         let valid = match actor.station {
             Station::Closed | Station::Pack => true,
             Station::Horse(id) => self.can_access_tack(w, actor, feet, id),
+            Station::Stonecutter(p) => {
+                actor.item_set.allows(Stack::one(149))
+                    && near(p)
+                    && at(w, p).launch_id() == 149
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
+            }
             Station::Table(p) => {
                 near(p) && at(w, p).launch_id() == 58 && self.valid_window(actor, [Some(p), None])
             }

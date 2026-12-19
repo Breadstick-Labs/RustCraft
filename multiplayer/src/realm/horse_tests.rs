@@ -195,13 +195,17 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
         Some(SHAPE_PROTOCOL)
     );
     let root = tempfile::tempdir()?;
+    // Exercise historical admission on the last world revision that all
+    // three clients understand. Fresh villages also require the new saw.
+    let map = root.path().join("pasture.rcvox");
+    World::with_generator(79, rustcraft_voxel::Generator::EmeraldHighlands).save(&map)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
         seed: "79".into(),
         folder: root.path().join("pasture"),
-        import: None,
+        import: Some(map),
         capacity: 4,
         code: String::new(),
         name: "Pasture".into(),
@@ -313,7 +317,11 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
     drop(guest);
     drop(old);
     host.shutdown().await?;
-    let host = start(config).await?;
+    let host = start(Config {
+        import: None,
+        ..config
+    })
+    .await?;
     let (mut rider, _) = Client::connect(
         Target::direct(host.address, String::new()),
         "Rider",

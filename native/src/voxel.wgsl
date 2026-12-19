@@ -341,6 +341,16 @@ fn masonry(tile: u32) -> bool {
     return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
 }
 
+fn stonecutter(tile: u32) -> bool {
+    return tile >= 517u && tile <= 523u;
+}
+
+// Keep the hand, placed blocks, loose stacks and selection overlay on
+// the same atlas path, including runtime rows above the skin selectors.
+fn has_block_texture(tile: u32) -> bool {
+    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile);
+}
+
 fn block_color(
     s: Surface,
     normal: vec3<f32>,
@@ -374,6 +384,13 @@ fn block_color(
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
+    } else if stonecutter(tile) {
+        // Two mirrored four-phase saws, four rotated decks and a wood base.
+        var index = tile - 511u;
+        if tile <= 518u {
+            index = (tile - 517u) * 4u + (u32(round(tick)) / 2u) % 4u;
+        }
+        origin = vec2<i32>(i32(index) * 16, 432);
     }
     let texel = textureLoad(atlas, origin + pos, 0);
     // Fill gaps with the material color in distant foliage. Subpixel
@@ -592,7 +609,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let tile = s.tile & TILE_MASK;
     var base = s.color;
     var alpha = 1.;
-    if tile < 400u || glazed(tile) || masonry(tile) {
+    if has_block_texture(tile) {
         let painted = block_color(s, normal, base, 0., 0., true);
         base = painted.rgb;
         alpha = painted.a;
@@ -668,7 +685,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     }
 
     var alpha = 1.;
-    if tile < 400u || glazed(tile) || masonry(tile) {
+    if has_block_texture(tile) {
         let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u);
         base = painted.rgb;
         alpha = painted.a;
@@ -682,7 +699,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base = skin_color(s, i32(tile - 400u));
     }
 
-    if (s.tile & MINIATURE) == 0u && (tile < 400u || glazed(tile) || masonry(tile) || tile == 509u)
+    if (s.tile & MINIATURE) == 0u && (has_block_texture(tile) || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }

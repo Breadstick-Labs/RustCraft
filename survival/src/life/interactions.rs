@@ -57,6 +57,7 @@ impl Life {
                     .pack
                     .craft_click(slot, right, false, &mut actor.journal);
             }
+            Station::Stonecutter(_) => actor.cutter_click(slot, right),
             Station::Table(_) => {
                 actor
                     .pack
@@ -130,6 +131,10 @@ impl Life {
                     if self.open_storage(world, target) {
                         actor.station = Station::Chest(target);
                     }
+                    return true;
+                }
+                149 => {
+                    self.open_cutter(actor, target);
                     return true;
                 }
                 58 => {
