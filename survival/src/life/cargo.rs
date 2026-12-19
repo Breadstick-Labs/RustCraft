@@ -1,5 +1,5 @@
-//! Magazines persist voxel tuples rather than Stack. Only wrap machines
-//! when a previous reader would silently accept an unsupported item.
+//! Magazines store raw voxel tuples. Save guarded identities separately
+//! so even a single unfamiliar variant in mixed cargo stops an older reader.
 use crate::Stack;
 use rustcraft_voxel::machines::Machines;
 use serde::{
@@ -14,14 +14,24 @@ fn guarded(m: &Machines) -> impl Iterator<Item = Stack> + '_ {
         .filter(|s| s.guarded_item())
 }
 
+fn identities(m: &Machines) -> Vec<(u16, u64)> {
+    // A material can be in several magazines and also awaiting a spill.
+    let mut ids: Vec<_> = guarded(m).map(|s| (s.id, s.meta)).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 const TAG: &str = "guarded_cargo";
 
 pub(super) fn serialize<S: Serializer>(m: &Machines, serializer: S) -> Result<S::Ok, S::Error> {
-    if serializer.is_human_readable() && guarded(m).next().is_some() {
-        (TAG, m).serialize(serializer)
-    } else {
-        m.serialize(serializer)
+    if serializer.is_human_readable() {
+        let ids = identities(m);
+        if !ids.is_empty() {
+            return (TAG, m, ids).serialize(serializer);
+        }
     }
+    m.serialize(serializer)
 }
 
 pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, D::Error> {
@@ -29,7 +39,7 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, 
     impl<'de> Visitor<'de> for Read {
         type Value = Machines;
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("machines or a tagged cargo pair")
+            f.write_str("machines or tagged cargo with material identities")
         }
         // Forward maps without buffering the entire circuit or converting
         // JSON object keys to strings (the due queue has numeric keys).
@@ -43,8 +53,14 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, 
             let m = seq
                 .next_element()?
                 .ok_or_else(|| A::Error::custom("missing machines"))?;
+            let ids = seq
+                .next_element::<Vec<(u16, u64)>>()?
+                .ok_or_else(|| A::Error::custom("missing cargo identities"))?;
             if seq.next_element::<serde::de::IgnoredAny>()?.is_some()
-                || guarded(&m).next().is_none()
+                || ids.is_empty()
+                || ids != identities(&m)
+                || m.stored_stacks()
+                    .any(|(id, meta, count)| !Stack { id, meta, count }.valid())
             {
                 return Err(A::Error::custom("invalid tagged machines"));
             }
@@ -128,6 +144,61 @@ mod tests {
                 data["machines"] = to_value(&l.machines).unwrap();
                 let old = from_value::<Life>(data).unwrap();
                 assert_eq!(to_value(old).unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn every_guarded_identity_is_checked_across_magazines_and_pending_spills() {
+        let mut w = World::new(222);
+        let mut life = loaded(419, 0);
+        let second = [4, 114, -2];
+        for p in [AT, second] {
+            w.set(p[0], p[1], p[2], Block::Dispenser);
+            assert!(life.machines.load_dispenser(&mut w, p, 149, 0, 64));
+            assert!(life.machines.load_dispenser(&mut w, p, 35, 4, 64));
+        }
+        life.machines.reconcile_storage(AT, Block::Air);
+        let data = to_value(&life).unwrap();
+        assert_eq!(data["machines"][2], serde_json::json!([[149, 0], [419, 0]]));
+        assert_eq!(
+            to_value(from_value::<Life>(data.clone()).unwrap()).unwrap(),
+            data
+        );
+        let mut pair = data.clone();
+        pair["machines"].as_array_mut().unwrap().pop();
+        assert!(from_value::<Life>(pair).is_err());
+        for ids in [
+            vec![],
+            vec![(149, 0)],
+            vec![(149, 0), (149, 0), (419, 0)],
+            vec![(149, 1), (419, 0)],
+            vec![(419, 0), (149, 0)],
+        ] {
+            let mut bad = data.clone();
+            bad["machines"][2] = to_value(ids).unwrap();
+            assert!(from_value::<Life>(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn a_known_guard_cannot_hide_an_unfamiliar_item_or_variant() {
+        let mut w = World::new(222);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        for (id, meta) in [(5, u64::MAX), (u16::MAX, 0)] {
+            let mut life = loaded(149, 0);
+            assert!(life.machines.load_dispenser(&mut w, AT, id, meta, 64));
+            for removed in [false, true] {
+                if removed {
+                    life.machines.reconcile_storage(AT, Block::Air);
+                }
+                // Model a newer writer protecting both a known cutter and a
+                // second identity that this reader does not understand.
+                let mut saved = to_value(&life).unwrap();
+                let mut ids = [(149, 0), (id, meta)];
+                ids.sort_unstable();
+                saved["machines"][2] = to_value(ids).unwrap();
+                assert!(from_value::<Life>(saved).is_err());
             }
         }
     }
