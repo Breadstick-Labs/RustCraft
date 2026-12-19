@@ -68,7 +68,7 @@ function Test-StudioAgent([string]$Rehearsal) {
         }
         Send-StudioMessage $server @{ method = 'notifications/initialized' }
         $list = Send-StudioMessage $server @{ id = 2; method = 'tools/list'; params = @{} }
-        foreach ($tool in 'read_script', 'check_script', 'preview_frame') {
+        foreach ($tool in 'list_scripts', 'read_script', 'check_script', 'preview_frame') {
             if ($list.tools.name -cnotcontains $tool) { throw "Missing Studio MCP tool $tool" }
         }
         if ($list.tools.name -ccontains 'save_script') { throw 'Unexpected write tool without a shared folder.' }
@@ -84,6 +84,16 @@ function Test-StudioAgent([string]$Rehearsal) {
         if ($report.sha256 -ne $example.Hash -or !$digest -or !$Rehearsal.Contains($digest)) {
             throw 'Studio MCP and the standalone app used different Workshop scripts or scenes.'
         }
+        # Checking each file alone would miss a newly embedded example
+        # omitted from the editable scripts in the download.
+        $listing = Send-StudioMessage $server @{ id = 4; method = 'tools/call'; params = @{
+            name = 'list_scripts'; arguments = @{}
+        }}
+        if ($listing.isError -or !$listing.content) { throw 'Studio MCP could not list bundled examples.' }
+        $scripts = $listing.content[0].text | ConvertFrom-Json
+        $names = @($Examples | ForEach-Object { 'example:' + [IO.Path]::GetFileNameWithoutExtension($_) })
+        $delta = Compare-Object -CaseSensitive -ReferenceObject $names -DifferenceObject @($scripts.examples.name)
+        if ($delta) { throw "Packaged scripts differ from Studio examples: $($delta.InputObject -join ', ')" }
         $server.StandardInput.Close()
         if (!$server.WaitForExit(15000) -or $server.ExitCode -ne 0) { throw 'Studio MCP failed to close.' }
         Write-Host 'Verified Studio MCP on standard input and output.'

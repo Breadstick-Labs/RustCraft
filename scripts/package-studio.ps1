@@ -29,9 +29,17 @@ try {
     $bin = if ($intelOnArm) { Join-Path $metadata.target_directory 'x86_64-apple-darwin' } else { $metadata.target_directory }
     $source = Join-Path $bin $Profile $name
     $executable = if ($IsMacOS) { 'RustCraft Studio.app/Contents/MacOS/rustcraft-studio' } else { $name }
-    $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery', 'flight') | ForEach-Object { "examples/shots/$_.shot" }
+    $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery', 'flight',
+        'breakwater', 'lantern-loom', 'swatches') | ForEach-Object { "examples/shots/$_.shot" }
     $guides = @('docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
         'docs/studio-agents.md', 'docs/studio-roadmap.md')
+    # Include the actor guides linked by this version of the workbench.
+    $workbench = Get-Content -Raw -LiteralPath 'docs/item-studio.md'
+    foreach ($article in 'villagers.md', 'horse-care.md') {
+        if ($workbench -cmatch ('\]\(' + [regex]::Escape($article) + '(?:#|\))')) {
+            $guides += "docs/$article"
+        }
+    }
     $content = @('LICENSE') + $guides + $examples
     foreach ($file in $content) {
         $target = Join-Path $stage $file
@@ -44,6 +52,28 @@ try {
         if ($env:RUSTCRAFT_BUILD_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid build revision.' }
         $expected += 'Revision.txt'
         Set-Content -LiteralPath (Join-Path $stage 'Revision.txt') -Value $env:RUSTCRAFT_BUILD_SHA -Encoding ascii
+    }
+    # Only the repository references below require a browser. Keep the
+    # creator guides, actor notes and editable examples available offline.
+    $revision = if ($env:RUSTCRAFT_BUILD_SHA) { $env:RUSTCRAFT_BUILD_SHA } else { "v$version" }
+    $online = @{
+        'docs/studio-video.md' = @('../native/src/renderer/studio/cinema/circuits.rs',
+            '../native/src/renderer/studio/cinema/circuits/tests.rs')
+        'docs/villagers.md' = @('millwater.md')
+        'docs/horse-care.md' = @('server.md')
+    }
+    foreach ($guide in $guides) {
+        if (!$online.ContainsKey($guide)) { continue }
+        $copy = Join-Path $stage $guide
+        $body = [IO.File]::ReadAllText($copy)
+        foreach ($link in $online[$guide]) {
+            $path = [IO.Path]::GetFullPath($link, (Join-Path $PWD 'docs'))
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing source for $guide ($link)" }
+            $relative = [IO.Path]::GetRelativePath($PWD.ProviderPath, $path).Replace('\', '/')
+            $url = "https://github.com/Breadstick-Labs/RustCraft/blob/$revision/$relative"
+            $body = $body.Replace("]($link)", "]($url)").Replace("]($link#", "]($url#")
+        }
+        [IO.File]::WriteAllText($copy, $body)
     }
     $launch = if ($IsWindows) { 'Open rustcraft-studio.exe' } elseif ($IsMacOS) { 'Open RustCraft Studio.app' } else { 'Run ./rustcraft-studio' }
     @"
