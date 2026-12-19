@@ -322,7 +322,7 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
   await expect.poll(async () => (await savedWorld(page)).info.explorer.pack.items.belt[1])
-    .toEqual({ id: 44, meta: 2, count: 3 })
+    .toEqual({ id: 138, meta: 0, count: 6 }) // Three oak planks make six oak slabs.
   const after = (await savedWorld(page)).info.explorer.pack
   expect(after.cursor).toBeNull()
   expect(after.grid.slots.filter(Boolean)).toEqual([])
