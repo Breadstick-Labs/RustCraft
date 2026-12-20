@@ -1,12 +1,12 @@
 //! The end-of-tick footprint, including any overhang, decides contact.
 //! Read after redstone propagation and before this tick's item transfers.
-use super::{Fleet, Point, Vehicle, VehicleKind, World, cell, d2};
+use super::{CART_HALF_WIDTH, Fleet, Point, Vehicle, VehicleKind, World, cell, d2, occupied_cells};
 use crate::player::standing_on;
 
 fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
     let mut power = None;
-    for u in ((x - 0.49).floor() as i32)..((x + 0.49).ceil() as i32) {
-        for v in ((z - 0.49).floor() as i32)..((z + 0.49).ceil() as i32) {
+    for u in occupied_cells(x, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
+        for v in occupied_cells(z, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
             let level = y.floor() as i32;
             for h in [level, level.saturating_sub(1)] {
                 let Some(track) = w.loaded_block([u, h, v]) else {
@@ -22,7 +22,7 @@ fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
                         let t = 0.5
                             + dx as f32 * (x - u as f32 - 0.5)
                             + dz as f32 * (z - v as f32 - 0.5);
-                        ((t - 0.49).max(0.), (t + 0.49).min(1.))
+                        ((t - CART_HALF_WIDTH).max(0.), (t + CART_HALF_WIDTH).min(1.))
                     }
                     None => (0., 0.),
                 };

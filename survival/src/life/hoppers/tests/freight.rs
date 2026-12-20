@@ -502,3 +502,77 @@ fn a_crowd_cannot_hide_a_selected_vehicle_or_confuse_colliding_entity_ids() {
     ));
     assert!(colliding.next().is_none());
 }
+
+#[test]
+fn a_hopper_pulls_from_a_cart_overhanging_the_edge_after_reload() {
+    use serde_json::{from_value, json, to_value};
+
+    for x in [-16, 0, 16] {
+        let mut w = World::new(79);
+        let mut life = Life::default();
+        let below = [x, 110, 3];
+        put(&mut life, &mut w, below, Block::Hopper);
+        w.set(x - 1, 110, 3, Block::Stone);
+        for u in [x - 1, x] {
+            w.set(u, 111, 3, Block::Rail);
+        }
+        let id = life
+            .fleet
+            .launch(
+                &mut w,
+                VehicleKind::ChestCart,
+                [x - 1, 111, 3],
+                [1., 0., 0.],
+            )
+            .unwrap();
+        assert!(life.fleet.store(id, 4, 0, 64));
+        let mut saved = to_value(life).unwrap();
+        let edge = x as f32 - 0.49;
+        for a in [edge.next_down(), edge, edge.next_up()] {
+            saved["fleet"]["crafts"][0]["view"]["at"][0] = json!(a);
+            let mut trial: Life = from_value(saved.clone()).unwrap();
+            trial.tick(&mut w, &[center(below)]);
+            let overlaps = x as f32 - a < 0.49;
+            assert_eq!(
+                trial.hopper(below).unwrap()[0],
+                overlaps.then(|| Stack::one(4))
+            );
+            assert_eq!(trial.fleet.stored_stacks().count(), usize::from(!overlaps));
+        }
+    }
+}
+
+#[test]
+fn the_top_of_a_cart_on_a_slope_accepts_the_outlet_above_it() {
+    use serde_json::{from_value, json, to_value};
+
+    let (mut life, mut w) = (Life::default(), World::new(79));
+    for (x, y, b) in [
+        (3, 110, Block::Stone),
+        (3, 111, Block::Rail),
+        (4, 111, Block::Stone),
+        (4, 112, Block::Rail),
+    ] {
+        w.set(x, y, 3, b);
+    }
+    let sender = [3, 112, 4];
+    put(&mut life, &mut w, sender, Block::hopper([0, 0, -1], true));
+    slots(&mut life, sender)[0] = stack(4, 1);
+    let id = life
+        .fleet
+        .launch(&mut w, VehicleKind::ChestCart, [3, 111, 3], [1., 0., 0.])
+        .unwrap();
+    let mut saved = to_value(life).unwrap();
+    for (x, inside) in [(3.15998_f32, false), (3.16, true)] {
+        saved["fleet"]["crafts"][0]["view"]["at"][0] = json!(x);
+        let mut trial: Life = from_value(saved.clone()).unwrap();
+        trial.tick(&mut w, &[[3.5, 111., 9.5]]);
+        let bottom = trial.fleet.views().next().unwrap().at[1];
+        assert_eq!(112. - bottom < 0.7, inside);
+        assert_eq!(
+            trial.fleet.take_cargo_if(id, |_, _| true),
+            inside.then_some((4, 0))
+        );
+        assert_eq!(trial.hopper(sender).unwrap()[0].is_none(), inside);
+    }
+}

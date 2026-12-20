@@ -12,6 +12,19 @@ pub use boat::boat_position;
 pub use track::RailPath;
 type Point = [f32; 3];
 const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+pub const CART_HALF_WIDTH: f32 = 0.49;
+
+/// Cells with positive overlap along one axis. Add the original f32 offsets
+/// in wider precision so a small overlap cannot round back onto a cell face.
+/// An exact touch at the upper endpoint still excludes the next cell.
+#[inline]
+pub fn occupied_cells(origin: f32, offsets: std::ops::Range<f32>) -> std::ops::Range<i32> {
+    let origin = f64::from(origin);
+    let low = origin + f64::from(offsets.start);
+    let high = origin + f64::from(offsets.end);
+    low.floor() as i32..high.ceil() as i32
+}
+
 pub fn rail(b: Block) -> bool {
     matches!(b.launch_id(), 27 | 28 | 66 | 211)
 }

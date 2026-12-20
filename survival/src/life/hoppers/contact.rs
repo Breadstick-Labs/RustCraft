@@ -1,7 +1,10 @@
 //! Bucket moving cargo once per step. Only a cart's actual footprint
 //! intersects the outlet. Drops retain chunk arrival order across saves.
 use super::*;
-use rustcraft_voxel::ChunkPos;
+use rustcraft_voxel::{
+    ChunkPos,
+    vehicles::{CART_HALF_WIDTH, occupied_cells},
+};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -17,21 +20,8 @@ pub(super) struct Contact {
     drops: HashMap<Cell, Vec<(u64, u64, usize)>>,
 }
 
-// A body exactly touching a face has not entered the neighboring cell.
-fn reach(low: f32, high: f32) -> std::ops::RangeInclusive<i32> {
-    (low.floor() as i32)..=(high.ceil() as i32).saturating_sub(1)
-}
-
 impl Contact {
-    pub(super) const PICKUP_RADIUS: f32 = 0.49 + 0.25 + 0.125;
-
-    // Adding the radius in f32 can round an overlap back onto an integer
-    // seam. Widen the same contact radius before computing bucket bounds.
-    fn cart_reach(center: f32) -> std::ops::RangeInclusive<i32> {
-        let center = f64::from(center);
-        let radius = f64::from(Self::PICKUP_RADIUS);
-        (center - radius).floor() as i32..=((center + radius).ceil() as i32).saturating_sub(1)
-    }
+    pub(super) const PICKUP_RADIUS: f32 = CART_HALF_WIDTH + 0.25 + 0.125;
 
     pub(super) fn index(life: &mut Life, gathering: &[(u64, Point)]) -> Self {
         let mut contact = Self::default();
@@ -40,9 +30,9 @@ impl Contact {
                 continue;
             }
             let [x, y, z] = v.at;
-            for a in reach(x - 0.49, x + 0.49) {
-                for b in reach(y, y + 0.7) {
-                    for c in reach(z - 0.49, z + 0.49) {
+            for a in occupied_cells(x, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
+                for b in occupied_cells(y, 0.0..0.7) {
+                    for c in occupied_cells(z, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
                         contact.carts.entry([a, b, c]).or_default().push(v.id);
                     }
                 }
@@ -74,9 +64,9 @@ impl Contact {
                     tick: life.time,
                 });
             visits.insert(e.id, entry);
-            for a in reach(x - 0.125, x + 0.125) {
-                for b in reach(y - 1., y + 0.25 - 11. / 16.) {
-                    for c in reach(z - 0.125, z + 0.125) {
+            for a in occupied_cells(x, -0.125..0.125) {
+                for b in occupied_cells(y, -1.0..(0.25 - 11. / 16.)) {
+                    for c in occupied_cells(z, -0.125..0.125) {
                         let p = [a, b, c];
                         if life.hoppers.cells.contains_key(&p) {
                             contact
@@ -106,8 +96,8 @@ impl Contact {
         let sparse = gathering.len() > 1 && drops.clone().nth(gathering.len() - 1).is_none();
         for (i, e) in drops {
             let [x, _, z] = e.at;
-            let xs = Self::cart_reach(x);
-            let zs = Self::cart_reach(z);
+            let xs = occupied_cells(x, -Self::PICKUP_RADIUS..Self::PICKUP_RADIUS);
+            let zs = occupied_cells(z, -Self::PICKUP_RADIUS..Self::PICKUP_RADIUS);
             if xs.is_empty() || zs.is_empty() {
                 continue;
             }

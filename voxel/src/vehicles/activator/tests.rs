@@ -127,3 +127,27 @@ fn rolling_resistance_shortens_a_full_carts_run() {
     assert!(full < half && half < (empty + full) / 2);
     assert!(rollout(2, 0) > 85);
 }
+
+#[test]
+fn activator_overhang_keeps_a_positive_sliver_but_excludes_touching_faces() {
+    for x in [-65_536, -16, 0, 16, 65_536] {
+        for sign in [-1, 1] {
+            let mut w = World::new(79);
+            w.set(
+                x - i32::from(sign > 0),
+                111,
+                3,
+                Block::ActiveActivatorRailEastWest,
+            );
+            let edge = x as f32 + sign as f32 * 0.49;
+            for a in [edge.next_down(), edge, edge.next_up()] {
+                let overlaps = (a - x as f32).abs() < 0.49;
+                assert_eq!(
+                    contact(&w, [a, 111.14, 3.5]),
+                    overlaps.then_some(true),
+                    "{a}"
+                );
+            }
+        }
+    }
+}

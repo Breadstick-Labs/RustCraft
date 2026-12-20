@@ -214,3 +214,31 @@ fn disc_lock_covers_playback_but_releases_the_same_record_at_its_real_end() {
     assert_eq!(l.hopper(P).unwrap()[0], stack(2256, 1));
     assert!(!l.furnishings.records.contains_key(&UP));
 }
+
+#[test]
+fn small_overlaps_at_the_rim_and_floor_still_collect_a_drop() {
+    let (mut life, mut world) = (Life::default(), World::new(79));
+    let p = [1, 0, 3];
+    put(&mut life, &mut world, p, Block::Hopper);
+    world.set(1, 1, 3, Block::Air);
+    let side = 1.0_f32 - 0.125;
+    let floor = 7.0_f32 / 16.;
+    for (x, y, inside) in [
+        (side, 1., false),
+        (side.next_up(), 1., true),
+        (1.5, floor, false),
+        (1.5, floor.next_up(), true),
+        (1.5, 2., false),
+        (1.5, 2.0_f32.next_down(), true),
+    ] {
+        let mut trial = life.clone();
+        trial.drop_stack([x, y, 3.5], Stack::one(4));
+        step(&mut trial, &mut world, 1);
+        assert_eq!(
+            trial.hopper(p).unwrap()[0],
+            inside.then(|| Stack::one(4)),
+            "{x} {y}"
+        );
+        assert_eq!(trial.entities.len(), usize::from(!inside));
+    }
+}
