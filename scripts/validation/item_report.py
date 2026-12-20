@@ -11,6 +11,8 @@ import struct
 from urllib.parse import quote
 import sys
 
+import reference
+
 
 GROUPS = ("items", "night", "states")
 PANES = {"inventory", "model", "drop", "hand", "explorer"}
@@ -142,7 +144,7 @@ def validate_stairs(data, sheets):
     if "stair_turns" not in data["counts"] and not turns and not rows:
         return  # Older exports predate the turn sheets.
     count = data["counts"].get("stair_turns")
-    stairs = {53, 67, 108, 109, 114, 140, 141}
+    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148}
     if (type(count) is not int or len(rows) != count
             or any(("stair_turns" in r) != (r["item_id"] in stairs) for r in data["states"].values())):
         raise ValueError("Incomplete stair catalog")
@@ -347,7 +349,7 @@ def read_notes(path, catalog, previous=None):
 
 def match_simulation(path, catalog):
     """Join the simulation report by registry key, never by display label."""
-    sim = json.loads(path.read_text(encoding="utf-8"))
+    sim = reference.decode(path.read_text(encoding="utf-8"))
     if sim.get("schema") != 1 or "failure" in sim:
         raise ValueError("Expected a successful simulation report with schema 1")
     cases, registry = sim["cases"], sim["registry"]
@@ -364,7 +366,7 @@ def match_simulation(path, catalog):
                              f"extra {sorted(actual - expected)}")
 
     def stack(record):
-        return f'{record["id"]}:{record["meta"]}'
+        return f'{record["id"]}:{reference.stack_meta(record["meta"])}'
 
     items, states = catalog["items"], catalog["states"]
     require("Item IDs", set(cases["item"]), {key.split(":")[0] for key in items})

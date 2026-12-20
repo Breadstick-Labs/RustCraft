@@ -214,9 +214,21 @@ def breaking(db, cases, links):
                               reason="Java breaking time in 20 Hz ticks. No enchantments or penalties.")
 
 
+def stack_meta(value):
+    """Read the numeric variant from a legacy or downgrade-protected stack."""
+    if isinstance(value, dict) and len(value) == 1:
+        tag, number = next(iter(value.items()))
+        if tag in ("horse_item", "material"):
+            value = number
+    if type(value) is not int or not 0 <= value < 1 << 64:
+        raise ValueError("Invalid stack metadata")
+    return value
+
+
 def material_page(links, item, meta=None):
     # A wildcard requests the family, never an arbitrary first subtype.
-    if meta is not None and meta >= 0:
+    if meta is not None and meta != -1:
+        meta = stack_meta(meta)
         specific = links.get(f"variant:{item}:{meta}")
         if specific:
             return specific

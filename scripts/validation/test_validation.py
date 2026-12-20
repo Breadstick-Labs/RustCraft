@@ -589,6 +589,16 @@ class Evidence(unittest.TestCase):
         self.assertFalse(reference.shapeless_match(["A", "A"], [{"A"}, {"B"}]))
         self.assertFalse(reference.shapeless_match(["A"], [{"A"}, {"A"}]))
 
+    def test_guarded_stack_tags_preserve_exact_variants(self):
+        for tag in ("material", "horse_item"):
+            links = {"item:9": "family", "variant:9:0": "base", "variant:9:5": "special"}
+            for meta, expected in ((0, "base"), (5, "special"), (7, "family")):
+                self.assertEqual(reference.material_page(links, 9, {tag: meta}), expected)
+        for bad in ({}, {"unknown": 5}, {"horse_item": 5, "material": 5}, {"material": True},
+                    {"material": -1}, {"horse_item": 1 << 64}, {"material": {"material": 0}}):
+            with self.subTest(meta=bad), self.assertRaisesRegex(ValueError, "metadata"):
+                reference.material_page({}, 9, bad)
+
     def test_linked_subtype_does_not_replace_the_wildcard(self):
         self.db.executescript("""
             INSERT INTO node VALUES (3,'variant:9:1','variant','Red Tile',NULL,'{}'),

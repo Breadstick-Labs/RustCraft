@@ -127,9 +127,10 @@ class ItemReportTests(unittest.TestCase):
         self.manifest["counts"]["stair_turns"] = 1
         panes = {k: str(i)*64 for i, k in enumerate(("inner-left", "inner-right", "outer-left", "outer-right"))}
         row = self.manifest["states"][1]
-        row["item_id"] = 140
         record = row["stair_turns"] = dict(sheet=name, row=0, sha256=panes)
-        self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
+        for item in (140, 146, 148):
+            row["item_id"] = item
+            self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
         (self.old / name).write_bytes(header)
         (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
         self.assertEqual(self.check(), 0)
@@ -382,6 +383,21 @@ class ItemReportTests(unittest.TestCase):
         self.path.write_text(json.dumps(sim), encoding="utf-8")
         with redirect_stdout(StringIO()):
             return report.match_simulation(self.path, self.catalog)
+
+    def test_tagged_recipes_and_picks_join_the_numeric_catalog(self):
+        sim = self.simulation()
+        sim["registry"]["items"] += 2
+        sim["cases"]["item"].update({"149": {}, "512": {}})
+        for key in ("149:0", "512:0"):
+            self.catalog["items"][key] = {"creative": True}
+        output = sim["cases"]["craft"]["0"]["output"]
+        output.update(id=512, meta={"horse_item": 0})
+        pick = sim["cases"]["state"]["1"]["pick"]
+        pick.update(id=149, meta={"material": 0})
+        self.assertEqual(self.match(sim)["links"]["1"]["pick"], "149:0")
+        pick["meta"]["material"] = 3
+        with self.assertRaisesRegex(ValueError, "Missing .*149:3"):
+            self.match(sim)
 
     def test_simulation_links_material_and_distinct_portable_pick(self):
         sim = self.simulation()
