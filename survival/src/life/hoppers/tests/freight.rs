@@ -576,3 +576,54 @@ fn the_top_of_a_cart_on_a_slope_accepts_the_outlet_above_it() {
         assert_eq!(trial.hopper(sender).unwrap()[0].is_none(), inside);
     }
 }
+
+#[test]
+fn a_piston_driven_rail_checks_its_floor_across_an_immediate_checkpoint() {
+    let trigger = offset(P, [-2, 0, 0]);
+    let target_floor = offset(EAST, [0, -1, 0]);
+    let observer = [[-0.5, 111., 7.5]];
+    for rail in [
+        Block::ActivatorRailEastWest,
+        Block::Rail,
+        Block::PoweredRail,
+        Block::DetectorRail,
+    ] {
+        for supported in [false, true] {
+            let (mut l, mut w) = (Life::default(), World::new(79));
+            let [x, y, z] = target_floor;
+            w.set(x, y, z, if supported { Block::Stone } else { Block::Air });
+            put(&mut l, &mut w, DOWN, Block::Hopper);
+            slots(&mut l, DOWN)[0] = stack(4, 37);
+            put(&mut l, &mut w, offset(P, [-1, 0, 0]), Block::StickyPiston);
+            put(&mut l, &mut w, trigger, Block::Lever);
+            put(&mut l, &mut w, P, rail);
+            for _ in 0..8 {
+                l.tick(&mut w, &observer);
+                l.take_changes();
+            }
+            assert!(l.machines.interact(&mut w, trigger, l.time));
+            l.tick(&mut w, &observer);
+            assert!(at(&mut w, P).is_piston_head());
+            assert_eq!(at(&mut w, EAST).launch_id(), rail.launch_id());
+            // Save before anyone consumes the rendering and network changes.
+            reload(&mut l, &mut w);
+            assert_eq!(at(&mut w, target_floor) == Block::Stone, supported);
+            for _ in 0..4 {
+                l.tick(&mut w, &observer);
+                l.take_changes();
+            }
+            let dropped = l
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if s.id == rail.launch_id() => Some(u32::from(s.count)),
+                    _ => None,
+                })
+                .sum::<u32>();
+            let expected = if supported { rail.launch_id() } else { 0 };
+            assert_eq!(at(&mut w, EAST).launch_id(), expected, "{rail:?}");
+            assert_eq!(dropped, u32::from(!supported), "{rail:?}");
+            assert_eq!(l.hopper(DOWN).unwrap()[0], stack(4, 37));
+        }
+    }
+}

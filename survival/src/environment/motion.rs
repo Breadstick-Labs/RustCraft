@@ -109,7 +109,10 @@ impl Environment {
             let Some(block) = w.edited_block(p) else {
                 continue;
             };
+            // A moved rail can lose its floor before the caller drains
+            // machine changes. Store the check in the saved update queue.
             if loose(block)
+                || rustcraft_voxel::vehicles::rail(block)
                 || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
             {
                 self.pending.schedule(t + 1, p);
