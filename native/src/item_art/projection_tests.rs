@@ -374,3 +374,79 @@ fn an_asymmetric_pack_keeps_the_grain_and_glass_alpha_at_both_edges() {
         }
     }
 }
+
+#[test]
+fn fence_icons_show_two_uprights_and_gate_icons_have_a_shorter_frame() {
+    for look in crate::textures::Look::ALL {
+        let ctx = egui::Context::default();
+        install(&ctx, &look.terrain());
+        for kind in rustcraft_voxel::wood::ALL {
+            for width in [16., 26., 56.] {
+                let rect = Rect::from_min_size(egui::pos2(2.5, 3.25), egui::Vec2::splat(width));
+                for (id, pieces) in [(85, 4), (107, 5)] {
+                    let stack = Stack {
+                        id,
+                        meta: u64::from(kind.meta),
+                        count: 1,
+                    };
+                    let vertices = draw(&ctx, rect, stack);
+                    assert_eq!(vertices.len(), 12 * pieces, "{stack:?}");
+                    let extent = |part: &[egui::epaint::Vertex]| {
+                        let mut r = Rect::NOTHING;
+                        for vertex in part {
+                            assert!(rect.contains(vertex.pos));
+                            r.extend_with(vertex.pos);
+                        }
+                        r
+                    };
+                    let far = extent(&vertices[..12]);
+                    let near = extent(&vertices[vertices.len() - 12..]);
+                    assert!(near.right() < far.left());
+                    assert!(near.center().y > far.center().y);
+                    assert!((far.height() - near.height()).abs() < 0.01);
+                    let height = extent(&vertices).height() / width;
+                    if id == 85 {
+                        assert!((0.88..=0.96).contains(&height));
+                    } else {
+                        assert!((0.71..=0.81).contains(&height));
+                        let tie = extent(&vertices[24..36]);
+                        assert!(tie.contains(rect.center()));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bamboo_door_has_side_lights_and_a_divided_belt_window() {
+    let atlas = sprite_sheet();
+    let [x, y] = sprite_origin(Stack {
+        id: 324,
+        meta: 12,
+        count: 1,
+    });
+    for v in 4..=6 {
+        for u in 3..=12 {
+            let open = matches!(u, 4 | 6..=8 | 10);
+            assert_eq!(atlas[(x + u, y + v)][3] == 0, open, "column {u} row {v}");
+        }
+    }
+}
+
+#[test]
+fn bow_grip_and_string_surround_open_space_even_with_the_outline() {
+    let atlas = sprite_sheet();
+    let [x, y] = sprite_origin(Stack::one(261));
+    let pixel = |u: u32, v: u32| atlas[(x + u, y + v)].0;
+    for v in 4..=10 {
+        assert_eq!(pixel(16 - v, v)[3], 255, "string {v}");
+        assert_eq!(pixel(15 - v, v)[3], 0, "open {v}");
+    }
+    let binding = pixel(7, 3);
+    let grip = pixel(4, 5);
+    assert_ne!(binding, grip);
+    assert_eq!((binding[3], grip[3]), (255, 255));
+    assert_ne!(pixel(6, 4), grip);
+    assert!((5..=8).all(|u| pixel(u, 7)[3] == 0));
+}

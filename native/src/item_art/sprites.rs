@@ -381,11 +381,7 @@ fn draw(c: &mut Sprite, s: Stack) {
     match id {
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
-        261 => {
-            c.line([2., 14.], [6., 6.], 1.6, [180, 111, 56]);
-            c.line([6., 6.], [14., 2.], 1.8, [211, 146, 79]);
-            c.line([2., 14.], [14., 2.], 0.55, WHITE);
-        }
+        261 => gear::bow(c),
         262 => c.stamp(
             [1, 1],
             &[

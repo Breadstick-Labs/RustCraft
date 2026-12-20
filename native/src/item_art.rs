@@ -394,7 +394,8 @@ const RIGHT_LIGHT: u8 = 146;
 fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
         // Separate the rails from the post, and retain the egg's taper.
-        85 | 113 | 150 | 166 | 173 | 177 => {
+        85 | 107 => egui::vec2(x * 0.40 - z * 0.72, (x + z) * 0.23 - y * 0.65),
+        113 | 150 | 166 | 173 | 177 => {
             egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65)
         }
         // A shallow view keeps the 2/16 edge visible even in a small slot.
@@ -421,6 +422,34 @@ fn icon_center(id: u16, parts: &[rustcraft_voxel::shape::Bounds]) -> egui::Vec2 
         }
     }
     extent.center().to_vec2()
+}
+
+// A slot shows a complete stretch of fence. The in-world post and its
+// neighbor-dependent arms still use the normal block model. The nearer
+// upright comes last because the inventory painter has no depth buffer.
+fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
+    use rustcraft_voxel::shape::Bounds;
+    const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
+        Bounds { min, max }
+    }
+    const FENCE: [Bounds; 4] = [
+        piece([6, 0, 0], [10, 16, 4]),
+        piece([7, 4, 4], [9, 7, 12]),
+        piece([7, 11, 4], [9, 14, 12]),
+        piece([6, 0, 12], [10, 16, 16]),
+    ];
+    const GATE: [Bounds; 5] = [
+        piece([6, 3, 0], [10, 15, 3]),
+        piece([7, 4, 3], [9, 7, 13]),
+        piece([7, 7, 7], [9, 11, 9]),
+        piece([7, 11, 3], [9, 14, 13]),
+        piece([6, 3, 13], [10, 15, 16]),
+    ];
+    match id {
+        85 => &FENCE,
+        107 => &GATE,
+        _ => &[],
+    }
 }
 
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
@@ -460,8 +489,14 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         );
         return true;
     }
-    let shape = rustcraft_voxel::shape::item(block);
-    let parts = crate::terrain::visual_parts(block, &shape);
+    let shape;
+    let parts = match rail_icon(s.id) {
+        [] => {
+            shape = rustcraft_voxel::shape::item(block);
+            crate::terrain::visual_parts(block, &shape)
+        }
+        rails => rails,
+    };
     // The slot painter has no depth buffer. Finish with the two nearest
     // walls so the far rim cannot cut through the sides of the bowl.
     let basin;
