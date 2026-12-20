@@ -185,6 +185,10 @@ fn lettering(
     } else {
         ink.paper
     });
+    // On a dark board the pale outline is the only visible part of
+    // glowing black ink. Keep it wide enough to survive projection,
+    // leaving a gap between strokes separated by a single column.
+    let padding = if glowing && dye == 0 { 0.42 } else { 0.16 };
     let width = Signs::columns(text) as f32;
     // Older strings can use all fifteen slots. Tighten the strokes
     // only when displaying an already saved line over the new limit.
@@ -221,7 +225,7 @@ fn lettering(
             if glowing || dye != 0 {
                 // Set the rim just behind the stroke so adjacent rectangles
                 // never cover one another, even around a narrow corner.
-                rect(0.16, edge, 0.0015);
+                rect(padding, edge, 0.0015);
             }
             rect(0., fill, 0.);
         });
@@ -733,5 +737,24 @@ fn glowing_strokes_and_outlines_keep_their_own_light_on_both_board_sizes() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn black_glow_keeps_a_visible_border_without_joining_adjacent_letters() {
+    for hanging in [false, true] {
+        let mut mesh = Vec::new();
+        lettering(&mut mesh, "..", Vec3::ZERO, Vec3::Z, hanging, 0, true);
+        // Each period is one square of ink with a rim behind it. At reading
+        // distance a stroke covers about 2.4 screen pixels on a 480p view.
+        assert_eq!(mesh.len(), 24);
+        let stroke = mesh[8].pos[0] - mesh[6].pos[0];
+        for i in [0, 1, 2, 5] {
+            for axis in [0, 1] {
+                let rim = (mesh[i].pos[axis] - mesh[i + 6].pos[axis]).abs();
+                assert!(rim * 2.4 >= stroke, "subpixel outline at corner {i}");
+            }
+        }
+        assert!(mesh[2].pos[0] < mesh[12].pos[0]);
     }
 }
