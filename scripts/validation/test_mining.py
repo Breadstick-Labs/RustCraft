@@ -28,10 +28,13 @@ class BreakTimes(unittest.TestCase):
             })
         mining.validate_state_times(self.cases)
 
-    def test_slab_and_stair_grades_use_their_own_material_clock(self):
+    def test_slab_stair_and_wall_grades_use_their_own_material_clock(self):
         for item, meta, equivalent in [(43, 2, 5), (44, 2, 5), (137, 1, 1), (137, 3, 121),
                                        (140, 3, 24), (140, 4, 4), (140, 5, 121), (140, 6, 4),
-                                       (145, 0, 251), (146, 15, 251), (147, 7, 35), (148, 8, 35)]:
+                                       (145, 0, 251), (146, 15, 251), (147, 7, 35), (148, 8, 35),
+                                       (150, 0, 45), (150, 1, 4), (150, 2, 133), (150, 3, 48),
+                                       (150, 4, 98), (150, 5, 112), (150, 6, 134), (150, 7, 24),
+                                       (150, 8, 98)]:
             with self.subTest(item=item, meta=meta):
                 cases = copy.deepcopy(self.cases)
                 cases["state"]["1"].update(material=item, variant=meta)

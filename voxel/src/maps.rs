@@ -57,10 +57,12 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         162 => [0, 217, 58],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
-        12 | 24 => [217, 199, 140],
+        12 | 24 | 121 => [217, 199, 140],
+        45 => [153, 51, 51],
+        112 | 113 => [112, 2, 0],
         17 | 18 => [49, 96, 53],
         78..=80 => [220, 232, 233],
-        1 | 4 => [124, 128, 126],
+        1 | 4 | 48 | 98 => [124, 128, 126],
         _ => [115, 148, 78],
     })
 }
@@ -114,6 +116,7 @@ impl MapSheet {
                     .map(|y| col.get(lx, y, lz))
                     .find(|&b| b != Block::Air)
                     .unwrap_or_default();
+                let b = b.wall_source().unwrap_or(b);
                 let b = b.stair().map_or(b, |s| s.source());
                 let b = b.slab().map_or(b, |slab| slab.source);
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
@@ -172,6 +175,27 @@ impl Atlas {
         };
         sheet.visit(w, p);
         sheet.view(p)
+    }
+}
+
+#[test]
+fn wall_samples_match_their_materials_including_moss_and_water() {
+    let mut w = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    for (i, pigment) in [45, 4, 24, 4, 4, 112, 112, 24, 4].into_iter().enumerate() {
+        let dry = Block::from_item(150, i as u64).unwrap();
+        let source = dry.wall_source().unwrap();
+        let mut sample = |block| {
+            w.set(4, 117, 4, block);
+            let view = atlas.survey(&w, &mut id, [4, 4]);
+            view[view.len() / 2]
+        };
+        let slot = sample(source);
+        assert_eq!(ink(slot), ink(pigment), "{source:?}");
+        assert_ne!(ink(slot), ink(2));
+        assert_eq!(sample(dry), slot);
+        assert_eq!(sample(dry.with_waterlogged(true)), slot);
     }
 }
 

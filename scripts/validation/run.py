@@ -100,7 +100,7 @@ def validate_content(cases, items, recipes):
         # Tag new stacks so older readers cannot silently discard them.
         if item in (417, 418, 419, 512, 513, 514) or (item, meta) == (383, 100):
             output_meta = {"horse_item": meta}
-        elif item == 149:
+        elif item in (149, 150):
             output_meta = {"material": meta}
         else:
             output_meta = meta

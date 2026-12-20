@@ -57,7 +57,7 @@ impl Tiles {
                 BTreeMap::new()
             },
             procedural: block
-                .map(terrain::stair_surface)
+                .map(terrain::masonry_surface)
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || matches!(b.launch_id(), 149 | 235)
@@ -88,7 +88,7 @@ impl Tiles {
                 64 | 71 => Some(["Lower", "Upper", "Edge"]),
                 _ => None,
             }),
-            variant: block.map(terrain::stair_surface).and_then(|b| {
+            variant: block.map(terrain::masonry_surface).and_then(|b| {
                 let slot = crate::textures::variants::index(b, 0)?;
                 Some(if terrain::plant(b) {
                     [slot; 3]
@@ -189,6 +189,7 @@ impl State {
         if (self.block.glaze_turn().is_some()
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
+            || self.block.is_wall()
             || self.block.stair().is_some())
             && let Some(index) = self.item
         {
@@ -479,7 +480,7 @@ mod tests {
             } else if matches!(
                 block
                     .slab()
-                    .map_or(terrain::stair_surface(block), |s| s.source)
+                    .map_or(terrain::masonry_surface(block), |s| s.source)
                     .launch_id(),
                 128..=136 | 142..=144
             ) {
@@ -523,6 +524,40 @@ mod tests {
                     _ => None,
                 }
             );
+        }
+    }
+
+    #[test]
+    fn wall_items_link_both_physical_states_and_exact_pack_sources() {
+        let entries = items();
+        let states = states(&entries);
+        let pieces: Vec<_> = entries.iter().filter(|e| e.stack.id == 150).collect();
+        assert_eq!(pieces.len(), 9);
+        for (i, entry) in pieces.into_iter().enumerate() {
+            assert_eq!(entry.stack.meta, i as u64);
+            let block = entry.block.unwrap();
+            let parent = Tiles::new(None, block.wall_source());
+            let states: Vec<_> = states
+                .iter()
+                .filter(|s| s.item.is_some_and(|n| entries[n].key == entry.key))
+                .collect();
+            assert_eq!(states.len(), 2);
+            for (i, state) in states.into_iter().enumerate() {
+                let wet = i == 1;
+                assert_eq!(state.block, block.with_waterlogged(wet));
+                assert_eq!(state.list_name(&entries), &entry.name);
+                assert_eq!(state.matches("waterlogged", &entries), wet);
+                assert_eq!(state.tiles.water.is_some(), wet);
+                assert_eq!(state.tiles.terrain, parent.terrain);
+                assert_eq!(state.tiles.variant, parent.variant);
+                assert_eq!(state.tiles.procedural, parent.procedural);
+                for mode in ["wall", "row-x", "row-z", "corner", "cross"] {
+                    assert!(
+                        super::super::Neighbors::patterns()
+                            .any(|n| n.name() == mode && n.supports(state.block))
+                    );
+                }
+            }
         }
     }
 

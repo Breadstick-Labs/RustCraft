@@ -1,5 +1,5 @@
 //! Authenticated binary protocol shared by the integration and load tests.
-use crate::{CUTTER_PROTOCOL, Frame, Hello, Request, Welcome, web_proof};
+use crate::{Frame, Hello, Request, WALL_PROTOCOL, Welcome, web_proof};
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
@@ -34,7 +34,7 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     name: &str,
     code: &str,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
-    authenticate_version(socket, key, name, code, CUTTER_PROTOCOL).await
+    authenticate_version(socket, key, name, code, WALL_PROTOCOL).await
 }
 
 pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -76,7 +76,7 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web: &mut WebSocketStream<S>,
     req: Request,
 ) -> Result<Frame> {
-    exchange_version(web, req, CUTTER_PROTOCOL).await
+    exchange_version(web, req, WALL_PROTOCOL).await
 }
 
 pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(

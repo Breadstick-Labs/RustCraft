@@ -19,6 +19,7 @@ pub(super) enum Impact {
 enum Surface {
     Stone,
     Deepslate,
+    NetherBrick,
     Wood,
     Bark,
     Metal,
@@ -40,6 +41,22 @@ impl Surface {
             || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab)
         {
             return Self::Wood;
+        }
+        // Shared IDs can carry both ordinary and fired Nether masonry.
+        let material = block
+            .wall_source()
+            .or_else(|| block.stair().map(|s| s.source()))
+            .or_else(|| block.slab().map(|s| s.source))
+            .unwrap_or(block);
+        if matches!(
+            material,
+            Block::NetherBricks
+                | Block::RedNetherBricks
+                | Block::CrackedNetherBricks
+                | Block::ChiseledNetherBricks
+                | Block::NetherFence
+        ) {
+            return Self::NetherBrick;
         }
         match block.launch_id() {
             2
@@ -96,6 +113,7 @@ impl Surface {
     // Pitch (Hz), resonance level and decay (s), grain filter and level.
     fn voice(self) -> (f32, f32, f32, f32, f32) {
         match self {
+            Self::NetherBrick => (469., 0.49, 0.034, 0.40, 0.86),
             Self::Deepslate => (227., 0.39, 0.026, 0.25, 1.12),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
@@ -125,6 +143,11 @@ impl Noise {
 pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<f32> {
     let surface = Surface::of(block);
     let (pitch, ring, decay, color, grit) = surface.voice();
+    let gain = if surface == Surface::NetherBrick && matches!(hit, Impact::Place | Impact::Break) {
+        gain * 0.8
+    } else {
+        gain
+    };
     let mut rng = Noise(variant.wrapping_mul(0x9e37_79b9));
     // Gain, body pitch, damping, texture spread, contacts, total length in ms.
     let (level, weight, duration, spread, count, ms) = match hit {
@@ -222,6 +245,11 @@ mod tests {
             (Block::DoublePinkConcreteSlab, Stone),
             (Block::MagentaConcreteStairs, Stone),
             (Block::EmeraldOre, Stone),
+            (Block::NetherFence, NetherBrick),
+            (Block::RedNetherBrickSlab, NetherBrick),
+            (Block::NetherBrickWall, NetherBrick),
+            (Block::WetRedNetherBrickWall, NetherBrick),
+            (Block::WetMossyStoneBrickWall, Stone),
             (Block::DeepslateEmeraldOre, Deepslate),
             (Block::EmeraldBlock, Metal),
             (Block::Slab, Stone),
@@ -238,6 +266,12 @@ mod tests {
         for &block in Block::ALL {
             if block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
                 assert!(Surface::of(block) == Wood, "{block:?}");
+            } else if let Some(parent) = block
+                .wall_source()
+                .or_else(|| block.slab().map(|s| s.source))
+                .or_else(|| block.stair().map(|s| s.source()))
+            {
+                assert!(Surface::of(block) == Surface::of(parent), "{block:?}");
             } else {
                 let base = Block::from_launch_id(block.launch_id()).unwrap();
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
@@ -265,6 +299,7 @@ mod tests {
         for block in [
             Stone,
             DeepslateEmeraldOre,
+            NetherBrickWall,
             Planks,
             Log,
             IronBlock,

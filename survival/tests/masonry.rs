@@ -194,14 +194,14 @@ fn masonry_uses_exact_inputs_in_personal_grids_and_the_table() {
     ] {
         let cells = [0, 1, 2, 3, 4, 5].map(|s| (s, one(test[s])));
         craft(&cells, false, None);
-        craft(
-            &cells,
-            true,
-            (test == fence).then_some(Stack {
-                count: 6,
-                ..one(113)
-            }),
-        );
+        let output = if test == fence {
+            Some(one(113))
+        } else if test == [112; 6] {
+            Some(stack(150, 5)) // Nether Brick Wall
+        } else {
+            None
+        };
+        craft(&cells, true, output.map(|s| Stack { count: 6, ..s }));
     }
     assert_eq!(placement::block(one(405)), None);
     assert_eq!(labels::name(Some(one(405))), "Nether Brick");

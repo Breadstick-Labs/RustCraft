@@ -22,8 +22,33 @@ pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
     }
 }
 
-fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Shape {
-    shape::resolve(block, p, false, read)
+/// Private to a single column rebuild. A wall or its neighbor can need the
+/// same complete stack for both lighting passes and face culling. A run
+/// is scanned only once when meshing a dense wall.
+#[derive(Default)]
+pub(super) struct WallCache(std::collections::HashMap<[i32; 3], shape::WallForm>);
+impl WallCache {
+    pub(super) fn form(
+        &mut self,
+        p: [i32; 3],
+        read: &impl Fn([i32; 3]) -> Block,
+    ) -> shape::WallForm {
+        if let Some(&form) = self.0.get(&p) {
+            return form;
+        }
+        let form = shape::wall_stack(p, read, |at, upper| {
+            self.0.insert(at, upper);
+        });
+        self.0.insert(p, form);
+        form
+    }
+    fn shape_at(&mut self, p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Shape {
+        if block.is_wall() {
+            self.form(p, read).geometry(false)
+        } else {
+            shape::resolve(block, p, false, read)
+        }
+    }
 }
 
 // An opaque model or spawner can have zero skylight at its center even
@@ -93,13 +118,14 @@ pub(super) fn append(
     block: Block,
     read: &impl Fn([i32; 3]) -> Block,
     field: &ColumnLight,
+    walls: &mut WallCache,
 ) {
     let base = [
         pos.x * WIDTH as i32 + p[0],
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    let shape = shape_at(p, block, read);
+    let shape = walls.shape_at(p, block, read);
     let parts = visual_parts(block, &shape);
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
@@ -133,7 +159,7 @@ pub(super) fn append(
                                 ))
                             && covered(
                                 part,
-                                visual_parts(neighbor, &shape_at(outside, neighbor, read)),
+                                visual_parts(neighbor, &walls.shape_at(outside, neighbor, read)),
                                 axis,
                                 positive,
                                 16 - plane,
@@ -178,6 +204,77 @@ mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
 
+    #[test]
+    fn meshing_resolves_a_wall_run_once_per_edit_even_across_chunk_edges() {
+        use std::cell::Cell;
+        for top in [Block::Torch, Block::Stone, Block::Air] {
+            let calls = Cell::new(0);
+            let read = |[x, y, z]: [i32; 3]| {
+                calls.set(calls.get() + 1);
+                match (x, y, z) {
+                    (15, 126, 5) => top,
+                    (14..=16, 3..=125, 5) => Block::WetBrickWall,
+                    _ => Block::Air,
+                }
+            };
+            let mut cache = WallCache::default();
+            let first = cache.form([15, 3, 5], &read);
+            let width = first.geometry(false).parts()[0].max[2];
+            assert_eq!(width, if top == Block::Torch { 12 } else { 11 });
+            let count = calls.get();
+            assert!(count <= 5 * 124, "too many neighbor reads {count}");
+            for y in (3..126).rev() {
+                let form = cache.form([15, y, 5], &read);
+                if y < 125 {
+                    assert_eq!(form, first);
+                }
+            }
+            assert_eq!(count, calls.get());
+        }
+    }
+
+    #[test]
+    fn a_built_wall_closes_the_edge_only_when_the_next_chunk_arrives() {
+        for i in 0..9 {
+            let dry = Block::from_item(150, i).unwrap();
+            let wet = dry.with_waterlogged(true);
+            let mut w = World::with_generator(64, Generator::End);
+            let pos = ChunkPos::at(-513, 512);
+            w.set(-513, 123, 512, wet);
+            w.set(-512, 123, 512, dry);
+            let east = w.column(ChunkPos::at(-512, 512)).clone();
+            for linked in [false, true, false] {
+                let mut neighbors = [None; 8];
+                neighbors[1] = linked.then_some(&east);
+                let (mesh, _) = mesh_column(pos, w.column(pos), neighbors);
+                let split = mesh
+                    .iter()
+                    .position(ColumnVertex::translucent)
+                    .unwrap_or(mesh.len());
+                let (wall, water) = mesh.split_at(split);
+                assert!(!wall.is_empty() && !water.is_empty());
+                let tip = wall
+                    .iter()
+                    .map(|v| v.position()[0])
+                    .reduce(f32::max)
+                    .unwrap();
+                assert_eq!(tip, if linked { -512. } else { -512.25 });
+                assert!(
+                    !wall
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|q| q.iter().all(|v| v.position()[0] == -512.))
+                );
+                for face in 0..3 {
+                    assert_eq!(
+                        face_tile(wet, face),
+                        face_tile(dry.wall_source().unwrap(), face)
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn cages_keep_six_inward_panels_and_expose_their_neighbors() {
         use glam::Vec3;

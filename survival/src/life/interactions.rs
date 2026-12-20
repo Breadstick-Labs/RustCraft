@@ -240,8 +240,29 @@ impl Life {
             return (aim.can_place && self.environment.plant(world, self.time, position, material))
                 .then_some(position);
         }
-        if material.is_lower_slab() || material.stair().is_some() {
-            use rustcraft_voxel::{machines::PressureBody, vehicles::VehicleKind};
+        use rustcraft_voxel::{machines::PressureBody, shape::WallGrowth, vehicles::VehicleKind};
+        let occupants = super::farming::FarmOccupants {
+            players: &self.growth_players,
+            entities: &self.entities,
+            user: Some(player.map_or(aim.feet, |p| p.feet)),
+        };
+        let blocked = |p, shape: &rustcraft_voxel::shape::Shape| {
+            occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
+                || self.fleet.views().any(|v| {
+                    let body = if v.kind == VehicleKind::Boat {
+                        PressureBody::Boat
+                    } else {
+                        PressureBody::Cart
+                    };
+                    body.intersects_shape(v.at, p, shape)
+                })
+        };
+        // A supporting cube, pane, wall or torch can widen masonry into
+        // bodies that are entirely clear of the destination.
+        let expands_into_body = |world: &mut World, p, block| {
+            WallGrowth::project(p, block, |[x, y, z]| world.get(x, y, z)).blocked(p, blocked)
+        };
+        if material.is_lower_slab() || material.stair().is_some() || material.is_wall() {
             if !aim.can_place || !held.valid() {
                 return None;
             }
@@ -255,25 +276,18 @@ impl Life {
             } else {
                 None
             };
-            let occupants = super::farming::FarmOccupants {
-                players: &self.growth_players,
-                entities: &self.entities,
-                user: Some(player.map_or(aim.feet, |p| p.feet)),
-            };
-            let blocked = |p, shape: &rustcraft_voxel::shape::Shape| {
-                occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
-                    || self.fleet.views().any(|v| {
-                        let body = if v.kind == VehicleKind::Boat {
-                            PressureBody::Boat
-                        } else {
-                            PressureBody::Cart
-                        };
-                        body.intersects_shape(v.at, p, shape)
-                    })
-            };
             let hit = (target, position);
             // Scripted commands without a player have a face but no fractional hit.
-            let (cell, block) = if material.stair().is_some() {
+            let (cell, block) = if material.is_wall() {
+                let edit = match ray {
+                    Some(r) => r.wall?,
+                    None => crate::placement::wall_edit(world, material, position)?,
+                };
+                if edit.blocked(position, blocked) {
+                    return None;
+                }
+                (position, edit.placed)
+            } else if material.stair().is_some() {
                 let edit = match ray {
                     Some(r) => r.stair?,
                     None => crate::placement::stair_edit(world, material, hit, 0., aim.direction)?,
@@ -292,6 +306,9 @@ impl Life {
                 }
                 (edit.at, edit.placed)
             };
+            if !material.is_wall() && expands_into_body(world, cell, block) {
+                return None;
+            }
             return self.change(world, cell, block).then_some(cell);
         }
         if let Some((block, support)) =
@@ -302,6 +319,7 @@ impl Life {
             && (!matches!(block.launch_id(), 64 | 71)
                 || (position[1] + 1 < HEIGHT as i32
                     && at(world, [position[0], position[1] + 1, position[2]]) == Block::Air))
+            && !expands_into_body(world, position, block)
             && self.change(world, position, block)
         {
             // A bed occupies both cells, but the caller consumes only one item.

@@ -122,10 +122,12 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     }
 }
 
-/// Keep historical stair slots intact. New steps use the source block
+/// Keep historical stair slots intact. New steps and walls use their source
 /// for pack assignments, generated selectors and the palette tint.
-pub(crate) fn stair_surface(block: Block) -> Block {
-    if matches!(block.launch_id(), 140 | 141 | 146 | 148) {
+pub(crate) fn masonry_surface(block: Block) -> Block {
+    if let Some(source) = block.wall_source() {
+        source
+    } else if matches!(block.launch_id(), 140 | 141 | 146 | 148) {
         block.stair().unwrap().source()
     } else {
         block
@@ -145,7 +147,7 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
     if block.launch_id() == 149 {
         return pack_tile(stonecutter::selector(block, face));
     }
-    let block = stair_surface(block);
+    let block = masonry_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return pack_tile(tile);
     }
@@ -162,7 +164,7 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
-    let block = stair_surface(block);
+    let block = masonry_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return crate::textures::masonry::source(tile);
     }
@@ -252,8 +254,13 @@ pub(crate) const FLEECE: [[u8; 3]; 16] = [
 ];
 
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
-    let block = slab_surface(stair_surface(block));
+    let wall = block.is_wall();
+    let block = slab_surface(masonry_surface(block));
     let mut rgb = match block {
+        // A distant or missing face still identifies the wall material.
+        Block::Bricks if wall => [0.66, 0.37, 0.28],
+        Block::Sandstone if wall => [0.86, 0.76, 0.55],
+        Block::MossyCobblestone if wall => [0.36, 0.43, 0.30],
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
         Block::Grass => [0.52, 0.34, 0.22],
         Block::Dirt => [0.48, 0.34, 0.22],
@@ -442,6 +449,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 118
                 | 122
                 | 149
+                | 150
                 | 160
         )
 }
@@ -563,6 +571,7 @@ pub fn mesh_column(
     let mut mesh = Vec::new();
     let mut translucent = Vec::new();
     let mut model_triangles = Vec::new();
+    let mut walls = models::WallCache::default();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
@@ -580,10 +589,18 @@ pub fn mesh_column(
                     let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
                     // The positive X pass always includes models, even for
                     // a waterlogged cell surrounded by other fluid or rock.
-                    if block.is_waterlogged() && block.stair().is_some() {
+                    if block.is_waterlogged() && (block.stair().is_some() || block.is_wall()) {
                         if axis == 0 && positive {
-                            models::append(&mut mesh, pos, p, block, &read, &field);
-                            stairs::water(&mut translucent, pos, p, block, &read, &field);
+                            models::append(&mut mesh, pos, p, block, &read, &field, &mut walls);
+                            stairs::water(
+                                &mut translucent,
+                                pos,
+                                p,
+                                block,
+                                &read,
+                                &field,
+                                &mut walls,
+                            );
                         }
                         continue;
                     }
@@ -593,7 +610,7 @@ pub fn mesh_column(
                         } else {
                             &mut mesh
                         };
-                        models::append(out, pos, p, block, &read, &field);
+                        models::append(out, pos, p, block, &read, &field, &mut walls);
                         let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();
                         if neighbor.is_water() || visibility::solid(neighbor) {
                             continue;
@@ -631,7 +648,7 @@ pub fn mesh_column(
                             } else {
                                 &mut mesh
                             };
-                            models::append(out, pos, p, block, &read, &field);
+                            models::append(out, pos, p, block, &read, &field, &mut walls);
                             if let Some(bounds) = rustcraft_voxel::shape::cauldron_water(block) {
                                 models::basin_surface(
                                     &mut translucent,

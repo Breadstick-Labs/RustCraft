@@ -305,6 +305,7 @@ impl Neighbors {
     fn supports(self, block: Block) -> bool {
         match self {
             Self::Solo => true,
+            Self::Wall if block.is_wall() => true,
             Self::Wall | Self::Floor => {
                 block.is_solid()
                     && !terrain::partial_block(block)

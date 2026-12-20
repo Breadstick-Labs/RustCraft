@@ -8,6 +8,8 @@ Update all riders before introducing [horses](horse-care.md). Compatible older c
 
 Update clients before starting a new world with mason houses. These worlds require stonecutter support. On earlier terrain, clients without that support see placed stonecutters as read-only beds. An operator can give the station to a current player with `/give Pat 149`. Players can share one saw. Each keeps a separate input, and unused blocks return when the player closes the menu or disconnects. Back up the world before upgrading. Earlier servers cannot load stonecutter saves.
 
+Update everyone before placing masonry walls. While an older player is online, the server pauses wall placement and leaves the block in your inventory. Once a wall is in the world, even in another dimension, older clients must update to join. This keeps players from walking through a barrier they cannot see. Try `/give Pat 150:1` for a cobblestone wall. Back up the world before saving walls or wall items.
+
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
 ## Start with Docker

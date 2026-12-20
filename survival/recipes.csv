@@ -330,3 +330,12 @@ HA01,shaped,3,3,512:0:1,Leather Horse Armor,334:0:1 | - | 334:0:1 / 334:0:1 | 33
 HA02,shaped,3,2,329:0:1,Saddle,- | 334:0:1 | - / 334:0:1 | 265:0:1 | 334:0:1,_ | Leather | _ / Leather | Iron Ingot | Leather
 HA03,furnace,,,371:0:1,Gold Nugget,418:0:1,Golden Horse Armor
 SC01,shaped,3,2,149:0:1,Stonecutter,- | 265:0:1 | - / 1:0:1 | 1:0:1 | 1:0:1,_ | Iron Ingot | _ / Stone | Stone | Stone
+WL01,shaped,3,2,150:0:6,Brick Wall,45:0:1 | 45:0:1 | 45:0:1 / 45:0:1 | 45:0:1 | 45:0:1,Bricks | Bricks | Bricks / Bricks | Bricks | Bricks
+WL02,shaped,3,2,150:1:6,Cobblestone Wall,4:0:1 | 4:0:1 | 4:0:1 / 4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | Cobblestone | Cobblestone
+WL03,shaped,3,2,150:2:6,End Stone Brick Wall,133:0:1 | 133:0:1 | 133:0:1 / 133:0:1 | 133:0:1 | 133:0:1,End Stone Bricks | End Stone Bricks | End Stone Bricks / End Stone Bricks | End Stone Bricks | End Stone Bricks
+WL04,shaped,3,2,150:3:6,Mossy Cobblestone Wall,48:0:1 | 48:0:1 | 48:0:1 / 48:0:1 | 48:0:1 | 48:0:1,Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone / Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone
+WL05,shaped,3,2,150:4:6,Mossy Stone Brick Wall,98:1:1 | 98:1:1 | 98:1:1 / 98:1:1 | 98:1:1 | 98:1:1,Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks / Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks
+WL06,shaped,3,2,150:5:6,Nether Brick Wall,112:0:1 | 112:0:1 | 112:0:1 / 112:0:1 | 112:0:1 | 112:0:1,Nether Bricks | Nether Bricks | Nether Bricks / Nether Bricks | Nether Bricks | Nether Bricks
+WL07,shaped,3,2,150:6:6,Red Nether Brick Wall,134:0:1 | 134:0:1 | 134:0:1 / 134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | Red Nether Bricks | Red Nether Bricks / Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
+WL08,shaped,3,2,150:7:6,Sandstone Wall,24:0:1 | 24:0:1 | 24:0:1 / 24:0:1 | 24:0:1 | 24:0:1,Sandstone | Sandstone | Sandstone / Sandstone | Sandstone | Sandstone
+WL09,shaped,3,2,150:8:6,Stone Brick Wall,98:0:1 | 98:0:1 | 98:0:1 / 98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks / Stone Bricks | Stone Bricks | Stone Bricks

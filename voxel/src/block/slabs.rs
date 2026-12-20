@@ -100,13 +100,16 @@ profiles! {
 
 impl Block {
     pub const fn can_waterlog(self) -> bool {
-        self.launch_id() == 160
+        matches!(self.launch_id(), 150 | 160)
             || self.is_lower_slab()
             || self.is_upper_slab()
             || self.stair().is_some()
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if self.is_wall() {
+            return self.with_wall_water(wet);
+        }
         if let Some(s) = self.stair() {
             return s.block(s.facing, s.upper, wet);
         }

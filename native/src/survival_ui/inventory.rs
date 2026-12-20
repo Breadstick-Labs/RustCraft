@@ -613,16 +613,31 @@ mod tests {
 mod gestures;
 
 #[test]
-fn a_worktable_never_previews_an_unavailable_cutter() {
+fn a_worktable_never_previews_an_unavailable_wall_or_cutter() {
     let mut actor = Explorer::default();
     let grid = &mut actor.pack.grid.slots;
     grid[1] = Some(Stack::one(265));
     grid[3..6].fill(Some(Stack::one(1)));
-    for (set, supported) in [(ItemSet::Horses, false), (ItemSet::Current, true)] {
+    for (set, supported) in [
+        (ItemSet::Horses, false),
+        (ItemSet::Cutters, true),
+        (ItemSet::Current, true),
+    ] {
         actor.item_set = set;
         assert_eq!(
             craft_preview(&actor, true),
             supported.then_some(Stack::one(149))
         );
     }
+    actor.pack.grid.slots[..6].fill(Some(Stack::one(45)));
+    actor.item_set = ItemSet::Cutters;
+    assert_eq!(craft_preview(&actor, true), None);
+    actor.item_set = ItemSet::Current;
+    assert_eq!(
+        craft_preview(&actor, true),
+        Some(Stack {
+            count: 6,
+            ..Stack::one(150)
+        })
+    );
 }

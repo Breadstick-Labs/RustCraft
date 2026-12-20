@@ -80,6 +80,20 @@ pub(crate) fn variant_name(s: Stack) -> String {
         .get(meta)
         .copied()
         .unwrap_or(""),
+        150 => [
+            "Brick",
+            "Cobblestone",
+            "End Stone Brick",
+            "Mossy Cobblestone",
+            "Mossy Stone Brick",
+            "Nether Brick",
+            "Red Nether Brick",
+            "Sandstone",
+            "Stone Brick",
+        ]
+        .get(meta)
+        .copied()
+        .unwrap_or(""),
         137 => [
             "Mossy Cobblestone",
             "Mossy Stone Brick",

@@ -520,7 +520,10 @@ impl Desktop {
                 if !self.input.mine_held
                     && let Some(aim) = aimed
                 {
-                    if let Some((at, bounds)) = aim.slab_preview(&self.player) {
+                    if let Some((at, bounds)) = aim
+                        .slab_preview(&self.player)
+                        .or_else(|| aim.wall_preview(&self.player))
+                    {
                         return Some(Selection::single(at, bounds));
                     }
                     if let Some((at, mask)) = aim.stair_preview(&self.player) {

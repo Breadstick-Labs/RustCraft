@@ -1,6 +1,7 @@
 //! Real QUIC, browser and text clients, including a strict base-24 reader.
 mod shapes;
 mod stonecutter;
+mod walls;
 use super::*;
 use crate::{
     COLLECTION_PROTOCOL, EMERALD_PROTOCOL, PROTOCOL, Request, SCENE_PROTOCOL, VILLAGE_PROTOCOL,

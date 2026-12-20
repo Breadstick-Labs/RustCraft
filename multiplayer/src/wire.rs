@@ -33,12 +33,17 @@ pub const EQUESTRIAN_PROTOCOL: u32 = SHAPE_PROTOCOL | (1 << 26);
 /// Acknowledges generator 13, cutter station and input-bound requests.
 pub const CUTTER_PROTOCOL: u32 = EQUESTRIAN_PROTOCOL | (1 << 24);
 
+/// A wall reaches half a cell above its base and can contain a water source.
+/// No earlier block represents its collision, connections and liquid together.
+pub const WALL_PROTOCOL: u32 = CUTTER_PROTOCOL | (1 << 23);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        CUTTER_PROTOCOL => ItemSet::Current,
+        WALL_PROTOCOL => ItemSet::Current,
+        CUTTER_PROTOCOL => ItemSet::Cutters,
         EQUESTRIAN_PROTOCOL => ItemSet::Horses,
         SHAPE_PROTOCOL => ItemSet::Shapes,
         EMERALD_PROTOCOL => ItemSet::Emeralds,
@@ -47,18 +52,22 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 }
 
 pub fn supports_horses(protocol: u32) -> bool {
-    matches!(protocol, EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL)
+    matches!(
+        protocol,
+        EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL
+    )
 }
 
 pub fn supports_emeralds(protocol: u32) -> bool {
     matches!(
         protocol,
-        EMERALD_PROTOCOL | SHAPE_PROTOCOL | EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL
+        EMERALD_PROTOCOL | SHAPE_PROTOCOL | EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        WALL_PROTOCOL => Some(CUTTER_PROTOCOL),
         CUTTER_PROTOCOL => Some(EQUESTRIAN_PROTOCOL),
         EQUESTRIAN_PROTOCOL => Some(SHAPE_PROTOCOL),
         SHAPE_PROTOCOL => Some(EMERALD_PROTOCOL),

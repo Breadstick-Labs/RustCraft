@@ -60,7 +60,7 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
                     assert_eq!(shape.parts().is_empty(), b == Block::Air, "{b:?}");
                 }
                 for part in shape.parts() {
-                    let ceiling = if collision && matches!(b.launch_id(), 85 | 107 | 113) {
+                    let ceiling = if collision && b.tall_barrier() {
                         24
                     } else {
                         16

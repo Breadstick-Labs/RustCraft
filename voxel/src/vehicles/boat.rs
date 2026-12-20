@@ -37,7 +37,7 @@ pub(super) fn room(w: &mut World, at: Point, moving: bool) -> Option<Vec<Cell>> 
         for z in low.z.floor() as i32..=high.z.floor() as i32 {
             for y in cy - 1..=high.y.floor() as i32 {
                 let block = w.get(x, y, z);
-                if y < cy && !matches!(block.launch_id(), 85 | 107 | 113) {
+                if y < cy && !block.tall_barrier() {
                     continue;
                 }
                 match block {

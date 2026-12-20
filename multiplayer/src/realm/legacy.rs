@@ -79,6 +79,19 @@ impl Realm {
             !self.settings().generator.has_mason_houses() || items.allows(Stack::one(149)),
             "Update RustCraft to join. This world requires stonecutter support."
         );
+        // A fence cannot represent a wall's wider center, lowered gates
+        // or contained source. Check all dimensions, including unloaded
+        // column edits on a restored server. Walls never generate naturally.
+        ensure!(
+            items.allows(Stack::one(150))
+                || !self.layers.values().any(|layer| {
+                    layer
+                        .world
+                        .edited_positions()
+                        .any(|pos| layer.world.column_edits(pos).any(|(_, b)| b.is_wall()))
+                }),
+            "Update RustCraft to join. This world contains masonry walls."
+        );
         ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
                 || (matches!(a.station, Station::Stonecutter(_))
@@ -86,6 +99,12 @@ impl Realm {
             "Update RustCraft to join. Your saved inventory includes newer items."
         );
         Ok(())
+    }
+
+    pub(crate) fn take_wall_warning(&mut self, id: &Id) -> bool {
+        self.online
+            .get_mut(id)
+            .is_some_and(|p| std::mem::take(&mut p.wall_warning))
     }
 
     pub(crate) fn set_item_set(&mut self, id: Id, items: ItemSet) {
@@ -120,7 +139,7 @@ pub(super) fn action(
     let cmd = cmd.filter(|&action| match action {
         Dismount | HorseSlot { .. } => items.supports_horses(),
         PickBlock => !protected,
-        Cut(_) => items.allows(Stack::one(149)),
+        Cut(cut) => items.allows(Stack::one(149)) && items.allows(cut.result),
         Use | RepeatUse | Attack if !items.allows(Stack::one(149)) => {
             !aim.hit.is_some_and(|(cell, _)| {
                 world

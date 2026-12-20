@@ -19,6 +19,7 @@ impl Block {
     pub const fn is_waterlogged(self) -> bool {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
+            || (self.is_wall() && self.state_id() >= Self::WetBrickWall.state_id())
             || self.wet_slab()
             || matches!(self.stair(), Some(s) if s.wet)
     }
@@ -187,6 +188,17 @@ impl World {
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
+        if block.is_wall() && block.is_waterlogged() {
+            let solid = crate::shape::resolve(block, cell, false, |[x, y, z]| self.get(x, y, z));
+            let local = [x, y, z].map(|n| ((n - n.floor()) * 16.) as u8);
+            if solid
+                .parts()
+                .iter()
+                .any(|b| (0..3).all(|i| (b.min[i]..b.max[i]).contains(&local[i])))
+            {
+                return block.with_waterlogged(false);
+            }
+        }
         if let Some(stair) = block.stair()
             && stair.wet
         {

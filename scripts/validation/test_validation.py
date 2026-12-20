@@ -272,6 +272,17 @@ class Probes(unittest.TestCase):
             with patch.dict(cutter, meta=incorrect), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], rows)
 
+    def test_wall_recipe_keeps_its_material_variant_and_full_batch(self):
+        rows = [dict(type="shaped", width="3", height="2",
+                     input_id_meta_count="98:0:1 | 98:0:1 | 98:0:1 / 98:0:1 | 98:0:1 | 98:0:1",
+                     output_id_meta_count="150:8:6")]
+        wall = dict(id=150, meta={"material": 8}, count=6)
+        cases = {"craft": {"0": dict(inputs=[[98, 0]] * 6, width=3, height=2, output=wall)}}
+        run.validate_content(cases, [], rows)
+        for bad in (dict(meta=8), dict(meta={"material": 0}), dict(count=1)):
+            with patch.dict(wall, bad), self.assertRaisesRegex(ValueError, "output"):
+                run.validate_content(cases, [], rows)
+
     def test_layout_count_distinguishes_mirrors_and_repeated_ingredients(self):
         a, b = [8, 0], [1, -1]
         for w, h, cells, layouts, personal in (

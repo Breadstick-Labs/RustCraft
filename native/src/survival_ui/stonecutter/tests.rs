@@ -14,6 +14,9 @@ fn a_cut_selected_on_a_newer_host_cannot_be_sent_to_an_older_host() {
         let click = Command::QuickMove(Slot::CraftResult);
         a.item_set = rustcraft_survival::ItemSet::Current;
         assert!(selection.command(&a, click).is_some());
+        a.item_set = rustcraft_survival::ItemSet::Cutters;
+        assert_eq!(selection.command(&a, click).is_some(), output.id != 150);
+        assert_eq!(available(&a, input).any(|s| s == output), output.id != 150);
         a.item_set = rustcraft_survival::ItemSet::Horses;
         assert!(available(&a, input).next().is_none());
         assert!(selection.command(&a, click).is_none());
@@ -132,7 +135,7 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
             frame(Vec::new());
         }
         let (_, slots, quick) = frame(Vec::new());
-        assert_eq!(slots.len(), 1 + 9 + 1 + 36, "view {size:?}");
+        assert_eq!(slots.len(), 1 + 11 + 1 + 36, "view {size:?}");
         let mut click = |pos, modifiers| {
             let button = |pressed| Event::PointerButton {
                 pos,
@@ -147,9 +150,9 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
             );
             frame(vec![button(false)]).0
         };
-        assert!(click(slots[10], Modifiers::NONE).is_none());
+        assert!(click(slots[12], Modifiers::NONE).is_none());
         assert!(click(slots[2], Modifiers::NONE).is_none());
-        let Some(Command::Cut(cut)) = click(slots[10], Modifiers::NONE) else {
+        let Some(Command::Cut(cut)) = click(slots[12], Modifiers::NONE) else {
             panic!("no result for {size:?}")
         };
         assert_eq!(cut.station, [2, 63, -2]);
@@ -164,9 +167,9 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
         assert_eq!(cut.target, Target::Cursor);
         let bulk = if touch {
             assert!(click(quick.unwrap(), Modifiers::NONE).is_none());
-            click(slots[10], Modifiers::NONE)
+            click(slots[12], Modifiers::NONE)
         } else {
-            click(slots[10], Modifiers::SHIFT)
+            click(slots[12], Modifiers::SHIFT)
         };
         assert!(
             matches!(bulk,Some(Command::Cut(c)) if c.target==Target::Inventory && c.result==cut.result)
@@ -179,7 +182,7 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
                 repeat: false,
                 modifiers: Modifiers::NONE,
             };
-            let by_key = frame(vec![Event::PointerMoved(slots[10]), key]).0;
+            let by_key = frame(vec![Event::PointerMoved(slots[12]), key]).0;
             assert!(
                 matches!(by_key,Some(Command::Cut(c)) if c.target==Target::Slot(Slot::Belt(8)))
             );
@@ -189,9 +192,9 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
                 pressed,
                 modifiers: Modifiers::NONE,
             };
-            frame(vec![drag(10, true)]);
-            frame(vec![Event::PointerMoved(slots[11])]);
-            let by_drag = frame(vec![drag(11, false)]).0;
+            frame(vec![drag(12, true)]);
+            frame(vec![Event::PointerMoved(slots[13])]);
+            let by_drag = frame(vec![drag(13, false)]).0;
             assert!(
                 matches!(by_drag,Some(Command::Cut(c)) if c.target==Target::Slot(Slot::Bag(0)))
             );

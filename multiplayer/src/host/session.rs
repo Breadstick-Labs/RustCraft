@@ -129,6 +129,13 @@ impl GameHost {
             .is_some_and(|active| active.same_channel(session))
     }
 
+    fn take_chat(&mut self, id: &Id) -> Vec<String> {
+        if self.realm.take_wall_warning(id) {
+            self.operators.reply(id, "Wall placement paused. Players using older versions must update RustCraft or leave this world first.");
+        }
+        self.operators.drained(id)
+    }
+
     fn chat(&mut self, id: Id, message: &str, tick: u64) {
         let response = self
             .command(Some(id), message, tick)
@@ -236,7 +243,7 @@ async fn play(
                 let mut state = state.lock().await;
                 ensure!(state.active(&id, &session), "Session ended");
                 let mut frame = state.realm.frame(&id, &mut baseline)?;
-                frame.chat = state.operators.drained(&id);
+                frame.chat = state.take_chat(&id);
                 frame
             };
             let items = wire::item_set(protocol);

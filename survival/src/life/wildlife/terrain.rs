@@ -173,7 +173,7 @@ impl Mob {
             for z in z0..=z1 {
                 for y in y0 - 1..=y1 {
                     let b = w.get(x, y, z);
-                    if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
+                    if b == Block::Air || (y < y0 && !b.tall_barrier()) {
                         continue;
                     }
                     let base = [x, y, z];
@@ -351,7 +351,7 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
         for z in z0..=z1 {
             for y in y0 - 1..=y1 {
                 let b = w.get(x, y, z);
-                if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
+                if b == Block::Air || (y < y0 && !b.tall_barrier()) {
                     continue;
                 }
                 if me.unsafe_cell(b) {

@@ -20,12 +20,14 @@ SPEED = {"wood": 2, "stone": 4, "iron": 6, "diamond": 8, "gold": 12}
 CONDITIONS = ("ground", "air", "swim", "both")
 
 
-# Tool probes use the first material of an item family. Slabs and stairs can share
-# an item ID across materials with different tools or hardness. Compare
-# those states directly against the independent full-block timing rows.
+# Tool probes use the first material of an item family. Slabs, stairs and walls
+# share IDs across materials with different tools or hardness. Compare those
+# states directly against the independent full-block timing rows.
 _TIMING_BASE = {
     **{(item, meta): 251 if item <= 146 else 35
        for item in range(145, 149) for meta in range(16)},
+    **{(150, meta): source
+       for meta, source in enumerate((45, 4, 133, 48, 98, 112, 134, 24, 98))},
     (43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121,
     (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
 }

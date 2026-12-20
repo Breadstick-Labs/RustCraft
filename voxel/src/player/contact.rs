@@ -92,6 +92,20 @@ pub fn body_contact(
                 let b = read([x, y, z]);
                 match b.water_material().launch_id() {
                     8 | 9 => {
+                        if b.is_wall() {
+                            let cell = [x, y, z];
+                            let wall = crate::shape::wall_stack(cell, &mut read, |_, _| {});
+                            let origin = IVec3::from(cell).as_vec3();
+                            let extent = Vec3::new(radius - EPS, 0., radius - EPS);
+                            if !wall.water().any(|bounds| {
+                                bounds.overlaps(
+                                    p - origin - extent + Vec3::Y * EPS,
+                                    p - origin + extent + Vec3::Y * (height - EPS),
+                                )
+                            }) {
+                                continue;
+                            }
+                        }
                         if b.stair().is_some() {
                             let cell = [x, y, z];
                             let at = p - IVec3::from(cell).as_vec3();

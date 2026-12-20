@@ -1,4 +1,4 @@
-//! Clip the source to the same empty quadrants used by collision. Faces
+//! Clip sources to the same open stair quadrants and wall strips. Faces
 //! against a riser or another part of this source are never emitted.
 use super::{Block, ChunkPos, ColumnVertex, WIDTH, color, face_tile, visibility};
 use rustcraft_voxel::{lighting::ColumnLight, shape, water};
@@ -10,6 +10,7 @@ pub(super) fn water(
     block: Block,
     read: &impl Fn([i32; 3]) -> Block,
     field: &ColumnLight,
+    walls: &mut super::models::WallCache,
 ) {
     let origin = [
         pos.x * WIDTH as i32 + p[0],
@@ -17,9 +18,8 @@ pub(super) fn water(
         pos.z * WIDTH as i32 + p[2],
     ]
     .map(|i| i as f32);
-    let water = shape::stair_water(block, shape::horizontal(p, read));
     let heights = water::corners(p, read);
-    for part in water.parts() {
+    let draw = |part: shape::Bounds| {
         for axis in 0..3 {
             for positive in [false, true] {
                 if (positive && part.max[axis] != 16) || (!positive && part.min[axis] != 0) {
@@ -53,9 +53,78 @@ pub(super) fn water(
                 }
             }
         }
+    };
+    if block.is_wall() {
+        walls.form(p, read).water().for_each(draw);
+    } else {
+        shape::stair_water(block, shape::horizontal(p, read))
+            .parts()
+            .iter()
+            .copied()
+            .for_each(draw);
     }
 }
 
+#[test]
+fn wet_walls_fill_exact_openings_around_the_post_and_above_low_sides() {
+    let mut w = rustcraft_voxel::World::new(23);
+    let pos = ChunkPos::at(4, 4);
+    let p = [4, 110, 4];
+    let field = ColumnLight::build(w.column(pos), [None; 8]);
+    for i in 0..9 {
+        let source = Block::from_item(150, i).unwrap().with_waterlogged(true);
+        for mask in 0..16 {
+            let read = |q| {
+                if q == p {
+                    return source;
+                }
+                for (bit, n) in [[3, 110, 4], [5, 110, 4], [4, 110, 3], [4, 110, 5]]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if q == n && mask & (1 << bit) != 0 {
+                        return Block::CobblestoneWall;
+                    }
+                }
+                Block::Air
+            };
+            let mut out = vec![];
+            let mut cache = super::models::WallCache::default();
+            water(&mut out, pos, p, source, &read, &field, &mut cache);
+            let solid = cache.form(p, &read).geometry(false);
+            let mut seen = [[0u8; 16]; 16];
+            for q in out.as_chunks::<4>().0 {
+                if !q
+                    .iter()
+                    .all(|v| v.position()[1] == 110. + water::SOURCE_HEIGHT)
+                {
+                    continue;
+                }
+                let [x, _, z] = q[0].position();
+                let [u, _, v] = q[2].position();
+                for row in &mut seen[((x - 4.) * 16.) as usize..((u - 4.) * 16.) as usize] {
+                    for n in &mut row[((z - 4.) * 16.) as usize..((v - 4.) * 16.) as usize] {
+                        *n += 1;
+                    }
+                }
+            }
+            for x in 0..16 {
+                for z in 0..16 {
+                    let open = !solid.parts().iter().any(|b| {
+                        b.max[1] == 16
+                            && (b.min[0]..b.max[0]).contains(&x)
+                            && (b.min[2]..b.max[2]).contains(&z)
+                    });
+                    assert_eq!(
+                        seen[x as usize][z as usize],
+                        u8::from(open),
+                        "{source:?} {mask} {x},{z}"
+                    );
+                }
+            }
+        }
+    }
+}
 #[test]
 fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
     let mut w = rustcraft_voxel::World::new(230);
@@ -90,7 +159,7 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             };
             let mask = stair.quadrants(shape::horizontal(p, read));
             let mut out = vec![];
-            water(&mut out, pos, p, b, &read, &field);
+            water(&mut out, pos, p, b, &read, &field, &mut Default::default());
             let mut covered = 0;
             for quad in out.as_chunks::<4>().0 {
                 assert!(quad.iter().all(ColumnVertex::translucent));

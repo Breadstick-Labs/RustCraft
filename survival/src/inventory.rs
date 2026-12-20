@@ -109,18 +109,21 @@ pub enum ItemSet {
     Emeralds,
     Shapes,
     Horses,
+    Cutters,
     #[default]
     Current,
 }
 
 impl ItemSet {
     pub fn supports_horses(self) -> bool {
-        matches!(self, Self::Current | Self::Horses)
+        matches!(self, Self::Current | Self::Cutters | Self::Horses)
     }
 
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.id == 150 => false,
+            Self::Cutters => true,
             _ if stack.id == 149 => false,
             Self::Horses => true,
             _ if stack.horse_item() => false,
@@ -134,7 +137,7 @@ impl ItemSet {
 impl Stack {
     // Only new material IDs. Do not relabel older stacks on resave.
     fn guarded_material(self) -> bool {
-        self.id == 149
+        matches!(self.id, 149 | 150)
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -201,7 +204,7 @@ impl Stack {
                 || TackSlot::accepts(self) == Some(TackSlot::Armor))
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (self.id != 388 || self.meta == 0)
-            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=149)
+            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=150)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

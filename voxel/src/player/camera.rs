@@ -22,9 +22,7 @@ pub fn third_person_eye(world: &mut World, eye: Vec3, away: Vec3) -> Vec3 {
             // Gate and fence collision extends half a block above the cell.
             for y in low.y.saturating_sub(1)..=high.y {
                 let block = world.get(x, y, z);
-                if block == Block::Air
-                    || (y < low.y && !matches!(block.launch_id(), 85 | 107 | 113))
-                {
+                if block == Block::Air || (y < low.y && !block.tall_barrier()) {
                     continue;
                 }
                 let cell = ivec3(x, y, z);

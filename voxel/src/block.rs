@@ -899,11 +899,32 @@ materials! {
 
     Stonecutter = 149 => [];
     StonecutterEast = Stonecutter => [StonecutterSouth, StonecutterWest];
+
+    BrickWall = 150 => [
+        CobblestoneWall,
+        EndStoneBrickWall,
+        MossyCobblestoneWall,
+        MossyStoneBrickWall,
+        NetherBrickWall,
+        RedNetherBrickWall,
+        SandstoneWall,
+        StoneBrickWall
+    ];
+    WetBrickWall = BrickWall => [],
+    WetCobblestoneWall = CobblestoneWall => [],
+    WetEndStoneBrickWall = EndStoneBrickWall => [],
+    WetMossyCobblestoneWall = MossyCobblestoneWall => [],
+    WetMossyStoneBrickWall = MossyStoneBrickWall => [],
+    WetNetherBrickWall = NetherBrickWall => [],
+    WetRedNetherBrickWall = RedNetherBrickWall => [],
+    WetSandstoneWall = SandstoneWall => [],
+    WetStoneBrickWall = StoneBrickWall => [];
 }
 
 mod orientation;
 mod slabs;
 mod stairs;
+mod walls;
 impl Block {
     /// Stable registry index for saves and network overlays. Item IDs are separate.
     pub const fn state_id(self) -> u16 {
@@ -1071,6 +1092,9 @@ impl Block {
     pub fn variant(self) -> u8 {
         if self.launch_id() == 26 {
             return (self.bed_offset() / 8) as u8;
+        }
+        if self.launch_id() == 150 {
+            return (self.state_id() - Self::BrickWall.state_id()) as u8 % 9;
         }
         if let Some(stair) = self.stair() {
             return stair.meta();

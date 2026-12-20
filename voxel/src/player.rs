@@ -540,8 +540,7 @@ fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, from: Vec3, p: Vec3) 
         for z in lo.z..=hi.z {
             for y in lo.y - 1..=hi.y {
                 let block = get(x, y, z);
-                if block == Block::Air || (y < lo.y && !matches!(block.launch_id(), 85 | 107 | 113))
-                {
+                if block == Block::Air || (y < lo.y && !block.tall_barrier()) {
                     continue;
                 }
                 let cell = IVec3::new(x, y, z);

@@ -280,7 +280,7 @@ mod tests {
                 let tile = terrain::tile_index(terrain::face_tile(block, face));
                 let source_block = block
                     .slab()
-                    .map_or(terrain::stair_surface(block), |s| s.source);
+                    .map_or(terrain::masonry_surface(block), |s| s.source);
                 if matches!(source_block.launch_id(), 128..=136 | 142..=144) {
                     assert!(index(tile).is_some());
                     assert_eq!(terrain::source_tile(block, face), source(tile));

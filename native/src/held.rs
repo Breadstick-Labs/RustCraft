@@ -683,6 +683,30 @@ mod tests {
     }
 
     #[test]
+    fn held_walls_keep_both_wings_in_view_and_the_post_in_the_hand() {
+        for meta in 0..9 {
+            let s = Stack {
+                id: 150,
+                meta,
+                count: 1,
+            };
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(s), 0., aspect);
+                assert_eq!(mesh.len(), 108);
+                let (low, edge) = projected_extents(&mesh, aspect);
+                assert!(
+                    low.x > 0.55 && low.y < 0.9 && edge.y >= 1.,
+                    "{s:?} at {aspect} {low:?}..{edge:?}"
+                );
+                for part in mesh.as_chunks::<36>().0 {
+                    let (lo, _) = projected_extents(part, aspect);
+                    assert!(lo.x < 1. && lo.y < 0.99, "{s:?} at {aspect} {lo:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn both_stair_treads_are_visible_and_the_base_stays_in_the_hand() {
         for (_, stack, name) in rustcraft_survival::creative::search("") {
             let Some(block) = rustcraft_voxel::Block::from_item(stack.id, stack.meta) else {

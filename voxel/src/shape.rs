@@ -2,6 +2,8 @@
 //! picking and the mesh builder so partial blocks have a single definition.
 use crate::Block;
 use glam::Vec3;
+mod walls;
+pub use walls::{WallForm, WallGrowth, wall_stack};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Bounds {
@@ -118,7 +120,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
         // A colored pane joins panes and bars of any color, or the full
         // face toward the pane. A nearby post alone is not a wall.
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
-        return matches!(neighbor.launch_id(), 101 | 102 | 160)
+        return matches!(neighbor.launch_id(), 101 | 102 | 150 | 160)
             || (neighbor.is_solid()
                 && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103)
                 && full_face(neighbor, offsets[side]));
@@ -128,11 +130,12 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
     } else {
         neighbor == block
             || neighbor.launch_id() == 107
-            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 160 | 253))
+            || (neighbor.is_solid()
+                && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 150 | 160 | 253))
     }
 }
 pub fn connected(b: Block) -> bool {
-    b.stair().is_some() || matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160)
+    b.stair().is_some() || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 150 | 160)
 }
 
 /// West, east, north, south. Stair turns use only the four raw
@@ -149,6 +152,9 @@ pub fn resolve(
     collision: bool,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) -> Shape {
+    if block.is_wall() {
+        return walls::column(cell, collision, read);
+    }
     let mut neighbors = [Block::Air; 4];
     if connected(block) {
         neighbors = horizontal(cell, &mut read);
@@ -207,6 +213,7 @@ pub fn item(block: Block) -> Shape {
     match block.launch_id() {
         65 | 101 | 102 | 160 => shape.add([0, 0, 7], [16, 16, 9]),
         50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
+        150 => return walls::item(),
         85 | 113 => {
             shape = at(block, [block, block, Block::Air, Block::Air], false);
             // Draw the far rails behind the post in the inventory.
@@ -284,7 +291,7 @@ pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> b
 pub fn supports_trail(base: Block, part: Block) -> bool {
     base.is_solid()
         && match base.launch_id() {
-            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 => false,
+            18 | 26 | 85 | 101 | 102 | 107 | 113 | 150 | 160 => false,
             88 => true,
             118 => matches!(part.launch_id(), 27 | 28 | 66),
             _ => full_face(base, [0, -1, 0]),
@@ -410,6 +417,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         77 => shape.add([5, 0, 5], [11, 2, 11]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
+        150 => return walls::single(neighbors, collision),
         85 | 101 | 102 | 113 | 160 => {
             let fence = matches!(id, 85 | 113);
             let h = if collision && fence { 24 } else { 16 };
@@ -455,16 +463,22 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         96 => shape.add([0, 0, 0], [16, 3, 16]),
         107 if collision => shape.add([0, 0, 6], [16, 24, 10]),
         107 => {
+            let a = 2 * block.rotation();
+            let dip = if neighbors[a].is_wall() || neighbors[a + 1].is_wall() {
+                3
+            } else {
+                0
+            };
             for x in [0, 13] {
-                shape.add([x, 0, 6], [x + 3, 16, 10]);
+                shape.add([x, 0, 6], [x + 3, 16 - dip, 10]);
             }
             if block.is_open_gate() {
                 for x in [0, 13] {
-                    shape.add([x, 4, 0], [x + 3, 14, 6]);
+                    shape.add([x, 4 - dip, 0], [x + 3, 14 - dip, 6]);
                 }
             } else {
                 for y in [4, 11] {
-                    shape.add([3, y, 7], [13, y + 3, 9]);
+                    shape.add([3, y - dip, 7], [13, y + 3 - dip, 9]);
                 }
             }
         }

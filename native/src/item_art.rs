@@ -196,8 +196,12 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             flat_icon_face(block)
         };
         let glazed = block.launch_id() == 235;
-        let fleece = matches!(block.launch_id(), 35 | 147 | 148 | 171)
-            .then(|| block_color(block.launch_id(), block.variant().into()));
+        let solid = if block.is_wall() {
+            Some(crate::terrain::color(block, 1, true).map(|c| (255. * c).round() as u8))
+        } else {
+            matches!(block.launch_id(), 35 | 147 | 148 | 171)
+                .then(|| block_color(block.launch_id(), block.variant().into()))
+        };
         for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
             let tile = crate::terrain::tile_index(packed);
@@ -227,9 +231,9 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     if packed & crate::terrain::VARIANT_TINT != 0 {
                         pixel = crate::textures::variants::tint(pixel, block);
                     }
-                    // Wool is solid. As in the terrain shader, a missing
-                    // texel reveals the pigment, never an empty stair.
-                    if let Some(base) = fleece
+                    // As in the terrain shader, a missing texel on
+                    // wool or masonry reveals the solid pigment.
+                    if let Some(base) = solid
                         && pixel[3] != 255
                     {
                         let a = u32::from(pixel[3]);
@@ -314,10 +318,11 @@ impl BlockIcon {
 pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> Option<BlockIcon> {
     let icons = installed_icons(ctx)?;
     let id = block as usize;
-    (icons.visible[id] || matches!(block.launch_id(), 35 | 147 | 148 | 171)).then_some(BlockIcon {
-        texture: icons.atlas.id(),
-        block,
-    })
+    (icons.visible[id] || block.is_wall() || matches!(block.launch_id(), 35 | 147 | 148 | 171))
+        .then_some(BlockIcon {
+            texture: icons.atlas.id(),
+            block,
+        })
 }
 
 fn installed_icons(ctx: &egui::Context) -> Option<std::sync::Arc<Icons>> {
@@ -333,7 +338,7 @@ const RIGHT_LIGHT: u8 = 146;
 fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
         // Separate the rails from the post, and retain the egg's taper.
-        85 | 113 => egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65),
+        85 | 113 | 150 => egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65),
         // A shallow view keeps the 2/16 edge visible even in a small slot.
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
@@ -897,6 +902,44 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
         }
     }
     assert_eq!(seen.len(), 64);
+}
+
+#[test]
+fn wall_icons_keep_their_parent_faces_and_a_visible_profile_after_pack_changes() {
+    use rustcraft_voxel::Block;
+    for look in crate::textures::Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        for b in Block::ALL.iter().copied().filter(|b| b.is_wall()) {
+            let parent = b.wall_source().unwrap();
+            assert!(visible[b as usize]);
+            for face in 0..3 {
+                let tile = icon_tile(b, face) as u32;
+                let material = icon_tile(parent, face) as u32;
+                for i in 0..256 {
+                    assert_eq!(
+                        icons[icon_texel(tile, i % 16, i / 16)],
+                        icons[icon_texel(material, i % 16, i / 16)],
+                        "{b:?} {face}"
+                    );
+                }
+            }
+        }
+    }
+    let pack = image::RgbaImage::new(256, 384);
+    let (icons, _) = icon_pixels(&pack);
+    let mut colors = std::collections::BTreeSet::new();
+    for b in Block::ALL.iter().copied().filter(|b| b.is_wall()) {
+        colors.insert(icons[icon_texel(icon_tile(b, 0) as u32, 8, 8)].0);
+        for face in 0..3 {
+            let tile = icon_tile(b, face) as u32;
+            assert!(
+                (0..256).all(|i| icons[icon_texel(tile, i % 16, i / 16)][3] == 255),
+                "{b:?}"
+            );
+        }
+    }
+    assert_eq!(colors.len(), 9);
 }
 
 #[test]

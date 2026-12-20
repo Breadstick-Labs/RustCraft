@@ -43,3 +43,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 419,Diamond Horse Armor,,diamond_horse_armor,1,0,0
 514,Netherite Horse Armor,,netherite_horse_armor,1,0,0
 149,Stonecutter,stonecutter,stonecutter,64,0,0
+150,Wall,brick_wall,brick_wall,64,0,0

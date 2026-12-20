@@ -1941,3 +1941,59 @@ test('stonecutter choices, full slab yields and the station survive an IndexedDB
   await screen(page, 'inventory')
   await verify()
 })
+
+test('cut, carry and place a cobblestone wall across IndexedDB restarts', async ({ page }) => {
+  await survivalFixture(page, ({ player, explorer }) => {
+    Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+    explorer.pack.items.belt.splice(0, 2,
+      { id: 149, count: 1, meta: { material: 0 } }, { id: 4, count: 2, meta: 0 })
+  })
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const quick = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.keyboard.up('Shift')
+  }
+  await use()
+  await use()
+  await screen(page, 'inventory')
+  await quick(511, 512)
+  await page.mouse.click(654, 235)
+  await frames(page, 4)
+  await page.screenshot({ path: test.info().outputPath('wall-cut.png') })
+  await quick(768, 279)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const verify = async count => {
+    const { info: { explorer }, terrain } = await savedWorld(page)
+    const { cursor, grid, items } = explorer.pack
+    expect(cursor).toBeNull()
+    expect(grid.slots.filter(Boolean)).toEqual([])
+    expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 150, count, meta: { material: 1 } }])
+    expect(explorer.journal.made['150']).toBe(2)
+    return terrain
+  }
+  const before = await verify(2)
+  await reopenWorld(page)
+  await page.mouse.move(320, 360)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(820, 360, { steps: 4 })
+  await page.keyboard.up('Alt')
+  await frames(page, 5)
+  await page.screenshot({ path: test.info().outputPath('wall-held.png') })
+  await use()
+  await page.screenshot({ path: test.info().outputPath('wall-placed.png') })
+  await saveAndLeave(page)
+  const placed = await verify(1)
+  expect(placed.length).toBeGreaterThan(before.length)
+  await reopenWorld(page)
+  await frames(page, 7)
+  await page.screenshot({ path: test.info().outputPath('wall-reloaded.png') })
+  await saveAndLeave(page)
+  expect(await verify(1)).toBe(placed)
+})

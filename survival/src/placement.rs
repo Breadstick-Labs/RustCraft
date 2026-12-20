@@ -3,6 +3,8 @@
 use crate::Stack;
 use rustcraft_voxel::{Block, World, machines::PressureBody, player::Player, shape};
 
+mod walls;
+pub(crate) use walls::wall_edit;
 mod stairs;
 pub(crate) use stairs::stair_edit;
 mod support;
@@ -87,6 +89,7 @@ pub struct Target {
     boat_top: Option<f32>,
     pub(crate) slab: Option<SlabEdit>,
     pub(crate) stair: Option<stairs::StairEdit>,
+    pub(crate) wall: Option<walls::WallEdit>,
 }
 impl Target {
     /// Outline only the half about to be added, including a merge.
@@ -104,7 +107,18 @@ impl Target {
         self.clear_of(player).then_some((stair.at, stair.mask))
     }
 
+    pub fn wall_preview(self, player: &Player) -> Option<(Cell, shape::Bounds)> {
+        let wall = self.wall?;
+        self.clear_of(player)
+            .then_some((self.destination, wall.form.geometry(false).bounds()?))
+    }
+
     pub fn clear_of(self, player: &Player) -> bool {
+        if let Some(wall) = self.wall {
+            return !wall.blocked(self.destination, |p, s| {
+                PressureBody::Player.intersects_shape(player.feet, p, s)
+            });
+        }
         if let Some(stair) = self.stair {
             return !stair
                 .blocked(|p, shape| PressureBody::Player.intersects_shape(player.feet, p, shape));
@@ -178,7 +192,11 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
             .map(|(cell, _)| cell),
         _ => None,
     };
+    let wall = building
+        .filter(|b| b.is_wall())
+        .and_then(|wall| wall_edit(w, wall, adjacent));
     Some(Target {
+        wall,
         hit: (cell, adjacent),
         destination,
         extra,
@@ -204,7 +222,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=149 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=150 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)

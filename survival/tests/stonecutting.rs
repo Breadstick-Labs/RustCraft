@@ -171,8 +171,8 @@ fn every_choice_spends_exactly_one_and_preserves_result_color_and_quantity() {
             );
         }
     }
-    assert_eq!((sources, cuts), (30, 71));
-    assert_eq!(choices(Stack::one(1)).count(), 9);
+    assert_eq!((sources, cuts), (30, 83));
+    assert_eq!(choices(Stack::one(1)).count(), 11);
     for bad in [
         pile(251, 16, 1),
         pile(251, 0, 0),
@@ -187,7 +187,7 @@ fn every_choice_spends_exactly_one_and_preserves_result_color_and_quantity() {
     }
     assert_eq!(
         choices(Stack::one(4)).collect::<Vec<_>>(),
-        [Stack::one(67), pile(44, 3, 2)]
+        [Stack::one(67), pile(44, 3, 2), pile(150, 1, 1)]
     );
     assert_eq!(
         choices(Stack::one(130)).collect::<Vec<_>>(),
