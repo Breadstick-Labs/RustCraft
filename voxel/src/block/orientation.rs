@@ -166,6 +166,11 @@ impl Block {
             .enumerate()
             .find_map(|(dir, row)| row.iter().position(|&b| b == self).map(|part| (dir, part)))
     }
+    /// Clockwise quarter turns from north, independent of mounting face and power.
+    pub fn button_turn(self) -> Option<usize> {
+        (self.launch_id() == 178).then(|| self.rotation())
+    }
+
     /// Quarter turns clockwise from north for the blade and feed slot.
     pub fn stonecutter_turn(self) -> usize {
         Self::STONECUTTERS

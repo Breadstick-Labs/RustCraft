@@ -196,6 +196,7 @@ impl State {
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
+            || matches!(self.block.launch_id(), 178 | 179)
             || self.block.stair().is_some())
             && let Some(index) = self.item
         {
@@ -231,7 +232,10 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
                     .expect("each state has a material stack");
-                let separator = if block.slab().is_some() || block.stair().is_some() {
+                let separator = if block.slab().is_some()
+                    || block.stair().is_some()
+                    || matches!(block.launch_id(), 178 | 179)
+                {
                     " "
                 } else {
                     "  ·  "
@@ -251,6 +255,24 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
+            } else if matches!(block.launch_id(), 178 | 179) {
+                if let Some(turn) = block.button_turn() {
+                    let side = ["North", "East", "South", "West"][turn];
+                    let mount = match block.support() {
+                        Some([0, -1, 0]) => "Floor",
+                        Some([0, 1, 0]) => "Ceiling",
+                        _ => "Wall",
+                    };
+                    caption.push_str(&format!("  {mount} {}", &side[..1]));
+                    search.push_str(&format!(" {mount} {side}").to_lowercase());
+                }
+                if block.mining_state() == block {
+                    caption.push_str(" · Up");
+                    search.push_str(" released");
+                } else {
+                    caption.push_str(" · Down");
+                    search.push_str(" pressed");
+                }
             } else if let Some(stair) = block.stair() {
                 let side = ["North", "East", "South", "West"][usize::from(stair.facing)];
                 let half = if stair.upper { "Upper" } else { "Lower" };
@@ -586,6 +608,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn blackstone_controls_show_mount_direction_and_power_without_changing_export_names() {
+        let items = items();
+        let rows = states(&items);
+        let mut poses = std::collections::HashSet::new();
+        for row in rows
+            .iter()
+            .filter(|r| matches!(r.block.launch_id(), 178 | 179))
+        {
+            assert_eq!(row.name, format!("{:?}", row.block));
+            assert_eq!(row.list_name(&items), &items[row.item.unwrap()].name);
+            let pressed = row.name.starts_with("Down");
+            assert_eq!(row.matches("pressed", &items), pressed);
+            assert_eq!(row.matches("released", &items), !pressed);
+            let (_, pose) = row.caption.rsplit_once(':').unwrap();
+            assert!(poses.insert((row.block.launch_id(), pose)));
+            assert!(pose.ends_with(if pressed { "Down" } else { "Up" }));
+            if row.block.launch_id() == 178 {
+                let direction = if row.block == Block::PolishedBlackstoneButton {
+                    "FloorNorth"
+                } else {
+                    row.name.split_once("Button").unwrap().1
+                };
+                let mount = ["Floor", "Wall", "Ceiling"]
+                    .into_iter()
+                    .find(|m| direction.starts_with(m))
+                    .unwrap();
+                let side = &direction[mount.len()..];
+                assert!(pose.contains(&format!("{mount} {}", &side[..1])));
+                assert!(row.matches(&format!("{mount} {side}").to_lowercase(), &items));
+            }
+        }
+        assert_eq!(poses.len(), 26);
     }
 
     #[test]

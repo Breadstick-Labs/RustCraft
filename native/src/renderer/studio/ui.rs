@@ -9,7 +9,7 @@ pub(super) const PANEL: Color32 = Color32::from_rgb(27, 34, 43);
 pub(super) const SOFT: Color32 = Color32::from_rgb(158, 175, 192);
 pub(super) const MINT: Color32 = Color32::from_rgb(139, 225, 188);
 pub(super) const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
-const CATALOG_WIDTH: f32 = 268.;
+const CATALOG_WIDTH: f32 = 320.;
 const PANEL_MARGIN: i8 = 14;
 const NAME_OFFSET: f32 = 46.;
 const NAME_SIZE: f32 = 14.;
@@ -1305,7 +1305,8 @@ mod tests {
     fn catalog_names_fit_beside_their_icons() {
         let items = catalog::items();
         let states = catalog::states(&items);
-        let available = CATALOG_WIDTH - 2. * f32::from(PANEL_MARGIN) - NAME_OFFSET;
+        // Leave room for the scroll bar even when the list fills the panel.
+        let available = CATALOG_WIDTH - 2. * f32::from(PANEL_MARGIN) - NAME_OFFSET - 16.;
         // Glyph advances round differently at fractional display scales.
         for scale in [1., 1.2, 1.25, 1.5, 1.75, 2.] {
             let ctx = egui::Context::default();

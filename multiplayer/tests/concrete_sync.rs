@@ -547,6 +547,34 @@ async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Resu
     host.shutdown().await
 }
 
+// Stack complete layers inside the four columns shared by both clients at spawn.
+fn samples(world: &mut World, y: i32, include: impl Fn(Block) -> bool) -> Vec<([i32; 3], Block)> {
+    Block::ALL
+        .iter()
+        .copied()
+        .filter(|&b| include(b))
+        .enumerate()
+        .map(|(index, b)| {
+            let i = index as i32;
+            let [x, h, z] = [i % 32 - 16, y + 5 + i / 1024, (i / 32) % 32 - 16];
+            world.set(x, h, z, b);
+            ([x, h, z], b)
+        })
+        .collect()
+}
+
+fn check_samples(world: &mut World, samples: &[([i32; 3], Block)]) {
+    for &([x, h, z], b) in samples {
+        assert_eq!(world.get(x, h, z), b, "sample at {x}, {h}, {z}");
+    }
+}
+
+fn palette() -> impl Iterator<Item = (u16, u16, Block)> {
+    creative::PALETTE
+        .iter()
+        .filter_map(|&(id, meta)| Some((id, meta, Block::from_item(id, u64::from(meta))?)))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() -> Result<()> {
     let folder = tempfile::tempdir()?;
@@ -554,6 +582,12 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     let path = config.import.as_ref().unwrap();
     let mut chamber = World::load(path)?;
     chamber.set(3, y + 1, 0, Block::Stone);
+    let slabs: Vec<_> = palette()
+        .filter_map(|(id, meta, b)| Some((id, meta, b.slab()?)))
+        .collect();
+    assert_eq!(slabs.len(), 82);
+    let vault = samples(&mut chamber, y, |b| b.slab().is_some());
+    assert_eq!(vault.len(), slabs.len() * 5);
     chamber.save(path)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
@@ -577,14 +611,7 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     apply(&mut local, peer.exchange(Input::default()).await?);
     assert_eq!(local.get(-2, y, -1), Block::Air);
 
-    for &(id, meta) in creative::PALETTE
-        .iter()
-        .filter(|&&(id, _)| matches!(id, 44 | 137 | 138 | 145 | 147))
-    {
-        let slab = Block::from_item(id, u64::from(meta))
-            .unwrap()
-            .slab()
-            .unwrap();
+    for (id, meta, slab) in slabs {
         let held = select(&mut builder, id, meta).await?;
         for (height, expected) in [(0., slab.lower), (0.5, slab.double)] {
             let frame = builder
@@ -682,6 +709,7 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
         let [x, h, z] = at;
         assert_eq!(local.get(x, h, z), expected);
     }
+    check_samples(&mut local, &vault);
     drop((builder, peer));
     host.shutdown().await?;
     let host = RunningHost::start(config).await?;
@@ -701,6 +729,7 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     ] {
         assert_eq!(restored.get(x, h, z), expected);
     }
+    check_samples(&mut restored, &vault);
     drop(builder);
     host.shutdown().await
 }
@@ -713,17 +742,10 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     let mut chamber = World::load(path)?;
     chamber.set(3, y + 1, 0, Block::Stone);
     chamber.set(-3, y, -1, Block::SpruceStairsNorth);
-    let mut vault = vec![];
-    for &b in Block::ALL {
-        if b.stair().is_some() {
-            let i = vault.len() as i32;
-            // Keep all samples in the four columns visible at spawn.
-            let (x, z) = (i % 32 - 16, i / 32 - 15);
-            chamber.set(x, y + 5, z, b);
-            vault.push((x, z, b));
-        }
-    }
-    assert_eq!(vault.len(), 56 * 16);
+    let stairs: Vec<_> = palette().filter(|(_, _, b)| b.stair().is_some()).collect();
+    assert_eq!(stairs.len(), 79);
+    let vault = samples(&mut chamber, y, |b| b.stair().is_some());
+    assert_eq!(vault.len(), stairs.len() * 16);
     chamber.save(path)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
@@ -747,13 +769,8 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     apply(&mut local, peer.exchange(Input::default()).await?);
     assert_eq!(local.get(-2, y, -1), Block::Air);
 
-    for &(id, meta) in creative::PALETTE
-        .iter()
-        .filter(|&&(id, _)| matches!(id, 53 | 67 | 108 | 109 | 114 | 140 | 141 | 146 | 148))
-    {
-        let expected = Block::from_item(id, u64::from(meta))
-            .unwrap()
-            .facing([-1., 0., 0.]);
+    for (id, meta, b) in stairs {
+        let expected = b.facing([-1., 0., 0.]);
         let held = select(&mut builder, id, meta).await?;
         let frame = builder
             .exchange(Input {
@@ -790,9 +807,7 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
         apply(&mut local, peer.exchange(Input::default()).await?);
         assert_eq!(local.get(-2, y, -1), Block::Air);
     }
-    for &(x, z, b) in &vault {
-        assert_eq!(local.get(x, y + 5, z), b);
-    }
+    check_samples(&mut local, &vault);
     let upper = [2, y + 1, 0];
     for (id, meta, destination, anchor, height, expected) in [
         (
@@ -859,9 +874,7 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     .await?;
     let mut restored = World::with_generator(welcome.seed, welcome.generator);
     apply(&mut restored, builder.exchange(Input::default()).await?);
-    for (x, z, b) in vault {
-        assert_eq!(restored.get(x, y + 5, z), b);
-    }
+    check_samples(&mut restored, &vault);
     assert_eq!(restored.get(2, y + 1, 0), Block::WetUpperSpruceStairsEast);
     assert_eq!(restored.get(-2, y, -1), Block::WetRedNetherBrickStairsWest);
     assert_eq!(restored.get(-3, y, -1), Block::SpruceStairsNorth);
