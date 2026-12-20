@@ -2,7 +2,6 @@
 //! advance through the normal world tick, without any remote fixture commands.
 use super::*;
 use rustcraft_survival::life::{Body, Cell, Creature};
-use rustcraft_voxel::Generator;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -46,7 +45,7 @@ const CAVE: i32 = 25;
 
 impl Build {
     pub fn prepare(scenario: Scenario, scale: i32, ticks: usize) -> (Layer, Self) {
-        let mut world = World::with_generator(SEED, Generator::LaunchWilderness);
+        let mut world = World::with_generator(SEED, TERRAIN);
         let mut life = Life::default();
         life.rules.spawn_animals = false;
         life.rules.spawn_monsters = matches!(scenario, Scenario::Spawners | Scenario::Mixed);

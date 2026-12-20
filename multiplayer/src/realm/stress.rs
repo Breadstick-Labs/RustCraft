@@ -5,8 +5,11 @@ use crate::{
     host::{Config, RunningHost},
 };
 use rustcraft_survival::progress::Mode;
-use rustcraft_voxel::Block;
-use std::time::{Duration, Instant};
+use rustcraft_voxel::{Block, Generator};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 mod builds;
 mod clients;
@@ -14,7 +17,27 @@ mod digests;
 use builds::{Build, Scenario};
 
 const SEED: u64 = 9472;
+const TERRAIN: Generator = Generator::LaunchWilderness;
 const BUDGET: Duration = Duration::from_millis(50);
+
+// A join establishes the observer's base terrain and the player's home
+// trading rules. Pin both before admitting anyone, then install the workload
+// at the normal start tick once all clients are connected.
+fn initial_terrain(root: &Path) -> Result<PathBuf> {
+    let path = root.join("terrain.rcvox");
+    World::with_generator(SEED, TERRAIN).save(&path)?;
+    Ok(path)
+}
+
+fn open_trial(root: &Path) -> Result<Realm> {
+    Realm::open_with_rules(
+        &root.join("host"),
+        &SEED.to_string(),
+        Some(&initial_terrain(root)?),
+        Mode::Creative,
+        false,
+    )
+}
 
 #[test]
 fn harvest_pulse_accounts_for_each_grown_melon() {
@@ -55,8 +78,7 @@ fn measured_cage_spawn_requires_a_live_spawner_before_seeding_the_crowd() {
 #[test]
 fn restart_mid_burst_resumes_fuses_clocks_and_crowd() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let mut realm =
-        Realm::open_with_rules(dir.path(), &SEED.to_string(), None, Mode::Creative, false)?;
+    let mut realm = open_trial(dir.path())?;
     realm.join([1; 32], "Builder".into(), 1)?;
     realm.install(Build::prepare(Scenario::Mixed, 1, 240));
     let mut build = realm.trial.take().unwrap().build;
@@ -67,7 +89,7 @@ fn restart_mid_burst_resumes_fuses_clocks_and_crowd() -> Result<()> {
             assert!(build.work.blasts > 0 && build.work.blasts < 100);
             realm.checkpoint().write()?;
             drop(realm);
-            realm = Realm::open(dir.path(), "ignored", None)?;
+            realm = Realm::open(&dir.path().join("host"), "ignored", None)?;
             let (arrival, mut baseline) = realm.join([1; 32], "Builder".into(), 1)?;
             assert_eq!(arrival.tick, 80);
             assert_eq!(realm.frame(&[1; 32], &mut baseline)?.entities.len(), 512);
@@ -129,6 +151,11 @@ impl Realm {
         assert_eq!(
             self.layers[&Dimension::Overworld].world.seed(),
             layer.world.seed()
+        );
+        assert_eq!(
+            self.layers[&Dimension::Overworld].world.generator(),
+            layer.world.generator(),
+            "observers must join on the same terrain they simulate"
         );
         for c in self.online.values_mut() {
             c.player.relocate([0.5, (build.floor() + 1) as f32, 0.5]);
@@ -214,8 +241,7 @@ fn local() -> Result<()> {
         .map(BufWriter::new);
     for scenario in [Control, Burst, Chain, Clock, Harvest, Spawners, Mixed] {
         let dir = tempfile::tempdir()?;
-        let mut realm =
-            Realm::open_with_rules(dir.path(), &SEED.to_string(), None, Mode::Creative, false)?;
+        let mut realm = open_trial(dir.path())?;
         let id = [1; 32];
         realm.join(id, "Builder".into(), 1)?;
         realm.install(fixture(scenario));

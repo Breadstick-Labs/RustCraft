@@ -124,8 +124,7 @@ async fn restart_chain() -> Result<()> {
     let count = players.total;
     let root = tempfile::tempdir()?;
     let folder = root.path().join("host");
-    let mut realm =
-        Realm::open_with_rules(&folder, &SEED.to_string(), None, Mode::Creative, false)?;
+    let mut realm = open_trial(root.path())?;
     for i in 0..count {
         let id = crate::identity::player_key(&root.path().join(i.to_string()))?
             .verifying_key()

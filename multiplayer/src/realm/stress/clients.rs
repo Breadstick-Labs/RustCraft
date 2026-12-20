@@ -215,6 +215,8 @@ impl Observer {
     }
 
     fn verify(&self, expected: &World, scenario: Scenario) {
+        assert_eq!(self.world.seed(), expected.seed());
+        assert_eq!(self.world.generator(), expected.generator());
         assert_eq!(
             self.world.edited_positions().count(),
             expected.edited_positions().count()
@@ -310,7 +312,7 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         advertised: None,
         directory: None,
         lan: false,
-        import: None,
+        import: Some(initial_terrain(root.path())?),
         name: "Stress".into(),
         seed: SEED.to_string(),
         folder: folder.clone(),
