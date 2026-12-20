@@ -109,7 +109,7 @@ async fn quarry_edits_keep_their_real_state_beside_read_only_substitutes() -> Re
     let (mut web, welcome) = join(&resumed, QUARRY_PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     let f = reply(&mut web, QUARRY_PROTOCOL, Input::default()).await?;
-    assert_eq!(f.explorer.item_set, ItemSet::Current);
+    assert_eq!(f.explorer.item_set, ItemSet::Quarry);
     for (i, &(b, _)) in pairs.iter().enumerate() {
         assert_eq!(patch(&f, pos(i)), Some(b.state_id()), "resumed {b:?}");
     }

@@ -55,7 +55,8 @@ impl Creature {
             Horse => horses::food(id),
             Sheep => matches!(id, 296 | 124),
             Chicken => matches!(id, 296 | 295 | 361 | 362),
-            Pig | Cow | Mooshroom => id == 296,
+            Pig => matches!(id, 296 | crate::alchemy::CARROT),
+            Cow | Mooshroom => id == 296,
             Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
             _ => false,
         }
@@ -465,7 +466,7 @@ impl Life {
                 consume(&mut a.pack.items.belt[slot]);
                 true
             }
-            (Creature::Pig, _) if self.saddles.contains_key(&id) && held != 296 => {
+            (Creature::Pig, _) if self.saddles.contains_key(&id) && !kind.accepts_food(held) => {
                 if let Some(occupant) = self.saddles.get_mut(&id)
                     && occupant.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
                 {

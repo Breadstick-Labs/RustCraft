@@ -84,7 +84,12 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
     if levels == 0 {
         return None;
     }
-    let i = launch::EQUIPMENT.binary_search_by_key(&id, |v| v.0).ok()?;
+    // Turtle shells and iron helmets share both enchantability (9)
+    // and the eligible armor and breathing enchantments.
+    let equipment = if id == crate::alchemy::SHELL { 306 } else { id };
+    let i = launch::EQUIPMENT
+        .binary_search_by_key(&equipment, |v| v.0)
+        .ok()?;
     let (_, quality, mask) = launch::EQUIPMENT[i];
     let mut rng = Draw(seed);
     let bonus = u32::from(quality) / 4 + 1;

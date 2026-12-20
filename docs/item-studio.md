@@ -83,7 +83,7 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 
 **Iso** uses parallel projection. The far side stays at the same scale as the near side, making it easier to compare the proportions of the head, shoulders and legs. The readout below the preview gives width, height and depth in blocks. Studio fits each species to its own frame. To compare sizes across species, place them together in a script.
 
-**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, horses, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
+**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, horses, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, zombie villagers, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
 
 For fish, switch from **Turntable** to **Swim** and press Space to repeat a 20-frame stroke from your chosen angle. Compare three salmon sizes or watch how the pufferfish silhouette changes with **Inflation**. Choose a tropical preset and change **Pattern**, **Base** or **Accent** to mix your own colors. In scripts, the color numbers run from 0 (white) through 15 (black) in menu order.
 
@@ -213,7 +213,7 @@ python3 -B scripts/validation/item_report.py target/studio/baseline \
 
 For example, `#301` links to both the cake block (`92:0`) and its picked item (`354:0`). Each stack links back to all matching states. The optional check rejects failed probes, version differences, mismatched registry keys or state names, and missing variants, picks, recipe outputs or reachable bottles. It permits extra variants from the Creative palette. The page records the simulation revision. Builds from separate commits can pass if the version and catalogs match.
 
-Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 49 previews include 16 foods, milk and 32 drinkable bottles. The other 37 throw on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
+Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 78 previews include 22 foods, milk and 55 drinkable bottles, including older labels restored from saves. The 63 splash bottles and 49 lingering bottles launch on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
 
 The bottle opens during the sip. Its inventory and pickup remain sealed. If the simulation records completed meals and bottle use, `--simulation` also checks that each held action has a preview at its midpoint and that thrown bottles have none.
 

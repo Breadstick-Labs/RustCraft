@@ -169,9 +169,11 @@ impl Motion {
         self.confirmed = at;
         self.tick = tick;
         let mut end = confirmed;
-        // Vertical velocity and grounding aren't serialized. Carry them over
-        // only when the server agrees with the predicted elevation.
+        // Carry ordinary jump state over only at matching elevations. A
+        // confirmed start or end of a slime impulse must replace prediction.
         if let Some(predicted) = expected
+            && confirmed.launch_velocity().is_none()
+            && predicted.launch_velocity().is_none()
             && predicted.feet[1] == confirmed.feet[1]
         {
             end = predicted;

@@ -32,6 +32,7 @@ pub struct ActorFrame<'a> {
     pub entities: &'a [Entity],
     pub courting: &'a [u64],
     pub leads: &'a [rustcraft_survival::life::LeadView],
+    pub elixirs: Option<&'a rustcraft_survival::life::ElixirView>,
     pub fish: Option<&'a rustcraft_survival::life::schools::FishView>,
     pub horses: Option<&'a rustcraft_survival::life::horses::HorseView>,
     pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
@@ -156,7 +157,14 @@ fn upload_mesh<T: bytemuck::Pod>(
     *count = vertices.len() as u32;
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Vision {
+    pub night: bool,
+    pub invisible: bool,
+}
+
 pub struct Landscape {
+    pub vision: Vision,
     pub hand: Option<crate::held::Hand>,
     /// Draw the local standing avatar with this translation when clear of the lens.
     pub player_offset: Option<Vec3>,
@@ -239,7 +247,15 @@ impl CallbackTrait for WorldView {
         let blend = self
             .rider_blend
             .unwrap_or_else(|| gpu.actors.interpolation());
-        self.scene.upload_view(gpu, device, queue, blend);
+        let height = gpu.actors.has_contours().then(|| {
+            if self.paused {
+                screen.size_in_pixels[1].div_ceil(3)
+            } else {
+                crate::resolution::pixels(screen.size_in_pixels, self.scene.resolution)[1]
+            }
+        });
+        self.scene
+            .upload_sized_view(gpu, device, queue, blend, height);
         gpu.world_pass.resize(
             device,
             screen.size_in_pixels,
@@ -266,6 +282,7 @@ impl CallbackTrait for WorldView {
 }
 
 impl Landscape {
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
     fn upload_view(
         &self,
         gpu: &mut TerrainGpu,
@@ -273,14 +290,32 @@ impl Landscape {
         queue: &wgpu::Queue,
         interpolation: f32,
     ) {
+        self.upload_sized_view(gpu, device, queue, interpolation, None);
+    }
+
+    fn upload_sized_view(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        interpolation: f32,
+        rim_height: Option<u32>,
+    ) {
         gpu.hand_vertices.clear();
         if let Some(hand) = self.hand {
             hand.vertices(&mut gpu.hand_vertices);
+            if self.vision.invisible {
+                gpu.hand_vertices
+                    .retain(|v| crate::terrain::tile_index(v.tile) != 400);
+            }
             gpu.columns
                 .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
         }
         upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
-        let camera = CameraUniform::new(self, interpolation);
+        let mut camera = CameraUniform::new(self, interpolation);
+        if let Some(height) = rim_height {
+            camera.rim(height);
+        }
         queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
     }
 
@@ -296,6 +331,7 @@ impl Landscape {
         gpu.actors.contacts.draw(pass);
         pass.set_pipeline(&gpu.pipelines.water);
         gpu.columns.draw(pass, self.view, true);
+        gpu.actors.draw_contours(pass, &gpu.pipelines);
         if let Some(selection) = self.target {
             pass.set_pipeline(&gpu.pipelines.outline);
             let edges = if selection.octants == 0 { 12 } else { 54 };

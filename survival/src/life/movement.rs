@@ -81,8 +81,15 @@ impl Explorer {
             return Effort::default();
         }
         let sprint = self.running(run, direction[1], descend);
-        let stride =
-            player.step_with_speed(w, direction.into(), jump, DT, self.movement_speed(sprint));
+        use crate::alchemy::Effect;
+        let control = rustcraft_voxel::player::Motion {
+            speed: self.movement_speed(sprint),
+            jump_speed: (8.3 + 2. * f32::from(self.gear.jump_level()))
+                * (1. - f32::from(self.gear.frost()) / 280.),
+            slow_falling: self.gear.active(Effect::SlowFalling).is_some(),
+            weaving: self.gear.active(Effect::Weaving).is_some(),
+        };
+        let stride = player.step_with_motion(w, direction.into(), jump, DT, control);
         Effort { sprint, stride }
     }
 }

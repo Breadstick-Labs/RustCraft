@@ -161,7 +161,7 @@ class Probes(unittest.TestCase):
 
     def test_birth_checks_both_parents_growth_and_shared_experience(self):
         animals = {"Sheep": (296, 124), "Cow": (296,), "Chicken": (295, 296, 361, 362),
-                   "Mooshroom": (296,), "Pig": (296,)}
+                   "Mooshroom": (296,), "Pig": (296, 585)}
         rows = {f"{kind}/{food}": dict(food=food, servings=2, birth_ticks=50, love_ticks=600,
                                        cooldown_ticks=6000, adult_at=24000, xp_min=1, xp_max=7)
                 for kind, foods in animals.items() for food in foods}
@@ -186,17 +186,25 @@ class Probes(unittest.TestCase):
                 for cause in ("direct", "drink", "splash", "bed", "pearl", "blast", "starvation")},
             "bottle": {"1": dict(dose=dict(ticks=20, splash=False)),
                        "2": dict(dose=dict(ticks=20, splash=True)), "0": dict(dose=None)},
-            "timed_drink": {f"{mode}/1": dict(ticks=20, remaining=0, saved=True, speed_after=1)
+            "timed_drink": {f"{mode}/1": dict(ticks=20, measured_ticks=20, remaining=0,
+                                              saved=True, speed_after=1)
                             for mode in ("Creative", "Survival", "Hardcore")},
             "brew_view": {"0/372": dict(finished=401, viewers=2, output=16)},
             "brew": {"0/372": dict(output=16)},
             "health": {"Cow": dict(health=10, at_zero=0, after_regeneration=10)},
         }
+        for key, measured, live in [("8257", 2400, 1800), ("8260", 2400, 1800), ("8228", 450, 432)]:
+            cases["bottle"][key] = dict(dose=dict(ticks=measured, splash=False))
+            for mode in ("Creative", "Survival", "Hardcore"):
+                cases["timed_drink"][mode + "/" + key] = dict(
+                    ticks=live, measured_ticks=measured, remaining=0, saved=True, speed_after=1)
         run.validate_health(cases)
         for group, key, field in [
             ("fatal", "Survival/drink", "deaths"),
             ("fatal", "Hardcore/bed", "after_respawn"),
             ("timed_drink", "Creative/1", "remaining"),
+            ("timed_drink", "Survival/8228", "ticks"),
+            ("timed_drink", "Hardcore/8257", "measured_ticks"),
             ("brew_view", "0/372", "output"),
             ("health", "Cow", "at_zero"),
         ]:
@@ -622,7 +630,7 @@ class Evidence(unittest.TestCase):
         cooked = {"id": 517, "meta": {"aquatic_item": 0}, "count": 1}
         self.assertEqual(reference.material_page({"item:517": "salmon"}, cooked["id"],
                                                  cooked["meta"]), "salmon")
-        for tag in ("material", "horse_item", "aquatic_item"):
+        for tag in ("material", "horse_item", "aquatic_item", "elixir_item"):
             links = {"item:9": "family", "variant:9:0": "base", "variant:9:5": "special"}
             for meta, expected in ((0, "base"), (5, "special"), (7, "family")):
                 self.assertEqual(reference.material_page(links, 9, {tag: meta}), expected)

@@ -26,6 +26,13 @@ export function servingEntries(report) {
     drinks.push('373:' + row.meta)
   }
   const keys = [...foods, '335:0', ...drinks]
+  if (cases.elixir) {
+    const held = Object.entries(cases.elixir)
+      .filter(([, row]) => row.form === 'Drink')
+      .map(([key]) => key.replace('/', ':'))
+    assert.deepEqual([...drinks].sort(), held.sort(), 'Incomplete set of drinkable bottles')
+    assert.deepEqual(Object.keys(cases.serving_stack || {}).sort(), [...keys].sort(), 'Incomplete save fixtures')
+  }
   assert(foods.length && drinks.length, 'The simulation must include both food and bottles')
   assert.deepEqual(Object.keys(probe.servings).sort(), [...keys].sort(), 'Incomplete set of servings')
   assert.equal(probe.cancelled, keys.length)
@@ -44,7 +51,18 @@ export function servingEntries(report) {
     const last = drink ? 'Gulp' : 'Finish'
     assert.deepEqual(cue.sounds, [[8, first], [16, first], [24, first], [32, last]], key)
     const sounds = cue.sounds.map(([, name]) => samples[name])
-    return { key, stack: { id, meta, count: 1 }, drink, gain, container, sounds }
+    // Early reports predate serving_stack. Even those saves round-trip
+    // aquatic stacks as tagged objects. Keep the replay key numeric.
+    let data = meta
+    if ((id >= 515 && id <= 518) || (id === 373 && [8205, 8269].includes(meta))) {
+      data = { aquatic_item: meta }
+    } else if ([584, 585].includes(id) || (id === 373 && (meta >> 12) === 1)) {
+      data = { elixir_item: meta }
+    }
+    const expectedStack = { id, meta: data, count: 1 }
+    const stack = cases.serving_stack ? cases.serving_stack[key] : expectedStack
+    assert.deepEqual(stack, expectedStack, key)
+    return { key, stack, drink, gain, container, sounds }
   })
 }
 

@@ -26,6 +26,7 @@ pub(super) struct RemoteView {
     pub courting: Vec<u64>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
     pub fish: rustcraft_survival::life::schools::FishView,
+    pub elixirs: rustcraft_survival::life::ElixirView,
     pub horses: rustcraft_survival::life::horses::HorseView,
     pub village: rustcraft_survival::life::recovery::VillageView,
     pub light: Option<[i32; 3]>,
@@ -449,7 +450,20 @@ impl Desktop {
         self.mining_feedback(self.remote.mining_cell);
         if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
-            peers.extend(self.self_avatar());
+            self.remote.elixirs = frame.elixirs;
+            if let Some(avatar) = self.self_avatar() {
+                let status = rustcraft_survival::life::Status::read(&self.explorer.gear.effects);
+                if status != Default::default() {
+                    // Older servers omit this stream entirely. Keep the
+                    // third-person viewer behind every remote peer.
+                    self.remote
+                        .elixirs
+                        .peers
+                        .resize(peers.len(), Default::default());
+                    self.remote.elixirs.peers.push(status);
+                }
+                peers.push(avatar);
+            }
             self.remote.courting = frame.courting;
             self.remote.leads = frame.leads;
             self.remote.village = frame.village;

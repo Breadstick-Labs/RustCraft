@@ -1,8 +1,18 @@
 use super::*;
+use crate::alchemy::ICE_BALL;
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     vehicles::VehicleKind,
 };
+
+// Dispenser effects name the cell ahead of the nozzle. Start 0.7
+// blocks from the dispenser center and 0.1 blocks higher.
+fn nozzle(at: Cell, direction: Cell) -> Point {
+    let center = at.map(|n| n as f32 + 0.5);
+    let mut start = std::array::from_fn(|i| center[i] - 0.3 * direction[i] as f32);
+    start[1] += 0.1;
+    start
+}
 
 // A downward outlet can start a stack inside the supporting floor.
 // Keep ordinary drops on the machine side of that floor. As with a failed
@@ -62,7 +72,28 @@ impl Life {
         item: u16,
         owner: Option<u64>,
     ) -> u64 {
+        if item == ICE_BALL {
+            return self.cast_ice(at, direction, [0.; 3], owner);
+        }
         self.launch_projectile(at, direction.map(|d| d * 0.66), item, owner)
+    }
+
+    pub(super) fn projectile_velocity(
+        &self,
+        direction: Point,
+        power: f32,
+        spread: f32,
+        motion: Point,
+    ) -> Point {
+        // Two independent uniform draws give a centered triangular error.
+        // Seed by the new projectile for deterministic command replay.
+        let seed = self.next_id.wrapping_add(1).rotate_left(19) ^ self.time;
+        let sample = |n| (crate::environment::mix(seed ^ n) >> 11) as f64 / (1u64 << 53) as f64;
+        std::array::from_fn(|i| {
+            let n = (i * 2) as u64;
+            let noise = (sample(n) - sample(n + 1)) as f32 * 0.0172275 * spread;
+            (direction[i] + noise) * power + motion[i]
+        })
     }
 
     pub(crate) fn launch_projectile(
@@ -83,7 +114,11 @@ impl Life {
     }
     /// Remove a player-fired arrow on its first intersected live player this tick.
     /// Ray tests use the same dimensions as the physical avatar; a wall stops the ray.
-    pub fn hit_arrows(&mut self, world: &mut World, people: &[(u64, Point)]) -> Vec<(u64, u8)> {
+    pub fn hit_arrows(
+        &mut self,
+        world: &mut World,
+        people: &[(u64, Point)],
+    ) -> Vec<(u64, u8, Option<Stack>)> {
         if !self.rules.pvp {
             return Vec::new();
         }
@@ -138,6 +173,7 @@ impl Life {
                     hits.push((
                         who,
                         combat::arrow_damage(velocity, critical, self.time ^ e.id),
+                        self.alchemy.payloads.remove(&e.id),
                     ));
                 }
             }
@@ -241,7 +277,7 @@ impl Life {
 
     #[cfg(test)]
     pub(super) fn step_machines(&mut self, w: &mut World, players: &[Point]) {
-        self.step_observed_machines(w, players, players.iter().copied());
+        self.step_observed_machines(w, players, players.iter().copied(), &[]);
     }
 
     pub(super) fn step_observed_machines(
@@ -249,6 +285,7 @@ impl Life {
         w: &mut World,
         players: &[Point],
         active: impl Iterator<Item = Point>,
+        observers: &[wildlife::Observer],
     ) {
         if !self.machines.is_empty() {
             for pos in active {
@@ -327,7 +364,37 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
-                    item: item @ (262 | 332 | 344),
+                    item: item @ (262 | crate::alchemy::TIPPED | crate::alchemy::SPECTRAL),
+                    direction,
+                    meta,
+                } if direction != [0; 3] => {
+                    let stack = Stack {
+                        id: item,
+                        meta,
+                        count: 1,
+                    };
+                    if stack.valid() {
+                        let velocity =
+                            self.projectile_velocity(direction.map(|n| n as f32), 1.1, 6., [0.; 3]);
+                        let id = self.launch_projectile(nozzle(at, direction), velocity, 262, None);
+                        if item != 262 {
+                            self.alchemy.payloads.insert(id, stack);
+                        }
+                    }
+                }
+                Effect::Dispense {
+                    at,
+                    item: ICE_BALL,
+                    meta: 0,
+                    direction,
+                } if direction != [0; 3] => {
+                    let dir = direction.map(|n| n as f32);
+                    let start = nozzle(at, direction);
+                    self.throw_item(start, dir, ICE_BALL, None);
+                }
+                Effect::Dispense {
+                    at,
+                    item: item @ (332 | 344),
                     direction,
                     ..
                 } if direction != [0, 0, 0] => {
@@ -396,15 +463,16 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
-                    item: 373,
+                    item: id @ (373 | crate::alchemy::LINGERING),
                     meta,
                     direction,
                 } if direction != [0, 0, 0] => {
                     let bottle = Stack {
                         meta,
-                        ..Stack::one(373)
+                        ..Stack::one(id)
                     };
-                    if meta == 0
+                    if id == 373
+                        && meta == 0
                         && super::at(w, at) == Block::Dirt
                         && self.change(w, at, Block::Mud)
                     {
@@ -412,8 +480,9 @@ impl Life {
                         if !self.machines.load_dispenser(w, dispenser, 374, 0, 64) {
                             self.drop_stack(loose_outlet(w, at, direction), Stack::one(374));
                         }
-                    } else if let Some(kind) = crate::alchemy::splash_meta(bottle) {
-                        self.throw_bottle(center(at), direction.map(|n| n as f32), kind, None);
+                    } else if crate::alchemy::throwable(bottle) {
+                        let p = nozzle(at, direction);
+                        self.cast_bottle(p, direction.map(|n| n as f32), bottle, None, [0.; 3]);
                     } else {
                         self.drop_stack(loose_outlet(w, at, direction), bottle);
                     }
@@ -438,7 +507,7 @@ impl Life {
             }
         }
         self.drop_machine_contents();
-        self.dispenser_flight(w, players);
+        self.dispenser_flight(w, players, observers);
     }
 
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
@@ -448,7 +517,9 @@ impl Life {
                 .horses
                 .get_mut(&entity.id)
                 .map_or(damage, |h| h.physical_damage(damage));
-            entity.health = entity.health.saturating_sub(damage);
+            entity.health = entity
+                .health
+                .saturating_sub(self.alchemy.damage(entity, damage));
         }
         // A removed generated chest can have contents before its first
         // open. The world already contains the removal edit at this point.
@@ -473,8 +544,15 @@ impl Life {
         self.blasts.push(blast);
     }
 
-    fn dispenser_flight(&mut self, w: &mut World, players: &[Point]) {
+    fn dispenser_flight(
+        &mut self,
+        w: &mut World,
+        players: &[Point],
+        observers: &[wildlife::Observer],
+    ) {
         self.impacts.clear();
+        self.alchemy.clear_ice_hits();
+        self.alchemy.dispenser_damage.clear();
         self.drawn_arrows
             .retain(|id, _| self.throwers.contains_key(id));
         self.creature_recovery
@@ -484,6 +562,7 @@ impl Life {
         self.throwers
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         let mut impacts = Vec::new();
+        let bodies = self.projectile_targets();
         let targets: Vec<_> = if self
             .entities
             .iter()
@@ -509,6 +588,21 @@ impl Life {
                 continue;
             }
             let start = projectile.at;
+            let payload = self.alchemy.payloads.get(&projectile.id);
+            let bottle = payload.filter(|_| item == 373);
+            let ice = item == 332 && payload.is_some_and(|s| s.id == ICE_BALL);
+            // Typed thrown bottles accelerate, apply drag, then travel.
+            // The dragon's fireball and legacy in-flight records use
+            // their own trajectories.
+            if ice || bottle.is_some_and(|source| source.id != crate::alchemy::BREATH) {
+                let drag = if at(w, cell(start)).is_water() {
+                    0.8
+                } else {
+                    0.99
+                };
+                velocity[1] -= if ice { 0.03 } else { 0.05 };
+                velocity = velocity.map(|n| n * drag);
+            }
             let mut dest = std::array::from_fn(|i| start[i] + velocity[i]);
             let mut boss_hit = false;
             let mut wall = None;
@@ -555,13 +649,66 @@ impl Life {
                     }
                 }
             }
-            let player_hit = matches!(item, 51 | 377 | 373)
+            let ice_hit = if ice {
+                splash::ice::Shot {
+                    owner: self.throwers.get(&projectile.id).copied(),
+                    age: projectile.age,
+                    start,
+                    velocity,
+                }
+                .strike(w, &bodies, players, observers, self.rules.pvp)
+            } else {
+                None
+            };
+            if let Some(hit) = ice_hit {
+                dest = hit.at;
+            }
+            let contact = bottle.and_then(|source| {
+                let shooter = self.throwers.get(&projectile.id).copied();
+                // Keep the release window for the thrower, not for a
+                // second player standing directly in the path. Position-
+                // only simulations can only identify the release body.
+                let people = players.iter().copied().enumerate().filter_map(|(i, feet)| {
+                    let observer = observers.get(i);
+                    if observer.is_some_and(|o| !o.active) {
+                        return None;
+                    }
+                    if let Some(owner) = shooter
+                        && projectile.age < 3
+                    {
+                        let same = match observer.map(|o| o.owner) {
+                            Some(id) if id != 0 => id == owner,
+                            _ => {
+                                (feet[0] - start[0]).abs() <= 0.61
+                                    && (feet[2] - start[2]).abs() <= 0.61
+                                    && (feet[1] - 0.31..=feet[1] + 2.11).contains(&start[1])
+                            }
+                        };
+                        if same {
+                            return None;
+                        }
+                    }
+                    Some(feet)
+                });
+                let lingering = source.id == crate::alchemy::LINGERING && source.meta != 0;
+                splash::flight::contact(w, start, velocity, &bodies, people, shooter, lingering)
+            });
+            if let Some(point) = contact {
+                dest = point;
+            }
+            let player_hit = bottle.is_none()
+                && matches!(item, 51 | 377 | 373)
                 && projectile.age > 2
                 && players
                     .iter()
                     .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
-            let blocked =
-                wall.is_some() || item != 262 && (at(w, cell(dest)).is_solid() || player_hit);
+            let blocked = wall.is_some()
+                || contact.is_some()
+                || ice_hit.is_some_and(|hit| hit.creature().is_none())
+                || !ice
+                    && item != 262
+                    && bottle.is_none()
+                    && (at(w, cell(dest)).is_solid() || player_hit);
             let lodged = wall.map(|hit| {
                 let physical = self
                     .drawn_arrows
@@ -574,6 +721,11 @@ impl Life {
             } else {
                 projectile.at = dest;
                 if item == 262 {
+                    if !self.throwers.contains_key(&projectile.id) {
+                        self.alchemy
+                            .dispenser_damage
+                            .push((projectile.id, arrow_damage));
+                    }
                     let drag = if at(w, cell(dest)).is_water() {
                         0.6
                     } else {
@@ -581,7 +733,7 @@ impl Life {
                     };
                     velocity = velocity.map(|v| v * drag);
                     velocity[1] -= 0.05;
-                } else if !matches!(item, 51 | 377) {
+                } else if !ice && bottle.is_none() && !matches!(item, 51 | 377) {
                     velocity[1] -= 0.025;
                 }
                 projectile.body = Body::Thrown { velocity, item };
@@ -595,10 +747,15 @@ impl Life {
                 boss_hit,
                 arrow_damage,
                 lodged,
+                ice,
+                ice_hit,
             ));
         }
-        for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged) in impacts {
+        for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged, ice, ice_hit) in
+            impacts
+        {
             let mut alarm = None;
+            let mut carrot = None;
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
                 self.cut_knot(p);
@@ -606,16 +763,30 @@ impl Life {
             let hit = boss_hit
                 || cut.is_some()
                 || !blocked
+                    && (!ice || ice_hit.is_some())
+                    && !(item == 373 && self.alchemy.payloads.contains_key(&id))
                     && self.entities.iter_mut().any(|e| {
-                        if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
+                        let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
+                            return false;
+                        };
+                        if e.health == 0 {
                             return false;
                         }
-                        if !ProjectileTarget::new(e, &self.horses)
+                        if let Some(contact) = ice_hit {
+                            if contact.creature() != Some(e.id) {
+                                return false;
+                            }
+                        } else if !ProjectileTarget::new(e, &self.horses)
                             .touches(dest, self.throwers.get(&id))
                         {
                             return false;
                         }
                         let damage = match item {
+                            332 if let Some(contact) = ice_hit => contact.damage,
+                            332 => {
+                                self.alchemy.infested_contact(e);
+                                0
+                            }
                             262 => arrow_damage,
                             51 if matches!(e.body, Body::Creature(Creature::Ghast))
                                 && self.throwers.contains_key(&id) =>
@@ -635,7 +806,39 @@ impl Life {
                             .horses
                             .get_mut(&e.id)
                             .map_or(damage, |h| h.physical_damage(damage));
+                        let damage = self.alchemy.damage(e, damage);
+                        if damage > 0
+                            && let Some(contact) = ice_hit
+                        {
+                            let scale = self
+                                .horses
+                                .get(&e.id)
+                                .and_then(|h| h.tack.material())
+                                .map_or(1., horses::Armor::knockback_scale);
+                            let to = std::array::from_fn(|i| e.at[i] + scale * contact.push[i]);
+                            e.displace(w, to, damage >= e.health);
+                        }
                         e.health = e.health.saturating_sub(damage);
+                        let damage = if item == 262 && self.alchemy.payloads.contains_key(&id) {
+                            let cap = splash::vitality_cap(
+                                e,
+                                kind,
+                                &self.environment.owner,
+                                &self.horses,
+                            );
+                            let magic = self.alchemy.tip_creature(id, e, cap);
+                            let extra = combat::creature_hit(
+                                &mut self.creature_recovery,
+                                e.id,
+                                self.time,
+                                magic,
+                            );
+                            let extra = self.alchemy.damage(e, extra);
+                            e.health = e.health.saturating_sub(extra);
+                            damage.saturating_add(extra)
+                        } else {
+                            damage
+                        };
                         if damage > 0
                             && let Some(owner) = self.throwers.get(&id)
                         {
@@ -655,6 +858,7 @@ impl Life {
                                 e.body
                             && kind.monster()
                         {
+                            carrot = super::loot::carrot_loot(e, self.time, 0);
                             let entry = self.ranged_kills.entry(*owner).or_default();
                             entry.0 += 1;
                             entry.1 |= kind == Creature::Skeleton
@@ -666,15 +870,33 @@ impl Life {
                         }
                         true
                     });
+            // If another shot killed the first target in this same step,
+            // the ice ball still shatters at the recorded intersection.
+            let hit = hit || ice_hit.is_some();
+            if cut.is_none()
+                && let Some(contact) = ice_hit
+            {
+                self.alchemy.ice_impact(contact);
+            }
+            if let Some(at) = carrot {
+                self.drop_stack(at, Stack::one(crate::alchemy::CARROT));
+            }
             if let Some((id, owner, origin)) = alarm {
                 self.alarm(id, owner, origin);
+            }
+            if hit && (item == 262 || ice) {
+                self.alchemy.payloads.remove(&id);
             }
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
                 self.impacts.push(Impact {
                     projectile: id,
-                    item,
-                    at: if item == 262 { dest } else { start },
+                    item: if ice { ICE_BALL } else { item },
+                    at: if ice || item == 262 || self.alchemy.payloads.contains_key(&id) {
+                        dest
+                    } else {
+                        start
+                    },
                     owner,
                 });
                 if item == 368
@@ -691,6 +913,8 @@ impl Life {
             }
             if !hit && !blocked && self.entities.iter().any(|e| e.id == id && e.health == 0) {
                 self.throwers.remove(&id);
+                self.alchemy.payloads.remove(&id);
+                self.alchemy.bottles.remove(&id);
             }
             if (hit || blocked) && item == 344 {
                 self.hatch_egg(w, id, start, dest);
@@ -882,6 +1106,21 @@ impl Life {
             };
             for (id, meta, count) in self.fleet.break_vehicle(v.id) {
                 self.drop_stack(v.at, Stack { id, meta, count });
+            }
+            return true;
+        }
+        if let Some(s) = *hand
+            && s.id == ICE_BALL
+        {
+            if a.item_set.allows(s) && s.valid() {
+                let motion = player
+                    .filter(|p| p.feet == aim.feet)
+                    .map_or([0.; 3], Player::throw_motion);
+                let mut source = eye;
+                source[1] -= 0.1;
+                self.cast_ice(source, aim.direction, motion, Some(a.owner));
+                a.journal.use_item(s.id);
+                consume(hand);
             }
             return true;
         }

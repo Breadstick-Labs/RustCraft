@@ -48,12 +48,16 @@ pub const TIMBER_PROTOCOL: u32 = FISH_PROTOCOL | (1 << 22);
 /// Only clients supporting this tier receive visible mason orders.
 pub const QUARRY_PROTOCOL: u32 = TIMBER_PROTOCOL | (1 << 20);
 
+/// Bounded clouds, coated shots and visible status effects.
+pub const ELIXIR_PROTOCOL: u32 = QUARRY_PROTOCOL | (1 << 19);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        QUARRY_PROTOCOL => ItemSet::Current,
+        ELIXIR_PROTOCOL => ItemSet::Current,
+        QUARRY_PROTOCOL => ItemSet::Quarry,
         TIMBER_PROTOCOL => ItemSet::Timber,
         FISH_PROTOCOL => ItemSet::Fish,
         WALL_PROTOCOL => ItemSet::Walls,
@@ -66,7 +70,7 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 }
 
 pub fn supports_quarry(protocol: u32) -> bool {
-    protocol == QUARRY_PROTOCOL
+    matches!(protocol, QUARRY_PROTOCOL | ELIXIR_PROTOCOL)
 }
 
 pub fn supports_horses(protocol: u32) -> bool {
@@ -78,6 +82,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | FISH_PROTOCOL
             | TIMBER_PROTOCOL
             | QUARRY_PROTOCOL
+            | ELIXIR_PROTOCOL
     )
 }
 
@@ -92,11 +97,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | FISH_PROTOCOL
             | TIMBER_PROTOCOL
             | QUARRY_PROTOCOL
+            | ELIXIR_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        ELIXIR_PROTOCOL => Some(QUARRY_PROTOCOL),
         QUARRY_PROTOCOL => Some(TIMBER_PROTOCOL),
         TIMBER_PROTOCOL => Some(FISH_PROTOCOL),
         FISH_PROTOCOL => Some(WALL_PROTOCOL),
@@ -275,6 +282,8 @@ pub struct Frame {
     pub horses: rustcraft_survival::life::horses::HorseView,
     #[serde(skip)]
     pub fish: rustcraft_survival::life::schools::FishView,
+    #[serde(skip)]
+    pub elixirs: rustcraft_survival::life::ElixirView,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -328,6 +337,19 @@ impl Frame {
     pub fn with_protocol(mut self, protocol: u32) -> Self {
         self.explorer.item_set = item_set(protocol);
         self
+    }
+
+    pub fn with_elixirs(
+        (snapshot, elixirs): (QuarrySnapshot, rustcraft_survival::life::ElixirView),
+    ) -> Option<Self> {
+        let mut frame = Self::with_quarry(snapshot)?;
+        if !elixirs.valid(&frame.entities, frame.peers.len(), frame.simulation_clock) {
+            return None;
+        }
+        frame.explorer.gear.visible_frost(elixirs.frost);
+        frame.player.reconcile_launch(elixirs.launch);
+        frame.elixirs = elixirs;
+        Some(frame)
     }
 
     pub fn with_quarry((snapshot, orders): QuarrySnapshot) -> Option<Self> {

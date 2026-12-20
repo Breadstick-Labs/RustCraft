@@ -497,7 +497,7 @@ impl Exhibit {
         // Mesh both halves together, then leave the floor clear for pickups.
         let at = [8, y, 8];
         let support = match block.launch_id() {
-            59 | 104 | 105 => Block::Farmland,
+            59 | 104 | 105 | 180 => Block::Farmland,
             81 => Block::Sand,
             111 => Block::Water,
             115 => Block::SoulSand,
@@ -686,6 +686,7 @@ impl Stage {
                 village: None,
                 horses: None,
                 fish: None,
+                elixirs: None,
                 notes: &[],
                 listener: cage.map_or([0.; 3], |_| [8.5, y as f32 + 0.5, 8.5]),
                 view_yaw: 0.,
@@ -712,6 +713,7 @@ impl Stage {
             daylight: life.daylight(),
             dimension: Default::default(),
             medium: Block::Air,
+            vision: Default::default(),
             clouds: false,
             radius: 8,
             damage: 0.,
@@ -752,7 +754,9 @@ impl Stage {
 fn explorer(stack: Stack, controls: Controls) -> Peer {
     let mut armor = [0; 4];
     let wearable = item_art::armor_tile(stack.id).is_some();
-    if wearable {
+    if stack.id == rustcraft_survival::alchemy::SHELL {
+        armor[0] = stack.id;
+    } else if wearable {
         let slot = (stack.id - 298) % 4;
         if controls.armor_set {
             armor = std::array::from_fn(|i| stack.id - slot + i as u16);

@@ -48,3 +48,4 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 317,Boots,0,1,0,0,0,1
 346,Rod,0,1,0,0,1,0
 359,Shears,1,15,1,0,1,0
+588,Helmet,0,1,0,0,0,2

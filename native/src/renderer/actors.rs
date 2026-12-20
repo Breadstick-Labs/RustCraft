@@ -3,6 +3,8 @@
 #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
 mod capture;
 mod collections;
+mod contours;
+mod elixirs;
 mod leads;
 mod signals;
 mod spawners;
@@ -231,6 +233,7 @@ impl Herd {
 
 pub(super) struct Actors {
     pub contacts: Contacts,
+    contours: contours::Contours,
     pub(super) ornate: bool,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
@@ -272,6 +275,7 @@ impl Actors {
     pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
         Self {
             contacts,
+            contours: Default::default(),
             ornate,
             bursts: VecDeque::new(),
             pulls: Default::default(),
@@ -339,6 +343,7 @@ impl Actors {
         frame: ActorFrame<'_>,
     ) {
         self.contacts.clear();
+        self.contours.begin();
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.offsets.clear();
@@ -346,6 +351,7 @@ impl Actors {
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
+        elixirs::append(&mut vertices, &frame);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
         }
@@ -368,6 +374,7 @@ impl Actors {
         }
         self.sampled = Instant::now();
         self.upload_instances(queue);
+        self.contours.upload(device, queue);
         self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
         crate::ending::mesh_with_style(
@@ -407,6 +414,11 @@ impl Actors {
         let staged = false;
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
             let local = peer.name.is_empty();
+            let status = frame
+                .elixirs
+                .and_then(|e| e.peers.get(i))
+                .copied()
+                .unwrap_or_default();
             let layer = if local {
                 0
             } else if let Some(data) = &peer.skin {
@@ -440,12 +452,13 @@ impl Actors {
                 // This pose is already fixed to a world cell. A walking
                 // offset or shadow at the old standing spot would drift.
                 columns.illuminate(&mut vertices[start..], head.map(|v| v as f32 + 0.5));
+                self.contours.player(vertices, start, status);
                 continue;
             }
             columns.illuminate(&mut vertices[start..], peer.feet);
             let offset = if local {
                 // Use the same per-draw translation as the camera, exactly once.
-                if horse.is_none() {
+                if horse.is_none() && !status.invisible {
                     self.contacts.add_viewer(frame.world, peer.feet);
                 }
                 [0., 0., 0., 1.]
@@ -457,12 +470,15 @@ impl Actors {
                     .extend(0.)
                     .to_array()
             } else {
-                self.contacts.add(frame.world, peer.feet, last, 0.44);
+                if !status.invisible {
+                    self.contacts.add(frame.world, peer.feet, last, 0.44);
+                }
                 (glam::Vec3::from(last) - glam::Vec3::from(peer.feet))
                     .extend(0.)
                     .to_array()
             };
             interpolate(&mut vertices[start..], &mut self.offsets, offset);
+            self.contours.player(vertices, start, status);
         }
         let remote = frame
             .peers
@@ -548,7 +564,15 @@ impl Actors {
                 );
             }
         } else {
-            avatars::append_entity(vertices, entity, self.ornate);
+            if !frame
+                .elixirs
+                .and_then(|view| view.projectile(entity.id))
+                .is_some_and(|stack| {
+                    avatars::projectiles::payload(vertices, entity, stack, self.ornate)
+                })
+            {
+                avatars::append_entity(vertices, entity, self.ornate);
+            }
             if let Some((velocity, age)) = entity.arrow_sample() {
                 // Sample the exposed shaft, outside the supporting block.
                 let velocity = glam::Vec3::from(velocity);
@@ -597,6 +621,10 @@ impl Actors {
         mut key: CreatureModel,
     ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
+        let status = frame
+            .elixirs
+            .map(|e| e.creature(entity.id))
+            .unwrap_or_default();
         let (mut motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
@@ -650,8 +678,10 @@ impl Actors {
             CreatureModel::Adult(Creature::Chicken, _) => 0.31,
             _ => 0.48,
         };
-        self.contacts
-            .add(frame.world, entity.at, instance.previous, radius);
+        if !status.invisible {
+            self.contacts
+                .add(frame.world, entity.at, instance.previous, radius);
+        }
         self.motion.insert(entity.id, motion);
         if let Some(view) = frame.village {
             if let Some(outfit) = entity.zombie_villager()
@@ -679,15 +709,24 @@ impl Actors {
                     .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
             }
         }
-        self.herd(device, key).instances.push(instance);
+        if status.glowing {
+            self.contours.creature(key, instance);
+        }
+        if !status.invisible {
+            self.herd(device, key).instances.push(instance);
+        } else if status.glowing {
+            // The hidden body still supplies the contour mesh.
+            self.herd(device, key);
+        }
         instance.previous
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
         // Retain custom colors and tropical patterns only while visible.
         // Loading another reef must not keep the last school on the GPU.
-        self.creature_models
-            .retain(|key, herd| !key.custom_dye() || !herd.instances.is_empty());
+        self.creature_models.retain(|key, herd| {
+            !key.custom_dye() || !herd.instances.is_empty() || self.contours.needs(key)
+        });
         #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
         if let Some(order) = &mut self.capture_order {
             order.retain(|key| self.creature_models.contains_key(key));
@@ -726,6 +765,14 @@ impl Actors {
             pass.draw(0..6, 0..*count);
         }
         self.staging.len()
+    }
+
+    pub fn has_contours(&self) -> bool {
+        self.contours.active()
+    }
+
+    pub fn draw_contours(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        self.contours.draw(&self.creature_models, pass, pipelines);
     }
 
     fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -784,6 +831,7 @@ impl Actors {
     pub(super) fn set_look(&mut self, ornate: bool) {
         if self.ornate != ornate {
             self.ornate = ornate;
+            self.contours = Default::default();
             self.creature_models.clear();
             #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
             if let Some(order) = &mut self.capture_order {
@@ -799,6 +847,7 @@ impl Actors {
             self.capture = Default::default();
         }
         self.contacts.clear();
+        self.contours = Default::default();
         self.creature_models.clear();
         self.bursts.clear();
         self.pulls = Default::default();

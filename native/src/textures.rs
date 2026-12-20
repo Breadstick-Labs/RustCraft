@@ -7,6 +7,7 @@ pub(crate) mod canopy;
 pub(crate) mod concrete;
 mod currents;
 mod devices;
+pub(crate) mod garden;
 mod geology;
 pub(crate) mod glaze;
 mod grove;
@@ -290,7 +291,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(HEIGHT + 64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT),
+        size: extent(HEIGHT + 64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -327,6 +328,10 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         (64, logs),
         (64 + timber::HEIGHT, canopy::sheet(pixels)),
         (64 + timber::HEIGHT + canopy::HEIGHT, quarry::sheet(pixels)),
+        (
+            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT,
+            garden::row(pixels),
+        ),
     ] {
         let mut destination = texture.as_image_copy();
         destination.origin.y = HEIGHT + offset;

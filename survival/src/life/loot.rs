@@ -1,7 +1,23 @@
 use super::*;
 use crate::environment::mix;
 
+/// Player and tamed-wolf kills only. The rare drop has three equally
+/// likely choices. The carrot share is (2.5% + Looting percent) / 3.
+pub(super) fn carrot_loot(e: &Entity, time: u64, looting: u8) -> Option<Point> {
+    let (Body::Creature(Creature::Zombie) | Body::Young(Creature::Zombie)) = e.body else {
+        return None;
+    };
+    let ticket = mix(time ^ e.id.rotate_left(21) ^ u64::from(crate::alchemy::CARROT)) % 600;
+    (ticket < 5 + 2 * u64::from(looting.min(3))).then_some(e.at)
+}
+
 impl Life {
+    pub(super) fn player_loot(&mut self, e: &Entity, looting: u8) {
+        if let Some(at) = carrot_loot(e, self.time, looting) {
+            self.drop_stack(at, Stack::one(crate::alchemy::CARROT));
+        }
+    }
+
     pub(super) fn creature_loot(&mut self, e: &Entity, looting: u8) {
         use Creature::*;
         let burning = self

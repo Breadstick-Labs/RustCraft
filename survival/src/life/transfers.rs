@@ -107,7 +107,7 @@ pub(super) fn on_palette(cmd: Command) -> bool {
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
         Slot::Armor(i) => crate::equipment(stack.id).armor_slot() == Some(i),
-        Slot::Brew(0..=2) => crate::alchemy::bottle_meta(stack).is_some(),
+        Slot::Brew(0..=2) => crate::alchemy::flask(stack),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
         Slot::Brew(_) => false,
         Slot::Fuel => stack.fuel_ticks() > 0,

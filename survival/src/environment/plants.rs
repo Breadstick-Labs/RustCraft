@@ -86,7 +86,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || floor == Block::Mycelium
                 || full_support(floor) && w.light_at(p, sky) < 13
         }
-        b if matches!(b.launch_id(), 59 | 104 | 105) => get(w, soil) == Block::Farmland,
+        b if matches!(b.launch_id(), 59 | 104 | 105 | 180) => get(w, soil) == Block::Farmland,
         Block::NetherWart => get(w, soil) == Block::SoulSand,
         _ => true,
     }
@@ -178,7 +178,7 @@ fn supported_leaf(w: &mut World, start: Cell) -> bool {
     false
 }
 
-fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
+pub(super) fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
     // Pack the two signed coordinates without sign extension. Otherwise
     // columns mirrored across both axes can receive identical samples.
     let column = (u64::from(x as u32) << 32) | u64::from(z as u32);
@@ -352,7 +352,7 @@ impl Environment {
     }
 
     #[cfg(test)]
-    fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
+    pub(crate) fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
         self.advance_plant(w, t, hour, p, FarmOccupants::default());
     }
 
@@ -426,7 +426,7 @@ impl Environment {
                     _ => 7,
                 };
             }
-        } else if matches!(b.launch_id(), 6 | 59 | 104 | 105) {
+        } else if matches!(b.launch_id(), 6 | 59 | 104 | 105 | 180) {
             self.tick_seedling(w, t, hour, p, b, occupants);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
             // Vines have one state per cell. Extend down a strand or onto a
@@ -487,7 +487,7 @@ impl Environment {
             if *age == 0 {
                 self.growth.remove(&p);
             }
-        } else if !matches!(cover.launch_id(), 59 | 104 | 105) {
+        } else if !matches!(cover.launch_id(), 59 | 104 | 105 | 180) {
             self.compact_plot(w, t, p, occupants);
         }
     }
@@ -519,7 +519,7 @@ impl Environment {
                 self.grow_tree(w, t, p, b, occupants);
             }
         } else if bits.is_multiple_of(crop_chance(w, self, p)) && w.light_at(p, sky) >= 9 {
-            if let Some(age) = b.wheat_age() {
+            if let Some(age) = b.crop_age() {
                 if age < 7 {
                     self.ripen(w, p, age + 1);
                 }
@@ -584,7 +584,12 @@ impl Environment {
     // An age change needs a new mesh and a replication patch. Leave the
     // water and gravity queues alone until the crop is actually removed.
     pub(super) fn ripen(&mut self, w: &mut World, p: Cell, age: u8) -> bool {
-        if w.set(p[0], p[1], p[2], Block::wheat(age)) {
+        let stage = if get(w, p).carrot_age().is_some() {
+            Block::carrots(age)
+        } else {
+            Block::wheat(age)
+        };
+        if w.set(p[0], p[1], p[2], stage) {
             self.mark(p);
             return true;
         }

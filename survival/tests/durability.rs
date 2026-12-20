@@ -30,7 +30,14 @@ fn a_hoe_spends_a_point_on_a_melee_hit_but_shears_do_not() {
 #[test]
 fn repair_combines_the_remaining_points_and_five_percent_rounded_down() {
     let mut grid = CraftGrid::default();
-    for (id, bonus) in [(270, 2), (274, 6), (257, 12), (278, 78), (285, 1)] {
+    for (id, bonus) in [
+        (270, 2),
+        (274, 6),
+        (257, 12),
+        (278, 78),
+        (285, 1),
+        (588, 13),
+    ] {
         let total = item(id).unwrap().wear;
         grid.slots[0] = Some(Stack {
             meta: u64::from(total - 1),
@@ -59,7 +66,18 @@ fn a_legacy_last_point_survives_loading_without_losing_its_enchantments() {
 
 #[test]
 fn legacy_loading_adjusts_only_the_exact_boundary_once() {
-    for def in rustcraft_survival::ITEMS.iter().filter(|d| d.wear > 0) {
+    let mut entries = 0;
+    for line in include_str!("../../docs/v1/reference/content.csv")
+        .lines()
+        .skip(1)
+    {
+        let fields: Vec<_> = line.split(',').collect();
+        if fields[5] == "0" {
+            continue;
+        }
+        let def = item(fields[0].parse().unwrap()).unwrap();
+        assert!(def.wear > 0);
+        entries += 1;
         let spells = 0x321u64 << 13;
         for (damage, restored) in [
             (0, 0),
@@ -90,6 +108,7 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
             );
         }
     }
+    assert_eq!(entries, 49);
     for stack in [
         Stack::one(1),
         Stack {
@@ -108,6 +127,29 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
         let mut slot = Some(decoded);
         wear_tool(&mut slot, u16::MAX);
         assert_eq!(slot, Some(stack));
+    }
+}
+
+#[test]
+fn later_armor_never_reclaims_legacy_wear_on_load() {
+    for damage in [274, 275, 276] {
+        let meta = (0x321_u64 << 13) | damage;
+        let stack = Stack {
+            id: 588,
+            meta,
+            count: 1,
+        };
+        let stored = serde_json::json!({"id":588, "meta":meta, "count":1});
+        let tagged = serde_json::to_value(stack).unwrap();
+        assert_eq!(tagged["meta"]["elixir_item"], meta);
+        for input in [stored, tagged] {
+            let decoded = serde_json::from_value::<Stack>(input);
+            if damage < 275 {
+                assert_eq!(decoded.unwrap(), stack);
+            } else {
+                assert!(decoded.is_err());
+            }
+        }
     }
 }
 
@@ -142,7 +184,7 @@ fn tool_families_have_distinct_costs() {
         (&[290, 291, 292, 293, 294], 1, 1, 1),
         (&[359], 1, 0, 1),
         (&[259, 261, 346], 0, 0, 1),
-        (&[0, 1, 310, u16::MAX], 0, 0, 0),
+        (&[0, 1, 310, 588, u16::MAX], 0, 0, 0),
     ] {
         for &id in ids {
             assert_eq!(contact_wear(id, true), block, "mining with {id}");

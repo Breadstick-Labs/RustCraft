@@ -255,8 +255,13 @@ async fn play(
                 let terrain = (snapshot, frame.explorer.journey.home_emeralds);
                 if wire::supports_quarry(protocol) {
                     let scene = ((terrain, &frame.horses), &frame.fish);
-                    time::timeout(WRITE_TIMEOUT, link.send(&(scene, &frame.village.orders)))
-                        .await??;
+                    let quarry = (scene, &frame.village.orders);
+                    if protocol == wire::ELIXIR_PROTOCOL {
+                        time::timeout(WRITE_TIMEOUT, link.send(&(quarry, &frame.elixirs)))
+                            .await??;
+                    } else {
+                        time::timeout(WRITE_TIMEOUT, link.send(&quarry)).await??;
+                    }
                 } else if items.supports_fish() {
                     let mounts = (terrain, &frame.horses);
                     time::timeout(WRITE_TIMEOUT, link.send(&(mounts, &frame.fish))).await??;

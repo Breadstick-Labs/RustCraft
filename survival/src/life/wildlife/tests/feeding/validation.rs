@@ -8,7 +8,7 @@ fn followers_can_be_aimed_at_individually_after_a_gate_and_a_checkpoint() {
     for (kind, feeds) in [
         (Cow, &[296][..]),
         (Sheep, &[124, 296]),
-        (Pig, &[296]),
+        (Pig, &[296, 585]),
         (Mooshroom, &[296]),
         (Chicken, &[295, 296, 361, 362]),
     ] {

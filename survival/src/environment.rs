@@ -326,7 +326,7 @@ impl Environment {
     }
     pub(crate) fn crop_age(&self, p: Cell, block: Block) -> u8 {
         block
-            .wheat_age()
+            .crop_age()
             .or_else(|| self.crops.get(&p).copied())
             .unwrap_or(7)
             .min(7)
@@ -336,6 +336,7 @@ impl Environment {
             crop,
             Block::Wheat
                 | Block::Wheat0
+                | Block::Carrots
                 | Block::PumpkinStem
                 | Block::MelonStem
                 | Block::NetherWart
@@ -344,6 +345,14 @@ impl Environment {
             || !plant_supported(w, p, crop)
         {
             return false;
+        }
+        if crop == Block::Carrots {
+            let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
+                15
+            } else {
+                0
+            };
+            return w.light_at(p, sky) >= 8 && self.set(w, t, p, crop);
         }
         if matches!(crop, Block::Wheat | Block::Wheat0) {
             return self.set(w, t, p, Block::Wheat0);
@@ -371,6 +380,10 @@ impl Environment {
         if matches!(b, Block::MangroveLeaves | Block::PlacedMangroveLeaves) && p[1] > 0 {
             let below = add(p, [0, -1, 0]);
             return get(w, below) == Block::Air && self.set(w, t, below, Block::sprout(0, false));
+        }
+        if let Some(age @ 0..=6) = b.carrot_age() {
+            let grow = 2 + (plants::roll(w.seed(), t ^ u64::from(age), p) % 4) as u8;
+            return self.ripen(w, p, (age + grow).min(7));
         }
         if matches!(b.wheat_age(), Some(0..=6)) {
             return self.ripen(w, p, 7);

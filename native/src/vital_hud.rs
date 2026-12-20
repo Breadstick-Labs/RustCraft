@@ -79,10 +79,11 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
     if let Some(label) = actor.condition_label() {
         let pen = ui.painter();
         let color = Color32::from_rgb(246, 237, 207);
-        let text = pen.layout_no_wrap(
+        let text = pen.layout(
             label,
             egui::FontId::proportional((11. * scale).clamp(10., 15.)),
             color,
+            (width - 12.).max(1.),
         );
         let (area, _) =
             ui.allocate_exact_size(egui::vec2(width, text.size().y + 10.), egui::Sense::hover());

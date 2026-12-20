@@ -62,7 +62,8 @@ impl Life {
         ];
         let body = rustcraft_voxel::player::contact(world, feet);
         let wet = body.water || motion.wet;
-        let submerged = world.medium(eye).is_water()
+        let head_wet = world.medium(eye).is_water();
+        let submerged = head_wet
             && actor
                 .gear
                 .active(crate::alchemy::Effect::WaterBreathing)
@@ -96,6 +97,7 @@ impl Life {
                 actor.vitals.fire_ticks = 0;
             }
         }
+        let health = actor.vitals.health;
         actor.vitals.tick_with_heat(
             if actor.mode == crate::progress::Mode::Hardcore {
                 Difficulty::Hard
@@ -106,7 +108,12 @@ impl Life {
             wet,
             body.fire && !wet && !fireproof,
             body.lava && !fireproof,
-            |accepted, contact| actor.gear.reduce_damage(accepted, 1, contact),
+            |accepted, contact| {
+                if accepted > 0 {
+                    actor.gear.infested_hit(actor.owner, health);
+                }
+                actor.gear.reduce_damage(accepted, 1, contact)
+            },
         );
         let breath = actor.gear.armor_enchantment(5);
         if submerged
@@ -120,10 +127,17 @@ impl Life {
             return;
         }
         self.alchemy.actor(actor, feet, self.rules.pvp);
+        self.alchemy.live_actor(actor, feet, self.rules.pvp);
         if actor.vitals.health == 0 {
             return;
         }
-        self.tick_effects(actor, feet);
+        let slow_falling = actor
+            .gear
+            .active(crate::alchemy::Effect::SlowFalling)
+            .is_some();
+        let jump = f32::from(actor.gear.jump_level());
+        self.tick_body_effects(actor, feet, body.lava || body.fire);
+        actor.gear.shell(head_wet);
         if world.generator() == rustcraft_voxel::Generator::End
             && feet[1] <= -64.
             && self.time.is_multiple_of(10)
@@ -131,10 +145,11 @@ impl Life {
             actor.vitals.hit(4);
         }
         let support = rustcraft_voxel::player::support(world, feet);
+        let soft = rustcraft_voxel::player::slime_surface(world, feet, support);
         let landing = motion
             .touchdown
             .or_else(|| support.map(|b| (feet[1], b.launch_id() == 26)));
-        let stopped = body.breaks_fall() || actor.mount.is_some();
+        let stopped = body.breaks_fall() || actor.mount.is_some() || slow_falling;
         actor.falling = descending && !stopped && landing.is_none();
         let mut peak = motion.peak.unwrap_or(feet[1]);
         if !motion.interrupted {
@@ -142,12 +157,14 @@ impl Life {
         }
         if let Some((y, bed)) = landing
             && actor.mount.is_none()
+            && !slow_falling
+            && !soft
             && (!stopped || motion.touchdown.is_some())
         {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
-            let damage = (distance - 3.).floor().max(0.) as u8;
+            let damage = (distance - 3. - jump).floor().max(0.) as u8;
             if actor.interaction.resting() {
                 actor.pending_fall = actor.pending_fall.max(damage);
             } else if damage > 0 {
@@ -180,6 +197,7 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        self.alchemy.avatar(actor, feet, true);
         actor.journal.deaths = actor.journal.deaths.saturating_add(1);
         self.release_life(actor, feet);
     }

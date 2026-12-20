@@ -33,7 +33,13 @@ impl Explorer {
     }
 
     pub fn melee_damage(&self, base: u8) -> u8 {
-        if self.falling && !self.blocking() {
+        if self.falling
+            && !self.blocking()
+            && self
+                .gear
+                .active(crate::alchemy::Effect::SlowFalling)
+                .is_none()
+        {
             base.saturating_add(base / 2)
         } else {
             base
@@ -69,18 +75,10 @@ impl Life {
                     return true;
                 }
                 let creative = actor.mode == crate::progress::Mode::Creative;
+                let Some(ammo) = actor.ammunition() else {
+                    return true;
+                };
                 if !creative {
-                    let Some(ammo) = actor
-                        .pack
-                        .items
-                        .belt
-                        .iter_mut()
-                        .chain(&mut actor.pack.items.bag)
-                        .find(|s| s.is_some_and(|s| s.id == 262))
-                    else {
-                        return true;
-                    };
-                    crate::inventory::take_one(ammo);
                     crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
                 }
                 let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
@@ -91,6 +89,9 @@ impl Life {
                     Some(actor.owner),
                 );
                 self.drawn_arrows.insert(id, (ticks == 1., !creative));
+                if ammo.id != 262 {
+                    self.alchemy.payloads.insert(id, ammo);
+                }
                 true
             }
             _ => false,

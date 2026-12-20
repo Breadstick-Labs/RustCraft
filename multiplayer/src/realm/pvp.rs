@@ -13,13 +13,13 @@ pub(super) fn melee(
         .filter(|id| actors[*id].vitals.health > 0)
         .map(|id| (actors[id].owner, online[id].player.feet))
         .collect();
-    for (owner, damage) in layer.life.hit_arrows(&mut layer.world, &active) {
+    for (owner, damage, coating) in layer.life.hit_arrows(&mut layer.world, &active) {
         if let Some(id) = members.iter().find(|id| actors[*id].owner == owner) {
-            layer.life.hit_player(
+            layer.life.hit_player_arrow(
                 actors.get_mut(id).unwrap(),
                 online[id].player.feet,
                 damage,
-                true,
+                coating,
             );
         }
     }
@@ -91,13 +91,7 @@ pub(super) fn melee(
         let mut damage = base
             .saturating_add(attacker.gear.strength())
             .saturating_add(held.map_or(0, |s| s.spells().level(16)));
-        if attacker
-            .gear
-            .active(rustcraft_survival::alchemy::Effect::Weakness)
-            .is_some()
-        {
-            damage = damage.saturating_sub(2);
-        }
+        damage = damage.saturating_sub(attacker.gear.weakness());
         damage = attacker.melee_damage(damage);
         let defender = actors.get_mut(&target).unwrap();
         let health = defender.vitals.health;

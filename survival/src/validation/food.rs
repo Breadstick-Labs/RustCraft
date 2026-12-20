@@ -10,7 +10,7 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 20] = [
+const FOODS: [(u16, u8, u16); 22] = [
     (260, 4, 24),
     (282, 6, 72),
     (297, 5, 60),
@@ -31,6 +31,8 @@ const FOODS: [(u16, u8, u16); 20] = [
     (516, 2, 4),
     (517, 6, 96),
     (518, 1, 2),
+    (584, 6, 144),
+    (585, 3, 36),
 ];
 
 const AIM: Aim = Aim {

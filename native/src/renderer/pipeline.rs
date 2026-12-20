@@ -209,6 +209,8 @@ pub(super) struct Pipelines {
     pub creatures: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
     pub outline: wgpu::RenderPipeline,
+    program: Program,
+    glow: std::sync::OnceLock<GlowPipelines>,
 }
 
 impl Pipelines {
@@ -223,23 +225,8 @@ impl Pipelines {
             bind_group_layouts: &[layout],
             push_constant_ranges: &[],
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
-        let vertex_layout = [wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &attrs,
-        }];
-        let instance_attrs = wgpu::vertex_attr_array![
-            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2
-        ];
-        let creature_layout = [
-            vertex_layout[0].clone(),
-            wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Instance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &instance_attrs,
-            },
-        ];
+        let creature_layout = Program::models();
+        let vertex_layout = &creature_layout[..1];
         let chip_attrs = wgpu::vertex_attr_array![
             0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Uint32, 4 => Float32, 5 => Uint32
         ];
@@ -254,32 +241,92 @@ impl Pipelines {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &column_attrs,
         }];
-        let build = |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
-            let sky = entry == "sky_vertex";
-            let outline = entry == "outline_vertex";
-            let water = entry == "water";
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let program = Program {
+            device: device.clone(),
+            shader,
+            layout: pipeline_layout,
+            format: state.target_format,
+        };
+        let build =
+            |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| program.build(entry, buffers);
+        let contacts = Contacts::new(
+            device,
+            &program.shader,
+            &program.layout,
+            state.target_format,
+        );
+        let pipelines = Self {
+            terrain: build("column", &column_layout),
+            water: build("water", &column_layout),
+            actors: build("actor", vertex_layout),
+            chips: build("chip", &chip_layout),
+            hand: build("hand", vertex_layout),
+            creatures: build("creature", &creature_layout),
+            sky: build("sky_vertex", &[]),
+            outline: build("outline_vertex", &[]),
+            program,
+            glow: Default::default(),
+        };
+        (pipelines, contacts)
+    }
+}
+
+struct Program {
+    device: wgpu::Device,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+}
+
+impl Program {
+    fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
+        const ATTRS: [wgpu::VertexAttribute; 3] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
+        const INSTANCES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2
+        ];
+        [
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &ATTRS,
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &INSTANCES,
+            },
+        ]
+    }
+
+    fn build(&self, entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]) -> wgpu::RenderPipeline {
+        let sky = entry == "sky_vertex";
+        let outline = entry == "outline_vertex";
+        let water = entry == "water";
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
-                layout: Some(&pipeline_layout),
+                layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
-                    module: &shader,
+                    module: &self.shader,
                     entry_point: Some(if water { "column" } else { entry }),
                     buffers,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
+                    module: &self.shader,
                     entry_point: Some(match entry {
                         "sky_vertex" => "sky",
                         "outline_vertex" => "outline_fragment",
                         "hand" => "hand_material",
                         "creature" => "creature_material",
+                        "glow_actor" | "glow_creature" => "glow_material",
                         _ => "material",
                     }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: state.target_format,
-                        blend: (outline || water || entry == "hand")
+                        format: self.format,
+                        blend: (outline || water || entry == "hand" || entry.starts_with("glow_"))
                             .then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
@@ -303,19 +350,23 @@ impl Pipelines {
                 multiview: None,
                 cache: None,
             })
-        };
+    }
+}
 
-        let pipelines = Self {
-            terrain: build("column", &column_layout),
-            water: build("water", &column_layout),
-            actors: build("actor", &vertex_layout),
-            chips: build("chip", &chip_layout),
-            hand: build("hand", &vertex_layout),
-            creatures: build("creature", &creature_layout),
-            sky: build("sky_vertex", &[]),
-            outline: build("outline_vertex", &[]),
-        };
-        let contacts = Contacts::new(device, &shader, &pipeline_layout, state.target_format);
-        (pipelines, contacts)
+pub(super) struct GlowPipelines {
+    pub actor: wgpu::RenderPipeline,
+    pub creature: wgpu::RenderPipeline,
+}
+
+impl Pipelines {
+    // Most sessions never hit anything with a spectral arrow.
+    pub fn glow(&self) -> &GlowPipelines {
+        self.glow.get_or_init(|| {
+            let layouts = Program::models();
+            GlowPipelines {
+                actor: self.program.build("glow_actor", &layouts[..1]),
+                creature: self.program.build("glow_creature", &layouts),
+            }
+        })
     }
 }

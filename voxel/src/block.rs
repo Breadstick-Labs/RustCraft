@@ -1175,6 +1175,13 @@ materials! {
     WetPolishedBlackstoneWall = PolishedBlackstoneWall => [],
     PolishedBlackstoneButtonFloorEast = PolishedBlackstoneButton => [PolishedBlackstoneButtonFloorSouth, PolishedBlackstoneButtonFloorWest, PolishedBlackstoneButtonWallNorth, PolishedBlackstoneButtonWallEast, PolishedBlackstoneButtonWallSouth, PolishedBlackstoneButtonWallWest, PolishedBlackstoneButtonCeilingNorth, PolishedBlackstoneButtonCeilingEast, PolishedBlackstoneButtonCeilingSouth, PolishedBlackstoneButtonCeilingWest, DownPolishedBlackstoneButtonFloorNorth, DownPolishedBlackstoneButtonFloorEast, DownPolishedBlackstoneButtonFloorSouth, DownPolishedBlackstoneButtonFloorWest, DownPolishedBlackstoneButtonWallNorth, DownPolishedBlackstoneButtonWallEast, DownPolishedBlackstoneButtonWallSouth, DownPolishedBlackstoneButtonWallWest, DownPolishedBlackstoneButtonCeilingNorth, DownPolishedBlackstoneButtonCeilingEast, DownPolishedBlackstoneButtonCeilingSouth, DownPolishedBlackstoneButtonCeilingWest],
     DownPolishedBlackstonePressurePlate = PolishedBlackstonePressurePlate => [];
+
+    // Growth stages are terrain states. The one plantable carrot
+    // never carries its source crop's age as inventory metadata.
+    Carrots = 180 => [];
+    Carrots1 = Carrots => [Carrots2, Carrots3, Carrots4, Carrots5, Carrots6, Carrots7];
+    SlimeBlock = 181 => [];
+    ;
 }
 
 mod fungus;
@@ -1553,6 +1560,32 @@ impl Block {
             _ => None,
         }
     }
+    pub const fn carrots(age: u8) -> Self {
+        [
+            Self::Carrots,
+            Self::Carrots1,
+            Self::Carrots2,
+            Self::Carrots3,
+            Self::Carrots4,
+            Self::Carrots5,
+            Self::Carrots6,
+            Self::Carrots7,
+        ][age as usize]
+    }
+    pub const fn carrot_age(self) -> Option<u8> {
+        if self.launch_id() == 180 {
+            Some((self.state_id() - Self::Carrots.state_id()) as u8)
+        } else {
+            None
+        }
+    }
+    pub const fn crop_age(self) -> Option<u8> {
+        match self.carrot_age() {
+            Some(stage) => Some(stage),
+            None => self.wheat_age(),
+        }
+    }
+
     /// Plants, temporary ore light and rain collectors share one sampler.
     pub const fn ticks_randomly(self) -> bool {
         self.ticks_as_plant()
@@ -1567,14 +1600,14 @@ impl Block {
                 self.launch_id(),
                 6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 115
             )
-            || matches!(self.wheat_age(), Some(0..=6))
+            || matches!(self.crop_age(), Some(0..=6))
     }
     pub const fn is_fluid(self) -> bool {
         matches!(self.launch_id(), 8..=11)
     }
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
-            && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158 | 178 | 179)
+            && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158 | 178 | 179 | 180)
             && !self.is_open_door()
             && !self.is_open_gate()
             && !self.is_open_trapdoor()

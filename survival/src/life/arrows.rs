@@ -124,7 +124,17 @@ impl Life {
         self.lodged_arrows.retain_mut(|shot| {
             let e = &shot.arrow;
             shot.settled = shot.settled.saturating_add(1);
+            if shot.settled >= 600
+                && self
+                    .alchemy
+                    .payloads
+                    .get(&e.id)
+                    .is_some_and(|s| s.id == crate::alchemy::TIPPED)
+            {
+                self.alchemy.payloads.remove(&e.id);
+            }
             if shot.settled >= LIFETIME {
+                self.alchemy.payloads.remove(&e.id);
                 return false;
             }
             // Don't load terrain just to check a dormant shot. This
@@ -139,13 +149,20 @@ impl Life {
                     local.map(|n| n + 0.001).into(),
                 )
             });
-            if !supported && shot.recoverable {
-                released.push(e.at);
+            if !supported {
+                let ammo = self
+                    .alchemy
+                    .payloads
+                    .remove(&e.id)
+                    .unwrap_or_else(|| Stack::one(262));
+                if shot.recoverable {
+                    released.push((e.at, ammo));
+                }
             }
             supported
         });
-        for p in released {
-            self.drop_stack(p, Stack::one(262));
+        for (p, ammo) in released {
+            self.drop_stack(p, ammo);
         }
     }
 
@@ -158,13 +175,24 @@ impl Life {
             if !shot.recoverable {
                 // Only the Creative player can clear a cost-free shot.
                 // A skeleton's arrow never contributes to inventory.
-                return !matches!(e.body, Body::Thrown { .. })
-                    || a.mode != crate::progress::Mode::Creative;
-            }
-            let stack = Stack::one(262);
-            if a.pack.items.insert(stack).is_some() {
+                if matches!(e.body, Body::Thrown { .. })
+                    && a.mode == crate::progress::Mode::Creative
+                {
+                    self.alchemy.payloads.remove(&e.id);
+                    return false;
+                }
                 return true;
             }
+            let stack = self
+                .alchemy
+                .payloads
+                .get(&e.id)
+                .copied()
+                .unwrap_or_else(|| Stack::one(262));
+            if !a.item_set.allows(stack) || a.pack.items.insert(stack).is_some() {
+                return true;
+            }
+            self.alchemy.payloads.remove(&e.id);
             a.journal.picked_up(stack.id);
             self.receipts.record(
                 self.time,

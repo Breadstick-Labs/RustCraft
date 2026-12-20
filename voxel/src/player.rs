@@ -37,6 +37,12 @@ pub struct Player {
     grounded: bool,
     #[serde(default, with = "checkpoint")]
     descent: Descent,
+    #[serde(default, with = "checkpoint", skip_serializing_if = "Option::is_none")]
+    launch: Option<[f32; 2]>,
+    // A sampled displacement is never positional save or protocol data.
+    // It only informs a projectile released from the end of this sweep.
+    #[serde(skip)]
+    sweep: ([f32; 3], [f32; 3]),
     #[serde(skip)]
     pub sneaking: bool,
 }
@@ -57,6 +63,26 @@ enum Ray {
     Pick { bucket: bool },
     Sight,
 }
+/// Parameters sampled from the authoritative actor at the start of
+/// a substep. Passing speed alone retains the original controller.
+#[derive(Debug, Clone, Copy)]
+pub struct Motion {
+    pub speed: f32,
+    pub jump_speed: f32,
+    pub slow_falling: bool,
+    pub weaving: bool,
+}
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            speed: 1.,
+            jump_speed: 8.3,
+            slow_falling: false,
+            weaving: false,
+        }
+    }
+}
+
 impl Player {
     pub fn new(seed: u64) -> Self {
         let [x, y, z] = spawn(seed);
@@ -68,6 +94,8 @@ impl Player {
             velocity: 0.,
             grounded: false,
             descent: Descent::default(),
+            launch: None,
+            sweep: Default::default(),
             sneaking: false,
         }
     }
@@ -79,10 +107,35 @@ impl Player {
     }
     pub fn relocate(&mut self, feet: [f32; 3]) {
         self.feet = feet;
+        self.sweep = Default::default();
+        self.launch = None;
         self.velocity = 0.;
         self.grounded = false;
         self.descent = Descent::default();
     }
+    /// Velocity in blocks per game tick, excluding relocations, wall
+    /// corrections and step-up height. Used only at the time of release.
+    pub fn throw_motion(&self) -> [f32; 3] {
+        if self.sweep.0 == self.feet {
+            self.sweep.1
+        } else {
+            [0.; 3]
+        }
+    }
+
+    fn sample_motion(&mut self, displacement: Vec3, dt: f32) {
+        self.sweep = if dt > 0. {
+            let motion = displacement / (20. * dt);
+            if motion.is_finite() && motion.abs().max_element() <= 3. {
+                (self.feet, motion.to_array())
+            } else {
+                Default::default()
+            }
+        } else {
+            Default::default()
+        };
+    }
+
     pub fn take_descent(&mut self) -> Descent {
         self.descent.sneaking = self.sneaking;
         std::mem::take(&mut self.descent)
@@ -101,7 +154,30 @@ impl Player {
                 self.descent.interrupted = true;
             }
         }
+        if next != self.feet {
+            self.reconcile_launch(world.slime_launch(next));
+        }
         self.feet = next;
+    }
+
+    /// The ordinary walk and jump retain the original prediction path.
+    /// A rebound also carries its vertical velocity through a correction.
+    pub fn launch_velocity(&self) -> Option<[f32; 3]> {
+        self.launch.map(|[x, z]| [x, self.velocity, z])
+    }
+
+    pub fn reconcile_launch(&mut self, launch: Option<[f32; 3]>) {
+        if let Some([x, y, z]) = launch
+            && x.abs() <= 20.
+            && z.abs() <= 20.
+            && y.abs() <= 35.
+        {
+            self.launch = Some([x, z]);
+            self.velocity = y;
+            self.grounded = false;
+        } else if self.launch.take().is_some() {
+            self.velocity = 0.;
+        }
     }
 
     // Some simulations advance the world from a positions-only slice, then
@@ -127,6 +203,7 @@ impl Player {
             .all(|v| v.is_finite() && v.abs() < 16_000_000.)
             && self.velocity.is_finite()
             && self.velocity.abs() <= 35.
+            && self.launch.is_none_or(|v| v.iter().all(|x| x.abs() <= 20.))
             && self.yaw.is_finite()
             && self.pitch.is_finite()
             && self.slot < 9
@@ -162,6 +239,25 @@ impl Player {
         dt: f32,
         speed: f32,
     ) -> Stride {
+        self.step_with_motion(
+            world,
+            input,
+            jump,
+            dt,
+            Motion {
+                speed,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn step_with_motion(
+        &mut self,
+        world: &mut World,
+        input: Vec2,
+        jump: bool,
+        dt: f32,
+        control: Motion,
+    ) -> Stride {
         self.resolve_overlap(world);
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
@@ -173,27 +269,28 @@ impl Player {
         let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
-            * speed
+            * control.speed
             * if web {
-                1.1
+                if control.weaving { 2.2 } else { 1.1 }
             } else if wet {
                 2.8
-            } else if world.get(
-                p.x.floor() as i32,
-                (p.y - 0.2).floor() as i32,
-                p.z.floor() as i32,
-            ) == Block::SoulSand
-            {
-                2.2
             } else {
-                4.4
+                match world.get(
+                    p.x.floor() as i32,
+                    (p.y - 0.2).floor() as i32,
+                    p.z.floor() as i32,
+                ) {
+                    Block::SoulSand => 2.2,
+                    Block::SlimeBlock if !self.sneaking => 1.76,
+                    _ => 4.4,
+                }
             };
         // A fresh spawn or a removed floor can disagree with the last
         // grounded flag. Always check the launch surface on a jump.
         let supported = !jump && was_grounded
             || (jump || input != Vec2::ZERO) && support(world, self.feet).is_some();
         if jump && supported {
-            self.velocity = 8.3;
+            self.velocity = control.jump_speed;
             self.grounded = false;
         }
         self.velocity = if web {
@@ -223,6 +320,8 @@ impl Player {
             if surface && against_bank { 9.0 } else { 3.0 }
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
+        } else if control.slow_falling && self.velocity <= 0. {
+            (self.velocity - 3. * dt).max(-9.8)
         } else {
             (self.velocity - 24. * dt).max(-35.)
         };
@@ -245,23 +344,54 @@ impl Player {
         if let Some(current) = flow {
             delta += Vec3::from(current) * (1.39 * dt);
         }
+        if let Some([x, z]) = self.launch {
+            if wet || web || ladder {
+                self.launch = None;
+            } else {
+                delta += Vec3::new(x, 0., z) * dt;
+            }
+        }
         let incoming = self.velocity;
         self.move_by(world, p, delta, can_step);
+        if let Some(mut carry) = self.launch {
+            let drag = (if self.grounded { 0.52f32 } else { 0.91f32 }).powf(dt * 20.);
+            for (i, axis) in [0usize, 2].into_iter().enumerate() {
+                let moved = self.feet[axis] - p[axis];
+                carry[i] = if moved.abs() + 0.001 < delta[axis].abs() {
+                    0.
+                } else {
+                    carry[i] * drag
+                };
+            }
+            self.launch = (!self.grounded || carry.iter().any(|v| v.abs() > 0.05)).then_some(carry);
+        }
         if self.grounded && !was_grounded {
             let landed = contact(world, self.feet);
-            let bed = support(world, self.feet).is_some_and(|floor| floor.launch_id() == 26);
+            let floor = support(world, self.feet);
+            let bed = floor.is_some_and(|b| b.launch_id() == 26);
+            let slime = slime_surface(world, self.feet, floor);
             if self.descent.touchdown.is_none() {
                 self.descent.observe(self.feet[1], landed);
+                if slime {
+                    self.descent.interrupted = true;
+                    self.descent.peak = Some(self.feet[1]);
+                }
                 self.descent.touchdown = Some((self.feet[1], bed));
             }
             // The impact remains observable for this substep. On the
             // next substep the regular sweep takes care of low ceilings.
             // Settle small bounces so that standing still stays still.
-            if bed && !self.sneaking && !landed.breaks_fall() && incoming < -2.4 {
-                self.velocity = -incoming * 0.75;
+            if !self.sneaking && !landed.breaks_fall() && incoming < -2.4 {
+                if slime {
+                    self.velocity = -incoming * 0.91;
+                    self.launch.get_or_insert([0.; 2]);
+                } else if bed {
+                    self.velocity = -incoming * 0.75;
+                }
             }
         }
         let mut moved = Vec3::from(self.feet) - p;
+        self.sample_motion(Vec3::new(moved.x, self.velocity * dt, moved.z), dt);
         if !wet && flow.is_some() {
             // Don't turn slow wading or shallow drift into a dry sprint.
             for axis in [0, 2] {
@@ -307,15 +437,18 @@ impl Player {
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
         self.resolve_overlap(world);
+        self.launch = None;
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero();
         self.velocity = 0.;
+        let start = self.feet.into();
         self.move_by(
             world,
-            self.feet.into(),
+            start,
             (motion * 10.9 + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
             false,
         );
+        self.sample_motion(Vec3::from(self.feet) - start, dt);
     }
     pub fn knockback(&mut self, world: &mut World, direction: Vec3) {
         self.move_by(
@@ -1006,4 +1139,39 @@ fn lower_slab_top_wins_over_entry_through_empty_side() {
     let hit = p.target(&mut w).unwrap();
     assert_eq!(hit.cell, IVec3::new(0, 118, -1));
     assert_eq!(hit.previous, IVec3::new(0, 119, -1));
+}
+
+impl World {
+    /// Apply a short wind impulse to an observer through the normal body
+    /// sweep. Compose with earlier piston displacements from the same step.
+    pub fn wind_push(&mut self, start: [f32; 3], impulse: [f32; 3]) {
+        if !impulse.iter().all(|v| v.abs() <= 4.) {
+            return;
+        }
+        let mut probe = Player::new(self.seed());
+        probe.relocate(self.after_push(start));
+        let from = probe.feet.into();
+        probe.move_by(self, from, impulse.into(), false);
+        if let Some(pair) = self.pushes.iter_mut().find(|(p, _)| *p == start) {
+            pair.1 = probe.feet;
+        } else if probe.feet != start {
+            self.pushes.push((start, probe.feet));
+        }
+    }
+}
+
+/// Thin covers leave the elastic base active, unlike slabs and cakes.
+pub fn slime_surface(world: &mut World, feet: [f32; 3], floor: Option<Block>) -> bool {
+    if floor == Some(Block::SlimeBlock) {
+        return true;
+    }
+    if !floor.is_some_and(|b| matches!(b.launch_id(), 27 | 28 | 66 | 70 | 72 | 93 | 94 | 96 | 171))
+    {
+        return false;
+    }
+    world.get(
+        feet[0].floor() as i32,
+        (feet[1] - 0.001).floor() as i32 - 1,
+        feet[2].floor() as i32,
+    ) == Block::SlimeBlock
 }

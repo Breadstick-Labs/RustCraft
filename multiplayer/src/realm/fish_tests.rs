@@ -2,7 +2,7 @@
 //! decoder accepting a prefix would mask an accidental protocol change.
 use super::*;
 use crate::{
-    FISH_PROTOCOL, QUARRY_PROTOCOL, Request, TIMBER_PROTOCOL, WALL_PROTOCOL,
+    ELIXIR_PROTOCOL, FISH_PROTOCOL, QUARRY_PROTOCOL, Request, TIMBER_PROTOCOL, WALL_PROTOCOL,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
@@ -59,7 +59,8 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (QUARRY_PROTOCOL, ItemSet::Current),
+        (ELIXIR_PROTOCOL, ItemSet::Current),
+        (QUARRY_PROTOCOL, ItemSet::Quarry),
         (TIMBER_PROTOCOL, ItemSet::Timber),
         (FISH_PROTOCOL, ItemSet::Fish),
         (WALL_PROTOCOL, ItemSet::Walls),
@@ -70,10 +71,13 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         assert_eq!(item_set(wire), set);
         assert_eq!(crate::supports_horses(wire), set.supports_horses());
         assert!(crate::supports_emeralds(wire));
-        assert_eq!(crate::supports_quarry(wire), wire == QUARRY_PROTOCOL);
+        assert_eq!(
+            crate::supports_quarry(wire),
+            matches!(wire, QUARRY_PROTOCOL | ELIXIR_PROTOCOL)
+        );
         assert_eq!(
             set.supports_timber(),
-            matches!(wire, TIMBER_PROTOCOL | QUARRY_PROTOCOL)
+            matches!(wire, TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL)
         );
         for stack in rustcraft_survival::creative::search("")
             .map(|(_, s, _)| s)
@@ -91,7 +95,10 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         }
         assert_eq!(
             set.supports_fish(),
-            matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL)
+            matches!(
+                wire,
+                FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL
+            )
         );
         for meta in 0..=8 {
             let wall = Stack {
@@ -104,7 +111,11 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                 set.allows(wall),
                 matches!(
                     set,
-                    ItemSet::Walls | ItemSet::Fish | ItemSet::Timber | ItemSet::Current
+                    ItemSet::Walls
+                        | ItemSet::Fish
+                        | ItemSet::Timber
+                        | ItemSet::Quarry
+                        | ItemSet::Current
                 )
             );
         }
@@ -116,6 +127,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | ItemSet::Walls
                     | ItemSet::Fish
                     | ItemSet::Timber
+                    | ItemSet::Quarry
                     | ItemSet::Current
             )
         );
@@ -125,7 +137,10 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         {
             assert_eq!(
                 set.allows(stack),
-                matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL),
+                matches!(
+                    wire,
+                    FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL
+                ),
                 "{stack:?}"
             );
         }

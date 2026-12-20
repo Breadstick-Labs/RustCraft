@@ -65,7 +65,7 @@ impl Brain {
         if !s.ridden
             && let Some(player) = s.visible_player(w, 9., |p| {
                 if me.kind == Horse {
-                    p.held == 322
+                    matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT)
                 } else {
                     me.kind.accepts_food(p.held)
                 }

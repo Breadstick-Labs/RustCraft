@@ -112,7 +112,7 @@ impl HarvestRoll {
         let rank = if silk { 0 } else { spells.level(35).min(3) };
         let fortune = u64::from(rank);
         let roll = match block {
-            31 | 32 | 59 | 104 | 105 | 115 => self.plant,
+            31 | 32 | 59 | 104 | 105 | 115 | 180 => self.plant,
             _ => self.ordinary,
         };
         match block {
@@ -144,6 +144,7 @@ impl HarvestRoll {
             }
             32 if stack.id == 280 => stack.count = (roll % 3) as u8,
             59 if age == 7 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
+            180 if age == 7 => stack.count = 2 + Self::successes(roll, 3 + rank, 4, 7),
             73 | 74 => stack.count += (roll % (2 + fortune)) as u8,
             89 | 103 => {
                 let (spread, cap) = if block == 89 { (3, 4) } else { (5, 9) };

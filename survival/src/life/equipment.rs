@@ -1,6 +1,7 @@
 use super::*;
+pub(super) mod conditions;
 use crate::{
-    alchemy::{BrewingStand, Dose, Effect, active_effects, add_effect, age_effects, dose},
+    alchemy::{BrewingStand, Dose, Effect, Formula, active_effects, add_effect, age_effects},
     enchant,
 };
 use rustcraft_voxel::{Generator, portals};
@@ -47,7 +48,8 @@ pub fn cauldron_hint(block: Block, hand: Stack, press: &str) -> Option<String> {
 #[serde(default)]
 pub struct Gear {
     pub levels: u32,
-    armor_remainder: u8,
+    #[serde(rename = "armor_remainder", with = "conditions::stored")]
+    remainders: conditions::Remainders,
     pub progress: u32,
     pub nonce: u64,
     pub offers: [u8; 3],
@@ -118,8 +120,8 @@ impl Gear {
         }
         let damage = if physical {
             let numerator = u16::from(damage) * u16::from(25 - self.armor_points())
-                + u16::from(self.armor_remainder);
-            self.armor_remainder = (numerator % 25) as u8;
+                + u16::from(self.remainders.armor);
+            self.remainders.armor = (numerator % 25) as u8;
             for piece in &mut self.armor {
                 wear_tool(piece, u16::from((damage / 4).max(1)));
             }
@@ -134,7 +136,8 @@ impl Gear {
                 2 * self.armor_enchantment(special)
             })
         .min(20);
-        (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8
+        let remaining = (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8;
+        self.resistance(remaining)
     }
     pub fn strength(&self) -> u8 {
         self.active(Effect::Strength).map_or(0, |n| 3 * (n + 1))
@@ -146,7 +149,7 @@ impl Gear {
         let slow = self
             .active(Effect::Slowness)
             .map_or(0., |n| 0.15 * f32::from(n + 1));
-        (1. + speed - slow).max(0.1)
+        (1. + speed - slow).max(0.1) * (1. - f32::from(self.frost()) / 280.)
     }
 }
 impl Explorer {
@@ -160,7 +163,9 @@ impl Explorer {
         };
         if let Some(before) = &self.gear.stand
             && before.bottles.iter().flatten().any(|&s| {
-                crate::alchemy::bottle_meta(s).and_then(dose).is_some()
+                crate::alchemy::flask(s)
+                    && Formula::read(s)
+                        .is_some_and(|(formula, form)| formula.doses(form).next().is_some())
                     && copies(before, s) > copies(stand, s)
             })
         {
@@ -186,6 +191,9 @@ impl Explorer {
             damage
         };
         let accepted = self.vitals.accept_hit(damage, physical);
+        if accepted > 0 {
+            self.gear.infested_hit(self.owner, self.vitals.health);
+        }
         let damage = self.gear.reduce_damage(accepted, protection, physical);
         self.vitals.lose_health(damage);
         accepted > 0
@@ -200,13 +208,13 @@ impl Explorer {
             return;
         }
         match d.effect {
-            Effect::Healing => self.vitals.heal(6 << d.amplifier),
+            Effect::Healing => self.vitals.heal(4 << d.amplifier),
             Effect::Harming => {
                 if self.mode != crate::progress::Mode::Creative {
-                    self.vitals.hit(6 << d.amplifier);
+                    self.hurt(6 << d.amplifier, 0, false);
                 }
             }
-            _ => add_effect(&mut self.gear.effects, d),
+            _ => self.gear.absorb(d, true),
         }
     }
 }
@@ -291,19 +299,30 @@ impl Life {
         }
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
+        self.tick_body_effects(a, feet, false);
+    }
+    pub(super) fn tick_body_effects(&mut self, a: &mut Explorer, feet: Point, hot: bool) {
         let creative = a.mode == crate::progress::Mode::Creative;
+        let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0);
         if !creative {
+            if damage > 0 {
+                a.hurt(damage, 0, false);
+            }
+            let mut poisoned = false;
             for d in active_effects(&a.gear.effects) {
                 match d.effect {
                     Effect::Hunger => a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier))),
                     Effect::Regeneration if d.pulse(50) => a.vitals.heal(1),
-                    Effect::Poison if d.pulse(25) && a.vitals.health > 1 => a.vitals.hit(1),
+                    Effect::Poison if d.pulse(25) && a.vitals.health > 1 => poisoned = true,
                     _ => {}
                 }
             }
+            if poisoned {
+                a.hurt(1, 0, false);
+            }
         }
         let fireproof = a.gear.active(Effect::FireResistance).is_some();
-        age_effects(&mut a.gear.effects);
+        a.gear.age();
         if !creative && !fireproof {
             for hit in &self.impacts {
                 if !self.rules.pvp && hit.owner.is_some_and(|owner| owner != a.owner) {
@@ -327,6 +346,8 @@ impl Life {
             }
         }
     }
+    // Launch-era test fixtures predate tagged in-flight contents.
+    #[cfg(test)]
     pub(super) fn throw_bottle(&mut self, start: Point, dir: Point, meta: u16, owner: Option<u64>) {
         let id = self.throw_item(start, dir, 373, owner);
         self.alchemy.bottles.insert(id, meta);
@@ -359,6 +380,7 @@ impl Life {
         aim: Aim,
         cmd: Option<Command>,
         out: &mut Outcome,
+        player: Option<&Player>,
     ) -> bool {
         let slot = aim.slot;
         let held = a.pack.items.belt[slot];
@@ -434,18 +456,27 @@ impl Life {
             (Station::Closed, Some(Command::Use)) => {}
             _ => return false,
         }
+        if self.bottle_dragon_breath(a, aim) {
+            return true;
+        }
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
             if a.item_set.supports_timber()
                 && block == Block::Dirt
                 && p[1] >= h[1]
-                && held.is_some_and(|s| s.id == 373 && matches!(s.meta, 0 | 16384) && s.valid())
+                && let Some(water) = held
+                && a.item_set.allows(water)
+                && water.valid()
+                && matches!(
+                    (water.id, water.meta),
+                    (373, 0 | 16384) | (crate::alchemy::LINGERING, 0)
+                )
                 && self.change(w, h, Block::Mud)
             {
                 if a.mode != crate::progress::Mode::Creative {
                     a.pack.items.belt[slot] = Some(Stack::one(374));
                 }
-                a.journal.use_item(373);
+                a.journal.use_item(water.id);
                 out.changed = Some(h);
                 a.interaction.tell(Feedback::PouredWater, self.time);
                 return true;
@@ -591,15 +622,18 @@ impl Life {
                 _ => {}
             }
         }
-        if let Some(meta) = held.and_then(crate::alchemy::splash_meta) {
-            self.throw_bottle(
-                [aim.feet[0], aim.feet[1] + 1.5, aim.feet[2]],
-                aim.direction,
-                meta,
-                Some(a.owner),
-            );
-            a.pack.items.belt[slot] = None;
-            a.journal.use_item(373);
+        if let Some(bottle) = held.filter(|s| crate::alchemy::throwable(*s)) {
+            let player = player.filter(|p| p.feet == aim.feet);
+            let mut source = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+                p.eye().to_array()
+            });
+            source[1] -= 0.1;
+            let motion = player.map_or([0.; 3], Player::throw_motion);
+            self.cast_bottle(source, aim.direction, bottle, Some(a.owner), motion);
+            if a.mode != crate::progress::Mode::Creative {
+                a.pack.items.belt[slot] = None;
+                a.journal.use_item(bottle.id);
+            }
             return true;
         }
         false

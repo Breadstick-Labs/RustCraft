@@ -12,6 +12,7 @@ pub(super) struct Entry {
     pub stack: Stack,
     pub key: String,
     pub name: String,
+    compact: Option<String>,
     pub creative: bool,
     pub block: Option<Block>,
     pub tiles: Tiles,
@@ -61,7 +62,7 @@ impl Tiles {
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 149 | 235)
+                        || matches!(b.launch_id(), 149 | 180 | 181 | 235)
                         || crate::textures::timber::selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
@@ -71,6 +72,7 @@ impl Tiles {
                     b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
                     b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
+                    b if matches!(b.launch_id(), 180 | 181) => "textures::garden",
                     b if b.launch_id() == 235 => "textures::glaze",
                     b if crate::textures::masonry::selector(b, 0).is_some() => "textures::masonry",
                     Block::StandingSign | Block::WallSign => "field_art::sign_board",
@@ -89,6 +91,8 @@ impl Tiles {
                 50 => Some(["Wood", "Light", "Band"]),
                 117 => Some(["Side", "Arms", "Stone"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
+                180 => Some(["Shoots", "Shoots", "Shoots"]),
+                181 => Some(["Side", "Top", "Base"]),
                 54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
                 64 | 71 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 => Some(["Lower", "Upper", "Edge"]),
@@ -131,7 +135,41 @@ fn automatic(block: Block) -> Block {
     }
 }
 
+// Keep delivery and grade visible even when the full label also lists
+// every effect, amplifier and duration. Old stand outputs can share a
+// formula and still have separate serialized identities.
+fn formula_name(stack: Stack) -> Option<String> {
+    use alchemy::{Delivery, Formula, Grade};
+
+    let (mix, delivery) = Formula::read(stack)?;
+    let form = match delivery {
+        Delivery::Drink => "Drink",
+        Delivery::Splash => "Splash",
+        Delivery::Lingering => "Lingering",
+        Delivery::Tipped => "Arrow",
+    };
+    let prefix = match mix.grade() {
+        Grade::Base => "",
+        Grade::Long => "Long ",
+        Grade::Strong => "Strong ",
+    };
+    let kind = mix.kind().name().trim_start_matches("the ");
+    let mut label = format!("{form} · {prefix}{kind}");
+    if mix.stack(delivery) != stack {
+        label.push_str(&format!(" #{}", stack.meta));
+    }
+    Some(label)
+}
+
 impl Entry {
+    pub fn list_name(&self) -> &String {
+        self.compact.as_ref().unwrap_or(&self.name)
+    }
+
+    pub(super) fn has_set(&self) -> bool {
+        (298..=317).contains(&self.stack.id)
+    }
+
     // Preserve the damage used by existing review sheets. The last
     // surviving damage value is one less than the number of points.
     pub fn slot_sample(&self) -> Stack {
@@ -150,9 +188,8 @@ impl Entry {
 
     pub fn matches(&self, query: &str) -> bool {
         if query.starts_with('#') {
-            state_query(query).is_some_and(|state| {
-                self.stack.id == state.launch_id() && self.stack.meta == u64::from(state.variant())
-            })
+            state_query(query)
+                .is_some_and(|state| (self.stack.id, self.stack.meta) == material_key(state))
         } else if query.contains(':') {
             self.key == query || self.tiles.matches(query)
         } else if let Ok(id) = query.parse::<u16>() {
@@ -220,6 +257,16 @@ impl State {
     }
 }
 
+// Every carrot age is planted and picked as the same carrot. Age
+// belongs to the block state and is never a separate inventory stack.
+fn material_key(block: Block) -> (u16, u64) {
+    if block.launch_id() == 180 {
+        (alchemy::CARROT, 0)
+    } else {
+        (block.launch_id(), u64::from(block.variant()))
+    }
+}
+
 pub(super) fn states(items: &[Entry]) -> Vec<State> {
     Block::ALL
         .iter()
@@ -228,7 +275,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             let mut caption = format!("#{}", block.state_id());
             let mut search = name.to_lowercase();
             let item = (block != Block::Air).then(|| {
-                let key = (block.launch_id(), u64::from(block.variant()));
+                let key = material_key(block);
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
                     .expect("each state has a material stack");
@@ -327,12 +374,14 @@ pub(super) fn items() -> Vec<Entry> {
         Block::ALL
             .iter()
             .filter(|b| **b != Block::Air)
-            .map(|b| (b.launch_id(), u64::from(b.variant()))),
+            .copied()
+            .map(material_key),
     );
     keys.extend(RECIPES.iter().map(|r| (r.output.id, r.output.meta)));
     keys.extend(SMELTING.iter().map(|(_, s)| (s.id, s.meta)));
     // Walk the actual stand transitions, including base, extended, strong
-    // and splash bottles. The creative palette omits brewing results.
+    // and splash bottles. The palette lists current formulas, but a save
+    // can still have the original aliases.
     let mut bottles = vec![0];
     let mut seen = BTreeSet::from([0]);
     while let Some(meta) = bottles.pop() {
@@ -359,8 +408,10 @@ pub(super) fn items() -> Vec<Entry> {
             });
             let key = format!("{id}:{meta}");
             let name = labels::name(Some(stack));
+            let compact = formula_name(stack);
             let search = format!(
-                "{name} {} {}",
+                "{name} {} {} {}",
+                compact.as_deref().unwrap_or_default(),
                 def.name,
                 block.map_or(String::new(), |b| format!("{b:?}"))
             )
@@ -369,6 +420,7 @@ pub(super) fn items() -> Vec<Entry> {
                 stack,
                 key,
                 name,
+                compact,
                 tiles: Tiles::new(Some(stack), block.map(automatic).or_else(|| cargo(stack))),
                 creative: palette.contains(&(id, meta)),
                 block,
@@ -381,6 +433,42 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formula_rows_identify_both_grade_and_delivery_without_a_tooltip() {
+        use alchemy::{Delivery, Formula, Grade};
+
+        let entries = items();
+        let mut names = BTreeSet::new();
+        for entry in &entries {
+            let Some((mix, delivery)) = Formula::read(entry.stack) else {
+                continue;
+            };
+            let name = entry.list_name();
+            let grade = match mix.grade() {
+                Grade::Base => "",
+                Grade::Long => "Long ",
+                Grade::Strong => "Strong ",
+            };
+            let form = match delivery {
+                Delivery::Drink => "Drink",
+                Delivery::Splash => "Splash",
+                Delivery::Lingering => "Lingering",
+                Delivery::Tipped => "Arrow",
+            };
+            let kind = mix.kind().name().trim_start_matches("the ");
+            let suffix = if mix.stack(delivery) == entry.stack {
+                String::new()
+            } else {
+                format!(" #{}", entry.stack.meta)
+            };
+            assert_eq!(name, &format!("{form} · {grade}{kind}{suffix}"));
+            assert!(entry.matches(&name.to_lowercase()));
+            assert_eq!(entry.name, labels::name(Some(entry.stack)));
+            assert!(names.insert(name), "{name}");
+        }
+        assert_eq!(names.len(), 216);
+    }
 
     #[test]
     fn state_rows_keep_the_serialized_id_and_exact_variant_separate() {
@@ -473,7 +561,8 @@ mod tests {
         assert_eq!(find("sprite:22"), ["278:0"]);
         assert_eq!(find("sprite:151"), ["302:0", "303:0", "304:0", "305:0"]);
         let materials: BTreeSet<_> = entries.iter().filter_map(|e| e.tiles.worn).collect();
-        assert_eq!(materials.len(), 5);
+        assert_eq!(materials.len(), 6);
+        assert_eq!(find("sprite:526"), ["588:0"]);
         assert!(
             entries
                 .iter()
@@ -539,6 +628,14 @@ mod tests {
                         [51; 3]
                     })
                 );
+            } else if matches!(block.launch_id(), 180 | 181) {
+                assert_eq!(tiles.procedural, Some("textures::garden"));
+                let source = if block.launch_id() == 180 {
+                    [177; 3]
+                } else {
+                    [60, 61, 62]
+                };
+                assert_eq!(tiles.terrain, Some(source));
             } else if block.launch_id() == 235 {
                 assert_eq!(tiles.procedural, Some("textures::glaze"));
                 assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));
@@ -682,9 +779,21 @@ mod tests {
         for &(id, meta) in creative::PALETTE {
             assert!(keys.contains(&(id, u64::from(meta))));
         }
+        assert!(!keys.iter().any(|(id, _)| *id == 180));
+        let mut carrots = 0;
         for b in &Block::ALL[1..] {
-            assert!(keys.contains(&(b.launch_id(), u64::from(b.variant()))));
+            if b.launch_id() == 180 {
+                let entry = entries
+                    .iter()
+                    .find(|e| e.matches(&format!("#{}", b.state_id())))
+                    .unwrap();
+                assert_eq!((entry.stack.id, entry.stack.meta), (585, 0));
+                carrots += 1;
+            } else {
+                assert!(keys.contains(&(b.launch_id(), u64::from(b.variant()))));
+            }
         }
+        assert_eq!(carrots, 8);
         for meta in 0..=u16::MAX {
             if alchemy::dose(meta).is_some() {
                 assert!(keys.contains(&(373, meta.into())), "missing {meta}");

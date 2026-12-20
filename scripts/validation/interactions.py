@@ -34,7 +34,7 @@ def validate_ranch(cases):
 
 
 def validate_farm_pairs(cases):
-    feeds = ("Cow/296", "Mooshroom/296", "Pig/296", "Sheep/124", "Sheep/296",
+    feeds = ("Cow/296", "Mooshroom/296", "Pig/296", "Pig/585", "Sheep/124", "Sheep/296",
              "Chicken/295", "Chicken/296", "Chicken/361", "Chicken/362")
     modes = ("Survival", "Creative", "Hardcore")
     rows = cases.get("farm_pair", {})
@@ -42,7 +42,8 @@ def validate_farm_pairs(cases):
             ("/".join(parts) for parts in product(feeds, modes, ("lane", "gate"))))
     for key, row in rows.items():
         _, item, mode, _ = key.split("/")
-        hand = dict(id=int(item), count=3 if mode == "Creative" else 1, meta=0)
+        hand = dict(id=int(item), count=3 if mode == "Creative" else 1,
+                    meta={"elixir_item": 0} if item == "585" else 0)
         expect(row, f"farm_pair/{key}", separated=True, hand=hand, parents=2, young=1)
 
 
@@ -97,6 +98,19 @@ def validate_direct_meals(cases):
     for meta in cases["bottle"]:
         if not int(meta) & 0x4000:
             servings["373:" + meta] = [0, 374, 1]
+    for key, facts in cases.get("elixir", {}).items():
+        if facts["form"] == "Drink":
+            servings[key.replace("/", ":")] = [0, 374, 1]
+    if "elixir" in cases:
+        saved = cases.get("serving_stack", {})
+        require("serving_stack", saved.keys(), servings.keys())
+        for key in servings:
+            item, meta = map(int, key.split(":"))
+            if 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
+                meta = dict(aquatic_item=meta)
+            elif item in (584, 585) or (item == 373 and meta >> 12 == 1):
+                meta = dict(elixir_item=meta)
+            expect(saved[key], f"serving_stack/{key}", id=item, meta=meta, count=1)
     rows = cases.get("direct_meal", {})
     require("direct_meal", rows.keys(), targets)
     for key, row in rows.items():

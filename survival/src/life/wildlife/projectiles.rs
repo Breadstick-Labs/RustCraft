@@ -157,7 +157,9 @@ impl Life {
                 .iter_mut()
                 .find(|e| e.id == id && e.health > 0)
             {
-                e.health = e.health.saturating_sub(if arrow { 4 } else { 2 });
+                e.health = e
+                    .health
+                    .saturating_sub(self.alchemy.damage(e, if arrow { 4 } else { 2 }));
                 if e.health == 0 && arrow {
                     let point = e.at;
                     let disc = 2256 + (mix(w.seed() ^ self.time ^ id) % 11) as u16;
@@ -179,7 +181,14 @@ impl Life {
                 }
                 Action::Blast(id, point, power) => {
                     // Self-detonation consumes the source without a combat drop.
-                    self.entities.retain(|e| e.id != id);
+                    self.entities.retain(|e| {
+                        if e.id == id {
+                            self.alchemy.detonation(e);
+                            false
+                        } else {
+                            true
+                        }
+                    });
                     let blast = self.machines.detonate(w, point, power, self.time);
                     self.apply_blast(w, blast);
                 }

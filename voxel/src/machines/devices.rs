@@ -1,4 +1,6 @@
 use super::*;
+#[path = "slime.rs"]
+mod slime;
 
 impl Machines {
     pub(super) fn transition(&mut self, w: &mut World, p: Cell, id: u16, on: bool, time: u64) {
@@ -96,7 +98,7 @@ impl Machines {
         b.is_fluid()
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158)
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -185,6 +187,15 @@ impl Machines {
                 if block == Block::Air || Self::displaced(block) {
                     break (block != Block::Air).then_some((q, block));
                 }
+                if block == Block::SlimeBlock {
+                    if !self.move_slime(w, p, true, time, push) {
+                        return false;
+                    }
+                    self.write(w, head, Block::piston_head(d));
+                    self.emit(time, p, DeviceSound::Piston(true));
+                    self.wake(head);
+                    return true;
+                }
                 if n == 12 || !self.movable(q, block) {
                     return false;
                 }
@@ -227,7 +238,11 @@ impl Machines {
                 // never sticks to the retracting head.
                 let block = read(w, from);
                 if block.launch_id() != 235 && self.movable(from, block) {
-                    if block.launch_id() == 171 && d == [0, 1, 0] {
+                    if block == Block::SlimeBlock {
+                        // A blocked pull leaves the assembly in place. The
+                        // piston itself can always retract its head.
+                        self.move_slime(w, p, false, time, push);
+                    } else if block.launch_id() == 171 && d == [0, 1, 0] {
                         // A downward pull releases the carpet as an item.
                         self.write(w, from, Block::Air);
                         self.effects.push(Effect::Unmounted { at: from, block });

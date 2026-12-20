@@ -72,6 +72,7 @@ impl Life {
                 self.burning.remove(&id);
                 self.creature_recovery.remove(&id);
                 self.brains.remove(&id);
+                self.alchemy.infect(id);
                 entity.body = Body::Creature(Pigman);
                 entity.health = Pigman.max_hp();
                 continue;
@@ -79,7 +80,7 @@ impl Life {
             if kind == Creeper {
                 self.charged_creepers.insert(id);
             }
-            entity.health = entity.health.saturating_sub(5);
+            entity.health = entity.health.saturating_sub(self.alchemy.damage(entity, 5));
             if !kind.fireproof() {
                 self.burning.insert(id, self.time + 60);
             }
@@ -90,6 +91,7 @@ impl Life {
     /// are resolved by the caller. Environmental losses have no owner.
     pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
         let id = e.id;
+        self.alchemy.shed(&e);
         // Keep the markings on the short defeat animation. Losing the
         // side channel here would also invalidate the whole client frame.
         if let Some(crate::fish::Fish::Tropical(fish)) = self.fish_at(&e) {

@@ -80,7 +80,11 @@ fn each_bottle_accepts_exactly_its_registered_ingredients() {
                 ..Default::default()
             };
             stand.tick();
-            assert_eq!(stand.remaining > 0, product.is_some());
+            let live = super::brew(bottle(meta).unwrap(), def.id);
+            assert_eq!(stand.remaining > 0, live.is_some());
+            if let Some(old) = product {
+                assert_eq!(live, bottle(old));
+            }
             assert_eq!(stand.ingredient, Some(Stack::one(def.id)));
             if product.is_some() {
                 accepted.push(def.id);
@@ -109,10 +113,16 @@ fn every_timed_drink_expires_in_each_mode_across_reload() {
         slot: 0,
         can_place: false,
     };
-    for &(meta, _, ticks, _) in launch::EFFECTS.iter().chain(BREATHING) {
-        let Some(effect) = dose(meta).filter(|d| !d.splash && d.ticks > 1) else {
+    for &(meta, _, measured, _) in launch::EFFECTS.iter().chain(BREATHING) {
+        let Some(effect) = live_dose(meta).filter(|d| !d.splash && d.ticks > 1) else {
             continue;
         };
+        let ticks = match meta {
+            8257 | 8260 => 1800, // Extended Regeneration and Poison
+            8228 => 432,         // Poison II
+            _ => measured,
+        };
+        assert_eq!(effect.ticks, ticks);
         for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
             let mut a = Explorer::default();
             a.mode = mode;
@@ -153,7 +163,7 @@ fn every_timed_drink_expires_in_each_mode_across_reload() {
                 "timed_drink",
                 format!("{mode:?}/{meta}"),
                 json!({
-                    "ticks":life.time - applied,"remaining":a.gear.effects.len(),"saved":true,
+                    "measured_ticks":measured,"ticks":life.time - applied,"remaining":a.gear.effects.len(),"saved":true,
                     "health":a.vitals.health,"speed_after":a.gear.speed()
                 }),
             );
@@ -218,5 +228,11 @@ fn creative_and_survival_see_the_same_stand_without_clicking() {
     }
 }
 
+fn live_dose(meta: u16) -> Option<super::Dose> {
+    let (formula, form) = super::Formula::read(bottle(meta)?)?;
+    formula.doses(form).next()
+}
+
 mod drinks;
+mod live;
 mod stand;

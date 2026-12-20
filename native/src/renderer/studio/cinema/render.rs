@@ -92,6 +92,7 @@ impl Renderer {
             village: None,
             horses: None,
             fish: Some(&scene.fish),
+            elixirs: None,
             notes: &[],
             listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
             view_yaw: 0.,
@@ -239,6 +240,7 @@ impl Renderer {
             daylight,
             hand,
             player_offset: None,
+            vision: Default::default(),
             clouds: true,
             medium: take
                 .world

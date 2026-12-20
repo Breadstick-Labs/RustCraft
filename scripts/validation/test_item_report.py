@@ -478,6 +478,26 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "successful simulation"):
             self.match(sim)
 
+    def test_current_throws_keep_the_historical_bottles_and_drink_poses(self):
+        sim = self.simulation()
+        cases, items = sim["cases"], self.catalog["items"]
+        cases.update(meal_cue={}, bottle_use={"Survival/0": dict(meta=0, ticks=32)},
+                     elixir={"373/0": dict(form="Drink"), "373/16384": dict(form="Splash"),
+                             "373/4102": dict(form="Drink"), "373/20486": dict(form="Splash")},
+                     elixir_use={"373/4102": dict(ticks=32), "373/20486": dict(ticks=3)})
+        items["373:0"]["meal"] = {"tick": 16}
+        items["373:4102"] = {"creative": False, "meal": {"tick": 16}}
+        with self.assertRaisesRegex(ValueError, "Missing .*373:20486"):
+            self.match(sim)
+        items["373:20486"] = {"creative": True}
+        self.match(sim)
+        items["373:20486"]["meal"] = {"tick": 1}
+        with self.assertRaisesRegex(ValueError, "extra .*373:20486"):
+            self.match(sim)
+        del items["373:20486"]["meal"], cases["elixir"]["373/0"]
+        with self.assertRaisesRegex(ValueError, "Missing historical"):
+            self.match(sim)
+
     def test_hold_poses_follow_the_simulated_duration_and_exclude_thrown_bottles(self):
         sim = self.simulation()
         sim["cases"].update(meal_cue={

@@ -6,7 +6,7 @@ struct View {
     selection: vec4<f32>,  // targeted block, presence
     light: vec4<f32>,      // source center, presence
     realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
-    range_data: vec4<f32>, // view distance, actor interpolation, camera medium, clouds
+    range_data: vec4<f32>, // view distance, actor interpolation, camera medium, cloud and night vision flags
     box_min: vec4<f32>,    // picking bounds in world space
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
@@ -65,6 +65,42 @@ fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface 
     return out;
 }
 
+// Draw the marked bodies at the front of the world range, behind the
+// first-person hand. Center samples keep the current color and occupy
+// the nearer depth. Only the outer edge of the four offset samples
+// can pass the depth test. All copies follow the animated skeleton.
+fn projected_rim(s: Surface, copy: u32) -> Surface {
+    var out = s;
+    var shift = vec2(0.);
+    switch copy {
+        case 1u: { shift.x = -1.; }
+        case 2u: { shift.x = 1.; }
+        case 3u: { shift.y = -1.; }
+        case 4u: { shift.y = 1.; }
+        default: {}
+    }
+    let rows = transpose(camera.view_proj);
+    let inv_aspect = length(rows[0].xyz) / length(rows[1].xyz);
+    let delta = shift * vec2(inv_aspect, 1.) * (fract(camera.range_data.w) * s.clip.w);
+    let depth = select(0.0201, 0.0202, copy != 0u) * s.clip.w;
+    let visible = s.clip.z >= 0. && s.clip.z <= s.clip.w;
+    out.clip = vec4(s.clip.xy + delta, select(s.clip.z, depth, visible), s.clip.w);
+    out.ambient = select(0., 1., copy != 0u);
+    return out;
+}
+
+@fragment
+fn glow_material(s: Surface) -> @location(0) vec4<f32> {
+    let tile = s.tile & TILE_MASK;
+    if tile >= 400u && tile < 434u {
+        _ = skin_color(s, i32(tile - 400u));
+    }
+    if tile == 480u && textureLoad(items, vec2<i32>(floor(s.color.xy)), 0).a < 0.5 {
+        discard;
+    }
+    return vec4(1., 0.985, 0.91, s.ambient);
+}
+
 @vertex
 fn creature(
     @builtin(vertex_index) vertex: u32,
@@ -76,6 +112,36 @@ fn creature(
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
+) -> Surface {
+    return creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing);
+}
+
+@vertex
+fn glow_creature(
+    @builtin(instance_index) copy: u32,
+    @builtin(vertex_index) vertex: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) part: u32,
+    @location(3) at: vec3<f32>,
+    @location(4) lighting: u32,
+    @location(5) previous: vec3<f32>,
+    @location(6) stride: f32,
+    @location(7) facing: vec2<f32>,
+) -> Surface {
+    return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing), copy);
+}
+
+fn creature_surface(
+    vertex: u32,
+    pos: vec3<f32>,
+    color: vec3<f32>,
+    part: u32,
+    at: vec3<f32>,
+    lighting: u32,
+    previous: vec3<f32>,
+    stride: f32,
+    facing: vec2<f32>,
 ) -> Surface {
     let joint = part & 255u;
     let size = select(1., 0.58, (lighting & 1024u) != 0u);
@@ -254,6 +320,26 @@ fn actor(
     @location(1) color: vec3<f32>,
     @location(2) tile: u32,
 ) -> Surface {
+    return actor_surface(vertex, pos, color, tile);
+}
+
+@vertex
+fn glow_actor(
+    @builtin(instance_index) copy: u32,
+    @builtin(vertex_index) vertex: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) tile: u32,
+) -> Surface {
+    return projected_rim(actor_surface(vertex, pos, color, tile), copy);
+}
+
+fn actor_surface(
+    vertex: u32,
+    pos: vec3<f32>,
+    color: vec3<f32>,
+    tile: u32,
+) -> Surface {
     var at = pos;
     // Indices start at one. A solid-color vertex may have all bits set.
     let index = (tile >> 20u) & 1023u;
@@ -374,6 +460,10 @@ fn quarry(tile: u32) -> bool {
     return tile >= 720u && tile <= 848u;
 }
 
+fn garden(tile: u32) -> bool {
+    return tile >= 864u && tile <= 870u;
+}
+
 fn stonecutter(tile: u32) -> bool {
     return tile >= 517u && tile <= 523u;
 }
@@ -381,7 +471,7 @@ fn stonecutter(tile: u32) -> bool {
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile);
+    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile);
 }
 
 fn block_color(
@@ -396,7 +486,9 @@ fn block_color(
     let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
-    if id == 59u && (s.tile & MINIATURE) == 0u {
+    let shoots = garden(tile) && tile <= 867u;
+    let slime = garden(tile) && tile >= 868u;
+    if (id == 59u || shoots) && (s.tile & MINIATURE) == 0u {
         uv.y -= 1. / 16.;
     }
     if id == 18u && (s.tile & MINIATURE) == 0u {
@@ -417,6 +509,9 @@ fn block_color(
     } else if timber(tile) || canopy(tile) {
         // Six timber and six foliage, root and fungus rows follow the workshop at y=432.
         origin.y -= 80;
+    } else if garden(tile) {
+        // The crop and gel share a final row after the material sheets.
+        origin = vec2<i32>(i32(tile - 864u) * 16, i32(textureDimensions(atlas, 0).y) - 16);
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
@@ -441,8 +536,8 @@ fn block_color(
     // the painted frame and glints there, like clear glass.
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
     let stained = blend && dyed_glass;
-    let opacity = select(1., (87. + 138. * texel.a) / 255., stained);
-    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && slime);
+    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || shoots || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -463,7 +558,8 @@ fn block_color(
         mix(s.color * tint, vec3<f32>(face), glint),
         (s.tile & VARIANT_TINT) != 0u,
     );
-    var result = mix(base, color * (1. + mottling), texel.a * (1. - smoothstep(36., 95., dist)));
+    let weight = select(texel.a, 1., slime);
+    var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
     if tile == 186u && texel.r - texel.b > 0.35 {
         let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
         result *= 0.95 + coal * 0.36;
@@ -595,8 +691,14 @@ fn outline_fragment() -> @location(0) vec4<f32> {
     return vec4(0.025, 0.02, 0.035, 0.56);
 }
 
+// Preserve highlights, material hues and the difference between
+// light levels. Night Vision illuminates the view without changing time.
+fn vision(level:f32)->f32 {
+    return select(level, 0.76 + 0.24 * level, camera.range_data.w >= 2.);
+}
+
 fn fluid_haze() -> vec3<f32> {
-    let water = vec3(0.025, 0.22, 0.32) * (0.25 + camera.eye.w * 0.75);
+    let water = vec3(0.025, 0.22, 0.32) * (0.25 + vision(camera.eye.w) * 0.75);
     return select(water, vec3(0.86, 0.21, 0.035), camera.range_data.z > 1.5);
 }
 
@@ -607,7 +709,7 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
         let light = max(f32(s.light & 15u), f32(s.light >> 4u) * camera.eye.w) / 15.;
         let brightness = select(0.17 + 0.83 * light, 1., lava || s.light > 255u);
         let transmission = exp2(-dist * select(0.13, 1.6, lava));
-        return vec4(mix(fluid_haze(), base * tint * brightness, transmission), 1.);
+        return vec4(mix(fluid_haze(), base * tint * vision(brightness), transmission), 1.);
     }
     if camera.realm.x > 0.5 {
         let nether = camera.realm.x < 1.5;
@@ -615,7 +717,8 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
         let glow = select(select(f32(s.light & 15u) / 15., 0.7, s.light > 255u), 1., s.light == 512u);
         let ambient = select(0.56, 0.34, nether);
         let mist = smoothstep(20., select(100., 62., nether), dist) * 0.95;
-        return vec4(mix(base * mix(ambient, 1., glow), fog, mist), 1.);
+        let fog_lit = select(vec3(0.71, 0.56, 0.83), vec3(0.91, 0.21, 0.10), nether);
+        return vec4(mix(base * vision(mix(ambient, 1., glow)), select(fog, fog_lit, camera.range_data.w >= 2.), mist), 1.);
     }
 
     let glow = camera.light.w * clamp(1. - distance(s.pos, camera.light.xyz) / 12., 0., 1.);
@@ -624,7 +727,8 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     let warm = vec3(1., 0.855, 0.665);
     let brightness = 0.045 + 0.955 * max(vec3(daylight), warm * lamplight);
     let ambient = select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
-    let lit = base * select(ambient, vec3(1.), s.light == 512u);
+    let bright = select(ambient, 0.76 + ambient * 0.24, camera.range_data.w >= 2.);
+    let lit = base * select(bright, vec3(1.), s.light == 512u);
     let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
     return vec4(mix(lit, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
 }
@@ -663,7 +767,8 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let day = select(0.22 + 0.78 * camera.eye.w * pow(sky, 1.45), 0.64, camera.realm.x > 0.5);
     let ambient = max(vec3(day), vec3(1., 0.87, 0.7) * pow(torch, 1.25));
     let shade = 0.74 + 0.26 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
-    return vec4(base * shade * ambient, alpha);
+    let bright = select(ambient, 0.76 + ambient * 0.24, camera.range_data.w >= 2.);
+    return vec4(base * shade * bright, alpha);
 }
 
 // Keep the general terrain/item material independent of creature shading.
@@ -817,7 +922,7 @@ fn sky(s: Sky) -> @location(0) vec4<f32> {
             select(0., 0.87, lit) * min(1., camera.realm.z),
         );
     }
-    if camera.range_data.w > 0.5 && dir.y > 0.06 {
+    if (u32(camera.range_data.w) & 1u) != 0u && dir.y > 0.06 {
         let drift = vec2(300. * camera.realm.y, 0.);
         let position = camera.eye.xz + drift + dir.xz * (132. - camera.eye.y) / dir.y;
         let uv = floor(position / vec2(20., 12.));

@@ -9,6 +9,8 @@ use crate::{
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
         260 => (4, 0.3),
+        crate::alchemy::CARROT => (3, 0.6),
+        crate::alchemy::GOLDEN_CARROT => (6, 1.2),
         282 | 366 => (6, 0.6),
         297 | 350 => (5, 0.6),
         319 => (3, 0.1),
@@ -63,17 +65,51 @@ impl Explorer {
                 write!(&mut text, "{name} {}s", ticks.div_ceil(20)).unwrap();
             }
         }
+        for dose in crate::alchemy::active_effects(&self.gear.effects) {
+            use std::fmt::Write;
+            let name = match dose.effect {
+                Effect::Speed => "Speed",
+                Effect::Slowness => "Slowness",
+                Effect::Strength => "Strength",
+                Effect::FireResistance => "Fire Resistance",
+                Effect::Weakness => "Weakness",
+                Effect::NightVision => "Night Vision",
+                Effect::Invisibility => "Invisibility",
+                Effect::JumpBoost => "Jump Boost",
+                Effect::Luck => "Luck",
+                Effect::Resistance => "Resistance",
+                Effect::SlowFalling => "Slow Falling",
+                Effect::Infested => "Infested",
+                Effect::Oozing => "Oozing",
+                Effect::Weaving => "Weaving",
+                Effect::WindCharged => "Wind Charged",
+                Effect::Freezing => "Freezing",
+                Effect::Glowing => "Glowing",
+                _ => continue,
+            };
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            let rank = ["", " II", " III", " IV", " V", " VI"]
+                .get(usize::from(dose.amplifier))
+                .copied()
+                .unwrap_or_default();
+            write!(&mut text, "{name}{rank} {}s", dose.ticks.div_ceil(20)).unwrap();
+        }
         (!text.is_empty()).then_some(text)
     }
 
     pub(super) fn consume_meal(&mut self, slot: usize, id: u16, seed: u64) {
         if id == 373 {
-            let Some(meta) = self.pack.items.belt[slot].and_then(crate::alchemy::bottle_meta)
+            use crate::alchemy::{Delivery, Formula};
+            let Some((formula, Delivery::Drink)) = self.pack.items.belt[slot]
+                .filter(|s| s.count == 1)
+                .and_then(Formula::read)
             else {
                 return;
             };
-            if let Some(effect) = crate::alchemy::dose(meta) {
-                self.apply(effect);
+            for dose in formula.doses(Delivery::Drink) {
+                self.apply(dose);
             }
             if self.mode != Mode::Creative {
                 self.pack.items.belt[slot] = Some(Stack::one(374));
@@ -82,7 +118,7 @@ impl Explorer {
             return;
         }
         if id == 335 {
-            self.gear.effects.clear();
+            self.gear.clear_effects();
             self.poison = 0;
             self.pack.items.belt[slot] = Some(Stack::one(325));
             if self.mode != Mode::Creative {

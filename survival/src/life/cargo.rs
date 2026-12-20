@@ -34,9 +34,25 @@ pub(super) fn serialize<S: Serializer>(m: &Machines, serializer: S) -> Result<S:
     m.serialize(serializer)
 }
 
+fn restore_cargo(tagged: bool) -> impl Fn(u16, u64, u8) -> Result<u64, &'static str> {
+    move |id, meta, count| {
+        let meta = Stack::restore_wear(id, meta, count);
+        let stack = Stack { id, meta, count };
+        // Older untagged cargo may hold opaque values (maps, for example).
+        // Preserve those while rejecting invalid equipment and new variants.
+        let check = tagged || stack.guarded_item() || crate::item(id).is_some_and(|d| d.wear > 0);
+        if check && !stack.valid() {
+            return Err("invalid cargo stack");
+        }
+        Ok(meta)
+    }
+}
+
 pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Fleet, D::Error> {
     let mut fleet = Fleet::deserialize(de)?;
-    fleet.migrate_item_metadata(Stack::restore_wear);
+    fleet
+        .try_migrate_item_metadata(restore_cargo(false))
+        .map_err(D::Error::custom)?;
     Ok(fleet)
 }
 
@@ -81,13 +97,8 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, 
     };
     // Verify tag identities against the original cargo, but check wear
     // against the migrated values in both magazines and pending spills.
-    m.migrate_item_metadata(Stack::restore_wear);
-    if m.stored_stacks().any(|(id, meta, count)| {
-        let stack = Stack { id, meta, count };
-        (tagged || stack.guarded_item()) && !stack.valid()
-    }) {
-        return Err(D::Error::custom("invalid dispenser cargo"));
-    }
+    m.try_migrate_item_metadata(restore_cargo(tagged))
+        .map_err(D::Error::custom)?;
     Ok(m)
 }
 
@@ -161,6 +172,65 @@ mod tests {
         assert_eq!(cargo.len(), 3);
         assert_eq!(cargo[0], (257, spells | 248, 1));
         assert_eq!(cargo[1], (257, spells | 249, 1));
+    }
+
+    #[test]
+    fn raw_stores_reject_exhausted_and_unknown_tagged_variants_even_after_a_spill() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        let spells = 1_u64 << 52;
+        for (id, meta, expected) in [
+            (35, 8, Some(8)),
+            (358, 65535, Some(65535)),
+            (373, 8205, Some(8205)),
+            (373, 4101, Some(4101)),
+            (373, 65535, Some(65535)),
+            (257, spells | 249, Some(spells | 249)),
+            (257, spells | 250, Some(spells | 249)),
+            (257, 251, None),
+            (257, spells | 251, None),
+            (588, spells | 274, Some(spells | 274)),
+            (588, 275, None),
+            (588, spells | 276, None),
+            (150, 255, None),
+            (580, 49, None),
+            (581, 65535, None),
+        ] {
+            let check = |life: &Life| {
+                let doc = to_value(life).unwrap();
+                let restored = from_value::<Life>(doc);
+                assert_eq!(restored.is_ok(), expected.is_some(), "{id}:{meta}");
+                restored.ok()
+            };
+            let mut machine = loaded(id, meta);
+            for spilling in [false, true] {
+                if spilling {
+                    machine.machines.reconcile_storage(AT, Block::Air);
+                }
+                if let Some(restored) = check(&machine) {
+                    assert_eq!(
+                        restored.machines.stored_stacks().collect::<Vec<_>>(),
+                        [(id, expected.unwrap(), 1)]
+                    );
+                }
+            }
+            let mut life = Life::default();
+            let mut w = World::new(222);
+            w.set(8, 115, 8, Block::Stone);
+            w.set(8, 116, 8, Block::Rail);
+            let cart = life
+                .fleet
+                .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+                .unwrap();
+            assert!(life.fleet.store(cart, 35, 2, 64));
+            assert!(life.fleet.store(cart, id, meta, 1));
+            if let Some(mut restored) = check(&life) {
+                assert_eq!(
+                    restored.fleet.unload(cart),
+                    Some((id, expected.unwrap(), 1))
+                );
+                assert_eq!(restored.fleet.unload(cart), Some((35, 2, 1)));
+            }
+        }
     }
 
     #[test]

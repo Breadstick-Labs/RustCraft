@@ -24,9 +24,14 @@ class ReportLinks(unittest.TestCase):
             ("item:6", "Sapling"), ("item:10", "Lava"), ("item:296", "Wheat"),
             ("item:366", "Cooked Chicken"), ("item:264", "Diamond"), ("item:288", "Feather"),
             ("entity:93", "Chicken"), ("item:365", "Raw Chicken"), ("item:344", "Egg"), ("item:380", "Cauldron"),
-            ("item:44", "Slab"), ("variant:44:1", "Sandstone Slab")]}
+            ("variant:581:21", "Arrow of Water Breathing"), ("item:580", "Lingering Potion"),
+            ("item:262", "Arrow"), ("item:44", "Slab"), ("variant:44:1", "Sandstone Slab")]}
         cases = dict(
-            item={}, cart_meal={"cart/direct/366": dict(food=6), "cart/use/366": dict(food=0)},
+            item={}, elixir_arrow={"21": dict()},
+            elixir={"581/21": dict(label="Arrow of Water Breathing", measured=None,
+                                   live=[dict(ticks=1200)])},
+            craft={"9": dict(inputs=[], output=dict(id=581, meta=dict(elixir_item=21)))},
+            cart_meal={"cart/direct/366": dict(food=6), "cart/use/366": dict(food=0)},
             energy={"below": dict(food=10)}, family={"Cow/296": dict(food=296)},
             cart_focus={"Survival/23": dict(receiver=dict(id=264, meta=0))},
             farm_yield={"Chicken/2/cooked": dict(item=366, extra=dict(item=288), entity=93)},
@@ -37,6 +42,8 @@ class ReportLinks(unittest.TestCase):
         result = subprocess.run(["node", "-e", script], input=json.dumps(data), text=True,
                                 capture_output=True, check=True, timeout=15)
         self.assertEqual(json.loads(result.stdout), {
+            "craft/9": ["Arrow of Water Breathing"], "elixir/581/21": ["Arrow of Water Breathing"],
+            "elixir_arrow/21": ["Arrow", "Lingering Potion", "Arrow of Water Breathing"],
             "cart_meal/cart/direct/366": ["Cooked Chicken"], "cart_meal/cart/use/366": ["Cooked Chicken"],
             "energy/below": [], "family/Cow/296": ["Wheat"],
             "farm_yield/Chicken/2/cooked": ["Cooked Chicken", "Feather", "Chicken"],

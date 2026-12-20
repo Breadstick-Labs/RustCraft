@@ -21,6 +21,8 @@ mod dimension_tests;
 #[cfg(test)]
 mod effort_tests;
 #[cfg(test)]
+mod elixir_tests;
+#[cfg(test)]
 mod emerald_tests;
 #[cfg(test)]
 mod fish_tests;
@@ -304,7 +306,8 @@ impl Realm {
         ))
     }
     pub fn leave(&mut self, id: &Id) {
-        if let Some(p) = self.online.remove(id) {
+        if let Some(mut p) = self.online.remove(id) {
+            p.player.reconcile_launch(None);
             let actor = self.explorers.entry(*id).or_default();
             let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
             if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
@@ -670,7 +673,15 @@ impl Realm {
             None
         };
         let entities = layer.life.visible(p.player.feet);
+        let mut elixirs = layer.life.elixir_view(
+            p.player.feet,
+            &entities,
+            &explorer,
+            observers.clone().map(|(key, _)| &self.explorers[key]),
+        );
+        elixirs.launch = p.player.launch_velocity();
         Ok(Frame {
+            elixirs,
             fish: layer.life.fish_view(p.player.feet, &entities),
             horses: layer.life.horse_view(
                 p.player.feet,

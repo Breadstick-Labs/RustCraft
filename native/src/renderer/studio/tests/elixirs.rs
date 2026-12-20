@@ -1,0 +1,281 @@
+//! Exercise the live render passes, including the two visibility controls
+//! that ordinary Studio portraits cannot show on their own.
+use super::*;
+use anyhow::Result;
+use image::RgbaImage;
+use rustcraft_survival::{
+    alchemy::{Delivery, Formula, ICE_BALL, SPECTRAL, projectile_body},
+    life::{Creature, ElixirView, Status},
+};
+
+fn capture(name: &str, image: &RgbaImage) -> Result<()> {
+    if let Some(dir) = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS") {
+        image.save(Path::new(&dir).join(format!("{name}.png")))?;
+    }
+    Ok(())
+}
+
+fn actors(
+    stage: &mut Stage,
+    life: &Life,
+    view: Option<&ElixirView>,
+    distance: f32,
+) -> Result<RgbaImage> {
+    let state = stage.state.clone();
+    if let Some(view) = view {
+        assert!(view.valid(&life.entities, 0, life.time));
+    }
+    let gpu = &mut stage.gpu;
+    let focus = FEET + Vec3::Y;
+    let eye = focus + Vec3::Z * distance;
+    gpu.update_actors(
+        &state.device,
+        &state.queue,
+        ActorFrame {
+            peers: &[],
+            entities: &life.entities,
+            courting: &[],
+            leads: &[],
+            village: None,
+            horses: None,
+            fish: None,
+            elixirs: view,
+            notes: &[],
+            listener: eye.to_array(),
+            view_yaw: 0.,
+            encounter: &Default::default(),
+            furnishings: &life.furnishings,
+            tick: life.time,
+            world: &stage.world,
+        },
+    );
+    export::Readback::new(&state, [320, 240]).scene(&state, |image| {
+        let projection = Mat4::perspective_rh(0.68, image.aspect, 0.025, 260.);
+        let scene = Landscape {
+            player_offset: Some(Vec3::ZERO),
+            hand: None,
+            view: projection * Mat4::look_at_rh(eye, focus, Vec3::Y),
+            eye,
+            clock: life.time,
+            daylight: life.daylight(),
+            dimension: Default::default(),
+            medium: Block::Air,
+            vision: Default::default(),
+            clouds: false,
+            radius: 8,
+            damage: 0.,
+            target: None,
+            light: None,
+            resolution: 100,
+            benchmark_drawn: None,
+        };
+        let height = gpu.actors.has_contours().then_some(240);
+        scene.upload_sized_view(gpu, &state.device, &state.queue, 1., height);
+        let mut encoder = state.device.create_command_encoder(&Default::default());
+        scene.draw(gpu, &mut image.begin(&mut encoder));
+        state.queue.submit([encoder.finish()]);
+    })
+}
+
+fn changed(a: &RgbaImage, b: &RgbaImage) -> usize {
+    a.pixels().zip(b.pixels()).filter(|(p, q)| p != q).count()
+}
+
+fn outline(stage: &mut Stage, look: Look) -> Result<()> {
+    let mut life = Life::default();
+    life.time = 6000;
+    life.entity(FEET.to_array(), Body::Creature(Creature::Zombie), 20);
+    let mark = ElixirView {
+        creatures: vec![(
+            life.entities[0].id,
+            Status {
+                glowing: true,
+                ..Status::default()
+            },
+        )],
+        ..ElixirView::default()
+    };
+    let mut empty = Life::default();
+    empty.time = 6000;
+    for (wall, block) in [("Hidden", Block::Stone), ("Open", Block::Air)] {
+        for x in 5..=11 {
+            for y in Y..=Y + 3 {
+                stage.world.set(x, y, 10, block);
+            }
+        }
+        mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+        let background = actors(stage, &empty, None, 4.)?;
+        let ordinary = actors(stage, &life, None, 4.)?;
+        let glow = actors(stage, &life, Some(&mark), 4.)?;
+        let cleared = actors(stage, &life, Some(&ElixirView::default()), 4.)?;
+        for (label, frame) in [
+            ("Empty", &background),
+            ("Normal", &ordinary),
+            ("Spectral", &glow),
+            ("Cleared", &cleared),
+        ] {
+            capture(&format!("{look:?}-Glow-{wall}-{label}"), frame)?;
+        }
+        assert_eq!(changed(&ordinary, &cleared), 0, "ordinary {wall}");
+        let area = changed(&background, &ordinary);
+        let line = changed(&ordinary, &glow);
+        eprintln!("{look:?} {wall} subject={area} contour={line}");
+        if block == Block::Stone {
+            assert_eq!(area, 0);
+        } else {
+            assert!(area > 900);
+        }
+        assert!((300..4000).contains(&line), "missing or filled contour");
+        let rows: Vec<_> = ordinary
+            .rows()
+            .zip(glow.rows())
+            .map(|(a, b)| a.zip(b).any(|(left, right)| left != right))
+            .collect();
+        let top = rows.iter().position(|&v| v).unwrap();
+        let bottom = rows.iter().rposition(|&v| v).unwrap();
+        assert!(
+            bottom - top > 100 && rows[top..=bottom].iter().all(|&v| v),
+            "broken contour"
+        );
+    }
+    Ok(())
+}
+
+fn airborne(stage: &mut Stage, look: Look) -> Result<()> {
+    let mut flight = Life::default();
+    flight.time = 6000;
+    let distance = 2.25;
+    let background = actors(stage, &flight, None, distance)?;
+    let mut count = 0;
+    for stack in Formula::all()
+        .flat_map(|f| [Delivery::Tipped, Delivery::Splash, Delivery::Lingering].map(|d| f.stack(d)))
+        .chain([Stack::one(SPECTRAL), Stack::one(262), Stack::one(ICE_BALL)])
+    {
+        flight.entities.clear();
+        flight.entity(
+            (FEET + Vec3::Y).to_array(),
+            Body::Thrown {
+                item: if stack.id == 262 {
+                    262
+                } else {
+                    projectile_body(stack).unwrap()
+                },
+                velocity: [0.8, 0.25, -0.25],
+            },
+            1,
+        );
+        let mut view = ElixirView::default();
+        if stack.id != 262 {
+            view.shots.push((flight.entities[0].id, stack));
+        }
+        assert!(view.valid(&flight.entities, 0, flight.time));
+        let frame = actors(stage, &flight, Some(&view), distance)?;
+        let key = format!("{look:?}-{}-{}-Flight", stack.id, stack.meta);
+        capture(&key, &frame)?;
+        assert!(changed(&frame, &background) > 80, "missing {key}");
+        for (x, y, px) in frame.enumerate_pixels() {
+            if px != background.get_pixel(x, y) {
+                assert!(
+                    x > 0 && x + 1 < frame.width() && y > 0 && y + 1 < frame.height(),
+                    "clipped {key}"
+                );
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 150);
+    Ok(())
+}
+fn inventory(stage: &mut Stage, name: &str, full: bool) -> Result<()> {
+    let state = stage.state.clone();
+    let output = export::Readback::new(&state, [320, 240]);
+    let entries = catalog::items();
+    let mut count = 0;
+    for entry in entries
+        .iter()
+        .filter(|e| matches!(e.stack.id, 181 | 262 | 373 | 580..=591))
+    {
+        let stack = entry.stack;
+        let key = format!("{name}-{}-{}", stack.id, stack.meta);
+        if full && stack.id >= 256 {
+            let [x, y] = item_art::sprite_origin(stack);
+            let icon = image::imageops::crop_imm(item_art::sprite_sheet(), x, y, 16, 16).to_image();
+            assert!(icon.pixels().filter(|p| p[3] > 0).count() >= 16, "{key}");
+            capture(&format!("{key}-Icon"), &icon)?;
+        }
+        for view in VIEWS {
+            if !full && view != View::Model {
+                continue;
+            }
+            let mut draw = |entry, meal| {
+                output.scene(&state, |t| {
+                    stage.render(
+                        t,
+                        entry,
+                        view,
+                        Controls {
+                            meal,
+                            ..Default::default()
+                        },
+                    )
+                })
+            };
+            let frame = draw(Some(entry), None)?;
+            capture(&format!("{key}-{view:?}"), &frame)?;
+            assert!(
+                changed(&frame, &draw(None, None)?) > 20,
+                "missing {key} {view:?}"
+            );
+            if view == View::Hand && consumable_stack(stack) {
+                let use_pose = draw(Some(entry), Some(0.5))?;
+                capture(&format!("{key}-Meal"), &use_pose)?;
+                assert!(changed(&frame, &use_pose) > 20, "missing serving {key}");
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 228);
+    let carrots = entries.iter().find(|e| e.stack.id == 585).unwrap();
+    let mut states = 0;
+    for &block in Block::ALL.iter().filter(|b| b.launch_id() == 180) {
+        let frame = output.scene(&state, |target| {
+            stage.render(
+                target,
+                Some(carrots),
+                View::Model,
+                Controls {
+                    state: Some(block),
+                    ..Default::default()
+                },
+            )
+        })?;
+        capture(&format!("{name}-Crop-{states}"), &frame)?;
+        states += 1;
+    }
+    assert_eq!(states, 8);
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn live_alchemy_inventory_shots_and_occluded_glow() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        outline(&mut stage, look)?;
+        airborne(&mut stage, look)?;
+        inventory(&mut stage, look.name(), true)?;
+    }
+    for (name, value) in [("Bright", 245), ("Dark", 16)] {
+        let mut art = Art::default();
+        for pixel in art.terrain.pixels_mut() {
+            for c in &mut pixel.0[..3] {
+                *c = value;
+            }
+        }
+        stage.gpu.apply_art(&stage.state.queue, &art);
+        inventory(&mut stage, name, false)?;
+    }
+    Ok(())
+}

@@ -22,10 +22,11 @@ enum Model {
     Ghast,
     Blaze,
     Eye,
+    IceBall,
 }
 
 pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
-    let (model, [x, y, z]) = match e.body {
+    let (model, velocity) = match e.body {
         Body::Missile { arrow, velocity } => (
             if arrow {
                 Model::SkeletonArrow
@@ -48,11 +49,15 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
         ),
         _ => unreachable!("only airborne items have a flight model"),
     };
+    model.append(vertices, e.at, orientation(velocity), ornate);
+}
+
+fn orientation([x, y, z]: Point) -> Mat3 {
     let horizontal = x.hypot(z);
     let yaw = if horizontal > 0. { -x.atan2(-z) } else { 0. };
     let pitch = y.atan2(horizontal);
     let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
-    model.append(vertices, e.at, Mat3::from_quat(rotation), ornate);
+    Mat3::from_quat(rotation)
 }
 
 // An inserted eye shows the same iris on the upward face of its socket.
@@ -79,19 +84,22 @@ impl Model {
     }
 
     fn mesh(self, ornate: bool) -> &'static [Vertex] {
-        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 10] =
-            [const { [const { OnceLock::new() }; 2] }; 10];
+        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 11] =
+            [const { [const { OnceLock::new() }; 2] }; 11];
         CACHE[self as usize][usize::from(ornate)].get_or_init(|| {
             let mut mesh = Vec::new();
             match self {
-                Self::Arrow => arrow(&mut mesh, false, ornate),
-                Self::SkeletonArrow => arrow(&mut mesh, true, ornate),
+                Self::Arrow => arrow(&mut mesh, false, ornate, None),
+                Self::SkeletonArrow => arrow(&mut mesh, true, ornate, None),
                 Self::Ghast => fireball(&mut mesh, false, ornate),
                 Self::Blaze => fireball(&mut mesh, true, ornate),
-                Self::Splash => splash(&mut mesh, ornate),
-                Self::Snowball | Self::GolemSnowball | Self::Pearl | Self::Egg | Self::Eye => {
-                    round(&mut mesh, self, ornate)
-                }
+                Self::Splash => splash(&mut mesh, ornate, None),
+                Self::Snowball
+                | Self::GolemSnowball
+                | Self::IceBall
+                | Self::Pearl
+                | Self::Egg
+                | Self::Eye => round(&mut mesh, self, ornate),
             }
             mesh
         })
@@ -163,6 +171,7 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
         Model::Pearl => (368, [0.104; 3], [if ornate { 5.95 } else { 5.30 }; 2]),
         Model::Eye => (381, [0.25, 0.25, 0.126], [5.95; 2]),
         Model::GolemSnowball => (332, [0.096; 3], [4.95; 2]),
+        Model::IceBall => (rustcraft_survival::alchemy::ICE_BALL, [0.125; 3], [4.8; 2]),
         _ => (332, [0.092; 3], [4.95; 2]),
     };
     let outline = if id == 344 { EGG } else { &gem };
@@ -308,7 +317,102 @@ pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
     );
 }
 
-fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool) {
+// Validated payloads extend the original arrow, snowball and splash bodies.
+// Aliases share a mesh. The bounded cache retains one per delivery and
+// registered formula in each look, plus breath and spectral arrows.
+fn loaded(stack: Stack, ornate: bool) -> Option<&'static [Vertex]> {
+    use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
+    static CACHE: OnceLock<Vec<[OnceLock<Vec<Vertex>>; 2]>> = OnceLock::new();
+    let seeds = Formula::all().len();
+    let formula = Formula::read(stack);
+    let index = match stack.id {
+        SPECTRAL => 3 * seeds,
+        BREATH => 3 * seeds + 1,
+        _ => {
+            let (f, kind) = formula?;
+            let offset = match kind {
+                Delivery::Splash => 0,
+                Delivery::Lingering => 1,
+                Delivery::Tipped => 2,
+                Delivery::Drink => return None,
+            };
+            seeds * offset + usize::from(f.index())
+        }
+    };
+    let cache = CACHE.get_or_init(|| (0..3 * seeds + 2).map(|_| Default::default()).collect());
+    Some(cache[index][usize::from(ornate)].get_or_init(|| {
+        let mut mesh = Vec::new();
+        if stack.id == BREATH {
+            dragon(&mut mesh, ornate);
+        } else if stack.id == SPECTRAL {
+            arrow(&mut mesh, false, ornate, Some(ProjectileInk::Spectral));
+            luminous(&mut mesh);
+        } else if let Some((f, form)) = formula {
+            if form == Delivery::Tipped {
+                arrow(&mut mesh, false, ornate, Some(ProjectileInk::Coated(f)));
+            } else {
+                splash(&mut mesh, ornate, Some((f, form)));
+            }
+        }
+        mesh
+    }))
+}
+
+#[derive(Clone, Copy)]
+enum ProjectileInk {
+    Spectral,
+    Coated(rustcraft_survival::alchemy::Formula),
+}
+
+pub(crate) fn payload(vertices: &mut Vec<Vertex>, e: &Entity, stack: Stack, ornate: bool) -> bool {
+    let Body::Thrown { item, velocity } = e.body else {
+        return false;
+    };
+    if rustcraft_survival::alchemy::projectile_body(stack) != Some(item) {
+        return false;
+    }
+    if stack.id == rustcraft_survival::alchemy::ICE_BALL {
+        Model::IceBall.append(vertices, e.at, orientation(velocity), ornate);
+        return true;
+    }
+    let Some(mesh) = loaded(stack, ornate) else {
+        return false;
+    };
+    let at = Vec3::from(e.at);
+    let transform = orientation(velocity);
+    vertices.extend(mesh.iter().map(|v| Vertex {
+        pos: (at + transform * Vec3::from(v.pos)).into(),
+        ..*v
+    }));
+    true
+}
+
+fn dragon(mesh: &mut Vec<Vertex>, ornate: bool) {
+    let dark = if ornate {
+        [0.30, 0.07, 0.42]
+    } else {
+        [0.22, 0.08, 0.32]
+    };
+    let spark = if ornate {
+        [1., 0.59, 0.96]
+    } else {
+        [0.94, 0.39, 0.85]
+    };
+    for (center, size, color) in [
+        ([0.; 3], [0.29; 3], dark),
+        ([0.; 3], [0.34, 0.2, 0.2], [0.57, 0.15, 0.66]),
+        ([0.; 3], [0.21, 0.35, 0.21], [0.64, 0.17, 0.73]),
+        ([0.; 3], [0.17, 0.17, 0.36], [0.76, 0.22, 0.72]),
+        ([0.03, 0., -0.37], [0.09, 0.11, 0.03], spark),
+        ([-0.12, 0.13, 0.24], [0.095, 0.08, 0.20], spark),
+        ([0.15, -0.08, 0.29], [0.08, 0.08, 0.21], [0.87, 0.23, 0.79]),
+    ] {
+        block(mesh, center, size, color);
+    }
+    luminous(mesh);
+}
+
+fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool, ink: Option<ProjectileInk>) {
     let (wood, tip, feather, band) = match (ornate, skeleton) {
         (false, false) => (
             [0.56, 0.36, 0.21],
@@ -334,6 +438,29 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool) {
             [0.58, 0.52, 0.70],
             [0.84, 0.35, 0.22],
         ),
+    };
+    let (wood, tip, feather, band) = match ink {
+        None => (wood, tip, feather, band),
+        Some(ProjectileInk::Spectral) => (
+            [0.94, 0.58, 0.08],
+            [1., 0.94, 0.48],
+            [1., 0.81, 0.17],
+            [1., 0.98, 0.74],
+        ),
+        Some(ProjectileInk::Coated(f)) => {
+            let dye = item_art::solution(f).map(|n| f32::from(n) / 255.);
+            let ring = match f.grade() {
+                rustcraft_survival::alchemy::Grade::Base
+                    if f.kind() == rustcraft_survival::alchemy::Kind::Uncraftable =>
+                {
+                    [1., 0.97, 0.84]
+                }
+                rustcraft_survival::alchemy::Grade::Base => dye,
+                rustcraft_survival::alchemy::Grade::Strong => [1., 0.76, 0.14],
+                rustcraft_survival::alchemy::Grade::Long => [0.18, 0.85, 0.72],
+            };
+            (wood, dye, feather, ring)
+        }
     };
     block(out, [0., 0., 0.45], [0.022, 0.022, NOCK - 0.45], wood);
     for z in [0.106, 0.565, 0.81] {
@@ -401,9 +528,17 @@ fn face(out: &mut Vec<Vertex>, points: [Vec3; 3], color: [f32; 3]) {
     }));
 }
 
-fn splash(out: &mut Vec<Vertex>, ornate: bool) {
-    // The snapshot carries the bottle ID, not a dose or potency. A single
-    // violet fill keeps the in-flight shape independent of status effects.
+fn splash(
+    out: &mut Vec<Vertex>,
+    ornate: bool,
+    recipe: Option<(
+        rustcraft_survival::alchemy::Formula,
+        rustcraft_survival::alchemy::Delivery,
+    )>,
+) {
+    // Original projectiles have no associated dose. Preserve the violet
+    // glass in old worlds and ungraded Studio shots.
+    use rustcraft_survival::alchemy::{Delivery, Grade};
     let glass = if ornate {
         [0.62, 0.84, 0.93]
     } else {
@@ -434,11 +569,19 @@ fn splash(out: &mut Vec<Vertex>, ornate: bool) {
         ]
     };
     // Each row starts a band of glass, fluid or cork, bottom to top.
-    let [base, dose, rim] = if ornate {
+    let uncraftable =
+        recipe.is_some_and(|(f, _)| f.kind() == rustcraft_survival::alchemy::Kind::Uncraftable);
+    let [base, dose, rim] = if let Some((f, _)) = recipe {
+        let dye = item_art::solution(f).map(|n| f32::from(n) / 255.);
+        [dye.map(|v| v * 0.62), dye, dye.map(|v| v * 0.68 + 0.32)]
+    } else if ornate {
         [[0.37, 0.20, 0.61], [0.62, 0.30, 0.81], [0.84, 0.53, 0.95]]
     } else {
         [[0.34, 0.26, 0.49], [0.51, 0.37, 0.65], [0.68, 0.53, 0.78]]
     };
+    // A pale seal distinguishes a command-only bottle in flight. Its
+    // liquid keeps the same blue as a bottle of ordinary water.
+    let rim = if uncraftable { [1., 0.97, 0.84] } else { rim };
     let bands: &[(f32, f32, [f32; 3])] = if ornate {
         &[
             (-0.102, 0.049, [0.32, 0.45, 0.70]),
@@ -513,13 +656,27 @@ fn splash(out: &mut Vec<Vertex>, ornate: bool) {
         [0.026, 0.017, 0.026],
         [0.66, 0.30, 0.14],
     );
-    block(
-        out,
-        [0., 0.103, 0.],
-        [0.028, 0.006, 0.028],
-        [0.96, 0.66, 0.32],
-    );
-    let tilt = Quat::from_rotation_z(if ornate { 0.53 } else { 0.26 });
+    let top = match recipe.map(|(f, _)| f.grade()) {
+        Some(Grade::Base) if uncraftable => [1., 0.97, 0.84],
+        Some(Grade::Strong) => [1., 0.82, 0.17],
+        Some(Grade::Long) => [0.32, 0.92, 0.79],
+        _ => [0.96, 0.66, 0.32],
+    };
+    block(out, [0., 0.103, 0.], [0.028, 0.006, 0.028], top);
+    let cloud = recipe.is_some_and(|(_, form)| form == Delivery::Lingering);
+    if cloud {
+        block(out, [0., 0.06, 0.], [0.042, 0.009, 0.042], rim);
+        for v in out.iter_mut() {
+            v.pos = (Vec3::from(v.pos) * Vec3::new(1.27, 0.87, 1.27)).into();
+        }
+    }
+    let tilt = Quat::from_rotation_z(if cloud {
+        0.
+    } else if ornate {
+        0.53
+    } else {
+        0.26
+    });
     for v in out {
         v.pos = (tilt * Vec3::from(v.pos)).to_array();
     }
@@ -694,6 +851,107 @@ mod tests {
     use rustcraft_survival::life::Life;
 
     #[test]
+    fn ice_ball_has_its_own_painted_facets_on_the_legacy_snowball_body() {
+        let mut life = Life::default();
+        let ice = Stack::one(rustcraft_survival::alchemy::ICE_BALL);
+        life.throw_item([0.; 3], [0., 0., -1.], ice.id, Some(17));
+        let body = &life.entities[0];
+        for ornate in [false, true] {
+            let mut plain = Vec::new();
+            let mut loaded = Vec::new();
+            draw(&mut plain, body, ornate);
+            assert!(!payload(
+                &mut loaded,
+                body,
+                Stack { count: 2, ..ice },
+                ornate
+            ));
+            assert!(loaded.is_empty());
+            assert!(payload(&mut loaded, body, ice, ornate));
+            let [u, v] = item_art::sprite_origin(ice).map(|n| n as f32);
+            let painted = |p: &Vertex| {
+                (u..u + 16.).contains(&p.color[0]) && (v..v + 16.).contains(&p.color[1])
+            };
+            assert!(!loaded.is_empty() && loaded.iter().all(painted));
+            assert!(!plain.is_empty() && !plain.iter().any(painted));
+            assert!(loaded.iter().all(|p| Vec3::from(p.pos).length() <= 0.2));
+        }
+    }
+
+    #[test]
+    fn live_payloads_preserve_flight_axis_and_cover_both_appearances() {
+        use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
+        let mut l = Life::default();
+        let at = [0., 64., 0.];
+        let velocity = [1.5, -1., 0.];
+        l.entity(
+            at,
+            Body::Thrown {
+                item: 262,
+                velocity,
+            },
+            1,
+        );
+        l.entity(
+            at,
+            Body::Thrown {
+                item: 373,
+                velocity,
+            },
+            1,
+        );
+        let axis = Vec3::from(velocity).normalize();
+        for ornate in [false, true] {
+            let mut styles = std::collections::HashSet::new();
+            let stacks = Formula::all()
+                .flat_map(|f| {
+                    [Delivery::Splash, Delivery::Lingering, Delivery::Tipped]
+                        .map(|form| f.stack(form))
+                })
+                .chain([Stack::one(SPECTRAL), Stack::one(BREATH)]);
+            for stack in stacks {
+                let arrow = matches!(stack.id, 581 | 582);
+                let mut mesh = Vec::new();
+                assert!(!payload(
+                    &mut mesh,
+                    &l.entities[usize::from(arrow)],
+                    stack,
+                    ornate
+                ));
+                assert!(mesh.is_empty());
+                assert!(payload(
+                    &mut mesh,
+                    &l.entities[usize::from(!arrow)],
+                    stack,
+                    ornate
+                ));
+                assert!(!mesh.is_empty() && mesh.len().is_multiple_of(3));
+                assert!(
+                    mesh.iter()
+                        .all(|v| Vec3::from(v.pos).distance_squared(Vec3::from(at)) < 1.1)
+                );
+                if arrow {
+                    let front = mesh
+                        .iter()
+                        .map(|v| Vec3::from(v.pos) - Vec3::from(at))
+                        .map(|d| axis.dot(d))
+                        .fold(0., f32::max);
+                    assert!((front - POINT).abs() < 0.001);
+                }
+                if matches!(stack.id, SPECTRAL | BREATH) {
+                    assert!(mesh.iter().all(|v| v.tile & 511 == 510));
+                }
+                let pixels = mesh
+                    .iter()
+                    .map(|v| v.color.map(|c| (255. * c) as u8))
+                    .collect::<Vec<_>>();
+                assert!(styles.insert(pixels), "duplicate flight {stack:?}");
+            }
+            assert_eq!(styles.len(), 149);
+        }
+    }
+
+    #[test]
     fn airborne_models_are_distinct_and_round_faces_stay_on_opaque_item_texels() {
         let atlas = item_art::sprite_sheet();
         let mut shapes = std::collections::HashSet::new();
@@ -702,6 +960,7 @@ mod tests {
             Model::SkeletonArrow,
             Model::Snowball,
             Model::GolemSnowball,
+            Model::IceBall,
             Model::Egg,
             Model::Pearl,
             Model::Splash,

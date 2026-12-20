@@ -38,7 +38,11 @@ impl Brain {
             Silverfish => 9.,
             _ => 18.,
         };
-        let player = s.visible_player(w, range, |p| p.vulnerable);
+        let player = s.visible_player(w, range, |p| {
+            p.vulnerable
+                && (matches!(self.plan.focus,Some(Focus::Player(id)) if id==p.owner)
+                    || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
+        });
         if me.kind == Zombie
             && let Some(villager) = s.visible_mob(w, 14., |m| m.kind == Villager)
             && player.is_none_or(|p| dist(me.at, villager.at) < dist(me.at, p.feet))
@@ -119,7 +123,7 @@ impl Brain {
         let head = above(s.me.at, 2.5);
         for player in s.players.iter().filter(|p| p.vulnerable) {
             let len = dist(player.eye, head).sqrt();
-            if !(0.1..24.).contains(&len) {
+            if !(0.1..(24. * player.visibility).max(2.)).contains(&len) {
                 continue;
             }
             let dot = (0..3)

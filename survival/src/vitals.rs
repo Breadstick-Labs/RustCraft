@@ -124,7 +124,8 @@ impl Vitals {
             self.air -= 1;
             if self.air <= -20 {
                 self.air = 0;
-                self.hit(2);
+                let d = self.accept_hit(2, false);
+                self.lose_health(reduce(d, false));
             }
         } else {
             self.air = 300

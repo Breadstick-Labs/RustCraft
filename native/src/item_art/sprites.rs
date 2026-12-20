@@ -5,6 +5,8 @@ mod aquatic;
 mod barding;
 mod bottles;
 mod eggs;
+mod elixirs;
+pub(crate) use elixirs::{pigment, solution};
 mod fittings;
 mod food;
 mod gear;
@@ -19,7 +21,10 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         // Keep the original red bed at 99. The other quilts occupy
         // 127..=141, after the last launch item (382).
         355 if s.meta & 15 != 0 => 126 + (s.meta as u32 & 15),
-        373 => bottles::tile(s.meta as u16),
+        373 if s.elixir_item() => elixirs::tile(s),
+        373 => u16::try_from(s.meta).map_or(255, bottles::tile),
+        580 | 581 => elixirs::tile(s),
+        582..=591 => 516 + u32::from(s.id - 582),
         383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
@@ -56,7 +61,20 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
             };
             match def.id {
                 351 | 355 => (0..16).for_each(paint),
-                373 => bottles::variants().map(u64::from).for_each(paint),
+                373 => {
+                    use rustcraft_survival::alchemy::{Delivery, Formula};
+                    bottles::variants().map(u64::from).for_each(&mut paint);
+                    for f in Formula::all() {
+                        for form in [Delivery::Drink, Delivery::Splash] {
+                            let s = f.stack(form);
+                            if s.elixir_item() {
+                                paint(s.meta)
+                            }
+                        }
+                    }
+                }
+                580 | 581 => rustcraft_survival::alchemy::Formula::all()
+                    .for_each(|f| paint(u64::from(f.index()))),
                 263 => (0..2).for_each(paint),
                 383 => rustcraft_survival::eggs::EGGS
                     .iter()
@@ -491,7 +509,9 @@ fn draw(c: &mut Sprite, s: Stack) {
         370 => materials::tear(c),
         371 => materials::nugget(c),
         372 => harvest::wart(c),
-        373 | 374 => bottles::draw(c, s, false),
+        373 | 374 | 580 => bottles::draw(c, s, false),
+        581 | 582 => elixirs::arrow(c, s),
+        583..=591 => elixirs::ingredient(c, id),
         375 => food::spider_eye(c),
         376 => materials::fermented_eye(c),
         377 => powders::blaze(c),

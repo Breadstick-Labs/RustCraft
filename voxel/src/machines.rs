@@ -298,14 +298,26 @@ impl Machines {
     /// Apply the survival layer's save migration without pulsing a device
     /// or consuming a pending spill. Preserve slot order and counts.
     pub fn migrate_item_metadata(&mut self, migrate: impl Fn(u16, u64, u8) -> u64) {
+        let Ok(()) = self.try_migrate_item_metadata(|id, meta, count| {
+            Ok::<_, std::convert::Infallible>(migrate(id, meta, count))
+        });
+    }
+
+    /// Check and migrate deserialized cargo in one pass. On error the
+    /// caller discards the incomplete load, including any migrated slots.
+    pub fn try_migrate_item_metadata<E>(
+        &mut self,
+        migrate: impl Fn(u16, u64, u8) -> Result<u64, E>,
+    ) -> Result<(), E> {
         for node in self.nodes.values_mut() {
             for (id, meta, count) in &mut node.magazine {
-                *meta = migrate(*id, *meta, *count);
+                *meta = migrate(*id, *meta, *count)?;
             }
         }
         for (_, id, meta, count) in &mut self.spills {
-            *meta = migrate(*id, *meta, *count);
+            *meta = migrate(*id, *meta, *count)?;
         }
+        Ok(())
     }
 
     /// Does not advance the circuit or consume unrelated pending effects.
@@ -694,6 +706,7 @@ impl Machines {
         mut try_entities: impl FnMut(&mut World, Stroke) -> bool,
     ) {
         w.pushes.clear();
+        w.launches.clear();
         while self
             .sounds
             .front()

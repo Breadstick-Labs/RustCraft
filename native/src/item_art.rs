@@ -8,7 +8,7 @@ mod projection_tests;
 mod slot;
 pub(crate) use slot::paint_slot;
 mod sprites;
-pub(crate) use sprites::{dyed_tack, open_bottle};
+pub(crate) use sprites::{dyed_tack, open_bottle, pigment, solution};
 
 // Grow downward only. Each row keeps all 16 historical tile addresses,
 // and the 1 MiB RGBA sheet stays below the mobile texture limits.
@@ -28,9 +28,11 @@ pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
 
 // The launch items and beds end at 141. The dyes start at 160.
 pub(crate) fn armor_tile(id: u16) -> Option<u32> {
-    (298..=317)
-        .contains(&id)
-        .then(|| 150 + u32::from((id - 298) / 4))
+    match id {
+        298..=317 => Some(150 + u32::from((id - 298) / 4)),
+        rustcraft_survival::alchemy::SHELL => Some(526),
+        _ => None,
+    }
 }
 
 // The sprite sheet is immutable and shared by slots, the wardrobe and
@@ -199,6 +201,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let variants = crate::textures::variants::row(pixels);
     let timber = crate::textures::timber::sheet(pixels, &variants);
     let canopy = crate::textures::canopy::sheet(pixels);
+    let garden = crate::textures::garden::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
@@ -226,6 +229,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
                 (&glaze, tile)
+            } else if let Some(index) = crate::textures::garden::index(tile) {
+                (&garden, index)
             } else if let Some(index) = crate::textures::masonry::index(tile) {
                 (&masonry, index)
             } else if let Some(index) = crate::terrain::stonecutter::index(tile) {

@@ -1,3 +1,4 @@
+mod elixirs;
 use super::*;
 
 #[test]
@@ -20,9 +21,13 @@ fn window_icons_are_distinct_transparent_marks() {
 
 #[test]
 fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
-    for id in 298..=317 {
+    for id in (298..=317).chain([588]) {
         let mut peer = explorer(Stack::one(id), Controls::default());
-        assert_eq!(peer.armor[usize::from((id - 298) % 4)], id);
+        if id == 588 {
+            assert_eq!(peer.armor, [588, 0, 0, 0]);
+        } else {
+            assert_eq!(peer.armor[usize::from((id - 298) % 4)], id);
+        }
         let draw = |peer: &Peer, stride| {
             let mut mesh = vec![];
             crate::avatars::append_peer(&mut mesh, peer, 0, stride);
@@ -53,11 +58,20 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
         ..rest
     };
     let mut seen = Vec::new();
+    let mut original_drinks = 0;
+    let mut thrown = [0; 2];
     for entry in catalog::items() {
         let stack = entry.stack;
         let tick = explorer(stack, active).gesture.meal_tick;
         if stack.id == 373 {
             assert_eq!(tick.is_some(), stack.meta & 0x4000 == 0);
+            if tick.is_some() && !stack.elixir_item() {
+                original_drinks += 1;
+            }
+        }
+        if rustcraft_survival::alchemy::throwable(stack) {
+            assert!(tick.is_none(), "{}", entry.key);
+            thrown[usize::from(stack.id == rustcraft_survival::alchemy::LINGERING)] += 1;
         }
         if !consumable_stack(stack) {
             assert!(tick.is_none());
@@ -87,8 +101,11 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
         }
     }
     assert!(seen.contains(&260) && seen.contains(&335));
-    assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 34);
-    assert_eq!(seen.len(), 55);
+    assert_eq!(original_drinks, 34);
+    assert_eq!(thrown, [63, 49]);
+    assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 55);
+    assert!(seen.contains(&584) && seen.contains(&585));
+    assert_eq!(seen.len(), 78);
 }
 
 #[test]

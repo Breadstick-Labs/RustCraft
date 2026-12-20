@@ -1,8 +1,9 @@
 //! Two players at the same live station. Address-based clicks may be
 //! sequential within a single tick, while the recipe settles only once.
-use super::{AQUATIC, BREATHING, bottle, dose, launch, mix, record};
+use super::{AQUATIC, bottle, launch, live, mix, record};
 use crate::{
     Slot, Stack,
+    alchemy::{Formula, LINGERING, flask},
     life::{Aim, Command, Explorer, Life, Spread, Station},
     progress::{Goal, Mode},
 };
@@ -187,8 +188,11 @@ fn late_compatible_swaps_share_a_batch_but_a_real_gap_cancels_it() {
 #[test]
 fn only_a_real_withdrawal_of_an_active_dose_counts_for_the_potion_goal() {
     let mut w = World::new(51);
-    for &(meta, _, _, _) in launch::EFFECTS.iter().chain(BREATHING) {
-        let original = bottle(meta);
+    for stack in live::stacks().into_iter().filter(|s| flask(*s)) {
+        let meta = stack.meta;
+        let (formula, form) = Formula::read(stack).unwrap();
+        let active = formula.doses(form).next().is_some();
+        let original = Some(stack);
         let replacement = bottle(if meta == 0 { 16 } else { 0 });
         for gesture in [
             "click", "quick", "forward", "reverse", "number", "internal", "full",
@@ -243,10 +247,14 @@ fn only_a_real_withdrawal_of_an_active_dose_counts_for_the_potion_goal() {
             sync(&mut l, &mut w, &mut players);
             let [observer, owner] = reload(&players);
             let awarded = owner.journal.has(Goal::Potion);
-            assert_eq!(awarded, took && dose(meta).is_some());
+            assert_eq!(awarded, took && active, "{stack:?}");
             assert!(!observer.journal.has(Goal::Potion));
             record(
-                "brew_pickup",
+                if stack.id == LINGERING {
+                    "mist_pickup"
+                } else {
+                    "brew_pickup"
+                },
                 format!("{meta}/{gesture}"),
                 json!({
                     "owned":owned,"awarded":awarded,"observer":observer.journal.has(Goal::Potion),
@@ -263,7 +271,8 @@ fn invalid_stacks_neither_enter_the_stand_nor_alias_another_recipe_after_reload(
     let [mut a, _] = viewers(&mut l, &mut w);
     for (dest, stack) in [
         (REAGENT, Stack::one(374)),
-        (REAGENT, Stack::one(1)),
+        // Stone brews Infestation. Cobblestone remains invalid.
+        (REAGENT, Stack::one(4)),
         (
             REAGENT,
             Stack {

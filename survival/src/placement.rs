@@ -210,6 +210,7 @@ pub fn block(stack: Stack) -> Option<Block> {
     let id = match stack.id {
         52 => return Some(Block::EmptySpawner),
         59 | 295 => return Some(Block::Wheat0),
+        crate::alchemy::CARROT => return Some(Block::Carrots),
         361 => 104,
         362 => 105,
         372 => 115,
@@ -222,7 +223,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=179 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=179 | 181 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -236,7 +237,7 @@ pub(crate) fn prepare(
     direction: [f32; 3],
 ) -> Option<(Block, Cell)> {
     if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1])
-        || matches!(b.launch_id(), 59 | 104 | 105 | 115)
+        || matches!(b.launch_id(), 59 | 104 | 105 | 115 | 180)
         || (b == Block::LilyPad
             && (at != [hit[0], hit[1] + 1, hit[2]] || w.get(at[0], at[1], at[2]) != Block::Air))
     {
@@ -306,6 +307,7 @@ pub fn pick(block: Block) -> Option<Stack> {
         117 => 379,
         83 => 338,
         59 => 295,
+        180 => crate::alchemy::CARROT,
         104 => 361,
         105 => 362,
         115 => 372,
@@ -322,6 +324,8 @@ pub fn pick(block: Block) -> Option<Stack> {
 fn block_items_round_trip_and_active_states_pick_inactive_items() {
     for (item, id) in [
         (295, 59),
+        (crate::alchemy::CARROT, 180),
+        (181, 181),
         (361, 104),
         (362, 105),
         (372, 115),

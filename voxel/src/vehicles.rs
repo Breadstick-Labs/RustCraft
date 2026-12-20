@@ -360,11 +360,23 @@ impl Fleet {
     /// Cargo is stored outside the survival inventory. Apply its save
     /// migration in place without unloading the cart.
     pub fn migrate_item_metadata(&mut self, migrate: impl Fn(u16, u64, u8) -> u64) {
+        let Ok(()) = self.try_migrate_item_metadata(|id, meta, count| {
+            Ok::<_, std::convert::Infallible>(migrate(id, meta, count))
+        });
+    }
+
+    /// Check and migrate deserialized cargo in one pass. On error the
+    /// caller discards the incomplete load, including any migrated slots.
+    pub fn try_migrate_item_metadata<E>(
+        &mut self,
+        migrate: impl Fn(u16, u64, u8) -> Result<u64, E>,
+    ) -> Result<(), E> {
         for vehicle in &mut self.crafts {
             for (id, meta, count) in &mut vehicle.cargo {
-                *meta = migrate(*id, *meta, *count);
+                *meta = migrate(*id, *meta, *count)?;
             }
         }
+        Ok(())
     }
     pub fn unload(&mut self, id: u64) -> Option<(u16, u64, u8)> {
         self.unload_if(id, |_| true)

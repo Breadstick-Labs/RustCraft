@@ -69,7 +69,10 @@ pub(in crate::life) enum Feed {
 }
 
 pub(in crate::life) fn food(item: u16) -> bool {
-    matches!(item, 353 | 296 | 260 | 322)
+    matches!(
+        item,
+        353 | 296 | 260 | 322 | crate::alchemy::GOLDEN_CARROT | crate::alchemy::CARROT
+    )
 }
 
 impl Horse {
@@ -110,14 +113,19 @@ impl Horse {
         let (heal, growth, gain) = match item {
             353 => (1, 600, 3),
             296 => (2, 400, 3),
-            260 => (3, 1_200, 3),
+            260 | crate::alchemy::CARROT => (3, 1_200, 3),
+            crate::alchemy::GOLDEN_CARROT => (4, 1_200, 5),
             322 => (10, 4_800, 10),
             _ => return Feed::Refused,
         };
         if *health == 0 {
             return Feed::Refused;
         }
-        let court = item == 322 && !young && self.tamer.is_some() && ready && self.seat.is_none();
+        let court = matches!(item, 322 | crate::alchemy::GOLDEN_CARROT)
+            && !young
+            && self.tamer.is_some()
+            && ready
+            && self.seat.is_none();
         let grow = young && *age < crate::life::DAY as u32;
         let train = self.tamer.is_none() && self.temper < 100;
         if !(court || grow || train || *health < self.traits.health || self.wound > 0.) {

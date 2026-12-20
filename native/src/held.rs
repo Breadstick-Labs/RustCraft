@@ -41,7 +41,7 @@ fn grip(stack: Option<Stack>) -> Grip {
     match stack {
         None => Grip::Arm,
         Some(s) if s.id == 261 => Grip::Bow,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 352 | 369) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 352 | 369 | 581 | 582) => {
             Grip::Tool
         }
         Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
@@ -775,8 +775,29 @@ mod tests {
         }
     }
 
-    const MEALS: [u16; 18] = [
+    #[test]
+    fn arrows_share_a_single_grip_across_all_coatings() {
+        use rustcraft_survival::alchemy::{Delivery, Formula, SPECTRAL};
+        let ordinary = Some(Stack::one(262));
+        assert_eq!(grip(ordinary), Grip::Tool);
+        for stack in Formula::all()
+            .map(|f| f.stack(Delivery::Tipped))
+            .chain([Stack::one(SPECTRAL)])
+        {
+            assert_eq!(grip(Some(stack)), grip(ordinary), "{stack:?}");
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let (lo, hi) = projected_extents(&model(Some(stack), 0., aspect), aspect);
+                assert!(
+                    lo.y < 0.9 && lo.x < 1. && hi.max_element() >= 1.,
+                    "{stack:?} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    const MEALS: [u16; 24] = [
         260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 373, 375,
+        515, 516, 517, 518, 584, 585,
     ];
 
     #[test]

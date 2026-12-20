@@ -235,7 +235,11 @@ impl Life {
         }
         if matches!(
             material,
-            Block::Wheat0 | Block::PumpkinStem | Block::MelonStem | Block::NetherWart
+            Block::Wheat0
+                | Block::Carrots
+                | Block::PumpkinStem
+                | Block::MelonStem
+                | Block::NetherWart
         ) {
             return (aim.can_place && self.environment.plant(world, self.time, position, material))
                 .then_some(position);

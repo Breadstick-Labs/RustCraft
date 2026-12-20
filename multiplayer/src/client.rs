@@ -206,7 +206,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::QUARRY_PROTOCOL;
+        let mut protocol = wire::ELIXIR_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),
@@ -334,7 +334,10 @@ impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
         let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if wire::supports_quarry(self.1) {
+            if self.1 == wire::ELIXIR_PROTOCOL {
+                Frame::with_elixirs(wire::receive(self.0, wire::MAX_FRAME).await?)
+                    .context("Invalid potion effects")
+            } else if wire::supports_quarry(self.1) {
                 Frame::with_quarry(wire::receive(self.0, wire::MAX_FRAME).await?)
                     .context("Invalid quarry world view")
             } else if matches!(self.1, wire::FISH_PROTOCOL | wire::TIMBER_PROTOCOL) {

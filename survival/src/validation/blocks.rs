@@ -237,6 +237,16 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         }]
                     );
                 }
+                180 => {
+                    assert_eq!(drops.len(), 1);
+                    assert_eq!((drops[0].id, drops[0].meta), (585, 0));
+                    let range = if b.carrot_age() == Some(7) {
+                        2..=5
+                    } else {
+                        1..=1
+                    };
+                    assert!(range.contains(&drops[0].count));
+                }
                 174 if b == Block::GildedBlackstone => {
                     assert!(matches!(
                         drops.as_slice(),

@@ -155,6 +155,21 @@ impl Life {
                 targets
             };
             let outcome = dragon.tick(w, observers);
+            // Crystal destruction provokes a return shot. Fireballs leave
+            // harvestable breath only on impact, never at the player's feet
+            // through an intervening wall.
+            if dragon.phase == crate::dragon::Phase::Flying
+                && self.rules.difficulty != crate::Difficulty::Peaceful
+                && (shattered != 0 || self.time.is_multiple_of(160))
+                && let Some(&target) = targets.iter().min_by(|a, b| {
+                    distance(**a, dragon.position).total_cmp(&distance(**b, dragon.position))
+                })
+            {
+                let head = dragon.head();
+                for _ in 0..shattered.count_ones().max(1) {
+                    self.cast_dragon_fireball(head, target);
+                }
+            }
             for cell in outcome.changes {
                 self.reconcile_cell(w, cell);
                 self.environment.mark(cell);
@@ -311,6 +326,7 @@ impl Life {
                     + u16::from(actor.gear.strength())
                     + actor.pack.items.belt[aim.slot]
                         .map_or(0, |s| u16::from(s.spells().level(16)));
+                let damage = damage.saturating_sub(u16::from(actor.gear.weakness()));
                 for step in 1..=24 {
                     let p =
                         std::array::from_fn(|i| origin[i] + aim.direction[i] * step as f32 / 6.);

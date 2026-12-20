@@ -40,6 +40,12 @@ struct FishData {
     aquatic_item: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ElixirData {
+    elixir_item: u64,
+}
+
 impl Serialize for Stack {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let Self { id, meta, count } = *self;
@@ -64,6 +70,13 @@ impl Serialize for Stack {
                 count,
             }
             .serialize(serializer)
+        } else if serializer.is_human_readable() && self.elixir_item() {
+            StoredStack {
+                id,
+                meta: ElixirData { elixir_item: meta },
+                count,
+            }
+            .serialize(serializer)
         } else {
             StoredStack { id, meta, count }.serialize(serializer)
         }
@@ -80,6 +93,7 @@ impl<'de> Deserialize<'de> for Stack {
             Horse(HorseData),
             Material(MaterialData),
             Fish(FishData),
+            Elixir(ElixirData),
         }
         let human = de.is_human_readable();
         let StoredStack { id, meta, count } = if human {
@@ -99,6 +113,7 @@ impl<'de> Deserialize<'de> for Stack {
                 Data::Horse(d) => d.horse_item,
                 Data::Material(d) => d.material,
                 Data::Fish(d) => d.aquatic_item,
+                Data::Elixir(d) => d.elixir_item,
             },
             count,
         };
@@ -117,6 +132,11 @@ impl<'de> Deserialize<'de> for Stack {
         {
             return Err(D::Error::custom("Invalid aquatic item"));
         }
+        if (matches!(meta, Data::Elixir(_)) && !stack.elixir_item())
+            || (stack.elixir_item() && !stack.valid())
+        {
+            return Err(D::Error::custom("Invalid elixir item"));
+        }
         Ok(stack)
     }
 }
@@ -133,6 +153,7 @@ pub enum ItemSet {
     Walls,
     Fish,
     Timber,
+    Quarry,
     #[default]
     Current,
 }
@@ -141,21 +162,36 @@ impl ItemSet {
     pub fn supports_horses(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Timber | Self::Fish | Self::Walls | Self::Cutters | Self::Horses
+            Self::Current
+                | Self::Quarry
+                | Self::Timber
+                | Self::Fish
+                | Self::Walls
+                | Self::Cutters
+                | Self::Horses
         )
     }
 
+    pub fn supports_elixirs(self) -> bool {
+        matches!(self, Self::Current)
+    }
+
     pub fn supports_fish(self) -> bool {
-        matches!(self, Self::Current | Self::Timber | Self::Fish)
+        matches!(
+            self,
+            Self::Current | Self::Quarry | Self::Timber | Self::Fish
+        )
     }
 
     pub fn supports_timber(self) -> bool {
-        matches!(self, Self::Current | Self::Timber)
+        matches!(self, Self::Current | Self::Quarry | Self::Timber)
     }
 
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.elixir_item() => false,
+            Self::Quarry => true,
             _ if stack.is_quarry() => false,
             Self::Timber => true,
             _ if stack.timber_item() => false,
@@ -175,11 +211,12 @@ impl ItemSet {
 }
 
 impl Stack {
-    // Legacy numeric stacks allowed damage == the entire budget. Retain
-    // their last usable point, including when stored as raw voxel cargo.
+    // Only the launch tools and armor ever had a usable point at maximum
+    // damage. New equipment must not recover a point when loaded.
     pub(crate) fn restore_wear(id: u16, meta: u64, count: u8) -> u64 {
         if count == 1
             && meta != 0
+            && matches!(id, 256..=259 | 261 | 267..=279 | 283..=286 | 290..=294 | 298..=317 | 346 | 359)
             && let Some(def) = item(id)
             && def.wear > 0
             && (Stack { id, meta, count }).damage() == def.wear
@@ -192,6 +229,13 @@ impl Stack {
 
     pub const fn is_quarry(self) -> bool {
         matches!(self.id, 161..=170 | 173..=179 | 560)
+    }
+
+    pub fn elixir_item(self) -> bool {
+        matches!(
+            self.id,
+            181 | crate::alchemy::LINGERING..=crate::alchemy::BREEZE_ROD
+        ) || self.id == 373 && matches!(self.meta >> 12, 1 | 5)
     }
 
     pub fn fish_item(self) -> bool {
@@ -212,7 +256,7 @@ impl Stack {
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
     pub(crate) fn guarded_item(self) -> bool {
-        self.horse_item() || self.guarded_material() || self.fish_item()
+        self.horse_item() || self.guarded_material() || self.fish_item() || self.elixir_item()
     }
 
     fn horse_item(self) -> bool {
@@ -232,20 +276,28 @@ impl Stack {
         }
     }
 
+    fn data_item(self) -> bool {
+        matches!(
+            self.id,
+            373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+        ) || self.fish_item()
+            || Armor::from_item(self.id).is_some()
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
-        if self.id == 358 || self.fish_item() || Armor::from_item(self.id).is_some() {
+        if self.id == 358 || self.data_item() {
             return Default::default();
         }
         crate::enchant::Enchantments(self.meta >> 13)
     }
     pub fn damage(self) -> u16 {
-        if self.fish_item() || Armor::from_item(self.id).is_some() {
+        if self.data_item() {
             return 0;
         }
         (self.meta & 8191) as u16
     }
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
-        if self.fish_item() || Armor::from_item(self.id).is_some() {
+        if self.data_item() {
             return;
         }
         self.meta = u64::from(self.damage()) | (spells.0 << 13);
@@ -275,6 +327,15 @@ impl Stack {
             self.count > 0 && self.count <= d.limit && (d.wear == 0 || self.damage() < d.wear)
         }) && (Armor::from_item(self.id).is_none()
             || TackSlot::accepts(self) == Some(TackSlot::Armor))
+            && match self.id {
+                373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
+                    crate::alchemy::Formula::read(self).is_some()
+                }
+                181
+                | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
+                | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
+                _ => true,
+            }
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (!matches!(self.id, 388 | 560 | crate::fish::REEF..=crate::fish::PUFFER)
                 || self.meta == 0)

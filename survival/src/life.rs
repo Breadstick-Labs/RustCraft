@@ -39,6 +39,7 @@ mod pickups;
 mod player;
 mod smelting;
 mod splash;
+pub use splash::view::{ElixirView, Mist, Status};
 mod stonecutting;
 mod storage;
 pub mod trail;
@@ -357,7 +358,7 @@ pub struct Life {
     pigman_anger: u64,
     #[serde(default)]
     burning: std::collections::BTreeMap<u64, u64>,
-    #[serde(default)]
+    #[serde(default, with = "splash::save")]
     alchemy: splash::Alchemy,
     #[serde(default)]
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
@@ -851,7 +852,9 @@ impl Life {
             w,
             players,
             observers.iter().filter(|o| o.active).map(|o| o.feet),
+            observers,
         );
+        self.reactions(w, observers);
         for feet in &mut self.growth_players {
             *feet = w.after_push(*feet);
         }
@@ -859,8 +862,18 @@ impl Life {
         self.release_detached(w);
         self.check_storage(w);
         self.tick_furnishings(w, players);
-        for (_, stand) in &mut self.brewing {
-            stand.tick();
+        self.alchemy.closed_water.retain(|id, cast| {
+            self.furnishings
+                .lines
+                .get(id)
+                .is_some_and(|line| line.cast == *cast)
+        });
+        for i in 0..self.brewing.len() {
+            let (pos, stand) = &mut self.brewing[i];
+            if let Some(empty) = stand.step() {
+                let at = center(*pos);
+                self.drop_stack(at, empty);
+            }
         }
         if self.rules.allows_monsters() {
             self.nether_spawn(w, players);
@@ -870,6 +883,7 @@ impl Life {
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
             self.recovery.prune(&self.entities, self.time);
         }
+        self.release_bottles(w);
         for (owner, kind, victim) in self.alchemy.tick(
             &self.impacts,
             &mut self.entities,
@@ -878,6 +892,7 @@ impl Life {
         ) {
             self.recovery
                 .reward(&mut self.encounter, &victim, self.time);
+            self.player_loot(&victim, 0);
             if kind.monster() {
                 self.ranged_kills.entry(owner).or_default().0 += 1;
             }
@@ -974,11 +989,13 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        self.ice_damage(w, a, player.feet, Some(player));
         self.tick_motion(w, a, player.feet, moving, player.take_descent());
     }
 
     /// Position-only callers have no intermediate motion to report.
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
+        self.ice_damage(w, a, feet, None);
         self.tick_motion(w, a, feet, moving, Descent::default());
     }
 
@@ -990,6 +1007,7 @@ impl Life {
         moving: bool,
         motion: Descent,
     ) {
+        self.alchemy.avatar(a, feet, false);
         self.validate_station(w, a, feet);
         self.rider_landing(a);
         self.validate_ride(a);
@@ -997,6 +1015,8 @@ impl Life {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
                 self.furnishings.lines.remove(&a.owner);
+            } else if a.gear.active(crate::alchemy::Effect::Luck).is_some() {
+                self.alchemy.observe_line(w, a.owner, *line);
             }
         }
         if self.families.take_birth(a.owner) {
@@ -1019,6 +1039,7 @@ impl Life {
             a.last_height = None;
             a.pending_fall = 0;
             a.falling = false;
+            self.alchemy.live_actor(a, feet, self.rules.pvp);
             self.tick_effects(a, feet);
             self.collect_drops(a, feet);
             return;
@@ -1086,7 +1107,16 @@ impl Life {
                 && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
                 && e.health > 0
             {
-                a.hurt(4, 4, true);
+                let damage = match e.body {
+                    Body::Thrown { velocity, .. } => self
+                        .alchemy
+                        .dispenser_damage
+                        .iter()
+                        .find_map(|&(id, damage)| (id == e.id).then_some(damage))
+                        .unwrap_or_else(|| combat::arrow_damage(velocity, false, 0)),
+                    _ => 4,
+                };
+                a.arrow_hit(damage, self.alchemy.payloads.remove(&e.id));
                 e.health = 0;
             }
             if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
@@ -1166,13 +1196,7 @@ impl Life {
         damage = damage
             .saturating_add(spells.level(16))
             .saturating_add(actor.gear.strength());
-        if actor
-            .gear
-            .active(crate::alchemy::Effect::Weakness)
-            .is_some()
-        {
-            damage = damage.saturating_sub(2);
-        }
+        damage = damage.saturating_sub(actor.gear.weakness());
         match self.entities[i].body {
             Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton)
             | Body::Young(Creature::Zombie) => damage = damage.saturating_add(2 * spells.level(17)),
@@ -1199,6 +1223,7 @@ impl Life {
             damage = h.physical_damage(damage);
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
         }
+        damage = self.alchemy.damage(e, damage);
         let knock = spells.level(19);
         {
             let distance = (0.4 + f32::from(knock)) * push;
@@ -1249,6 +1274,7 @@ impl Life {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
             let e = self.entities.swap_remove(i);
+            self.player_loot(&e, spells.level(21));
             self.finish_creature(w, e, spells.level(21));
         }
         true
@@ -1534,7 +1560,7 @@ impl Life {
             return out;
         };
         let id = held.map_or(0, |s| s.id);
-        if self.equipment(w, a, aim, cmd, &mut out) {
+        if self.equipment(w, a, aim, cmd, &mut out, player) {
             return out;
         }
         if matches!(a.station, Station::Closed)

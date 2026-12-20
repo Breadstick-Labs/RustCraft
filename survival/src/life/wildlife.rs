@@ -43,10 +43,11 @@ pub(super) struct Observer {
     pub(super) feet: Point,
     pub(super) owner: u64,
     eye: Point,
-    gaze: Point,
+    pub(super) gaze: Point,
     held: u16,
     pub(super) active: bool,
     pub(super) vulnerable: bool,
+    visibility: f32,
 }
 
 impl Observer {
@@ -59,6 +60,7 @@ impl Observer {
             held: 0,
             active: true,
             vulnerable: true,
+            visibility: 1.,
         }
     }
 
@@ -73,6 +75,7 @@ impl Observer {
             held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
             active,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
+            visibility: actor.gear.visibility(player.sneaking),
         }
     }
 }
@@ -182,6 +185,7 @@ pub(super) fn piston_contacts(
         }
         for &(i, end) in &shifts {
             let e = &mut entities[i];
+            stroke.launch(w, e.at, end, e.pressure_body());
             e.at = end;
             // A second stroke can reach a body at its new location.
             if let Some(area) = bounds.get_mut(i / GROUP) {
@@ -378,7 +382,7 @@ impl Life {
             if me.kind == Creature::Enderman {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
             }
-            let mut speed = self.alchemy.speed(me.id);
+            let mut speed = self.alchemy.terrain_speed(w, e, me.kind);
             if me.infected && me.young {
                 speed *= 1.5;
             }
@@ -416,7 +420,8 @@ impl Life {
                     {
                         h.tow(w, &mut e.at, anchor);
                     }
-                    e.health = e.health.saturating_sub(fall / 2);
+                    let damage = self.alchemy.fall(e.id, fall / 2);
+                    e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
                     if e.at[1] < -64. {
                         e.health = 0;
                     }
@@ -506,12 +511,27 @@ impl Life {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
+                if self
+                    .alchemy
+                    .active(e.id, crate::alchemy::Effect::Freezing)
+                    .is_some()
+                {
+                    let leather = self
+                        .horses
+                        .get(&e.id)
+                        .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather));
+                    self.alchemy
+                        .freeze(w, e, self.burning.contains_key(&e.id), leather);
+                    if e.health == 0 {
+                        continue;
+                    }
+                }
                 // Resolve contact before both the burn pulse and maturation.
                 if !self.burning.is_empty() && self.burning.contains_key(&e.id) {
                     if mob.quench(w, &mut self.environment, now, simulated) {
                         self.burning.remove(&e.id);
-                    } else if now.is_multiple_of(20) {
-                        e.health -= 1;
+                    } else if now.is_multiple_of(20) && !self.alchemy.fireproof(e.id) {
+                        e.health -= self.alchemy.damage(e, 1);
                         if e.health == 0 {
                             continue;
                         }

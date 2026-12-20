@@ -92,11 +92,7 @@ impl Life {
                                 ^ line.nibble
                                 ^ a.owner.rotate_left(37),
                         );
-                        let fish = if a.item_set.supports_fish() {
-                            crate::fish::catch(roll)
-                        } else {
-                            Stack::one(349)
-                        };
+                        let fish = self.alchemy.retrieve(w, a, line, roll);
                         self.drop_stack(aim.feet, fish);
                         if !free {
                             let xp = 1 + ((roll >> 32) % 6) as u32;
@@ -114,6 +110,10 @@ impl Life {
                         self.time,
                         self.environment.weather,
                     ) {
+                        if a.gear.active(crate::alchemy::Effect::Luck).is_some() {
+                            self.alchemy
+                                .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
+                        }
                         a.journal.use_item(id);
                     }
                 }

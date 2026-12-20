@@ -18,6 +18,7 @@ pub struct World {
     // Player coordinates belong to the caller. Only keep this step's
     // displacement until all local players have taken their turn.
     pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
+    pub(crate) launches: Vec<([f32; 3], [f32; 3])>,
 }
 
 impl World {
@@ -33,6 +34,7 @@ impl World {
             columns: HashMap::new(),
             light_cache: Default::default(),
             pushes: Vec::new(),
+            launches: Vec::new(),
         }
     }
 

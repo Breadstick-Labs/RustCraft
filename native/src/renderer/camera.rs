@@ -39,6 +39,14 @@ fn stair_edges(mask: u8) -> [u32; 3] {
 }
 
 impl CameraUniform {
+    // The integer part holds the two world flags. The fractional part
+    // gives marked bodies a rim at least one render pixel wide on small
+    // displays, with a four-pixel limit on a high-resolution canvas.
+    pub fn rim(&mut self, height: u32) {
+        let height = height.max(8) as f32;
+        self.range_data[3] += (0.004 * height).clamp(2.2, 8.) / height;
+    }
+
     pub fn new(scene: &Landscape, interpolation: f32) -> Self {
         let [selection, box_min, box_max] = scene.target.map_or([[0.; 4]; 3], |target| {
             let super::Selection {
@@ -95,7 +103,8 @@ impl CameraUniform {
                     10 | 11 => 2.,
                     _ => 0.,
                 },
-                f32::from(scene.clouds),
+                // Two independent flags in the existing options field.
+                f32::from(scene.clouds) + 2. * f32::from(scene.vision.night),
             ],
         }
     }
@@ -177,6 +186,7 @@ mod tests {
         let mut scene = Landscape {
             player_offset: Some(Vec3::new(0.1, 0.25, -0.3)),
             hand: None,
+            vision: Default::default(),
             clouds: true,
             medium: rustcraft_voxel::Block::Air,
             resolution: 100,
@@ -208,6 +218,24 @@ mod tests {
         assert_eq!(camera.light, [-1.5, 4.5, 8.5, 1.]);
         assert_eq!(camera.realm, [1., 0.5, 2., 0.25]);
         assert_eq!(camera.range_data, [128., 0.5, 0., 1.]);
+        scene.vision.night = true;
+        let lit = CameraUniform::new(&scene, 0.5);
+        assert_eq!(lit.range_data, [128., 0.5, 0., 3.]);
+        assert_eq!(lit.eye, camera.eye);
+        scene.clouds = false;
+        assert_eq!(CameraUniform::new(&scene, 0.5).range_data[3], 2.);
+        for flags in 0..4 {
+            for (h, pixels) in [(240, 1.1), (720, 1.44), (1080, 2.16), (2160, 4.)] {
+                let mut value = CameraUniform::new(&scene, 0.);
+                value.range_data[3] = flags as f32;
+                value.rim(h);
+                let field = value.range_data[3];
+                assert_eq!(field as u32, flags);
+                assert!((field.fract() * h as f32 / 2. - pixels).abs() < 0.001);
+            }
+        }
+        scene.clouds = true;
+        scene.vision.night = false;
         assert_eq!(
             camera.inverse_view_proj,
             Mat4::from_translation(-Vec3::Y).to_cols_array()

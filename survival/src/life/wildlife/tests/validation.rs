@@ -46,7 +46,7 @@ const SPECIES: &[Creature] = &[
 type DropRange = (u16, u8, u8);
 fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
     match kind {
-        Zombie => (54, 20, &[(367, 0, 2)]),
+        Zombie => (54, 20, &[(367, 0, 2), (585, 0, 1)]),
         Sheep => (91, 8, &[(35, 1, 1)]),
         Cow => (92, 10, &[(334, 0, 2), (363, 1, 3)]),
         Pig => (90, 10, &[(319, 1, 3)]),
@@ -487,6 +487,7 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         (Chicken, 362),
         (Mooshroom, 296),
         (Pig, 296),
+        (Pig, 585),
     ] {
         let (mut life, mut w) = arena();
         let (mut farmer, _) = player(1, 0);

@@ -8,6 +8,8 @@ pub(super) struct Navigation {
     retry_at: u64,
     jump_at: u64,
     vertical: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    impulse: Option<[f32; 2]>,
 }
 
 impl Navigation {
@@ -26,6 +28,23 @@ impl Navigation {
         searches: &mut u8,
     ) {
         let me = s.me;
+        if let Some([x, y, z]) = w.slime_launch(e.at) {
+            // The accepted stroke already supplied the first one-block
+            // sweep at twenty ticks per second.
+            self.vertical = y.max(0.) / 20.;
+            self.impulse = Some([x / 20., z / 20.]);
+            return;
+        }
+        if let Some([x, z]) = self.impulse.take()
+            && x.abs().max(z.abs()) > 0.05
+        {
+            let p = e.at;
+            e.displace(w, [p[0] + x, p[1], p[2] + z], false);
+            if e.at != p {
+                self.impulse = Some([x * 0.75, z * 0.75]);
+                return;
+            }
+        }
         let stride = (plan.speed * speed).min(0.25);
         if me.kind.fish() || matches!(me.kind, Creature::Blaze | Creature::Ghast | Creature::Squid)
         {
@@ -65,8 +84,15 @@ impl Navigation {
             } else {
                 0.24
             };
+            let before = e.at[1];
             e.at[1] = ground.unwrap_or(e.at[1] - fall).max(e.at[1] - fall);
             self.vertical = 0.;
+            if before > e.at[1] && ground == Some(e.at[1]) && me.kind != Creature::Chicken {
+                let floor = rustcraft_voxel::player::support(w, e.at);
+                if rustcraft_voxel::player::slime_surface(w, e.at, floor) {
+                    self.vertical = fall * 0.8;
+                }
+            }
         }
         if e.at[1] < -64. {
             e.health = 0;

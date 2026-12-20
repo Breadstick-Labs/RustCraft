@@ -43,20 +43,33 @@ def validate_furnace_credit(cases):
                reset=0 if merge else pairs - kept)
 
 
-def validate_brewing_visits(cases):
-    for group, source, gestures in [
-        ("brew_edit", "brew", "extra swap remove reagent restore_bottle restore_reagent"),
-        ("brew_pickup", "bottle", "click quick forward reverse number internal full"),
-    ]:
-        require(group, cases.get(group, {}).keys(),
-                (f"{key}/{gesture}" for key in cases[source] for gesture in gestures.split()))
+def flask_doses(cases, item):
+    # Records from before lingering bottles were introduced contain only
+    # measured doses. New pulls and drinks use the live formulation.
+    flasks = {k: v["dose"] for k, v in cases["bottle"].items()} if item == 373 else {}
+    for key, row in cases.get("elixir", {}).items():
+        source, token = key.split("/")
+        if int(source) == item:
+            flasks[token] = next(iter(row["live"]), None)
+    return flasks
 
-    for key, row in cases["brew_pickup"].items():
-        meta, op = key.split("/")
-        owned = op not in ("internal", "full")
-        has_effect = cases["bottle"][meta]["dose"] is not None
-        expect(row, f"brew_pickup/{key}", owned=int(owned), awarded=owned and has_effect,
-               observer=False)
+
+def validate_brewing_visits(cases):
+    edits = "extra swap remove reagent restore_bottle restore_reagent".split()
+    require("brew_edit", cases.get("brew_edit", {}).keys(),
+            (f"{key}/{gesture}" for key in cases["brew"] for gesture in edits))
+
+    gestures = "click quick forward reverse number internal full".split()
+    for group, item in [("brew_pickup", 373), ("mist_pickup", 580)]:
+        flasks = flask_doses(cases, item)
+        rows = cases.get(group, {})
+        require(group, rows.keys(), (f"{key}/{gesture}" for key in flasks for gesture in gestures))
+        for key, row in rows.items():
+            meta, op = key.split("/")
+            owned = op not in ("internal", "full")
+            has_effect = flasks[meta] is not None
+            expect(row, f"{group}/{key}", owned=int(owned), awarded=owned and has_effect,
+                   observer=False)
 
     # A last-tick atomic exchange can continue. An empty slot followed by
     # refilling it is two gestures and interrupts the timer.
@@ -84,25 +97,29 @@ def validate_brewing_visits(cases):
 
 
 def validate_bottle_use(cases):
-    rows = cases.get("bottle_use", {})
-    require("bottle_use", rows.keys(),
+    validate_use(cases.get("bottle_use", {}), "bottle_use", 373, flask_doses(cases, 373))
+    validate_use(cases.get("mist_use", {}), "mist_use", 580, flask_doses(cases, 580))
+
+
+def validate_use(rows, group, item, flasks):
+    require(group, rows.keys(),
             (f"{mode}/{meta}" for mode in ("Survival", "Hardcore", "Creative")
-             for meta in cases["bottle"]))
+             for meta in flasks))
     for key, row in rows.items():
         mode, token = key.split("/")
         meta = int(token)
-        splash = bool(meta & 0x4000)
+        splash = item == 580 or bool(meta & 0x4000)
         creative = mode == "Creative"
-        dose = cases["bottle"][token]["dose"]
+        dose = flasks[token]
         expected_health = 14
         if not splash and dose:
             if dose["effect"] == "Healing":
-                expected_health = 20
+                expected_health = min(20, expected_health + (4 << dose["amplifier"]))
             elif dose["effect"] == "Harming" and not creative:
                 expected_health -= 6 << dose["amplifier"]
-        held = [373, meta] if creative else None if splash else [374, 0]
+        held = [item, meta] if creative else None if splash else [374, 0]
         cues = [] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]]
-        expect(row, f"bottle_use/{key}", meta=meta, mode=mode, held=held, sounds=cues,
+        expect(row, f"{group}/{key}", meta=meta, mode=mode, held=held, sounds=cues,
                cutoffs=[16] * len(cues), replays=36 if splash else 1188,
                health=expected_health, thrown=int(splash), ticks=0 if splash else 32,
                cancelled=0 if splash else 31, finished=0 if splash else 2)

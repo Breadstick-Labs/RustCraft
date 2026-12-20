@@ -201,7 +201,7 @@ impl Studio {
             "Air is an empty stage"
         );
         anyhow::ensure!(
-            !preview.armor_set || self.items[self.current].tiles.worn.is_some(),
+            !preview.armor_set || self.items[self.current].has_set(),
             "A matching set needs a piece of armor"
         );
         self.controls.armor_set = preview.armor_set;
@@ -317,7 +317,7 @@ impl Studio {
         if self.current != index {
             self.current = index;
             self.controls.pose = None;
-            self.controls.armor_set &= self.items[index].tiles.worn.is_some();
+            self.controls.armor_set &= self.items[index].has_set();
             if !consumable_stack(self.items[index].stack) {
                 self.controls.meal = None;
             }
@@ -475,7 +475,7 @@ impl Studio {
                     )
                 } else {
                     let entry = &self.items[rows[row]];
-                    (Some(entry), &entry.name, &entry.key)
+                    (Some(entry), entry.list_name(), &entry.key)
                 };
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
@@ -508,7 +508,12 @@ impl Studio {
                     FontId::monospace(12.),
                     if row == index { MINT } else { SOFT },
                 );
-                response.on_hover_text(name);
+                let full = if states {
+                    name
+                } else {
+                    &self.items[rows[row]].name
+                };
+                response.on_hover_text(full);
             }
         });
         if states {
@@ -760,6 +765,7 @@ impl Studio {
             self.controls.underside = false;
         }
         let wearable = entry.tiles.worn.is_some();
+        let has_set = entry.has_set();
         let creative = entry.creative;
         let block = self
             .controls
@@ -782,7 +788,7 @@ impl Studio {
         {
             self.pin(block);
         }
-        if wearable
+        if has_set
             && ui
                 .checkbox(&mut self.controls.armor_set, "Wear matching set")
                 .changed()
@@ -1315,7 +1321,7 @@ mod tests {
                 let painter = ctx.debug_painter();
                 let names = items
                     .iter()
-                    .map(|i| &i.name)
+                    .map(|i| i.list_name())
                     .chain(states.iter().map(|s| s.list_name(&items)));
                 for state in &states {
                     let caption = painter.layout_no_wrap(

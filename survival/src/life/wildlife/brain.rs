@@ -116,6 +116,9 @@ pub(in crate::life) struct Brain {
 }
 
 impl Brain {
+    pub(in crate::life) fn heading(&self, from: Point) -> Point {
+        std::array::from_fn(|i| self.plan.destination[i] - from[i])
+    }
     pub(super) fn new(me: Mob, now: u64) -> Self {
         Self {
             kind: me.kind,

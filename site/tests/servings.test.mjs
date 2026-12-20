@@ -38,6 +38,49 @@ test('browser replay selects edible stacks, milk and each Survival drink once', 
   assert.deepEqual(list[4].sounds, [5040, 5040, 5040, 6720])
 })
 
+test('old and new saves keep the full tagged item shape through cancellation', () => {
+  const report = sample()
+  const c = report.cases
+  const probe = c.direct_meal['state/23']
+  function add(key, food = 0) {
+    const [id, meta] = key.split(':').map(Number)
+    if (id === 373) c.bottle_use['Survival/' + meta] = { ...c.bottle_use['Survival/0'], meta }
+    else {
+      c.food[id] = { food_gain: food, container: null }
+      c.meal_cue[id + '/32'] = c.meal_cue['366/32']
+    }
+    probe.servings[key] = [food, id === 373 ? 374 : null, 1]
+    probe.cancelled++
+    probe.completed++
+  }
+  for (const id of [515, 516, 517, 518]) add(id + ':0', 1)
+  for (const meta of [8205, 8269]) add('373:' + meta)
+  const old = servingEntries(report)
+  for (const { key, stack } of old.slice(2).filter(x => x.stack.id >= 515 || x.key.match(/^373:82(05|69)$/))) {
+    const [id, meta] = key.split(':').map(Number)
+    assert.deepEqual(stack, { id, meta: { aquatic_item: meta }, count: 1 })
+  }
+  add('584:0', 6)
+  add('585:0', 3)
+  add('373:4101')
+  c.serving_stack = Object.fromEntries(old.map(({ key, stack }) => [key, stack]))
+  for (const key of ['584:0', '585:0', '373:4101']) {
+    const [id, meta] = key.split(':').map(Number)
+    c.serving_stack[key] = { id, meta: { elixir_item: meta }, count: 1 }
+  }
+  c.elixir = Object.fromEntries(Object.keys(c.serving_stack).filter(k => k.startsWith('373:'))
+    .map(key => [key.replace(':', '/'), { form: 'Drink' }]))
+  c.elixir['580/4'] = { form: 'Lingering' }
+  assert.equal(servingEntries(report).length, old.length + 3)
+  for (const bad of [4101, { aquatic_item: 4101 }, { elixir_item: 4102 }, { elixir_item: 4101, other: 0 }]) {
+    const changed = structuredClone(report)
+    changed.cases.serving_stack['373:4101'].meta = bad
+    assert.throws(() => servingEntries(changed), /373:4101/)
+  }
+  delete c.bottle_use['Survival/4101']
+  assert.throws(() => servingEntries(report), /drinkable bottles/)
+})
+
 test('browser replay rejects missing, duplicate and substituted servings', () => {
   const broken = [
     c => { delete c.food[366] },
@@ -62,7 +105,8 @@ test('browser replay checks both parents with every listed feed and six meats fo
     'Chicken/295': { food: 295, servings: 2, health: 4, cooldown_ticks: 6000 },
     'Sheep/124': { food: 124, servings: 2, health: 8, cooldown_ticks: 6000 },
   }
-  cases.farm_pair = { 'Chicken/295/Survival/lane': {}, 'Sheep/124/Survival/gate': {} }
+  const hand = id => ({ hand: { id, count: 1, meta: 0 } })
+  cases.farm_pair = { 'Chicken/295/Survival/lane': hand(295), 'Sheep/124/Survival/gate': hand(124) }
   cases.husbandry = { wolf: { tamed_health: 20 } }
   for (const id of [319, 320, 363, 364, 365]) cases.food[id] = { food_gain: 2 }
   const rows = feedPairs(cases)
@@ -70,7 +114,16 @@ test('browser replay checks both parents with every listed feed and six meats fo
   assert.deepEqual(rows.filter(r => r.kind === 'Wolf').map(r => r.id), [319, 320, 363, 364, 365, 366])
   delete cases.farm_pair['Sheep/124/Survival/gate']
   assert.throws(() => feedPairs(cases), /Incomplete farm/)
-  cases.farm_pair['Sheep/124/Survival/gate'] = {}
+  cases.farm_pair['Sheep/124/Survival/gate'] = hand(124)
+  cases.family['Pig/585'] = { food: 585, servings: 2, health: 10, cooldown_ticks: 6000 }
+  const carrot = { id: 585, count: 1, meta: { elixir_item: 0 } }
+  cases.farm_pair['Pig/585/Survival/gate'] = { hand: carrot }
+  assert.deepEqual(feedPairs(cases).find(r => r.kind === 'Pig').meta, carrot.meta)
+  for (const bad of [0, { elixir_item: 1 }, { aquatic_item: 0 }]) {
+    cases.farm_pair['Pig/585/Survival/gate'].hand = { ...carrot, meta: bad }
+    assert.throws(() => feedPairs(cases), /Pig.585/)
+  }
+  cases.farm_pair['Pig/585/Survival/gate'].hand = carrot
   delete cases.food[319]
   assert.throws(() => feedPairs(cases), /Missing meat 319/)
   cases.family['Sheep/124'].food = 296

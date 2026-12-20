@@ -158,13 +158,17 @@ impl Life {
         let damage = self
             .recovery
             .attack(&self.alchemy, source.id, if bite { 3 } else { 2 });
-        e.health = e.health.saturating_sub(self.recovery.protect(id, damage));
-        if e.health == 0
-            && source.kind == Creature::Wolf
-            && source.owner.is_some()
-            && e.zombie_villager().is_some()
-        {
-            self.recovery.reward(&mut self.encounter, e, self.time);
+        e.health = e
+            .health
+            .saturating_sub(self.alchemy.damage(e, self.recovery.protect(id, damage)));
+        if e.health == 0 && source.kind == Creature::Wolf && source.owner.is_some() {
+            if e.zombie_villager().is_some() {
+                self.recovery.reward(&mut self.encounter, e, self.time);
+            }
+            if let Some(at) = crate::life::loot::carrot_loot(e, self.time, 0) {
+                self.drop_stack(at, Stack::one(crate::alchemy::CARROT));
+            }
+            return;
         }
         if e.health > 0
             || !bite

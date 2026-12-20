@@ -181,6 +181,17 @@ for (const check of checks) {
 }
 const item = id => cases.item[id]?.name || String(id);
 const title = (group,key,row) => {
+  if (group==="elixir") {
+    const duration=d=>d?.ticks===1?"instant":d?d.ticks+" ticks":"none";
+    const history=row.measured?" · measured "+duration(row.measured):"";
+    return row.label+" · "+key+" · live "+duration(row.live[0])+history;
+  }
+  if (group==="timed_drink" && row.measured_ticks!=null)
+    return key+" · live "+row.ticks+" ticks · measured "+row.measured_ticks+" ticks";
+  if (group==="elixir_brew") {
+    const [id,meta,input]=key.split("/");
+    return item(input)+" · "+cases.elixir[id+"/"+meta].label+" → "+cases.elixir[row.result.join("/")].label;
+  }
   if (group==="brew") return item(row.ingredient)+" · "+row.input+" → "+row.output;
   if (group==="bottle") return (row.dose?.effect||"Plain bottle")+" · "+key;
   if (["cart_meal","use_receipt"].includes(group)) return item(key.split("/").at(-1))+" · "+key;
@@ -227,7 +238,19 @@ for (const group of Object.keys(cases).sort()) {
     const ids=[];
     if (["fuel","smelt","smelt_xp","item","food","meal_effect","tools","wear"].includes(group)) ids.push("item:"+key);
     if (group==="enchantment") ids.push("enchantment:"+key);
-    const material=(id,meta)=>reference?.pages["variant:"+id+":"+meta]?"variant:"+id+":"+meta:"item:"+id;
+    const material=(id,meta)=>{
+      const index=meta?.horse_item??meta?.material??meta?.aquatic_item??meta?.elixir_item??meta;
+      const variant="variant:"+id+":"+index;
+      return reference?.pages[variant]?variant:"item:"+id;
+    };
+    if (["elixir","elixir_shot","elixir_pickup","elixir_use","elixir_creature_shot","elixir_brew"].includes(group)) {
+      const [id,meta,input]=key.split("/");
+      ids.push(material(id,meta));
+      if (group==="elixir_brew") ids.push("item:"+input,material(...facts.result));
+    }
+    if (group==="elixir_arrow") ids.push("item:262",material(580,key),material(581,key));
+    if (group==="elixir_ingredient") ids.push("item:"+key);
+    if (group==="elixir_crop") ids.push("item:585");
     if (facts.output?.id) ids.push(material(facts.output.id,facts.output.meta));
     for (const input of facts.ingredients||[]) ids.push("item:"+input);
     if (group==="craft") for (const [input,meta] of facts.inputs) if (input) ids.push(material(input,meta));

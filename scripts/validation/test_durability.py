@@ -25,6 +25,14 @@ class Durability(TestCase):
         with self.assertRaisesRegex(ValueError, "257"):
             durability.validate(self.cases)
 
+    def test_turtle_shell_uses_its_own_armor_budget_and_repair_bonus(self):
+        self.assertEqual(durability.budgets()["588"], 275)
+        self.assertEqual(self.cases["wear"]["588"]["repaired_damage"], 259)
+        durability.validate(self.cases)
+        self.cases["wear"]["588"]["points_to_break"] = 276
+        with self.assertRaisesRegex(ValueError, "wear/588"):
+            durability.validate(self.cases)
+
     def test_repair_has_an_independent_check(self):
         self.cases["wear"]["270"]["repaired_damage"] = 51
         with self.assertRaisesRegex(ValueError, "repaired_damage"):

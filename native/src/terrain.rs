@@ -46,7 +46,7 @@ impl ColumnVertex {
         match index / 3 {
             8 | 9 => true,
             20 | 102 => self.material & 512 != 0,
-            _ => false,
+            _ => crate::textures::garden::GEL.contains(&u32::from(index)),
         }
     }
 
@@ -165,6 +165,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
     if block.is_quarry() {
         return pack_tile(crate::textures::quarry::selector(block, face));
     }
+    if let Some(tile) = crate::textures::garden::selector(block, face) {
+        return pack_tile(tile);
+    }
     if block.launch_id() == 149 {
         return pack_tile(stonecutter::selector(block, face));
     }
@@ -193,6 +196,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if block.is_quarry() {
         return crate::textures::quarry::source(block, face);
+    }
+    if let Some(tile) = crate::textures::garden::selector(block, face) {
+        return crate::textures::garden::source(tile);
     }
     let block = masonry_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
@@ -366,7 +372,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             130..=132 => [0.86, 0.76, 0.55],
             133 => [0.84, 0.83, 0.61],
             134 => [0.55, 0.15, 0.17],
-            6 | 31 | 59 | 106 => [0.37, 0.59, 0.18],
+            6 | 31 | 59 | 106 | 180 => [0.37, 0.59, 0.18],
+            181 => [0.35, 0.71, 0.31],
             51 => [1., 0.49, 0.12],
             _ => [0.55, 0.54, 0.50],
         },
@@ -435,7 +442,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180
     )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -447,7 +454,9 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     let mut tile = face_tile(block, 0);
     let mut color = color(block, 1, true);
     let mut y = [0., 1.];
-    if let Some(age) = block.wheat_age() {
+    if let Some(age) = block.carrot_age() {
+        y = [-1. / 16., f32::from(age + 2) / 16.];
+    } else if let Some(age) = block.wheat_age() {
         // Meet the lowered farmland surface. Green blades gradually reach
         // full height and the last stage uses the original golden ears.
         y = [-1. / 16., (f32::from(age) * 2. + 1.) / 16.];
@@ -455,6 +464,31 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
             tile |= VARIANT_TINT;
             color = [0.12 + f32::from(age) * 0.073, 0.48, 0.08];
         }
+    }
+    if block.carrot_age().is_some() {
+        // Two short rows of roots. Each root meets its perpendicular
+        // fronds at a quarter or three quarters of the cell, so the
+        // patch stays full even when viewed straight down a row.
+        for offset in [0.25, 0.75] {
+            for across in [false, true] {
+                for i in [0, 1, 2, 3, 3, 2, 1, 0] {
+                    let t = f32::from(i == 1 || i == 2);
+                    let (x, z) = if across { (t, offset) } else { (offset, t) };
+                    out.push(ColumnVertex::new(
+                        [
+                            base[0] as f32 + x,
+                            base[1] as f32 + y[usize::from(i >= 2)],
+                            base[2] as f32 + z,
+                        ],
+                        color,
+                        tile,
+                        light,
+                        0,
+                    ));
+                }
+            }
+        }
+        return;
     }
     for (a, b) in [(0, 1), (1, 0)] {
         let corners = [[0, 0, a], [1, 0, b], [1, 1, b], [0, 1, a]];
@@ -775,7 +809,7 @@ pub fn mesh_column(
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
-                    if block.launch_id() == 253 && read(p) == block {
+                    if matches!(block.launch_id(), 181 | 253) && read(p) == block {
                         continue;
                     }
                     mask[here] = {
@@ -830,7 +864,7 @@ pub fn mesh_column(
                     let color = color(block, axis, positive);
                     let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
-                    let out = if block.is_water() || block.launch_id() == 253 {
+                    let out = if block.is_water() || matches!(block.launch_id(), 181 | 253) {
                         &mut translucent
                     } else {
                         &mut mesh
@@ -909,6 +943,78 @@ mod tests {
             assert!(mesh[..opaque].iter().all(|v| !v.translucent()));
             assert!(mesh[opaque..].iter().all(ColumnVertex::translucent));
             for id in [Water.launch_id(), Glass.launch_id(), GlassPane.launch_id()] {
+                assert!(mesh[opaque..].iter().any(|v| (v.material & 511) / 3 == id));
+            }
+            let mut faces = [0, 0];
+            let (quads, tail) = mesh.as_chunks::<4>();
+            assert!(tail.is_empty());
+            for quad in quads {
+                if quad.iter().all(|v| {
+                    let [a, b, c] = v.position();
+                    a == (x + 1) as f32
+                        && (y as f32..=(y + 1) as f32).contains(&b)
+                        && (z as f32..=(z + 1) as f32).contains(&c)
+                }) {
+                    faces[usize::from(quad[0].translucent())] += 1;
+                }
+            }
+            assert_eq!(faces, [opaque_faces, glass_faces], "{next:?}");
+        }
+    }
+
+    #[test]
+    fn the_eight_carrot_heights_meet_the_soil_and_match_the_pick_box() {
+        for age in 0..=7 {
+            let crop = Block::carrots(age);
+            let mut vertices = vec![];
+            foliage(&mut vertices, ChunkPos::at(0, 0), [0, 110, 0], crop, 0xf0);
+            let top = rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
+            let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
+            assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
+            assert_eq!(
+                *heights.iter().max().unwrap(),
+                111 * 256 + u16::from(top) * 16
+            );
+            assert_eq!(vertices.len(), 32);
+            assert!(vertices.iter().all(|v| v.material & 512 == 0));
+            for axis in 0..=1 {
+                for t in [0.25, 0.75] {
+                    assert_eq!(vertices.iter().filter(|v| v.xz[axis] == t).count(), 8);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn slime_blends_over_glass_and_water_but_hides_identical_interfaces() {
+        use Block::*;
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-516, 516);
+        let (x, y, z) = (-517, 110, 516);
+        world.set(x, y, z, SlimeBlock);
+        world.set(x, y, z + 3, Glass);
+        world.set(x - 2, y, z + 3, Water);
+        world.set(x - 4, y, z + 3, BlueStainedGlassPane);
+        for (next, glass_faces, opaque_faces) in [
+            (SlimeBlock, 0, 0),
+            (Water, 2, 0),
+            (RedStainedGlass, 2, 0),
+            (BlueStainedGlass, 2, 0),
+            (Stone, 0, 1),
+            (Air, 1, 0),
+            (Glass, 1, 1),
+        ] {
+            world.set(x + 1, y, z, next);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let opaque = mesh.partition_point(|v| !v.translucent());
+            assert!(opaque > 0 && opaque < mesh.len() && opaque.is_multiple_of(4));
+            assert!(mesh[..opaque].iter().all(|v| !v.translucent()));
+            assert!(mesh[opaque..].iter().all(ColumnVertex::translucent));
+            assert!(mesh[opaque..].iter().any(|v| {
+                let n = u32::from((v.material & 511) | ((v.material >> 3) & 1536));
+                (868..=870).contains(&n)
+            }));
+            for id in [Water.launch_id(), GlassPane.launch_id()] {
                 assert!(mesh[opaque..].iter().any(|v| (v.material & 511) / 3 == id));
             }
             let mut faces = [0, 0];
@@ -1209,7 +1315,9 @@ mod tests {
                     assert_eq!((tile >> 9) & 511, 0xba);
                     assert_eq!(
                         v.translucent(),
-                        matches!(i / 3, 8 | 9) || tint != 0 && matches!(i / 3, 20 | 102)
+                        matches!(i / 3, 8 | 9)
+                            || (868..=870).contains(&i)
+                            || tint != 0 && matches!(i / 3, 20 | 102)
                     );
                 }
             }

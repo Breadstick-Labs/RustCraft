@@ -267,14 +267,15 @@ impl Desktop {
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
-        let (local, ropes, patients, mounts, shoal);
-        let (courting, leads, village, horses, fish) = if self.online.playing {
+        let (local, ropes, patients, mounts, shoal, effects);
+        let (courting, leads, village, horses, fish, elixirs) = if self.online.playing {
             (
                 &self.remote.courting,
                 &self.remote.leads,
                 &self.remote.village,
                 &self.remote.horses,
                 &self.remote.fish,
+                &self.remote.elixirs,
             )
         } else {
             local = self.life.courting_animals(entities);
@@ -288,7 +289,12 @@ impl Desktop {
                 .life
                 .horse_view(self.player.feet, entities, &self.explorer, []);
             shoal = self.life.fish_view(self.player.feet, entities);
-            (&local, &ropes, &patients, &mounts, &shoal)
+            let avatar = (!peers.is_empty() && !self.explorer.gear.effects.is_empty())
+                .then_some(&self.explorer);
+            effects = self
+                .life
+                .elixir_view(self.player.feet, entities, &self.explorer, avatar);
+            (&local, &ropes, &patients, &mounts, &shoal, &effects)
         };
         self.renderer
             .renderer
@@ -307,6 +313,12 @@ impl Desktop {
                     village: Some(village),
                     horses: Some(horses),
                     fish: Some(fish),
+                    elixirs: (!elixirs.shots.is_empty()
+                        || !elixirs.clouds.is_empty()
+                        || !elixirs.splashes.is_empty()
+                        || !elixirs.creatures.is_empty()
+                        || elixirs.peers.iter().any(|s| *s != Default::default()))
+                    .then_some(elixirs),
                     notes: &self.life.notes,
                     listener: self.player.feet,
                     view_yaw: self.player.yaw,
@@ -532,7 +544,12 @@ impl Desktop {
                 hand
             }
         });
+        use rustcraft_survival::alchemy::Effect;
         let cb = Landscape {
+            vision: crate::renderer::Vision {
+                night: self.explorer.gear.active(Effect::NightVision).is_some(),
+                invisible: self.explorer.gear.active(Effect::Invisibility).is_some(),
+            },
             hand,
             player_offset,
             clouds: self.prefs.clouds,
@@ -581,6 +598,17 @@ impl Desktop {
                 area,
                 cb.onscreen_at(self.menu == Menu::Paused, rider_blend),
             ));
+        if self.view_mode == ViewMode::FirstPerson && !self.hide_hud {
+            let frost = if self.online.playing {
+                self.remote.elixirs.frost
+            } else {
+                self.explorer.gear.frost()
+            };
+            if frost > 0 {
+                ctx.layer_painter(egui::LayerId::background())
+                    .add(frost_border(area, frost));
+            }
+        }
         target
     }
 
@@ -605,4 +633,64 @@ fn camera_cycles_from_first_person_to_behind_then_facing() {
     assert_eq!(first.next(), ViewMode::Behind);
     assert_eq!(first.next().next(), ViewMode::Facing);
     assert_eq!(first.next().next().next(), first);
+}
+// A translucent, faceted border grows inwards from the four corners.
+// Keep the center and interaction hints legible even at full chill.
+fn frost_border(rect: egui::Rect, chill: u8) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let strength = f32::from(chill.min(140)) / 140.;
+    let alpha = |v| egui::Color32::from_rgba_unmultiplied(155, 216, 251, (v * strength) as u8);
+    for (side, (from, to)) in [
+        (rect.left_top(), rect.right_top()),
+        (rect.right_top(), rect.right_bottom()),
+        (rect.right_bottom(), rect.left_bottom()),
+        (rect.left_bottom(), rect.left_top()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let span = to - from;
+        let inward = egui::vec2(-span.y, span.x).normalized();
+        let segments = (span.length() / 14.).ceil().clamp(8., 128.) as usize;
+        let start = mesh.vertices.len() as u32;
+        for i in 0..=segments {
+            let phase = i as f32 / segments as f32;
+            let edge = from + span * phase;
+            let corner = (2. * phase - 1.).abs().powi(4);
+            let jitter = ((11 * i + side * 17) % 23) as f32 / 23.;
+            let inset = rect.width().min(rect.height())
+                * strength
+                * (0.026 + 0.046 * jitter + 0.078 * corner);
+            let inner = edge + inward * inset;
+            mesh.colored_vertex(edge, alpha(95. + 70. * corner));
+            mesh.colored_vertex(inner, alpha(0.));
+            if i > 0 {
+                let a = start + 2 * i as u32;
+                mesh.add_triangle(a - 2, a - 1, a);
+                mesh.add_triangle(a, a - 1, a + 1);
+            }
+        }
+    }
+    mesh
+}
+
+#[test]
+fn chill_stays_at_the_edge_and_scales_with_the_timer() {
+    for size in [
+        egui::vec2(320., 180.),
+        egui::vec2(1920., 1080.),
+        egui::vec2(640., 960.),
+    ] {
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let alpha = |n| {
+            let ice = frost_border(area, n);
+            let middle = area.shrink(size.x.min(size.y) * 0.16);
+            assert!(ice.is_valid());
+            assert!(ice.vertices.iter().all(|v| !middle.contains(v.pos)));
+            ice.vertices.iter().map(|v| v.color.a()).max().unwrap()
+        };
+        assert_eq!(alpha(0), 0);
+        assert!(alpha(70) < alpha(140));
+        assert_eq!(alpha(140), alpha(255));
+    }
 }

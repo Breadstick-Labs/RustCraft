@@ -110,6 +110,8 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         190 => [151, 109, 77],
         191 => [247, 233, 163],
         192 => [112, 2, 0],
+        193 => [0, 124, 0],
+        194 => [127, 178, 56],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -198,6 +200,9 @@ impl MapSheet {
                     id @ 0..=127 => id as u8,
                     128 | 129 | 142 | 149 => 1,
                     178 => 0,
+                    // The matching launch IDs already mean wood and fungi on saved maps.
+                    180 => 193,
+                    181 => 194,
                     _ if b.is_quarry() => match b.quarry_source().unwrap() {
                         Block::Granite | Block::PolishedGranite => 190,
                         Block::Andesite | Block::PolishedAndesite => 1,

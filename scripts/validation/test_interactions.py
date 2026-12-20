@@ -47,9 +47,10 @@ class FarmPairs(TestCase):
     def test_all_feeds_produce_one_birth_with_the_right_cost_in_both_pens(self):
         rows = {}
         for animal, feeds in (("Cow", [296]), ("Sheep", [296, 124]), ("Mooshroom", [296]),
-                              ("Chicken", [296, 295, 361, 362]), ("Pig", [296])):
+                              ("Chicken", [296, 295, 361, 362]), ("Pig", [296, 585])):
             for feed, mode, pen in product(feeds, ["Creative", "Survival", "Hardcore"], ["lane", "gate"]):
-                hand = dict(id=feed, count=3 if mode == "Creative" else 1, meta=0)
+                hand = dict(id=feed, count=3 if mode == "Creative" else 1,
+                            meta={"elixir_item": 0} if feed == 585 else 0)
                 rows[f"{animal}/{feed}/{mode}/{pen}"] = dict(separated=True, hand=hand, young=1, parents=2)
         cases = dict(farm_pair=rows)
         interactions.validate_farm_pairs(cases)
@@ -126,6 +127,23 @@ class TreeGrowth(TestCase):
 
 
 class DirectMeals(TestCase):
+    def test_replay_keeps_tagged_stacks_distinct_from_ordinary_servings(self):
+        servings = {"335:0": [0, 325, 1], "585:0": [3, None, 1], "373:8205": [0, 374, 1],
+                    "373:4101": [0, 374, 1]}
+        saved = {"335:0": dict(id=335, meta=0, count=1),
+                 "585:0": dict(id=585, meta=dict(elixir_item=0), count=1),
+                 "373:8205": dict(id=373, meta=dict(aquatic_item=8205), count=1),
+                 "373:4101": dict(id=373, meta=dict(elixir_item=4101), count=1)}
+        cases = dict(state={}, body_path={}, serving_stack=saved,
+                     direct_meal={f"body/{k}/equipped": dict(completed=4, cancelled=4, servings=servings)
+                                  for k in ("Sheep", "Pig", "Wolf")},
+                     food={"585": dict(food_gain=3, container=None)}, bottle={"8205": {}},
+                     elixir={"373/4101": dict(form="Drink")})
+        interactions.validate_direct_meals(cases)
+        for key, bad in [("585:0", 0), ("373:4101", dict(aquatic_item=4101)), ("373:8205", 8205)]:
+            with patch.dict(saved[key], meta=bad), self.assertRaisesRegex(ValueError, "meta"):
+                interactions.validate_direct_meals(cases)
+
     def test_every_target_keeps_the_meal_separate_from_normal_use(self):
         servings = {"366:0": [6, None, 1], "282:0": [6, 281, 1],
                     "335:0": [0, 325, 1], "373:0": [0, 374, 1]}

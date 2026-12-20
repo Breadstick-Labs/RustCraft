@@ -3,13 +3,20 @@ import assert from 'node:assert/strict'
 import { expect, test } from '@playwright/test'
 
 export function feedPairs(cases) {
-  const testedPairs = new Set(Object.keys(cases.farm_pair).map(key => key.split('/').slice(0, 2).join('/')))
-  assert.deepEqual(new Set(Object.keys(cases.family)), testedPairs, 'Incomplete farm animal and food list')
+  const testedPairs = new Map()
+  for (const [name, trial] of Object.entries(cases.farm_pair)) {
+    const [kind, token, mode] = name.split('/')
+    const id = Number(token)
+    const meta = id === 585 ? { elixir_item: 0 } : 0
+    assert.deepEqual(trial.hand, { id, meta, count: mode === 'Creative' ? 3 : 1 }, name)
+    testedPairs.set(kind + '/' + token, trial.hand.meta)
+  }
+  assert.deepEqual(new Set(Object.keys(cases.family)), new Set(testedPairs.keys()), 'Incomplete farm animal and food list')
   const pairs = Object.entries(cases.family).map(([key, row]) => {
     const [kind, item] = key.split('/')
     assert.equal(key, kind + '/' + row.food)
     assert.equal(row.servings, 2)
-    return { kind, id: Number(item), health: row.health, cooldown: row.cooldown_ticks }
+    return { kind, id: Number(item), meta: testedPairs.get(key), health: row.health, cooldown: row.cooldown_ticks }
   })
   // Owned wolves have additional owner, health and sitting rules. They do
   // not participate in the simulation's unowned farm animal scenarios.
@@ -21,14 +28,14 @@ export function feedPairs(cases) {
   return pairs
 }
 
-function pasture(info, { kind, id, health }, variant = 'pair') {
+function pasture(info, { kind, id, health, meta = 0 }, variant = 'pair') {
   const { explorer, player, life } = info
   const [x, y, z] = player.feet
   const shorter = kind === 'Chicken' || kind === 'Wolf'
   const pitch = variant === 'young' ? -0.515 : shorter ? -0.46 : -0.38
   Object.assign(player, { yaw: -Math.atan(0.5), pitch, slot: 0 })
   explorer.owner = 123
-  explorer.pack.items.belt[0] = { id, count: 3, meta: 0 }
+  explorer.pack.items.belt[0] = { id, count: 3, meta }
   Object.assign(explorer.vitals, { food: 4, saturation: 0 })
   Object.assign(life.rules, { spawn_monsters: false, spawn_animals: false })
   // World generation may already have spawned members of this species.
@@ -48,14 +55,14 @@ function pasture(info, { kind, id, health }, variant = 'pair') {
   }
 }
 
-function checkFamily({ life, explorer }, { kind, id, health, cooldown }) {
+function checkFamily({ life, explorer }, { kind, id, health, cooldown, meta = 0 }) {
   const parents = life.entities.filter(e => e.body.Creature === kind)
   const babies = life.entities.filter(e => e.body.Young === kind)
   expect(parents).toHaveLength(2)
   expect(babies).toHaveLength(1)
   const baby = babies[0]
   expect(baby.health).toBe(health)
-  expect(explorer.pack.items.belt[0]).toEqual({ id, meta: 0, count: 1 })
+  expect(explorer.pack.items.belt[0]).toEqual({ id, meta, count: 1 })
   expect(explorer.journal.used[id]).toBe(2)
   expect(explorer.vitals.food).toBe(4)
   const born = life.time - baby.age

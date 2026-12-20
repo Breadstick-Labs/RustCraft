@@ -120,6 +120,8 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (516, 2),
         (517, 6),
         (518, 1),
+        (584, 6),
+        (585, 3),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -342,17 +344,30 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
         }
     }
     assert_eq!(seen.len(), 73);
+    use rustcraft_survival::alchemy::{Delivery, Formula};
+    let mut legacy_drinks = 0;
     let mut drinks = 0;
-    for meta in seen {
-        let bottle = Stack {
-            meta: u64::from(meta),
+    let current = Formula::all()
+        .flat_map(|f| {
+            [Delivery::Drink, Delivery::Splash, Delivery::Lingering].map(|form| f.stack(form))
+        })
+        .filter(|s| s.elixir_item());
+    let servings: Vec<_> = seen
+        .into_iter()
+        .map(|n| Stack {
+            meta: u64::from(n),
             ..Stack::one(373)
-        };
-        let mut s = Session::with_stack(373, 1);
+        })
+        .chain(current)
+        .collect();
+    assert_eq!(servings.len(), 167);
+    for bottle in servings {
+        let meta = bottle.meta;
+        let mut s = Session::with_stack(bottle.id, 1);
         s.explorer.pack.items.belt[0] = Some(bottle);
         s.explorer.vitals.food = 20;
         s.explorer.vitals.saturation = 5.;
-        if meta & 0x4000 != 0 {
+        if bottle.id == 580 || meta & 0x4000 != 0 {
             assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
             s.input.touch_meal(&s.explorer, 0, true);
             assert!(s.input.next_command().is_none());
@@ -360,16 +375,21 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
             s.tick();
             assert!(!s.explorer.interaction.eating());
             assert_eq!(s.explorer.pack.items.belt[0], None);
-            assert!(
-                s.life
-                    .entities
-                    .iter()
-                    .any(|e| matches!(e.body, Body::Thrown { item: 373, .. }))
-            );
+            let shot = s
+                .life
+                .entities
+                .iter()
+                .find(|e| matches!(e.body, Body::Thrown { item: 373, .. }))
+                .unwrap();
+            let scene = s
+                .life
+                .elixir_view(shot.at, &s.life.entities, &s.explorer, []);
+            assert_eq!(scene.projectile(shot.id), Some(bottle));
             continue;
         }
         assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "Drink");
         drinks += 1;
+        legacy_drinks += usize::from(!bottle.elixir_item());
         for (button, release) in [(secondary as fn(bool) -> _, 31), (f_key, 32)] {
             s.frame(vec![button(true)]);
             for t in 0..release {
@@ -403,7 +423,8 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
             );
         }
     }
-    assert_eq!(drinks, 34);
+    assert_eq!(legacy_drinks, 34);
+    assert_eq!(drinks, 55);
 }
 
 #[test]

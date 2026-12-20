@@ -1,14 +1,62 @@
 use super::*;
+use crate::alchemy::SPECTRAL;
 use crate::alchemy::{Dose, Effect, active_effects, add_effect, age_effects, dose};
 use std::collections::BTreeMap;
+mod cloud;
+mod coating;
+pub(super) mod conditions;
+pub(super) mod flight;
+pub(super) mod ice;
+mod luck;
+mod reactions;
+mod release;
+pub(super) mod save;
+#[cfg(test)]
+mod validation;
+pub(super) mod view;
+use cloud::Cloud;
+use release::Spray;
+
+fn payload(s: Stack) -> bool {
+    crate::alchemy::projectile_body(s).is_some()
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Alchemy {
+    // Numeric payloads in saves predate the full-strength splash rules.
     pub(super) bottles: BTreeMap<u64, u16>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) payloads: BTreeMap<u64, Stack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    clouds: Vec<Cloud>,
+    #[serde(skip)]
+    sprays: Vec<Spray>,
+    #[serde(skip)]
+    ice_hits: Vec<ice::Hit>,
+    // Dispenser impacts are resolved when the actor steps, after
+    // projectiles have already updated velocity for the next tick.
+    #[serde(skip)]
+    pub(super) dispenser_damage: Vec<(u64, u8)>,
+    #[serde(skip)]
+    flashes: Vec<(u64, Point, Stack)>,
     affected: BTreeMap<u64, Vec<Dose>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    conditions: BTreeMap<u64, Condition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reactions: Vec<reactions::Reaction>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) closed_water: BTreeMap<u64, u64>,
     #[serde(skip)]
     burst: Vec<(Point, Dose, Option<u64>)>,
 }
+#[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Condition {
+    live_weakness: bool,
+    resistance: u8,
+    cold: u16,
+}
+
 fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     let scale = 1. - dist(center, feet).sqrt() / 4.;
     if scale <= 0. {
@@ -18,9 +66,32 @@ fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     let instant = (f32::from(6u8 << dose.amplifier) * scale).round() as u8;
     Some((dose, instant))
 }
+pub(super) fn vitality_cap(
+    e: &Entity,
+    kind: Creature,
+    owners: &BTreeMap<u64, u64>,
+    mounts: &BTreeMap<u64, horses::Horse>,
+) -> u8 {
+    match e.body {
+        Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
+        Body::Creature(Creature::Slime) if e.fleece == 2 => 4,
+        _ if kind == Creature::Wolf && owners.contains_key(&e.id) => farming::TAMED_WOLF_HEALTH,
+        _ if kind == Creature::Horse => mounts.get(&e.id).map_or(e.health, |h| h.traits.health),
+        _ => kind.max_hp(),
+    }
+}
 impl Alchemy {
     pub(super) fn clear_creature(&mut self, id: u64) {
         self.affected.remove(&id);
+        self.conditions.remove(&id);
+    }
+
+    fn absorb(&mut self, id: u64, dose: Dose, modern: bool) {
+        let effects = self.affected.entry(id).or_default();
+        if (modern || self.conditions.contains_key(&id)) && dose.replaces_weakness(effects) {
+            self.conditions.entry(id).or_default().live_weakness = modern;
+        }
+        add_effect(effects, dose);
     }
 
     pub(super) fn sting(&mut self, id: u64, poison: Dose) {
@@ -67,11 +138,17 @@ impl Alchemy {
     pub(super) fn lift_weakness(&mut self, id: u64) {
         if let Some(effects) = self.affected.get_mut(&id) {
             effects.retain(|d| d.effect != Effect::Weakness);
+            if let Some(condition) = self.conditions.get_mut(&id) {
+                condition.live_weakness = false;
+            }
         }
     }
     pub(super) fn infect(&mut self, id: u64) {
         if let Some(effects) = self.affected.get_mut(&id) {
-            effects.retain(|d| !matches!(d.effect, Effect::Poison | Effect::Regeneration));
+            effects.retain(|d| conditions::accepts(Creature::Zombie, d.effect));
+            if let Some(c) = self.conditions.get_mut(&id) {
+                c.cold = 0;
+            }
         }
     }
     pub(super) fn attack(&self, id: u64, base: u8, curing: bool) -> u8 {
@@ -81,7 +158,13 @@ impl Alchemy {
             for d in active_effects(effects) {
                 match d.effect {
                     Effect::Strength => strength = strength.max(1 + d.amplifier),
-                    Effect::Weakness => weakness = 2,
+                    Effect::Weakness => {
+                        weakness = if self.conditions.get(&id).is_some_and(|c| c.live_weakness) {
+                            4
+                        } else {
+                            2
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -106,7 +189,7 @@ impl Alchemy {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => actor.vitals.hit(instant),
-                    _ => actor.apply(d),
+                    _ => actor.gear.absorb(d, false),
                 }
             }
         }
@@ -128,7 +211,8 @@ impl Alchemy {
                 self.burst.push((hit.at, d, hit.owner));
             }
         }
-        if self.burst.is_empty() && self.affected.is_empty() {
+        let live = !self.sprays.is_empty() || !self.clouds.is_empty();
+        if !live && self.burst.is_empty() && self.affected.is_empty() {
             return rewards;
         }
         'creatures: for e in entities {
@@ -138,35 +222,38 @@ impl Alchemy {
             let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
                 continue;
             };
-            let cap = match e.body {
-                Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
-                _ if kind == Creature::Wolf && owners.contains_key(&e.id) => {
-                    farming::TAMED_WOLF_HEALTH
-                }
-                _ if kind == Creature::Horse => {
-                    mounts.get(&e.id).map_or(e.health, |h| h.traits.health)
-                }
-                _ => kind.max_hp(),
-            };
+            let cap = vitality_cap(e, kind, owners, mounts);
             let undead = matches!(
                 kind,
                 Creature::Zombie | Creature::Skeleton | Creature::Pigman
             );
-            for (pos, dose, owner) in &self.burst {
-                let Some((d, instant)) = incoming(*dose, *pos, e.at) else {
+            if live {
+                let killer = self.live_creature(e, kind, cap, undead);
+                if e.health == 0 {
+                    if let Some(owner) = killer
+                        && (matches!(e.body, Body::Creature(_)) || e.zombie_villager().is_some())
+                    {
+                        rewards.push((owner, kind, e.clone()));
+                    }
+                    continue;
+                }
+            }
+            for i in 0..self.burst.len() {
+                let (pos, dose, owner) = self.burst[i];
+                let Some((d, instant)) = incoming(dose, pos, e.at) else {
                     continue;
                 };
                 match d.effect {
                     Effect::Healing | Effect::Harming => {
                         let harm = (d.effect == Effect::Harming) ^ undead;
                         if harm {
-                            e.health = e.health.saturating_sub(instant);
+                            e.health = e.health.saturating_sub(self.damage(e, instant));
                             if e.health == 0 {
                                 if let Some(owner) = owner
                                     && (matches!(e.body, Body::Creature(_))
                                         || e.zombie_villager().is_some())
                                 {
-                                    rewards.push((*owner, kind, e.clone()));
+                                    rewards.push((owner, kind, e.clone()));
                                 }
                                 continue 'creatures;
                             }
@@ -175,17 +262,22 @@ impl Alchemy {
                         }
                     }
                     Effect::Poison | Effect::Regeneration if undead => {}
-                    _ => add_effect(self.affected.entry(e.id).or_default(), d),
+                    _ => self.absorb(e.id, d, false),
                 }
             }
-            if let Some(effects) = self.affected.get_mut(&e.id) {
-                for d in active_effects(effects) {
-                    match d.effect {
-                        Effect::Poison if d.pulse(25) && e.health > 1 => e.health -= 1,
-                        Effect::Regeneration if d.pulse(50) && e.health < cap => e.health += 1,
-                        _ => {}
-                    }
-                }
+            if self
+                .active(e.id, Effect::Poison)
+                .is_some_and(|d| d.pulse(25))
+                && e.health > 1
+            {
+                e.health -= self.damage(e, 1);
+            }
+            if self
+                .active(e.id, Effect::Regeneration)
+                .is_some_and(|d| d.pulse(50))
+                && e.health < cap
+            {
+                e.health += 1;
             }
         }
         rewards
@@ -195,6 +287,20 @@ impl Alchemy {
         self.affected.retain(|id, effects| {
             age_effects(effects);
             !effects.is_empty() && (!now.is_multiple_of(20) || entities.iter().any(|e| e.id == *id))
+        });
+        self.conditions.retain(|id, condition| {
+            let Some(effects) = self.affected.get(id) else {
+                return false;
+            };
+            let active = |effect| effects.iter().any(|d| d.effect == effect);
+            condition.live_weakness &= active(Effect::Weakness);
+            if !active(Effect::Resistance) {
+                condition.resistance = 0;
+            }
+            if !active(Effect::Freezing) {
+                condition.cold = 0;
+            }
+            condition.live_weakness || condition.resistance > 0 || condition.cold > 0
         });
     }
 }

@@ -24,6 +24,12 @@ fn smelting(f: &Furnace, items: ItemSet) -> bool {
         .any(|s| !items.allows(s))
 }
 
+fn locked_stand(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
+    life.brewing
+        .iter()
+        .any(|(at, stand)| *at == cell && !stand.accessible(items))
+}
+
 fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
     life.chest_view(cell)
         .into_iter()
@@ -63,6 +69,8 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         matches!(block.launch_id(), 138 | 141) && block.variant() >= 3 && !items.supports_timber();
     match block.launch_id() {
         142..=144 if old => Some(Block::Stone),
+        180 if !items.supports_elixirs() => block.carrot_age().map(Block::wheat),
+        181 if !items.supports_elixirs() => Some(Block::Stone),
         // Old readers know the original one-cell bed. It shares the saw's
         // solid 9/16 height. Never run a bed action against this placeholder.
         149 if !items.allows(Stack::one(149)) => Some(Block::Bed),
@@ -190,6 +198,7 @@ pub(super) fn action(
         && aim.hit.is_some_and(|(cell, _)| {
             world.loaded_block(cell).is_some_and(|block| {
                 proxy(block, items).is_some()
+                    || (block == Block::BrewingStand && locked_stand(life, cell, items))
                     || (block == Block::Chest && locked_chest(life, cell, items))
                     || (block.is_furnace()
                         && life.furnace_at(cell).is_some_and(|f| smelting(f, items)))
@@ -218,6 +227,7 @@ pub(super) fn action(
         }
         Click(..) | QuickMove(_) | MoveStack(..) | SwapBelt(..) | TakeOutput(_) | Spread(_) => {
             match a.station {
+                Station::Brew(p) => !locked_stand(life, p, items),
                 Station::Chest(p) => !locked_chest(life, p, items),
                 Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
                 Station::Pack | Station::Table(_)
@@ -247,6 +257,37 @@ impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
         use rustcraft_survival::life::Creature;
         let mut affected = false;
+        if !items.supports_elixirs() {
+            use rustcraft_survival::alchemy::Effect;
+            self.elixirs = Default::default();
+            self.explorer.gear.effects.retain(|d| {
+                matches!(
+                    d.effect,
+                    Effect::Speed
+                        | Effect::Slowness
+                        | Effect::Strength
+                        | Effect::Healing
+                        | Effect::Harming
+                        | Effect::Regeneration
+                        | Effect::FireResistance
+                        | Effect::Weakness
+                        | Effect::Poison
+                        | Effect::Hunger
+                        | Effect::Nausea
+                        | Effect::WaterBreathing
+                )
+            });
+            if self
+                .explorer
+                .gear
+                .stand
+                .as_ref()
+                .is_some_and(|s| !s.accessible(items))
+            {
+                self.explorer.gear.stand = None;
+                affected = true;
+            }
+        }
         if !items.supports_fish() {
             use rustcraft_survival::alchemy::Effect;
             // An earlier client cannot decode new enum values, even if
@@ -419,4 +460,45 @@ fn quarry_replacements_are_read_only_and_keep_water_mounts_and_facing() {
     world.set(0, 116, 0, Block::Stone);
     let (mine, cmd) = action(&life, &a, &world, &aim, true, Some(Command::Use));
     assert!(mine && matches!(cmd, Some(Command::Use)));
+}
+
+#[test]
+fn earlier_clients_cannot_harvest_substituted_crops_or_mine_substituted_slime() {
+    let mut w = World::new(43);
+    let l = Life::default();
+    let mut a = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    for (real, shown) in (0..=7)
+        .map(|age| (Block::carrots(age), Block::wheat(age)))
+        .chain([(Block::SlimeBlock, Block::Stone)])
+    {
+        w.set(0, 116, 0, real);
+        assert!(proxy(real, ItemSet::Current).is_none());
+        assert_eq!(real.is_solid(), shown.is_solid());
+        for items in [
+            ItemSet::Quarry,
+            ItemSet::Timber,
+            ItemSet::Fish,
+            ItemSet::Original,
+        ] {
+            a.item_set = items;
+            assert_eq!(proxy(real, items), Some(shown));
+            assert!(proxy(shown, items).is_none());
+            for cmd in [
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+                Command::PickBlock,
+            ] {
+                let (mine, cmd) = action(&l, &a, &w, &aim, true, Some(cmd));
+                assert!(!mine && cmd.is_none(), "{real:?}");
+            }
+        }
+    }
 }

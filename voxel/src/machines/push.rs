@@ -8,6 +8,15 @@ type Point = [f32; 3];
 pub(super) type Contact<'a> = dyn FnMut(&mut World, Stroke) -> bool + 'a;
 
 impl World {
+    /// Initial velocity of a body displaced by a moving slime face this tick.
+    pub fn slime_launch(&self, feet: Point) -> Option<Point> {
+        self.launches
+            .iter()
+            .rev()
+            .find(|(end, _)| *end == feet)
+            .map(|(_, v)| *v)
+    }
+
     /// Project one starting position through all accepted strokes this tick.
     pub fn after_push(&self, feet: Point) -> Point {
         self.pushes
@@ -58,6 +67,10 @@ pub struct Stroke {
     high: IVec3,
     delta: IVec3,
     head: Option<IVec3>,
+    // Sparse assemblies occupy only their destinations, not the enclosing
+    // box. A connected stroke moves at most twelve blocks. Four bits per
+    // axis therefore suffice for each offset relative to the low corner.
+    destinations: Option<[u16; 12]>,
 }
 
 impl Stroke {
@@ -69,6 +82,7 @@ impl Stroke {
             high: start.max(end),
             delta: d.into(),
             head: Some(start),
+            destinations: None,
         }
     }
 
@@ -78,6 +92,7 @@ impl Stroke {
             high: head.into(),
             delta: -IVec3::from(d),
             head: None,
+            destinations: None,
         }
     }
 
@@ -101,6 +116,7 @@ impl Stroke {
             return false;
         }
         for (start, end) in shifts {
+            self.launch(w, w.after_push(start), end, PressureBody::Player);
             if let Some(pair) = w.pushes.iter_mut().find(|(p, _)| *p == start) {
                 pair.1 = end;
             } else {
@@ -110,8 +126,57 @@ impl Stroke {
         true
     }
 
+    pub(super) fn assembly(head: Option<Cell>, d: Cell, moving: &[Cell]) -> Self {
+        debug_assert!(!moving.is_empty() && moving.len() <= 12);
+        let delta = IVec3::from(d);
+        let head = head.map(IVec3::from);
+        let mut low = head.unwrap_or_else(|| IVec3::from(moving[0]) + delta);
+        let mut high = low;
+        for &p in moving {
+            let q = IVec3::from(p) + delta;
+            low = low.min(q);
+            high = high.max(q);
+        }
+        let mut occupied = [u16::MAX; 12];
+        for (code, &p) in occupied.iter_mut().zip(moving) {
+            *code = Self::pack(IVec3::from(p) + delta - low);
+        }
+        Self {
+            low,
+            high,
+            delta,
+            head,
+            destinations: Some(occupied),
+        }
+    }
+
+    fn pack(q: IVec3) -> u16 {
+        debug_assert!(q.min_element() >= 0 && q.max_element() < 16);
+        (q.x | q.y << 4 | q.z << 8) as u16
+    }
+
     fn changes(self, p: IVec3) -> bool {
-        p.cmpge(self.low).all() && p.cmple(self.high).all()
+        p.cmpge(self.low).all()
+            && p.cmple(self.high).all()
+            && (self.head == Some(p)
+                || self
+                    .destinations
+                    .as_ref()
+                    .is_none_or(|set| set.contains(&Self::pack(p - self.low))))
+    }
+
+    pub(super) fn has_outlet(self, w: &mut World, p: Cell) -> bool {
+        NEIGHBORS
+            .into_iter()
+            .filter(|&d| IVec3::from(d) != -self.delta)
+            .any(|d| {
+                let q = IVec3::from(offset(p, d, 1));
+                if !(0..HEIGHT as i32).contains(&q.y) {
+                    return false;
+                }
+                let b = self.projected(w, q);
+                !b.is_solid() && !matches!(b, Block::Fire | Block::Lava | Block::FlowingLava)
+            })
     }
 
     fn projected(self, w: &mut World, p: IVec3) -> Block {
@@ -119,6 +184,15 @@ impl Stroke {
             Block::piston_head(self.delta.to_array())
         } else if self.changes(p) {
             read(w, (p - self.delta).to_array())
+        } else if self.destinations.is_some() {
+            // A vacated side branch can open a path even if its previous
+            // material was solid. Never vacate the piston base.
+            let to = p + self.delta;
+            if Some(to) != self.head && self.changes(to) {
+                Block::Air
+            } else {
+                read(w, p.to_array())
+            }
         } else if self.head.is_none() && p == self.low - self.delta {
             Block::Air
         } else {
@@ -141,6 +215,37 @@ impl Stroke {
             .parts()
             .iter()
             .any(|s| s.overlaps(lo - base, hi - base))
+    }
+
+    /// Record only committed contacts, after every member of the assembly
+    /// has cleared its swept volume. Retraction does not throw bodies.
+    pub fn launch(self, w: &mut World, start: Point, end: Point, body: PressureBody) {
+        if self.destinations.is_none() || self.head.is_none() || start == end {
+            return;
+        }
+        let (radius, height) = body.dimensions();
+        let p = Vec3::from(start);
+        let eps = Vec3::splat(0.0001);
+        let lo = (p - Vec3::new(radius, 0., radius) + eps)
+            .floor()
+            .as_ivec3()
+            .max(self.low);
+        let hi = (p + Vec3::new(radius, height, radius) - eps)
+            .floor()
+            .as_ivec3()
+            .min(self.high);
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    let q = IVec3::new(x, y, z);
+                    if self.changes(q) && self.projected(w, q) == Block::SlimeBlock {
+                        w.launches
+                            .push((end, (self.delta.as_vec3() * 20.).to_array()));
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     pub fn pickup(self, w: &mut World, p: Point) -> Option<Point> {

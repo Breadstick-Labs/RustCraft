@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 import climates
 import durability
 import dynamics
+import elixirs
 import fauna
 import interactions
 import mining
@@ -105,6 +106,8 @@ def validate_content(cases, items, recipes):
         elif (515 <= item <= 522 or (item == 383 and 121 <= meta <= 124)
               or (item == 373 and meta in (8205, 8269, 16397, 16461))):
             output_meta = {"aquatic_item": meta}
+        elif item == 181 or 580 <= item <= 591 or (item == 373 and meta >> 12 in (1, 5)):
+            output_meta = {"elixir_item": meta}
         elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
               or (item in (5, 6, 17, 18, 138, 141) and meta >= 3)):
             output_meta = {"material": meta}
@@ -173,7 +176,7 @@ def validate_mining(cases, states):
 
 def validate_families(families):
     keys = ("Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 "
-            "Chicken/362 Mooshroom/296 Pig/296").split()
+            "Chicken/362 Mooshroom/296 Pig/296 Pig/585").split()
     require("family", families.keys(), keys)
     for key, sample in families.items():
         expect(sample, f"family/{key}", food=int(key.split("/")[1]), servings=2,
@@ -387,7 +390,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518",
+        "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
@@ -513,8 +516,11 @@ def validate_health(cases):
     require("timed_drink", cases.get("timed_drink", {}).keys(),
             (f"{mode}/{key}" for mode in (*modes, "Creative") for key in timed))
     for key, facts in cases["timed_drink"].items():
-        expect(facts, f"timed_drink/{key}", ticks=timed[key.split("/")[1]], remaining=0, saved=True,
-               speed_after=1)
+        meta = key.split("/")[1]
+        measured = timed[meta]
+        live = {"8257": 1800, "8260": 1800, "8228": 432}.get(meta, measured)
+        expect(facts, f"timed_drink/{key}", measured_ticks=measured, ticks=live, remaining=0,
+               saved=True, speed_after=1)
     require("brew_view", cases.get("brew_view", {}).keys(), cases["brew"].keys())
     for key, facts in cases["brew_view"].items():
         expect(facts, f"brew_view/{key}", finished=401, viewers=2, output=cases["brew"][key]["output"])
@@ -582,6 +588,7 @@ def validate(cases):
     require("registry", cases["registry"].keys(), ["live"])
     validate_samples(cases)
     validate_health(cases)
+    elixirs.validate(cases)
     registry = cases["registry"]["live"]
     require("serving", cases["serving"].keys(), map(str, range(1, 7)))
     require("plant", cases.get("plant", {}).keys(),
@@ -610,9 +617,12 @@ def validate(cases):
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     durability.validate(cases)
     durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
+    # Carrots are planted with the edible item. The crop itself has
+    # material and mining data, but no inventory stack with ID 180.
+    materials = [180] + [int(row["id"]) for row in items if row["block_key"]]
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
-            [0] + [int(row["id"]) for row in items if row["block_key"]])
-    require("tools", cases["tools"].keys(), (row["id"] for row in items if row["block_key"]))
+            [0] + materials)
+    require("tools", cases["tools"].keys(), map(str, materials))
     tool_names = mining.TOOLS.values()
     for key, result in cases["tools"].items():
         for field in ("ticks", "drops"):

@@ -23,6 +23,10 @@ fn servings() -> Vec<Stack> {
         }
     }
     assert_eq!(seen.len(), 73);
+    seen.extend(
+        alchemy::Formula::all().map(|formula| formula.stack(alchemy::Delivery::Drink).meta as u16),
+    );
+    assert_eq!(seen.iter().filter(|meta| **meta & 0x4000 == 0).count(), 55);
     for meta in seen {
         if meta & 0x4000 == 0 {
             result.push(Stack {
@@ -31,7 +35,7 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 55);
+    assert_eq!(result.len(), 78);
     result
 }
 
@@ -170,6 +174,19 @@ fn check_target(
 #[test]
 fn a_direct_meal_never_uses_the_target() {
     let servings = servings();
+    // Give browser replays the exact save format, including tagged metadata.
+    for serving in &servings {
+        let saved = serde_json::to_value(serving).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Stack>(saved.clone()).unwrap(),
+            *serving
+        );
+        record(
+            "serving_stack",
+            format!("{}:{}", serving.id, serving.meta),
+            saved,
+        );
+    }
     let (_, mut world) = arena();
     for &block in Block::ALL {
         check_target(

@@ -412,6 +412,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),
         54 => shape.add([1, 0, 1], [15, 14, 15]),
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
+        180 => shape.add([0, 0, 0], [16, block.carrot_age().unwrap() + 2, 16]),
         64 | 71 => {
             if block.is_open_door() {
                 shape.add([0, 0, 0], [3, 16, 16]);

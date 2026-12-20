@@ -118,6 +118,34 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
         b"3222111111633336",
         b"2111111110111117",
     ];
+    // The turtle shell is worn on its own. Entire swatch stays opaque
+    // so a texture pack can replace any of the panels.
+    const SCUTES: [&[u8; 16]; 16] = [
+        b"3324554323544133",
+        b"4213443213443214",
+        b"2212222112332112",
+        b"3342122332122343",
+        b"4533234543234533",
+        b"4332134432144332",
+        b"3322133322123222",
+        b"2212122122111211",
+        b"1122111211222111",
+        b"2222112222112222",
+        b"5323455323443223",
+        b"4323444323433223",
+        b"3222333222332222",
+        b"2111222111221112",
+        b"1232111232112321",
+        b"0111111110111110",
+    ];
+    let shell = armor_tile(rustcraft_survival::alchemy::SHELL).unwrap();
+    for (y, row) in SCUTES.iter().enumerate() {
+        for (x, &digit) in row.iter().enumerate() {
+            let [r, g, b] = super::elixirs::SHELL[usize::from(digit - b'0')];
+            sheet[(shell % 16 * 16 + x as u32, shell / 16 * 16 + y as u32)] =
+                image::Rgba([r, g, b, 255]);
+        }
+    }
     for kind in 0..5 {
         let tile = armor_tile(298 + 4 * kind).unwrap();
         let ramp = palette(kind);

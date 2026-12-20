@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 // Independent of the mask and the weighted tables under test.
 fn eligible(item: u16) -> &'static [u8] {
     match item {
+        crate::alchemy::SHELL => &[0, 1, 3, 4, 5, 6],
         298..=317 => match (item - 298) % 4 {
             0 => &[0, 1, 3, 4, 5, 6],
             3 => &[0, 1, 2, 3, 4],

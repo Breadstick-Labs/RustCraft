@@ -73,6 +73,23 @@ class Workshops(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "right/64"):
             workshops.validate_furnace_credit(cases)
 
+    def test_lingering_bottles_leave_on_press_and_retain_the_full_stack_in_creative(self):
+        mist = {}
+        cases = dict(bottle={}, elixir={"580/5": {"live": [dict(effect="NightVision")]}},
+                     mist_use=mist)
+        for mode in ("Creative", "Hardcore", "Survival"):
+            mist[f"{mode}/5"] = dict(
+                meta=5, mode=mode, thrown=1, held=[580, 5] if mode == "Creative" else None,
+                health=14, ticks=0, cancelled=0, finished=0, cutoffs=[], replays=36, sounds=[])
+        workshops.validate_bottle_use(cases)
+        for mode, field, bad in [("Creative", "held", [373, 5]), ("Hardcore", "thrown", 0),
+                                 ("Survival", "sounds", [[8, "Sip"]])]:
+            with patch.dict(mist[f"{mode}/5"], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_bottle_use(cases)
+        del mist["Survival/5"]
+        with self.assertRaisesRegex(ValueError, "mist_use"):
+            workshops.validate_bottle_use(cases)
+
     def test_bottles_check_timing_and_container_conservation_per_mode(self):
         cases = dict(bottle={"8236": {"dose": dict(effect="Harming", amplifier=1)},
                              "16384": {"dose": None}}, bottle_use={})
@@ -175,8 +192,13 @@ class Workshops(unittest.TestCase):
                 owned = op not in ("internal", "full")
                 cases["brew_pickup"][f"{meta}/{op}"] = dict(
                     owned=int(owned), awarded=owned and meta == "8194", observer=False)
+        cases["elixir"] = {"580/0": {"live": []}, "580/14": {"live": [{"ticks": 900}]}}
+        cases["mist_pickup"] = {k.replace("8194/", "14/"): v.copy() for k, v in cases["brew_pickup"].items()}
         workshops.validate_brewing_visits(cases)
         for group, key, field, wrong in [
+            ("mist_pickup", "14/forward", "observer", True),
+            ("mist_pickup", "0/number", "awarded", True),
+            ("mist_pickup", "14/internal", "awarded", True),
             ("brew_edit", "0/372/restore_bottle", "immediate", 1),
             ("brew_edit", "0/372/extra", "replacement", 99),
             ("brew_pickup", "8194/forward", "observer", True),

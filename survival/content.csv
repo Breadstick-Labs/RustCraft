@@ -78,3 +78,16 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 178,Polished Blackstone Button,polished_blackstone_button,polished_blackstone_button,64,0,0
 179,Polished Blackstone Pressure Plate,polished_blackstone_pressure_plate,polished_blackstone_pressure_plate,64,0,0
 560,Nether Quartz,,quartz,64,0,0
+181,Slime Block,slime_block,slime_block,64,0,0
+580,Lingering Potion,,lingering_potion,1,0,0
+581,Tipped Arrow,,tipped_arrow,64,0,0
+582,Spectral Arrow,,spectral_arrow,64,0,0
+583,Dragon's Breath,,dragon_breath,64,0,0
+584,Golden Carrot,,golden_carrot,64,0,0
+585,Carrot,,carrot,64,0,0
+586,Rabbit's Foot,,rabbit_foot,64,0,0
+587,Phantom Membrane,,phantom_membrane,64,0,0
+588,Turtle Shell,,turtle_helmet,1,275,0
+589,Turtle Scute,,turtle_scute,64,0,0
+590,Ice Ball,,ice_ball,16,0,0
+591,Breeze Rod,,breeze_rod,64,0,0

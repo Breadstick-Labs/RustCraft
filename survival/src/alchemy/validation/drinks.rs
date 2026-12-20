@@ -2,7 +2,7 @@
 //! separate command. A splash bottle must never start such a hold.
 use super::*;
 use crate::{
-    alchemy::Effect,
+    alchemy::{Effect, Formula, LINGERING, flask, throwable},
     life::{ActionSound, Aim, Body, Command, Explorer, Life},
     progress::Mode,
 };
@@ -19,8 +19,10 @@ const AIM: Aim = Aim {
 #[test]
 fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
     let mut w = World::new(176);
-    for &(meta, _, _, _) in launch::EFFECTS.iter().chain(BREATHING) {
-        let thrown = meta & 0x4000 != 0;
+    for stack in live::stacks().into_iter().filter(|s| flask(*s)) {
+        let (formula, form) = Formula::read(stack).unwrap();
+        let meta = stack.meta;
+        let thrown = throwable(stack);
         for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
             let key = format!("{mode:?}/{meta}");
             let creative = mode == Mode::Creative;
@@ -37,7 +39,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                 let mut actor = Explorer::default();
                 actor.mode = mode;
                 actor.vitals.health = 14;
-                actor.pack.items.belt[0] = bottle(meta);
+                actor.pack.items.belt[0] = Some(stack);
                 let mut life = Life::default();
                 let mut cues = Vec::new();
                 let mut active = 0;
@@ -69,7 +71,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                     }
                     let done = !thrown && release >= 32 && tick >= 32;
                     let expected = if creative || (!done && !thrown) {
-                        bottle(meta)
+                        Some(stack)
                     } else if thrown {
                         None
                     } else {
@@ -79,12 +81,14 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                     assert_eq!(actor.vitals.food, 20, "{key} at {tick}");
                     let mut hp = 14;
                     let mut effects = Vec::new();
-                    if done && let Some(d) = dose(meta) {
-                        match d.effect {
-                            Effect::Healing => hp = (hp + (6 << d.amplifier)).min(20),
-                            Effect::Harming if !creative => hp -= 6 << d.amplifier,
-                            Effect::Harming => (),
-                            _ => effects.push(d),
+                    if done {
+                        for d in formula.doses(form) {
+                            match d.effect {
+                                Effect::Healing => hp = (hp + (4 << d.amplifier)).min(20),
+                                Effect::Harming if !creative => hp -= 6 << d.amplifier,
+                                Effect::Harming => (),
+                                _ => effects.push(d),
+                            }
                         }
                     }
                     assert_eq!(actor.vitals.health, hp, "{key} at {tick}");
@@ -121,7 +125,11 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                 }
             }
             record(
-                "bottle_use",
+                if stack.id == LINGERING {
+                    "mist_use"
+                } else {
+                    "bottle_use"
+                },
                 key,
                 json!({"meta":meta,"mode":format!("{mode:?}"),
                 "thrown":count,"held":held,"health":health,"ticks":ticks,

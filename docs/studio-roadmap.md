@@ -7,7 +7,7 @@ Build terrain painting and model comparisons in parallel. A creator should be ab
 | Area | In 1.5.0 | Next deliverable |
 | --- | --- | --- |
 | Terrain | Save a Classic or Storybook template, preview a local atlas in **Terrain** or with `--pack`, reload with F5 and export review sheets. | Open, edit, compare and export a playable PNG in Studio. |
-| Actors | Inspect 107 mob forms and ten projectile models. Save a clean PNG or open the actor in Scripts. Use `recast` to change its appearance or role. | Export the full catalog and compare two builds at matching scale and pose. |
+| Actors | Inspect 403 initial mob previews and ten projectile models. Save a clean PNG or open the actor in Scripts. Use `recast` to change its appearance or role. | Export the full catalog and compare two builds at matching scale and pose. |
 | Mob materials | Classic and Storybook use shared meshes with painted faces. Terrain PNGs cover blocks only. | Define editable parts and texture coordinates, then support optional mob art in packs. |
 
 ## Texture packs
@@ -40,20 +40,20 @@ Write to a temporary file beside the destination, reopen it through the game loa
 
 ### 1. Compare models between builds
 
-Start from the [Actors catalog](item-studio.md#inspect-actors). Studio already offers search, fixed views, turntables, a walk cycle for twelve models and script examples. The next step is a batch comparison that lets an artist answer two questions. Did the intended model improve at gameplay distance? Did an unrelated model change?
+Start from the [Actors catalog](item-studio.md#inspect-actors). Studio already offers search, fixed views, turntables, a walk cycle for 14 models, a swim cycle for four fish and script examples. The next step is a batch comparison that lets an artist answer two questions. Did the intended model improve at gameplay distance? Did an unrelated model change?
 
 Record the existing **Angle**, **Front**, **Side**, **Back** and **Iso** views for every form. Store each baseline’s camera, floor height and frame and reuse them for the candidate. Fitting a camera to the new mesh could conceal a change in scale. Show a one-block reference and allow a temporary close-up. Compare daylight and night views side by side. Give the report a stable key for each species, size, fleece state or projectile. Include the model version, mesh fingerprint, image hash and render environment. Keep this report separate from the [item sheets](item-studio.md#build-the-optional-html-report) so the current item comparisons keep working.
 
 | Coverage | Review cases |
 | --- | --- |
-| Species | Check the 21 species against `Creature` in `survival/src/life.rs` and the wildlife validation tests. Flag new species missing from the catalog. |
+| Species | Check the 26 species against `Creature` in `survival/src/life.rs` and the wildlife validation tests. Flag new species missing from the catalog. |
 | Size | Compare adult and young models at the same scale. Label forms only available for staging. Include half-size slime and magma cube forms. |
 | Appearance | Review all 16 colors on woolly and shorn sheep of both sizes, plus the saddled pig and charged creeper. Retain separate keys for visually identical states. |
 | Motion and environment | Pause at the same point in a stride, check ground contact and courtship markers, and review squid in water and flying creatures in open air. |
 | Projectiles | Check all ten models from fixed angles and in motion. Include the transition from egg to chick. |
 | Encounter | Keep the staged dragon and flying Eye in sync with the encounter renderer. Add an island scene to test crystal positions and beams alongside the wing cycle. |
 
-**Test all 117 configurations** for visible geometry and consistent framing. Verify that seeking directly to a scripted frame and playing through it yield the same pose. Use [First Flight](../examples/shots/flight.shot) frames 53–55 for a change between model families and [Gallery](../examples/shots/gallery.shot) frames 73–75 for a new chick and a change in courtship markers. Run a second comparison with one deliberately altered model to confirm the report identifies every affected view.
+**Test all 413 starting previews** for visible geometry and consistent framing. Verify that seeking directly to a scripted frame and playing through it yield the same pose. Use [First Flight](../examples/shots/flight.shot) frames 53–55 for a change between model families and [Gallery](../examples/shots/gallery.shot) frames 73–75 for a new chick and a change in courtship markers. Run a second comparison with one deliberately altered model to confirm the report identifies every affected view.
 
 ### 2. Make the built-in art inspectable
 

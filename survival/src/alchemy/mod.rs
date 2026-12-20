@@ -1,5 +1,10 @@
-//! Launch-era brewing. A stand progresses once per authoritative game tick.
+//! A stand progresses once per authoritative game tick. Preserve the
+//! original recipe keys and measured doses separately from live effects.
+mod formula;
 mod launch;
+mod recipes;
+pub use formula::*;
+pub use recipes::brew;
 #[cfg(test)]
 mod validation;
 use crate::Stack;
@@ -19,6 +24,18 @@ pub enum Effect {
     Hunger,
     Nausea,
     WaterBreathing,
+    NightVision,
+    Invisibility,
+    JumpBoost,
+    Luck,
+    Resistance,
+    SlowFalling,
+    Infested,
+    Oozing,
+    Weaving,
+    WindCharged,
+    Freezing,
+    Glowing,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {
@@ -66,6 +83,16 @@ pub(crate) fn age_effects(effects: &mut Vec<Dose>) {
 }
 
 impl Dose {
+    /// A replayed launch splash must keep its original penalty. A shorter
+    /// reapplication never changes the rule for a dose it cannot replace.
+    pub(crate) fn replaces_weakness(self, effects: &[Dose]) -> bool {
+        self.effect == Effect::Weakness
+            && self.ticks > 0
+            && !effects
+                .iter()
+                .any(|old| old.effect == self.effect && old.ticks >= self.ticks)
+    }
+
     pub(crate) fn pulse(self, interval: u16) -> bool {
         let period = (interval >> self.amplifier.min(15)).max(1);
         self.ticks.is_multiple_of(period)
@@ -99,6 +126,8 @@ fn effect_meta(meta: u16) -> Option<(u16, u8, u16, u8)> {
     })
 }
 
+/// Recorded launch measurements, including saves with an old bottle in flight.
+/// Newly applied effects use Formula::doses for the chosen delivery method.
 pub fn dose(meta: u16) -> Option<Dose> {
     let (_, id, ticks, amplifier) = effect_meta(meta)?;
     let effect = match id {
@@ -122,6 +151,7 @@ pub fn dose(meta: u16) -> Option<Dose> {
     })
 }
 
+/// Original metadata-only conversions. Use brew for the live stand.
 pub fn mix(bottle: u16, ingredient: u16) -> Option<u16> {
     [launch::BREWS, AQUATIC].into_iter().find_map(|rows| {
         let i = rows
@@ -138,7 +168,7 @@ pub(crate) fn bottle_meta(s: Stack) -> Option<u16> {
         return None;
     }
     let meta = u16::try_from(s.meta).ok()?;
-    effect_meta(meta)?;
+    Formula::read(s)?;
     Some(meta)
 }
 
@@ -147,13 +177,46 @@ pub(crate) fn splash_meta(s: Stack) -> Option<u16> {
     bottle_meta(s).filter(|meta| meta & 0x4000 != 0)
 }
 
+pub fn throwable(s: Stack) -> bool {
+    splash_meta(s).is_some() || s.id == LINGERING && flask(s)
+}
+
+/// The body remains understandable to earlier peers. Only a valid
+/// one-item payload can extend its appearance and behavior.
+pub fn projectile_body(s: Stack) -> Option<u16> {
+    if s.count != 1 || !s.valid() {
+        return None;
+    }
+    match s.id {
+        TIPPED | SPECTRAL => Some(262),
+        ICE_BALL => Some(332),
+        BREATH => Some(373),
+        _ if throwable(s) => Some(373),
+        _ => None,
+    }
+}
+
+pub fn flask(s: Stack) -> bool {
+    s.count == 1 && matches!(s.id, 373 | LINGERING) && Formula::read(s).is_some()
+}
+
 pub(crate) fn ingredient(s: Stack) -> bool {
-    s.meta == 0
+    (s.meta == 0 || s.id == SHELL)
         && s.valid()
-        && launch::BREWS
-            .iter()
-            .chain(AQUATIC)
-            .any(|&(_, id, _)| id == s.id)
+        && matches!(
+            s.id,
+            1 | 30 | 181 | 289 | 331 | 348 | 353 | 370 | 372 | 375
+                ..=378
+                    | 382
+                    | crate::fish::PUFFER
+                    | BREATH
+                    | GOLDEN_CARROT
+                    | FOOT
+                    | MEMBRANE
+                    | SHELL
+                    | ICE_BALL
+                    | BREEZE_ROD
+        )
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
@@ -165,14 +228,23 @@ pub struct BrewingStand {
 }
 
 impl BrewingStand {
-    fn products(&self) -> (Option<u16>, [Option<u16>; 3]) {
-        let reagent = self
-            .ingredient
-            .filter(|s| s.meta == 0 && s.valid())
-            .map(|s| s.id);
-        let products = self
-            .bottles
-            .map(|stack| mix(bottle_meta(stack?)?, reagent?));
+    pub fn accessible(&self, items: crate::ItemSet) -> bool {
+        self.bottles
+            .iter()
+            .chain([&self.ingredient])
+            .flatten()
+            .all(|&s| items.allows(s))
+            && self
+                .products()
+                .1
+                .into_iter()
+                .flatten()
+                .all(|s| items.allows(s))
+    }
+
+    fn products(&self) -> (Option<u16>, [Option<Stack>; 3]) {
+        let reagent = self.ingredient.filter(|s| ingredient(*s)).map(|s| s.id);
+        let products = self.bottles.map(|stack| brew(stack?, reagent?));
         (reagent, products)
     }
 
@@ -194,10 +266,16 @@ impl BrewingStand {
     }
 
     pub fn tick(&mut self) {
+        self.step();
+    }
+
+    /// When a stack of dragon's breath is still in the ingredient slot,
+    /// return its empty glass bottle to be dropped at the stand.
+    pub(crate) fn step(&mut self) -> Option<Stack> {
         // An interrupted batch retains its ingredient identity until the
         // cancellation tick. A replacement can start on the following step.
         if self.remaining == 0 && self.active_ingredient.take().is_some() {
-            return;
+            return None;
         }
         let (reagent, products) = self.products();
         if products.iter().all(Option::is_none)
@@ -205,23 +283,31 @@ impl BrewingStand {
         {
             self.remaining = 0;
             self.active_ingredient = None;
-            return;
+            return None;
         }
         if self.remaining == 0 {
             self.active_ingredient = reagent;
             self.remaining = 400;
-            return;
+            return None;
         }
         self.remaining -= 1;
         if self.remaining == 0 {
-            for (b, result) in self.bottles.iter_mut().zip(products) {
-                if let (Some(stack), Some(meta)) = (b, result) {
-                    stack.meta = u64::from(meta)
+            for (slot, result) in self.bottles.iter_mut().zip(products) {
+                if result.is_some() {
+                    *slot = result;
                 }
             }
             crate::inventory::take_one(&mut self.ingredient);
             self.active_ingredient = None;
+            if reagent == Some(BREATH) {
+                let bottle = Stack::one(374);
+                if self.ingredient.is_some() {
+                    return Some(bottle);
+                }
+                self.ingredient = Some(bottle);
+            }
         }
+        None
     }
 }
 

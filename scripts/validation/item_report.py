@@ -377,7 +377,14 @@ def match_simulation(path, catalog):
     require("Item IDs", set(cases["item"]), {key.split(":")[0] for key in items})
     require("Block states", set(cases["state"]), set(states))
     bottles = {"373:" + meta for meta in cases["bottle"]}
-    require("Bottles", bottles, {key for key in items if key.startswith("373:")})
+    if "elixir" in cases:
+        formulas = {key.replace("/", ":") for key in cases["elixir"]}
+        if not bottles <= formulas:
+            raise ValueError("Missing historical bottle variants")
+        require("Elixirs", formulas, {key for key in items if key.split(":")[0] in {"373", "580", "581"}})
+        bottles = formulas
+    else:
+        require("Bottles", bottles, {key for key in items if key.startswith("373:")})
     expected = {key + ":0" for key in cases["item"] if key != "383"} | bottles
     if "383" in cases["item"]:
         # The first 1.5.0 egg simulations predate egg_codes and covered
@@ -405,7 +412,8 @@ def match_simulation(path, catalog):
             raise ValueError(f"Visual state #{key} differs from simulation")
         if key == "0":
             continue
-        material = f'{state["material"]}:{state["variant"]}'
+        material = ("585:0" if state["material"] == 180
+                    else f'{state["material"]}:{state["variant"]}')
         pick = stack(state["pick"]) if state["pick"] else None
         expected.add(material)
         if pick:
@@ -419,6 +427,9 @@ def match_simulation(path, catalog):
                  if row["completed"]}
         holds.update({f'373:{row["meta"]}': row["ticks"] for row in cases["bottle_use"].values()
                       if row["ticks"]})
+        holds.update({key.replace("/", ":"): row["ticks"]
+                      for key, row in cases.get("elixir_use", {}).items()
+                      if cases["elixir"][key]["form"] == "Drink"})
         require("Food and drink poses", set(holds), {k for k, row in items.items() if "meal" in row})
         for key, ticks in holds.items():
             if items[key]["meal"]["tick"] != ticks // 2:

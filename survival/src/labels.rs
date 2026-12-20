@@ -23,7 +23,57 @@ const WOOD: [&str; 12] = [
     "Poplar", "Crimson", "Warped",
 ];
 
+fn elixir(s: Stack) -> String {
+    use crate::alchemy::{Delivery, Formula, Grade, Kind};
+    let Some((recipe, form)) = Formula::read(s) else {
+        return "Unknown bottle".into();
+    };
+    let prefix = match form {
+        Delivery::Drink | Delivery::Tipped => "",
+        Delivery::Splash => "Splash ",
+        Delivery::Lingering => "Lingering ",
+    };
+    let kind = recipe.kind();
+    let name = kind.name();
+    let mut label = match kind {
+        Kind::Water if form != Delivery::Tipped => format!("{prefix}Water Bottle"),
+        Kind::Water | Kind::Mundane | Kind::Awkward | Kind::Thick | Kind::Uncraftable => {
+            if form == Delivery::Tipped {
+                format!("Tipped Arrow ({name})")
+            } else if s.id == 373 && s.meta == 8192 {
+                "Legacy Mundane Potion".into()
+            } else {
+                format!("{prefix}{name} Potion")
+            }
+        }
+        _ if form == Delivery::Tipped => format!("Arrow of {name}"),
+        _ => format!("{prefix}Potion of {name}"),
+    };
+    if let Some(dose) = recipe.doses(form).next() {
+        if kind == Kind::TurtleMaster {
+            label.push_str(if recipe.grade() == Grade::Strong {
+                " (Slowness VI, Resistance IV)"
+            } else {
+                " (Slowness IV, Resistance III)"
+            });
+        } else if recipe.grade() == Grade::Strong {
+            label.push_str(if dose.amplifier == 3 { " IV" } else { " II" });
+        }
+        if dose.ticks > 1 {
+            let seconds = dose.ticks / 20;
+            label.push_str(&format!(" {}:{:02}", seconds / 60, seconds % 60));
+        }
+    }
+    label
+}
+
 pub(crate) fn variant_name(s: Stack) -> String {
+    if matches!(
+        s.id,
+        373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+    ) {
+        return elixir(s);
+    }
     if s.is_quarry() {
         return match (s.id, s.meta) {
             (161, 1) => "Diorite",
@@ -279,37 +329,11 @@ pub(crate) fn variant_name(s: Stack) -> String {
 pub fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
         let base = item(s.id).map_or("?", |it| it.name);
-        let label = if s.id == 373 {
-            crate::alchemy::bottle_meta(s)
-                .and_then(crate::alchemy::dose)
-                .map_or_else(
-                    || {
-                        match s.meta {
-                            0 => "Water bottle",
-                            16 => "Awkward potion",
-                            32 => "Thick potion",
-                            64 | 8192 => "Mundane potion",
-                            16384 => "Splash water bottle",
-                            _ => "Unknown bottle",
-                        }
-                        .into()
-                    },
-                    |d| {
-                        if d.effect == crate::alchemy::Effect::WaterBreathing {
-                            return format!(
-                                "{}Water Breathing {}:00",
-                                if d.splash { "Splash " } else { "" },
-                                d.ticks / 1200
-                            );
-                        }
-                        format!(
-                            "{:?} {}{}",
-                            d.effect,
-                            d.amplifier + 1,
-                            if d.splash { " splash" } else { "" }
-                        )
-                    },
-                )
+        let label = if matches!(
+            s.id,
+            373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+        ) {
+            variant_name(s)
         } else if let Some(dimension) = s.map_dimension() {
             format!("{base} · {dimension:?} #{}", s.meta as u16)
         } else if s.spells().0 != 0 {
