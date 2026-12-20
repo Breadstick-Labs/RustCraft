@@ -52,6 +52,13 @@ impl Life {
         let item = actor.pack.items.belt[aim.slot].map_or(0, |s| s.id);
         match cmd {
             Some(Command::Use) if holdable(item) => {
+                // A later pickup cannot charge a draw that never started.
+                if crate::equipment(item).kind == crate::EquipmentKind::Bow
+                    && actor.mode != crate::progress::Mode::Creative
+                    && actor.arrow_slot().is_none()
+                {
+                    return true;
+                }
                 actor.weapon.get_or_insert(WeaponUse {
                     slot: aim.slot,
                     item,

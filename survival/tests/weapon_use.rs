@@ -212,3 +212,104 @@ fn returning_a_fireball_kills_its_ghast_and_leaves_a_collectible_reward() {
     assert_eq!(actor.gear.progress, 5);
     assert!(life.encounter.view(FEET).rewards.is_empty());
 }
+
+#[test]
+fn a_bow_requires_a_usable_arrow_on_press_and_release() {
+    use rustcraft_survival::{
+        ItemSet,
+        alchemy::{SPECTRAL, TIPPED},
+    };
+    for (items, unusable) in [
+        (ItemSet::Current, None),
+        (
+            ItemSet::Current,
+            Some(Stack {
+                id: TIPPED,
+                meta: u64::MAX,
+                count: 1,
+            }),
+        ),
+        (ItemSet::Original, Some(Stack::one(SPECTRAL))),
+    ] {
+        let mut life = Life::default();
+        let mut world = World::new(771);
+        let mut archer = Explorer::default();
+        archer.item_set = items;
+        archer.pack.items.belt[0] = Some(Stack::one(261));
+        archer.pack.items.bag[0] = unusable;
+        let speed = archer.movement_speed(false);
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        assert_eq!(archer.movement_speed(false), speed);
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        // An arrow picked up during an empty hold cannot retroactively charge it.
+        archer.pack.items.bag[26] = Some(Stack::one(262));
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        assert!(arrows(&life).is_empty());
+        assert_eq!(archer.pack.items.bag[26], Some(Stack::one(262)));
+
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        assert!(archer.movement_speed(false) < speed);
+        archer.pack.items.bag[26] = None;
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        assert!(arrows(&life).is_empty());
+        assert_eq!(archer.pack.items.bag[0], unusable);
+        assert_eq!(archer.pack.items.belt[0], Some(Stack::one(261)));
+        assert_eq!(archer.movement_speed(false), speed);
+    }
+}
+
+#[test]
+fn the_last_point_launches_one_arrow_and_creative_needs_no_ammo_or_wear() {
+    let bow = Stack {
+        id: 261,
+        meta: 383,
+        count: 1,
+    };
+    assert_eq!(bow.durability().unwrap().remaining, 1);
+    for mode in [Mode::Survival, Mode::Creative] {
+        let mut life = Life::default();
+        let mut world = World::new(771);
+        let mut archer = Explorer::default();
+        archer.mode = mode;
+        archer.pack.items.belt[0] = Some(bow);
+        archer.pack.items.belt[8] = (mode == Mode::Survival).then_some(Stack::one(262));
+        let speed = archer.movement_speed(false);
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        assert!(archer.movement_speed(false) < speed);
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        for _ in 0..2 {
+            command(
+                &mut life,
+                &mut world,
+                &mut archer,
+                0,
+                Command::ReleaseWeapon,
+            );
+        }
+        assert_eq!(arrows(&life), vec![3.]);
+        assert_eq!(archer.pack.items.belt[8], None);
+        assert_eq!(
+            archer.pack.items.belt[0],
+            (mode == Mode::Creative).then_some(bow)
+        );
+    }
+}

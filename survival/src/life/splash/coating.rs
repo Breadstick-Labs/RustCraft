@@ -19,10 +19,9 @@ pub(in crate::life) fn doses(item: Stack) -> impl Iterator<Item = Dose> {
 }
 
 impl Explorer {
-    pub(in crate::life) fn ammunition(&mut self) -> Option<Stack> {
-        let creative = self.mode == Mode::Creative;
-        let source = self
-            .pack
+    // Use the same slot order, validation and negotiated items on both edges.
+    pub(in crate::life) fn arrow_slot(&mut self) -> Option<&mut Option<Stack>> {
+        self.pack
             .items
             .belt
             .iter_mut()
@@ -31,7 +30,12 @@ impl Explorer {
                 slot.is_some_and(|s| {
                     matches!(s.id, 262 | TIPPED | SPECTRAL) && s.valid() && self.item_set.allows(s)
                 })
-            });
+            })
+    }
+
+    pub(in crate::life) fn ammunition(&mut self) -> Option<Stack> {
+        let creative = self.mode == Mode::Creative;
+        let source = self.arrow_slot();
         if creative {
             return Some(
                 source
