@@ -157,7 +157,7 @@ pub(crate) fn masonry_surface(block: Block) -> Block {
             return block.wood_kind().unwrap().planks;
         }
         207 => return Block::GoldBlock,
-        208 | 214 => return Block::IronBlock,
+        208 => return Block::IronBlock,
         _ => {}
     }
     if let Some(rock) = block.quarry_source() {
@@ -255,6 +255,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         0 => return 0,
         149 => return [126, 3, 15][face as usize],
         210 => return crate::textures::hopper::source(face.min(2)),
+        // Preserve the pack's iron grain, but give the narrow links a
+        // darker finish than the polished block or pressure plate.
+        214 => return VARIANT_TINT | source_tile(Block::IronBlock, face),
         154..=158 => {
             return crate::textures::canopy::ground_source(
                 crate::textures::canopy::selector(block, face).unwrap(),
@@ -346,6 +349,29 @@ pub(crate) const FLEECE: [[u8; 3]; 16] = [
     [23, 25, 30],
 ];
 
+#[test]
+fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
+    let mut count = 0;
+    for &block in Block::ALL {
+        if block.chain_axis().is_none() {
+            continue;
+        }
+        count += 1;
+        for face in 0..3 {
+            let iron = face_tile(Block::IronBlock, face);
+            assert_eq!(iron & VARIANT_TINT, 0);
+            assert_eq!(face_tile(block, face), VARIANT_TINT | iron);
+        }
+        let tint = crate::textures::variants::tint_for(block);
+        let dark = tint(image::Rgba([32, 32, 32, 255])).0;
+        let light = tint(image::Rgba([220, 220, 220, 255])).0;
+        assert!(dark[0] < light[0] && light[0] < light[1] && light[1] < light[2]);
+        assert!(light[2] < 128);
+        assert_eq!(tint(image::Rgba([221, 191, 171, 77])).0[3], 77);
+    }
+    assert_eq!(count, 6);
+}
+
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let wall = block.is_wall();
     let block = slab_surface(masonry_surface(block));
@@ -426,6 +452,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             20 | 79 | 102 => [0.61, 0.82, 0.91],
             14 | 41 => [0.83, 0.68, 0.23],
             15 | 42 => [0.74, 0.67, 0.57],
+            214 => [0.225, 0.245, 0.31],
             56 | 57 => [0.29, 0.79, 0.76],
             87 | 112 | 135 | 136 => [0.46, 0.23, 0.23],
             130..=132 => [0.86, 0.76, 0.55],
