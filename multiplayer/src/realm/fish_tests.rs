@@ -2,7 +2,7 @@
 //! decoder accepting a prefix would mask an accidental protocol change.
 use super::*;
 use crate::{
-    FISH_PROTOCOL, Request, TIMBER_PROTOCOL, WALL_PROTOCOL,
+    FISH_PROTOCOL, QUARRY_PROTOCOL, Request, TIMBER_PROTOCOL, WALL_PROTOCOL,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
@@ -59,7 +59,8 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (TIMBER_PROTOCOL, ItemSet::Current),
+        (QUARRY_PROTOCOL, ItemSet::Current),
+        (TIMBER_PROTOCOL, ItemSet::Timber),
         (FISH_PROTOCOL, ItemSet::Fish),
         (WALL_PROTOCOL, ItemSet::Walls),
         (CUTTER_PROTOCOL, ItemSet::Cutters),
@@ -69,9 +70,28 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         assert_eq!(item_set(wire), set);
         assert_eq!(crate::supports_horses(wire), set.supports_horses());
         assert!(crate::supports_emeralds(wire));
+        assert_eq!(crate::supports_quarry(wire), wire == QUARRY_PROTOCOL);
+        assert_eq!(
+            set.supports_timber(),
+            matches!(wire, TIMBER_PROTOCOL | QUARRY_PROTOCOL)
+        );
+        for stack in rustcraft_survival::creative::search("")
+            .map(|(_, s, _)| s)
+            .filter(|s| s.is_quarry() || s.timber_item())
+        {
+            assert_eq!(
+                set.allows(stack),
+                if stack.is_quarry() {
+                    crate::supports_quarry(wire)
+                } else {
+                    set.supports_timber()
+                },
+                "{stack:?}"
+            );
+        }
         assert_eq!(
             set.supports_fish(),
-            matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL)
+            matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL)
         );
         for meta in 0..=8 {
             let wall = Stack {
@@ -82,14 +102,21 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
             assert!(wall.valid());
             assert_eq!(
                 set.allows(wall),
-                matches!(set, ItemSet::Walls | ItemSet::Fish | ItemSet::Current)
+                matches!(
+                    set,
+                    ItemSet::Walls | ItemSet::Fish | ItemSet::Timber | ItemSet::Current
+                )
             );
         }
         assert_eq!(
             set.allows(Stack::one(149)),
             matches!(
                 set,
-                ItemSet::Cutters | ItemSet::Walls | ItemSet::Fish | ItemSet::Current
+                ItemSet::Cutters
+                    | ItemSet::Walls
+                    | ItemSet::Fish
+                    | ItemSet::Timber
+                    | ItemSet::Current
             )
         );
         for stack in rustcraft_survival::creative::search("")
@@ -98,7 +125,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         {
             assert_eq!(
                 set.allows(stack),
-                matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL),
+                matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL),
                 "{stack:?}"
             );
         }

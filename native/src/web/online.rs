@@ -6,8 +6,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
 use rustcraft_net::{
-    COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL,
-    TIMBER_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
+    COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, MAX_FRAME, QUARRY_PROTOCOL, Request,
+    SCENE_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
@@ -95,7 +95,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: TIMBER_PROTOCOL,
+            protocol: QUARRY_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -203,7 +203,9 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if matches!(self.protocol, FISH_PROTOCOL | TIMBER_PROTOCOL) {
+                let frame = if rustcraft_net::supports_quarry(self.protocol) {
+                    Frame::with_quarry(packet(&data)?).context("Invalid quarry world view")?
+                } else if matches!(self.protocol, FISH_PROTOCOL | TIMBER_PROTOCOL) {
                     Frame::with_fish(packet(&data)?).context("Invalid fish view")?
                 } else if rustcraft_net::supports_horses(self.protocol) {
                     Frame::with_horses(packet(&data)?).context("Invalid horse view")?

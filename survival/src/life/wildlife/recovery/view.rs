@@ -8,6 +8,9 @@ pub struct VillageView {
     pub patients: Vec<Patient>,
     pub grateful: Vec<u64>,
     pub dizzy: Vec<u64>,
+    /// A separate negotiated packet keeps the original village layout stable.
+    #[serde(skip)]
+    pub orders: Vec<villagers::MasonOrders>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +23,10 @@ pub struct Patient {
 }
 
 impl VillageView {
+    pub fn orders_for(&self, id: u64) -> Option<villagers::MasonOrders> {
+        self.orders.iter().find(|o| o.id == id).copied()
+    }
+
     pub fn patient(&self, id: u64) -> Option<&Patient> {
         self.patients.iter().find(|p| p.id == id)
     }
@@ -30,6 +37,7 @@ impl VillageView {
             self.patients.len(),
             self.grateful.len(),
             self.dizzy.len(),
+            self.orders.len(),
         ]
         .iter()
         .all(|&len| len <= Life::VIEW_LIMIT)
@@ -67,7 +75,12 @@ impl Life {
                     remaining: p.and_then(|p| p.cure.as_ref()).map_or(0, |c| c.left),
                     gear: p.map_or([0; 5], |p| p.gear.ids()),
                 });
-            } else if e.villager().is_some() {
+            } else if let Some(look) = e.villager() {
+                if look.profession == Profession::Mason
+                    && let Some(orders) = self.careers.get(&e.id).and_then(|c| c.orders(e.id))
+                {
+                    view.orders.push(orders);
+                }
                 if self.recovery.grateful(e.id, owner) {
                     view.grateful.push(e.id);
                 }
@@ -81,6 +94,7 @@ impl Life {
                 }
             }
         }
+        view.orders.sort_unstable_by_key(|o| o.id);
         view
     }
 }

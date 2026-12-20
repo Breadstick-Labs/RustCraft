@@ -4,6 +4,17 @@ from itertools import product
 from checks import expect, require
 
 
+def validate_ice(cases):
+    rows = cases.get("ice", {})
+    nether = ("Nether", "NetherGroves", "NetherQuarry")
+    worlds = ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
+              "Quarry", "QuarryWilderness", *nether)
+    require("ice", rows.keys(), (f"{world}/{floor}" for world in worlds for floor in ("Stone", "Water", "Air")))
+    for key, row in rows.items():
+        world, floor = key.split("/")
+        expect(row, f"ice/{key}", material=79, water=floor != "Air" and world not in nether)
+
+
 def validate(cases):
     rows = cases.get("climate", {})
     launch = ("Ocean", "Plains", "Desert", "ExtremeHills", "Forest", "Taiga", "Swamp",
@@ -11,7 +22,8 @@ def validate(cases):
     uplands = launch + ("HighPeaks", "BirchGrove", "SandstoneBluffs")
     woods = uplands + ("Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
                        "MangroveSwamp", "PaleGarden")
-    maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands, "Woodlands": woods}
+    maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands,
+            "Woodlands": woods, "Quarry": woods}
     maps.update({f"{gen}Wilderness": names for gen, names in maps.items()})
     # MasonVillages used EmeraldHighlandsWilderness for structure-free worlds.
     maps["MasonVillages"] = uplands
@@ -31,11 +43,11 @@ def validate(cases):
             other = rows[f"{generator.removesuffix('Wilderness')}/{name}"]
             expect(row, f"climate/{key}", x=other["x"], z=other["z"])
     clocks = cases.get("climate_clock", {})
-    require("climate_clock", clocks.keys(), ("Nether", "NetherGroves", "End", "Uplands", "EmeraldHighlands", "MasonVillages",
-                                     "Woodlands", "WoodlandsWilderness"))
+    rain_clocks = ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
+                   "Quarry", "QuarryWilderness")
+    require("climate_clock", clocks.keys(), ("Nether", "NetherGroves", "NetherQuarry", "End", *rain_clocks))
     for name, row in clocks.items():
-        rains = name in ("Uplands", "EmeraldHighlands", "MasonVillages",
-                                     "Woodlands", "WoodlandsWilderness")
+        rains = name in rain_clocks
         expect(row, f"climate_clock/{name}", seed=79, tick=250000,
                sky="Rain" if rains else "Clear", precipitation="Rain" if rains else None)
     fires = cases.get("climate_fire", {})

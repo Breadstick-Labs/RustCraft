@@ -17,7 +17,7 @@ const STEPS: [isize; 6] = [
 ];
 pub const fn opacity(b: Block) -> u8 {
     match b.water_material().launch_id() {
-        137 | 138 | 140 | 141 | 145..=148 if !b.is_double_slab() => 0,
+        137 | 138 | 140 | 141 | 145..=148 | 164 | 169 | 175 if !b.is_double_slab() => 0,
         8 | 9 | 79 => 3,
         // Cage bars diffuse skylight in every occupied state.
         18 | 30 | 52 | 154 => 1,
@@ -51,7 +51,12 @@ pub const fn opacity(b: Block) -> u8 {
         | 150
         | 158
         | 160
+        | 165
+        | 166
+        | 170
         | 171
+        | 173
+        | 176..=179
         | 253 => 0,
         _ => 15,
     }

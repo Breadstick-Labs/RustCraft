@@ -227,6 +227,30 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     );
                 }
                 99 | 100 | 104 | 105 if drops.is_empty() => {}
+                162 if b == Block::NetherQuartzOre => assert_eq!(drops, [Stack::one(560)]),
+                167 if matches!(b, Block::Deepslate | Block::DeepslateX | Block::DeepslateZ) => {
+                    assert_eq!(
+                        drops,
+                        [Stack {
+                            meta: 1,
+                            ..Stack::one(167)
+                        }]
+                    );
+                }
+                174 if b == Block::GildedBlackstone => {
+                    assert!(matches!(
+                        drops.as_slice(),
+                        [Stack {
+                            id: 174,
+                            meta: 4,
+                            count: 1
+                        }] | [Stack {
+                            id: 371,
+                            meta: 0,
+                            count: 2..=5
+                        }]
+                    ));
+                }
                 _ => {
                     let item = match id {
                         1 => 4,
@@ -406,8 +430,11 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
         Generator::MasonVillages,
         Generator::Woodlands,
         Generator::WoodlandsWilderness,
+        Generator::Quarry,
+        Generator::QuarryWilderness,
         Generator::Nether,
         Generator::NetherGroves,
+        Generator::NetherQuarry,
     ] {
         let mut w = World::with_generator(64, generator);
         for support in [Block::Stone, Block::Water, Block::Air] {

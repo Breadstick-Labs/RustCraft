@@ -787,7 +787,11 @@ impl Life {
                     {
                         consume(hand);
                     }
-                } else if let Some((id, meta, count)) = self.fleet.unload(v.id) {
+                } else if let Some((id, meta, count)) =
+                    self.fleet.unload_if(v.id, |(id, meta, count)| {
+                        a.item_set.allows(Stack { id, meta, count })
+                    })
+                {
                     let cargo = Stack { id, meta, count };
                     let left = a.pack.items.insert(cargo);
                     a.journal.withdrawn(Some(cargo), left);

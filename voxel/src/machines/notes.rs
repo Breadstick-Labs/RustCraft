@@ -19,6 +19,14 @@ impl Instrument {
         {
             return Self::Bass;
         }
+        if block.is_quarry() {
+            return match block {
+                Block::RedSand => Self::Snare,
+                Block::SmoothQuartz => Self::Harp,
+                _ if block.launch_id() == 178 => Self::Harp,
+                _ => Self::Drum,
+            };
+        }
         match block.launch_id() {
             5
             | 17

@@ -120,7 +120,8 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
         // A colored pane joins panes and bars of any color, or the full
         // face toward the pane. A nearby post alone is not a wall.
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
-        return matches!(neighbor.launch_id(), 101 | 102 | 150 | 160)
+        return neighbor.is_wall()
+            || matches!(neighbor.launch_id(), 101 | 102 | 160)
             || (neighbor.is_solid()
                 && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103)
                 && full_face(neighbor, offsets[side]));
@@ -131,11 +132,12 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
         neighbor == block
             || neighbor.launch_id() == 107
             || (neighbor.is_solid()
-                && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 150 | 160 | 253))
+                && !neighbor.is_wall()
+                && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 160 | 253))
     }
 }
 pub fn connected(b: Block) -> bool {
-    b.stair().is_some() || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 150 | 160)
+    b.stair().is_some() || b.is_wall() || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 160)
 }
 
 /// West, east, north, south. Stair turns use only the four raw
@@ -213,7 +215,7 @@ pub fn item(block: Block) -> Shape {
     match block.launch_id() {
         65 | 101 | 102 | 160 => shape.add([0, 0, 7], [16, 16, 9]),
         50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
-        150 => return walls::item(),
+        _ if block.is_wall() => return walls::item(),
         85 | 113 => {
             shape = at(block, [block, block, Block::Air, Block::Air], false);
             // Draw the far rails behind the post in the inventory.
@@ -291,7 +293,8 @@ pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> b
 pub fn supports_trail(base: Block, part: Block) -> bool {
     base.is_solid()
         && match base.launch_id() {
-            18 | 26 | 85 | 101 | 102 | 107 | 113 | 150 | 160 => false,
+            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 => false,
+            _ if base.is_wall() => false,
             88 | 156 => true,
             118 => matches!(part.launch_id(), 27 | 28 | 66),
             _ => full_face(base, [0, -1, 0]),
@@ -418,11 +421,19 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         65 => shape.add([0, 0, 0], [16, 16, 2]),
         69 => shape.add([4, 0, 4], [12, 10, 12]),
-        70 | 72 => shape.add([1, 0, 1], [15, 1, 15]),
+        70 | 72 | 179 => shape.add([1, 0, 1], [15, 1, 15]),
+        178 => {
+            let depth = if block.pressed_button() { 1 } else { 2 };
+            match block.support().unwrap()[1] {
+                -1 => shape.add([5, 0, 6], [11, depth, 10]),
+                1 => shape.add([5, 16 - depth, 6], [11, 16, 10]),
+                _ => shape.add([5, 6, 16 - depth], [11, 10, 16]),
+            }
+        }
         77 => shape.add([5, 0, 5], [11, 2, 11]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
-        150 => return walls::single(neighbors, collision),
+        _ if block.is_wall() => return walls::single(neighbors, collision),
         85 | 101 | 102 | 113 | 160 => {
             let fence = matches!(id, 85 | 113);
             let h = if collision && fence { 24 } else { 16 };

@@ -89,7 +89,7 @@ struct Connected {
     field_actions: Vec<(u64, FieldAction)>,
     pending: crate::InputBuffer,
     wake_requested: bool,
-    wall_warning: bool,
+    placement_warning: Option<&'static str>,
 }
 
 impl Connected {
@@ -287,7 +287,7 @@ impl Realm {
                 }),
                 input_at: self.tick,
                 wake_requested: false,
-                wall_warning: false,
+                placement_warning: None,
                 placement: None,
                 field_actions: Vec::new(),
             },
@@ -347,7 +347,11 @@ impl Realm {
         let mut transfers = Vec::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
         let mut walls_supported = true;
+        let mut quarry_supported = true;
         for id in self.online.keys() {
+            quarry_supported &= self.explorers[id]
+                .item_set
+                .allows(rustcraft_survival::Stack::one(161));
             walls_supported &= self.explorers[id]
                 .item_set
                 .allows(rustcraft_survival::Stack::one(150));
@@ -440,21 +444,25 @@ impl Realm {
                 });
                 // Check membership again at the authoritative tick. A command
                 // can be queued just before an older client joins. Keep Use
-                // available for stations and animals while disallowing a wall.
-                let wall_blocked = !walls_supported
-                    && actor.pack.items.belt[p.player.slot].is_some_and(|s| s.id == 150);
-                if wall_blocked
+                // available for stations and animals while preventing new
+                // geometry which an admitted reader could not decode.
+                let blocked = actor.pack.items.belt[p.player.slot].and_then(|s| match s.id {
+                    150 | 166 | 173 | 177 if !walls_supported => Some("Wall"),
+                    178 if !quarry_supported => Some("Blackstone button"),
+                    _ => None,
+                });
+                if blocked.is_some()
                     && can_place
-                    && (place || matches!(p.input.command, Some(Command::Use)))
+                    && (place || matches!(p.input.command, Some(Command::Use | Command::RepeatUse)))
                 {
-                    p.wall_warning = true;
+                    p.placement_warning = blocked;
                 }
                 let aim = Aim {
                     feet: p.player.feet,
                     direction: p.player.forward().to_array(),
                     slot: p.player.slot,
                     hit,
-                    can_place: can_place && !wall_blocked,
+                    can_place: can_place && blocked.is_none(),
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
                 let (mine, cmd) = if actor.item_set != rustcraft_survival::ItemSet::Current {

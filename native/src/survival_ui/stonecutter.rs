@@ -76,8 +76,12 @@ impl Selection {
         }
         let input = actor.pack.grid.slots[0];
         let side = side(ui.ctx());
-        let gap = 3.;
-        let board = egui::vec2(side * 4. + gap * 3., side * 3. + gap * 2.);
+        // Three rows at inventory-slot size, including deep rock's 17 choices.
+        // The widest layout shares the nine-slot panel's 24 px spacing budget.
+        let count = input.map_or(0, |s| available(actor, s).count());
+        let columns = count.div_ceil(3).max(4);
+        let gap = if columns > 5 { 2. } else { 3. };
+        let board = egui::vec2((side + gap) * columns as f32 - gap, side * 3. + gap * 2.);
         let width = board.x + 3. * side + gap * 4.;
         let (area, _) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), board.y),
@@ -96,11 +100,10 @@ impl Selection {
                 grid_button(ui, input, INPUT, false, actions);
                 ui.add_space(side * 0.4);
                 let (board, _) = ui.allocate_exact_size(board, egui::Sense::hover());
-                let mut count = 0;
                 if let Some(source) = input {
                     for (i, output) in available(actor, source).enumerate() {
-                        count += 1;
-                        let offset = egui::vec2((i % 4) as f32, (i / 4) as f32) * (side + gap);
+                        let offset =
+                            egui::vec2((i % columns) as f32, (i / columns) as f32) * (side + gap);
                         let rect = Rect::from_min_size(board.min + offset, egui::Vec2::splat(side));
                         let id = ui.make_persistent_id((
                             cell,

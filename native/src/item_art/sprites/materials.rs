@@ -236,6 +236,37 @@ pub(super) fn flint(c: &mut Sprite) {
     );
 }
 
+pub(super) fn quartz(c: &mut Sprite) {
+    // Three interlocking points, with a warm fracture at the base.
+    c.stamp(
+        [1, 1],
+        &[
+            b".........33...",
+            b"........453...",
+            b".......4532...",
+            b".33...45532...",
+            b".453.455432...",
+            b".4543444321...",
+            b"..45443321.32.",
+            b"..3443321.452.",
+            b"...4433214531.",
+            b"..3543214431..",
+            b".4554321432...",
+            b".3433213321...",
+            b"..22112211....",
+            b"....01100.....",
+        ],
+        &[
+            [87, 63, 55],
+            [139, 111, 96],
+            [178, 159, 145],
+            [211, 198, 189],
+            [238, 229, 218],
+            [255, 252, 238],
+        ],
+    );
+}
+
 pub(super) fn emerald(c: &mut Sprite) {
     // Step cut with a deep green girdle and a pair of offset glints.
     c.stamp(

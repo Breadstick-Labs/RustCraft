@@ -30,6 +30,9 @@ fn materials() -> impl Iterator<Item = Stack> {
         (141, 12),
         (146, 16),
         (148, 16),
+        (165, 10),
+        (170, 10),
+        (176, 3),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |m| stack(id, m)))
@@ -55,7 +58,15 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 #[test]
 fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks() {
     let mut w = World::new(65);
-    for (id, limit) in [(140, 7), (141, 12), (146, 16), (148, 16)] {
+    for (id, limit) in [
+        (140, 7),
+        (141, 12),
+        (146, 16),
+        (148, 16),
+        (165, 10),
+        (170, 10),
+        (176, 3),
+    ] {
         for m in [limit, 15, 16, 255, u64::MAX]
             .into_iter()
             .filter(|&m| m >= limit)
@@ -140,7 +151,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 56 * 16);
+    assert_eq!(saved.len(), 79 * 16);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();
@@ -291,6 +302,18 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
         let expected = match stair.source() {
             b if b.launch_id() == 35 => 5,
             b if b.launch_id() == 251 => 7,
+            Block::QuartzBlock
+            | Block::RedSandstone
+            | Block::Calcite
+            | Block::PolishedCalcite
+            | Block::PolishedCalciteBricks => 3,
+            Block::Blackstone
+            | Block::PolishedBlackstoneBricks
+            | Block::Tuff
+            | Block::PolishedTuff
+            | Block::TuffBricks => 6,
+            b if b.launch_id() == 161 => 6,
+            b if b.launch_id() == 167 => 14,
             Block::Sandstone => 3,
             Block::Stone
             | Block::StoneBricks

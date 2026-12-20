@@ -161,6 +161,7 @@ mod tests {
             ItemSet::Shapes,
             ItemSet::Horses,
             ItemSet::Cutters,
+            ItemSet::Walls,
             ItemSet::Current,
         ] {
             let book = Catalog::new(items);
@@ -172,7 +173,10 @@ mod tests {
                     assert!(plan.cells.iter().flatten().all(|c| items.allows(c.stack)));
                 }
             }
-            for id in [145, 149, 150] {
+            for id in [
+                145, 149, 150, 161, 162, 164, 165, 166, 167, 169, 170, 173, 174, 175, 176, 177,
+                178, 179, 560,
+            ] {
                 let expected = items.allows(Stack::one(id));
                 assert_eq!(book.items.iter().any(|e| e.stack.id == id), expected);
                 assert_eq!(book.plans.iter().any(|p| p.output.id == id), expected);

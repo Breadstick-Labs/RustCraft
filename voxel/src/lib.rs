@@ -4,6 +4,7 @@ mod block;
 pub mod climate;
 mod launch_terrain;
 pub mod portals;
+mod quarry;
 pub mod realms;
 mod sites;
 mod spawners;

@@ -36,7 +36,7 @@ fn tag(b: Block) -> u16 {
     match b {
         Block::PoweredRepeater => 93,
         Block::UnlitRedstoneTorch => 76,
-        _ => b.launch_id(),
+        _ => b.circuit_id(),
     }
 }
 fn is_device(id: u16) -> bool {

@@ -66,8 +66,8 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         // Old readers know the original one-cell bed. It shares the saw's
         // solid 9/16 height. Never run a bed action against this placeholder.
         149 if !items.allows(Stack::one(149)) => Some(Block::Bed),
-        138 | 145 | 147
-            if newer_wood || (block.launch_id() >= 145 && !items.allows(Stack::one(145))) =>
+        138 | 145 | 147 | 164 | 169 | 175
+            if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let slab = if block.is_double_slab() {
                 Block::DoubleSlab
@@ -81,8 +81,8 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             };
             Some(slab.with_waterlogged(!old && block.is_waterlogged()))
         }
-        141 | 146 | 148
-            if newer_wood || (block.launch_id() >= 145 && !items.allows(Stack::one(145))) =>
+        141 | 146 | 148 | 165 | 170 | 176
+            if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let step = block.stair()?;
             if old && step.upper {
@@ -94,6 +94,13 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                     .block(step.facing, step.upper, !old && step.wet),
             )
         }
+        id if block.is_quarry() && !items.allows(Stack::one(id)) => Some(match block {
+            Block::RedSand => Block::Sand,
+            Block::PolishedBlackstonePressurePlate => Block::StonePlate,
+            Block::DownPolishedBlackstonePressurePlate => Block::DownStonePlate,
+            b if b.is_wall() => Block::CobblestoneWall.with_waterlogged(b.is_waterlogged()),
+            _ => Block::Stone,
+        }),
         _ => None,
     }
 }
@@ -126,6 +133,27 @@ impl Realm {
             "Update RustCraft to join. This world contains masonry walls."
         );
         ensure!(
+            items.allows(Stack::one(161))
+                || !self
+                    .layers
+                    .values()
+                    .any(|l| l.world.generator().has_quarry()),
+            "Update RustCraft to join. This world requires quarry terrain."
+        );
+        // Unlike the new ceiling and wall mounts, the original button is
+        // always drawn on the floor. All other added shapes have proxies.
+        ensure!(
+            items.allows(Stack::one(178))
+                || !self
+                    .layers
+                    .values()
+                    .any(|layer| layer.world.edited_positions().any(|pos| layer
+                        .world
+                        .column_edits(pos)
+                        .any(|(_, b)| b.launch_id() == 178))),
+            "Update RustCraft to join. This world contains mounted blackstone buttons."
+        );
+        ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
                 || (matches!(a.station, Station::Stonecutter(_))
                     && !items.allows(Stack::one(149)))),
@@ -134,10 +162,8 @@ impl Realm {
         Ok(())
     }
 
-    pub(crate) fn take_wall_warning(&mut self, id: &Id) -> bool {
-        self.online
-            .get_mut(id)
-            .is_some_and(|p| std::mem::take(&mut p.wall_warning))
+    pub(crate) fn take_placement_warning(&mut self, id: &Id) -> Option<&'static str> {
+        self.online.get_mut(id)?.placement_warning.take()
     }
 
     pub(crate) fn set_item_set(&mut self, id: Id, items: ItemSet) {
@@ -172,8 +198,12 @@ pub(super) fn action(
     let cmd = cmd.filter(|&action| match action {
         Dismount | HorseSlot { .. } => items.supports_horses(),
         PickBlock => !protected,
-        Cut(cut) => items.allows(Stack::one(149)) && items.allows(cut.result),
-        Use | RepeatUse | Attack if !items.supports_timber() => {
+        Cut(cut) => {
+            items.allows(Stack::one(149)) && items.allows(cut.input) && items.allows(cut.result)
+        }
+        // Projected cells are read-only. In particular an older player
+        // cannot drain a waterlogged shape or act through a substituted bed.
+        Use | RepeatUse | Attack if items != ItemSet::Current => {
             !aim.hit.is_some_and(|(cell, _)| {
                 world
                     .loaded_block(cell)
@@ -244,6 +274,16 @@ impl Frame {
                 }
             });
             self.courting.retain(|&id| self.horses.animal(id).is_none());
+        }
+        if !items.allows(Stack::one(163)) {
+            for entity in &mut self.entities {
+                if let Body::FallingBlock { id, .. } = &mut entity.body
+                    && *id == 163
+                {
+                    *id = 12;
+                    affected = true;
+                }
+            }
         }
         for patch in &mut self.patches {
             for (_, state) in &mut patch.cells {
@@ -334,4 +374,49 @@ fn every_woodland_edit_has_a_readable_previous_view() {
         assert_eq!(b.is_solid(), displayed.is_solid(), "{b:?}");
         assert_eq!(proxy(displayed, ItemSet::Fish), None);
     }
+}
+
+#[test]
+fn quarry_replacements_are_read_only_and_keep_water_mounts_and_facing() {
+    let mut world = World::with_generator(43, rustcraft_voxel::Generator::MasonVillages);
+    let life = Life::default();
+    let mut a = Explorer::default();
+    a.item_set = ItemSet::Walls;
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    let mut seen = 0;
+    for &b in Block::ALL.iter().filter(|b| b.is_quarry()) {
+        seen += 1;
+        assert!(proxy(b, ItemSet::Current).is_none());
+        let stand_in = proxy(b, a.item_set).unwrap();
+        assert!(a.item_set.allows(Stack::one(stand_in.launch_id())));
+        assert_eq!(b.is_waterlogged(), stand_in.is_waterlogged());
+        assert_eq!(b.is_wall(), stand_in.is_wall());
+        assert_eq!(b.is_upper_slab(), stand_in.is_upper_slab());
+        assert_eq!(b.is_lower_slab(), stand_in.is_lower_slab());
+        assert_eq!(b.is_double_slab(), stand_in.is_double_slab());
+        assert_eq!(
+            b.stair().map(|s| (s.upper, s.facing)),
+            stand_in.stair().map(|s| (s.upper, s.facing))
+        );
+        world.set(0, 116, 0, b);
+        for cmd in [
+            Command::Use,
+            Command::RepeatUse,
+            Command::Attack,
+            Command::PickBlock,
+        ] {
+            let (mine, cmd) = action(&life, &a, &world, &aim, true, Some(cmd));
+            assert!(!mine && cmd.is_none(), "{b:?}");
+        }
+    }
+    assert_eq!(seen, 601);
+    world.set(0, 116, 0, Block::Stone);
+    let (mine, cmd) = action(&life, &a, &world, &aim, true, Some(Command::Use));
+    assert!(mine && matches!(cmd, Some(Command::Use)));
 }

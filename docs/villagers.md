@@ -10,7 +10,7 @@ Place a **pumpkin** on the ground with a **crafting table** on top. Give an unem
 
 One press makes one trade. Use plain goods in a single hotbar stack and leave room for the result. Colored wool, charcoal and decorated items count as different goods. In Creative you can build a market and feed villagers, but trades require Survival or Hardcore.
 
-Each worksite supports one adult. Place the two blocks in the order shown, with the worker next to the lower block. A brewing stand or cauldron works on any stable base. A resident can switch jobs if you dismantle the post before the first successful trade. After that, rebuild the same type nearby to resume deliveries. Green caps identify residents who do not take jobs.
+Each worksite supports one adult. Place the two blocks in the order shown, with the worker next to the lower block. A brewing stand, cauldron or stonecutter works on any stable base. A resident can switch jobs if you dismantle the post before the first successful trade. After that, rebuild the same type nearby to resume deliveries. Green caps identify residents who do not take jobs.
 
 | Job | Top block on base | Sell for 1 emerald | Buy | Cost in emeralds |
 | --- | --- | --- | --- | --- |
@@ -19,18 +19,28 @@ Each worksite supports one adult. Place the two blocks in the order shown, with 
 | Cartographer | Crafting table on glass | 24 paper | Compass | 7 |
 | Cleric | Brewing stand | 32 rotten flesh | 2 redstone | 1 |
 | Farmer | Crafting table on pumpkin | 20 wheat | 6 bread | 1 |
-| Fisherman | Chest on planks | 20 string | 6 cooked fish | 1 |
+| Fisherman | Chest on planks | 20 string, 15 raw cod, 13 raw salmon, 4 pufferfish or 6 tropical fish | 6 cooked cod | 1 |
 | Fletcher | Crafting table on gravel | 32 sticks | 16 arrows | 1 |
 | Leatherworker | Cauldron | 6 leather | Leather pants | 3 |
 | Librarian | Bookshelf on planks | 24 paper | Bookshelf | 9 |
-| Mason | Crafting table on stone | 10 clay | 10 bricks | 1 |
+| Mason | Stonecutter or crafting table on stone | 10 clay | 10 bricks | 1 |
 | Shepherd | Crafting table on wool | 18 white wool | Shears | 2 |
 | Toolsmith | Crafting table on iron block | 15 coal | Stone pickaxe | 1 |
 | Weaponsmith | Furnace on cobblestone | 15 coal | Iron axe | 3 |
 
-Both offers share one stock of 12 exchanges, including purchases by other players. Villagers replenish at their post during two work periods each day, starting at world ticks 2,000 and 5,500. Work ends at tick 9,000. Keep the approach clear. At night residents seek shelter, and danger can interrupt their routines.
+Regular offers in each row share one stock of 12 exchanges, including purchases by other players. Villagers replenish at their post during two work periods each day, starting at world ticks 2,000 and 5,500. Work ends at tick 9,000. Keep the approach clear. At night residents seek shelter, and danger can interrupt their routines.
 
-You earn 3–6 experience per exchange, or 8–11 when the worker is ready to raise a family. Selling supplies gives the worker two career points. Buying goods gives one. An apprentice needs 10 points, a journeyman 70, an expert 150 and a master 250. Promotion gives a hurt worker ten seconds of regeneration. Prices and goods stay the same.
+You earn 3–6 experience per exchange, or 8–11 when the worker is ready to raise a family. An ordinary sale gives the worker two career points. Buying goods gives one. An apprentice needs 10 points, a journeyman 70, an expert 150 and a master 250. Promotion gives a hurt worker ten seconds of regeneration. The regular offers stay available as the worker gains experience.
+
+## Sell stone to a mason
+
+In an emerald market, hold **raw granite, andesite or diorite** near a journeyman mason. Some masons will offer one emerald for 16 matching blocks. An expert may also take **12 Nether Quartz** for one emerald. Check the prompt before trading. If it still lists clay and bricks, try another mason. Holding an emerald always buys bricks.
+
+Each stone order has 16 uses and earns the mason 20 career points per exchange. Quartz orders have 12 uses and earn 30 points. These supplies refill independently of the regular trades when the mason works at the post. A grateful mason asks for one fewer item.
+
+Look for granite, andesite and diorite underground in new worlds. Deepslate and tuff are common near the bottom. Pale calcite appears in high peaks and underground bands. Look for red sand in deserts and on sandstone bluffs. It falls when you remove its support. In the Nether, mine white veins of quartz ore with a pickaxe. Basalt and blackstone appear in patches, with gilded blackstone in occasional stone arches.
+
+Add a block to the stonecutter and choose a finish. Mine deepslate with Silk Touch for the original block. It has 17 cuts, including two slabs or a single wall. A plain pickaxe drops cobbled deepslate, which also works at the saw. Four pieces of Nether Quartz make a quartz block. Place a pillar against the side of another block to turn its grain horizontally.
 
 ## Raise a family
 

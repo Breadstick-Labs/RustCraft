@@ -105,11 +105,36 @@ profiles! {
     GreenWool: 13 => [GreenWoolSlab, UpperGreenWoolSlab, DoubleGreenWoolSlab, WetGreenWoolSlab, WetUpperGreenWoolSlab],
     RedWool: 14 => [RedWoolSlab, UpperRedWoolSlab, DoubleRedWoolSlab, WetRedWoolSlab, WetUpperRedWoolSlab],
     BlackWool: 15 => [BlackWoolSlab, UpperBlackWoolSlab, DoubleBlackWoolSlab, WetBlackWoolSlab, WetUpperBlackWoolSlab],
+    Andesite: 0 => [AndesiteSlab, UpperAndesiteSlab, DoubleAndesiteSlab, WetAndesiteSlab, WetUpperAndesiteSlab],
+    Diorite: 1 => [DioriteSlab, UpperDioriteSlab, DoubleDioriteSlab, WetDioriteSlab, WetUpperDioriteSlab],
+    Granite: 2 => [GraniteSlab, UpperGraniteSlab, DoubleGraniteSlab, WetGraniteSlab, WetUpperGraniteSlab],
+    PolishedAndesite: 3 => [PolishedAndesiteSlab, UpperPolishedAndesiteSlab, DoublePolishedAndesiteSlab, WetPolishedAndesiteSlab, WetUpperPolishedAndesiteSlab],
+    PolishedDiorite: 4 => [PolishedDioriteSlab, UpperPolishedDioriteSlab, DoublePolishedDioriteSlab, WetPolishedDioriteSlab, WetUpperPolishedDioriteSlab],
+    PolishedGranite: 5 => [PolishedGraniteSlab, UpperPolishedGraniteSlab, DoublePolishedGraniteSlab, WetPolishedGraniteSlab, WetUpperPolishedGraniteSlab],
+    QuartzBlock: 6 => [QuartzSlab, UpperQuartzSlab, DoubleQuartzSlab, WetQuartzSlab, WetUpperQuartzSlab],
+    SmoothQuartz: 7 => [SmoothQuartzSlab, UpperSmoothQuartzSlab, DoubleSmoothQuartzSlab, WetSmoothQuartzSlab, WetUpperSmoothQuartzSlab],
+    CutRedSandstone: 8 => [CutRedSandstoneSlab, UpperCutRedSandstoneSlab, DoubleCutRedSandstoneSlab, WetCutRedSandstoneSlab, WetUpperCutRedSandstoneSlab],
+    RedSandstone: 9 => [RedSandstoneSlab, UpperRedSandstoneSlab, DoubleRedSandstoneSlab, WetRedSandstoneSlab, WetUpperRedSandstoneSlab],
+    SmoothRedSandstone: 10 => [SmoothRedSandstoneSlab, UpperSmoothRedSandstoneSlab, DoubleSmoothRedSandstoneSlab, WetSmoothRedSandstoneSlab, WetUpperSmoothRedSandstoneSlab],
+    CobbledDeepslate: 0 => [CobbledDeepslateSlab, UpperCobbledDeepslateSlab, DoubleCobbledDeepslateSlab, WetCobbledDeepslateSlab, WetUpperCobbledDeepslateSlab],
+    DeepslateBricks: 1 => [DeepslateBrickSlab, UpperDeepslateBrickSlab, DoubleDeepslateBrickSlab, WetDeepslateBrickSlab, WetUpperDeepslateBrickSlab],
+    DeepslateTiles: 2 => [DeepslateTileSlab, UpperDeepslateTileSlab, DoubleDeepslateTileSlab, WetDeepslateTileSlab, WetUpperDeepslateTileSlab],
+    PolishedDeepslate: 3 => [PolishedDeepslateSlab, UpperPolishedDeepslateSlab, DoublePolishedDeepslateSlab, WetPolishedDeepslateSlab, WetUpperPolishedDeepslateSlab],
+    PolishedTuff: 4 => [PolishedTuffSlab, UpperPolishedTuffSlab, DoublePolishedTuffSlab, WetPolishedTuffSlab, WetUpperPolishedTuffSlab],
+    TuffBricks: 5 => [TuffBrickSlab, UpperTuffBrickSlab, DoubleTuffBrickSlab, WetTuffBrickSlab, WetUpperTuffBrickSlab],
+    Tuff: 6 => [TuffSlab, UpperTuffSlab, DoubleTuffSlab, WetTuffSlab, WetUpperTuffSlab],
+    Calcite: 7 => [CalciteSlab, UpperCalciteSlab, DoubleCalciteSlab, WetCalciteSlab, WetUpperCalciteSlab],
+    PolishedCalciteBricks: 8 => [PolishedCalciteBrickSlab, UpperPolishedCalciteBrickSlab, DoublePolishedCalciteBrickSlab, WetPolishedCalciteBrickSlab, WetUpperPolishedCalciteBrickSlab],
+    PolishedCalcite: 9 => [PolishedCalciteSlab, UpperPolishedCalciteSlab, DoublePolishedCalciteSlab, WetPolishedCalciteSlab, WetUpperPolishedCalciteSlab],
+    Blackstone: 0 => [BlackstoneSlab, UpperBlackstoneSlab, DoubleBlackstoneSlab, WetBlackstoneSlab, WetUpperBlackstoneSlab],
+    PolishedBlackstoneBricks: 1 => [PolishedBlackstoneBrickSlab, UpperPolishedBlackstoneBrickSlab, DoublePolishedBlackstoneBrickSlab, WetPolishedBlackstoneBrickSlab, WetUpperPolishedBlackstoneBrickSlab],
+    PolishedBlackstone: 2 => [PolishedBlackstoneSlab, UpperPolishedBlackstoneSlab, DoublePolishedBlackstoneSlab, WetPolishedBlackstoneSlab, WetUpperPolishedBlackstoneSlab],
 }
 
 impl Block {
     pub const fn can_waterlog(self) -> bool {
-        matches!(self.launch_id(), 150 | 154 | 160)
+        self.is_wall()
+            || matches!(self.launch_id(), 154 | 160)
             || self.propagule()
             || self.is_lower_slab()
             || self.is_upper_slab()

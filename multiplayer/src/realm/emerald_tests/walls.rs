@@ -153,7 +153,7 @@ async fn wet_and_dry_wall_states_cross_chunk_borders_and_survive_server_reload()
     let cells: Vec<_> = Block::ALL
         .iter()
         .copied()
-        .filter(|b| b.is_wall())
+        .filter(|b| b.launch_id() == 150)
         .enumerate()
         .map(|(i, b)| ([8 + i as i32, 115, 1], b))
         .collect();

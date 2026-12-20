@@ -39,12 +39,13 @@ async fn woodlands_require_a_matching_generator_before_either_transport_joins() 
             root,
         )
         .await?;
-        let f = browser::exchange(
+        let f = browser::exchange_version(
             &mut web,
             Request {
                 input: Input::default(),
                 chat: None,
             },
+            TIMBER_PROTOCOL,
         )
         .await?;
         assert!(f.explorer.item_set.supports_timber());
@@ -92,12 +93,13 @@ async fn prior_fishing_client_in_a_mason_world_can_see_but_not_take_new_material
     let given = prior.exchange(command(Command::CreativeSlot(oak))).await?;
     assert_eq!(given.explorer.pack.items.belt[0], Some(original));
     assert_eq!(patch(&f, p), Some(Block::Log.state_id()));
-    let f = browser::exchange(
+    let f = browser::exchange_version(
         &mut web,
         Request {
             input: Input::default(),
             chat: None,
         },
+        TIMBER_PROTOCOL,
     )
     .await?;
     assert_eq!(patch(&f, p), Some(b.state_id()));

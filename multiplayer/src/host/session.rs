@@ -130,8 +130,8 @@ impl GameHost {
     }
 
     fn take_chat(&mut self, id: &Id) -> Vec<String> {
-        if self.realm.take_wall_warning(id) {
-            self.operators.reply(id, "Wall placement paused. Players using older versions must update RustCraft or leave this world first.");
+        if let Some(material) = self.realm.take_placement_warning(id) {
+            self.operators.reply(id, &format!("{material} placement paused. Players using older versions must update RustCraft or leave this world first."));
         }
         self.operators.drained(id)
     }
@@ -253,7 +253,11 @@ async fn play(
             if wire::supports_emeralds(protocol) {
                 let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
                 let terrain = (snapshot, frame.explorer.journey.home_emeralds);
-                if items.supports_fish() {
+                if wire::supports_quarry(protocol) {
+                    let scene = ((terrain, &frame.horses), &frame.fish);
+                    time::timeout(WRITE_TIMEOUT, link.send(&(scene, &frame.village.orders)))
+                        .await??;
+                } else if items.supports_fish() {
                     let mounts = (terrain, &frame.horses);
                     time::timeout(WRITE_TIMEOUT, link.send(&(mounts, &frame.fish))).await??;
                 } else if wire::supports_horses(protocol) {

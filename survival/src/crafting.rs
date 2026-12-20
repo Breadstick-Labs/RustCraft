@@ -24,6 +24,10 @@ enum Match {
     Any,
     OtherColor(u64),
     Sandstone { cut: bool },
+    RedSandstone { cut: bool },
+    Quartz,
+    Sand,
+    Cobble,
     MixedPlanks,
     Charcoal,
 }
@@ -59,6 +63,14 @@ impl Ingredient {
                 && stack.count > 0
                 && stack.meta == 0;
         }
+        if let Match::Sand | Match::Cobble = self.kind {
+            return stack.count > 0
+                && match self.kind {
+                    Match::Sand => matches!((stack.id, stack.meta), (12 | 163, 0)),
+                    Match::Cobble => matches!((stack.id, stack.meta), (4, 0) | (167, 1) | (174, 3)),
+                    _ => unreachable!(),
+                };
+        }
         self.stack.id == stack.id
             && stack.count > 0
             && match self.kind {
@@ -67,7 +79,11 @@ impl Ingredient {
                 Match::Any => true,
                 Match::Charcoal => stack.meta < 10,
                 Match::MixedPlanks => stack.meta < 12,
-                Match::Sandstone { .. } => unreachable!(),
+                Match::RedSandstone { cut } => {
+                    matches!(stack.meta, 1 | 2) || (cut && stack.meta == 3)
+                }
+                Match::Quartz => stack.meta <= 2,
+                Match::Sandstone { .. } | Match::Sand | Match::Cobble => unreachable!(),
                 Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
             }
     }
@@ -104,6 +120,13 @@ impl Ingredient {
                 "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
             }
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
+            Match::Quartz => "Block of Quartz, Chiseled Quartz Block or Quartz Pillar".into(),
+            Match::RedSandstone { cut: false } => "Red Sandstone or Chiseled Red Sandstone".into(),
+            Match::RedSandstone { cut: true } => {
+                "Red Sandstone, Cut Red Sandstone or Chiseled Red Sandstone".into()
+            }
+            Match::Sand => "Sand or Red Sand".into(),
+            Match::Cobble => "Cobblestone, Cobbled Deepslate or Blackstone".into(),
             Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
@@ -125,6 +148,11 @@ impl Recipe {
         match (self.output.id, self.output.meta, id) {
             (44, 1, 24) => input.kind = Match::Sandstone { cut: false },
             (140, 3, 24) => input.kind = Match::Sandstone { cut: true },
+            (164 | 165, 6, 162) => input.kind = Match::Quartz,
+            (164, 9, 163) => input.kind = Match::RedSandstone { cut: false },
+            (165, 8, 163) => input.kind = Match::RedSandstone { cut: true },
+            (46, 0, 12) => input.kind = Match::Sand,
+            (61 | 272..=275 | 291 | 379, 0, 4) => input.kind = Match::Cobble,
             (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,
             _ => {}
         }

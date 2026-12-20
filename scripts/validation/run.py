@@ -105,7 +105,8 @@ def validate_content(cases, items, recipes):
         elif (515 <= item <= 522 or (item == 383 and 121 <= meta <= 124)
               or (item == 373 and meta in (8205, 8269, 16397, 16461))):
             output_meta = {"aquatic_item": meta}
-        elif 149 <= item <= 158 or (item in (5, 6, 17, 18, 138, 141) and meta >= 3):
+        elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
+              or (item in (5, 6, 17, 18, 138, 141) and meta >= 3)):
             output_meta = {"material": meta}
         else:
             output_meta = meta
@@ -471,10 +472,7 @@ def validate_samples(cases):
     materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone EmeraldOre DeepslateEmeraldOre EmeraldBlock"
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
-    require("ice", cases["ice"].keys(),
-            (f"{world}/{floor}" for world in ("Uplands", "EmeraldHighlands", "MasonVillages",
-                                             "Woodlands", "WoodlandsWilderness", "Nether", "NetherGroves")
-             for floor in ("Stone", "Water", "Air")))
+    climates.validate_ice(cases)
 
     parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch"
     require("moving_floor", cases["moving_floor"].keys(),

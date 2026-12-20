@@ -74,7 +74,9 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([2; 21])
         .chain([20; 2])
         .chain([2, 7])
-        .chain([3; 3]);
+        .chain([3; 3])
+        .chain([4])
+        .chain([2; 8]);
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
@@ -323,7 +325,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal recipes each accept the ten Overworld species.
-    assert_eq!(inputs.len(), 80);
+    assert_eq!(inputs.len(), 89);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -334,7 +336,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
             advance(&mut hot, &mut w, 199);
             let stop = hot.forge(SITE).burn_left;
             assert_eq!(hot.forge(SITE).cook_ticks, 199);
-            for &(new, _) in &inputs {
+            for &(new, next_product) in &inputs {
                 let (mut l, mut b) = (hot.clone(), second.clone());
                 let slot = Slot::SmeltInput;
                 let cursor = matches!(route, "left" | "right" | "spread");
@@ -386,9 +388,19 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     })
                 );
                 assert_eq!(f.burn_left, stop);
-                let changed =
-                    (old.id != new.id || old.id == 159 && old.meta != new.meta) && !ignored;
-                assert_eq!(f.cook_ticks, if changed { 0 } else { 199 });
+                // Species share one recipe within each of the four wood
+                // families. A different family changes recipe even when
+                // both products are charcoal. Quarry variants are exact.
+                let charcoal = matches!(old.id, 17 | 151..=153);
+                let changed = !ignored && (old.id != new.id || !charcoal && old.meta != new.meta);
+                if !ignored && !changed {
+                    assert_eq!(product, next_product, "{route} {old:?} to {new:?}");
+                }
+                assert_eq!(
+                    f.cook_ticks,
+                    if changed { 0 } else { 199 },
+                    "{route} {old:?} to {new:?}"
+                );
                 l = reload(&l);
                 advance(&mut l, &mut w, 1);
                 let f = l.forge(SITE);
@@ -409,9 +421,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 79, 6321)
+                (0, 88, 7833)
             } else {
-                (5960, 440, 0)
+                (7472, 449, 0)
             }
         );
         record(

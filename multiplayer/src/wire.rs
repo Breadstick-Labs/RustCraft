@@ -44,12 +44,17 @@ pub const FISH_PROTOCOL: u32 = WALL_PROTOCOL | (1 << 21);
 /// The fish side channel is still the last field of the snapshot.
 pub const TIMBER_PROTOCOL: u32 = FISH_PROTOCOL | (1 << 22);
 
+/// Adds the quarry palettes and saved geological generation choices.
+/// Only clients supporting this tier receive visible mason orders.
+pub const QUARRY_PROTOCOL: u32 = TIMBER_PROTOCOL | (1 << 20);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        TIMBER_PROTOCOL => ItemSet::Current,
+        QUARRY_PROTOCOL => ItemSet::Current,
+        TIMBER_PROTOCOL => ItemSet::Timber,
         FISH_PROTOCOL => ItemSet::Fish,
         WALL_PROTOCOL => ItemSet::Walls,
         CUTTER_PROTOCOL => ItemSet::Cutters,
@@ -60,10 +65,19 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     }
 }
 
+pub fn supports_quarry(protocol: u32) -> bool {
+    protocol == QUARRY_PROTOCOL
+}
+
 pub fn supports_horses(protocol: u32) -> bool {
     matches!(
         protocol,
-        EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL | FISH_PROTOCOL | TIMBER_PROTOCOL
+        EQUESTRIAN_PROTOCOL
+            | CUTTER_PROTOCOL
+            | WALL_PROTOCOL
+            | FISH_PROTOCOL
+            | TIMBER_PROTOCOL
+            | QUARRY_PROTOCOL
     )
 }
 
@@ -77,11 +91,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | WALL_PROTOCOL
             | FISH_PROTOCOL
             | TIMBER_PROTOCOL
+            | QUARRY_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        QUARRY_PROTOCOL => Some(TIMBER_PROTOCOL),
         TIMBER_PROTOCOL => Some(FISH_PROTOCOL),
         FISH_PROTOCOL => Some(WALL_PROTOCOL),
         WALL_PROTOCOL => Some(CUTTER_PROTOCOL),
@@ -300,6 +316,11 @@ type HorseSnapshot = (
     (VillageSnapshot, bool),
     rustcraft_survival::life::horses::HorseView,
 );
+type FishSnapshot = (HorseSnapshot, rustcraft_survival::life::schools::FishView);
+type QuarrySnapshot = (
+    FishSnapshot,
+    Vec<rustcraft_survival::life::villagers::MasonOrders>,
+);
 
 impl Frame {
     /// The item set belongs to this connection. It is omitted from the
@@ -309,9 +330,19 @@ impl Frame {
         self
     }
 
-    pub fn with_fish(
-        (snapshot, fish): (HorseSnapshot, rustcraft_survival::life::schools::FishView),
-    ) -> Option<Self> {
+    pub fn with_quarry((snapshot, orders): QuarrySnapshot) -> Option<Self> {
+        let mut frame = Self::with_fish(snapshot)?;
+        if orders.len() > rustcraft_survival::life::Life::VIEW_LIMIT
+            || !orders.windows(2).all(|pair| pair[0].id < pair[1].id)
+            || !orders.iter().all(|o| o.valid(&frame.entities))
+        {
+            return None;
+        }
+        frame.village.orders = orders;
+        Some(frame)
+    }
+
+    pub fn with_fish((snapshot, fish): FishSnapshot) -> Option<Self> {
         let mut frame = Self::with_horses(snapshot)?;
         if !fish.valid(&frame.entities) {
             return None;

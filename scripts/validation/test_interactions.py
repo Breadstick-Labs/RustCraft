@@ -154,7 +154,7 @@ class Returns(TestCase):
                           station_item=264, held=388)
                   for k in ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                             "EmeraldHighlandsWilderness", "MasonVillages",
-                            "Woodlands", "WoodlandsWilderness")}
+                            "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness")}
         common = dict(other_owner=8, other_arrival=[8.5, 116, 0.5], egg_owner=7)
         throws = {"same-layer": dict(common, teleport=[8.5, 116, 0.5], health=15, pending=True),
                   "new-visit": dict(common, teleport=None, health=20, pending=False)}
@@ -162,11 +162,16 @@ class Returns(TestCase):
         interactions.validate_return(cases)
         for row, field, bad in [(spawns["Uplands"], "station_item", None),
                                 (spawns["UplandsWilderness"], "spawn", [0.5, 119, 0.5]),
+                                (spawns["Quarry"], "held", 0),
+                                (spawns["QuarryWilderness"], "station_item", None),
                                 (throws["same-layer"], "pending", False),
                                 (throws["new-visit"], "teleport", [8.5, 116, 0.5]),
                                 (throws["new-visit"], "other_owner", None)]:
             with patch.dict(row, {field: bad}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_return(cases)
+        del spawns["Quarry"]
+        with self.assertRaisesRegex(ValueError, "Quarry"):
+            interactions.validate_return(cases)
 
 
 class SharedStorage(TestCase):

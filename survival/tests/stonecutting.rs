@@ -132,7 +132,7 @@ fn every_choice_spends_exactly_one_and_preserves_result_color_and_quantity() {
             results.push(result);
             assert_eq!(
                 result.count,
-                if matches!(result.id, 44 | 137 | 145) {
+                if matches!(result.id, 44 | 137 | 145 | 164 | 169 | 175) {
                     2
                 } else {
                     1
@@ -171,7 +171,7 @@ fn every_choice_spends_exactly_one_and_preserves_result_color_and_quantity() {
             );
         }
     }
-    assert_eq!((sources, cuts), (30, 83));
+    assert_eq!((sources, cuts), (56, 248));
     assert_eq!(choices(Stack::one(1)).count(), 11);
     for bad in [
         pile(251, 16, 1),

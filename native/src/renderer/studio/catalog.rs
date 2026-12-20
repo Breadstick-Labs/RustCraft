@@ -60,12 +60,14 @@ impl Tiles {
                 .map(terrain::masonry_surface)
                 .filter(|&b| {
                     crate::machine_art::special(b)
+                        || b.is_quarry()
                         || matches!(b.launch_id(), 149 | 235)
                         || crate::textures::timber::selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
+                    b if b.is_quarry() => "textures::quarry",
                     b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
                     b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
@@ -489,6 +491,9 @@ mod tests {
                 128..=136 | 142..=144
             ) {
                 assert_eq!(tiles.procedural, Some("textures::masonry"));
+                assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if block.is_quarry() {
+                assert_eq!(tiles.procedural, Some("textures::quarry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
             } else if block.launch_id() == 149 {
                 assert_eq!(tiles.procedural, Some("terrain::stonecutter"));

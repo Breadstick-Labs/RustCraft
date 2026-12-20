@@ -98,15 +98,18 @@ fn village_prompt(
     if hand.is_some_and(|s| s.id == 297) {
         return format!("{title} · {press} with 3 bread to feed");
     }
-    let Some(offer) = look.profession.offer_for(hand) else {
+    if look.profession.offer().is_none() {
         return format!("{title} · Feed 3 bread");
-    };
+    }
     if mode == Mode::Creative {
         return format!("{title} · Trade in Survival");
     }
-    if e.sold_out() {
+    let Some(offer) =
+        look.profession
+            .offer_with_orders(hand, village.orders_for(e.id), emeralds, e.sold_out())
+    else {
         return format!("{title} · Sold out · Restocks at work");
-    }
+    };
     let label = |s| name(Some(s));
     let offer = offer.quote(grateful);
     if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s, emeralds)) {
@@ -115,6 +118,9 @@ fn village_prompt(
             label(cost),
             label(goods)
         );
+    }
+    if offer.buys.is_quarry() {
+        return format!("{title} · Buys {} for 1 emerald", label(offer.buys));
     }
     let coin = if emeralds { "emerald" } else { "gold nugget" };
     format!(
@@ -695,6 +701,59 @@ mod tests {
         village.grateful.push(e.id);
         let offer = hint(e, hand, &village);
         assert!(offer.contains("Grateful") && offer.contains("Gold Nugget ×4"));
+    }
+
+    #[test]
+    fn a_masons_quote_tracks_resource_identity_and_a_short_stack() {
+        use rustcraft_survival::life::{
+            Body, Creature, Life,
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        for _ in 0..32 {
+            life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
+            life.entities.last_mut().unwrap().fleece = Outfit {
+                origin: Origin::Desert,
+                profession: Profession::Mason,
+            }
+            .code();
+        }
+        let mut state = serde_json::to_value(&life).unwrap();
+        for e in &life.entities {
+            state["careers"][e.id.to_string()] = serde_json::json!({
+                "site":null,"traded":true,"last_supply":null,"used":0,"experience":150
+            });
+        }
+        let life: Life = serde_json::from_value(state).unwrap();
+        let mut view = life.village_view([0.; 3], 0, &life.entities);
+        let stone = Stack {
+            id: 161,
+            meta: 2,
+            count: 16,
+        };
+        let mason = life
+            .entities
+            .iter()
+            .find(|e| {
+                view.orders_for(e.id).is_some()
+                    && Profession::Mason
+                        .offer_with_orders(Some(stone), view.orders_for(e.id), true, false)
+                        .unwrap()
+                        .buys
+                        == stone
+            })
+            .unwrap();
+        let hint = |stack, view: &rustcraft_survival::life::recovery::VillageView| {
+            village_prompt(mason, Some(stack), Mode::Survival, "Use", view, true)
+        };
+        assert!(hint(stone, &view).ends_with("Use to trade Andesite ×16 for Emerald"));
+        let short = Stack { count: 15, ..stone };
+        assert!(hint(short, &view).ends_with("Buys Andesite ×16 for 1 emerald"));
+        assert!(!hint(Stack { meta: 5, ..stone }, &view).contains("Use to trade"));
+        view.grateful.push(mason.id);
+        assert!(hint(short, &view).ends_with("Use to trade Andesite ×15 for Emerald"));
+        view.orders.clear();
+        assert!(!hint(stone, &view).contains("Use to trade"));
     }
 
     #[test]

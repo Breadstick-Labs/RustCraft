@@ -27,13 +27,13 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             ground == b
                 || (matches!(
                     ground,
-                    Block::Dirt | Block::Grass | Block::Sand | Block::Mycelium
+                    Block::Dirt | Block::Grass | Block::Sand | Block::RedSand | Block::Mycelium
                 ) && SIDES
                     .iter()
                     .any(|&d| get(w, add(soil, d)).water_material().is_water()))
         }
         Block::Cactus => {
-            matches!(get(w, soil), Block::Sand | Block::Cactus)
+            matches!(get(w, soil), Block::Sand | Block::RedSand | Block::Cactus)
                 && !get(w, add(p, UP)).is_fluid()
                 && SIDES.iter().all(|&d| {
                     let side = get(w, add(p, d));
@@ -65,7 +65,9 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         Block::Flower | Block::Rose | Block::TallGrass | Block::GrassTuft | Block::Fern => {
             garden_soil(get(w, soil))
         }
-        Block::DeadBush => get(w, soil) == Block::Sand || garden_soil(get(w, soil)),
+        Block::DeadBush => {
+            matches!(get(w, soil), Block::Sand | Block::RedSand) || garden_soil(get(w, soil))
+        }
         Block::LilyPad => matches!(get(w, soil), Block::Water | Block::Ice),
         Block::Vines => {
             let ceiling = get(w, add(p, UP));

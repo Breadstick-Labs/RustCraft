@@ -201,6 +201,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let canopy = crate::textures::canopy::sheet(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
+    let quarry = crate::textures::quarry::sheet(pixels);
     let cutter = crate::terrain::stonecutter::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
@@ -233,6 +234,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&timber, index)
             } else if let Some(index) = crate::textures::canopy::index(tile) {
                 (&canopy, index)
+            } else if let Some(index) = crate::textures::quarry::index(tile) {
+                (&quarry, index)
             } else if tile >= crate::textures::variants::START {
                 (&variants, tile - crate::textures::variants::START)
             } else {
@@ -363,7 +366,9 @@ const RIGHT_LIGHT: u8 = 146;
 fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
         // Separate the rails from the post, and retain the egg's taper.
-        85 | 113 | 150 => egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65),
+        85 | 113 | 150 | 166 | 173 | 177 => {
+            egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65)
+        }
         // A shallow view keeps the 2/16 edge visible even in a small slot.
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
@@ -964,7 +969,7 @@ fn wall_icons_keep_their_parent_faces_and_a_visible_profile_after_pack_changes()
             );
         }
     }
-    assert_eq!(colors.len(), 9);
+    assert_eq!(colors.len(), 26);
 }
 
 #[test]

@@ -2,6 +2,9 @@ use super::*;
 use crate::progress::Mode;
 use std::collections::BTreeMap;
 
+mod orders;
+pub use orders::MasonOrders;
+
 const GOLD: u16 = 371;
 const EMERALD: u16 = 388;
 const BREAD: u16 = 297;
@@ -79,13 +82,13 @@ impl Offer {
     }
 
     pub fn exchange(self, hand: Stack, emeralds: bool) -> Option<(Stack, Stack)> {
-        if !hand.valid() || hand.meta != 0 {
+        if !hand.valid() {
             return None;
         }
         let currency = if emeralds { EMERALD } else { GOLD };
-        let (cost, goods) = if hand.id == currency {
+        let (cost, goods) = if hand.id == currency && hand.meta == 0 {
             (stack(currency, self.price), self.sells)
-        } else if hand.id == self.buys.id {
+        } else if hand.id == self.buys.id && hand.meta == self.buys.meta {
             (self.buys, Stack::one(currency))
         } else {
             return None;
@@ -129,6 +132,12 @@ pub(in crate::life) struct Career {
     last_supply: Option<u64>,
     #[serde(default)]
     experience: u8,
+    #[serde(default, skip_serializing_if = "empty_orders")]
+    filled: [u8; 4],
+}
+
+fn empty_orders(filled: &[u8; 4]) -> bool {
+    *filled == [0; 4]
 }
 
 impl Career {
@@ -148,16 +157,16 @@ impl Career {
         self.used >= STOCK
     }
 
-    // The local market offers one pair of exchanges per profession.
-    // A sale of resources awards two points, a purchase one. Promotion
-    // restores health without changing prices behind the buyer's back.
+    // Ordinary sales award two points and purchases one. More demanding
+    // stone and quartz orders confer journeyman and expert credit.
     fn advance(&mut self, payment: u16) -> bool {
         let before = self.experience;
         self.experience = before
-            .saturating_add(if matches!(payment, GOLD | EMERALD) {
-                1
-            } else {
-                2
+            .saturating_add(match payment {
+                GOLD | EMERALD => 1,
+                161 => 20,
+                560 => 30,
+                _ => 2,
             })
             .min(250);
         [10, 70, 150, 250]
@@ -283,6 +292,7 @@ impl Life {
                 && reachable(w, m.at, site)
             {
                 career.used = 0;
+                career.filled = [0; 4];
                 career.last_supply = Some(period);
             }
             e.fleece = look.code() | if career.used >= STOCK { EXHAUSTED } else { 0 };
@@ -403,21 +413,29 @@ impl Life {
             }
             return true;
         }
-        if a.mode == Mode::Creative || e.sold_out() {
+        if a.mode == Mode::Creative || !a.item_set.allows(hand) {
             return true;
         }
-        let Some((cost, goods)) = look.profession.offer_for(Some(hand)).and_then(|o| {
-            o.quote(self.recovery.grateful(id, a.owner))
-                .exchange(hand, a.journey.emerald_market(w.generator()))
-        }) else {
-            return true;
-        };
         let Some(career) = self.careers.get_mut(&id) else {
             return true;
         };
-        if career.used >= STOCK
-            || (!career.traded
-                && career.site.and_then(|site| workshop(w, site)) != Some(look.profession))
+        let emeralds = a.journey.emerald_market(w.generator());
+        let Some((cost, goods)) = look
+            .profession
+            .offer_with_orders(
+                Some(hand),
+                career.orders(id),
+                emeralds,
+                e.sold_out() || career.exhausted(),
+            )
+            .and_then(|o| {
+                o.quote(self.recovery.grateful(id, a.owner))
+                    .exchange(hand, emeralds)
+            })
+        else {
+            return true;
+        };
+        if !career.traded && career.site.and_then(|site| workshop(w, site)) != Some(look.profession)
         {
             return true;
         }
@@ -433,7 +451,7 @@ impl Life {
         a.pack.items = inventory;
         a.journal.use_item(cost.id);
         career.traded = true;
-        career.used += 1;
+        career.record(cost);
         if career.used == STOCK {
             self.entities[index].fleece |= EXHAUSTED;
         }

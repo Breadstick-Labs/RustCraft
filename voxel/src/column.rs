@@ -182,6 +182,40 @@ impl Column {
         true
     }
 
+    /// For the quarry pass only. The first eligible write opens a section for
+    /// the rest of that pass, leaving untouched compact sections shared. Neither
+    /// the source nor the replacement can be a plant or a chest.
+    pub(crate) fn rock_painter(&mut self) -> impl FnMut(usize, usize, usize, Block) + '_ {
+        use Block::*;
+        let mut layers = self
+            .sections
+            .each_mut()
+            .map(|section| (Some(section), None::<&mut [Block; SECTION_VOLUME]>));
+        move |x, y, z, rock| {
+            let accepts = |old| match rock {
+                Basalt | Blackstone | NetherQuartzOre => old == Netherrack,
+                Deepslate => old == Stone,
+                Granite | Diorite | Andesite | Tuff | SmoothBasalt | Calcite => {
+                    matches!(old, Stone | Deepslate | Granite | Diorite | Andesite | Tuff)
+                }
+                _ => panic!("invalid quarry rock {rock:?}"),
+            };
+            assert!(x < WIDTH && z < WIDTH);
+            let (source, open) = &mut layers[y / WIDTH];
+            let i = (y % WIDTH * WIDTH + z) * WIDTH + x;
+            if let Some(section) = source.as_ref() {
+                if !accepts(section.get(i)) {
+                    return;
+                }
+                *open = Some(source.take().unwrap().cells_mut());
+            }
+            let cell = &mut open.as_mut().unwrap()[i];
+            if accepts(*cell) {
+                *cell = rock;
+            }
+        }
+    }
+
     pub(crate) fn compact(&mut self) {
         for section in &mut self.sections {
             match section {
@@ -234,4 +268,67 @@ fn compact_sections_promote_without_truncating_or_changing_a_snapshot() {
     col.set(0, 30, 0, Block::Air);
     col.compact();
     assert!(matches!(col.sections[1], Section::Compact(_)));
+}
+
+#[test]
+fn quarry_opens_only_writable_rock_and_preserves_shared_sections() {
+    use Block::*;
+    let mut c = Column::empty();
+    for y in [0, 16, 32] {
+        c.set(0, y, 0, Netherrack);
+        c.set(1, y, 0, Stone);
+        c.set(2, y, 0, Sapling);
+        c.place_chest(3, y, 0, ChestSource::Mine);
+    }
+    c.set(0, 48, 0, Deepslate);
+    c.compact();
+    let saved = c.clone();
+    let mut plain = c.clone();
+    {
+        let mut paint = c.rock_painter();
+        for y in [0, 16, 32] {
+            for x in 2..5 {
+                paint(x, y, 0, Blackstone);
+                paint(x, y, 0, Tuff);
+            }
+            paint(0, y, 0, Calcite);
+            paint(1, y, 0, NetherQuartzOre);
+        }
+        paint(0, 0, 0, Blackstone);
+        paint(0, 0, 0, Basalt);
+        paint(1, 16, 0, Deepslate);
+        paint(1, 16, 0, Granite);
+        paint(0, 48, 0, SmoothBasalt);
+    }
+    plain.set(0, 0, 0, Blackstone);
+    plain.set(1, 16, 0, Granite);
+    plain.set(0, 48, 0, SmoothBasalt);
+    plain.compact();
+    c.compact();
+    assert_eq!(c.plants, saved.plants);
+    assert_eq!(c.plant_sections().collect::<Vec<_>>(), [0, 1, 2]);
+    for y in [0, 16, 32] {
+        assert_eq!(c.chest_source(3, y, 0), Some(ChestSource::Mine));
+    }
+    assert_eq!(saved.get(0, 0, 0), Netherrack);
+    assert_eq!(saved.get(1, 16, 0), Stone);
+    assert_eq!(saved.get(0, 48, 0), Deepslate);
+    for (a, b) in c.sections.iter().zip(&plain.sections) {
+        assert_eq!(std::mem::discriminant(a), std::mem::discriminant(b));
+        for i in 0..SECTION_VOLUME {
+            assert_eq!(a.get(i), b.get(i));
+        }
+    }
+    let (Section::Compact(a), Section::Compact(b)) = (&saved.sections[2], &c.sections[2]) else {
+        panic!("untouched palette was promoted")
+    };
+    assert!(Arc::ptr_eq(a, b));
+}
+
+#[test]
+#[should_panic(expected = "invalid quarry rock")]
+fn quarry_cannot_place_a_ticking_block() {
+    let mut c = Column::empty();
+    c.set(0, 0, 0, Block::Stone);
+    c.rock_painter()(0, 0, 0, Block::Wheat0);
 }

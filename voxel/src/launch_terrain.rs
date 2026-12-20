@@ -13,7 +13,7 @@ fn ground(
     z: i64,
     lx: usize,
     lz: usize,
-) {
+) -> crate::climate::Surface {
     use Block::*;
     let s = generator.base_surface(seed, x, z);
     let modern = generator.uplands() && x.abs().max(z.abs()) > 16;
@@ -102,7 +102,7 @@ fn ground(
     }
     let top = roof as usize;
     if top + 1 >= HEIGHT || column.get(lx, top + 1, lz) != Air {
-        return;
+        return s;
     }
     let vegetation = match column.get(lx, top, lz) {
         Grass if cold => SnowLayer,
@@ -133,7 +133,7 @@ fn ground(
             Cactus
         }
         Sand if dry && patch.is_multiple_of(83) => DeadBush,
-        _ => return,
+        _ => return s,
     };
     if !protected {
         let count = if modern && vegetation == Cactus {
@@ -144,7 +144,7 @@ fn ground(
                 if generator.base_surface(seed, nx, nz).height > roof
                     || (other.is_multiple_of(101) && other < patch)
                 {
-                    return;
+                    return s;
                 }
             }
             1 + ((patch >> 32) % 3) as usize
@@ -155,6 +155,7 @@ fn ground(
             column.set(lx, top + dy, lz, vegetation);
         }
     }
+    s
 }
 
 fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64) {
@@ -306,8 +307,10 @@ pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
 pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     let (x0, z0) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
     let mut column = Column::empty();
-    for lz in 0..WIDTH {
-        for lx in 0..WIDTH {
+    // Retain the exact ground samples through ore placement so the
+    // quarry pass need not resample woodland climate for each cell.
+    let surfaces = std::array::from_fn(|lz| {
+        std::array::from_fn(|lx| {
             ground(
                 generator,
                 seed,
@@ -316,11 +319,14 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
                 z0 + lz as i64,
                 lx,
                 lz,
-            );
-        }
-    }
+            )
+        })
+    });
     if generator.has_emeralds() {
         emeralds::place(generator, seed, &mut column, pos);
+    }
+    if generator.has_quarry() {
+        crate::quarry::overworld(generator, seed, pos, &mut column, &surfaces);
     }
     forest(generator, seed, &mut column, x0, z0);
     if generator.structures() {

@@ -174,6 +174,9 @@ impl Block {
             .unwrap_or(0)
     }
     pub(super) fn turn_to(self, turn: usize) -> Self {
+        if self.launch_id() == 178 {
+            return Self::blackstone_button(turn, self.pressed_button());
+        }
         if self.launch_id() == 149 {
             return Self::STONECUTTERS[(turn + 2) % 4];
         }
@@ -212,6 +215,17 @@ impl Block {
         {
             return Some(pillar);
         }
+        if let Some(b) = self.orient_pillar(offset) {
+            return Some(b);
+        }
+        if self.launch_id() == 178 {
+            let pose = match offset {
+                [0, -1, 0] => self.rotation(),
+                [0, 1, 0] => 8 + self.rotation(),
+                _ => 4 + (SIDES.iter().position(|&d| d == offset)? + 2) % 4,
+            };
+            return Some(Self::blackstone_button(pose, self.pressed_button()));
+        }
         if self.launch_id() == 50 && offset == [0, -1, 0] {
             return Some(Self::Torch);
         }
@@ -227,7 +241,12 @@ impl Block {
         match self.launch_id() {
             50 if self == Self::Torch => Some([0, -1, 0]),
             64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),
-            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 => Some([0, -1, 0]),
+            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 => Some([0, -1, 0]),
+            178 => Some(match self.button_pose() / 4 {
+                0 => [0, -1, 0],
+                1 => SIDES[(self.rotation() + 2) % 4],
+                _ => [0, 1, 0],
+            }),
             50 | 65 => Some(SIDES[self.rotation()]),
             96 if !matches!(self, Self::Trapdoor | Self::OpenTrapdoor) => {
                 Some(SIDES[self.rotation()])
@@ -251,6 +270,7 @@ impl Block {
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
             107 => usize::from(Self::GATES[1].contains(&self)),
             149 => self.stonecutter_turn(),
+            178 => self.button_pose() % 4,
             _ => 0,
         }
     }
@@ -285,6 +305,8 @@ impl Block {
             70 => Self::StonePlate,
             72 => Self::WoodPlate,
             77 => Self::StoneButton,
+            178 => self.button_power(false),
+            179 => Self::PolishedBlackstonePressurePlate,
             64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
             74 => Self::RedstoneOre,
             123 => Self::Tideglass,

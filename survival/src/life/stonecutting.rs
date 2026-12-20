@@ -16,6 +16,7 @@ impl Explorer {
         if self.station != Station::Stonecutter(cut.station)
             || self.pack.grid.slots[0] != Some(cut.input)
             || !cut.result.valid()
+            || !self.item_set.allows(cut.input)
             || !self.item_set.allows(cut.result)
             || !choices(cut.input).any(|output| output == cut.result)
         {

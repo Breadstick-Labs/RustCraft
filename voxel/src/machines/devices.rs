@@ -7,8 +7,13 @@ impl Machines {
             55 => toggle(Block::LitWire, Block::RedstoneWire),
             123 => Block::tideglass(self.signal(p)),
             69 => toggle(Block::OnLever, Block::Lever),
+            70 if read(w, p).launch_id() == 179 => toggle(
+                Block::DownPolishedBlackstonePressurePlate,
+                Block::PolishedBlackstonePressurePlate,
+            ),
             70 => toggle(Block::DownStonePlate, Block::StonePlate),
             72 => toggle(Block::DownWoodPlate, Block::WoodPlate),
+            77 if read(w, p).launch_id() == 178 => read(w, p).button_power(on),
             77 => toggle(Block::DownButton, Block::StoneButton),
             28 => toggle(Block::ActiveDetectorRail, Block::DetectorRail),
             27 => toggle(Block::ActiveRail, Block::PoweredRail),
@@ -89,7 +94,7 @@ impl Machines {
 
     fn displaced(b: Block) -> bool {
         b.is_fluid()
-            || matches!(b.launch_id(),
+            || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
                 | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158)
     }

@@ -98,6 +98,7 @@ impl Wardrobe {
                     || crate::textures::timber::index(tile).is_some()
                     || crate::textures::canopy::index(tile).is_some()
                     || crate::textures::masonry::index(tile).is_some()
+                    || crate::textures::quarry::index(tile).is_some()
                     || crate::terrain::stonecutter::index(tile).is_some() =>
                 {
                     block.as_ref().map(|b| b.texture)

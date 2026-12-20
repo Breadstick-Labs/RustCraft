@@ -32,6 +32,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         419 => 240,
         514 => 244,
         515..=522 => 256 + u32::from(s.id - 515),
+        560 => 288,
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -395,6 +396,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         263 => materials::coal(c, s.meta & 1 != 0),
         264 => materials::diamond(c),
         388 => materials::emerald(c),
+        560 => materials::quartz(c),
         265 | 266 => materials::ingot(c, id == 266),
         280 | 352 | 369 => materials::rod(c, id),
         281 | 282 => food::bowl(c, id == 282),

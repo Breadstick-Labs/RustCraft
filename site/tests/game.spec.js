@@ -1997,3 +1997,63 @@ test('cut, carry and place a cobblestone wall across IndexedDB restarts', async 
   await saveAndLeave(page)
   expect(await verify(1)).toBe(placed)
 })
+
+for (const [finish, source, result, x, y, outputX] of [
+  ['polished diorite stairs', [161, 1], [165, 4], 568, 278, 768],
+  ['polished deepslate wall', [167, 0], [173, 3], 695, 320, 808],
+  ['polished blackstone brick wall', [174, 3], [177, 1], 654, 321, 768],
+]) {
+  test('quarry cuts survive placement and reload for ' + finish, async ({ page }) => {
+    const material = ([id, variant], count) => ({ id, count, meta: { material: variant } })
+    await survivalFixture(page, ({ player, explorer }) => {
+      Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+      explorer.pack.items.belt.splice(0, 2, material([149, 0], 1), material(source, 2))
+    })
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 7)
+    }
+    const quick = async (x, y) => {
+      await page.keyboard.down('Shift')
+      await page.mouse.click(x, y)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+    }
+    const verify = async count => {
+      await saveAndLeave(page)
+      const { info: { explorer }, terrain } = await savedWorld(page)
+      const { cursor, grid, items } = explorer.pack
+      expect(cursor).toBeNull()
+      expect(grid.slots.filter(Boolean)).toEqual([])
+      expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([material(result, count)])
+      expect(explorer.journal.made[result[0]]).toBe(2)
+      return terrain
+    }
+    await use()
+    await use()
+    await screen(page, 'inventory')
+    await quick(511, 512)
+    // The deepslate wall is the seventeenth tile, in the last row.
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.screenshot({ path: test.info().outputPath('quarry-offer.png') })
+    await quick(outputX, 279)
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    const before = await verify(2)
+    await reopenWorld(page)
+    await page.mouse.move(320, 360)
+    await page.keyboard.down('Alt')
+    await page.mouse.move(820, 360, { steps: 4 })
+    await page.keyboard.up('Alt')
+    await frames(page, 5)
+    await page.screenshot({ path: test.info().outputPath('quarry-held.png') })
+    await use()
+    const placed = await verify(1)
+    expect(placed).not.toBe(before)
+    await reopenWorld(page)
+    await frames(page, 7)
+    await page.screenshot({ path: test.info().outputPath('quarry-placed.png') })
+    expect(await verify(1)).toBe(placed)
+  })
+}

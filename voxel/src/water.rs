@@ -19,7 +19,7 @@ impl Block {
     pub const fn is_waterlogged(self) -> bool {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
-            || (self.is_wall() && self.state_id() >= Self::WetBrickWall.state_id())
+            || self.wet_wall()
             || self.wet_root()
             || self.wet_slab()
             || matches!(self.stair(), Some(s) if s.wet)

@@ -217,7 +217,7 @@ impl Life {
                 self.drop_stack(center(position), stack);
             }
             self.encounter.drop_experience(
-                roll.experience(block, silk),
+                roll.experience(mined_block, silk),
                 center(position),
                 self.time,
             );

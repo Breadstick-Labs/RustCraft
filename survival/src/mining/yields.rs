@@ -22,13 +22,14 @@ impl HarvestRoll {
 
     /// A successful pick break of a spawner destroys the cage even with
     /// Silk Touch. Ores give XP only when converted to their products.
-    pub(crate) fn experience(self, block: u16, silk: bool) -> u32 {
+    pub(crate) fn experience(self, material: Block, silk: bool) -> u32 {
         let roll = mix(self.ordinary ^ 0x7870);
-        match block {
+        match material.launch_id() {
             52 => 15 + (roll % 15 + mix(roll) % 15) as u32,
             _ if silk => 0,
             16 => (roll % 3) as u32,
             21 => 2 + (roll % 4) as u32,
+            _ if material == Block::NetherQuartzOre => 2 + (roll % 4) as u32,
             56 | 142 | 143 => 3 + (roll % 5) as u32,
             73 | 74 => 1 + (roll % 5) as u32,
             _ => 0,
@@ -68,6 +69,13 @@ impl HarvestRoll {
             return crate::placement::pick(material);
         }
         if silk {
+            if material == Block::NetherQuartzOre
+                || material
+                    .stone_pillar()
+                    .is_some_and(|(base, _)| base == Block::Deepslate)
+            {
+                return crate::placement::pick(material);
+            }
             match block {
                 1
                 | 2
@@ -96,7 +104,9 @@ impl HarvestRoll {
             }
         }
         let mut stack = base?;
-        if stack.id == block || matches!((block, stack.id), (43, 44) | (26, 355)) {
+        if !material.is_quarry()
+            && (stack.id == block || matches!((block, stack.id), (43, 44) | (26, 355)))
+        {
             stack.meta = u64::from(material.variant());
         }
         let rank = if silk { 0 } else { spells.level(35).min(3) };
@@ -106,6 +116,19 @@ impl HarvestRoll {
             _ => self.ordinary,
         };
         match block {
+            _ if material == Block::NetherQuartzOre => {
+                stack.count = (mix(roll) % (2 + fortune)).max(1) as u8;
+            }
+            _ if material == Block::GildedBlackstone
+                && !silk
+                && roll.is_multiple_of([10, 7, 4, 1][rank as usize]) =>
+            {
+                return Some(Stack {
+                    id: 371,
+                    meta: 0,
+                    count: 2 + (mix(roll) % 4) as u8,
+                });
+            }
             13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
             16 | 21 | 56 | 142 | 143 => {
                 if block == 21 {
@@ -194,6 +217,95 @@ mod tests {
     // failure where two rolls give a bias toward the middle of the range.
     const N: u64 = 32_768;
     const CELL: Cell = [3, 37, -17];
+
+    #[test]
+    fn quarry_preserves_silk_and_rolls_crystals_and_gold_independently_of_experience() {
+        use Block::*;
+        let spells = |effect, rank| {
+            (1..=45)
+                .flat_map(|levels| {
+                    (0..256).filter_map(move |seed| crate::enchant::roll(278, levels, seed))
+                })
+                .find(|s| s.level(effect) == rank)
+                .unwrap()
+        };
+        let first = |b| {
+            crate::mining::harvest_state(b, 278, false, true)
+                .unwrap()
+                .drop
+        };
+        let silk = spells(33, 1);
+        for b in [
+            NetherQuartzOre,
+            Deepslate,
+            DeepslateX,
+            DeepslateZ,
+            GildedBlackstone,
+        ] {
+            let roll = HarvestRoll::new(32, 7, CELL);
+            assert_eq!(roll.experience(b, true), 0);
+            assert_eq!(
+                roll.product(b, 0, silk, first(b)),
+                crate::placement::pick(b)
+            );
+        }
+        for rank in 0..=3 {
+            let fortune = if rank > 0 {
+                spells(35, rank)
+            } else {
+                Enchantments::default()
+            };
+            let mut crystals = [0_u64; 4];
+            let mut nuggets = [0_u64; 4];
+            let mut xp = [0_u64; 4];
+            let mut intact = 0;
+            let quartz = first(NetherQuartzOre);
+            let gilt = first(GildedBlackstone);
+            assert_eq!(quartz, Some(Stack::one(560)));
+            for t in 0..N {
+                let draw = HarvestRoll::new(59, t, CELL);
+                let q = draw.product(NetherQuartzOre, 0, fortune, quartz).unwrap();
+                assert_eq!(q.id, 560);
+                assert!((1..=1 + rank).contains(&q.count));
+                crystals[usize::from(q.count - 1)] += 1;
+                let experience = draw.experience(NetherQuartzOre, false);
+                assert!((2..=5).contains(&experience));
+                xp[experience as usize - 2] += 1;
+                let gold = draw.product(GildedBlackstone, 0, fortune, gilt).unwrap();
+                assert_eq!(draw.experience(GildedBlackstone, false), 0);
+                if gold.id == 371 {
+                    assert!((2..=5).contains(&gold.count));
+                    nuggets[usize::from(gold.count - 2)] += 1;
+                } else {
+                    assert_eq!(Some(gold), gilt);
+                    intact += 1;
+                }
+            }
+            let probability = 1. / [10., 7., 4., 1.][rank as usize];
+            let near = |n: u64, expected: f64| {
+                assert!(
+                    (n as f64 / N as f64 - expected).abs() < 0.012,
+                    "{rank} {n}/{N} != {expected}"
+                )
+            };
+            near(intact, 1. - probability);
+            if rank == 3 {
+                assert_eq!(intact, 0);
+            }
+            for (i, count) in crystals.iter().copied().enumerate() {
+                let weight = if i == 0 {
+                    2.
+                } else if i <= rank as usize {
+                    1.
+                } else {
+                    0.
+                };
+                near(count, weight / f64::from(2 + rank));
+                near(xp[i], 0.25);
+                near(nuggets[i], probability / 4.);
+            }
+        }
+    }
 
     #[test]
     fn fortune_caps_follow_one_expanded_roll_and_no_empty_stack_escapes() {

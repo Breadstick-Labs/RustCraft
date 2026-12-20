@@ -289,6 +289,17 @@ class Probes(unittest.TestCase):
             with patch.dict(wall, bad), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], rows)
 
+    def test_quartz_and_quarry_furnace_outputs_keep_the_material_tag(self):
+        for source, target in [("162:5:1", "560:0:1"), ("174:6:1", "174:7:1")]:
+            rows = [dict(type="furnace", input_id_meta_count=source, output_id_meta_count=target)]
+            item, meta, count = map(int, target.split(":"))
+            stack = dict(id=item, meta={"material": meta}, count=count)
+            cases = {"smelt": {source.rsplit(":", 1)[0]: dict(output=stack)}}
+            run.validate_content(cases, [], rows)
+            for bad in (meta, {"material": meta + 1}, {"horse_item": meta}):
+                with patch.dict(stack, meta=bad), self.assertRaisesRegex(ValueError, "output"):
+                    run.validate_content(cases, [], rows)
+
     def test_layout_count_distinguishes_mirrors_and_repeated_ingredients(self):
         a, b = [8, 0], [1, -1]
         for w, h, cells, layouts, personal in (

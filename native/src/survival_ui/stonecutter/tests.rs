@@ -72,6 +72,25 @@ fn changing_the_bench_or_ingredient_invalidates_a_shared_result() {
 
 #[test]
 fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
+    let rock = Stack::one(167);
+    assert_eq!(choices(rock).count(), 17);
+    for (source, choice, expected) in [
+        (
+            Stack::one(1),
+            2,
+            Stack {
+                count: 2,
+                ..Stack::one(44)
+            },
+        ),
+        (rock, 17, choices(rock).last().unwrap()),
+    ] {
+        check_panel(source, choice, expected);
+    }
+}
+
+fn check_panel(source: Stack, choice: usize, expected: Stack) {
+    let result = 1 + choices(source).count();
     for (size, touch) in [
         (egui::vec2(480., 340.), false),
         (egui::vec2(480., 340.), true),
@@ -83,7 +102,7 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
         let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
         let mut a = Explorer::default();
         a.station = Station::Stonecutter([2, 63, -2]);
-        a.pack.grid.slots[0] = Some(Stack::one(1));
+        a.pack.grid.slots[0] = Some(source);
         let mut panel = inventory::Panel::default();
         panel.touch = touch;
         let screen = Rect::from_min_size(Pos2::ZERO, size);
@@ -135,7 +154,7 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
             frame(Vec::new());
         }
         let (_, slots, quick) = frame(Vec::new());
-        assert_eq!(slots.len(), 1 + 11 + 1 + 36, "view {size:?}");
+        assert_eq!(slots.len(), result + 1 + 36, "view {size:?}");
         let mut click = |pos, modifiers| {
             let button = |pressed| Event::PointerButton {
                 pos,
@@ -150,26 +169,20 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
             );
             frame(vec![button(false)]).0
         };
-        assert!(click(slots[12], Modifiers::NONE).is_none());
-        assert!(click(slots[2], Modifiers::NONE).is_none());
-        let Some(Command::Cut(cut)) = click(slots[12], Modifiers::NONE) else {
+        assert!(click(slots[result], Modifiers::NONE).is_none());
+        assert!(click(slots[choice], Modifiers::NONE).is_none());
+        let Some(Command::Cut(cut)) = click(slots[result], Modifiers::NONE) else {
             panic!("no result for {size:?}")
         };
         assert_eq!(cut.station, [2, 63, -2]);
-        assert_eq!(cut.input, Stack::one(1));
-        assert_eq!(
-            cut.result,
-            Stack {
-                count: 2,
-                ..Stack::one(44)
-            }
-        );
+        assert_eq!(cut.input, source);
+        assert_eq!(cut.result, expected);
         assert_eq!(cut.target, Target::Cursor);
         let bulk = if touch {
             assert!(click(quick.unwrap(), Modifiers::NONE).is_none());
-            click(slots[12], Modifiers::NONE)
+            click(slots[result], Modifiers::NONE)
         } else {
-            click(slots[12], Modifiers::SHIFT)
+            click(slots[result], Modifiers::SHIFT)
         };
         assert!(
             matches!(bulk,Some(Command::Cut(c)) if c.target==Target::Inventory && c.result==cut.result)
@@ -182,7 +195,7 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
                 repeat: false,
                 modifiers: Modifiers::NONE,
             };
-            let by_key = frame(vec![Event::PointerMoved(slots[12]), key]).0;
+            let by_key = frame(vec![Event::PointerMoved(slots[result]), key]).0;
             assert!(
                 matches!(by_key,Some(Command::Cut(c)) if c.target==Target::Slot(Slot::Belt(8)))
             );
@@ -192,9 +205,9 @@ fn selecting_a_slab_and_taking_two_works_on_compact_and_wide_panels() {
                 pressed,
                 modifiers: Modifiers::NONE,
             };
-            frame(vec![drag(12, true)]);
-            frame(vec![Event::PointerMoved(slots[13])]);
-            let by_drag = frame(vec![drag(13, false)]).0;
+            frame(vec![drag(result, true)]);
+            frame(vec![Event::PointerMoved(slots[result + 1])]);
+            let by_drag = frame(vec![drag(result + 1, false)]).0;
             assert!(
                 matches!(by_drag,Some(Command::Cut(c)) if c.target==Target::Slot(Slot::Bag(0)))
             );

@@ -132,6 +132,7 @@ pub enum ItemSet {
     Cutters,
     Walls,
     Fish,
+    Timber,
     #[default]
     Current,
 }
@@ -140,21 +141,23 @@ impl ItemSet {
     pub fn supports_horses(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Fish | Self::Walls | Self::Cutters | Self::Horses
+            Self::Current | Self::Timber | Self::Fish | Self::Walls | Self::Cutters | Self::Horses
         )
     }
 
     pub fn supports_fish(self) -> bool {
-        matches!(self, Self::Current | Self::Fish)
+        matches!(self, Self::Current | Self::Timber | Self::Fish)
     }
 
     pub fn supports_timber(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Timber)
     }
 
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.is_quarry() => false,
+            Self::Timber => true,
             _ if stack.timber_item() => false,
             Self::Fish => true,
             _ if stack.fish_item() => false,
@@ -187,6 +190,10 @@ impl Stack {
         }
     }
 
+    pub const fn is_quarry(self) -> bool {
+        matches!(self.id, 161..=170 | 173..=179 | 560)
+    }
+
     pub fn fish_item(self) -> bool {
         matches!(self.id, crate::fish::REEF..=crate::fish::PUFFER_BUCKET)
             || self.id == 383 && matches!(self.meta, 121..=124)
@@ -200,7 +207,7 @@ impl Stack {
 
     // Keep the historical encoding of old species when resaving their stacks.
     fn guarded_material(self) -> bool {
-        matches!(self.id, 149 | 150) || self.timber_item()
+        matches!(self.id, 149 | 150) || self.timber_item() || self.is_quarry()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -269,12 +276,13 @@ impl Stack {
         }) && (Armor::from_item(self.id).is_none()
             || TackSlot::accepts(self) == Some(TackSlot::Armor))
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
-            && (!matches!(self.id, 388 | crate::fish::REEF..=crate::fish::PUFFER) || self.meta == 0)
+            && (!matches!(self.id, 388 | 560 | crate::fish::REEF..=crate::fish::PUFFER)
+                || self.meta == 0)
             && (!matches!(
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 136..=138 | 140..=158)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 136..=138 | 140..=158 | 161..=170 | 173..=179)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

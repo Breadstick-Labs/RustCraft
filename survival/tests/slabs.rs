@@ -15,9 +15,18 @@ fn stack(id: u16, meta: u64) -> Stack {
 }
 
 fn slabs() -> impl Iterator<Item = Stack> {
-    [(44, 6), (137, 8), (138, 12), (145, 16), (147, 16)]
-        .into_iter()
-        .flat_map(|(id, n)| (0..n).map(move |meta| stack(id, meta)))
+    [
+        (44, 6),
+        (137, 8),
+        (138, 12),
+        (145, 16),
+        (147, 16),
+        (164, 11),
+        (169, 10),
+        (175, 3),
+    ]
+    .into_iter()
+    .flat_map(|(id, n)| (0..n).map(move |meta| stack(id, meta)))
 }
 
 fn point(player: &mut Player, at: [f32; 3]) {
@@ -39,10 +48,10 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 
 #[test]
 fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
-    assert_eq!(Block::ALL.len(), 2080);
+    assert_eq!(Block::ALL.len(), 2681);
     assert_eq!(
         Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
-        290
+        410
     );
     for (id, count) in [
         (43, 6),
@@ -52,6 +61,9 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
         (138, 12),
         (145, 16),
         (147, 16),
+        (164, 11),
+        (169, 10),
+        (175, 3),
     ] {
         for invalid in [count, 15, 16, 255, u64::MAX]
             .into_iter()
@@ -114,6 +126,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut restored = World::from_bytes(&bytes).unwrap();
+    assert_eq!(states.len(), 410);
     for b in states {
         assert_eq!(restored.get(i32::from(b.state_id()) - 360, 116, -16), b);
     }

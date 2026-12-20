@@ -3,7 +3,8 @@ use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    Frame, Hello, Input, PROTOCOL, Request, TIMBER_PROTOCOL, Welcome,
+    FISH_PROTOCOL, Frame, Hello, Input, PROTOCOL, QUARRY_PROTOCOL, Request, TIMBER_PROTOCOL,
+    Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
     web_proof,

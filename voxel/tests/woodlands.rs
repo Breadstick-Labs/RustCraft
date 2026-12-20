@@ -37,10 +37,48 @@ fn pre_woodland_worlds_retain_their_exact_columns() {
 }
 
 #[test]
+fn woodland_and_grove_columns_keep_their_saved_ids() {
+    // Include the original pale oak and mangrove habitats, the spawn
+    // plateau, distant Nether regions and negative chunk coordinates.
+    let mut digest = Sha256::new();
+    for version in 14..=16 {
+        let g = Generator::from_version(version).unwrap();
+        assert_eq!(g as u16, version);
+        for (seed, x, z) in [
+            (64, -1020, -880),
+            (64, -1017, -529),
+            (64, -993, -568),
+            (9472, 0, 0),
+            (9472, 256, 0),
+            (1, -320, -256),
+            (871, -96, 80),
+            (445, 240, -144),
+            (99, -1234, -768),
+        ] {
+            let column = g.column(seed, ChunkPos::at(x, z));
+            for y in 0..HEIGHT {
+                for z in 0..WIDTH {
+                    for x in 0..WIDTH {
+                        digest.update(column.get(x, y, z).state_id().to_le_bytes());
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        format!("{:x}", digest.finalize()),
+        "f676eb8e5d107d312d82306dc08d631508f48aebcd1def0cd2717cdb385774ad"
+    );
+}
+
+#[test]
 fn new_worlds_have_reproducible_woodland_versions() {
-    assert_eq!(Generator::CURRENT as u16, 14);
-    assert_eq!(Generator::WILDERNESS as u16, 15);
+    assert_eq!(Generator::Woodlands as u16, 14);
+    assert_eq!(Generator::WoodlandsWilderness as u16, 15);
+    assert_eq!(Generator::CURRENT as u16, 17);
+    assert_eq!(Generator::WILDERNESS as u16, 18);
     for g in [Generator::CURRENT, Generator::WILDERNESS] {
+        assert!(g.has_woodlands() && g.has_quarry());
         assert_eq!(Generator::from_version(g as u16), Some(g));
         assert_eq!(g.structures(), g == Generator::CURRENT);
         assert_eq!(g.has_mason_houses(), g.structures());

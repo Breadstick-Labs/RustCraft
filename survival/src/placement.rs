@@ -222,7 +222,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=160 | 171 | 172 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=179 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -266,7 +266,7 @@ pub(crate) fn prepare(
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }
-    let anchor = if matches!(b.launch_id(), 69 | 75..=77) {
+    let anchor = if matches!(b.circuit_id(), 69 | 75..=77) {
         Some(offset)
     } else {
         b.support()

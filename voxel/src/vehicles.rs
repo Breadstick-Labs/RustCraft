@@ -367,11 +367,23 @@ impl Fleet {
         }
     }
     pub fn unload(&mut self, id: u64) -> Option<(u16, u64, u8)> {
-        self.crafts
+        self.unload_if(id, |_| true)
+    }
+    /// Leave the top stack and the order of the cargo intact on refusal.
+    pub fn unload_if(
+        &mut self,
+        id: u64,
+        accept: impl FnOnce((u16, u64, u8)) -> bool,
+    ) -> Option<(u16, u64, u8)> {
+        let cargo = &mut self
+            .crafts
             .iter_mut()
             .find(|v| v.view.id == id && v.view.kind == VehicleKind::ChestCart)?
-            .cargo
-            .pop()
+            .cargo;
+        if !accept(*cargo.last()?) {
+            return None;
+        }
+        cargo.pop()
     }
     pub fn break_vehicle(&mut self, id: u64) -> Vec<(u16, u64, u8)> {
         let Some(i) = self.crafts.iter().position(|v| v.view.id == id) else {

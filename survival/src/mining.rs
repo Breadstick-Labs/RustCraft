@@ -160,6 +160,21 @@ pub(crate) fn digging_with(
         58 => (250, Tool::Axe, 0, 58),
         61 | 62 => (350, Tool::Pick, 1, 61),
         149 => (350, Tool::Pick, 1, 149),
+        _ if material.is_quarry() => {
+            let (hardness, _) = material.quarry_strength()?;
+            let tool = if material == Block::RedSand {
+                Tool::Shovel
+            } else {
+                Tool::Pick
+            };
+            let needs_pick = material != Block::RedSand && !matches!(block, 178 | 179);
+            let drop = if material == Block::NetherQuartzOre {
+                560
+            } else {
+                block
+            };
+            (hardness, tool, u8::from(needs_pick), drop)
+        }
         73 | 74 => (300, Tool::Pick, 3, 331),
         79 => (50, Tool::Pick, 0, 0),
         82 => (60, Tool::Shovel, 0, 337),
@@ -263,10 +278,15 @@ pub(crate) fn digging_with(
             id: drop,
             meta: if block == 21 {
                 4
+            } else if material
+                .stone_pillar()
+                .is_some_and(|(base, _)| base == Block::Deepslate)
+            {
+                1 // Cobbled deepslate
             } else if material.is_wall()
                 || material.stair().is_some()
                 || material.slab().is_some()
-                || (drop == block && matches!(block, 6 | 157 | 158))
+                || (drop == block && (material.is_quarry() || matches!(block, 6 | 157 | 158)))
             {
                 u64::from(material.variant())
             } else {

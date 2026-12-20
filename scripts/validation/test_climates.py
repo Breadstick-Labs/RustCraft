@@ -14,8 +14,8 @@ class LocalWeather(TestCase):
             for name in names.split():
                 for gen in ("Uplands", "UplandsWilderness", "Launch", "LaunchWilderness",
                             "EmeraldHighlands", "EmeraldHighlandsWilderness", "MasonVillages",
-                            "Woodlands", "WoodlandsWilderness"):
-                    if not gen.startswith("Woodlands") and name in (
+                            "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness"):
+                    if not gen.startswith(("Woodlands", "Quarry")) and name in (
                             "Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
                             "MangroveSwamp", "PaleGarden"):
                         continue
@@ -26,10 +26,9 @@ class LocalWeather(TestCase):
                                                   "Clear/12002": False, "Rain/12002": True},
                         sky=dict(Clear=dict(open=None, covered=False), Rain=dict(open=kind, covered=False),
                                  Thunder=dict(open=kind, covered=False)))
-        for name in ("End", "Nether", "NetherGroves", "Uplands", "EmeraldHighlands", "MasonVillages",
-                                     "Woodlands", "WoodlandsWilderness"):
-            rains = name in ("Uplands", "EmeraldHighlands", "MasonVillages",
-                                     "Woodlands", "WoodlandsWilderness")
+        for name in ("End", "Nether", "NetherGroves", "NetherQuarry", "Uplands", "EmeraldHighlands",
+                     "MasonVillages", "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness"):
+            rains = name not in ("End", "Nether", "NetherGroves", "NetherQuarry")
             clocks[name] = dict(seed=79, tick=250000, sky="Rain" if rains else "Clear",
                                 precipitation="Rain" if rains else None)
         for name, sky, lid in product(("desert", "bluffs", "plains", "peaks", "nether", "end"),
@@ -52,6 +51,10 @@ class LocalWeather(TestCase):
         for rows, case, field, bad in [
             (pens, "plains/Rain/true/Chicken/true", "burning", False),
             (pens, "plains/Thunder/false/Calf/false", "health", 3),
+            (sites, "Quarry/DarkForest", "sky", {}),
+            (sites, "QuarryWilderness/PaleGarden", "x", 0),
+            (clocks, "NetherQuarry", "precipitation", "Rain"),
+            (clocks, "QuarryWilderness", "sky", "Clear"),
             (sites, "Launch/Desert", "rest", {}), (sites, "Uplands/HighPeaks", "sky", {}),
             (sites, "LaunchWilderness/Taiga", "x", 0), (clocks, "Nether", "precipitation", "Rain"),
             (fires, "desert/Rain/false", "planks", False), (fires, "plains/Rain/false", "netherrack", False),
@@ -63,6 +66,24 @@ class LocalWeather(TestCase):
         del sites["UplandsWilderness/SandstoneBluffs"]
         with self.assertRaisesRegex(ValueError, "SandstoneBluffs"):
             climates.validate(cases)
+
+    def test_supported_ice_obeys_the_dimension_and_support(self):
+        rows = {}
+        for gen in ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
+                    "Quarry", "QuarryWilderness", "Nether", "NetherGroves", "NetherQuarry"):
+            for floor in ("Stone", "Water", "Air"):
+                rows[f"{gen}/{floor}"] = dict(material=79, water=floor != "Air" and not gen.startswith("Nether"))
+        cases = dict(ice=rows)
+        climates.validate_ice(cases)
+        for key, field, bad in [("Quarry/Stone", "water", False),
+                                ("QuarryWilderness/Water", "material", 1),
+                                ("QuarryWilderness/Air", "water", True),
+                                ("NetherQuarry/Water", "water", True)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                climates.validate_ice(cases)
+        del rows["NetherQuarry/Stone"]
+        with self.assertRaisesRegex(ValueError, "NetherQuarry/Stone"):
+            climates.validate_ice(cases)
 
     def test_the_float_samples_rain_and_shade_on_each_draw(self):
         rows = {}

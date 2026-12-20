@@ -109,6 +109,9 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
             _ => 0,
         };
     }
+    if let Some((_, axis_of_grain)) = block.stone_pillar() {
+        return crate::textures::quarry::pillar_face(axis_of_grain, axis);
+    }
     if let Some(facing) = block.glaze_turn() {
         return crate::textures::glaze::turn(facing, axis, positive);
     }
@@ -138,7 +141,9 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 /// Keep historical stair slots intact. New steps and walls use their source
 /// for pack assignments, generated selectors and the palette tint.
 pub(crate) fn masonry_surface(block: Block) -> Block {
-    if let Some(source) = block.wall_source() {
+    if let Some(rock) = block.quarry_source() {
+        rock
+    } else if let Some(source) = block.wall_source() {
         source
     } else if matches!(block.launch_id(), 140 | 141 | 146 | 148) {
         block.stair().unwrap().source()
@@ -157,6 +162,9 @@ fn slab_surface(block: Block) -> Block {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if block.is_quarry() {
+        return pack_tile(crate::textures::quarry::selector(block, face));
+    }
     if block.launch_id() == 149 {
         return pack_tile(stonecutter::selector(block, face));
     }
@@ -183,6 +191,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_quarry() {
+        return crate::textures::quarry::source(block, face);
+    }
     let block = masonry_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return crate::textures::masonry::source(tile);
@@ -287,6 +298,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
         Block::Bricks if wall => [0.66, 0.37, 0.28],
         Block::Sandstone if wall => [0.86, 0.76, 0.55],
@@ -464,6 +476,7 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
 pub(crate) const fn partial_block(b: Block) -> bool {
     b.is_upper_slab()
         || b.stair().is_some()
+        || b.is_wall()
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
@@ -487,8 +500,9 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 118
                 | 122
                 | 149
-                | 150
                 | 160
+                | 178
+                | 179
         )
 }
 mod details;

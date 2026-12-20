@@ -212,7 +212,7 @@ pub struct Environment {
     lava: Updates,
     #[serde(default)]
     gravity: Updates,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "motion::deserialize_falls")]
     falling: Vec<motion::Falling>,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,

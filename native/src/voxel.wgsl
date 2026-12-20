@@ -370,6 +370,10 @@ fn masonry(tile: u32) -> bool {
     return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
 }
 
+fn quarry(tile: u32) -> bool {
+    return tile >= 720u && tile <= 848u;
+}
+
 fn stonecutter(tile: u32) -> bool {
     return tile >= 517u && tile <= 523u;
 }
@@ -377,7 +381,7 @@ fn stonecutter(tile: u32) -> bool {
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile);
+    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile);
 }
 
 fn block_color(
@@ -416,6 +420,10 @@ fn block_color(
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
+    } else if quarry(tile) {
+        let index = tile - 720u;
+        // Quarry surfaces follow the six timber and six canopy rows.
+        origin = vec2<i32>(i32(index % 16u) * 16, 640 + i32(index / 16u) * 16);
     } else if stonecutter(tile) {
         // Two mirrored four-phase saws, four rotated decks and a wood base.
         var index = tile - 511u;

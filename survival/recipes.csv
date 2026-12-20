@@ -432,3 +432,106 @@ WTS10,shaped,3,1,138:10:6,Crimson Slab,5:10:1 | 5:10:1 | 5:10:1,Crimson Planks |
 WTT10,shaped,3,3,141:10:4,Crimson Stairs,5:10:1 | - | - / 5:10:1 | 5:10:1 | - / 5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | _ | _ / Crimson Planks | Crimson Planks | _ / Crimson Planks | Crimson Planks | Crimson Planks
 WTS11,shaped,3,1,138:11:6,Warped Slab,5:11:1 | 5:11:1 | 5:11:1,Warped Planks | Warped Planks | Warped Planks
 WTT11,shaped,3,3,141:11:4,Warped Stairs,5:11:1 | - | - / 5:11:1 | 5:11:1 | - / 5:11:1 | 5:11:1 | 5:11:1,Warped Planks | _ | _ / Warped Planks | Warped Planks | _ / Warped Planks | Warped Planks | Warped Planks
+QR001,shapeless,,,161:2:2,Andesite,161:1:1 + 4:0:1,Diorite + Cobblestone
+QR002,shaped,3,1,164:0:6,Andesite Slab,161:2:1 | 161:2:1 | 161:2:1,Andesite | Andesite | Andesite
+QR003,shaped,2,2,161:1:2,Diorite,4:0:1 | 560:0:1 / 560:0:1 | 4:0:1,Cobblestone | Nether Quartz / Nether Quartz | Cobblestone
+QR004,shaped,3,1,164:1:6,Diorite Slab,161:1:1 | 161:1:1 | 161:1:1,Diorite | Diorite | Diorite
+QR005,shapeless,,,161:0:1,Granite,161:1:1 + 560:0:1,Diorite + Nether Quartz
+QR006,shaped,3,1,164:2:6,Granite Slab,161:0:1 | 161:0:1 | 161:0:1,Granite | Granite | Granite
+QR007,shaped,2,2,161:5:4,Polished Andesite,161:2:1 | 161:2:1 / 161:2:1 | 161:2:1,Andesite | Andesite / Andesite | Andesite
+QR008,shaped,3,1,164:3:6,Polished Andesite Slab,161:5:1 | 161:5:1 | 161:5:1,Polished Andesite | Polished Andesite | Polished Andesite
+QR009,shaped,2,2,161:4:4,Polished Diorite,161:1:1 | 161:1:1 / 161:1:1 | 161:1:1,Diorite | Diorite / Diorite | Diorite
+QR010,shaped,3,1,164:4:6,Polished Diorite Slab,161:4:1 | 161:4:1 | 161:4:1,Polished Diorite | Polished Diorite | Polished Diorite
+QR011,shaped,2,2,161:3:4,Polished Granite,161:0:1 | 161:0:1 / 161:0:1 | 161:0:1,Granite | Granite / Granite | Granite
+QR012,shaped,3,1,164:5:6,Polished Granite Slab,161:3:1 | 161:3:1 | 161:3:1,Polished Granite | Polished Granite | Polished Granite
+QR013,shaped,3,3,165:0:4,Andesite Stairs,161:2:1 | - | - / 161:2:1 | 161:2:1 | - / 161:2:1 | 161:2:1 | 161:2:1,Andesite | _ | _ / Andesite | Andesite | _ / Andesite | Andesite | Andesite
+QR014,shaped,3,2,166:0:6,Andesite Wall,161:2:1 | 161:2:1 | 161:2:1 / 161:2:1 | 161:2:1 | 161:2:1,Andesite | Andesite | Andesite / Andesite | Andesite | Andesite
+QR015,shaped,3,3,165:1:4,Diorite Stairs,161:1:1 | - | - / 161:1:1 | 161:1:1 | - / 161:1:1 | 161:1:1 | 161:1:1,Diorite | _ | _ / Diorite | Diorite | _ / Diorite | Diorite | Diorite
+QR016,shaped,3,2,166:1:6,Diorite Wall,161:1:1 | 161:1:1 | 161:1:1 / 161:1:1 | 161:1:1 | 161:1:1,Diorite | Diorite | Diorite / Diorite | Diorite | Diorite
+QR017,shaped,3,3,165:2:4,Granite Stairs,161:0:1 | - | - / 161:0:1 | 161:0:1 | - / 161:0:1 | 161:0:1 | 161:0:1,Granite | _ | _ / Granite | Granite | _ / Granite | Granite | Granite
+QR018,shaped,3,2,166:2:6,Granite Wall,161:0:1 | 161:0:1 | 161:0:1 / 161:0:1 | 161:0:1 | 161:0:1,Granite | Granite | Granite / Granite | Granite | Granite
+QR019,shaped,3,3,165:3:4,Polished Andesite Stairs,161:5:1 | - | - / 161:5:1 | 161:5:1 | - / 161:5:1 | 161:5:1 | 161:5:1,Polished Andesite | _ | _ / Polished Andesite | Polished Andesite | _ / Polished Andesite | Polished Andesite | Polished Andesite
+QR020,shaped,3,3,165:4:4,Polished Diorite Stairs,161:4:1 | - | - / 161:4:1 | 161:4:1 | - / 161:4:1 | 161:4:1 | 161:4:1,Polished Diorite | _ | _ / Polished Diorite | Polished Diorite | _ / Polished Diorite | Polished Diorite | Polished Diorite
+QR021,shaped,3,3,165:5:4,Polished Granite Stairs,161:3:1 | - | - / 161:3:1 | 161:3:1 | - / 161:3:1 | 161:3:1 | 161:3:1,Polished Granite | _ | _ / Polished Granite | Polished Granite | _ / Polished Granite | Polished Granite | Polished Granite
+QR022,shaped,2,2,162:0:1,Block of Quartz,560:0:1 | 560:0:1 / 560:0:1 | 560:0:1,Nether Quartz | Nether Quartz / Nether Quartz | Nether Quartz
+QR023,shaped,1,2,162:1:1,Chiseled Quartz Block,164:6:1 / 164:6:1,Quartz Slab / Quartz Slab
+QR024,furnace,,,560:0:1,Nether Quartz,162:5:1,Nether Quartz Ore
+QR025,shaped,2,2,162:3:4,Quartz Bricks,162:0:1 | 162:0:1 / 162:0:1 | 162:0:1,Block of Quartz | Block of Quartz / Block of Quartz | Block of Quartz
+QR026,shaped,1,2,162:2:2,Quartz Pillar,162:0:1 / 162:0:1,Block of Quartz / Block of Quartz
+QR027,shaped,3,1,164:6:6,Quartz Slab,162:0:1 | 162:0:1 | 162:0:1,Block of Quartz | Block of Quartz | Block of Quartz
+QR028,shaped,3,3,165:6:4,Quartz Stairs,162:0:1 | - | - / 162:0:1 | 162:0:1 | - / 162:0:1 | 162:0:1 | 162:0:1,Block of Quartz | _ | _ / Block of Quartz | Block of Quartz | _ / Block of Quartz | Block of Quartz | Block of Quartz
+QR029,furnace,,,162:4:1,Smooth Quartz Block,162:0:1,Block of Quartz
+QR030,shaped,3,1,164:7:6,Smooth Quartz Slab,162:4:1 | 162:4:1 | 162:4:1,Smooth Quartz | Smooth Quartz | Smooth Quartz
+QR031,shaped,3,3,165:7:4,Smooth Quartz Stairs,162:4:1 | - | - / 162:4:1 | 162:4:1 | - / 162:4:1 | 162:4:1 | 162:4:1,Smooth Quartz | _ | _ / Smooth Quartz | Smooth Quartz | _ / Smooth Quartz | Smooth Quartz | Smooth Quartz
+QR032,shaped,1,2,163:2:1,Chiseled Red Sandstone,164:9:1 / 164:9:1,Red Sandstone Slab / Red Sandstone Slab
+QR033,shaped,2,2,163:3:4,Cut Red Sandstone,163:1:1 | 163:1:1 / 163:1:1 | 163:1:1,Red Sandstone | Red Sandstone / Red Sandstone | Red Sandstone
+QR034,shaped,3,1,164:8:6,Cut Red Sandstone Slab,163:3:1 | 163:3:1 | 163:3:1,Cut Red Sandstone | Cut Red Sandstone | Cut Red Sandstone
+QR035,furnace,,,20:0:1,Glass,163:0:1,Red Sand
+QR036,shaped,2,2,163:1:1,Red Sandstone,163:0:1 | 163:0:1 / 163:0:1 | 163:0:1,Red Sand | Red Sand / Red Sand | Red Sand
+QR037,shaped,3,1,164:9:6,Red Sandstone Slab,163:1:1 | 163:1:1 | 163:1:1,Red Sandstone | Red Sandstone | Red Sandstone
+QR038,shaped,3,3,165:8:4,Red Sandstone Stairs,163:1:1 | - | - / 163:1:1 | 163:1:1 | - / 163:1:1 | 163:1:1 | 163:1:1,Red Sandstone | _ | _ / Red Sandstone | Red Sandstone | _ / Red Sandstone | Red Sandstone | Red Sandstone
+QR039,shaped,3,2,166:3:6,Red Sandstone Wall,163:1:1 | 163:1:1 | 163:1:1 / 163:1:1 | 163:1:1 | 163:1:1,Red Sandstone | Red Sandstone | Red Sandstone / Red Sandstone | Red Sandstone | Red Sandstone
+QR040,furnace,,,163:4:1,Smooth Red Sandstone,163:1:1,Red Sandstone
+QR041,shaped,3,1,164:10:6,Smooth Red Sandstone Slab,163:4:1 | 163:4:1 | 163:4:1,Smooth Red Sandstone | Smooth Red Sandstone | Smooth Red Sandstone
+QR042,shaped,3,3,165:9:4,Smooth Red Sandstone Stairs,163:4:1 | - | - / 163:4:1 | 163:4:1 | - / 163:4:1 | 163:4:1 | 163:4:1,Smooth Red Sandstone | _ | _ / Smooth Red Sandstone | Smooth Red Sandstone | _ / Smooth Red Sandstone | Smooth Red Sandstone | Smooth Red Sandstone
+QR043,shaped,1,2,167:7:1,Chiseled Deepslate,169:0:1 / 169:0:1,Cobbled Deepslate Slab / Cobbled Deepslate Slab
+QR044,shaped,3,1,169:0:6,Cobbled Deepslate Slab,167:1:1 | 167:1:1 | 167:1:1,Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate
+QR045,shaped,3,3,170:0:4,Cobbled Deepslate Stairs,167:1:1 | - | - / 167:1:1 | 167:1:1 | - / 167:1:1 | 167:1:1 | 167:1:1,Cobbled Deepslate | _ | _ / Cobbled Deepslate | Cobbled Deepslate | _ / Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate
+QR046,shaped,3,2,173:0:6,Cobbled Deepslate Wall,167:1:1 | 167:1:1 | 167:1:1 / 167:1:1 | 167:1:1 | 167:1:1,Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate / Cobbled Deepslate | Cobbled Deepslate | Cobbled Deepslate
+QR047,furnace,,,167:5:1,Cracked Deepslate Bricks,167:3:1,Deepslate Bricks
+QR048,furnace,,,167:6:1,Cracked Deepslate Tiles,167:4:1,Deepslate Tiles
+QR049,furnace,,,167:0:1,Deepslate,167:1:1,Cobbled Deepslate
+QR050,shaped,3,1,169:1:6,Deepslate Brick Slab,167:3:1 | 167:3:1 | 167:3:1,Deepslate Bricks | Deepslate Bricks | Deepslate Bricks
+QR051,shaped,3,3,170:1:4,Deepslate Brick Stairs,167:3:1 | - | - / 167:3:1 | 167:3:1 | - / 167:3:1 | 167:3:1 | 167:3:1,Deepslate Bricks | _ | _ / Deepslate Bricks | Deepslate Bricks | _ / Deepslate Bricks | Deepslate Bricks | Deepslate Bricks
+QR052,shaped,3,2,173:1:6,Deepslate Brick Wall,167:3:1 | 167:3:1 | 167:3:1 / 167:3:1 | 167:3:1 | 167:3:1,Deepslate Bricks | Deepslate Bricks | Deepslate Bricks / Deepslate Bricks | Deepslate Bricks | Deepslate Bricks
+QR053,shaped,2,2,167:3:4,Deepslate Bricks,167:2:1 | 167:2:1 / 167:2:1 | 167:2:1,Polished Deepslate | Polished Deepslate / Polished Deepslate | Polished Deepslate
+QR054,shaped,3,1,169:2:6,Deepslate Tile Slab,167:4:1 | 167:4:1 | 167:4:1,Deepslate Tiles | Deepslate Tiles | Deepslate Tiles
+QR055,shaped,3,3,170:2:4,Deepslate Tile Stairs,167:4:1 | - | - / 167:4:1 | 167:4:1 | - / 167:4:1 | 167:4:1 | 167:4:1,Deepslate Tiles | _ | _ / Deepslate Tiles | Deepslate Tiles | _ / Deepslate Tiles | Deepslate Tiles | Deepslate Tiles
+QR056,shaped,3,2,173:2:6,Deepslate Tile Wall,167:4:1 | 167:4:1 | 167:4:1 / 167:4:1 | 167:4:1 | 167:4:1,Deepslate Tiles | Deepslate Tiles | Deepslate Tiles / Deepslate Tiles | Deepslate Tiles | Deepslate Tiles
+QR057,shaped,2,2,167:4:4,Deepslate Tiles,167:3:1 | 167:3:1 / 167:3:1 | 167:3:1,Deepslate Bricks | Deepslate Bricks / Deepslate Bricks | Deepslate Bricks
+QR058,shaped,2,2,167:2:4,Polished Deepslate,167:1:1 | 167:1:1 / 167:1:1 | 167:1:1,Cobbled Deepslate | Cobbled Deepslate / Cobbled Deepslate | Cobbled Deepslate
+QR059,shaped,3,1,169:3:6,Polished Deepslate Slab,167:2:1 | 167:2:1 | 167:2:1,Polished Deepslate | Polished Deepslate | Polished Deepslate
+QR060,shaped,3,3,170:3:4,Polished Deepslate Stairs,167:2:1 | - | - / 167:2:1 | 167:2:1 | - / 167:2:1 | 167:2:1 | 167:2:1,Polished Deepslate | _ | _ / Polished Deepslate | Polished Deepslate | _ / Polished Deepslate | Polished Deepslate | Polished Deepslate
+QR061,shaped,3,2,173:3:6,Polished Deepslate Wall,167:2:1 | 167:2:1 | 167:2:1 / 167:2:1 | 167:2:1 | 167:2:1,Polished Deepslate | Polished Deepslate | Polished Deepslate / Polished Deepslate | Polished Deepslate | Polished Deepslate
+QR062,shaped,1,2,168:3:1,Chiseled Tuff,169:6:1 / 169:6:1,Tuff Slab / Tuff Slab
+QR063,shaped,1,2,168:4:1,Chiseled Tuff Bricks,169:5:1 / 169:5:1,Tuff Brick Slab / Tuff Brick Slab
+QR064,shaped,2,2,168:1:4,Polished Tuff,168:0:1 | 168:0:1 / 168:0:1 | 168:0:1,Tuff | Tuff / Tuff | Tuff
+QR065,shaped,3,1,169:4:6,Polished Tuff Slab,168:1:1 | 168:1:1 | 168:1:1,Polished Tuff | Polished Tuff | Polished Tuff
+QR066,shaped,3,3,170:4:4,Polished Tuff Stairs,168:1:1 | - | - / 168:1:1 | 168:1:1 | - / 168:1:1 | 168:1:1 | 168:1:1,Polished Tuff | _ | _ / Polished Tuff | Polished Tuff | _ / Polished Tuff | Polished Tuff | Polished Tuff
+QR067,shaped,3,2,173:4:6,Polished Tuff Wall,168:1:1 | 168:1:1 | 168:1:1 / 168:1:1 | 168:1:1 | 168:1:1,Polished Tuff | Polished Tuff | Polished Tuff / Polished Tuff | Polished Tuff | Polished Tuff
+QR068,shaped,3,1,169:5:6,Tuff Brick Slab,168:2:1 | 168:2:1 | 168:2:1,Tuff Bricks | Tuff Bricks | Tuff Bricks
+QR069,shaped,3,3,170:5:4,Tuff Brick Stairs,168:2:1 | - | - / 168:2:1 | 168:2:1 | - / 168:2:1 | 168:2:1 | 168:2:1,Tuff Bricks | _ | _ / Tuff Bricks | Tuff Bricks | _ / Tuff Bricks | Tuff Bricks | Tuff Bricks
+QR070,shaped,3,2,173:5:6,Tuff Brick Wall,168:2:1 | 168:2:1 | 168:2:1 / 168:2:1 | 168:2:1 | 168:2:1,Tuff Bricks | Tuff Bricks | Tuff Bricks / Tuff Bricks | Tuff Bricks | Tuff Bricks
+QR071,shaped,2,2,168:2:4,Tuff Bricks,168:1:1 | 168:1:1 / 168:1:1 | 168:1:1,Polished Tuff | Polished Tuff / Polished Tuff | Polished Tuff
+QR072,shaped,3,1,169:6:6,Tuff Slab,168:0:1 | 168:0:1 | 168:0:1,Tuff | Tuff | Tuff
+QR073,shaped,3,3,170:6:4,Tuff Stairs,168:0:1 | - | - / 168:0:1 | 168:0:1 | - / 168:0:1 | 168:0:1 | 168:0:1,Tuff | _ | _ / Tuff | Tuff | _ / Tuff | Tuff | Tuff
+QR074,shaped,3,2,173:6:6,Tuff Wall,168:0:1 | 168:0:1 | 168:0:1 / 168:0:1 | 168:0:1 | 168:0:1,Tuff | Tuff | Tuff / Tuff | Tuff | Tuff
+QR075,shaped,1,2,168:6:2,Calcite Pillar,168:5:1 / 168:5:1,Calcite / Calcite
+QR076,shaped,3,1,169:7:6,Calcite Slab,168:5:1 | 168:5:1 | 168:5:1,Calcite | Calcite | Calcite
+QR077,shaped,3,3,170:7:4,Calcite Stairs,168:5:1 | - | - / 168:5:1 | 168:5:1 | - / 168:5:1 | 168:5:1 | 168:5:1,Calcite | _ | _ / Calcite | Calcite | _ / Calcite | Calcite | Calcite
+QR078,shaped,3,2,173:7:6,Calcite Wall,168:5:1 | 168:5:1 | 168:5:1 / 168:5:1 | 168:5:1 | 168:5:1,Calcite | Calcite | Calcite / Calcite | Calcite | Calcite
+QR079,shaped,2,2,168:7:4,Polished Calcite,168:5:1 | 168:5:1 / 168:5:1 | 168:5:1,Calcite | Calcite / Calcite | Calcite
+QR080,shaped,3,1,169:8:6,Polished Calcite Brick Slab,168:8:1 | 168:8:1 | 168:8:1,Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks
+QR081,shaped,3,3,170:8:4,Polished Calcite Brick Stairs,168:8:1 | - | - / 168:8:1 | 168:8:1 | - / 168:8:1 | 168:8:1 | 168:8:1,Polished Calcite Bricks | _ | _ / Polished Calcite Bricks | Polished Calcite Bricks | _ / Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks
+QR082,shaped,3,2,173:8:6,Polished Calcite Brick Wall,168:8:1 | 168:8:1 | 168:8:1 / 168:8:1 | 168:8:1 | 168:8:1,Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks / Polished Calcite Bricks | Polished Calcite Bricks | Polished Calcite Bricks
+QR083,shaped,2,2,168:8:4,Polished Calcite Bricks,168:7:1 | 168:7:1 / 168:7:1 | 168:7:1,Polished Calcite | Polished Calcite / Polished Calcite | Polished Calcite
+QR084,shaped,3,1,169:9:6,Polished Calcite Slab,168:7:1 | 168:7:1 | 168:7:1,Polished Calcite | Polished Calcite | Polished Calcite
+QR085,shaped,3,3,170:9:4,Polished Calcite Stairs,168:7:1 | - | - / 168:7:1 | 168:7:1 | - / 168:7:1 | 168:7:1 | 168:7:1,Polished Calcite | _ | _ / Polished Calcite | Polished Calcite | _ / Polished Calcite | Polished Calcite | Polished Calcite
+QR086,shaped,3,2,173:9:6,Polished Calcite Wall,168:7:1 | 168:7:1 | 168:7:1 / 168:7:1 | 168:7:1 | 168:7:1,Polished Calcite | Polished Calcite | Polished Calcite / Polished Calcite | Polished Calcite | Polished Calcite
+QR087,shaped,3,1,175:0:6,Blackstone Slab,174:3:1 | 174:3:1 | 174:3:1,Blackstone | Blackstone | Blackstone
+QR088,shaped,3,3,176:0:4,Blackstone Stairs,174:3:1 | - | - / 174:3:1 | 174:3:1 | - / 174:3:1 | 174:3:1 | 174:3:1,Blackstone | _ | _ / Blackstone | Blackstone | _ / Blackstone | Blackstone | Blackstone
+QR089,shaped,3,2,177:0:6,Blackstone Wall,174:3:1 | 174:3:1 | 174:3:1 / 174:3:1 | 174:3:1 | 174:3:1,Blackstone | Blackstone | Blackstone / Blackstone | Blackstone | Blackstone
+QR090,shaped,1,2,174:8:1,Chiseled Polished Blackstone,175:2:1 / 175:2:1,Polished Blackstone Slab / Polished Blackstone Slab
+QR091,furnace,,,174:7:1,Cracked Polished Blackstone Bricks,174:6:1,Polished Blackstone Bricks
+QR092,shaped,2,2,174:1:4,Polished Basalt,174:0:1 | 174:0:1 / 174:0:1 | 174:0:1,Basalt | Basalt / Basalt | Basalt
+QR093,shaped,2,2,174:5:4,Polished Blackstone,174:3:1 | 174:3:1 / 174:3:1 | 174:3:1,Blackstone | Blackstone / Blackstone | Blackstone
+QR094,shaped,3,1,175:1:6,Polished Blackstone Brick Slab,174:6:1 | 174:6:1 | 174:6:1,Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks
+QR095,shaped,3,3,176:1:4,Polished Blackstone Brick Stairs,174:6:1 | - | - / 174:6:1 | 174:6:1 | - / 174:6:1 | 174:6:1 | 174:6:1,Polished Blackstone Bricks | _ | _ / Polished Blackstone Bricks | Polished Blackstone Bricks | _ / Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks
+QR096,shaped,3,2,177:1:6,Polished Blackstone Brick Wall,174:6:1 | 174:6:1 | 174:6:1 / 174:6:1 | 174:6:1 | 174:6:1,Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks / Polished Blackstone Bricks | Polished Blackstone Bricks | Polished Blackstone Bricks
+QR097,shaped,2,2,174:6:4,Polished Blackstone Bricks,174:5:1 | 174:5:1 / 174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone / Polished Blackstone | Polished Blackstone
+QR098,shaped,1,1,178:0:1,Polished Blackstone Button,174:5:1,Polished Blackstone
+QR099,shaped,2,1,179:0:1,Polished Blackstone Pressure Plate,174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone
+QR100,shaped,3,1,175:2:6,Polished Blackstone Slab,174:5:1 | 174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone | Polished Blackstone
+QR101,shaped,3,3,176:2:4,Polished Blackstone Stairs,174:5:1 | - | - / 174:5:1 | 174:5:1 | - / 174:5:1 | 174:5:1 | 174:5:1,Polished Blackstone | _ | _ / Polished Blackstone | Polished Blackstone | _ / Polished Blackstone | Polished Blackstone | Polished Blackstone
+QR102,shaped,3,2,177:2:6,Polished Blackstone Wall,174:5:1 | 174:5:1 | 174:5:1 / 174:5:1 | 174:5:1 | 174:5:1,Polished Blackstone | Polished Blackstone | Polished Blackstone / Polished Blackstone | Polished Blackstone | Polished Blackstone
+QR103,furnace,,,174:2:1,Smooth Basalt,174:0:1,Basalt

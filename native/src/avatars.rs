@@ -268,6 +268,12 @@ fn miniature_block(
     } else {
         (Vec3::new(8., f32::from(height) / 2., 8.), 0.28 / 16.)
     };
+    // A portable button is small enough to disappear against the hand.
+    let scale = if b.launch_id() == 178 {
+        1.5 * scale
+    } else {
+        scale
+    };
     let turn = glam::Quat::from_rotation_y(-yaw);
     for (part, inward) in crate::terrain::mesh_parts(b, parts) {
         let b = crate::terrain::part_material(b, part);

@@ -1012,11 +1012,175 @@ materials! {
     CrimsonStairs = OakStairs => [CrimsonStairsNorth, CrimsonStairsEast, CrimsonStairsWest, UpperCrimsonStairs, UpperCrimsonStairsNorth, UpperCrimsonStairsEast, UpperCrimsonStairsWest, WetCrimsonStairs, WetCrimsonStairsNorth, WetCrimsonStairsEast, WetCrimsonStairsWest, WetUpperCrimsonStairs, WetUpperCrimsonStairsNorth, WetUpperCrimsonStairsEast, WetUpperCrimsonStairsWest],
     WarpedSlab = OakSlab => [UpperWarpedSlab, DoubleWarpedSlab, WetWarpedSlab, WetUpperWarpedSlab],
     WarpedStairs = OakStairs => [WarpedStairsNorth, WarpedStairsEast, WarpedStairsWest, UpperWarpedStairs, UpperWarpedStairsNorth, UpperWarpedStairsEast, UpperWarpedStairsWest, WetWarpedStairs, WetWarpedStairsNorth, WetWarpedStairsEast, WetWarpedStairsWest, WetUpperWarpedStairs, WetUpperWarpedStairsNorth, WetUpperWarpedStairsEast, WetUpperWarpedStairsWest];
+
+    // Quarry — quartz, sandstone and igneous rock.
+    Granite = 161 => [Diorite, Andesite, PolishedGranite, PolishedDiorite, PolishedAndesite],
+    QuartzBlock = 162 => [ChiseledQuartzBlock, QuartzPillar, QuartzBricks, SmoothQuartz, NetherQuartzOre],
+    RedSand = 163 => [RedSandstone, ChiseledRedSandstone, CutRedSandstone, SmoothRedSandstone],
+    AndesiteSlab = 164 => [DioriteSlab, GraniteSlab, PolishedAndesiteSlab, PolishedDioriteSlab, PolishedGraniteSlab, QuartzSlab, SmoothQuartzSlab, CutRedSandstoneSlab, RedSandstoneSlab, SmoothRedSandstoneSlab],
+    AndesiteStairs = 165 => [DioriteStairs, GraniteStairs, PolishedAndesiteStairs, PolishedDioriteStairs, PolishedGraniteStairs, QuartzStairs, SmoothQuartzStairs, RedSandstoneStairs, SmoothRedSandstoneStairs],
+    AndesiteWall = 166 => [DioriteWall, GraniteWall, RedSandstoneWall];
+    QuartzPillarX = QuartzPillar => [QuartzPillarZ],
+    UpperAndesiteSlab = AndesiteSlab => [DoubleAndesiteSlab, WetAndesiteSlab, WetUpperAndesiteSlab],
+    UpperDioriteSlab = DioriteSlab => [DoubleDioriteSlab, WetDioriteSlab, WetUpperDioriteSlab],
+    UpperGraniteSlab = GraniteSlab => [DoubleGraniteSlab, WetGraniteSlab, WetUpperGraniteSlab],
+    UpperPolishedAndesiteSlab = PolishedAndesiteSlab => [DoublePolishedAndesiteSlab, WetPolishedAndesiteSlab, WetUpperPolishedAndesiteSlab],
+    UpperPolishedDioriteSlab = PolishedDioriteSlab => [DoublePolishedDioriteSlab, WetPolishedDioriteSlab, WetUpperPolishedDioriteSlab],
+    UpperPolishedGraniteSlab = PolishedGraniteSlab => [DoublePolishedGraniteSlab, WetPolishedGraniteSlab, WetUpperPolishedGraniteSlab],
+    UpperQuartzSlab = QuartzSlab => [DoubleQuartzSlab, WetQuartzSlab, WetUpperQuartzSlab],
+    UpperSmoothQuartzSlab = SmoothQuartzSlab => [DoubleSmoothQuartzSlab, WetSmoothQuartzSlab, WetUpperSmoothQuartzSlab],
+    UpperCutRedSandstoneSlab = CutRedSandstoneSlab => [DoubleCutRedSandstoneSlab, WetCutRedSandstoneSlab, WetUpperCutRedSandstoneSlab],
+    UpperRedSandstoneSlab = RedSandstoneSlab => [DoubleRedSandstoneSlab, WetRedSandstoneSlab, WetUpperRedSandstoneSlab],
+    UpperSmoothRedSandstoneSlab = SmoothRedSandstoneSlab => [DoubleSmoothRedSandstoneSlab, WetSmoothRedSandstoneSlab, WetUpperSmoothRedSandstoneSlab],
+    AndesiteStairsNorth = AndesiteStairs => [AndesiteStairsEast, AndesiteStairsWest],
+    UpperAndesiteStairs = AndesiteStairs => [UpperAndesiteStairsNorth, UpperAndesiteStairsEast, UpperAndesiteStairsWest],
+    WetAndesiteStairs = AndesiteStairs => [WetAndesiteStairsNorth, WetAndesiteStairsEast, WetAndesiteStairsWest],
+    WetUpperAndesiteStairs = AndesiteStairs => [WetUpperAndesiteStairsNorth, WetUpperAndesiteStairsEast, WetUpperAndesiteStairsWest],
+    DioriteStairsNorth = DioriteStairs => [DioriteStairsEast, DioriteStairsWest],
+    UpperDioriteStairs = DioriteStairs => [UpperDioriteStairsNorth, UpperDioriteStairsEast, UpperDioriteStairsWest],
+    WetDioriteStairs = DioriteStairs => [WetDioriteStairsNorth, WetDioriteStairsEast, WetDioriteStairsWest],
+    WetUpperDioriteStairs = DioriteStairs => [WetUpperDioriteStairsNorth, WetUpperDioriteStairsEast, WetUpperDioriteStairsWest],
+    GraniteStairsNorth = GraniteStairs => [GraniteStairsEast, GraniteStairsWest],
+    UpperGraniteStairs = GraniteStairs => [UpperGraniteStairsNorth, UpperGraniteStairsEast, UpperGraniteStairsWest],
+    WetGraniteStairs = GraniteStairs => [WetGraniteStairsNorth, WetGraniteStairsEast, WetGraniteStairsWest],
+    WetUpperGraniteStairs = GraniteStairs => [WetUpperGraniteStairsNorth, WetUpperGraniteStairsEast, WetUpperGraniteStairsWest],
+    PolishedAndesiteStairsNorth = PolishedAndesiteStairs => [PolishedAndesiteStairsEast, PolishedAndesiteStairsWest],
+    UpperPolishedAndesiteStairs = PolishedAndesiteStairs => [UpperPolishedAndesiteStairsNorth, UpperPolishedAndesiteStairsEast, UpperPolishedAndesiteStairsWest],
+    WetPolishedAndesiteStairs = PolishedAndesiteStairs => [WetPolishedAndesiteStairsNorth, WetPolishedAndesiteStairsEast, WetPolishedAndesiteStairsWest],
+    WetUpperPolishedAndesiteStairs = PolishedAndesiteStairs => [WetUpperPolishedAndesiteStairsNorth, WetUpperPolishedAndesiteStairsEast, WetUpperPolishedAndesiteStairsWest],
+    PolishedDioriteStairsNorth = PolishedDioriteStairs => [PolishedDioriteStairsEast, PolishedDioriteStairsWest],
+    UpperPolishedDioriteStairs = PolishedDioriteStairs => [UpperPolishedDioriteStairsNorth, UpperPolishedDioriteStairsEast, UpperPolishedDioriteStairsWest],
+    WetPolishedDioriteStairs = PolishedDioriteStairs => [WetPolishedDioriteStairsNorth, WetPolishedDioriteStairsEast, WetPolishedDioriteStairsWest],
+    WetUpperPolishedDioriteStairs = PolishedDioriteStairs => [WetUpperPolishedDioriteStairsNorth, WetUpperPolishedDioriteStairsEast, WetUpperPolishedDioriteStairsWest],
+    PolishedGraniteStairsNorth = PolishedGraniteStairs => [PolishedGraniteStairsEast, PolishedGraniteStairsWest],
+    UpperPolishedGraniteStairs = PolishedGraniteStairs => [UpperPolishedGraniteStairsNorth, UpperPolishedGraniteStairsEast, UpperPolishedGraniteStairsWest],
+    WetPolishedGraniteStairs = PolishedGraniteStairs => [WetPolishedGraniteStairsNorth, WetPolishedGraniteStairsEast, WetPolishedGraniteStairsWest],
+    WetUpperPolishedGraniteStairs = PolishedGraniteStairs => [WetUpperPolishedGraniteStairsNorth, WetUpperPolishedGraniteStairsEast, WetUpperPolishedGraniteStairsWest],
+    QuartzStairsNorth = QuartzStairs => [QuartzStairsEast, QuartzStairsWest],
+    UpperQuartzStairs = QuartzStairs => [UpperQuartzStairsNorth, UpperQuartzStairsEast, UpperQuartzStairsWest],
+    WetQuartzStairs = QuartzStairs => [WetQuartzStairsNorth, WetQuartzStairsEast, WetQuartzStairsWest],
+    WetUpperQuartzStairs = QuartzStairs => [WetUpperQuartzStairsNorth, WetUpperQuartzStairsEast, WetUpperQuartzStairsWest],
+    SmoothQuartzStairsNorth = SmoothQuartzStairs => [SmoothQuartzStairsEast, SmoothQuartzStairsWest],
+    UpperSmoothQuartzStairs = SmoothQuartzStairs => [UpperSmoothQuartzStairsNorth, UpperSmoothQuartzStairsEast, UpperSmoothQuartzStairsWest],
+    WetSmoothQuartzStairs = SmoothQuartzStairs => [WetSmoothQuartzStairsNorth, WetSmoothQuartzStairsEast, WetSmoothQuartzStairsWest],
+    WetUpperSmoothQuartzStairs = SmoothQuartzStairs => [WetUpperSmoothQuartzStairsNorth, WetUpperSmoothQuartzStairsEast, WetUpperSmoothQuartzStairsWest],
+    RedSandstoneStairsNorth = RedSandstoneStairs => [RedSandstoneStairsEast, RedSandstoneStairsWest],
+    UpperRedSandstoneStairs = RedSandstoneStairs => [UpperRedSandstoneStairsNorth, UpperRedSandstoneStairsEast, UpperRedSandstoneStairsWest],
+    WetRedSandstoneStairs = RedSandstoneStairs => [WetRedSandstoneStairsNorth, WetRedSandstoneStairsEast, WetRedSandstoneStairsWest],
+    WetUpperRedSandstoneStairs = RedSandstoneStairs => [WetUpperRedSandstoneStairsNorth, WetUpperRedSandstoneStairsEast, WetUpperRedSandstoneStairsWest],
+    SmoothRedSandstoneStairsNorth = SmoothRedSandstoneStairs => [SmoothRedSandstoneStairsEast, SmoothRedSandstoneStairsWest],
+    UpperSmoothRedSandstoneStairs = SmoothRedSandstoneStairs => [UpperSmoothRedSandstoneStairsNorth, UpperSmoothRedSandstoneStairsEast, UpperSmoothRedSandstoneStairsWest],
+    WetSmoothRedSandstoneStairs = SmoothRedSandstoneStairs => [WetSmoothRedSandstoneStairsNorth, WetSmoothRedSandstoneStairsEast, WetSmoothRedSandstoneStairsWest],
+    WetUpperSmoothRedSandstoneStairs = SmoothRedSandstoneStairs => [WetUpperSmoothRedSandstoneStairsNorth, WetUpperSmoothRedSandstoneStairsEast, WetUpperSmoothRedSandstoneStairsWest],
+    WetAndesiteWall = AndesiteWall => [],
+    WetDioriteWall = DioriteWall => [],
+    WetGraniteWall = GraniteWall => [],
+    WetRedSandstoneWall = RedSandstoneWall => [];
+
+    // Quarry — deepslate, tuff and calcite.
+    Deepslate = 167 => [CobbledDeepslate, PolishedDeepslate, DeepslateBricks, DeepslateTiles, CrackedDeepslateBricks, CrackedDeepslateTiles, ChiseledDeepslate],
+    Tuff = 168 => [PolishedTuff, TuffBricks, ChiseledTuff, ChiseledTuffBricks, Calcite, CalcitePillar, PolishedCalcite, PolishedCalciteBricks],
+    CobbledDeepslateSlab = 169 => [DeepslateBrickSlab, DeepslateTileSlab, PolishedDeepslateSlab, PolishedTuffSlab, TuffBrickSlab, TuffSlab, CalciteSlab, PolishedCalciteBrickSlab, PolishedCalciteSlab],
+    CobbledDeepslateStairs = 170 => [DeepslateBrickStairs, DeepslateTileStairs, PolishedDeepslateStairs, PolishedTuffStairs, TuffBrickStairs, TuffStairs, CalciteStairs, PolishedCalciteBrickStairs, PolishedCalciteStairs],
+    CobbledDeepslateWall = 173 => [DeepslateBrickWall, DeepslateTileWall, PolishedDeepslateWall, PolishedTuffWall, TuffBrickWall, TuffWall, CalciteWall, PolishedCalciteBrickWall, PolishedCalciteWall];
+    DeepslateX = Deepslate => [DeepslateZ],
+    CalcitePillarX = CalcitePillar => [CalcitePillarZ],
+    UpperCobbledDeepslateSlab = CobbledDeepslateSlab => [DoubleCobbledDeepslateSlab, WetCobbledDeepslateSlab, WetUpperCobbledDeepslateSlab],
+    UpperDeepslateBrickSlab = DeepslateBrickSlab => [DoubleDeepslateBrickSlab, WetDeepslateBrickSlab, WetUpperDeepslateBrickSlab],
+    UpperDeepslateTileSlab = DeepslateTileSlab => [DoubleDeepslateTileSlab, WetDeepslateTileSlab, WetUpperDeepslateTileSlab],
+    UpperPolishedDeepslateSlab = PolishedDeepslateSlab => [DoublePolishedDeepslateSlab, WetPolishedDeepslateSlab, WetUpperPolishedDeepslateSlab],
+    UpperPolishedTuffSlab = PolishedTuffSlab => [DoublePolishedTuffSlab, WetPolishedTuffSlab, WetUpperPolishedTuffSlab],
+    UpperTuffBrickSlab = TuffBrickSlab => [DoubleTuffBrickSlab, WetTuffBrickSlab, WetUpperTuffBrickSlab],
+    UpperTuffSlab = TuffSlab => [DoubleTuffSlab, WetTuffSlab, WetUpperTuffSlab],
+    UpperCalciteSlab = CalciteSlab => [DoubleCalciteSlab, WetCalciteSlab, WetUpperCalciteSlab],
+    UpperPolishedCalciteBrickSlab = PolishedCalciteBrickSlab => [DoublePolishedCalciteBrickSlab, WetPolishedCalciteBrickSlab, WetUpperPolishedCalciteBrickSlab],
+    UpperPolishedCalciteSlab = PolishedCalciteSlab => [DoublePolishedCalciteSlab, WetPolishedCalciteSlab, WetUpperPolishedCalciteSlab],
+    CobbledDeepslateStairsNorth = CobbledDeepslateStairs => [CobbledDeepslateStairsEast, CobbledDeepslateStairsWest],
+    UpperCobbledDeepslateStairs = CobbledDeepslateStairs => [UpperCobbledDeepslateStairsNorth, UpperCobbledDeepslateStairsEast, UpperCobbledDeepslateStairsWest],
+    WetCobbledDeepslateStairs = CobbledDeepslateStairs => [WetCobbledDeepslateStairsNorth, WetCobbledDeepslateStairsEast, WetCobbledDeepslateStairsWest],
+    WetUpperCobbledDeepslateStairs = CobbledDeepslateStairs => [WetUpperCobbledDeepslateStairsNorth, WetUpperCobbledDeepslateStairsEast, WetUpperCobbledDeepslateStairsWest],
+    DeepslateBrickStairsNorth = DeepslateBrickStairs => [DeepslateBrickStairsEast, DeepslateBrickStairsWest],
+    UpperDeepslateBrickStairs = DeepslateBrickStairs => [UpperDeepslateBrickStairsNorth, UpperDeepslateBrickStairsEast, UpperDeepslateBrickStairsWest],
+    WetDeepslateBrickStairs = DeepslateBrickStairs => [WetDeepslateBrickStairsNorth, WetDeepslateBrickStairsEast, WetDeepslateBrickStairsWest],
+    WetUpperDeepslateBrickStairs = DeepslateBrickStairs => [WetUpperDeepslateBrickStairsNorth, WetUpperDeepslateBrickStairsEast, WetUpperDeepslateBrickStairsWest],
+    DeepslateTileStairsNorth = DeepslateTileStairs => [DeepslateTileStairsEast, DeepslateTileStairsWest],
+    UpperDeepslateTileStairs = DeepslateTileStairs => [UpperDeepslateTileStairsNorth, UpperDeepslateTileStairsEast, UpperDeepslateTileStairsWest],
+    WetDeepslateTileStairs = DeepslateTileStairs => [WetDeepslateTileStairsNorth, WetDeepslateTileStairsEast, WetDeepslateTileStairsWest],
+    WetUpperDeepslateTileStairs = DeepslateTileStairs => [WetUpperDeepslateTileStairsNorth, WetUpperDeepslateTileStairsEast, WetUpperDeepslateTileStairsWest],
+    PolishedDeepslateStairsNorth = PolishedDeepslateStairs => [PolishedDeepslateStairsEast, PolishedDeepslateStairsWest],
+    UpperPolishedDeepslateStairs = PolishedDeepslateStairs => [UpperPolishedDeepslateStairsNorth, UpperPolishedDeepslateStairsEast, UpperPolishedDeepslateStairsWest],
+    WetPolishedDeepslateStairs = PolishedDeepslateStairs => [WetPolishedDeepslateStairsNorth, WetPolishedDeepslateStairsEast, WetPolishedDeepslateStairsWest],
+    WetUpperPolishedDeepslateStairs = PolishedDeepslateStairs => [WetUpperPolishedDeepslateStairsNorth, WetUpperPolishedDeepslateStairsEast, WetUpperPolishedDeepslateStairsWest],
+    PolishedTuffStairsNorth = PolishedTuffStairs => [PolishedTuffStairsEast, PolishedTuffStairsWest],
+    UpperPolishedTuffStairs = PolishedTuffStairs => [UpperPolishedTuffStairsNorth, UpperPolishedTuffStairsEast, UpperPolishedTuffStairsWest],
+    WetPolishedTuffStairs = PolishedTuffStairs => [WetPolishedTuffStairsNorth, WetPolishedTuffStairsEast, WetPolishedTuffStairsWest],
+    WetUpperPolishedTuffStairs = PolishedTuffStairs => [WetUpperPolishedTuffStairsNorth, WetUpperPolishedTuffStairsEast, WetUpperPolishedTuffStairsWest],
+    TuffBrickStairsNorth = TuffBrickStairs => [TuffBrickStairsEast, TuffBrickStairsWest],
+    UpperTuffBrickStairs = TuffBrickStairs => [UpperTuffBrickStairsNorth, UpperTuffBrickStairsEast, UpperTuffBrickStairsWest],
+    WetTuffBrickStairs = TuffBrickStairs => [WetTuffBrickStairsNorth, WetTuffBrickStairsEast, WetTuffBrickStairsWest],
+    WetUpperTuffBrickStairs = TuffBrickStairs => [WetUpperTuffBrickStairsNorth, WetUpperTuffBrickStairsEast, WetUpperTuffBrickStairsWest],
+    TuffStairsNorth = TuffStairs => [TuffStairsEast, TuffStairsWest],
+    UpperTuffStairs = TuffStairs => [UpperTuffStairsNorth, UpperTuffStairsEast, UpperTuffStairsWest],
+    WetTuffStairs = TuffStairs => [WetTuffStairsNorth, WetTuffStairsEast, WetTuffStairsWest],
+    WetUpperTuffStairs = TuffStairs => [WetUpperTuffStairsNorth, WetUpperTuffStairsEast, WetUpperTuffStairsWest],
+    CalciteStairsNorth = CalciteStairs => [CalciteStairsEast, CalciteStairsWest],
+    UpperCalciteStairs = CalciteStairs => [UpperCalciteStairsNorth, UpperCalciteStairsEast, UpperCalciteStairsWest],
+    WetCalciteStairs = CalciteStairs => [WetCalciteStairsNorth, WetCalciteStairsEast, WetCalciteStairsWest],
+    WetUpperCalciteStairs = CalciteStairs => [WetUpperCalciteStairsNorth, WetUpperCalciteStairsEast, WetUpperCalciteStairsWest],
+    PolishedCalciteBrickStairsNorth = PolishedCalciteBrickStairs => [PolishedCalciteBrickStairsEast, PolishedCalciteBrickStairsWest],
+    UpperPolishedCalciteBrickStairs = PolishedCalciteBrickStairs => [UpperPolishedCalciteBrickStairsNorth, UpperPolishedCalciteBrickStairsEast, UpperPolishedCalciteBrickStairsWest],
+    WetPolishedCalciteBrickStairs = PolishedCalciteBrickStairs => [WetPolishedCalciteBrickStairsNorth, WetPolishedCalciteBrickStairsEast, WetPolishedCalciteBrickStairsWest],
+    WetUpperPolishedCalciteBrickStairs = PolishedCalciteBrickStairs => [WetUpperPolishedCalciteBrickStairsNorth, WetUpperPolishedCalciteBrickStairsEast, WetUpperPolishedCalciteBrickStairsWest],
+    PolishedCalciteStairsNorth = PolishedCalciteStairs => [PolishedCalciteStairsEast, PolishedCalciteStairsWest],
+    UpperPolishedCalciteStairs = PolishedCalciteStairs => [UpperPolishedCalciteStairsNorth, UpperPolishedCalciteStairsEast, UpperPolishedCalciteStairsWest],
+    WetPolishedCalciteStairs = PolishedCalciteStairs => [WetPolishedCalciteStairsNorth, WetPolishedCalciteStairsEast, WetPolishedCalciteStairsWest],
+    WetUpperPolishedCalciteStairs = PolishedCalciteStairs => [WetUpperPolishedCalciteStairsNorth, WetUpperPolishedCalciteStairsEast, WetUpperPolishedCalciteStairsWest],
+    WetCobbledDeepslateWall = CobbledDeepslateWall => [],
+    WetDeepslateBrickWall = DeepslateBrickWall => [],
+    WetDeepslateTileWall = DeepslateTileWall => [],
+    WetPolishedDeepslateWall = PolishedDeepslateWall => [],
+    WetPolishedTuffWall = PolishedTuffWall => [],
+    WetTuffBrickWall = TuffBrickWall => [],
+    WetTuffWall = TuffWall => [],
+    WetCalciteWall = CalciteWall => [],
+    WetPolishedCalciteBrickWall = PolishedCalciteBrickWall => [],
+    WetPolishedCalciteWall = PolishedCalciteWall => [];
+
+    // Quarry — basalt and blackstone.
+    Basalt = 174 => [PolishedBasalt, SmoothBasalt, Blackstone, GildedBlackstone, PolishedBlackstone, PolishedBlackstoneBricks, CrackedPolishedBlackstoneBricks, ChiseledPolishedBlackstone],
+    BlackstoneSlab = 175 => [PolishedBlackstoneBrickSlab, PolishedBlackstoneSlab],
+    BlackstoneStairs = 176 => [PolishedBlackstoneBrickStairs, PolishedBlackstoneStairs],
+    BlackstoneWall = 177 => [PolishedBlackstoneBrickWall, PolishedBlackstoneWall],
+    PolishedBlackstoneButton = 178 => [],
+    PolishedBlackstonePressurePlate = 179 => [];
+    BasaltX = Basalt => [BasaltZ],
+    PolishedBasaltX = PolishedBasalt => [PolishedBasaltZ],
+    UpperBlackstoneSlab = BlackstoneSlab => [DoubleBlackstoneSlab, WetBlackstoneSlab, WetUpperBlackstoneSlab],
+    UpperPolishedBlackstoneBrickSlab = PolishedBlackstoneBrickSlab => [DoublePolishedBlackstoneBrickSlab, WetPolishedBlackstoneBrickSlab, WetUpperPolishedBlackstoneBrickSlab],
+    UpperPolishedBlackstoneSlab = PolishedBlackstoneSlab => [DoublePolishedBlackstoneSlab, WetPolishedBlackstoneSlab, WetUpperPolishedBlackstoneSlab],
+    BlackstoneStairsNorth = BlackstoneStairs => [BlackstoneStairsEast, BlackstoneStairsWest],
+    UpperBlackstoneStairs = BlackstoneStairs => [UpperBlackstoneStairsNorth, UpperBlackstoneStairsEast, UpperBlackstoneStairsWest],
+    WetBlackstoneStairs = BlackstoneStairs => [WetBlackstoneStairsNorth, WetBlackstoneStairsEast, WetBlackstoneStairsWest],
+    WetUpperBlackstoneStairs = BlackstoneStairs => [WetUpperBlackstoneStairsNorth, WetUpperBlackstoneStairsEast, WetUpperBlackstoneStairsWest],
+    PolishedBlackstoneBrickStairsNorth = PolishedBlackstoneBrickStairs => [PolishedBlackstoneBrickStairsEast, PolishedBlackstoneBrickStairsWest],
+    UpperPolishedBlackstoneBrickStairs = PolishedBlackstoneBrickStairs => [UpperPolishedBlackstoneBrickStairsNorth, UpperPolishedBlackstoneBrickStairsEast, UpperPolishedBlackstoneBrickStairsWest],
+    WetPolishedBlackstoneBrickStairs = PolishedBlackstoneBrickStairs => [WetPolishedBlackstoneBrickStairsNorth, WetPolishedBlackstoneBrickStairsEast, WetPolishedBlackstoneBrickStairsWest],
+    WetUpperPolishedBlackstoneBrickStairs = PolishedBlackstoneBrickStairs => [WetUpperPolishedBlackstoneBrickStairsNorth, WetUpperPolishedBlackstoneBrickStairsEast, WetUpperPolishedBlackstoneBrickStairsWest],
+    PolishedBlackstoneStairsNorth = PolishedBlackstoneStairs => [PolishedBlackstoneStairsEast, PolishedBlackstoneStairsWest],
+    UpperPolishedBlackstoneStairs = PolishedBlackstoneStairs => [UpperPolishedBlackstoneStairsNorth, UpperPolishedBlackstoneStairsEast, UpperPolishedBlackstoneStairsWest],
+    WetPolishedBlackstoneStairs = PolishedBlackstoneStairs => [WetPolishedBlackstoneStairsNorth, WetPolishedBlackstoneStairsEast, WetPolishedBlackstoneStairsWest],
+    WetUpperPolishedBlackstoneStairs = PolishedBlackstoneStairs => [WetUpperPolishedBlackstoneStairsNorth, WetUpperPolishedBlackstoneStairsEast, WetUpperPolishedBlackstoneStairsWest],
+    WetBlackstoneWall = BlackstoneWall => [],
+    WetPolishedBlackstoneBrickWall = PolishedBlackstoneBrickWall => [],
+    WetPolishedBlackstoneWall = PolishedBlackstoneWall => [],
+    PolishedBlackstoneButtonFloorEast = PolishedBlackstoneButton => [PolishedBlackstoneButtonFloorSouth, PolishedBlackstoneButtonFloorWest, PolishedBlackstoneButtonWallNorth, PolishedBlackstoneButtonWallEast, PolishedBlackstoneButtonWallSouth, PolishedBlackstoneButtonWallWest, PolishedBlackstoneButtonCeilingNorth, PolishedBlackstoneButtonCeilingEast, PolishedBlackstoneButtonCeilingSouth, PolishedBlackstoneButtonCeilingWest, DownPolishedBlackstoneButtonFloorNorth, DownPolishedBlackstoneButtonFloorEast, DownPolishedBlackstoneButtonFloorSouth, DownPolishedBlackstoneButtonFloorWest, DownPolishedBlackstoneButtonWallNorth, DownPolishedBlackstoneButtonWallEast, DownPolishedBlackstoneButtonWallSouth, DownPolishedBlackstoneButtonWallWest, DownPolishedBlackstoneButtonCeilingNorth, DownPolishedBlackstoneButtonCeilingEast, DownPolishedBlackstoneButtonCeilingSouth, DownPolishedBlackstoneButtonCeilingWest],
+    DownPolishedBlackstonePressurePlate = PolishedBlackstonePressurePlate => [];
 }
 
 mod fungus;
 mod mangrove;
 mod orientation;
+mod quarry;
 mod slabs;
 mod stairs;
 mod timber;
@@ -1283,8 +1447,14 @@ impl Block {
         if self.launch_id() == 26 {
             return (self.bed_offset() / 8) as u8;
         }
-        if self.launch_id() == 150 {
-            return (self.state_id() - Self::BrickWall.state_id()) as u8 % 9;
+        if self.is_wall() {
+            return self.wall_variant();
+        }
+        if let Some((base, _)) = self.stone_pillar() {
+            return Self::palette(base.launch_id())
+                .iter()
+                .position(|&b| b == base)
+                .unwrap() as u8;
         }
         if let Some(stair) = self.stair() {
             return stair.meta();
@@ -1404,7 +1574,7 @@ impl Block {
     }
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
-            && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158)
+            && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158 | 178 | 179)
             && !self.is_open_door()
             && !self.is_open_gate()
             && !self.is_open_trapdoor()

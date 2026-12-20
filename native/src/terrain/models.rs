@@ -191,7 +191,13 @@ pub(super) fn append(
                     if i >= 2 {
                         point[v] = part.max[v];
                     }
-                    let xyz = std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
+                    let mut xyz =
+                        std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
+                    // Keep the one-texel pick surface. The contact itself
+                    // travels half a texel, below the voxel shape grid.
+                    if block == Block::DownPolishedBlackstonePressurePlate && point[1] == 1 {
+                        xyz[1] -= 1. / 32.;
+                    }
                     mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
                 }
             }
@@ -235,8 +241,11 @@ mod tests {
 
     #[test]
     fn a_built_wall_closes_the_edge_only_when_the_next_chunk_arrives() {
-        for i in 0..9 {
-            let dry = Block::from_item(150, i).unwrap();
+        for dry in Block::ALL
+            .iter()
+            .copied()
+            .filter(|b| b.is_wall() && !b.is_waterlogged())
+        {
             let wet = dry.with_waterlogged(true);
             let mut w = World::with_generator(64, Generator::End);
             let pos = ChunkPos::at(-513, 512);
@@ -275,6 +284,52 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn isolated_walls_and_blackstone_controls_mesh_their_actual_pick_bounds() {
+        let mut w = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        let p = [-513, 123, 512];
+        let mut seen = 0;
+        for b in Block::ALL
+            .iter()
+            .copied()
+            .filter(|b| b.is_wall() || matches!(b.launch_id(), 178 | 179))
+        {
+            assert!(partial_block(b));
+            w.set(p[0], p[1], p[2], b);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let form = shape::resolve(b, p, false, |q| if q == p { b } else { Block::Air });
+            let parts = form.parts();
+            assert!(!parts.is_empty());
+            for axis in 0..3 {
+                let low = parts.iter().map(|q| q.min[axis]).min().unwrap();
+                let high = parts.iter().map(|q| q.max[axis]).max().unwrap();
+                let values = mesh
+                    .iter()
+                    .filter(|v| !v.translucent())
+                    .map(|v| (v.position()[axis] - p[axis] as f32) * 16.);
+                assert_eq!(
+                    values.clone().reduce(f32::min),
+                    Some(f32::from(low)),
+                    "{b:?} min {axis}"
+                );
+                assert_eq!(
+                    values.reduce(f32::max),
+                    Some(
+                        if b == Block::DownPolishedBlackstonePressurePlate && axis == 1 {
+                            0.5
+                        } else {
+                            f32::from(high)
+                        }
+                    ),
+                    "{b:?} max {axis}"
+                );
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 26 * 2 + 24 + 2);
+    }
+
     #[test]
     fn cages_keep_six_inward_panels_and_expose_their_neighbors() {
         use glam::Vec3;

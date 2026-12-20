@@ -60,3 +60,21 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 156,Mud,mud,mud,64,0,0
 157,Crimson Nylium,crimson_nylium,crimson_nylium,64,0,0
 158,Crimson Fungus,crimson_fungus,crimson_fungus,64,0,0
+161,Granite,granite,granite,64,0,0
+162,Block of Quartz,quartz_block,quartz_block,64,0,0
+163,Red Sand,red_sand,red_sand,64,0,0
+164,Andesite Slab,andesite_slab,andesite_slab,64,0,0
+165,Andesite Stairs,andesite_stairs,andesite_stairs,64,0,0
+166,Andesite Wall,andesite_wall,andesite_wall,64,0,0
+167,Deepslate,deepslate,deepslate,64,0,0
+168,Tuff,tuff,tuff,64,0,0
+169,Cobbled Deepslate Slab,cobbled_deepslate_slab,cobbled_deepslate_slab,64,0,0
+170,Cobbled Deepslate Stairs,cobbled_deepslate_stairs,cobbled_deepslate_stairs,64,0,0
+173,Cobbled Deepslate Wall,cobbled_deepslate_wall,cobbled_deepslate_wall,64,0,0
+174,Basalt,basalt,basalt,64,0,0
+175,Blackstone Slab,blackstone_slab,blackstone_slab,64,0,0
+176,Blackstone Stairs,blackstone_stairs,blackstone_stairs,64,0,0
+177,Blackstone Wall,blackstone_wall,blackstone_wall,64,0,0
+178,Polished Blackstone Button,polished_blackstone_button,polished_blackstone_button,64,0,0
+179,Polished Blackstone Pressure Plate,polished_blackstone_pressure_plate,polished_blackstone_pressure_plate,64,0,0
+560,Nether Quartz,,quartz,64,0,0

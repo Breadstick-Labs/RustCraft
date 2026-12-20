@@ -10,12 +10,14 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
     let rate = match (product.id, product.meta) {
         (1 | 20 | 263, 0) | (235, 0..=15) => 2, // stone, glass, coal, glazed terracotta
         (129 | 131 | 135 | 405, 0) | (98, 2) => 2, // masonry
-        (371, 0) => 2,                          // gold nugget reclaimed from horse armor
-        (263, 1) => 3,                          // charcoal
-        (351, 4) => 4,                          // lapis
-        (336, 0) => 6,                          // brick
+        (560, 0) => 4,                          // nether quartz
+        (162 | 163, 4) | (167, 0 | 5 | 6) | (174, 2 | 7) => 2,
+        (371, 0) => 2, // gold nugget reclaimed from horse armor
+        (263, 1) => 3, // charcoal
+        (351, 4) => 4, // lapis
+        (336, 0) => 6, // brick
         (172 | 320 | 350 | 364 | 366 | crate::fish::COOKED_SALMON, 0) => 7, // terracotta, food
-        (265 | 331, 0) => 14,                   // iron, redstone
+        (265 | 331, 0) => 14, // iron, redstone
         (264 | 266 | 388, 0) | (351, 2) => POINT, // diamond, gold, emerald, green dye
         _ => 0,
     };

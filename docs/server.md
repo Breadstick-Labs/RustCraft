@@ -10,6 +10,8 @@ Update clients before starting a new world with mason houses. These worlds requi
 
 Update everyone before placing masonry walls. While an older player is online, the server pauses wall placement and leaves the block in your inventory. Once a wall is in the world, even in another dimension, older clients must update to join. This keeps players from walking through a barrier they cannot see. Try `/give Pat 150:1` for a cobblestone wall. Back up the world before saving walls or wall items.
 
+New worlds with quarry deposits require updated players. Existing worlds keep their original geology. In a compatible older world, earlier clients see unfamiliar stonework as read-only stone shapes and red sand as ordinary sand. A mounted polished blackstone button requires all players to update before placing it or joining a world that contains one. Newer clients can also see [mason orders](villagers.md#sell-stone-to-a-mason). Try `/give Pat 167` for deepslate or `/give Pat 560` for Nether Quartz.
+
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
 ## Start with Docker

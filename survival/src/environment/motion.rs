@@ -6,11 +6,56 @@ use rustcraft_voxel::{machines::Machines, player};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Falling {
     origin: Cell,
+    #[serde(with = "falling_id")]
     id: u16,
     #[serde(default)]
     variant: u8,
     bottom: f32,
     speed: f32,
+}
+
+// An airborne block lives outside the terrain patches. Tag its material
+// like inventory cargo so an older save reader cannot drop it silently.
+// Preserve the numeric ID for legacy falling blocks and binary frames.
+mod falling_id {
+    use crate::Stack;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
+        if ser.is_human_readable() && *id == 163 {
+            Stack::one(*id).serialize(ser)
+        } else {
+            id.serialize(ser)
+        }
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
+        if !de.is_human_readable() {
+            return u16::deserialize(de);
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Stored {
+            Original(u16),
+            Material(Stack),
+        }
+        match Stored::deserialize(de)? {
+            Stored::Original(id) if !Stack::one(id).is_quarry() => Ok(id),
+            Stored::Material(stack) if stack == Stack::one(163) => Ok(stack.id),
+            _ => Err(serde::de::Error::custom("Invalid falling material")),
+        }
+    }
+}
+
+pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<Falling>, D::Error> {
+    let falling = Vec::<Falling>::deserialize(d)?;
+    for f in &falling {
+        let stack = f.stack();
+        if !stack.valid() || !crate::placement::block(stack).is_some_and(loose) {
+            return Err(serde::de::Error::custom("Expected a loose block"));
+        }
+    }
+    Ok(falling)
 }
 
 impl Falling {
@@ -23,7 +68,10 @@ impl Falling {
 }
 
 pub(super) fn loose(b: Block) -> bool {
-    matches!(b, Block::Sand | Block::Gravel | Block::DragonEgg) || b.launch_id() == 252
+    matches!(
+        b,
+        Block::Sand | Block::RedSand | Block::Gravel | Block::DragonEgg
+    ) || b.launch_id() == 252
 }
 
 fn unsupported(b: Block) -> bool {
@@ -220,5 +268,75 @@ impl Environment {
             true
         });
         self.falling = falling;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn red_sand_survives_a_checkpoint_mid_fall_without_flattening_the_variant() {
+        let mut w = World::new(761);
+        let mut resumed = World::new(761);
+        let mut env = Environment::default();
+        let player = [[15.5, 110., -14.5]];
+        let pos = [15, 116, -16];
+        for world in [&mut w, &mut resumed] {
+            for y in 109..=116 {
+                world.set(15, y, -16, Block::Air);
+            }
+            world.set(15, 108, -16, Block::Stone);
+        }
+        w.set(15, 116, -16, Block::RedSand);
+        env.gravity.schedule(1, pos);
+        env.tick_gravity(&mut w, 1, &player);
+        assert_eq!(get(&mut w, pos), Block::Air);
+        assert_eq!(env.falling.len(), 1);
+        assert_eq!(env.falling[0].stack(), Stack::one(163));
+        let save = serde_json::to_value(&env).unwrap();
+        assert_eq!(save["falling"][0]["id"]["meta"]["material"], 0);
+        let mut loaded: Environment = serde_json::from_value(save.clone()).unwrap();
+        for t in 2..=48 {
+            env.tick_gravity(&mut w, t, &player);
+            loaded.tick_gravity(&mut resumed, t, &player);
+            assert_eq!(env.falling.len(), loaded.falling.len());
+            if loaded.falling.is_empty() {
+                break;
+            }
+            assert_eq!(env.falling[0].bottom, loaded.falling[0].bottom);
+        }
+        assert_eq!(w.get(15, 109, -16), Block::RedSand);
+        assert_eq!(resumed.get(15, 109, -16), Block::RedSand);
+        assert!(env.detached.is_empty() && loaded.detached.is_empty());
+        for id in [12, 13, 122, 252] {
+            let mut older = save.clone();
+            older["falling"][0]["id"] = serde_json::json!(id);
+            let v = older["falling"][0].as_object_mut().unwrap();
+            if id == 252 {
+                v.insert("variant".into(), 15.into());
+            } else {
+                v.remove("variant");
+            }
+            let decoded: Environment = serde_json::from_value(older).unwrap();
+            assert_eq!(decoded.falling[0].id, id);
+            assert_eq!(decoded.falling[0].variant, if id == 252 { 15 } else { 0 });
+            assert_eq!(
+                serde_json::to_value(decoded).unwrap()["falling"][0]["id"],
+                id
+            );
+        }
+        for fake in [
+            serde_json::json!(163),
+            serde_json::json!({"id":163,"meta":{"material":1},"count":1}),
+            serde_json::json!(1),
+        ] {
+            let mut invalid = save.clone();
+            invalid["falling"][0]["id"] = fake;
+            assert!(serde_json::from_value::<Environment>(invalid).is_err());
+        }
+        let mut invalid = save;
+        invalid["falling"][0]["variant"] = 1.into();
+        assert!(serde_json::from_value::<Environment>(invalid).is_err());
     }
 }

@@ -4,33 +4,86 @@ use super::Block;
 use Block::*;
 
 impl Block {
+    // Both banks use the same metadata order. Earlier palettes may
+    // separate the two runs with unrelated stair or slab states.
+    const fn wall_bank(self) -> Option<(Block, Block, &'static [Block])> {
+        Some(match self.launch_id() {
+            150 => (
+                BrickWall,
+                WetBrickWall,
+                &[
+                    Bricks,
+                    Cobblestone,
+                    EndStoneBricks,
+                    MossyCobblestone,
+                    MossyStoneBricks,
+                    NetherBricks,
+                    RedNetherBricks,
+                    Sandstone,
+                    StoneBricks,
+                ],
+            ),
+            166 => (
+                AndesiteWall,
+                WetAndesiteWall,
+                &[Andesite, Diorite, Granite, RedSandstone],
+            ),
+            173 => (
+                CobbledDeepslateWall,
+                WetCobbledDeepslateWall,
+                &[
+                    CobbledDeepslate,
+                    DeepslateBricks,
+                    DeepslateTiles,
+                    PolishedDeepslate,
+                    PolishedTuff,
+                    TuffBricks,
+                    Tuff,
+                    Calcite,
+                    PolishedCalciteBricks,
+                    PolishedCalcite,
+                ],
+            ),
+            177 => (
+                BlackstoneWall,
+                WetBlackstoneWall,
+                &[Blackstone, PolishedBlackstoneBricks, PolishedBlackstone],
+            ),
+            _ => return None,
+        })
+    }
+
     pub const fn is_wall(self) -> bool {
-        self.launch_id() == 150
+        self.wall_bank().is_some()
+    }
+
+    pub(crate) const fn wet_wall(self) -> bool {
+        match self.wall_bank() {
+            Some((_, wet, _)) => self.state_id() >= wet.state_id(),
+            None => false,
+        }
+    }
+
+    pub(super) fn wall_variant(self) -> u8 {
+        let (dry, wet, _) = self.wall_bank().unwrap();
+        let first = if self.wet_wall() { wet } else { dry };
+        (self.state_id() - first.state_id()) as u8
     }
 
     pub fn wall_source(self) -> Option<Self> {
-        const SOURCES: [Block; 9] = [
-            Bricks,
-            Cobblestone,
-            EndStoneBricks,
-            MossyCobblestone,
-            MossyStoneBricks,
-            NetherBricks,
-            RedNetherBricks,
-            Sandstone,
-            StoneBricks,
-        ];
-        self.is_wall().then(|| SOURCES[usize::from(self.variant())])
+        let (_, _, materials) = self.wall_bank()?;
+        Some(materials[usize::from(self.wall_variant())])
     }
 
     pub(super) fn with_wall_water(self, wet: bool) -> Self {
-        let start = if wet { WetBrickWall } else { BrickWall };
-        Self::ALL[start as usize + usize::from(self.variant())]
+        let (dry, filled, _) = self.wall_bank().unwrap();
+        let bank = if wet { filled } else { dry } as usize;
+        Self::ALL[bank + usize::from(self.wall_variant())]
     }
 
     /// These blocks can reach into the cell above their own. Movement,
     /// camera and vehicle sweeps must check the row below as well.
     pub const fn tall_barrier(self) -> bool {
-        matches!(self.launch_id(), 85 | 107 | 113 | 150)
+        matches!(self.launch_id(), 85 | 107 | 113) || self.is_wall()
     }
 }

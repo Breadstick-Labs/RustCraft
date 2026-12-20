@@ -107,6 +107,9 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         181 => [189, 48, 49],
         182 => [22, 126, 134],
         183 => [20, 180, 133],
+        190 => [151, 109, 77],
+        191 => [247, 233, 163],
+        192 => [112, 2, 0],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -194,6 +197,23 @@ impl MapSheet {
                     },
                     id @ 0..=127 => id as u8,
                     128 | 129 | 142 | 149 => 1,
+                    178 => 0,
+                    _ if b.is_quarry() => match b.quarry_source().unwrap() {
+                        Block::Granite | Block::PolishedGranite => 190,
+                        Block::Andesite | Block::PolishedAndesite => 1,
+                        Block::NetherQuartzOre => 192,
+                        Block::Calcite
+                        | Block::CalcitePillar
+                        | Block::PolishedCalcite
+                        | Block::PolishedCalciteBricks => 144,
+                        rock => match rock.launch_id() {
+                            161 | 162 => 191,
+                            163 => 129,
+                            167 => 161,
+                            168 => 151,
+                            _ => 143,
+                        },
+                    },
                     143 => 161,
                     144 => 162,
                     130..=132 => 24,

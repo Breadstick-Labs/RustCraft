@@ -58,6 +58,30 @@ def _ground_ticks(state, name, tools):
     return tools[str(timing)]["ticks"][name]
 
 
+# A quarry ID can group materials as different as windblown sand and
+# smelted stone. Keep an independent clock per legal inventory variant.
+_QUARRY = {
+    161: (1.5,) * 6, 162: (0.8,) * 4 + (2, 3), 163: (0.5, 0.8, 0.8, 0.8, 2),
+    164: (1.5,) * 6 + (2,) * 5, 165: (1.5,) * 6 + (0.8, 2, 0.8, 2),
+    166: (1.5, 1.5, 1.5, 0.8), 167: (3,) + (3.5,) * 7,
+    168: (1.5,) * 5 + (0.75,) * 4,
+    **{item: (3.5,) * 4 + (1.5,) * 3 + (0.75,) * 3 for item in (169, 170, 173)},
+    174: (1.25,) * 3 + (1.5, 1.5, 2, 1.5, 1.5, 1.5), 175: (2,) * 3,
+    176: (1.5, 1.5, 2), 177: (1.5, 1.5, 2), 178: (0.5,), 179: (0.5,),
+}
+
+
+def quarry_timing(material, variant, tool):
+    levels = _QUARRY[material]
+    if type(variant) is not int or not 0 <= variant < len(levels):
+        raise ValueError(f"unknown stone variant {material}/{variant}")
+    sand = (material, variant) == (163, 0)
+    effective = tool.endswith("_shovel" if sand else "_pick")
+    collect = effective or sand or material in (178, 179)
+    speed = SPEED[tool.split("_")[0]] if effective else 1
+    return levels[variant], speed, collect
+
+
 def validate_state_times(cases):
     states = cases["state"]
     samples = cases.get("mining_state", {})
@@ -77,6 +101,14 @@ def validate_state_times(cases):
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
             dry = _ground_ticks(state, name, cases["tools"]) if material and not protected else None
+            if material in _QUARRY:
+                strength, speed, collect = quarry_timing(material, state["variant"], name)
+                expect(state, label, hardness=strength)
+                expect(trial, ref, speed=speed, harvestable=collect)
+                observed = _ticks(strength, speed, collect)
+                if state["variant"] == 0 and observed != dry:
+                    raise ValueError(f"{ref} base stone timing changed")
+                dry = observed
             harvest = cases["harvest"][key]
             if str(harvest["tool"]) == tool:
                 expect(harvest, f"harvest/{key}", ticks=dry)

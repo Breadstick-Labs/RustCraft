@@ -20,6 +20,16 @@ pub(super) enum Impact {
 enum Surface {
     Stone,
     Deepslate,
+    DarkBrick,
+    DarkTile,
+    PolishedSlate,
+    Tuff,
+    TuffBrick,
+    PolishedTuff,
+    Calcite,
+    Basalt,
+    Gilded,
+    NetherOre,
     NetherBrick,
     Nylium,
     Wart,
@@ -46,6 +56,28 @@ impl Surface {
             || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab)
         {
             return Self::Wood;
+        }
+        if let Some(rock) = block.quarry_source() {
+            return match rock {
+                Block::RedSand => Self::Sand,
+                Block::NetherQuartzOre => Self::NetherOre,
+                Block::GildedBlackstone => Self::Gilded,
+                Block::Deepslate | Block::CobbledDeepslate => Self::Deepslate,
+                Block::PolishedDeepslate => Self::PolishedSlate,
+                Block::DeepslateTiles | Block::CrackedDeepslateTiles => Self::DarkTile,
+                Block::DeepslateBricks
+                | Block::CrackedDeepslateBricks
+                | Block::ChiseledDeepslate => Self::DarkBrick,
+                Block::Tuff | Block::ChiseledTuff => Self::Tuff,
+                Block::TuffBricks | Block::ChiseledTuffBricks => Self::TuffBrick,
+                Block::PolishedTuff => Self::PolishedTuff,
+                Block::Calcite
+                | Block::CalcitePillar
+                | Block::PolishedCalcite
+                | Block::PolishedCalciteBricks => Self::Calcite,
+                Block::Basalt | Block::PolishedBasalt | Block::SmoothBasalt => Self::Basalt,
+                _ => Self::Stone,
+            };
         }
         // Shared IDs can carry both ordinary and fired Nether masonry.
         let material = block
@@ -129,6 +161,16 @@ impl Surface {
             Self::Wart => (148., 0.38, 0.041, 0.14, 1.17),
             Self::Fungus => (288., 0.25, 0.016, 0.32, 1.26),
             Self::Tendril => (368., 0.2, 0.017, 0.48, 1.18),
+            Self::DarkBrick => (294., 0.44, 0.025, 0.30, 1.02),
+            Self::DarkTile => (328., 0.47, 0.034, 0.36, 0.92),
+            Self::PolishedSlate => (274., 0.51, 0.029, 0.35, 0.89),
+            Self::Tuff => (214., 0.28, 0.017, 0.27, 1.31),
+            Self::PolishedTuff => (241., 0.42, 0.021, 0.38, 1.05),
+            Self::TuffBrick => (289., 0.35, 0.022, 0.34, 1.15),
+            Self::Calcite => (577., 0.44, 0.033, 0.49, 0.98),
+            Self::Basalt => (184., 0.38, 0.025, 0.22, 1.27),
+            Self::Gilded => (414., 0.43, 0.037, 0.48, 0.94),
+            Self::NetherOre => (372., 0.34, 0.021, 0.37, 1.30),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
             Self::Bark => (194., 0.57, 0.034, 0.29, 1.12),
@@ -157,11 +199,22 @@ impl Noise {
 pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<f32> {
     let surface = Surface::of(block);
     let (pitch, ring, decay, color, grit) = surface.voice();
-    let gain = if surface == Surface::NetherBrick && matches!(hit, Impact::Place | Impact::Break) {
-        gain * 0.8
-    } else {
-        gain
-    };
+    let gain = gain
+        * match (surface, hit) {
+            (Surface::NetherBrick, Impact::Place | Impact::Break) => 0.8,
+            (Surface::DarkBrick, Impact::Place | Impact::Break)
+            | (Surface::DarkTile, Impact::Place) => 0.85,
+            (Surface::DarkTile, Impact::Break) => 0.92,
+            (Surface::Calcite, Impact::Place) => 0.94,
+            (Surface::Calcite, Impact::Break) => 0.9,
+            _ => 1.,
+        };
+    let pitch = pitch
+        * match (surface, hit) {
+            (Surface::DarkTile, Impact::Tap | Impact::Break) => 1.3,
+            (Surface::DarkTile | Surface::PolishedTuff, _) => 1.2,
+            _ => 1.,
+        };
     let mut rng = Noise(variant.wrapping_mul(0x9e37_79b9));
     // Gain, body pitch, damping, texture spread, contacts, total length in ms.
     let (level, weight, duration, spread, count, ms) = match hit {
@@ -282,6 +335,17 @@ mod tests {
             (Block::WetRedNetherBrickWall, NetherBrick),
             (Block::WetMossyStoneBrickWall, Stone),
             (Block::DeepslateEmeraldOre, Deepslate),
+            (Block::WetDeepslateBrickWall, DarkBrick),
+            (Block::CrackedDeepslateTiles, DarkTile),
+            (Block::PolishedDeepslateSlab, PolishedSlate),
+            (Block::WetUpperTuffStairsEast, Tuff),
+            (Block::ChiseledTuffBricks, TuffBrick),
+            (Block::PolishedTuffSlab, PolishedTuff),
+            (Block::CalcitePillarX, Calcite),
+            (Block::PolishedBasaltZ, Basalt),
+            (Block::GildedBlackstone, Gilded),
+            (Block::NetherQuartzOre, NetherOre),
+            (Block::RedSand, Sand),
             (Block::EmeraldBlock, Metal),
             (Block::Slab, Stone),
             (Block::DoubleSlab, Stone),
@@ -319,7 +383,9 @@ mod tests {
             {
                 assert!(Surface::of(block) == Surface::of(parent), "{block:?}");
             } else {
-                let base = Block::from_launch_id(block.launch_id()).unwrap();
+                let base = block
+                    .quarry_source()
+                    .unwrap_or_else(|| Block::from_launch_id(block.launch_id()).unwrap());
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
             }
         }
@@ -364,6 +430,16 @@ mod tests {
         for block in [
             Stone,
             DeepslateEmeraldOre,
+            CrackedDeepslateTiles,
+            DeepslateBricks,
+            PolishedDeepslate,
+            Tuff,
+            TuffBricks,
+            PolishedTuff,
+            Calcite,
+            Basalt,
+            GildedBlackstone,
+            NetherQuartzOre,
             NetherBrickWall,
             Planks,
             Log,

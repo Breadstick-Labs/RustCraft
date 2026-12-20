@@ -59,6 +59,20 @@ class BreakTimes(unittest.TestCase):
                 with self.subTest(variant=variant, tool=tool):
                     self.assertEqual(mining._ground_ticks(state, tool, tools), ticks.get(tool, 30))
 
+    def test_quarry_ids_retain_their_mixed_tool_and_timing_rules(self):
+        for material, variant, tool, expected in [
+            (163, 0, "wood_shovel", (0.5, 2, True)), (163, 0, "wood_pick", (0.5, 1, True)),
+            (163, 1, "wood_shovel", (0.8, 1, False)), (163, 4, "wood_pick", (2, 2, True)),
+            (162, 5, "gold_pick", (3, 12, True)), (164, 6, "hand", (2, 1, False)),
+            (165, 6, "hand", (0.8, 1, False)), (169, 7, "hand", (0.75, 1, False)),
+            (173, 2, "iron_pick", (3.5, 6, True)), (174, 0, "diamond_pick", (1.25, 8, True)),
+            (178, 0, "hand", (0.5, 1, True)), (179, 0, "shears", (0.5, 1, True)),
+        ]:
+            self.assertEqual(mining.quarry_timing(material, variant, tool), expected)
+        for variant in (-1, 5, None, True):
+            with self.assertRaises(ValueError):
+                mining.quarry_timing(163, variant, "hand")
+
     def test_single_precision_boundaries_keep_the_last_tick(self):
         for h, speed, harvestable, expected in [
             (0, 1, True, 1), (1.4, 6, True, 8), (1.5, 1, False, 150),

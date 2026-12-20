@@ -137,7 +137,7 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             continue;
         };
         for face in 0..3 {
-            let base = if matches!(b.launch_id(), 140 | 141 | 146 | 148) {
+            let base = if matches!(b.launch_id(), 140 | 141 | 146 | 148 | 165 | 170 | 176) {
                 stair.source()
             } else {
                 stair.item()
@@ -201,5 +201,5 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 56 * 16 * 5);
+    assert_eq!(seen, 79 * 16 * 5);
 }
