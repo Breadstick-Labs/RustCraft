@@ -603,7 +603,7 @@ impl Life {
     }
     pub const VIEW_LIMIT: usize = 512;
 
-    pub fn visible(&self, feet: Point) -> Vec<Entity> {
+    fn view_candidates(&self, feet: Point) -> impl Iterator<Item = Entity> + '_ {
         // A removed block must not vanish mid-fall or mid-countdown when
         // a busy farm has already filled the snapshot with loose items.
         let moving = self
@@ -624,7 +624,7 @@ impl Life {
                         )
                     }),
             )
-            .filter(|(at, _, _)| dist(*at, feet) < 96. * 96.)
+            .filter(move |(at, _, _)| dist(*at, feet) < 96. * 96.)
             .enumerate()
             .map(|(index, (at, body, variant))| Entity {
                 // The existing appearance byte carries the pigment in flight.
@@ -640,9 +640,9 @@ impl Life {
             .iter()
             .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
             .chain(self.defeated.iter().map(|(_, e)| e))
-            .filter(|e| dist(e.at, feet) < 96. * 96.)
+            .filter(move |e| dist(e.at, feet) < 96. * 96.)
             .cloned()
-            .map(|mut e| {
+            .map(move |mut e| {
                 if matches!(e.body, Body::Creature(Creature::Pig))
                     && self.saddles.contains_key(&e.id)
                 {
@@ -661,7 +661,7 @@ impl Life {
             .chain(
                 self.fleet
                     .views()
-                    .filter(|v| dist(v.at, feet) < 96. * 96.)
+                    .filter(move |v| dist(v.at, feet) < 96. * 96.)
                     .map(|v| Entity {
                         fleece: 0,
                         id: v.id,
@@ -671,35 +671,40 @@ impl Life {
                         age: 0,
                     }),
             );
+        moving.chain(residents)
+    }
+
+    fn view_priority(&self, feet: Point, e: &Entity) -> (u8, u32, u64, bool) {
+        let d = dist(e.at, feet);
+        let class = match e.body {
+            // A mount and its rider travel in the same snapshot.
+            // A busy farm must never evict the seat beneath the viewer.
+            Body::Creature(Creature::Horse)
+                if e.health > 0 && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
+            {
+                0
+            }
+            Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
+            Body::Drop(_) => 3,
+            _ if d <= 6. * 6. && e.health > 0 => 2,
+            _ => 3,
+        };
+        (
+            class,
+            d.to_bits(),
+            e.id,
+            matches!(e.body, Body::Vehicle(..)),
+        )
+    }
+
+    pub fn visible(&self, feet: Point) -> Vec<Entity> {
         // Keep the ordinary frame in insertion order. On overflow, protect
         // moving blocks and bodies within reach (including their far face),
         // then spend the remaining slots nearest the viewer. Vehicle and
         // resident IDs come from separate counters.
         const LIMIT: usize = Life::VIEW_LIMIT;
-        let priority = |e: &Entity| {
-            let d = dist(e.at, feet);
-            let class = match e.body {
-                // A mount and its rider travel in the same snapshot.
-                // A busy farm must never evict the seat beneath the viewer.
-                Body::Creature(Creature::Horse)
-                    if e.health > 0
-                        && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
-                {
-                    0
-                }
-                Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
-                Body::Drop(_) => 3,
-                _ if d <= 6. * 6. && e.health > 0 => 2,
-                _ => 3,
-            };
-            (
-                class,
-                d.to_bits(),
-                e.id,
-                matches!(e.body, Body::Vehicle(..)),
-            )
-        };
-        let mut stream = moving.chain(residents);
+        let priority = |e: &Entity| self.view_priority(feet, e);
+        let mut stream = self.view_candidates(feet);
         let mut frame: Vec<_> = stream.by_ref().take(LIMIT).collect();
         // Bound scratch space even when a farm has thousands of drops.
         let mut overflow = false;

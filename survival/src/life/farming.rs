@@ -312,9 +312,9 @@ impl Life {
             }
         }
         let (index, _) = closest?;
-        // Only rebuild a frame when it could have overflowed. Even in
-        // packed pens the host must not spend food on a hidden animal.
+        // Even in packed pens the host must not spend food on a hidden animal.
         if self.entities.len()
+            + self.lodged_arrows.len()
             + self.defeated.len()
             + self.fleet.views().count()
             + self.environment.falling_blocks().count()
@@ -323,10 +323,13 @@ impl Life {
         {
             return Some(index);
         }
-        let id = self.entities[index].id;
-        self.visible(feet)
-            .iter()
-            .any(|e| e.id == id && !matches!(e.body, Body::Vehicle(..)))
+        // One membership check only needs the number of bodies ahead of
+        // this one. Use the frame's ordering without allocating or sorting it.
+        let target = self.view_priority(feet, &self.entities[index]);
+        self.view_candidates(feet)
+            .filter(|e| self.view_priority(feet, e) < target)
+            .nth(Self::VIEW_LIMIT - 1)
+            .is_none()
             .then_some(index)
     }
 

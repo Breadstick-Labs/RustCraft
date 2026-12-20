@@ -642,6 +642,49 @@ fn creative_milking_keeps_the_container_and_the_result() {
 }
 
 #[test]
+fn a_lodged_arrow_can_fill_the_last_slot_and_hide_a_feeding_target() {
+    let (mut life, mut w) = arena();
+    let (mut farmer, mut p) = player(4, 0);
+    p.yaw = 0.;
+    p.pitch = -0.4;
+    farmer.pack.items.belt[0] = stack(296, 3);
+    w.set(1, Y + 1, 0, Block::Log);
+    life.entity(
+        [0.5, Y as f32 + 1.25, 0.5],
+        Body::Missile {
+            arrow: true,
+            velocity: [1., 0., 0.],
+        },
+        1,
+    );
+    life.tick(&mut w, &[p.feet]);
+    assert!(life.entities.is_empty());
+    let cow = add(&mut life, Creature::Cow, 0, -2);
+    // Nearby bodies to the side fill the view without crossing the aim ray.
+    for _ in 1..Life::VIEW_LIMIT {
+        add(&mut life, Creature::Chicken, -1, 0);
+    }
+    let frame = life.visible(p.feet);
+    assert_eq!(frame.len(), Life::VIEW_LIMIT);
+    assert!(frame.iter().any(|e| e.arrow_sample().is_some()));
+    assert!(frame.iter().all(|e| e.id != cow));
+    assert_eq!(life.feeding_target(&mut w, &p, None, 296), None);
+    point_use(&mut life, &mut w, &mut farmer, &p);
+    assert_eq!(farmer.pack.items.belt[0], stack(296, 3));
+    assert!(!life.environment.love.contains_key(&cow));
+
+    life.entities.pop();
+    assert!(life.visible(p.feet).iter().any(|e| e.id == cow));
+    assert_eq!(
+        life.feeding_target(&mut w, &p, None, 296),
+        Some(Creature::Cow)
+    );
+    point_use(&mut life, &mut w, &mut farmer, &p);
+    assert_eq!(farmer.pack.items.belt[0], stack(296, 2));
+    assert!(life.environment.love.contains_key(&cow));
+}
+
+#[test]
 fn a_full_frame_prioritizes_nearby_bodies_and_never_feeds_a_hidden_one() {
     let (mut life, mut w) = arena();
     let (mut farmer, mut p) = player(4, 0);
