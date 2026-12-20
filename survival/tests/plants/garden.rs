@@ -417,3 +417,49 @@ fn replacing_a_small_dripleaf_cannot_clear_an_unrelated_upper_cell() {
         assert_eq!(w.get(15, 111, 0), unrelated);
     }
 }
+
+#[test]
+fn a_bush_spreads_once_across_a_seam_and_never_replaces_or_floats() {
+    let (mut w, mut life, mut a) = garden();
+    w.set(15, 110, 0, Bush);
+    w.set(14, 109, 0, Stone);
+    w.set(15, 110, -1, Stone);
+    w.set(15, 110, 1, Bush);
+    a.pack.items.belt[0] = Some(Stack { count: 2, ..MEAL });
+    assert!(use_on(&mut w, &mut life, &mut a, BASE).is_some());
+    assert_eq!(a.pack.items.belt[0], Some(MEAL));
+    reload(&mut w, &mut life);
+    assert_eq!(use_on(&mut w, &mut life, &mut a, BASE), None);
+    assert_eq!(a.pack.items.belt[0], Some(MEAL));
+    assert_eq!(w.get(16, 110, 0), Bush);
+    assert_eq!(w.get(15, 110, 0), Bush);
+    assert_eq!(w.get(14, 110, 0), Air);
+    assert_eq!(w.get(15, 110, -1), Stone);
+    assert_eq!(w.get(15, 110, 1), Bush);
+}
+
+#[test]
+fn a_bottle_only_converts_the_dirt_types_the_player_can_see() {
+    use rustcraft_survival::ItemSet;
+    for soil in [
+        Dirt, CoarseDirt, RootedDirt, Podzol, Grass, Mud, DirtPath, MossBlock,
+    ] {
+        for item_set in [ItemSet::Switches, ItemSet::Current] {
+            let (mut w, mut life, mut a) = garden();
+            a.item_set = item_set;
+            a.pack.items.belt[0] = Some(Stack::one(373));
+            w.set(15, 109, 0, soil);
+            let converts = soil == Dirt
+                || matches!(soil, CoarseDirt | RootedDirt) && item_set == ItemSet::Current;
+            assert_eq!(
+                use_on(&mut w, &mut life, &mut a, BELOW),
+                converts.then_some(BELOW)
+            );
+            assert_eq!(w.get(15, 109, 0), if converts { Mud } else { soil });
+            assert_eq!(
+                a.pack.items.belt[0],
+                Some(Stack::one(if converts { 374 } else { 373 }))
+            );
+        }
+    }
+}

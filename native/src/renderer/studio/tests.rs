@@ -107,7 +107,8 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert_eq!(thrown, [63, 49]);
     assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 55);
     assert!(seen.contains(&584) && seen.contains(&585));
-    assert_eq!(seen.len(), 78);
+    assert!(seen.contains(&199));
+    assert_eq!(seen.len(), 79);
 }
 
 #[test]

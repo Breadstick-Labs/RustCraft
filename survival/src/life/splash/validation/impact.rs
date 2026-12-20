@@ -216,6 +216,19 @@ fn only_a_self_detonating_affected_creeper_leaves_one_shared_cloud() {
 
 #[test]
 fn a_water_bottle_pours_on_the_top_or_side_before_the_throw_action() {
+    let cases = hand_pour(Block::Dirt);
+    record("elixir_mud", "hand", json!({"cases":cases}));
+}
+
+#[test]
+fn garden_soils_receive_water_but_keep_potions_and_thrown_impacts_distinct() {
+    for soil in [Block::RootedDirt, Block::CoarseDirt] {
+        assert_eq!(hand_pour(soil), 36);
+        dispenser_pour(soil);
+    }
+}
+
+fn hand_pour(soil: Block) -> usize {
     let mut cases = 0;
     for (id, meta, water) in [
         (373, 0, true),
@@ -245,7 +258,7 @@ fn a_water_bottle_pours_on_the_top_or_side_before_the_throw_action() {
                     hit: Some((cell, [0, 112 + face, i32::from(face == 0)])),
                     ..AIM
                 };
-                w.set(0, 112, 0, Block::Dirt);
+                w.set(0, 112, 0, soil);
                 a.pack.items.belt[0] = Some(stack);
                 let out = l.act(&mut w, &mut a, aim, false, Some(Command::Use));
                 if water && face >= 0 {
@@ -260,7 +273,7 @@ fn a_water_bottle_pours_on_the_top_or_side_before_the_throw_action() {
                     assert!(l.alchemy.payloads.is_empty());
                     assert!(l.entities.is_empty());
                 } else {
-                    assert_eq!(at(&mut w, cell), Block::Dirt);
+                    assert_eq!(at(&mut w, cell), soil);
                     if crate::alchemy::throwable(stack) {
                         assert_eq!(l.alchemy.payloads.values().next(), Some(&stack));
                         assert_eq!(
@@ -273,11 +286,15 @@ fn a_water_bottle_pours_on_the_top_or_side_before_the_throw_action() {
             }
         }
     }
-    record("elixir_mud", "hand", json!({"cases":cases}));
+    cases
 }
 
 #[test]
 fn a_dispenser_pours_plain_water_but_breaks_thrown_bottles_against_the_dirt() {
+    dispenser_pour(Block::Dirt);
+}
+
+fn dispenser_pour(soil: Block) {
     for (id, meta) in [(373, 0), (373, 16384), (LINGERING, 0)] {
         let mut w = arena();
         let mut l = Life::default();
@@ -287,7 +304,7 @@ fn a_dispenser_pours_plain_water_but_breaks_thrown_bottles_against_the_dirt() {
             w.set(p[0], p[1], p[2], b);
             l.machines.edit(&mut w, p, [0., 0., -1.], [0, -1, 0]);
         }
-        w.set(0, 112, -1, Block::Dirt);
+        w.set(0, 112, -1, soil);
         assert!(l.machines.load_dispenser(&mut w, station, id, meta, 1));
         l.machines.interact(&mut w, lever, 0);
         let mut l = reload(&l);
@@ -302,7 +319,7 @@ fn a_dispenser_pours_plain_water_but_breaks_thrown_bottles_against_the_dirt() {
         let held: Vec<_> = l.machines.stored_stacks().collect();
         let thrown = id == LINGERING || meta != 0;
         if thrown {
-            assert_eq!(at(&mut w, [0, 112, -1]), Block::Dirt);
+            assert_eq!(at(&mut w, [0, 112, -1]), soil);
             assert!(held.is_empty());
         } else {
             assert_eq!(at(&mut w, [0, 112, -1]), Block::Mud);
@@ -311,11 +328,13 @@ fn a_dispenser_pours_plain_water_but_breaks_thrown_bottles_against_the_dirt() {
         assert_eq!(impact, thrown);
         assert!(l.alchemy.clouds.is_empty());
         assert!(l.alchemy.payloads.is_empty());
-        record(
-            "elixir_mud",
-            format!("{id}/{meta}"),
-            json!({"thrown":impact,"held":held}),
-        );
+        if soil == Block::Dirt {
+            record(
+                "elixir_mud",
+                format!("{id}/{meta}"),
+                json!({"thrown":impact,"held":held}),
+            );
+        }
     }
 }
 

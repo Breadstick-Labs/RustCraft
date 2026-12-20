@@ -61,11 +61,12 @@ A loose item sinks in still water. Moving water carries it along the bottom and 
 
 In a new world, look beyond the starting area for a tree with azalea leaves and pink flowers. Follow the rooted dirt below the trunk by digging a staircase beside it. Look for moss on the cave floor and glow berries hanging from the ceiling.
 
-- **Glow berries.** Use a ripe vine to pick its berries. Use a berry on the underside of a solid block to start a vine. Bone meal makes a bare section bear fruit. Clip the growing tip with shears to stop it getting longer. Hold **F** to eat a berry instead of planting it.
+- **Glow berries.** Hold jump inside a vine to climb it, or walk forward against a wall behind it. Use a ripe vine to pick its berries. Use a berry on the underside of a solid block to start a vine. Bone meal makes a bare section bear fruit. Clip the growing tip with shears to stop it getting longer. Hold **F** to eat a berry instead of planting it.
+- **Bushes.** Use bone meal on a bush to grow a second one beside it. Leave an empty space above suitable soil such as grass or dirt.
 - **Moss.** Apply bone meal to spread moss over nearby exposed ground. Put two matching moss blocks side by side to make three carpets. Look for the pale variety under pale oaks.
 - **Dripleaf.** Put a small dripleaf on clay or moss with two spaces free above it. Use bone meal to grow a large leaf. Stand on the leaf to watch it lower, drop you and spring back. Power the top with redstone to keep it level underfoot.
 - **Leaf litter.** Smelt leaves in a furnace or collect litter under forest trees. Place up to four pieces on the same solid surface. The first piece sets their direction.
-- **Soil.** Alternate two dirt blocks with two gravel blocks in a square to make four coarse dirt. Hoe coarse dirt once for dirt and again for farmland. Hoe rooted dirt to recover hanging roots. Use a shovel on exposed dirt to flatten a path.
+- **Soil.** Alternate two dirt blocks with two gravel blocks in a square to make four coarse dirt. Hoe coarse dirt once for dirt and again for farmland. Hoe rooted dirt to recover hanging roots. Pour a water bottle onto dirt, coarse dirt or rooted dirt to make mud. Use a shovel on exposed dirt to flatten a path.
 
 ## Grow bamboo and build a gate
 

@@ -489,7 +489,7 @@ impl Life {
                     };
                     if id == 373
                         && meta == 0
-                        && super::at(w, at) == Block::Dirt
+                        && super::equipment::can_turn_to_mud(super::at(w, at))
                         && self.change(w, at, Block::Mud)
                     {
                         let dispenser = std::array::from_fn(|i| at[i] - direction[i]);

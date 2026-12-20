@@ -6,6 +6,10 @@ use crate::{
 };
 use rustcraft_voxel::{Generator, portals};
 
+pub(super) fn can_turn_to_mud(block: Block) -> bool {
+    matches!(block, Block::Dirt | Block::CoarseDirt | Block::RootedDirt)
+}
+
 // A water bucket is three bottles. Reserve the entire transfer or leave
 // both sides alone. Even a refused pour must consume the press, otherwise
 // it could drink the bottle or spill a bucket against the neighboring face.
@@ -467,7 +471,8 @@ impl Life {
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
             if a.item_set.supports_timber()
-                && block == Block::Dirt
+                && can_turn_to_mud(block)
+                && (!block.is_garden() || a.item_set.supports_gardens())
                 && p[1] >= h[1]
                 && let Some(water) = held
                 && a.item_set.allows(water)

@@ -218,3 +218,46 @@ fn azalea_crowns_have_no_duplicate_cells_or_logs_disguised_as_leaves() {
         assert!(seen.contains(&[0, 5, 0]));
     }
 }
+
+#[test]
+fn cave_vines_climb_with_jump_or_wall_contact_at_every_age() {
+    use glam::Vec2;
+    use rustcraft_voxel::{
+        Generator, World,
+        player::{Player, contact},
+    };
+
+    let mut w = World::with_generator(54, Generator::End);
+    let mut player = Player::in_world(&w);
+    player.yaw = 0.;
+    let feet = [15.5, 110., 0.31];
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.launch_id() == 199) {
+        count += 1;
+        w.set(15, 110, 0, b);
+        assert!(contact(&mut w, feet).climbing, "{b:?}");
+        for (wall, jump, rises) in [
+            (false, true, true),
+            (false, false, false),
+            (true, false, true),
+        ] {
+            w.set(15, 110, -1, if wall { Block::Stone } else { Block::Air });
+            player.relocate(feet);
+            player.step(&mut w, if jump { Vec2::ZERO } else { Vec2::Y }, jump, 0.05);
+            assert_eq!(
+                player.feet[1] > feet[1],
+                rises,
+                "{b:?} wall={wall} jump={jump}"
+            );
+        }
+    }
+    assert_eq!(count, 54);
+    for b in [
+        Block::HangingRoots,
+        Block::PaleHangingMoss,
+        Block::SporeBlossom,
+    ] {
+        w.set(15, 110, 0, b);
+        assert!(!contact(&mut w, feet).climbing);
+    }
+}

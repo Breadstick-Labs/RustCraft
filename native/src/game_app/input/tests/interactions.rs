@@ -99,6 +99,7 @@ impl Session {
 #[test]
 fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
     let foods = [
+        (199, 2),
         (260, 4),
         (282, 6),
         (297, 5),

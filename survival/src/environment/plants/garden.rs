@@ -180,6 +180,14 @@ impl Environment {
                 }
                 q[1] >= 0 && get(w, q) == Air && self.set(w, t, q, PaleHangingMoss)
             }
+            197 => {
+                let mut sides = SIDES;
+                sides.rotate_left(roll(w.seed(), t, p) as usize % SIDES.len());
+                sides.into_iter().any(|d| {
+                    let q = add(p, d);
+                    get(w, q) == Air && supported(w, q, Bush) && self.set(w, t, q, Bush)
+                })
+            }
             199 => !b.berries() && self.set(w, t, p, Block::cave_vine(b.cave_age(), true)),
             200 | 201 => self.grow_dripleaf(w, t, p, b),
             _ => false,
