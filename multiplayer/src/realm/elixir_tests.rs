@@ -45,12 +45,32 @@ fn previous_tiers_see_only_the_bottles_they_understand() {
     assert_eq!(crate::wire::item_set(ELIXIR_PROTOCOL), ItemSet::Elixirs);
     assert!(crate::supports_horses(ELIXIR_PROTOCOL));
     assert!(crate::supports_emeralds(ELIXIR_PROTOCOL));
-    for (_, stack, _) in rustcraft_survival::creative::search("") {
+    // The elixir palette ended at the slime block. Slots stay fixed
+    // as new protocols append families. The oak door stacked
+    // to one in that palette, unlike today's full Creative stack.
+    const ELIXIR_SLOTS: u16 = 997;
+    assert_eq!(
+        rustcraft_survival::creative::key(usize::from(ELIXIR_SLOTS - 1)),
+        Some("slime_block")
+    );
+    for (slot, stack, _) in rustcraft_survival::creative::search("") {
         assert!(ItemSet::Current.allows(stack));
-        assert_eq!(ItemSet::Elixirs.allows(stack), !stack.is_joinery());
+        let legacy = if stack.id == 324 {
+            Stack::one(324)
+        } else {
+            stack
+        };
+        let palette = (slot < ELIXIR_SLOTS).then_some(legacy);
+        assert_eq!(ItemSet::Elixirs.palette(slot.into()), palette, "{slot}");
+        assert_eq!(
+            ItemSet::Elixirs.allows(stack),
+            palette == Some(stack),
+            "{slot}: {stack:?}"
+        );
         assert_eq!(
             ItemSet::Quarry.allows(stack),
-            !stack.elixir_item() && !stack.is_joinery()
+            palette == Some(stack) && !stack.elixir_item(),
+            "{slot}: {stack:?}"
         );
     }
     let mut stand = rustcraft_survival::alchemy::BrewingStand::default();
