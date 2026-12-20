@@ -493,6 +493,7 @@ impl Life {
         let now = self.time;
         let mut mobs = Vec::new();
         let growing = self.horse_growth(w, players);
+        let mut natural = None;
         let mut drops = Vec::new();
         let mut regroup = now.is_multiple_of(40);
         let sky = (self.daylight() * 15.).round() as u8;
@@ -520,8 +521,15 @@ impl Life {
                         .horses
                         .get(&e.id)
                         .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather));
-                    self.alchemy
-                        .freeze(w, e, self.burning.contains_key(&e.id), leather);
+                    use splash::conditions::Exposure;
+                    let exposure = if self.burning.contains_key(&e.id) || leather {
+                        Exposure::Insulated
+                    } else if simulated {
+                        Exposure::Active
+                    } else {
+                        Exposure::Sleeping(&mut natural)
+                    };
+                    self.alchemy.freeze(w, e, exposure);
                     if e.health == 0 {
                         continue;
                     }

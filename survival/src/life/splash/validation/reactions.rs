@@ -94,7 +94,8 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
         a.vitals
             .tick(Difficulty::Normal, false, false, false, false);
         l.tick_effects(&mut a, AIM.feet);
-        l.alchemy.freeze(&mut w, &mut l.entities[0], false, false);
+        l.alchemy
+            .freeze(&mut w, &mut l.entities[0], conditions::Exposure::Active);
         match i {
             70 => {
                 assert_eq!(a.gear.frost(), 70);
@@ -129,13 +130,112 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
     a.vitals.fire_ticks = 10;
     l.tick_effects(&mut a, AIM.feet);
     assert_eq!(a.gear.frost(), 0);
-    l.alchemy.freeze(&mut w, &mut l.entities[0], false, true);
+    l.alchemy
+        .freeze(&mut w, &mut l.entities[0], conditions::Exposure::Insulated);
     assert_eq!(l.alchemy.conditions[&id].cold, 0);
     record(
         "elixir_behavior",
         "Freezing",
         json!({"slow":[70,140],"damage":[180,220],"loss":[3,15],"leather":true,"fire":true,"saved":true}),
     );
+}
+
+#[test]
+fn freezing_in_an_unloaded_pen_uses_exact_heat_after_moves_and_reload() {
+    let mut w = World::new(65);
+    let [x, z] = rustcraft_voxel::strongholds(w.seed())[0];
+    assert_eq!(w.get(x, 24, z), Block::Lava);
+    let feet = [x as f32 + 0.5, 24., z as f32 + 0.5];
+    let mut l = Life::default();
+    l.entity(feet, Body::Creature(Creature::Cow), 10);
+    let id = l.entities[0].id;
+    affect(&mut l, id, Kind::Freezing, Grade::Base);
+    let step = |l: &mut Life, w: &mut World, cold| {
+        w.unload(rustcraft_voxel::ChunkPos::at(x, z));
+        l.tick(w, &[]);
+        assert_eq!(w.loaded_count(), 0);
+        assert_eq!(l.alchemy.conditions.get(&id).map_or(0, |c| c.cold), cold);
+    };
+    step(&mut l, &mut w, 0);
+    l.entities[0].at[1] += 1.;
+    step(&mut l, &mut w, 1);
+    l.entities[0].at = feet;
+    step(&mut l, &mut w, 0);
+    let mut other = World::new(66);
+    step(&mut l, &mut other, 1);
+    step(&mut l, &mut w, 0);
+    for (block, expected) in [(Block::Air, 1), (Block::Fire, 0), (Block::Air, 1)] {
+        assert!(w.set(x, 24, z, block));
+        l = reload(&l);
+        step(&mut l, &mut w, expected);
+        step(&mut l, &mut w, expected * 2);
+    }
+}
+
+#[test]
+fn sleeping_horse_tack_and_burning_reset_frost_without_loading_terrain() {
+    let mut w = World::new(65);
+    let mut l = Life::default();
+    l.entity(AIM.feet, Body::Creature(Creature::Horse), 20);
+    let id = l.entities[0].id;
+    affect(&mut l, id, Kind::Freezing, Grade::Base);
+    for (armor, expected) in [
+        (None, 1),
+        (Some(horses::Armor::Leather), 0),
+        (Some(horses::Armor::Iron), 1),
+    ] {
+        l.horses.get_mut(&id).unwrap().tack.armor = armor.map(|a| Stack::one(a as u16));
+        l.tick(&mut w, &[]);
+        assert_eq!(
+            l.alchemy.conditions.get(&id).map_or(0, |c| c.cold),
+            expected
+        );
+    }
+    l.burning.insert(id, l.time + 5);
+    l.tick(&mut w, &[]);
+    assert!(!l.alchemy.conditions.contains_key(&id));
+    assert_eq!(w.loaded_count(), 0);
+}
+
+#[test]
+fn sleeping_herd_shares_terrain_once_and_forgets_it_when_freezing_ends() {
+    use conditions::Exposure;
+    let mut w = World::with_generator(65, rustcraft_voxel::Generator::NetherQuarry);
+    let feet = [-1999.5, 31., -16.5];
+    assert_eq!(w.get(-2000, 31, -17), Block::Lava);
+    w.unload(rustcraft_voxel::ChunkPos::at(-2000, -17));
+    let mut l = Life::default();
+    for _ in 0..3 {
+        l.entity(feet, Body::Creature(Creature::Cow), 10);
+        let id = l.entities.last().unwrap().id;
+        affect(&mut l, id, Kind::Freezing, Grade::Base);
+    }
+    let mut terrain = None;
+    for e in &mut l.entities {
+        l.alchemy
+            .freeze(&mut w, e, Exposure::Sleeping(&mut terrain));
+        assert_eq!(l.alchemy.conditions[&e.id].cold, 0);
+    }
+    assert_eq!(terrain.unwrap().loaded_count(), 1);
+    assert_eq!(w.loaded_count(), 0);
+    let mut terrain = None;
+    for e in &mut l.entities {
+        l.alchemy
+            .freeze(&mut w, e, Exposure::Sleeping(&mut terrain));
+    }
+    assert!(terrain.is_none());
+    assert_eq!(l.alchemy.natural_heat.len(), 3);
+    let saved: Life = reload(&l);
+    assert!(saved.alchemy.natural_heat.is_empty());
+    l.alchemy.clear_creature(l.entities[0].id);
+    l.entities.pop();
+    l.alchemy.finish_step(&l.entities, 20);
+    assert_eq!(l.alchemy.natural_heat.len(), 1);
+    for d in l.alchemy.affected.values_mut().flatten() {
+        d.ticks = 1;
+    }
+    l.alchemy.finish_step(&l.entities, 21);
+    assert!(l.alchemy.natural_heat.is_empty());
 }
 
 #[test]
@@ -432,7 +532,8 @@ fn undead_conversion_clears_residual_cold_and_retains_unrelated_statuses() {
     ] {
         affect(&mut l, id, k, Grade::Base);
     }
-    l.alchemy.freeze(&mut w, &mut l.entities[0], false, false);
+    l.alchemy
+        .freeze(&mut w, &mut l.entities[0], conditions::Exposure::Active);
     assert_eq!(l.alchemy.conditions[&id].cold, 1);
     l.alchemy.infect(id);
     assert_eq!(l.alchemy.conditions[&id].cold, 0);

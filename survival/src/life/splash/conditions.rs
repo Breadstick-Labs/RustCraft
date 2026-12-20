@@ -27,7 +27,66 @@ pub(in crate::life) fn hatch(id: u64, ticks: u16, health: u8) -> u8 {
     }
 }
 
+// One observation per freezing creature. An evicted pen keeps its natural
+// temperature, but edits (including air) take priority on every step.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Heat {
+    seed: u64,
+    generator: rustcraft_voxel::Generator,
+    cell: Cell,
+    hot: bool,
+}
+
+pub(in crate::life) enum Exposure<'a> {
+    Insulated,
+    Active,
+    Sleeping(&'a mut Option<World>),
+}
+
 impl Alchemy {
+    fn warm(&mut self, w: &mut World, e: &Entity, exposure: Exposure<'_>) -> bool {
+        let hot = |b: Block| matches!(b.launch_id(), 10 | 11 | 51);
+        let p = cell(e.at);
+        let block = match exposure {
+            Exposure::Insulated => return true,
+            Exposure::Active => at(w, p),
+            Exposure::Sleeping(source) => {
+                if let Some(b) = w.loaded_block(p) {
+                    b
+                } else if let Some(b) = w.edited_block(p) {
+                    return hot(b);
+                } else if let Some(h) = self.natural_heat.get(&e.id)
+                    && h.cell == p
+                    && h.seed == w.seed()
+                    && h.generator == w.generator()
+                {
+                    return h.hot;
+                } else {
+                    // A restored pen has no observations. Share the exact generator
+                    // across missing cells this tick, without admitting its columns.
+                    at(
+                        source
+                            .get_or_insert_with(|| World::with_generator(w.seed(), w.generator())),
+                        p,
+                    )
+                }
+            }
+        };
+        let hot = hot(block);
+        if w.edited_block(p).is_none() {
+            self.natural_heat.insert(
+                e.id,
+                Heat {
+                    seed: w.seed(),
+                    generator: w.generator(),
+                    cell: p,
+                    hot,
+                },
+            );
+        }
+        hot
+    }
+
     pub(in crate::life) fn active(&self, id: u64, effect: Effect) -> Option<Dose> {
         self.affected.get(&id).and_then(|effects| {
             active_effects(effects)
@@ -63,8 +122,7 @@ impl Alchemy {
         &mut self,
         w: &mut World,
         e: &mut Entity,
-        burning: bool,
-        leather: bool,
+        exposure: Exposure<'_>,
     ) {
         if self.active(e.id, Effect::Freezing).is_none() {
             return;
@@ -72,8 +130,9 @@ impl Alchemy {
         let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
             return;
         };
+        let warm = self.warm(w, e, exposure);
         let counter = &mut self.conditions.entry(e.id).or_default().cold;
-        if burning || leather || matches!(at(w, cell(e.at)).launch_id(), 10 | 11 | 51) {
+        if warm {
             *counter = 0;
             return;
         }

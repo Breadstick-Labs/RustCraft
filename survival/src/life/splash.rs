@@ -40,6 +40,8 @@ pub(super) struct Alchemy {
     #[serde(skip)]
     flashes: Vec<(u64, Point, Stack)>,
     affected: BTreeMap<u64, Vec<Dose>>,
+    #[serde(skip)]
+    natural_heat: BTreeMap<u64, conditions::Heat>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     conditions: BTreeMap<u64, Condition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -84,6 +86,7 @@ impl Alchemy {
     pub(super) fn clear_creature(&mut self, id: u64) {
         self.affected.remove(&id);
         self.conditions.remove(&id);
+        self.natural_heat.remove(&id);
     }
 
     fn absorb(&mut self, id: u64, dose: Dose, modern: bool) {
@@ -144,6 +147,7 @@ impl Alchemy {
         }
     }
     pub(super) fn infect(&mut self, id: u64) {
+        self.natural_heat.remove(&id);
         if let Some(effects) = self.affected.get_mut(&id) {
             effects.retain(|d| conditions::accepts(Creature::Zombie, d.effect));
             if let Some(c) = self.conditions.get_mut(&id) {
@@ -287,6 +291,11 @@ impl Alchemy {
         self.affected.retain(|id, effects| {
             age_effects(effects);
             !effects.is_empty() && (!now.is_multiple_of(20) || entities.iter().any(|e| e.id == *id))
+        });
+        self.natural_heat.retain(|id, _| {
+            self.affected
+                .get(id)
+                .is_some_and(|ds| ds.iter().any(|d| d.effect == Effect::Freezing))
         });
         self.conditions.retain(|id, condition| {
             let Some(effects) = self.affected.get(id) else {
