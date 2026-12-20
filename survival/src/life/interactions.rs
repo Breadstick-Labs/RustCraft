@@ -284,49 +284,37 @@ impl Life {
             if !aim.can_place || !held.valid() {
                 return None;
             }
-            let ray = if let Some(player) = player {
-                // Neither half, facing nor corner is trusted from the network.
-                let ray = crate::placement::target(world, player, Some(held))?;
-                if ray.hit != (target, position) {
-                    return None;
-                }
-                Some(ray)
-            } else {
-                None
-            };
+            use crate::placement::{self, Edit};
             let hit = (target, position);
-            // Scripted commands without a player have a face but no fractional hit.
-            let (cell, block) = if material.is_wall() {
-                let edit = match ray {
-                    Some(r) => r.wall?,
-                    None => crate::placement::wall_edit(world, material, position)?,
-                };
-                if edit.blocked(position, blocked) {
+            let edit = if let Some(player) = player {
+                // Neither half, facing nor corner is trusted from the network.
+                let ray = placement::target(world, player, Some(held))?;
+                if ray.hit != hit {
                     return None;
                 }
-                (position, edit.placed)
+                ray.edit?
+            } else if material.is_wall() {
+                Edit::Wall(placement::wall_edit(world, material, position)?)
             } else if material.stair().is_some() {
-                let edit = match ray {
-                    Some(r) => r.stair?,
-                    None => crate::placement::stair_edit(world, material, hit, 0., aim.direction)?,
-                };
-                if edit.blocked(blocked) {
-                    return None;
-                }
-                (edit.at, edit.placed)
+                Edit::Stair(placement::stair_edit(
+                    world,
+                    material,
+                    hit,
+                    0.,
+                    aim.direction,
+                )?)
             } else {
-                let edit = match ray {
-                    Some(r) => r.slab?,
-                    None => crate::placement::slab_edit(world, material, hit, 0.)?,
-                };
-                if blocked(edit.at, &rustcraft_voxel::shape::item(edit.placed)) {
-                    return None;
-                }
-                (edit.at, edit.placed)
+                // Scripted commands have a face but no fractional hit.
+                Edit::Slab(placement::slab_edit(world, material, hit, 0.)?)
             };
-            if material.is_lower_slab() && expands_into_body(world, cell, block) {
+            if edit.blocked(position, blocked) {
                 return None;
             }
+            let (cell, block) = match edit {
+                Edit::Wall(e) => (position, e.placed),
+                Edit::Stair(e) => (e.at, e.placed),
+                Edit::Slab(e) => (e.at, e.placed),
+            };
             return self.change(world, cell, block).then_some(cell);
         }
         let local = if let Some(player) = player

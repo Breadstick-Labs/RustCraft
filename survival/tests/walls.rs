@@ -491,6 +491,58 @@ fn disconnecting_the_last_pane_link_can_restore_three_arms() {
 }
 
 #[test]
+fn a_slab_below_the_guest_must_not_pull_a_pane_into_them() {
+    use Block::*;
+    for pane in [IronBars, GlassPane, WhiteStainedGlassPane] {
+        // A clear pane or bar joins a solid slab. Stained glass needs
+        // a complete face. The guest can stand flush on the slab.
+        for (x, allowed) in [(15.71, true), (15.72, pane == WhiteStainedGlassPane)] {
+            let mut world = World::new(65);
+            world.set(15, 115, 0, Stone);
+            world.set(16, 116, 0, pane);
+            world.set(17, 116, 0, Stone);
+            let mut user = Player::in_world(&world);
+            let mut guest = user;
+            user.relocate([12.5, 115., 0.5]);
+            user.yaw = std::f32::consts::FRAC_PI_2;
+            user.pitch = (116. - user.eye().y).atan2(3.);
+            guest.relocate([x, 116.5, 0.5]);
+            let mut life = Life::default();
+            life.tick(&mut world, &[user.feet, guest.feet]);
+            let mut actor = Explorer::default();
+            let slab = Stack::one(44);
+            actor.pack.items.belt[0] = Some(slab);
+            let target = placement::target(&mut world, &user, Some(slab)).unwrap();
+            assert_eq!(target.hit, ([15, 115, 0], [15, 116, 0]));
+            assert_eq!(
+                target.slab_preview(&guest).is_some(),
+                allowed,
+                "{pane:?} at {x}"
+            );
+            let aim = Aim {
+                feet: user.feet,
+                hit: Some(target.hit),
+                direction: user.forward().into(),
+                can_place: target.clear_of(&user),
+                slot: 0,
+            };
+            let result = life.act_from(
+                &mut world,
+                &mut actor,
+                aim,
+                false,
+                Some(Command::Use),
+                Some(&user),
+            );
+            assert_eq!(result.changed, allowed.then_some(target.destination));
+            assert_eq!(world.get(15, 116, 0), if allowed { Slab } else { Air });
+            assert_eq!(world.get(16, 116, 0), pane);
+            assert_eq!(actor.pack.items.belt[0], (!allowed).then_some(slab));
+        }
+    }
+}
+
+#[test]
 fn support_edits_cannot_widen_a_run_into_an_occupant() {
     for item in [1, 101, 102, 160, 50, 70, 72, 76] {
         let mut w = World::new(17);

@@ -142,11 +142,9 @@ impl WallGrowth {
                 b = receiver;
             }
             if i < 4 && matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160) {
-                if block.is_wall() || mask.is_some() || matches!(b.launch_id(), 85 | 113) {
-                    let old = resolve(b, p, true, &mut read);
-                    let new = resolve(b, p, true, |q| if q == at { block } else { read(q) });
-                    out.arms[i] = added_arm(b, old, new, side);
-                }
+                let old = resolve(b, p, true, &mut read);
+                let new = resolve(b, p, true, |q| if q == at { block } else { read(q) });
+                out.arms[i] = added_arm(b, old, new, side);
                 // A lone pane can lose arms and change the cap below it.
                 p[1] -= 1;
                 if p[1] < 0 || !read(p).is_wall() {

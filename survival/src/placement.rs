@@ -21,6 +21,7 @@ pub(crate) struct SlabEdit {
     pub at: Cell,
     pub placed: Block,
     addition: Block,
+    growth: shape::WallGrowth,
 }
 
 /// The only merge on the hit cell is through its exposed half. A
@@ -85,7 +86,34 @@ pub(crate) fn slab_edit(
         at,
         placed,
         addition,
+        growth: shape::WallGrowth::project(at, placed, |p| read(w, p)),
     })
+}
+
+// Only one held material can supply a projected edit. Keep one set
+// of neighbor changes for the local preview and the host's ray.
+#[derive(Clone, Copy)]
+pub(crate) enum Edit {
+    Slab(SlabEdit),
+    Stair(stairs::StairEdit),
+    Wall(walls::WallEdit),
+}
+
+impl Edit {
+    pub(crate) fn blocked(
+        self,
+        adjacent: Cell,
+        mut test: impl FnMut(Cell, &shape::Shape) -> bool,
+    ) -> bool {
+        match self {
+            Self::Slab(e) => {
+                test(e.at, &shape::at(e.placed, [Block::Air; 4], true))
+                    || e.growth.blocked(e.at, test)
+            }
+            Self::Stair(e) => e.blocked(test),
+            Self::Wall(e) => e.blocked(adjacent, test),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -94,14 +122,14 @@ pub struct Target {
     pub destination: Cell,
     extra: Option<Cell>,
     boat_top: Option<f32>,
-    pub(crate) slab: Option<SlabEdit>,
-    pub(crate) stair: Option<stairs::StairEdit>,
-    pub(crate) wall: Option<walls::WallEdit>,
+    pub(crate) edit: Option<Edit>,
 }
 impl Target {
     /// Outline only the half about to be added, including a merge.
     pub fn slab_preview(self, player: &Player) -> Option<(Cell, shape::Bounds)> {
-        let slab = self.slab?;
+        let Edit::Slab(slab) = self.edit? else {
+            return None;
+        };
         if !self.clear_of(player) {
             return None;
         }
@@ -110,28 +138,25 @@ impl Target {
 
     /// Resolved occupied octants in world axes, including any corner.
     pub fn stair_preview(self, player: &Player) -> Option<(Cell, u8)> {
-        let stair = self.stair?;
+        let Edit::Stair(stair) = self.edit? else {
+            return None;
+        };
         self.clear_of(player).then_some((stair.at, stair.mask))
     }
 
     pub fn wall_preview(self, player: &Player) -> Option<(Cell, shape::Bounds)> {
-        let wall = self.wall?;
+        let Edit::Wall(wall) = self.edit? else {
+            return None;
+        };
         self.clear_of(player)
             .then_some((self.destination, wall.form.geometry(false).bounds()?))
     }
 
     pub fn clear_of(self, player: &Player) -> bool {
-        if let Some(wall) = self.wall {
-            return !wall.blocked(self.destination, |p, s| {
+        if let Some(edit) = self.edit {
+            return !edit.blocked(self.destination, |p, s| {
                 PressureBody::Player.intersects_shape(player.feet, p, s)
             });
-        }
-        if let Some(stair) = self.stair {
-            return !stair
-                .blocked(|p, shape| PressureBody::Player.intersects_shape(player.feet, p, shape));
-        }
-        if let Some(slab) = self.slab {
-            return !PressureBody::Player.intersects(player.feet, slab.at, slab.placed);
         }
         if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
             return true;
@@ -171,17 +196,18 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     } else if building.is_some() && replaceable(material) {
         adjacent = cell;
     }
-    let slab = building
-        .filter(|b| b.is_lower_slab())
-        .and_then(|b| slab_edit(w, b, (cell, adjacent), height));
-
-    let stair = building
-        .filter(|b| b.stair().is_some())
-        .and_then(|b| stair_edit(w, b, (cell, adjacent), height, player.forward().into()));
+    let edit = match building {
+        Some(b) if b.is_lower_slab() => slab_edit(w, b, (cell, adjacent), height).map(Edit::Slab),
+        Some(b) if b.stair().is_some() => {
+            stair_edit(w, b, (cell, adjacent), height, player.forward().into()).map(Edit::Stair)
+        }
+        Some(b) if b.is_wall() => wall_edit(w, b, adjacent).map(Edit::Wall),
+        _ => None,
+    };
     let boat_top = (held.is_some_and(|s| s.id == 333) && material.is_water())
         .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
-    let destination = if let Some(edit) = slab {
-        edit.at
+    let destination = if let Some(Edit::Slab(slab)) = edit {
+        slab.at
     } else if boat_top.is_some() {
         cell
     } else {
@@ -199,17 +225,12 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
             .map(|(cell, _)| cell),
         _ => None,
     };
-    let wall = building
-        .filter(|b| b.is_wall())
-        .and_then(|wall| wall_edit(w, wall, adjacent));
     Some(Target {
-        wall,
+        edit,
         hit: (cell, adjacent),
         destination,
         extra,
         boat_top,
-        slab,
-        stair,
     })
 }
 
