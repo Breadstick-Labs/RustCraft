@@ -420,6 +420,22 @@ impl Actors {
             frame.world.seed(),
             self.ornate,
         );
+        if self.boards.retain(
+            vertices.len(),
+            frame.furnishings,
+            frame.world,
+            frame.tick,
+            |p| columns.light_at(p),
+        ) && let Some((buffer, count)) = &self.dynamic_mesh
+            && (*count as usize) > vertices.len()
+        {
+            // Keep the previous total draw count and untouched board bytes.
+            if !vertices.is_empty() {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
+            }
+            self.actor_vertices = vertices;
+            return;
+        }
         self.boards.append(
             &mut vertices,
             frame.furnishings,
@@ -889,6 +905,7 @@ impl Actors {
     pub(super) fn set_look(&mut self, ornate: bool) {
         if self.ornate != ornate {
             self.ornate = ornate;
+            self.boards.invalidate();
             self.contours = Default::default();
             self.creature_models.clear();
             #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]

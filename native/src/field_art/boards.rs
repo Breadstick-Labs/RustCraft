@@ -150,6 +150,73 @@ fn hanging_links(out: &mut Vec<Vertex>, base: Vec3, yaw: f32, mount: Mount, x: f
     }
 }
 
+/// Exact inputs to the resident board vertices, in submission order. Keep
+/// both faces so an edit can also add or remove a camera crossing plane.
+#[derive(Default, PartialEq)]
+pub(super) struct Batch {
+    panels: Vec<Panel>,
+    text: String,
+}
+
+#[derive(PartialEq)]
+struct Panel {
+    cell: [i32; 3],
+    board: Board,
+    light: Option<u8>,
+    dyes: [u8; 2],
+    glow: [bool; 2],
+    line_ends: [Option<[usize; 4]>; 2],
+}
+
+impl Batch {
+    pub fn clear(&mut self) {
+        self.panels.clear();
+        self.text.clear();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.panels.is_empty()
+    }
+
+    pub fn read(
+        &mut self,
+        view: &Furnishings,
+        world: &World,
+        sample: impl Fn([f32; 3]) -> Option<u8>,
+    ) {
+        self.clear();
+        for (p, board, foot) in placements(view, world) {
+            self.panels.push(Panel {
+                cell: *p,
+                board,
+                light: sample(foot.to_array()),
+                dyes: [false, true].map(|back| view.signs.dye(p, back)),
+                glow: [false, true].map(|back| view.signs.glowing(p, back)),
+                line_ends: [false, true].map(|back| {
+                    view.signs.face(p, back).map(|lines| {
+                        lines.each_ref().map(|line| {
+                            self.text.push_str(line);
+                            self.text.len()
+                        })
+                    })
+                }),
+            });
+        }
+    }
+}
+
+fn placements<'a>(
+    view: &'a Furnishings,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a [i32; 3], Board, Vec3)> {
+    view.signs.keys().filter_map(move |p| {
+        let block = world.loaded_block(*p).or_else(|| world.edited_block(*p))?;
+        let board = view.board(*p, block)?;
+        let foot = Vec3::from(p.map(|v| v as f32)) + Vec3::new(0.5, 0., 0.5);
+        Some((p, board, foot))
+    })
+}
+
 pub(super) fn append(
     vertices: &mut Vec<Vertex>,
     view: &Furnishings,
@@ -158,16 +225,9 @@ pub(super) fn append(
     mut planes: Option<&mut Vec<super::Side>>,
     illuminate: &impl Fn(&mut [Vertex], [f32; 3]),
 ) {
-    for p in view.signs.keys() {
-        let Some(block) = world.loaded_block(*p).or_else(|| world.edited_block(*p)) else {
-            continue;
-        };
-        let Some(board) = view.board(*p, block) else {
-            continue;
-        };
+    for (p, board, foot) in placements(view, world) {
         let normal = Vec3::from(board.normal());
         let wall = board.mount == Mount::Wall;
-        let foot = Vec3::from(p.map(|v| v as f32)) + Vec3::new(0.5, 0., 0.5);
         let base = foot
             - if wall {
                 normal * WALL_INSET

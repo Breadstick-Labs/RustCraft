@@ -259,11 +259,39 @@ impl Side {
 pub(crate) struct BoardView {
     eye: Option<[f32; 3]>,
     sides: Vec<Side>,
+    resident: boards::Batch,
+    pending: boards::Batch,
     start: usize,
     tick: u64,
 }
 
 impl BoardView {
+    pub fn invalidate(&mut self) {
+        self.resident.clear();
+    }
+
+    /// A stable suffix can stay in the same buffer while unrelated actors
+    /// update in front of it. Animated lines and paintings use the full path.
+    pub fn retain(
+        &mut self,
+        start: usize,
+        view: &Furnishings,
+        world: &rustcraft_voxel::World,
+        tick: u64,
+        sample: impl Fn([f32; 3]) -> Option<u8>,
+    ) -> bool {
+        if view.signs.is_empty() || !view.lines.is_empty() || !view.paintings.is_empty() {
+            self.invalidate();
+            return false;
+        }
+        self.pending.read(view, world, sample);
+        self.tick = tick;
+        let same =
+            self.start == start && !self.resident.is_empty() && self.pending == self.resident;
+        std::mem::swap(&mut self.resident, &mut self.pending);
+        same
+    }
+
     pub fn append(
         &mut self,
         vertices: &mut Vec<Vertex>,
@@ -300,6 +328,7 @@ impl BoardView {
             return None;
         }
         // Preserve the preexisting actors, lighting and submission order.
+        self.invalidate();
         vertices.truncate(self.start);
         self.append(vertices, view, world, eye, self.tick, illuminate);
         Some(self.start)
@@ -757,4 +786,86 @@ fn black_glow_keeps_a_visible_border_without_joining_adjacent_letters() {
         }
         assert!(mesh[2].pos[0] < mesh[12].pos[0]);
     }
+}
+
+#[test]
+fn board_uploads_require_same_placement_text_lighting_and_prefix() {
+    use rustcraft_survival::furnishings::FishingLine;
+    use rustcraft_voxel::{Block, World};
+
+    let mut world = World::new(79);
+    let cell = [0, 110, 1];
+    world.set(0, 110, 1, Block::StandingSign);
+    let front = [0.5, 110., 3.];
+    let rear = [0.5, 110., -3.];
+    let mut view = Furnishings::default();
+    view.signs.insert(
+        cell,
+        ["A".into(), "BC".into(), String::new(), String::new()],
+    );
+    let mut state = BoardView::default();
+    let mut out = vec![];
+    let mut frame = |view: &Furnishings, prefix, light, expected| {
+        out.clear();
+        out.resize(
+            prefix,
+            Vertex {
+                pos: [1.; 3],
+                color: [0.; 3],
+                tile: 1,
+            },
+        );
+        let keep = state.retain(prefix, view, &world, 15, |_| light);
+        assert_eq!(keep, expected);
+        if !keep {
+            state.append(&mut out, view, &world, front, 15, |vertices, _| {
+                if let Some(key) = light {
+                    for v in vertices {
+                        v.light(key);
+                    }
+                }
+            });
+        }
+    };
+    frame(&view, 0, None, false);
+    frame(&view, 0, None, true);
+    frame(&view, 6, None, false);
+    frame(&view, 6, Some(0x43), false);
+    frame(&view, 6, Some(0x43), true);
+    // Same concatenated text, different row boundaries.
+    view.signs.insert(
+        cell,
+        ["AB".into(), "C".into(), String::new(), String::new()],
+    );
+    frame(&view, 6, Some(0x43), false);
+    assert!(view.signs.receive_glow(vec![(cell, [true, false])]));
+    frame(&view, 6, Some(0x43), false);
+    view.lines.insert(
+        1,
+        FishingLine {
+            hand: front,
+            float: rear,
+            cast: 1,
+            nibble: 26,
+        },
+    );
+    frame(&view, 6, None, false);
+    frame(&view, 6, None, false);
+    view.lines.clear();
+    frame(&view, 6, None, false);
+    frame(&view, 6, None, true);
+    assert_eq!(out.len(), 6);
+    assert_eq!(
+        state.face_camera(&mut out, &view, &world, rear, |_, _| {}),
+        Some(6)
+    );
+    let mut reference = out[..6].to_vec();
+    mesh(&mut reference, &view, &world, rear, 15, |_, _| {});
+    assert_eq!(
+        bytemuck::cast_slice::<_, u8>(&out),
+        bytemuck::cast_slice::<_, u8>(&reference)
+    );
+    assert!(!state.retain(6, &view, &world, 15, |_| None));
+    world.set(0, 110, 1, Block::Air);
+    assert!(!state.retain(6, &view, &world, 15, |_| None));
 }
