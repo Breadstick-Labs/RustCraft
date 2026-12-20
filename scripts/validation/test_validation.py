@@ -44,6 +44,10 @@ class Probes(unittest.TestCase):
                       reference_name=k) for n, k in [(63, "EnderDragon"), (90, "Pig"), (95, "Wolf")]]
         cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95), "Horse": dict(entity=100)}
                  for group in ("mob", "health", "sight", "loot")}
+        for name, ident in [("TropicalFish",121), ("Cod",122), ("Salmon",123), ("Pufferfish",124)]:
+            for members in cases.values():
+                members[name] = dict(entity=ident)
+            cases["health"][name]["form"] = "adult"
         for row in cases["loot"].values():
             row.update(samples=256, offspring=[0, 0])
         cases["health"]["Pig"]["form"] = "adult"
@@ -52,6 +56,8 @@ class Probes(unittest.TestCase):
         cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
                      cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
         run.validate_species(cases, world)
+        with patch.dict(cases["sight"]["Salmon"], entity=122), self.assertRaisesRegex(ValueError, "entity"):
+            run.validate_species(cases, world)
         with patch.dict(cases["loot"]["Horse"], entity=90), self.assertRaisesRegex(ValueError, "entity"):
             run.validate_species(cases, world)
         for group in ("family", "cooked", "husbandry"):
@@ -601,11 +607,15 @@ class Evidence(unittest.TestCase):
         self.assertFalse(reference.shapeless_match(["A"], [{"A"}, {"A"}]))
 
     def test_guarded_stack_tags_preserve_exact_variants(self):
-        for tag in ("material", "horse_item"):
+        # Smelting raw salmon emits a guarded cooked salmon stack.
+        cooked = {"id": 517, "meta": {"aquatic_item": 0}, "count": 1}
+        self.assertEqual(reference.material_page({"item:517": "salmon"}, cooked["id"],
+                                                 cooked["meta"]), "salmon")
+        for tag in ("material", "horse_item", "aquatic_item"):
             links = {"item:9": "family", "variant:9:0": "base", "variant:9:5": "special"}
             for meta, expected in ((0, "base"), (5, "special"), (7, "family")):
                 self.assertEqual(reference.material_page(links, 9, {tag: meta}), expected)
-        for bad in ({}, {"unknown": 5}, {"horse_item": 5, "material": 5}, {"material": True},
+        for bad in ({}, {"aquatic_item": False}, {"unknown": 5}, {"horse_item": 5, "material": 5}, {"material": True},
                     {"material": -1}, {"horse_item": 1 << 64}, {"material": {"material": 0}}):
             with self.subTest(meta=bad), self.assertRaisesRegex(ValueError, "metadata"):
                 reference.material_page({}, 9, bad)

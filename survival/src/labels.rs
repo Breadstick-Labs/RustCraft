@@ -43,6 +43,13 @@ pub(crate) fn variant_name(s: Stack) -> String {
     if let Some([r, g, b]) = crate::life::horses::Armor::tint(s) {
         return format!("{base} #{r:02X}{g:02X}{b:02X}");
     }
+    if let Some(detail) = crate::fish::Fish::bucket_detail(s) {
+        return if s.id == crate::fish::SALMON_BUCKET {
+            format!("Bucket of {detail} Salmon")
+        } else {
+            format!("{detail} Bucket")
+        };
+    }
     let meta = s.meta as usize & 15;
     let dyes = [
         "White",
@@ -151,6 +158,13 @@ pub fn name(stack: Option<Stack>) -> String {
                         .into()
                     },
                     |d| {
+                        if d.effect == crate::alchemy::Effect::WaterBreathing {
+                            return format!(
+                                "{}Water Breathing {}:00",
+                                if d.splash { "Splash " } else { "" },
+                                d.ticks / 1200
+                            );
+                        }
                         format!(
                             "{:?} {}{}",
                             d.effect,

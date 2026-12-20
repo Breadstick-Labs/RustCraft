@@ -26,6 +26,11 @@ pub(super) fn nearby(
             {
                 kind = Creature::Horse;
             }
+            if kind == Creature::Squid
+                && let Some(egg) = frame.fish.and_then(|fish| fish.cage(p))
+            {
+                kind = egg.kind;
+            }
             let infected = kind == Creature::Zombie
                 && frame.village.is_some_and(|view| view.cages.contains(&p));
             Some((d, center, CreatureModel::Adult(kind, u8::from(infected))))

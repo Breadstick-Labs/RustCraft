@@ -2,6 +2,7 @@
 use super::{Vertex, animals, folk, wild};
 use rustcraft_survival::{
     Stack,
+    fish::{Fish, PRESETS, Pattern},
     life::{
         Body, Creature, Entity, Point,
         horses::{Appearance, Armor, Coat, Tack},
@@ -13,6 +14,7 @@ use rustcraft_survival::{
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CreatureModel {
     Adult(Creature, u8),
+    Fish(Fish),
     Young(Creature, u8),
     Helmeted { outfit: u8, young: bool },
     Equipment { id: u16, young: bool },
@@ -48,12 +50,16 @@ impl CreatureModel {
     // Release these after a frame of disuse. The leather colors are
     // player-generated, so retaining every historical dye is unbounded.
     pub fn custom_dye(self) -> bool {
-        matches!(self, Self::HorseArmor { dye: Some(_), .. })
+        matches!(
+            self,
+            Self::HorseArmor { dye: Some(_), .. } | Self::Fish(Fish::Tropical(_))
+        )
     }
 
     pub fn of(entity: &Entity) -> Option<Self> {
         let fleece = |kind| match kind {
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
+            k if k.fish() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
@@ -76,6 +82,7 @@ impl CreatureModel {
     pub fn append_with_style(self, vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
         use Creature::*;
         let (kind, fleece, young) = match self {
+            Self::Fish(fish) => return super::fish::draw(vertices, at, fish, ornate),
             Self::Adult(kind, fleece) => (kind, fleece, false),
             Self::Young(kind, fleece) => (kind, fleece, true),
             Self::Helmeted { outfit, young } => (Zombie, outfit, young),
@@ -105,6 +112,18 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
+            TropicalFish | Salmon | Cod | Pufferfish => {
+                // Static cage and inspector fallbacks are species-specific.
+                // Runtime tropical markings come from the fish side channel.
+                let fish = if kind == TropicalFish && fleece == 0 {
+                    Fish::Tropical(PRESETS[0].1)
+                } else {
+                    Fish::from_parts(kind, fleece, Pattern::Kob)
+                        .or_else(|| Fish::draw(kind, 1))
+                        .expect("fish species")
+                };
+                return super::fish::draw(vertices, at, fish, ornate);
+            }
             Horse => {
                 let coat = Coat::from_code(fleece).unwrap_or_else(|| Coat::from_code(0).unwrap());
                 return super::horse::draw(vertices, at, coat, young, ornate);

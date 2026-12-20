@@ -1,6 +1,7 @@
 //! One immutable 16-pixel sheet shared by inventory, hand and world sprites.
 //! Each icon is rasterized only once. Silhouettes get one pixel of dark edging.
 use super::*;
+mod aquatic;
 mod barding;
 mod bottles;
 mod eggs;
@@ -30,6 +31,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         418 => 237,
         419 => 240,
         514 => 244,
+        515..=522 => 256 + u32::from(s.id - 515),
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -39,7 +41,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
 pub(super) fn sheet() -> &'static image::RgbaImage {
     static ATLAS: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
     ATLAS.get_or_init(|| {
-        let mut sheet = image::RgbaImage::new(256, 256);
+        let mut sheet = image::RgbaImage::new(SPRITE_SIZE[0], SPRITE_SIZE[1]);
         gear::fabric(&mut sheet);
         for def in rustcraft_survival::ITEMS.iter().filter(|i| i.id >= 256) {
             let mut paint = |meta| {
@@ -412,6 +414,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         328 | 342 | 343 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
+        515..=522 => aquatic::draw(c, id),
         331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
         333 => fittings::boat(c),

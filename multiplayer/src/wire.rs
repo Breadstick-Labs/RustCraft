@@ -37,12 +37,16 @@ pub const CUTTER_PROTOCOL: u32 = EQUESTRIAN_PROTOCOL | (1 << 24);
 /// No earlier block represents its collision, connections and liquid together.
 pub const WALL_PROTOCOL: u32 = CUTTER_PROTOCOL | (1 << 23);
 
+/// Opt into living fish, their items and the tropical pattern side channel.
+pub const FISH_PROTOCOL: u32 = WALL_PROTOCOL | (1 << 21);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        WALL_PROTOCOL => ItemSet::Current,
+        FISH_PROTOCOL => ItemSet::Current,
+        WALL_PROTOCOL => ItemSet::Walls,
         CUTTER_PROTOCOL => ItemSet::Cutters,
         EQUESTRIAN_PROTOCOL => ItemSet::Horses,
         SHAPE_PROTOCOL => ItemSet::Shapes,
@@ -54,19 +58,25 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 pub fn supports_horses(protocol: u32) -> bool {
     matches!(
         protocol,
-        EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL
+        EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL | FISH_PROTOCOL
     )
 }
 
 pub fn supports_emeralds(protocol: u32) -> bool {
     matches!(
         protocol,
-        EMERALD_PROTOCOL | SHAPE_PROTOCOL | EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL
+        EMERALD_PROTOCOL
+            | SHAPE_PROTOCOL
+            | EQUESTRIAN_PROTOCOL
+            | CUTTER_PROTOCOL
+            | WALL_PROTOCOL
+            | FISH_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        FISH_PROTOCOL => Some(WALL_PROTOCOL),
         WALL_PROTOCOL => Some(CUTTER_PROTOCOL),
         CUTTER_PROTOCOL => Some(EQUESTRIAN_PROTOCOL),
         EQUESTRIAN_PROTOCOL => Some(SHAPE_PROTOCOL),
@@ -240,6 +250,8 @@ pub struct Frame {
     pub village: rustcraft_survival::life::recovery::VillageView,
     #[serde(skip)]
     pub horses: rustcraft_survival::life::horses::HorseView,
+    #[serde(skip)]
+    pub fish: rustcraft_survival::life::schools::FishView,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -277,6 +289,11 @@ type VillageSnapshot = (
     rustcraft_survival::life::recovery::VillageView,
 );
 
+type HorseSnapshot = (
+    (VillageSnapshot, bool),
+    rustcraft_survival::life::horses::HorseView,
+);
+
 impl Frame {
     /// The item set belongs to this connection. It is omitted from the
     /// serialized Explorer and must be restored after every packet.
@@ -285,12 +302,18 @@ impl Frame {
         self
     }
 
-    pub fn with_horses(
-        (snapshot, horses): (
-            (VillageSnapshot, bool),
-            rustcraft_survival::life::horses::HorseView,
-        ),
+    pub fn with_fish(
+        (snapshot, fish): (HorseSnapshot, rustcraft_survival::life::schools::FishView),
     ) -> Option<Self> {
+        let mut frame = Self::with_horses(snapshot)?;
+        if !fish.valid(&frame.entities) {
+            return None;
+        }
+        frame.fish = fish;
+        Some(frame)
+    }
+
+    pub fn with_horses((snapshot, horses): HorseSnapshot) -> Option<Self> {
         let mut frame = Self::with_emeralds(snapshot)?;
         if !horses.valid(&frame.entities, &frame.explorer, frame.peers.len()) {
             return None;

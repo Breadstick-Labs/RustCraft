@@ -24,6 +24,25 @@ fn stack(id: u16, count: u8) -> Stack {
 }
 
 impl Profession {
+    /// The fisher also buys catches. Quotes and exchanges must use the
+    /// same lot size, including gratitude discounts and stock limits.
+    pub fn offer_for(self, hand: Option<Stack>) -> Option<Offer> {
+        let mut deal = self.offer()?;
+        if self == Self::Fisherman
+            && let Some(item) = hand
+        {
+            let count = match item.id {
+                349 => 15,
+                crate::fish::RAW_SALMON => 13,
+                crate::fish::PUFFER => 4,
+                crate::fish::REEF => 6,
+                _ => return Some(deal),
+            };
+            deal.buys = stack(item.id, count);
+        }
+        Some(deal)
+    }
+
     pub fn offer(self) -> Option<Offer> {
         use Profession::*;
         let (item, count, price, goods, quantity) = match self {
@@ -387,7 +406,7 @@ impl Life {
         if a.mode == Mode::Creative || e.sold_out() {
             return true;
         }
-        let Some((cost, goods)) = look.profession.offer().and_then(|o| {
+        let Some((cost, goods)) = look.profession.offer_for(Some(hand)).and_then(|o| {
             o.quote(self.recovery.grateful(id, a.owner))
                 .exchange(hand, a.journey.emerald_market(w.generator()))
         }) else {

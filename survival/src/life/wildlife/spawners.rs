@@ -10,27 +10,64 @@ use std::collections::BTreeMap;
 #[serde(untagged, deny_unknown_fields)]
 pub(in crate::life) enum Countdown {
     Ordinary(u16),
-    Horse { horse: u16 },
+    Horse {
+        horse: u16,
+    },
+    // A fish shares the squid cage voxel. Only accept a registered fish
+    // egg so a corrupt save cannot turn it into a different species.
+    Fish {
+        #[serde(deserialize_with = "fish_egg")]
+        fish: u16,
+        ticks: u16,
+    },
+}
+
+fn fish_egg<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
+    let meta = u16::deserialize(de)?;
+    crate::eggs::from_meta(meta.into())
+        .filter(|egg| egg.kind.fish())
+        .map(|egg| egg.meta)
+        .ok_or_else(|| serde::de::Error::custom("invalid fish spawner"))
 }
 
 impl Countdown {
-    fn set(kind: Creature, delay: u16) -> Self {
+    pub(super) fn fish(self) -> Option<crate::eggs::Egg> {
+        let Self::Fish { fish, .. } = self else {
+            return None;
+        };
+        crate::eggs::from_meta(fish.into())
+    }
+
+    pub(super) fn set(kind: Creature, delay: u16) -> Self {
         if kind == Creature::Horse {
             Self::Horse { horse: delay }
+        } else if kind.fish() {
+            let egg = crate::eggs::EGGS
+                .iter()
+                .find(|egg| egg.kind == kind)
+                .expect("fish egg");
+            Self::Fish {
+                fish: egg.meta,
+                ticks: delay,
+            }
         } else {
             Self::Ordinary(delay)
         }
     }
     fn ticks(self) -> u16 {
         match self {
-            Self::Ordinary(t) | Self::Horse { horse: t } => t,
+            Self::Ordinary(t) | Self::Horse { horse: t } | Self::Fish { ticks: t, .. } => t,
         }
     }
 }
 
 impl Life {
     pub fn configured_egg(&self, p: Cell, block: Block) -> Option<crate::eggs::Egg> {
-        if block == Block::CowSpawner
+        if block == Block::SquidSpawner
+            && let Some(egg) = self.spawner_ticks.get(&p).and_then(|c| c.fish())
+        {
+            Some(egg)
+        } else if block == Block::CowSpawner
             && matches!(self.spawner_ticks.get(&p), Some(Countdown::Horse { .. }))
         {
             crate::eggs::from_meta(100)
@@ -117,16 +154,17 @@ impl Life {
                 z + ((roll >> 32) % 9) as i32 - 4,
             ];
             let feet = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
+            let mob = hatch::hatchling(egg, feet, roll);
+            // Cages reserve adult clearance even when rolling a small cube.
             if self.spawn_room(
                 w,
                 Mob {
-                    infected: egg.infected(),
-                    ..Mob::unowned(kind, feet, false)
+                    young: false,
+                    ..mob
                 },
             ) && self.cage_conditions(w, pos, kind)
             {
-                // Cages reserve adult clearance even when rolling a small cube.
-                self.spawn_hatchling(w, hatch::hatchling(egg, feet, roll), roll);
+                self.spawn_hatchling(w, mob, roll);
                 nearby += 1;
                 any = true;
             }
@@ -137,7 +175,7 @@ impl Life {
     fn cage_conditions(&self, w: &mut World, p: Cell, kind: Creature) -> bool {
         use Creature::*;
         let b = at(w, p);
-        if kind == Squid {
+        if kind == Squid || kind.fish() {
             return matches!(b.launch_id(), 8 | 9);
         }
         if b.is_fluid() {
@@ -211,7 +249,7 @@ mod tests {
                         _ => Block::Grass,
                     },
                 );
-                if egg.kind == Creature::Squid {
+                if egg.kind == Creature::Squid || egg.kind.fish() {
                     for x in -6..=4 {
                         for z in 11..=21 {
                             light.set(x, 116, z, Block::Water);
@@ -221,8 +259,8 @@ mod tests {
                 &mut light
             };
             w.set(P[0], P[1], P[2], egg.spawner);
-            if egg.kind == Creature::Horse {
-                l.spawner_ticks.insert(P, Countdown::Horse { horse: 20 });
+            if egg.kind == Creature::Horse || egg.kind.fish() {
+                l.spawner_ticks.insert(P, Countdown::set(egg.kind, 20));
             }
             if egg.infected() {
                 l.recovery.cages.insert(P);

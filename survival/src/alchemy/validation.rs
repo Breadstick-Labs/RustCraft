@@ -1,4 +1,4 @@
-use super::{BrewingStand, dose, launch, mix};
+use super::{AQUATIC, BREATHING, BrewingStand, dose, launch, mix};
 use crate::{ITEMS, Stack, item, validation::record};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ fn bottle(meta: u16) -> Option<Stack> {
 
 #[test]
 fn every_registered_conversion_survives_a_restart_and_spends_one_ingredient() {
-    for &(input, reagent, output) in launch::BREWS {
+    for &(input, reagent, output) in launch::BREWS.iter().chain(AQUATIC) {
         let mut stand = BrewingStand {
             bottles: [bottle(input), None, bottle(input)],
             ingredient: Some(Stack {
@@ -57,9 +57,13 @@ fn every_registered_conversion_survives_a_restart_and_spends_one_ingredient() {
 
 #[test]
 fn each_bottle_accepts_exactly_its_registered_ingredients() {
-    let transitions: BTreeMap<_, _> = launch::BREWS.iter().map(|&(a, b, c)| ((a, b), c)).collect();
-    assert_eq!(transitions.len(), launch::BREWS.len());
-    for &(meta, code, ticks, amplifier) in launch::EFFECTS {
+    let transitions: BTreeMap<_, _> = launch::BREWS
+        .iter()
+        .chain(AQUATIC)
+        .map(|&(a, b, c)| ((a, b), c))
+        .collect();
+    assert_eq!(transitions.len(), launch::BREWS.len() + AQUATIC.len());
+    for &(meta, code, ticks, amplifier) in launch::EFFECTS.iter().chain(BREATHING) {
         let observed = dose(meta);
         assert_eq!(observed.is_none(), code == 0);
         if let Some(effect) = observed {
@@ -105,7 +109,7 @@ fn every_timed_drink_expires_in_each_mode_across_reload() {
         slot: 0,
         can_place: false,
     };
-    for &(meta, _, ticks, _) in launch::EFFECTS {
+    for &(meta, _, ticks, _) in launch::EFFECTS.iter().chain(BREATHING) {
         let Some(effect) = dose(meta).filter(|d| !d.splash && d.ticks > 1) else {
             continue;
         };
@@ -167,7 +171,7 @@ fn creative_and_survival_see_the_same_stand_without_clicking() {
     let mut w = World::new(91);
     let pos = [0, 116, -2];
     w.set(0, 116, -2, Block::BrewingStand);
-    for &(input, reagent, output) in launch::BREWS {
+    for &(input, reagent, output) in launch::BREWS.iter().chain(AQUATIC) {
         let mut life = Life::default();
         life.brewing.push((
             pos,

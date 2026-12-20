@@ -1,6 +1,6 @@
 //! Two players at the same live station. Address-based clicks may be
 //! sequential within a single tick, while the recipe settles only once.
-use super::{bottle, dose, launch, mix, record};
+use super::{AQUATIC, BREATHING, bottle, dose, launch, mix, record};
 use crate::{
     Slot, Stack,
     life::{Aim, Command, Explorer, Life, Spread, Station},
@@ -64,7 +64,7 @@ fn reload<T: serde::Serialize + serde::de::DeserializeOwned>(s: &T) -> T {
 #[test]
 fn late_compatible_swaps_share_a_batch_but_a_real_gap_cancels_it() {
     let mut w = World::new(146);
-    for &(input, reagent, output) in launch::BREWS {
+    for &(input, reagent, output) in launch::BREWS.iter().chain(AQUATIC) {
         let mut base = Life::default();
         let mut viewers = viewers(&mut base, &mut w);
         let stand = &mut base.brewing[0].1;
@@ -187,7 +187,7 @@ fn late_compatible_swaps_share_a_batch_but_a_real_gap_cancels_it() {
 #[test]
 fn only_a_real_withdrawal_of_an_active_dose_counts_for_the_potion_goal() {
     let mut w = World::new(51);
-    for &(meta, _, _, _) in launch::EFFECTS {
+    for &(meta, _, _, _) in launch::EFFECTS.iter().chain(BREATHING) {
         let original = bottle(meta);
         let replacement = bottle(if meta == 0 { 16 } else { 0 });
         for gesture in [

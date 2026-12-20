@@ -627,7 +627,16 @@ impl Actors {
                 }
             }
         }
+        if let Some(fish) = frame.fish.and_then(|view| view.animal(entity)) {
+            key = CreatureModel::Fish(fish);
+            instance.swim(frame.tick, entity.id);
+        }
         let radius = match key {
+            CreatureModel::Fish(fish) => match fish {
+                rustcraft_survival::fish::Fish::Salmon(s) => 0.3 * s.scale(),
+                rustcraft_survival::fish::Fish::Pufferfish(p) => p.width() * 0.47,
+                _ => 0.19,
+            },
             CreatureModel::Young(Creature::Horse, _) => {
                 instance.lighting |= 1 << 10;
                 0.42
@@ -675,8 +684,8 @@ impl Actors {
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
-        // A color can be any RGB value. Keep only currently visible dyed
-        // layers, including when the same animal is recolored repeatedly.
+        // Retain custom colors and tropical patterns only while visible.
+        // Loading another reef must not keep the last school on the GPU.
         self.creature_models
             .retain(|key, herd| !key.custom_dye() || !herd.instances.is_empty());
         #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]

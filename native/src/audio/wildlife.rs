@@ -14,6 +14,8 @@ mod tests;
 enum Sound {
     Motion,
     Idle,
+    Inflate,
+    Deflate,
     Hurt,
     Lost,
     Treatment,
@@ -36,6 +38,7 @@ struct Track {
     stride: f32,
     idle: u64,
     treating: Option<bool>,
+    inflation: u8,
 }
 
 #[derive(Default)]
@@ -70,6 +73,14 @@ impl Track {
         if health < before {
             self.idle = now.saturating_add(130 + u64::from(draw(id, now) % 128));
             return Some(Sound::Hurt);
+        }
+        // No chatter or footsteps while schooling. Only a land flop
+        // has the distinct upward impulse of 0.36 blocks in one tick.
+        if self.kind.fish() {
+            return (ticks == 1
+                && (delta.y - 0.36).abs() < 0.001
+                && (delta.x.hypot(delta.z) - 0.24).abs() < 0.001)
+                .then_some(Sound::Motion);
         }
         if now >= self.idle && !matches!(self.kind, Creeper | SnowGolem | Slime | MagmaCube) {
             self.idle = self
@@ -184,6 +195,7 @@ impl Nearby {
             };
             let first = || Track {
                 treating,
+                inflation: e.fleece,
                 kind,
                 at,
                 tick: now,
@@ -198,6 +210,16 @@ impl Nearby {
             // first seen during treatment or after a rejoin is silent.
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if track.kind == Pufferfish
+                    && kind == Pufferfish
+                    && track.inflation != e.fleece =>
+                {
+                    Some(if track.inflation < e.fleece {
+                        Sound::Inflate
+                    } else {
+                        Sound::Deflate
+                    })
+                }
                 (Some(false), Some(true)) => Some(Sound::Treatment),
                 (Some(true), None) if kind == Villager && village.dizzy.contains(&e.id) => {
                     Some(Sound::Recovered)
@@ -205,6 +227,7 @@ impl Nearby {
                 _ => None,
             };
             track.treating = treating;
+            track.inflation = e.fleece;
             if track.kind != kind {
                 *track = first();
             }
@@ -218,6 +241,7 @@ impl Nearby {
             // Consume every transition, even when another resident gets
             // the slot. A crowded pasture never builds a backlog of calls.
             let (range, level) = match sound {
+                Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
                 Sound::Motion if now >= self.next_motion => (9., 0.27),
                 Sound::Idle if now >= self.next_idle => (16., 0.62),
                 Sound::Hurt | Sound::Lost if now >= self.next_voice => (16., 0.9),
@@ -241,7 +265,9 @@ impl Nearby {
         self.residents.retain(|_, t| t.tick == now);
         let (voice, gain) = chosen?;
         match voice.sound {
-            Sound::Motion => self.next_motion = now.saturating_add(5),
+            Sound::Motion | Sound::Inflate | Sound::Deflate => {
+                self.next_motion = now.saturating_add(5)
+            }
             Sound::Idle => self.next_idle = now.saturating_add(42),
             Sound::Hurt | Sound::Lost | Sound::Treatment | Sound::Recovered => {
                 self.next_voice = now.saturating_add(5);

@@ -140,6 +140,7 @@ impl Workbench {
         self.display.actor = actor;
         self.display.gear = Default::default();
         self.display.walk &= actor.walks();
+        self.display.swim &= matches!(actor, Actor::Mob(Mob::Fish(_)));
         self.display.curing &= actor.infected();
         self.notice = None;
     }
@@ -283,6 +284,7 @@ impl Workbench {
         }
         ui::heading(ui, "APPEARANCE");
         match &mut self.display.actor {
+            Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
             Actor::Mob(Mob::Creature {
                 kind,
                 young,
@@ -356,7 +358,12 @@ impl Workbench {
             ui.selectable_value(&mut self.display.night, false, "Day");
             ui.selectable_value(&mut self.display.night, true, "Night");
         });
-        if self.display.actor.walks() {
+        if matches!(self.display.actor, Actor::Mob(Mob::Fish(_))) {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.display.swim, false, "Turntable");
+                ui.selectable_value(&mut self.display.swim, true, "Swim");
+            });
+        } else if self.display.actor.walks() {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.display.walk, false, "Turntable");
                 ui.selectable_value(&mut self.display.walk, true, "Walk");
@@ -433,6 +440,7 @@ impl Workbench {
                 || d.night != self.display.night
                 || d.field != self.display.field
                 || d.walk != self.display.walk
+                || d.swim != self.display.swim
                 || d.curing != self.display.curing
                 || d.gear != self.display.gear
                 || (d.fixed_angle() && d.frame != self.display.frame)

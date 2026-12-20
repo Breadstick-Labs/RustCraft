@@ -62,7 +62,11 @@ impl Life {
         ];
         let body = rustcraft_voxel::player::contact(world, feet);
         let wet = body.water || motion.wet;
-        let submerged = world.medium(eye).is_water();
+        let submerged = world.medium(eye).is_water()
+            && actor
+                .gear
+                .active(crate::alchemy::Effect::WaterBreathing)
+                .is_none();
         let before_air = actor.vitals.air;
         let fireproof = actor
             .gear

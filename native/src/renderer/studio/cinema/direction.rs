@@ -14,6 +14,7 @@ pub(super) struct Scene {
     pub life: Life,
     pub encounter: rustcraft_survival::encounter::View,
     pub courting: Vec<u64>,
+    pub fish: rustcraft_survival::life::schools::FishView,
     pub viewer: Option<Peer>,
     pub skins: Vec<(&'static str, Vec<u8>)>,
     pub layers: Vec<u32>,
@@ -63,6 +64,7 @@ impl Scene {
             life: Life::default(),
             encounter: Default::default(),
             courting: vec![],
+            fish: Default::default(),
             viewer: None,
             skins: vec![],
             layers: vec![],
@@ -330,6 +332,10 @@ impl Scene {
                 &self.courting,
             ),
         )?;
+        if !self.fish.patterns.is_empty() {
+            self.trace.update(b"\0fish\0");
+            self.trace.update(serde_json::to_vec(&self.fish.patterns)?);
+        }
         // Keep existing film fingerprints unchanged when no encounter is staged.
         if self.encounter.dragon.is_some() || !self.encounter.eyes.is_empty() {
             self.trace.update(b"\0encounter\0");
@@ -357,6 +363,7 @@ impl Scene {
         self.encounter.dragon = None;
         self.encounter.eyes.clear();
         self.courting.clear();
+        self.fish.patterns.clear();
         let mut id = 0;
         for (i, role) in shot.cast.iter().enumerate() {
             if i.is_multiple_of(1024) {
@@ -440,6 +447,13 @@ impl Scene {
                         direction.to_array()
                     };
                     let (body, fleece) = match *model {
+                        Model::Creature(actors::Mob::Fish(fish)) => {
+                            ensure!(!hearts, "Fish cannot court");
+                            self.life
+                                .entities
+                                .push(self.fish.staged(fish, id, position));
+                            continue;
+                        }
                         Model::Creature(mob) => (mob.body(), mob.fleece()),
                         Model::Drop(stack) => (Body::Drop(stack), 0),
                         Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), 0),

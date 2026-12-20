@@ -98,7 +98,7 @@ fn village_prompt(
     if hand.is_some_and(|s| s.id == 297) {
         return format!("{title} · {press} with 3 bread to feed");
     }
-    let Some(offer) = look.profession.offer() else {
+    let Some(offer) = look.profession.offer_for(hand) else {
         return format!("{title} · Feed 3 bread");
     };
     if mode == Mode::Creative {

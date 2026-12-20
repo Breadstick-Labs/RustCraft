@@ -168,16 +168,6 @@ def read_export(folder, root):
     data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     if data["format"] != 1:
         raise ValueError("Unsupported RustCraft Studio format")
-    if "tile_sha256" in data:
-        expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", 256))
-                    for i in range(size)}
-        if "variants_sha256" in data:
-            expected.update(f"variant:{i}" for i in range(16))
-            if "variants.png" not in data["files"]:
-                raise ValueError("Missing variants.png")
-        if set(data["tile_sha256"]) != expected or not all(
-                re.fullmatch("[0-9a-f]{64}", digest) for digest in data["tile_sha256"].values()):
-            raise ValueError("Incomplete atlas fingerprints")
     sheets = {}
     for name in ("terrain.png", "sprites.png", "studio.png"):
         if name not in data["files"]:
@@ -190,6 +180,21 @@ def read_export(folder, root):
                 or hashlib.sha256(raw).hexdigest() != expected):
             raise ValueError(f"Damaged sheet {name}")
         sheets[name] = struct.unpack(">II", raw[16:24])
+    # Older exports retain their original tile addresses. Validate the
+    # sheet dimensions independently of the supplied hash table.
+    width, height = sheets["sprites.png"]
+    if width != 256 or height not in (256, 1024):
+        raise ValueError("Invalid sprite dimensions")
+    if "tile_sha256" in data:
+        expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", width * height // 256))
+                    for i in range(size)}
+        if "variants_sha256" in data:
+            expected.update(f"variant:{i}" for i in range(16))
+            if "variants.png" not in data["files"]:
+                raise ValueError("Missing variants.png")
+        if set(data["tile_sha256"]) != expected or not all(
+                re.fullmatch("[0-9a-f]{64}", digest) for digest in data["tile_sha256"].values()):
+            raise ValueError("Incomplete atlas fingerprints")
     for group in GROUPS:
         rows = {}
         cells = set()

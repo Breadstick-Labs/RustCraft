@@ -3,6 +3,7 @@
 //! Inventory art can look different from the in-world model.
 mod bench;
 mod display;
+mod fish;
 mod horse;
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
@@ -19,6 +20,7 @@ use rustcraft_survival::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mob {
+    Fish(rustcraft_survival::fish::Fish),
     Creature {
         kind: Creature,
         young: bool,
@@ -40,12 +42,39 @@ macro_rules! species {
 }
 
 species!(
-    Blaze, CaveSpider, Chicken, Cow, Creeper, Enderman, Ghast, Horse, MagmaCube, Mooshroom, Pig,
-    Pigman, Sheep, Silverfish, Skeleton, Slime, SnowGolem, Spider, Squid, Villager, Wolf, Zombie,
+    Blaze,
+    CaveSpider,
+    Chicken,
+    Cod,
+    Cow,
+    Creeper,
+    Enderman,
+    Ghast,
+    Horse,
+    MagmaCube,
+    Mooshroom,
+    Pig,
+    Pigman,
+    Pufferfish,
+    Salmon,
+    Sheep,
+    Silverfish,
+    Skeleton,
+    Slime,
+    SnowGolem,
+    Spider,
+    Squid,
+    TropicalFish,
+    Villager,
+    Wolf,
+    Zombie,
 );
 
 impl Mob {
-    const fn new(kind: Creature) -> Self {
+    fn new(kind: Creature) -> Self {
+        if let Some(fish) = fish::standard(kind) {
+            return Self::Fish(fish);
+        }
         Self::Creature {
             kind,
             young: false,
@@ -72,6 +101,7 @@ impl Mob {
                 fleece: 1..,
                 ..
             } => "ZombieVillager",
+            Self::Fish(fish) => species_name(fish.kind()),
             Self::Creature { kind, .. } => species_name(kind),
             Self::SaddledPig => "SaddledPig",
             Self::ChargedCreeper => "ChargedCreeper",
@@ -84,6 +114,10 @@ impl Mob {
         let mut mob = Self::all()
             .find(|m| m.name() == name)
             .with_context(|| format!("unknown mob '{name}'. See actors list"))?;
+        if let Self::Fish(fish) = mob {
+            ensure!(!young, "Fish have no young form");
+            return Ok(Self::Fish(fish::parse(fish, words)?));
+        }
         if let Self::Creature {
             kind,
             young: age,
@@ -163,6 +197,7 @@ impl Mob {
             Self::Creature {
                 kind, young: true, ..
             } => Body::Young(kind),
+            Self::Fish(fish) => Body::Creature(fish.kind()),
             Self::Creature { kind, .. } => Body::Creature(kind),
             Self::SaddledPig => Body::SaddledPig,
             Self::ChargedCreeper => Body::ChargedCreeper,
@@ -171,6 +206,7 @@ impl Mob {
 
     pub(super) fn fleece(self) -> u8 {
         match self {
+            Self::Fish(fish) => fish.appearance(),
             Self::Creature { fleece, .. } => fleece,
             _ => 0,
         }
@@ -308,6 +344,10 @@ impl Actor {
         let mut life = Life::default();
         let mut view = encounter::View::default();
         match self {
+            Self::Mob(Mob::Fish(fish)) => {
+                let mut display = rustcraft_survival::life::schools::FishView::default();
+                life.entities.push(display.staged(fish, 1, [0.; 3]));
+            }
             Self::Mob(mob) => {
                 life.entity([0.; 3], mob.body(), 1);
                 life.entities[0].fleece = mob.fleece();
@@ -371,7 +411,9 @@ impl Actor {
                     "mob"
                 };
                 let mut line = format!("{form} fern {}", mob.name());
-                if let Mob::Creature {
+                if let Mob::Fish(fish) = mob {
+                    line.push_str(&fish::snippet(fish));
+                } else if let Mob::Creature {
                     kind: Creature::Villager | Creature::Zombie,
                     young,
                     fleece,
@@ -461,6 +503,9 @@ pub(super) fn listing() -> serde_json::Value {
                 "fleece":matches!(actor,Actor::Mob(Mob::Creature{kind:Creature::Sheep,..})),
                 "walk":actor.walks()
             });
+            if let Actor::Mob(Mob::Fish(fish)) = actor {
+                fish::properties(fish, &mut row);
+            }
             if actor.name() == "Horse" {
                 row["coats"] = json!(horse::COATS);
                 row["markings"] = json!(horse::MARKINGS);

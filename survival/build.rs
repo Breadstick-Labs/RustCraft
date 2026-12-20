@@ -48,6 +48,8 @@ fn main() {
         let name = match (id, name) {
             ("67", "Stone Stairs") => "Cobblestone Stairs",
             ("112", "Nether Brick") => "Nether Bricks",
+            ("349", "Raw Fish") => "Raw Cod",
+            ("350", "Cooked Fish") => "Cooked Cod",
             _ => name,
         };
         writeln!(

@@ -16,6 +16,7 @@ mod losses;
 mod navigation;
 mod projectiles;
 pub mod recovery;
+pub mod schools;
 mod spawn;
 mod spawners;
 mod terrain;
@@ -83,6 +84,7 @@ struct Mob {
     infected: bool,
     owner: Option<u64>,
     threat: bool,
+    appearance: u8,
 }
 
 impl Mob {
@@ -95,6 +97,7 @@ impl Mob {
             owner: None,
             infected: false,
             threat: false,
+            appearance: 0,
         }
     }
 
@@ -125,6 +128,7 @@ impl Mob {
             owner,
             infected: e.zombie_villager().is_some(),
             threat,
+            appearance: e.fleece,
         })
     }
 }
@@ -281,6 +285,24 @@ fn active(at: Point, players: &[Observer]) -> bool {
 impl Life {
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.horse_steps.clear();
+        if !self.swimmers.is_empty() && !players.is_empty() {
+            // Bucket releases are permanent. Remove only distant wild
+            // swimmers, leaving no loot or unowned behavior records.
+            self.entities.retain(|e| {
+                if self.swimmers.get(&e.id).is_some_and(|fish| fish.wild())
+                    && (!active(e.at, players)
+                        || self.time.is_multiple_of(20)
+                            && e.age > 600
+                            && mix(e.id ^ self.time.rotate_left(35)).is_multiple_of(40)
+                            && players.iter().all(|p| dist(p.feet, e.at) >= 40. * 40.))
+                {
+                    self.swimmers.remove(&e.id);
+                    self.brains.remove(&e.id);
+                    return false;
+                }
+                true
+            });
+        }
         self.step_missiles(w, players);
         let now = self.time;
         let night = self.night();
@@ -342,6 +364,14 @@ impl Life {
             if brain.kind != me.kind {
                 // A shorn mooshroom or a lightning-struck pig keeps its identity.
                 *brain = Brain::new(me, now);
+            }
+            if me.kind.fish()
+                && let Some(fish) = self.swimmers.get_mut(&me.id)
+                && fish.update(w, e, &senses, &mut actions)
+            {
+                brain.plan = Plan::wait(Goal::Rest, e.at).until(now);
+                brain.next_thought = now;
+                continue;
             }
             if me.kind == Creature::Enderman {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
@@ -417,6 +447,7 @@ impl Life {
         self.entities.retain(|e| {
             if e.health == 0 && e.at[1] < -64. {
                 self.horses.remove(&e.id);
+                self.swimmers.remove(&e.id);
             }
             if e.health == 0
                 && e.at[1] >= -64.
@@ -433,8 +464,12 @@ impl Life {
         if now.is_multiple_of(20) {
             self.prune_memories();
             self.spawner_ticks.retain(|&p, timer| {
-                !matches!(timer, Countdown::Horse { .. })
-                    || w.loaded_block(p).is_none_or(|b| b == Block::CowSpawner)
+                let cage = match timer {
+                    Countdown::Horse { .. } => Block::CowSpawner,
+                    Countdown::Fish { .. } => Block::SquidSpawner,
+                    Countdown::Ordinary(_) => return true,
+                };
+                w.loaded_block(p).is_none_or(|b| b == cage)
             });
             self.recovery
                 .cages
@@ -536,6 +571,7 @@ impl Life {
             .map(|e| e.id)
             .collect();
         self.horses.retain(|id, _| living.contains(id));
+        self.swimmers.retain(|id, _| living.contains(id));
         self.brains.retain(|id, _| living.contains(id));
         self.careers.retain(|id, _| living.contains(id));
         self.recovery.prune(&self.entities, self.time);

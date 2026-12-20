@@ -85,7 +85,9 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 
 **Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, horses, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
 
-The 36 rows cover **409 actor previews** when you count every age, region, job and coat.
+For fish, switch from **Turntable** to **Swim** and press Space to repeat a 20-frame stroke from your chosen angle. Compare three salmon sizes or watch how the pufferfish silhouette changes with **Inflation**. Choose a tropical preset and change **Pattern**, **Base** or **Accent** to mix your own colors. In scripts, the color numbers run from 0 (white) through 15 (black) in menu order.
+
+The 40 rows cover **413 starting previews** when you count every age, region, job and coat. The fish controls open up thousands of further combinations.
 
 | Actors | Previews |
 | --- | --- |
@@ -93,6 +95,7 @@ The 36 rows cover **409 actor previews** when you count every age, region, job a
 | Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
 | 19 other species | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
 | Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
+| Fish | Four species. Tropical fish have 22 named presets within 3,072 pattern and color combinations. |
 | **Saddled Pig** and **Charged Creeper** | Two special adult forms |
 | **Ender Dragon** | One flying model. Scrub the wings independently of the game’s encounter. |
 | **Projectiles** | Ten models including the flying Eye and the egg from [First Flight](../examples/shots/flight.shot) |
@@ -116,6 +119,10 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Horse foal.png young coat Creamy marking Dots side
 ./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
 ./rustcraft-studio preview mob:ChargedCreeper charged.png night field
+./rustcraft-studio preview mob:Salmon salmon.png size Small side swim frame 8
+./rustcraft-studio preview mob:Pufferfish puffer.png puff Full front
+./rustcraft-studio preview mob:TropicalFish tang.png preset Blue_Tang
+./rustcraft-studio preview mob:TropicalFish reef.png pattern Kob base 0 accent 7 side
 ./rustcraft-studio preview projectile:Egg egg.png side
 ```
 

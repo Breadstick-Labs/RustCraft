@@ -116,6 +116,10 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (366, 6),
         (367, 4),
         (375, 2),
+        (515, 1),
+        (516, 2),
+        (517, 6),
+        (518, 1),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -337,7 +341,7 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
             }
         }
     }
-    assert_eq!(seen.len(), 69);
+    assert_eq!(seen.len(), 73);
     let mut drinks = 0;
     for meta in seen {
         let bottle = Stack {
@@ -399,7 +403,7 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
             );
         }
     }
-    assert_eq!(drinks, 32);
+    assert_eq!(drinks, 34);
 }
 
 #[test]

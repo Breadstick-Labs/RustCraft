@@ -142,7 +142,7 @@ impl Wardrobe {
                         let [x, y, _] = face[i].color;
                         mesh.vertices.push(egui::epaint::Vertex {
                             pos,
-                            uv: egui::pos2(x, y) / 256.,
+                            uv: crate::item_art::sprite_uv(x, y),
                             color: egui::Color32::WHITE,
                         });
                     }
@@ -188,7 +188,8 @@ fn inventory_draws_equipped_panels_from_the_shared_sprite_sheet() {
             && mesh.texture_id == sprites
         {
             for v in &mesh.vertices {
-                let tile = (v.uv.x * 16.) as u32 + (v.uv.y * 16.) as u32 * 16;
+                let [x, y] = crate::item_art::SPRITE_SIZE.map(|n| (n / 16) as f32);
+                let tile = (v.uv.x * x) as u32 + (v.uv.y * y) as u32 * x as u32;
                 seen.insert(tile);
             }
         }

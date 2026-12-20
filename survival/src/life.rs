@@ -46,7 +46,7 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
-pub use wildlife::{horses, recovery, villagers};
+pub use wildlife::{horses, recovery, schools, villagers};
 
 pub use legacy::{LegacyExplorer, LegacyLife};
 pub use transfers::Spread;
@@ -228,6 +228,10 @@ pub enum Creature {
     Pigman,
     MagmaCube,
     Horse,
+    TropicalFish,
+    Cod,
+    Salmon,
+    Pufferfish,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -310,6 +314,8 @@ pub struct Life {
     recovery: recovery::Recovery,
     #[serde(skip)]
     defeated: Vec<(u64, Entity)>,
+    #[serde(skip)]
+    defeated_patterns: std::collections::BTreeMap<u64, (u64, crate::fish::Pattern)>,
     furnaces: Vec<(Cell, Furnace)>,
     #[serde(skip)]
     windows: storage::Windows,
@@ -377,6 +383,12 @@ pub struct Life {
         deserialize_with = "horses::load"
     )]
     horses: std::collections::BTreeMap<u64, horses::Horse>,
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        deserialize_with = "schools::load"
+    )]
+    swimmers: std::collections::BTreeMap<u64, schools::Swimmer>,
     #[serde(skip)]
     horse_steps: std::collections::BTreeMap<u64, (u64, horses::RideStep)>,
 }
@@ -547,6 +559,13 @@ impl Life {
         self.environment.weather.daylight(self.world_time())
     }
     pub fn entity(&mut self, at: Point, body: Body, health: u8) {
+        if let Body::Creature(kind) | Body::Young(kind) = body
+            && let Some(fish) =
+                crate::fish::Fish::draw(kind, crate::environment::mix(self.next_id ^ self.time))
+        {
+            self.fish_arrival(at, fish, health.min(3), false);
+            return;
+        }
         if matches!(
             body,
             Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
@@ -786,6 +805,8 @@ impl Life {
         self.recent_blasts
             .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
         self.defeated.retain(|(until, _)| *until > self.time);
+        self.defeated_patterns
+            .retain(|_, (until, _)| *until > self.time);
         let targets;
         let vulnerable = if w.generator() == rustcraft_voxel::Generator::End
             && observers.iter().any(|o| !o.vulnerable)
@@ -1064,11 +1085,20 @@ impl Life {
                 a.hurt(4, 4, true);
                 e.health = 0;
             }
-            if matches!(e.body, Body::Creature(_) | Body::Young(_))
+            if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
+                schools::touch(w, e, a, feet, self.rules.difficulty);
+            } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
                 && dist(feet, e.at) <= 2.3
                 && let Some(brain) = self.brains.get_mut(&e.id)
             {
                 brain.contact(w, e, a, feet, self.time, (&self.alchemy, &self.recovery));
+            }
+        }
+        // Exposed spines still sting an explorer during the short death
+        // animation. Other creatures react only to living pufferfish.
+        for (_, e) in &self.defeated {
+            if a.vitals.health != 0 && matches!(e.body, Body::Creature(Creature::Pufferfish)) {
+                schools::touch(w, e, a, feet, self.rules.difficulty);
             }
         }
     }
@@ -1291,7 +1321,7 @@ impl Life {
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
         if active
-            && !a.item_set.supports_horses()
+            && !a.item_set.supports_fish()
             && (mining
                 || matches!(
                     cmd,
@@ -1300,7 +1330,8 @@ impl Life {
             && let Some(i) = self.animal_target(w, aim, player)
             && matches!(
                 self.entities[i].body,
-                Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+                Body::Creature(kind) | Body::Young(kind)
+                    if kind.fish() || kind == Creature::Horse && !a.item_set.supports_horses()
             )
         {
             a.reset_mining();
@@ -1379,7 +1410,7 @@ impl Life {
             && matches!(cmd, Some(Command::PickBlock))
             && a.mode == crate::progress::Mode::Creative
             && let Some(i) = self.animal_target(w, aim, player)
-            && let Some(egg) = self.pick_egg(i)
+            && let Some(egg) = self.pick_egg(i).filter(|s| a.item_set.allows(*s))
         {
             a.pack.items.belt[aim.slot] = Some(egg);
             return Outcome::default();
@@ -1389,9 +1420,13 @@ impl Life {
             && a.mount.is_none()
             && !self.arrivals.contains_key(&a.owner)
             && let Some(index) = self.animal_target(w, aim, player)
-            && let Some(out) = self.horse_use(w, a, aim, index, player)
         {
-            return out;
+            if self.capture_fish(a, aim.slot, index) {
+                return Outcome::default();
+            }
+            if let Some(out) = self.horse_use(w, a, aim, index, player) {
+                return out;
+            }
         }
         // An animal in front of an interactive block gets the first
         // opportunity to handle a fresh press, including a failed feed.

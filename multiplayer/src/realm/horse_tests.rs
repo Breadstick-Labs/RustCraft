@@ -21,7 +21,12 @@ use tokio_tungstenite::{
 const FEET: [f32; 3] = [0.5, 116., 2.5];
 const MOUNT: [f32; 3] = [0.5, 116., -0.5];
 
-async fn join(host: &RunningHost, key: u8, name: &str, version: u32) -> Result<browser::Browser> {
+pub(super) async fn join(
+    host: &RunningHost,
+    key: u8,
+    name: &str,
+    version: u32,
+) -> Result<browser::Browser> {
     let mut req = format!("ws://{}", host.web_address.unwrap()).into_client_request()?;
     req.headers_mut()
         .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);

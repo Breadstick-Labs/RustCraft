@@ -44,3 +44,11 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 514,Netherite Horse Armor,,netherite_horse_armor,1,0,0
 149,Stonecutter,stonecutter,stonecutter,64,0,0
 150,Wall,brick_wall,brick_wall,64,0,0
+515,Tropical Fish,,tropical_fish,64,0,0
+516,Raw Salmon,,salmon,64,0,0
+517,Cooked Salmon,,cooked_salmon,64,0,0
+518,Pufferfish,,pufferfish,64,0,0
+519,Bucket of Tropical Fish,,tropical_fish_bucket,1,0,0
+520,Bucket of Cod,,cod_bucket,1,0,0
+521,Bucket of Salmon,,salmon_bucket,1,0,0
+522,Bucket of Pufferfish,,pufferfish_bucket,1,0,0

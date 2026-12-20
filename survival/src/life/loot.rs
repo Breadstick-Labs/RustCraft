@@ -88,6 +88,27 @@ impl Life {
             Body::Creature(Blaze) => give(369, roll(369, 2) + bonus(369)),
             Body::Creature(Enderman) => give(368, roll(368, 2) + bonus(368)),
             Body::Creature(Squid) => give(351, 1 + roll(351, 3) + bonus(351)),
+            Body::Creature(kind @ (Cod | Salmon | TropicalFish | Pufferfish)) => {
+                let item = match kind {
+                    Cod if burning => 350,
+                    Cod => 349,
+                    Salmon if burning => crate::fish::COOKED_SALMON,
+                    Salmon => crate::fish::RAW_SALMON,
+                    TropicalFish => crate::fish::REEF,
+                    _ => crate::fish::PUFFER,
+                };
+                give(item, 1);
+                if roll(351, 20) == 0 {
+                    self.drop_stack(
+                        e.at,
+                        Stack {
+                            meta: 15,
+                            ..Stack::one(351)
+                        },
+                    );
+                }
+                self.swimmers.remove(&e.id);
+            }
             Body::Creature(SnowGolem) => give(332, roll(332, 16)),
             Body::Young(Slime) => give(341, roll(341, 3) + bonus(341)),
             Body::Young(MagmaCube) => give(378, 1 + bonus(378)),

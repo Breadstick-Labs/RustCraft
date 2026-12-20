@@ -14,7 +14,9 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         319 => (3, 0.1),
         320 | 364 => (8, 0.8),
         322 => (10, 1.2),
-        349 => (2, 0.1),
+        349 | crate::fish::RAW_SALMON => (2, 0.1),
+        crate::fish::COOKED_SALMON => (6, 0.8),
+        crate::fish::PUFFER | crate::fish::REEF => (1, 0.1),
         357 => (1, 0.1),
         363 => (3, 0.3),
         360 | 365 => (2, 0.3),
@@ -33,16 +35,26 @@ impl Explorer {
         let mut poison = self.poison;
         let mut hunger = 0;
         let mut regen = 0;
+        let mut nausea = 0;
+        let mut breathing = 0;
         for dose in crate::alchemy::active_effects(&self.gear.effects) {
             match dose.effect {
                 Effect::Poison => poison = poison.max(dose.ticks),
                 Effect::Hunger => hunger = dose.ticks,
+                Effect::Nausea => nausea = dose.ticks,
+                Effect::WaterBreathing => breathing = dose.ticks,
                 Effect::Regeneration => regen = dose.ticks,
                 _ => (),
             }
         }
         let mut text = String::new();
-        for (name, ticks) in [("Poison", poison), ("Hunger", hunger), ("Regen", regen)] {
+        for (name, ticks) in [
+            ("Poison", poison),
+            ("Hunger", hunger),
+            ("Nausea", nausea),
+            ("Water Breathing", breathing),
+            ("Regen", regen),
+        ] {
             if ticks > 0 {
                 use std::fmt::Write;
                 if !text.is_empty() {
@@ -104,6 +116,21 @@ impl Explorer {
         let (effect, ticks) = match id {
             322 => (Effect::Regeneration, 600),
             375 => (Effect::Poison, 100),
+            crate::fish::PUFFER => {
+                for (effect, ticks, amplifier) in [
+                    (Effect::Hunger, 300, 2),
+                    (Effect::Poison, 1200, 1),
+                    (Effect::Nausea, 300, 0),
+                ] {
+                    self.apply(Dose {
+                        effect,
+                        ticks,
+                        amplifier,
+                        splash: false,
+                    });
+                }
+                return;
+            }
             365 if risk() < 3 => (Effect::Hunger, 600),
             367 if risk() < 8 => (Effect::Hunger, 600),
             _ => return,

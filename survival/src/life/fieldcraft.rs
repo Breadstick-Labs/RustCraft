@@ -86,8 +86,21 @@ impl Life {
                         && line.in_water(w)
                         && dist(line.float, aim.feet) < 32. * 32.
                     {
-                        self.drop_stack(aim.feet, Stack::one(349));
+                        let roll = crate::environment::mix(
+                            w.seed()
+                                ^ line.cast.rotate_left(19)
+                                ^ line.nibble
+                                ^ a.owner.rotate_left(37),
+                        );
+                        let fish = if a.item_set.supports_fish() {
+                            crate::fish::catch(roll)
+                        } else {
+                            Stack::one(349)
+                        };
+                        self.drop_stack(aim.feet, fish);
                         if !free {
+                            let xp = 1 + ((roll >> 32) % 6) as u32;
+                            self.encounter.drop_experience(xp, aim.feet, self.time);
                             wear_tool(&mut a.pack.items.belt[aim.slot], 1);
                         }
                     }

@@ -37,6 +37,7 @@ impl Creature {
             Self::Cow | Self::Mooshroom | Self::Pig | Self::Squid | Self::Ghast => 10,
             Self::Sheep | Self::Wolf | Self::Silverfish => 8,
             Self::Chicken | Self::SnowGolem => 4,
+            Self::Cod | Self::Salmon | Self::TropicalFish | Self::Pufferfish => 3,
         }
     }
 }
@@ -112,6 +113,9 @@ impl Life {
         // A separate draw keeps the farm, cave and dungeon sequences stable.
         if attempts == 3 && self.entities.len() <= 254 && mix(h ^ 0xb6b0_02eb) % 46 < 5 {
             self.horse_herd(w, feet, h);
+        }
+        if !cave {
+            self.spawn_school(w, feet, h);
         }
         // Cadence is per round of explorers. A global every-third check
         // would always select the first member of a party of three.

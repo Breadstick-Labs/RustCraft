@@ -24,7 +24,18 @@ fn every_body_checks_the_path_and_the_available_clearance() {
             let low = (young && kind != Horse)
                 || matches!(
                     kind,
-                    Chicken | Wolf | Squid | Slime | MagmaCube | Spider | CaveSpider | Silverfish
+                    Chicken
+                        | Wolf
+                        | Squid
+                        | TropicalFish
+                        | Cod
+                        | Salmon
+                        | Pufferfish
+                        | Slime
+                        | MagmaCube
+                        | Spider
+                        | CaveSpider
+                        | Silverfish
                 );
             let tall = !young && kind == Enderman;
             let wide =

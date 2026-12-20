@@ -56,7 +56,7 @@ impl Creature {
             Sheep => matches!(id, 296 | 124),
             Chicken => matches!(id, 296 | 295 | 361 | 362),
             Pig | Cow | Mooshroom => id == 296,
-            Wolf => matches!(id, 319 | 320 | 363..=366),
+            Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
             _ => false,
         }
     }
@@ -138,6 +138,22 @@ impl Life {
             a.journal.use_item(id);
             out.changed = Some(h);
             out.field_action = Some(FieldAction::Grow);
+            return true;
+        }
+        if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id) {
+            let destination = if soil == Block::Water { h } else { p };
+            if a.item_set.supports_fish()
+                && aim.can_place
+                && let Some(held) = a.pack.items.belt[aim.slot]
+                && let Some(result) = self.release_fish(w, destination, held)
+            {
+                a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                a.journal.use_item(id);
+                out.changed = Some(destination);
+                if w.generator() != rustcraft_voxel::Generator::Nether {
+                    a.interaction.tell(Feedback::PouredWater, self.time);
+                }
+            }
             return true;
         }
         let waterlog = id == 326 && soil.can_waterlog() && !soil.is_waterlogged();
@@ -322,7 +338,14 @@ impl Life {
             Feedback::NotOwner
         } else if kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH {
             let (points, _) = food::nutrition(held).expect("wolf food has a nutrition value");
-            e.health = (e.health + points).min(TAMED_WOLF_HEALTH);
+            // Fish are safe for a tamed wolf, including pufferfish. Each
+            // food point of fish restores one full heart.
+            let healing = if matches!(held, 349 | 350 | 515..=518) {
+                2 * points
+            } else {
+                points
+            };
+            e.health = (e.health + healing).min(TAMED_WOLF_HEALTH);
             Feedback::Healed
         } else if matches!(e.body, Body::Young(_)) {
             let remaining = (DAY as u32).saturating_sub(e.age);

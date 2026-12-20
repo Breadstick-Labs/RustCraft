@@ -1,6 +1,7 @@
 //! Player, held-item and moving entity geometry.
 mod animals;
 mod creatures;
+mod fish;
 mod folk;
 mod horse;
 pub(crate) mod look;

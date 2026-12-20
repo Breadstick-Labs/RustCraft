@@ -25,6 +25,7 @@ pub(super) struct RemoteView {
     pub mining_cell: Option<[i32; 3]>,
     pub courting: Vec<u64>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
+    pub fish: rustcraft_survival::life::schools::FishView,
     pub horses: rustcraft_survival::life::horses::HorseView,
     pub village: rustcraft_survival::life::recovery::VillageView,
     pub light: Option<[i32; 3]>,
@@ -452,6 +453,7 @@ impl Desktop {
             self.remote.courting = frame.courting;
             self.remote.leads = frame.leads;
             self.remote.village = frame.village;
+            self.remote.fish = frame.fish;
             self.remote.horses = frame.horses;
             if newest {
                 self.wildlife_sounds(&frame.entities);

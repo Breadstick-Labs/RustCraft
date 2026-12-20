@@ -277,6 +277,10 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
         (Squid, false),
         (Villager, false),
         (Horse, false),
+        (TropicalFish, false),
+        (Cod, false),
+        (Salmon, false),
+        (Pufferfish, false),
         (SnowGolem, false),
         (Pigman, false),
         (Ghast, false),
@@ -286,7 +290,7 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
         let (mut world, mut life, _) = fixture();
         life.set_world_time(15000);
         // The corner is inside the bed neighborhood despite being outside a sphere of radius 8.
-        life.entity([8.4, 121., 6.4], Body::Creature(kind), 10);
+        life.entity([8.4, 121., 6.4], Body::Creature(kind), kind.max_hp());
         for (name, mode, hp, y, at_risk) in [
             ("near", Mode::Survival, 10, 121., unsafe_here),
             ("above", Mode::Survival, 10, 122., false),
@@ -295,7 +299,7 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
         ] {
             let mut a = Explorer::default();
             a.mode = mode;
-            life.entities[0].health = hp;
+            life.entities[0].health = hp.min(kind.max_hp());
             life.entities[0].at[1] = y;
             life.act(&mut world, &mut a, AIM, false, Some(Command::Use));
             assert_eq!(a.interaction.resting(), !at_risk, "{kind:?} {name}");

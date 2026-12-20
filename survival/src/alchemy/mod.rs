@@ -17,6 +17,8 @@ pub enum Effect {
     Weakness,
     Poison,
     Hunger,
+    Nausea,
+    WaterBreathing,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {
@@ -70,9 +72,35 @@ impl Dose {
     }
 }
 
+// Keep the measured launch table unchanged. Extend it with the otherwise
+// unused low nibble 13, the long duration flag and the splash form.
+const BREATHING: &[(u16, u8, u16, u8)] = &[
+    (8205, 13, 3600, 0),
+    (8269, 13, 9600, 0),
+    (16397, 13, 3600, 0),
+    (16461, 13, 9600, 0),
+];
+const AQUATIC: &[(u16, u16, u16)] = &[
+    (16, crate::fish::PUFFER, 8205),
+    (8205, 289, 16397),
+    (8205, 331, 8269),
+    (8269, 289, 16461),
+    (16397, 331, 16461),
+];
+
+pub(crate) fn breathing_bottle(meta: u64) -> bool {
+    BREATHING.iter().any(|p| u64::from(p.0) == meta)
+}
+
+fn effect_meta(meta: u16) -> Option<(u16, u8, u16, u8)> {
+    [launch::EFFECTS, BREATHING].into_iter().find_map(|rows| {
+        let idx = rows.binary_search_by_key(&meta, |p| p.0).ok()?;
+        Some(rows[idx])
+    })
+}
+
 pub fn dose(meta: u16) -> Option<Dose> {
-    let idx = launch::EFFECTS.binary_search_by_key(&meta, |p| p.0).ok()?;
-    let (_, id, ticks, amplifier) = launch::EFFECTS[idx];
+    let (_, id, ticks, amplifier) = effect_meta(meta)?;
     let effect = match id {
         1 => Effect::Speed,
         2 => Effect::Slowness,
@@ -81,6 +109,7 @@ pub fn dose(meta: u16) -> Option<Dose> {
         7 => Effect::Harming,
         10 => Effect::Regeneration,
         12 => Effect::FireResistance,
+        13 => Effect::WaterBreathing,
         18 => Effect::Weakness,
         19 => Effect::Poison,
         _ => return None,
@@ -94,10 +123,12 @@ pub fn dose(meta: u16) -> Option<Dose> {
 }
 
 pub fn mix(bottle: u16, ingredient: u16) -> Option<u16> {
-    let i = launch::BREWS
-        .binary_search_by_key(&(bottle, ingredient), |p| (p.0, p.1))
-        .ok()?;
-    Some(launch::BREWS[i].2)
+    [launch::BREWS, AQUATIC].into_iter().find_map(|rows| {
+        let i = rows
+            .binary_search_by_key(&(bottle, ingredient), |p| (p.0, p.1))
+            .ok()?;
+        Some(rows[i].2)
+    })
 }
 
 /// The stand accepts all registered bases as well as bottles with a dose.
@@ -107,7 +138,7 @@ pub(crate) fn bottle_meta(s: Stack) -> Option<u16> {
         return None;
     }
     let meta = u16::try_from(s.meta).ok()?;
-    launch::EFFECTS.binary_search_by_key(&meta, |b| b.0).ok()?;
+    effect_meta(meta)?;
     Some(meta)
 }
 
@@ -117,7 +148,12 @@ pub(crate) fn splash_meta(s: Stack) -> Option<u16> {
 }
 
 pub(crate) fn ingredient(s: Stack) -> bool {
-    s.meta == 0 && s.valid() && launch::BREWS.iter().any(|&(_, id, _)| id == s.id)
+    s.meta == 0
+        && s.valid()
+        && launch::BREWS
+            .iter()
+            .chain(AQUATIC)
+            .any(|&(_, id, _)| id == s.id)
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]

@@ -184,6 +184,20 @@ impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
         use rustcraft_survival::life::Creature;
         let mut affected = false;
+        if !items.supports_fish() {
+            use rustcraft_survival::alchemy::Effect;
+            // An earlier client cannot decode new enum values, even if
+            // the dose was taken before reconnecting.
+            self.explorer
+                .gear
+                .effects
+                .retain(|d| !matches!(d.effect, Effect::Nausea | Effect::WaterBreathing));
+            self.entities.retain(|e| {
+                let fish = matches!(e.body, Body::Creature(k) | Body::Young(k) if k.fish());
+                affected |= fish;
+                !fish
+            });
+        }
         if !items.supports_horses() {
             self.entities.retain(|e| {
                 if matches!(
@@ -234,7 +248,7 @@ impl Frame {
                     .any(|&s| !items.allows(s))
                 || self.furnace.as_ref().is_some_and(|f| smelting(f, items)))
         {
-            self.chat.push("Update RustCraft to see horses and use newer items. Some blocks appear as stone, cutters as read-only beds, notes as harp. Containers with newer items are read-only.".into());
+            self.chat.push("Update RustCraft to see horses and fish and use newer items. Some blocks appear as stone, cutters as read-only beds, notes as harp. Containers with newer items are read-only.".into());
             *warned = true;
         }
     }

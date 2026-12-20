@@ -123,6 +123,7 @@ impl Lake {
                 leads: &[],
                 village: None,
                 horses: None,
+                fish: None,
                 notes: &[],
                 listener: view.eye.to_array(),
                 view_yaw: 0.,

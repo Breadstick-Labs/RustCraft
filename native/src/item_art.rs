@@ -10,6 +10,15 @@ pub(crate) use slot::paint_slot;
 mod sprites;
 pub(crate) use sprites::{dyed_tack, open_bottle};
 
+// Grow downward only. Each row keeps all 16 historical tile addresses,
+// and the 1 MiB RGBA sheet stays below the mobile texture limits.
+pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1024];
+pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) as usize;
+
+pub(crate) fn sprite_uv(x: f32, y: f32) -> egui::Pos2 {
+    egui::pos2(x / SPRITE_SIZE[0] as f32, y / SPRITE_SIZE[1] as f32)
+}
+
 pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
 }
@@ -33,7 +42,10 @@ pub(crate) fn sprite_texture(ctx: &egui::Context) -> egui::TextureHandle {
     }
     let texture = ctx.load_texture(
         "Items",
-        egui::ColorImage::from_rgba_unmultiplied([256, 256], sprite_sheet().as_raw()),
+        egui::ColorImage::from_rgba_unmultiplied(
+            SPRITE_SIZE.map(|n| n as usize),
+            sprite_sheet().as_raw(),
+        ),
         egui::TextureOptions::NEAREST,
     );
     ctx.data_mut(|data| data.insert_temp(key, texture.clone()));
@@ -642,8 +654,8 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
     }
     let [x, y] = sprite_origin(s).map(|v| v as f32);
     let uv = Rect::from_min_size(
-        egui::pos2(x + 0.01, y + 0.01) / 256.,
-        egui::Vec2::splat(15.98 / 256.),
+        sprite_uv(x + 0.01, y + 0.01),
+        sprite_uv(15.98, 15.98).to_vec2(),
     );
     p.image(sprite_texture(p.ctx()).id(), r, uv, Color32::WHITE);
 }

@@ -90,6 +90,12 @@ impl Life {
     /// are resolved by the caller. Environmental losses have no owner.
     pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
         let id = e.id;
+        // Keep the markings on the short defeat animation. Losing the
+        // side channel here would also invalidate the whole client frame.
+        if let Some(crate::fish::Fish::Tropical(fish)) = self.fish_at(&e) {
+            self.defeated_patterns
+                .insert(id, (self.time + 4, fish.pattern));
+        }
         self.creature_loot(&e, looting);
         self.release_gear(&e, Some(looting));
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {

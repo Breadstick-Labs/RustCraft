@@ -325,6 +325,10 @@ Declare each actor before its first cue. Every actor needs an initial `pose`, ev
 | --- | --- |
 | `player NAME OUTFIT` | Choose `keeper`, `coast` or `grove`. |
 | `mob NAME KIND` or `young NAME KIND` | Cast an adult or young creature. Use `young` for the small slime and magma cube. |
+| `mob NAME Cod` or `mob NAME Salmon [size SIZE]` | Salmon come in `Small`, `Medium` and `Large`. |
+| `mob NAME Pufferfish [puff STATE]` | Choose `Calm`, `Warning` or `Full`. Change the silhouette during a shot with `recast`. |
+| `mob NAME TropicalFish preset PRESET` | For example, `mob Finn TropicalFish preset Blue_Tang`. Find the 22 names in `actors list`. |
+| `mob NAME TropicalFish pattern PATTERN base N accent N` | Use a pattern such as `Stripey` and two colors from 0 to 15 in the order shown in [Actors](item-studio.md#inspect-actors). |
 | `mob NAME Sheep [dye N] [shorn]` | Choose wool color 0–15 (default 0) and optionally remove the fleece. The same options work with `young`. |
 | `mob NAME Villager [biome REGION] [job ROLE]` | Set regional clothing and an adult trade, for example `mob Ellis Villager biome Taiga job Librarian`. A child takes a region only, as in `young Pip Villager biome Snowy`. |
 | `mob NAME ZombieVillager [biome REGION] [job ROLE]` | Keep the same clothing choices after infection. Use `young NAME ZombieVillager biome Taiga` for a child. |

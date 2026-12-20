@@ -89,6 +89,12 @@ impl Instance {
             .to_array();
     }
 
+    /// Offset phase by resident to avoid synchronized strokes in a school.
+    pub fn swim(&mut self, tick: u64, id: u64) {
+        let sequence = (tick % 20 + id.wrapping_mul(7) % 20) % 20;
+        self.stride = sequence as f32 * std::f32::consts::TAU / 20.;
+    }
+
     /// A cage has no motion history or gait. Its instance uses those
     /// attributes for the local pivot and scale in voxel.wgsl::creature.
     pub fn preview(at: Vec3, pivot: Vec3, scale: f32, yaw: f32, light: u8) -> Self {

@@ -23,6 +23,8 @@ mod effort_tests;
 #[cfg(test)]
 mod emerald_tests;
 #[cfg(test)]
+mod fish_tests;
+#[cfg(test)]
 mod fishing_tests;
 #[cfg(test)]
 mod gravity_tests;
@@ -661,6 +663,7 @@ impl Realm {
         };
         let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
+            fish: layer.life.fish_view(p.player.feet, &entities),
             horses: layer.life.horse_view(
                 p.player.feet,
                 &entities,

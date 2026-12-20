@@ -170,6 +170,7 @@ impl Brain {
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
                 Squid => self.squid(w, s),
+                TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
                 Zombie | Skeleton | Spider | CaveSpider | Creeper | Silverfish | Slime
                 | Enderman | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),

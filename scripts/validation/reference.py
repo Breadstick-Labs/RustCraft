@@ -218,7 +218,7 @@ def stack_meta(value):
     """Read the numeric variant from a legacy or downgrade-protected stack."""
     if isinstance(value, dict) and len(value) == 1:
         tag, number = next(iter(value.items()))
-        if tag in ("horse_item", "material"):
+        if tag in ("horse_item", "material", "aquatic_item"):
             value = number
     if type(value) is not int or not 0 <= value < 1 << 64:
         raise ValueError("Invalid stack metadata")

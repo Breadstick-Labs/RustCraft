@@ -64,7 +64,8 @@ fn style(meta: u16) -> Bottle {
         Strength => (6, [184, 63, 35], [b"..0..", b".000.", b"0.0.0", b".000."]),
         Slowness => (7, [91, 107, 162], [b"..0..", b"0.0.0", b".000.", b"..0.."]),
         Harming => (8, [142, 50, 159], [b"0...0", b".0.0.", b"..0..", b".0.0."]),
-        Hunger => (9, [144, 104, 39], [b".000.", b".0...", b".000.", b".0..."]),
+        WaterBreathing => (10, [34, 211, 173], [b".0..0", b"..00.", b"0..0.", b".00.."]),
+        Hunger | Nausea => (9, [144, 104, 39], [b".000.", b".0...", b".000.", b".0..."]),
     };
     let (grade, seal) = if dose.amplifier > 0 {
         (1, Seal::Strong)
@@ -84,6 +85,9 @@ fn style(meta: u16) -> Bottle {
 
 pub(super) fn tile(meta: u16) -> u32 {
     // The gap at 192..204 holds records and charcoal.
+    if alchemy::dose(meta).is_some_and(|d| d.effect == Effect::WaterBreathing) {
+        return 268 + u32::from(meta & 64 != 0) + 2 * u32::from(meta & 0x4000 != 0);
+    }
     let i = style(meta).index;
     if i < 16 { 176 + i } else { 204 + i - 16 }
 }
@@ -270,5 +274,5 @@ fn every_brew_has_the_art_of_its_actual_dose() {
         }
         assert!(art.insert(pixels), "same art on different brews, {meta}");
     }
-    assert_eq!(art.len(), 50);
+    assert_eq!(art.len(), 54);
 }

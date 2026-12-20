@@ -22,7 +22,7 @@ fn servings() -> Vec<Stack> {
             }
         }
     }
-    assert_eq!(seen.len(), 69);
+    assert_eq!(seen.len(), 73);
     for meta in seen {
         if meta & 0x4000 == 0 {
             result.push(Stack {
@@ -31,7 +31,7 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 49);
+    assert_eq!(result.len(), 55);
     result
 }
 
@@ -79,7 +79,11 @@ fn check_target(
                 _ => unreachable!(),
             }
         }
-        aim.direction = [0., -0.4, -0.9165151];
+        aim.direction = if kind.fish() {
+            [0., -0.4472136, -0.8944272]
+        } else {
+            [0., -0.4, -0.9165151]
+        };
         assert_eq!(life.animal_target(world, aim, None), Some(0), "{name}");
     }
     let snapshot = |l: &Life| {

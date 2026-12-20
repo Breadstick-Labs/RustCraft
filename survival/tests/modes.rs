@@ -73,7 +73,9 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 540);
+    assert_eq!(creative::PALETTE.len(), 577);
+    assert_eq!(creative::PALETTE[540], (383, 121));
+    assert_eq!(creative::PALETTE[576], (521, 3));
     for i in 0..9 {
         assert_eq!(creative::PALETTE[531 + i], (150, i as u16));
     }

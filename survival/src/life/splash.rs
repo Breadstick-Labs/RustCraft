@@ -19,6 +19,14 @@ fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     Some((dose, instant))
 }
 impl Alchemy {
+    pub(super) fn clear_creature(&mut self, id: u64) {
+        self.affected.remove(&id);
+    }
+
+    pub(super) fn sting(&mut self, id: u64, poison: Dose) {
+        add_effect(self.affected.entry(id).or_default(), poison);
+    }
+
     pub(super) fn grant_regeneration(&mut self, id: u64, ticks: u16) {
         add_effect(
             self.affected.entry(id).or_default(),

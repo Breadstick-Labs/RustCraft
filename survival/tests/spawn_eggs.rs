@@ -26,7 +26,7 @@ fn aim() -> Aim {
 #[test]
 fn eggs_and_the_empty_cage_are_available_to_creative_players() {
     let found: Vec<_> = creative::search("spawn egg").collect();
-    assert_eq!(found.len(), 23);
+    assert_eq!(found.len(), 27);
     assert_eq!(item(383).unwrap().limit, 64);
     assert_eq!(labels::name(Some(egg(91))), "Sheep Spawn Egg");
     let index = creative::PALETTE
@@ -95,7 +95,9 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
         assert!(ids.insert(species.meta));
         let held = egg(species.meta.into());
         assert!(held.valid());
-        if species.kind != Creature::Horse {
+        if species.kind.fish() {
+            assert_eq!(configured(species.spawner).unwrap().kind, Creature::Squid);
+        } else if species.kind != Creature::Horse {
             assert_eq!(configured(species.spawner).unwrap().kind, species.kind);
         }
         assert_eq!(from_meta(held.meta).unwrap().kind, species.kind);
@@ -122,7 +124,7 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
         actor.pack.items.belt[0] = None;
         let to_mob = Aim {
             feet: [0.5, 116., 3.5],
-            direction: [0., -0.4, -1.],
+            direction: [0., if species.kind.fish() { -0.49 } else { -0.4 }, -1.],
             hit: None,
             ..aim()
         };

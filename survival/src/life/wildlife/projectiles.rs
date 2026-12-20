@@ -7,6 +7,7 @@ pub(super) enum Action {
     Egg(Point),
     Blast(u64, Cell, u8),
     Strike(u64, Mob),
+    Sting(Mob, Mob),
     Missile(Point, Point, bool),
     NetherShot(Point, Point, u16),
 }
@@ -169,6 +170,7 @@ impl Life {
     pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
         for action in actions {
             match action {
+                Action::Sting(target, source) => self.sting(target, source),
                 Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),
                 Action::Snow([x, y, z]) => {
                     if w.get(x, y, z) == Block::Air && w.get(x, y - 1, z).is_solid() {

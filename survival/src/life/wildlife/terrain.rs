@@ -82,6 +82,7 @@ impl Mob {
     pub(super) fn height(self) -> f32 {
         use Creature::*;
         let adult = match self.kind {
+            kind if kind.fish() => return schools::dimensions(kind, self.appearance).1,
             Horse => return horses::height(self.young),
             Enderman => 2.7,
             _ if self.kind == Villager || self.infected => {
@@ -107,6 +108,7 @@ impl Mob {
                     0.3
                 }
             }
+            kind if kind.fish() => schools::dimensions(kind, self.appearance).0,
             Horse => horses::radius(self.young),
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
@@ -221,6 +223,7 @@ impl Entity {
         };
         Some(Mob {
             infected: self.zombie_villager().is_some(),
+            appearance: self.fleece,
             ..Mob::unowned(kind, self.at, young)
         })
     }

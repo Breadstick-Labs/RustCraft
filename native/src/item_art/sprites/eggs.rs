@@ -9,6 +9,10 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
     use Creature::*;
     if egg.infected(){return (210,[104,143,65]);}
     match egg.kind {
+        TropicalFish=> (264, [245, 123, 42]),
+        Cod         => (265, [204, 178, 125]),
+        Salmon      => (266, [202, 74, 68]),
+        Pufferfish  => (267, [252, 199, 53]),
         Pig         => (95, [246, 161, 165]),
         Sheep       => (117, [244, 241, 231]),
         Horse       => (220, [169, 91, 51]),
@@ -57,6 +61,29 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
     let side = x.min(15 - x);
     let band = y + usize::from(side <= 4);
     match kind {
+        TropicalFish => match (side, band) {
+            (4 | 7, 5..=8) | (5.., 10..=11) => [252, 242, 212],
+            (3 | 6, 6..=8) | (5.., 9 | 12) => [56, 51, 63],
+            _ => base,
+        },
+        Cod => match (side, band) {
+            (4.., 9..=12) => [244, 223, 176],
+            (4 | 6, 4 | 7) | (5, 5) => [82, 59, 42],
+            (_, 3..=5 | 8) => [147, 118, 85],
+            _ => base,
+        },
+        Salmon => match (side, band) {
+            (_, 1..=5 | 12..) => [54, 102, 98],
+            (5 | 7, 4..=7) => [42, 64, 61],
+            (4.., 8) => [243, 157, 123],
+            _ => base,
+        },
+        Pufferfish => match (side, band) {
+            (_, 10..) => [255, 241, 190],
+            (4 | 7, 5 | 8) | (5, 3 | 6) => [70, 85, 89],
+            (_, 3 | 7 | 9) => [184, 122, 64],
+            _ => base,
+        },
         // Chestnut shell with a pale forehead blaze, flank dapples and a dark nose.
         Horse => match (side, y) {
             (6.., 2..=5) | (7, 6..=9) | (3, 8..=9) | (4, 9) => [247, 218, 174],
@@ -197,7 +224,13 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
     for (i, &w) in widths.iter().enumerate() {
         let y = i + top;
         for (x, pixel) in c.pixels[y].iter_mut().enumerate().take(8 + w).skip(8 - w) {
-            let dye = if egg.infected() {
+            let dye = if kind.fish() && y >= 11 {
+                if y == 11 {
+                    [102, 193, 231]
+                } else {
+                    [43, 120, 192]
+                }
+            } else if egg.infected() {
                 match (x.min(15 - x), y) {
                     (5.., 5) => [49, 56, 35],
                     (5, 6) => [249, 170, 76],
@@ -232,6 +265,11 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
         c.pixels[y][15 - x] = Some(shade(color, 201));
     };
     match kind {
+        Pufferfish => {
+            pair(4, 4, [201, 156, 45]);
+            pair(3, 9, [83, 184, 200]);
+            pair(4, 9, [103, 208, 214]);
+        }
         Cow | Mooshroom => {
             pair(3, 3, [199, 188, 165]);
             pair(3, 4, [161, 144, 114]);
@@ -310,7 +348,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [3, 13, 7]);
+    assert_eq!(sizes, [3, 17, 7]);
 }
 
 #[test]

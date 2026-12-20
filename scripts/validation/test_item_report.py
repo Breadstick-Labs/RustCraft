@@ -34,8 +34,9 @@ class ItemReportTests(unittest.TestCase):
         header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 1792, 168)
         for name in ("terrain.png", "sprites.png", "studio.png", "sheet-01.png",
                      "night-01.png", "states-01.png"):
-            (folder / name).write_bytes(header)
-            files[name] = hashlib.sha256(header).hexdigest()
+            png = header[:16] + struct.pack(">II", 256, 256) if name == "sprites.png" else header
+            (folder / name).write_bytes(png)
+            files[name] = hashlib.sha256(png).hexdigest()
         for group in report.GROUPS:
             states = group == "states"
             width = 448 if states else 896
@@ -180,6 +181,21 @@ class ItemReportTests(unittest.TestCase):
             self.assertEqual(self.check(), 1)
             obj[key] = old
         self.assertEqual(self.check(), 0)
+
+    def test_sprite_growth_preserves_the_original_indices_and_requires_every_new_tile(self):
+        name = "sprites.png"
+        path = self.new / name
+        header = path.read_bytes()[:16] + struct.pack(">II", 256, 1024)
+        path.write_bytes(header)
+        self.manifest["files"][name] = hashlib.sha256(header).hexdigest()
+        with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
+            self.check()
+        hashes = self.manifest["tile_sha256"]
+        hashes.update({f"sprite:{i}": "d"*64 for i in range(256, 1024)})
+        self.assertEqual(self.check(), 0)
+        del hashes["sprite:256"]
+        with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
+            self.check()
 
     def test_rejects_duplicate_missing_and_out_of_bounds_rows(self):
         for group, key, value in [

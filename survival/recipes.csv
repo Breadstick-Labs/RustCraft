@@ -339,3 +339,4 @@ WL06,shaped,3,2,150:5:6,Nether Brick Wall,112:0:1 | 112:0:1 | 112:0:1 / 112:0:1 
 WL07,shaped,3,2,150:6:6,Red Nether Brick Wall,134:0:1 | 134:0:1 | 134:0:1 / 134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | Red Nether Bricks | Red Nether Bricks / Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
 WL08,shaped,3,2,150:7:6,Sandstone Wall,24:0:1 | 24:0:1 | 24:0:1 / 24:0:1 | 24:0:1 | 24:0:1,Sandstone | Sandstone | Sandstone / Sandstone | Sandstone | Sandstone
 WL09,shaped,3,2,150:8:6,Stone Brick Wall,98:0:1 | 98:0:1 | 98:0:1 / 98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks / Stone Bricks | Stone Bricks | Stone Bricks
+SH01,furnace,,,517:0:1,Cooked Salmon,516:0:1,Raw Salmon

@@ -19,7 +19,7 @@ const AIM: Aim = Aim {
 #[test]
 fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
     let mut w = World::new(176);
-    for &(meta, _, _, _) in launch::EFFECTS {
+    for &(meta, _, _, _) in launch::EFFECTS.iter().chain(BREATHING) {
         let thrown = meta & 0x4000 != 0;
         for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
             let key = format!("{mode:?}/{meta}");

@@ -45,7 +45,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 40);
+    assert_eq!(SMELTING.len(), 41);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),

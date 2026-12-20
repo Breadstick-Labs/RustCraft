@@ -12,12 +12,18 @@ pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
     }
     let kind = egg.kind;
     let small = matches!(kind, Creature::Slime | Creature::MagmaCube) && mix(roll) & 1 == 1;
-    Mob::unowned(kind, feet, small)
+    let mut mob = Mob::unowned(kind, feet, small);
+    if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
+        mob.appearance = fish.appearance();
+    }
+    mob
 }
 
 impl Life {
     pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
-        if mob.kind == Creature::Horse {
+        if let Some(fish) = crate::fish::Fish::draw(mob.kind, mix(roll)) {
+            self.fish_arrival(mob.at, fish, 3, false);
+        } else if mob.kind == Creature::Horse {
             self.wild_horse(mob.at, mob.young, roll);
         } else if mob.infected {
             self.infected_arrival(w, mob, roll);
@@ -154,9 +160,8 @@ impl Life {
             } else if !self.change(w, hit, egg.spawner) {
                 return;
             }
-            if egg.kind == Creature::Horse {
-                self.spawner_ticks
-                    .insert(hit, Countdown::Horse { horse: 20 });
+            if egg.kind == Creature::Horse || egg.kind.fish() {
+                self.spawner_ticks.insert(hit, Countdown::set(egg.kind, 20));
             }
             if egg.infected() {
                 self.recovery.cages.insert(hit);

@@ -69,6 +69,25 @@ impl ViewMode {
     }
 }
 
+// Roll only the projection. Ease in and out over one second so a dose
+// does not jerk the view or alter the aim ray or the saved player pose.
+fn nausea_roll(remaining: u16, fraction: f32) -> f32 {
+    let left = (f32::from(remaining) - fraction.clamp(0., 1.)).max(0.);
+    let envelope = (left.min(300. - left) / 20.).clamp(0., 1.);
+    (left * std::f32::consts::TAU / 60.).sin() * 0.022 * envelope
+}
+
+#[test]
+fn aquatic_meal_roll_is_bounded_and_eases_to_rest() {
+    assert_eq!(nausea_roll(300, 0.), 0.);
+    assert_eq!(nausea_roll(1, 1.), 0.);
+    assert!(nausea_roll(75, 0.) > 0.02);
+    assert!(nausea_roll(45, 0.) < -0.02);
+    for t in 0..=300 {
+        assert!(nausea_roll(t, 0.5).abs() <= 0.022);
+    }
+}
+
 // Smooth only the rendered translation. Look input, collisions and saves always
 // use the latest simulation state. Never sweep the camera through a discontinuity.
 fn camera_offset(previous: [f32; 3], current: [f32; 3], elapsed: f32) -> glam::Vec3 {
@@ -248,13 +267,14 @@ impl Desktop {
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
-        let (local, ropes, patients, mounts);
-        let (courting, leads, village, horses) = if self.online.playing {
+        let (local, ropes, patients, mounts, shoal);
+        let (courting, leads, village, horses, fish) = if self.online.playing {
             (
                 &self.remote.courting,
                 &self.remote.leads,
                 &self.remote.village,
                 &self.remote.horses,
+                &self.remote.fish,
             )
         } else {
             local = self.life.courting_animals(entities);
@@ -267,7 +287,8 @@ impl Desktop {
             mounts = self
                 .life
                 .horse_view(self.player.feet, entities, &self.explorer, []);
-            (&local, &ropes, &patients, &mounts)
+            shoal = self.life.fish_view(self.player.feet, entities);
+            (&local, &ropes, &patients, &mounts, &shoal)
         };
         self.renderer
             .renderer
@@ -285,6 +306,7 @@ impl Desktop {
                     leads,
                     village: Some(village),
                     horses: Some(horses),
+                    fish: Some(fish),
                     notes: &self.life.notes,
                     listener: self.player.feet,
                     view_yaw: self.player.yaw,
@@ -395,8 +417,22 @@ impl Desktop {
             260.,
         );
         // Roll around the sight line so the crosshair still points at the target.
+        let mut roll = self.walking_motion().x * 0.006;
+        if self.prefs.view_bobbing
+            && self.view_mode == ViewMode::FirstPerson
+            && let Some(dose) = self
+                .explorer
+                .gear
+                .effects
+                .iter()
+                .find(|d| d.effect == rustcraft_survival::alchemy::Effect::Nausea)
+        {
+            let phase = (self.tick % super::play::STEPS_PER_TICK) as f32
+                / super::play::STEPS_PER_TICK as f32;
+            roll += nausea_roll(dose.ticks, phase);
+        }
         projection
-            * glam::Mat4::from_rotation_z(self.walking_motion().x * 0.006)
+            * glam::Mat4::from_rotation_z(roll)
             * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y)
     }
 

@@ -11,10 +11,12 @@ const ISO: [f32; 2] = [PI + PI / 4., PI / 6.];
 
 pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
     // A higher, straighter view lets the dragon's far wing clear the shoulder.
-    let angle = if actor == Actor::Dragon {
-        [PI - 0.44, 0.50]
-    } else {
-        [PI - 0.70, 0.22]
+    let angle = match actor {
+        Actor::Dragon => [PI - 0.44, 0.50],
+        Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Pufferfish(_))) => [PI + 0.64, 0.34],
+        // Show the markings down one flank and leave room for the tail.
+        Actor::Mob(Mob::Fish(_)) => [PI + 1.1, 0.34],
+        _ => [PI - 0.70, 0.22],
     };
     [
         ("Angle", angle),
@@ -34,6 +36,7 @@ pub(super) struct Display {
     pub parallel: bool,
     pub frame: u32,
     pub walk: bool,
+    pub swim: bool,
     pub curing: bool,
     pub gear: rustcraft_survival::life::horses::Tack,
     pub field: bool,
@@ -51,6 +54,7 @@ impl Display {
             parallel: false,
             frame: 0,
             walk: false,
+            swim: false,
             curing: false,
             gear: Default::default(),
             field: false,
@@ -70,6 +74,15 @@ impl Display {
             match opt {
                 "young" if !young => young = true,
                 "shorn" => appearance.push_str(" shorn"),
+                "size" | "puff" | "preset" | "pattern" | "base" | "accent"
+                    if matches!(display.actor, Actor::Mob(Mob::Fish(_))) =>
+                {
+                    let value = opts
+                        .next()
+                        .filter(|s| s.split_whitespace().count() == 1)
+                        .context("Choose a value from actors list")?;
+                    appearance.push_str(&format!(" {opt} {value}"));
+                }
                 "saddle" if display.actor.name() == "Horse" && display.gear.saddle.is_none() => {
                     display.gear.saddle = Some(rustcraft_survival::Stack::one(329));
                 }
@@ -122,6 +135,9 @@ impl Display {
                 }
                 "field" if !display.field => display.field = true,
                 "night" if !display.night => display.night = true,
+                "swim" if !display.swim && matches!(display.actor, Actor::Mob(Mob::Fish(_))) => {
+                    display.swim = true
+                }
                 "walk" if !display.walk && display.actor.walks() => display.walk = true,
                 "curing" if !display.curing && display.actor.infected() => display.curing = true,
                 "frame" if !frame => {
@@ -167,7 +183,7 @@ impl Display {
     }
 
     pub fn fixed_angle(self) -> bool {
-        self.walk || self.curing || self.actor == Actor::Dragon
+        self.walk || self.swim || self.curing || self.actor == Actor::Dragon
     }
 
     fn orbit(self) -> f32 {
@@ -188,8 +204,17 @@ impl Display {
         let mut mesh = vec![];
         let ornate = stage.gpu.actors.ornate;
         let mut horses = rustcraft_survival::life::horses::HorseView::default();
+        let mut fish = rustcraft_survival::life::schools::FishView::default();
+        if let Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Tropical(t))) = self.actor {
+            fish.patterns.push((life.entities[0].id, t.pattern));
+        }
         if let Some(entity) = life.entities.first() {
-            crate::avatars::append_entity(&mut mesh, entity, ornate);
+            if let Actor::Mob(Mob::Fish(animal)) = self.actor {
+                crate::avatars::CreatureModel::Fish(animal)
+                    .append_with_style(&mut mesh, entity.at, ornate);
+            } else {
+                crate::avatars::append_entity(&mut mesh, entity, ornate);
+            }
             if self.actor.name() == "Horse" {
                 let look = rustcraft_survival::life::horses::Appearance {
                     id: entity.id,
@@ -242,6 +267,21 @@ impl Display {
             crate::avatars::append_entity(&mut mesh, &adult, ornate);
             (lo, hi) = bounds(&mesh);
         }
+        // Keep size and inflation visible instead of refitting each form.
+        if let Actor::Mob(Mob::Fish(animal)) = self.actor {
+            use rustcraft_survival::fish::{Fish, Puff, Size};
+            let largest = match animal {
+                Fish::Salmon(_) => Fish::Salmon(Size::Large),
+                Fish::Pufferfish(_) => Fish::Pufferfish(Puff::Full),
+                _ => animal,
+            };
+            if largest != animal {
+                mesh.clear();
+                crate::avatars::CreatureModel::Fish(largest)
+                    .append_with_style(&mut mesh, [0.; 3], ornate);
+                (lo, hi) = bounds(&mesh);
+            }
+        }
         let (center, radius) = if self.actor == Actor::Dragon {
             // Hold the camera on the torso. The eight-block wings reach
             // farther as they flap, so reserve space for the whole cycle.
@@ -277,12 +317,18 @@ impl Display {
                     leads: &[],
                     village: self.curing.then_some(&village),
                     horses: Some(&horses),
+                    fish: Some(&fish),
                     notes: &[],
                     listener: [0.; 3],
                     view_yaw: 0.,
                     encounter: view,
                     furnishings: &life.furnishings,
-                    tick: life.time,
+                    tick: life.time
+                        + if matches!(self.actor, Actor::Mob(Mob::Fish(_))) {
+                            u64::from(self.frame)
+                        } else {
+                            0
+                        },
                     world: &stage.world,
                 },
             );

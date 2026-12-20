@@ -69,6 +69,7 @@ def validate_body_paths(cases):
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
     short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
+    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish"))
     wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse"}
     for key, row in rows.items():
         kind, form = key.split("/")

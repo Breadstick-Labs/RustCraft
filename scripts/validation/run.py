@@ -87,8 +87,9 @@ def validate_content(cases, items, recipes):
     for row in items:
         key = row["id"]
         name = row.get("reference_name") or row["name"]
-        # Modern block names disambiguate the frozen reference's two aliases.
-        display = {"67": "Cobblestone Stairs", "112": "Nether Bricks"}.get(key, name)
+        # Modern block and fish names disambiguate the frozen reference.
+        display = {"67": "Cobblestone Stairs", "112": "Nether Bricks",
+                   "349": "Raw Cod", "350": "Cooked Cod"}.get(key, name)
         expect(cases["item"][key], f"item/{key}", name=display, limit=int(row["max_stack"]),
                durability=int(row["max_damage_value"]), fuel=int(row["fuel_ticks"]))
         if int(row["fuel_ticks"]):
@@ -100,6 +101,9 @@ def validate_content(cases, items, recipes):
         # Tag new stacks so older readers cannot silently discard them.
         if item in (417, 418, 419, 512, 513, 514) or (item, meta) == (383, 100):
             output_meta = {"horse_item": meta}
+        elif (515 <= item <= 522 or (item == 383 and 121 <= meta <= 124)
+              or (item == 373 and meta in (8205, 8269, 16397, 16461))):
+            output_meta = {"aquatic_item": meta}
         elif item in (149, 150):
             output_meta = {"material": meta}
         else:
@@ -381,12 +385,12 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375",
+        "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
         "wake": "use walk damage broken leave unsafe",
-        "cooked": "Chicken Pig Cow Mooshroom",
+        "cooked": "Chicken Pig Cow Mooshroom Cod Salmon",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
                       "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire DragonEgg"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",
@@ -520,8 +524,8 @@ def validate_species(cases, world):
     # of valid IDs would otherwise attach the wrong article to each case.
     aliases = {"PigZombie": "Pigman", "LavaSlime": "MagmaCube", "EnderDragon": "Dragon",
                "MushroomCow": "Mooshroom", "SnowMan": "SnowGolem"}
-    # Preserve the frozen launch records. Horses use their own spawn egg metadata.
-    roster = {"Horse": 100}
+    # Preserve the frozen launch records. New animals use their own spawn egg metadata.
+    roster = {"Horse": 100, "TropicalFish": 121, "Cod": 122, "Salmon": 123, "Pufferfish": 124}
     for row in world:
         if row["registry"] == "entity" and row["launch_role"] == "reachable mob type":
             name = row["reference_name"]
@@ -645,7 +649,7 @@ def validate(cases):
     require("brew", cases["brew"].keys(),
             (f"{bottle}/{ingredient}" for bottle, facts in cases["bottle"].items()
              for ingredient in facts["ingredients"]))
-    if len(cases["bottle"]) != 69 or len(cases["brew"]) != 156:
+    if len(cases["bottle"]) != 73 or len(cases["brew"]) != 161:
         raise ValueError("unexpected bottle or brewing transition count")
     for key, facts in cases["brew"].items():
         if str(facts["output"]) not in cases["bottle"]:

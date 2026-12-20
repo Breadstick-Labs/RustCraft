@@ -109,6 +109,10 @@ fn line(r: &Realm) -> Result<u64> {
     Ok(first.nibble)
 }
 
+fn catch(s: Stack) -> bool {
+    matches!(s.id, 349 | 515 | 516 | 518) && s.meta == 0
+}
+
 fn fish(f: &Frame) -> u16 {
     let items = &f.explorer.pack.items;
     items
@@ -116,7 +120,7 @@ fn fish(f: &Frame) -> u16 {
         .iter()
         .chain(&items.bag)
         .flatten()
-        .filter(|s| s.id == 349)
+        .filter(|s| catch(**s))
         .map(|s| u16::from(s.count))
         .sum()
 }
@@ -142,12 +146,12 @@ fn check(r: &Realm, caught: bool, ground_at: Option<u64>, counts: [u16; 2]) -> R
         let mut drops = f
             .entities
             .iter()
-            .filter(|e| matches!(e.body, Body::Drop(s) if s.id == 349));
+            .filter(|e| matches!(e.body, Body::Drop(s) if catch(s)));
         let drop = drops.next();
         assert!(drops.next().is_none());
         assert_eq!(drop.map(|_| f.simulation_clock), ground_at);
         if let Some(e) = drop {
-            assert!(matches!(e.body, Body::Drop(s) if s == Stack::one(349)));
+            assert!(matches!(e.body, Body::Drop(s) if catch(s) && s.count == 1));
             assert_eq!(*id.get_or_insert(e.id), e.id);
         }
     }

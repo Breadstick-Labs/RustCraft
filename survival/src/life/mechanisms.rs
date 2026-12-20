@@ -293,12 +293,18 @@ impl Life {
                 } => self.displaced_harvest(w, at, block, direction),
                 Effect::Dispense {
                     at,
-                    item: id @ 325..=327,
+                    item: id @ (325..=327 | 519..=522),
                     direction,
-                    ..
+                    meta,
                 } if direction != [0; 3] => {
                     let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
-                    if let Some(result) = self.use_bucket(w, at, id) {
+                    let bucket = Stack { id, meta, count: 1 };
+                    let result = if bucket.fish_item() {
+                        self.release_fish(w, at, bucket)
+                    } else {
+                        self.use_bucket(w, at, id)
+                    };
+                    if let Some(result) = result {
                         let limit = crate::item(result).map_or(1, |d| d.limit);
                         if !self.machines.load_dispenser(w, dispenser, result, 0, limit) {
                             self.drop_stack(center(at), Stack::one(result));
@@ -316,7 +322,7 @@ impl Life {
                             (0..HEIGHT as i32).contains(&q[1]) && !super::at(w, *q).is_solid()
                         })
                         .unwrap_or(dispenser);
-                        self.drop_stack(center(eject), Stack::one(id));
+                        self.drop_stack(center(eject), bucket);
                     }
                 }
                 Effect::Dispense {
@@ -334,7 +340,9 @@ impl Life {
                     direction,
                 } if direction != [0; 3] => {
                     if let Some(egg) = crate::eggs::from_meta(meta) {
-                        if !self.hatch_at(w, egg, at, direction) && egg.kind == Creature::Horse {
+                        if !self.hatch_at(w, egg, at, direction)
+                            && (egg.kind == Creature::Horse || egg.kind.fish())
+                        {
                             self.drop_stack(
                                 loose_outlet(w, at, direction),
                                 Stack {

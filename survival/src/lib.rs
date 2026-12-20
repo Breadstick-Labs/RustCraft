@@ -5,6 +5,7 @@ pub mod eggs;
 pub mod encounter;
 pub mod environment;
 pub mod eyes;
+pub mod fish;
 mod furnace;
 pub mod furnishings;
 mod interaction;

@@ -318,7 +318,10 @@ fn a_full_snapshot_is_quiet_on_arrival_and_bounded_under_load() {
 
 #[test]
 fn voice_bank_is_bounded_varied_and_linear_through_the_real_mixer_path() {
-    for kind in ALL {
+    for kind in ALL
+        .into_iter()
+        .chain([Cod, Salmon, TropicalFish, Pufferfish])
+    {
         for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {
             let samples = |young, seed, gain| {
                 crate::audio::render(Tone {
@@ -421,4 +424,41 @@ fn treatment_and_recovery_sound_once_without_echoes_after_rejoin_or_reload() {
     view.dizzy.push(e.id);
     hear(&mut a, &e, 99, 1., &view);
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn aquatic_voices_are_quiet_at_rest_and_respond_to_flops_and_inflation() {
+    for kind in [Cod, Salmon, TropicalFish, Pufferfish] {
+        let mut e = resident(Body::Creature(kind));
+        let mut scene = Nearby::default();
+        e.fleece = 0;
+        for t in 0..400 {
+            e.at[0] = 0.01 * t as f32;
+            assert!(listen(&mut scene, &e, t).is_none());
+        }
+        e.at[0] += 0.24;
+        e.at[1] += 0.36;
+        assert_eq!(listen(&mut scene, &e, 400).unwrap().sound, Sound::Motion);
+        if kind == Pufferfish {
+            let mut previous = 400;
+            for (t, stage, sound) in [
+                (430, 1, Sound::Inflate),
+                (470, 2, Sound::Inflate),
+                (535, 1, Sound::Deflate),
+                (575, 0, Sound::Deflate),
+            ] {
+                for step in previous + 1..t {
+                    assert!(listen(&mut scene, &e, step).is_none());
+                }
+                previous = t + 1;
+                e.fleece = stage;
+                let v = listen(&mut scene, &e, t).unwrap();
+                assert_eq!(v.sound, sound);
+                let samples = render(v, 1.);
+                assert!(samples.iter().all(|s| s.abs() <= 0.31));
+                assert!(samples.iter().any(|s| s.abs() > 0.01));
+                assert!(listen(&mut scene, &e, t + 1).is_none());
+            }
+        }
+    }
 }

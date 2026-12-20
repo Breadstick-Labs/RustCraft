@@ -457,7 +457,7 @@ mod tests {
         for entry in entries {
             assert!(entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some());
             if let Some(tile) = entry.tiles.sprite {
-                assert!(tile < 256);
+                assert!((tile as usize) < item_art::SPRITE_TILES);
             }
             if let Some(tiles) = entry.tiles.terrain {
                 assert!(tiles.iter().all(|&t| t < 384));

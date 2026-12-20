@@ -34,6 +34,12 @@ struct MaterialData {
     material: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FishData {
+    aquatic_item: u64,
+}
+
 impl Serialize for Stack {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let Self { id, meta, count } = *self;
@@ -48,6 +54,13 @@ impl Serialize for Stack {
             StoredStack {
                 id,
                 meta: MaterialData { material: meta },
+                count,
+            }
+            .serialize(serializer)
+        } else if serializer.is_human_readable() && self.fish_item() {
+            StoredStack {
+                id,
+                meta: FishData { aquatic_item: meta },
                 count,
             }
             .serialize(serializer)
@@ -66,6 +79,7 @@ impl<'de> Deserialize<'de> for Stack {
             Value(u64),
             Horse(HorseData),
             Material(MaterialData),
+            Fish(FishData),
         }
         let human = de.is_human_readable();
         let StoredStack { id, meta, count } = if human {
@@ -84,6 +98,7 @@ impl<'de> Deserialize<'de> for Stack {
                 Data::Value(n) => *n,
                 Data::Horse(d) => d.horse_item,
                 Data::Material(d) => d.material,
+                Data::Fish(d) => d.aquatic_item,
             },
             count,
         };
@@ -96,6 +111,11 @@ impl<'de> Deserialize<'de> for Stack {
             || (human && stack.guarded_material() && !stack.valid())
         {
             return Err(D::Error::custom("Invalid material stack"));
+        }
+        if (matches!(meta, Data::Fish(_)) && !stack.fish_item())
+            || (stack.fish_item() && !stack.valid())
+        {
+            return Err(D::Error::custom("Invalid aquatic item"));
         }
         Ok(stack)
     }
@@ -110,18 +130,28 @@ pub enum ItemSet {
     Shapes,
     Horses,
     Cutters,
+    Walls,
     #[default]
     Current,
 }
 
 impl ItemSet {
     pub fn supports_horses(self) -> bool {
-        matches!(self, Self::Current | Self::Cutters | Self::Horses)
+        matches!(
+            self,
+            Self::Current | Self::Walls | Self::Cutters | Self::Horses
+        )
+    }
+
+    pub fn supports_fish(self) -> bool {
+        matches!(self, Self::Current)
     }
 
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.fish_item() => false,
+            Self::Walls => true,
             _ if stack.id == 150 => false,
             Self::Cutters => true,
             _ if stack.id == 149 => false,
@@ -135,6 +165,12 @@ impl ItemSet {
 }
 
 impl Stack {
+    pub fn fish_item(self) -> bool {
+        matches!(self.id, crate::fish::REEF..=crate::fish::PUFFER_BUCKET)
+            || self.id == 383 && matches!(self.meta, 121..=124)
+            || self.id == 373 && crate::alchemy::breathing_bottle(self.meta)
+    }
+
     // Only new material IDs. Do not relabel older stacks on resave.
     fn guarded_material(self) -> bool {
         matches!(self.id, 149 | 150)
@@ -142,7 +178,7 @@ impl Stack {
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
     pub(crate) fn guarded_item(self) -> bool {
-        self.horse_item() || self.guarded_material()
+        self.horse_item() || self.guarded_material() || self.fish_item()
     }
 
     fn horse_item(self) -> bool {
@@ -163,19 +199,19 @@ impl Stack {
     }
 
     pub fn spells(self) -> crate::enchant::Enchantments {
-        if self.id == 358 || Armor::from_item(self.id).is_some() {
+        if self.id == 358 || self.fish_item() || Armor::from_item(self.id).is_some() {
             return Default::default();
         }
         crate::enchant::Enchantments(self.meta >> 13)
     }
     pub fn damage(self) -> u16 {
-        if Armor::from_item(self.id).is_some() {
+        if self.fish_item() || Armor::from_item(self.id).is_some() {
             return 0;
         }
         (self.meta & 8191) as u16
     }
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
-        if Armor::from_item(self.id).is_some() {
+        if self.fish_item() || Armor::from_item(self.id).is_some() {
             return;
         }
         self.meta = u64::from(self.damage()) | (spells.0 << 13);
@@ -203,7 +239,11 @@ impl Stack {
             && (Armor::from_item(self.id).is_none()
                 || TackSlot::accepts(self) == Some(TackSlot::Armor))
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
-            && (self.id != 388 || self.meta == 0)
+            && (!matches!(self.id, 388 | crate::fish::REEF..=crate::fish::PUFFER) || self.meta == 0)
+            && (!matches!(
+                self.id,
+                crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
+            ) || crate::fish::Fish::release(self, 0).is_some())
             && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=150)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }

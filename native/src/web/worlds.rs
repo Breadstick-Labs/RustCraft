@@ -34,7 +34,7 @@ impl Record {
         let data = read_world(&path.to_string_lossy())
             .ok_or_else(|| io::Error::other("World no longer exists"))?;
         let record: Self = serde_json::from_str(&data)?;
-        record.info.check_horses()?;
+        record.info.check_animals()?;
         Ok(record)
     }
 

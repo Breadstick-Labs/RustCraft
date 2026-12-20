@@ -59,8 +59,9 @@ pub(crate) fn append(
 }
 
 fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
-    static MODELS: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
-    static OPEN: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
+    const COUNT: usize = item_art::SPRITE_TILES;
+    static MODELS: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
+    static OPEN: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
     let open = raised && stack.id == 373 && rustcraft_survival::life::consumable_stack(stack);
     let cache = if open { &OPEN } else { &MODELS };
     let [ox, oy] = item_art::sprite_origin(stack);

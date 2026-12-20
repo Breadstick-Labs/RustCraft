@@ -166,6 +166,7 @@ impl Life {
                 }
                 let (radius, height) = match e.body {
                     Body::Creature(kind) => match kind {
+                        kind if kind.fish() => schools::dimensions(kind, e.fleece),
                         Horse => (horses::radius(false), horses::height(false)),
                         Chicken | Silverfish => (0.25, 0.7),
                         Spider => (0.7, 0.9),

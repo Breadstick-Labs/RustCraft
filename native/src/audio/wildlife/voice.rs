@@ -70,6 +70,12 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Chicken => (300., [387., 451., 355.], [1040., 1780.], 0.32),
         Wolf => (286., [121., 352., 145.], [680., 1330.], 0.58),
         Villager => (465., [133., 159., 184.], [305., 1060.], 0.11),
+        Cod => (214., [126., 251., 201.], [486., 1002.], 0.69),
+        Salmon => (275., [174., 438., 246.], [537., 1050.], 0.79),
+        Pufferfish if sound == Sound::Inflate => (205., [117., 362., 612.], [615., 973.], 0.71),
+        Pufferfish if sound == Sound::Deflate => (272., [527., 326., 103.], [413., 794.], 0.76),
+        Pufferfish => (314., [208., 772., 162.], [705., 1690.], 0.56),
+        TropicalFish => (173., [427., 940., 562.], [1250., 2240.], 0.71),
         Squid => (362., [158., 378., 504.], [480., 1040.], 0.55),
         SnowGolem => (241., [395., 268., 155.], [1160., 3340.], 0.95),
         Zombie => (666., [76., 105., 64.], [494., 1100.], 0.34),
@@ -215,12 +221,13 @@ fn stride(voice: Voice, gain: f32, pitch: f32) -> Vec<f32> {
         Cow | Mooshroom => (117., 0.24, 0.041),
         Pig | Sheep => (186., 0.33, 0.029),
         Chicken | Spider | CaveSpider | Silverfish => (492., 0.76, 0.020),
+        Cod | Salmon | TropicalFish | Pufferfish => (348., 0.42, 0.024),
         Squid | Slime | MagmaCube => (246., 0.22, 0.035),
         Skeleton => (383., 0.41, 0.032),
         _ => (124., 0.67, 0.024),
     };
     let mut brush = Band::new(1160. * pitch, 1140.);
-    let wet = matches!(voice.kind, Squid | Slime | MagmaCube);
+    let wet = voice.kind.fish() || matches!(voice.kind, Squid | Slime | MagmaCube);
     let mut phase = 0.;
     (0..=2880)
         .map(|i| {

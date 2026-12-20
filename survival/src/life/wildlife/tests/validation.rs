@@ -13,8 +13,32 @@ mod water;
 mod yields;
 
 const SPECIES: &[Creature] = &[
-    Zombie, Sheep, Cow, Pig, Chicken, Mooshroom, Spider, Creeper, Wolf, Squid, Villager, SnowGolem,
-    Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube, Horse,
+    Zombie,
+    Sheep,
+    Cow,
+    Pig,
+    Chicken,
+    Mooshroom,
+    Spider,
+    Creeper,
+    Wolf,
+    Squid,
+    Villager,
+    SnowGolem,
+    Skeleton,
+    CaveSpider,
+    Silverfish,
+    Slime,
+    Enderman,
+    Blaze,
+    Ghast,
+    Pigman,
+    MagmaCube,
+    Horse,
+    TropicalFish,
+    Cod,
+    Salmon,
+    Pufferfish,
 ];
 
 // World ID, starting health and the bounds for an ordinary adult's drops.
@@ -44,6 +68,10 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Pigman => (57, 20, &[(367, 0, 1), (371, 0, 1)]),
         MagmaCube => (62, 16, &[]),
         Horse => (100, 30, &[(334, 0, 2)]),
+        TropicalFish => (121, 3, &[(351, 0, 1), (515, 1, 1)]),
+        Cod => (122, 3, &[(349, 1, 1), (351, 0, 1)]),
+        Salmon => (123, 3, &[(351, 0, 1), (516, 1, 1)]),
+        Pufferfish => (124, 3, &[(351, 0, 1), (518, 1, 1)]),
     }
 }
 
@@ -259,6 +287,10 @@ fn attention_changes_with_the_player_and_survives_a_checkpoint() {
                     | Mooshroom
                     | Wolf
                     | Squid
+                    | TropicalFish
+                    | Cod
+                    | Salmon
+                    | Pufferfish
                     | Villager
                     | SnowGolem
                     | Horse
@@ -293,7 +325,11 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
             let mut actor = Explorer::default();
             let aim = Aim {
                 feet: point(0, 2),
-                direction: [0., -0.5, -0.8660254],
+                direction: if kind.fish() {
+                    [0., -0.6, -0.8]
+                } else {
+                    [0., -0.5, -0.8660254]
+                },
                 ..aim(0.)
             };
             life.act(&mut w, &mut actor, aim, false, Some(Command::Attack));
@@ -348,6 +384,8 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
 fn cooked_loot_and_a_saddle_survive_a_reload_before_the_last_burn_tick() {
     let (_, mut w) = arena();
     for (kind, raw, cooked) in [
+        (Cod, 349, 350),
+        (Salmon, 516, 517),
         (Chicken, 365, 366),
         (Pig, 319, 320),
         (Cow, 363, 364),

@@ -158,8 +158,10 @@ fn load_or_create(
             "Invalid 3D checkpoint"
         );
         ensure!(
-            state.life.valid_horses() && state.other_life.values().all(Life::valid_horses),
-            "Invalid saved horse or equipment"
+            std::iter::once(&state.life)
+                .chain(state.other_life.values())
+                .all(|life| life.valid_horses() && life.valid_fish()),
+            "Invalid saved fish, horse or equipment"
         );
         let path = world_file(folder, state.generation, Dimension::Overworld);
         return Ok((World::load(&path)?, state));

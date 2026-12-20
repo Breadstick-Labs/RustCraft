@@ -129,6 +129,27 @@ fn creature(
             p = tail + mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * (p-tail);
         }
         local = vec3(pos.x, p * scale);
+    } else if joint >= 40u && joint <= 43u {
+        // Rigid motion keeps the colored markings attached to the flanks.
+        // Only the fork bends at its species-specific pivot.
+        let phase = stride + (camera.range_data.y - 1.) * 0.31415927;
+        if joint == 41u {
+            let hinge = f32(part >> 8u) / 1024.;
+            let tail = 0.44 * sin(phase - 1.12);
+            let rear = pos.z - hinge;
+            local.x = pos.x * cos(tail) - rear * sin(tail);
+            local.z = pos.x * sin(tail) + rear * cos(tail) + hinge;
+        }
+        let sway = 0.12 * sin(phase);
+        let x = local.x * cos(sway) - local.z * sin(sway);
+        local.z = local.x * sin(sway) + local.z * cos(sway);
+        local.x = x;
+        local.y += 0.009 * sin(phase);
+        if joint == 42u || joint == 43u {
+            let flipper = select(1., -1., joint == 42u);
+            local.z += 0.022 * cos(phase + flipper * 0.64);
+            local.y += 0.028 * sin(phase + flipper * 0.64);
+        }
     } else if joint < 28u {
         // Opposite diagonals of a quadruped pivot at the front/rear hips.
         // The biped pivots are on the center line at the hip or shoulder.
@@ -180,7 +201,7 @@ fn creature(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u;
     out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, joint == 254u);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

@@ -73,7 +73,7 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .into_iter()
         .chain([2; 21])
         .chain([20; 2])
-        .chain([2]);
+        .chain([2, 7]);
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
@@ -317,7 +317,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
             })
         })
         .collect();
-    assert_eq!(inputs.len(), 42);
+    assert_eq!(inputs.len(), 43);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -403,9 +403,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 41, 1723)
+                (0, 42, 1807)
             } else {
-                (1716, 48, 0)
+                (1800, 49, 0)
             }
         );
         record(
