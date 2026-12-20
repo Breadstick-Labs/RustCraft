@@ -46,8 +46,8 @@ fn previous_tiers_see_only_the_bottles_they_understand() {
     assert!(crate::supports_horses(ELIXIR_PROTOCOL));
     assert!(crate::supports_emeralds(ELIXIR_PROTOCOL));
     // The elixir palette ended at the slime block. Slots stay fixed
-    // as new protocols append families. The oak door stacked
-    // to one in that palette, unlike today's full Creative stack.
+    // as new protocols append families. Oak signs and doors each
+    // occupied one slot with a single item before their stack limits grew.
     const ELIXIR_SLOTS: u16 = 997;
     assert_eq!(
         rustcraft_survival::creative::key(usize::from(ELIXIR_SLOTS - 1)),
@@ -55,10 +55,15 @@ fn previous_tiers_see_only_the_bottles_they_understand() {
     );
     for (slot, stack, _) in rustcraft_survival::creative::search("") {
         assert!(ItemSet::Current.allows(stack));
-        let legacy = if stack.id == 324 {
-            Stack::one(324)
-        } else {
-            stack
+        let legacy = match slot {
+            180 | 181 => {
+                let (id, count) = if slot == 180 { (323, 16) } else { (324, 64) };
+                let single = Stack::one(id);
+                assert_eq!(stack, Stack { count, ..single });
+                assert!(ItemSet::Elixirs.allows(single) && ItemSet::Quarry.allows(single));
+                single
+            }
+            _ => stack,
         };
         let palette = (slot < ELIXIR_SLOTS).then_some(legacy);
         assert_eq!(ItemSet::Elixirs.palette(slot.into()), palette, "{slot}");
