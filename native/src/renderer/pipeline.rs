@@ -2,7 +2,7 @@
 use super::{actors::MAX_OFFSETS, camera::CameraUniform, debris::Chip, motion::Instance};
 use crate::{
     contact::Contacts,
-    terrain::{ColumnVertex, Vertex},
+    terrain::{ColumnQuad, Vertex},
 };
 use eframe::egui_wgpu::RenderState;
 use wgpu::util::DeviceExt;
@@ -235,10 +235,12 @@ impl Pipelines {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &chip_attrs,
         }];
-        let column_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint8x4, 2 => Uint16x2];
+        let column_attrs = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
+        ];
         let column_layout = [wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ColumnVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            array_stride: std::mem::size_of::<ColumnQuad>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
             attributes: &column_attrs,
         }];
         let program = Program {

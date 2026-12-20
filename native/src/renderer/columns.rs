@@ -1,14 +1,13 @@
 //! Resident terrain, column visibility and lighting sampled by nearby actors.
 
-use crate::terrain::{ColumnVertex, Vertex};
+use crate::terrain::{ColumnQuad, Vertex};
 use glam::{Mat4, Vec3, Vec4};
 use rustcraft_voxel::{ChunkPos, HEIGHT, WIDTH};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
-// Reuse one index pattern for every terrain column. Larger meshes bind their
-// next vertex slice and start the pattern again.
-const QUADS_PER_BATCH: u32 = 4096;
+// Every instance uses the same winding and diagonal as the emitted face.
+const CORNERS: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 struct Column {
     buffer: wgpu::Buffer,
@@ -25,15 +24,9 @@ pub(crate) struct Columns {
 
 impl Columns {
     pub fn new(device: &wgpu::Device) -> Self {
-        let indices: Vec<u16> = (0..QUADS_PER_BATCH)
-            .flat_map(|quad| {
-                let first = (quad * 4) as u16;
-                [0, 1, 2, 0, 2, 3].map(|i| first + i)
-            })
-            .collect();
         let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Terrain quad indices"),
-            contents: bytemuck::cast_slice(&indices),
+            contents: bytemuck::cast_slice(&CORNERS),
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
@@ -55,24 +48,24 @@ impl Columns {
         &mut self,
         device: &wgpu::Device,
         pos: ChunkPos,
-        vertices: &[ColumnVertex],
+        quads: &[ColumnQuad],
         light: Box<[u8]>,
     ) {
-        if vertices.is_empty() {
+        if quads.is_empty() {
             self.remove(pos);
             return;
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Chunk mesh"),
-            contents: bytemuck::cast_slice(vertices),
+            contents: bytemuck::cast_slice(quads),
             usage: wgpu::BufferUsages::VERTEX,
         });
         self.meshes.insert(
             pos,
             Column {
                 buffer,
-                opaque: vertices.partition_point(|v| !v.translucent()) as u32 / 4,
-                quads: vertices.len() as u32 / 4,
+                opaque: quads.partition_point(|v| !v.translucent()) as u32,
+                quads: quads.len() as u32,
                 light,
             },
         );
@@ -128,12 +121,9 @@ impl Columns {
             } else {
                 0..column.opaque
             };
-            let end = range.end;
-            for start in range.step_by(QUADS_PER_BATCH as usize) {
-                let offset = u64::from(start) * 4 * std::mem::size_of::<ColumnVertex>() as u64;
-                pass.set_vertex_buffer(0, column.buffer.slice(offset..));
-                let batch = (end - start).min(QUADS_PER_BATCH);
-                pass.draw_indexed(0..batch * 6, 0, 0..1);
+            if !range.is_empty() {
+                pass.set_vertex_buffer(0, column.buffer.slice(..));
+                pass.draw_indexed(0..CORNERS.len() as u32, 0, range);
             }
         }
     }

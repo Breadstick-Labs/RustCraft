@@ -27,7 +27,7 @@ pub struct Vertex {
     pub tile: u32,
 }
 
-/// Static mesh format. Keep world X and Z at full precision. Heights fit in
+/// Input to the static quad packer. Keep world X and Z at full precision. Heights fit in
 /// 1/256-block steps with one block of margin below the floor for models.
 /// Unlike the moving actor format, no UVs are stored in the color channels.
 #[repr(C)]
@@ -38,19 +38,27 @@ pub struct ColumnVertex {
     height: u16,
     material: u16,
 }
+mod quad;
+pub(crate) use quad::{ColumnQuad, column_quads};
+
+/// The glass tint flag shares the water pass, packed just above
+/// the nine atlas bits. Clear glass still cuts out its opaque rim.
+fn translucent(material: u16) -> bool {
+    let index = (material & 511) | ((material >> 3) & 1536);
+    match index / 3 {
+        8 | 9 => true,
+        20 | 102 => material & 512 != 0,
+        _ => crate::textures::garden::GEL.contains(&u32::from(index)),
+    }
+}
+
 impl ColumnVertex {
-    /// The glass tint flag shares the water pass, packed just above
-    /// the nine atlas bits. Clear glass still cuts out its opaque rim.
+    #[cfg(test)]
     pub(crate) fn translucent(&self) -> bool {
-        let index = (self.material & 511) | ((self.material >> 3) & 1536);
-        match index / 3 {
-            8 | 9 => true,
-            20 | 102 => self.material & 512 != 0,
-            _ => crate::textures::garden::GEL.contains(&u32::from(index)),
-        }
+        translucent(self.material)
     }
 
-    // See the column vertex entry point in voxel.wgsl.
+    // See the column vertex entry point in voxel.wgsl and quad.rs.
     fn new([x, y, z]: [f32; 3], color: [f32; 3], tile: u32, light: u8, occlusion: u8) -> Self {
         debug_assert!((-1.0..255.0).contains(&y));
         let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);

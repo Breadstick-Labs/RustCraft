@@ -1,5 +1,5 @@
 pub(crate) use crate::terrain::neighbors;
-use crate::terrain::{ColumnVertex, mesh_column};
+use crate::terrain::{ColumnQuad, column_quads};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
@@ -27,7 +27,7 @@ enum Job {
 }
 enum Finished {
     Generated(ChunkPos, Column),
-    Meshed(u64, ChunkPos, Vec<ColumnVertex>, Box<[u8]>),
+    Meshed(u64, ChunkPos, Vec<ColumnQuad>, Box<[u8]>),
 }
 fn run(job: Job) -> Finished {
     match job {
@@ -39,8 +39,8 @@ fn run(job: Job) -> Finished {
             sides,
         } => {
             let sides = sides.each_ref().map(Some);
-            let (vertices, light) = mesh_column(pos, &column, sides);
-            Finished::Meshed(ticket, pos, vertices, light)
+            let (quads, light) = column_quads(pos, &column, sides);
+            Finished::Meshed(ticket, pos, quads, light)
         }
     }
 }
@@ -55,12 +55,12 @@ pub struct Metrics {
 
 pub enum MeshUpdate<'a> {
     Remove(ChunkPos),
-    Upload(ChunkPos, &'a [ColumnVertex], Box<[u8]>),
+    Upload(ChunkPos, &'a [ColumnQuad], Box<[u8]>),
 }
 
 struct ReadyMesh {
     pos: ChunkPos,
-    vertices: Vec<ColumnVertex>,
+    quads: Vec<ColumnQuad>,
     light: Box<[u8]>,
 }
 
@@ -270,15 +270,15 @@ impl TerrainStream {
                     completed += 1;
                     let mesh = ReadyMesh {
                         pos: p,
-                        vertices: v,
+                        quads: v,
                         light,
                     };
                     let mut upload = |mesh: ReadyMesh| {
                         self.pending_mesh.remove(&mesh.pos);
                         self.invalid.remove(&mesh.pos);
-                        let size = std::mem::size_of_val(mesh.vertices.as_slice());
+                        let size = std::mem::size_of_val(mesh.quads.as_slice());
                         self.resident.insert(mesh.pos, size);
-                        apply(MeshUpdate::Upload(mesh.pos, &mesh.vertices, mesh.light));
+                        apply(MeshUpdate::Upload(mesh.pos, &mesh.quads, mesh.light));
                         bytes += size;
                     };
                     if self.seam.contains(&p) {
@@ -474,7 +474,7 @@ mod tests {
             stream.pending_mesh.insert(right, 7);
             stream.staged.push(ReadyMesh {
                 pos: right,
-                vertices: vec![],
+                quads: vec![],
                 light: Box::default(),
             });
         };
@@ -569,7 +569,7 @@ mod performance_gate {
             let mut digest = 0_u64;
             for (pos, column, sides) in &corpus {
                 let before = Instant::now();
-                let (mesh, light) = mesh_column(*pos, column, sides.each_ref().map(Some));
+                let (mesh, light) = column_quads(*pos, column, sides.each_ref().map(Some));
                 elapsed += before.elapsed();
                 for &b in bytemuck::cast_slice::<_, u8>(&mesh)
                     .iter()

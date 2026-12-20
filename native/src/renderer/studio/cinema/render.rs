@@ -30,7 +30,7 @@ impl Renderer {
 
     fn upload(&mut self, world: &World, pos: ChunkPos) {
         let sides = terrain::neighbors(pos).map(|p| world.loaded(p));
-        let (mesh, light) = terrain::mesh_column(pos, world.loaded(pos).unwrap(), sides);
+        let (mesh, light) = terrain::column_quads(pos, world.loaded(pos).unwrap(), sides);
         self.gpu
             .columns
             .upload(&self.state.device, pos, &mesh, light);

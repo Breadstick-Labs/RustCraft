@@ -451,7 +451,7 @@ struct Stage {
 }
 
 fn mesh(state: &RenderState, world: &World, columns: &mut Columns) {
-    let (vertices, light) = terrain::mesh_column(POS, world.loaded(POS).unwrap(), [None; 8]);
+    let (vertices, light) = terrain::column_quads(POS, world.loaded(POS).unwrap(), [None; 8]);
     columns.upload(&state.device, POS, &vertices, light);
     columns.set_order(POS, &[POS]);
 }

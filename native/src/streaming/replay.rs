@@ -19,9 +19,9 @@ struct Recording {
     frames: Vec<(u64, Vec<Patch>)>,
 }
 
-fn fingerprint(vertices: &[ColumnVertex], light: &[u8]) -> u64 {
+fn fingerprint(quads: &[ColumnQuad], light: &[u8]) -> u64 {
     let mut hash = DefaultHasher::new();
-    bytemuck::cast_slice::<_, u8>(vertices).hash(&mut hash);
+    bytemuck::cast_slice::<_, u8>(quads).hash(&mut hash);
     light.hash(&mut hash);
     hash.finish()
 }
@@ -60,8 +60,8 @@ fn replay(trace: Recording) -> Result<()> {
             peak_invalid = peak_invalid.max(stream.invalid.len());
         }
         stream.advance(&mut world, center, |update| {
-            if let MeshUpdate::Upload(pos, vertices, light) = update {
-                meshes.insert(pos, fingerprint(vertices, &light));
+            if let MeshUpdate::Upload(pos, quads, light) = update {
+                meshes.insert(pos, fingerprint(quads, &light));
                 uploads += 1;
             }
         });
@@ -91,11 +91,8 @@ fn replay(trace: Recording) -> Result<()> {
     );
     for (p, digest) in meshes {
         let sides = neighbors(p).map(|q| world.loaded(q));
-        let (vertices, light) = mesh_column(p, world.loaded(p).context("missing column")?, sides);
-        ensure!(
-            digest == fingerprint(&vertices, &light),
-            "stale mesh at {p:?}"
-        );
+        let (quads, light) = column_quads(p, world.loaded(p).context("missing column")?, sides);
+        ensure!(digest == fingerprint(&quads, &light), "stale mesh at {p:?}");
     }
     samples.sort_unstable();
     let p99 = samples[(samples.len() * 99).div_ceil(100) - 1];

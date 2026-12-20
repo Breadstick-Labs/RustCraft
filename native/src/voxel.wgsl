@@ -285,20 +285,46 @@ fn creature_surface(
     return out;
 }
 
-// ColumnVertex in terrain.rs. RGB and sunlight/torchlight use one byte each.
-// The height is fixed point. Reposition the tint bit and selector bank.
+// ColumnQuad in terrain/quad.rs. Reuse one six-index pattern for each
+// perimeter. Both terrain passes use world coordinates for their UVs.
 @vertex
 fn column(
     @builtin(vertex_index) vertex: u32,
-    @location(0) xz: vec2<f32>,
-    @location(1) rgba: vec4<u32>,
-    @location(2) packed: vec2<u32>,
+    @location(0) first: vec4<f32>,
+    @location(1) last: vec4<f32>,
+    @location(2) rgba: vec4<u32>,
+    @location(3) packed: vec2<u32>,
+    @location(4) corners: u32,
 ) -> Surface {
-    let pos = vec3(xz.x, f32(packed.x) / 256. - 1., xz.y);
-    let tile = (packed.y & 511u) | ((packed.y & 512u) << 9u)
-        | ((packed.y & 0x3000u) << 18u) | (rgba.a << 9u);
+    let material = packed.x;
+    var height = packed.y;
+    var shade = (material >> 10u) & 3u;
+    if (material & 0x4000u) != 0u {
+        if vertex != 0u {
+            let offset = (corners >> (10u * (vertex - 1u))) & 1023u;
+            height = height + offset - 512u;
+        }
+    } else {
+        // Each pair of consecutive corners shares a height. Bit 16
+        // distinguishes AABB from ABBA, including either winding.
+        let turn = (corners >> 16u) & 1u;
+        if ((vertex + turn) & 2u) != 0u {
+            height = corners & 65535u;
+        }
+        shade = (corners >> (24u + 2u * vertex)) & 3u;
+    }
+    var xz: vec2<f32>;
+    switch vertex {
+        case 0u: { xz = first.xy; }
+        case 1u: { xz = first.zw; }
+        case 2u: { xz = last.xy; }
+        default: { xz = last.zw; }
+    }
+    let pos = vec3(xz.x, f32(height) / 256. - 1., xz.y);
+    let tile = (material & 511u) | ((material & 512u) << 9u)
+        | ((material & 0x3000u) << 18u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
-    out.ambient = 1. - 0.115 * f32((packed.y >> 10u) & 3u);
+    out.ambient = 1. - 0.115 * f32(shade);
     return out;
 }
 
