@@ -270,6 +270,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (pixels, tile)
             };
             let dest = icon_tile(block, face as usize) as u32;
+            let tint = (packed & crate::terrain::VARIANT_TINT != 0)
+                .then(|| crate::textures::variants::tint_for(block));
             let mut painted = false;
             for y in 0..16 {
                 for x in 0..16 {
@@ -280,8 +282,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     };
                     let mut pixel = pixels[source];
                     painted |= pixel[3] != 0;
-                    if packed & crate::terrain::VARIANT_TINT != 0 {
-                        pixel = crate::textures::variants::tint(pixel, block);
+                    if let Some(apply) = &tint {
+                        pixel = apply(pixel);
                     }
                     // As in the terrain shader, a missing texel on
                     // wool or masonry reveals the solid pigment.
@@ -739,6 +741,46 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         sprite_uv(15.98, 15.98).to_vec2(),
     );
     p.image(sprite_texture(p.ctx()).id(), r, uv, Color32::WHITE);
+}
+
+#[test]
+fn inventory_pigment_tracks_each_material_shade_and_cutout() {
+    use rustcraft_voxel::Block::*;
+    // Dark cutout, translucent midtone and bright edge on the same face.
+    let paint = [[8, 48, 36, 0], [79, 117, 91, 128], [241, 230, 223, 255]];
+    let pack =
+        image::RgbaImage::from_fn(256, 384, |x, _| image::Rgba(paint[(x % 16) as usize % 3]));
+    let (baked, visible) = icon_pixels(&pack);
+    let samples = |block| {
+        assert!(visible[block as usize]);
+        let tile = icon_tile(block, 0) as u32;
+        [0, 1, 2].map(|x| baked[icon_texel(tile, x, 0)].0)
+    };
+    assert_eq!(samples(Stone), paint);
+    assert_eq!(
+        samples(SprucePlanks),
+        [[62, 40, 24, 0], [89, 57, 35, 128], [147, 95, 58, 255]]
+    );
+    assert_eq!(
+        samples(BirchPlanks),
+        [
+            [119, 105, 70, 0],
+            [170, 150, 100, 128],
+            [255, 248, 167, 255]
+        ]
+    );
+    assert_eq!(
+        samples(SpruceLeaves),
+        [[22, 53, 38, 0], [50, 117, 85, 128], [70, 164, 119, 255]]
+    );
+    assert_eq!(
+        samples(BlueStainedGlass),
+        [[63, 91, 150, 87], [59, 86, 141, 156], [145, 168, 218, 225]]
+    );
+    assert_eq!(
+        samples(RedWool),
+        [[128, 30, 25, 255], [121, 28, 23, 255], [169, 39, 33, 255]]
+    );
 }
 
 #[test]

@@ -22,37 +22,48 @@ pub(crate) fn index(block: Block, face: u32) -> Option<u32> {
 
 // Match block_color in voxel.wgsl. The deeper leaf ramp preserves the
 // source canopy's contrast while leaving its cutouts untouched.
-pub(crate) fn tint(mut rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
+pub(crate) fn tint(rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
+    tint_for(block)(rgba)
+}
+
+/// Resolve the pigment and material once for all texels of a face.
+pub(crate) fn tint_for(block: Block) -> impl Fn(Rgba<u8>) -> Rgba<u8> {
     let rgb = crate::terrain::color(block, 1, true);
-    let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
-    let intensity = if block.launch_id() == 18 {
-        // Even dark and bright custom packs retain their tonal order.
-        0.42 * 255. + 0.4 * luma + (2.7 * luma - 0.62 * 255.).clamp(0., 0.68 * 255.)
-    } else if crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5 {
-        // The joints sit just below the board midtones. Separate the
-        // two while retaining the pack's grain in deep shade and sun.
-        0.49 * 255. + 0.4 * luma + (1.7 * luma - 0.56 * 255.).clamp(0., 0.43 * 255.)
-    } else {
-        140. + 0.85 * luma
-    };
-    if matches!(block.launch_id(), 160 | 253) {
-        // A reflection picks up white light even on deeply dyed glass.
-        // Leave unpainted centers at the dye color and preserve the mask.
-        let coverage = f32::from(rgba[3]) / 255.;
-        let glint = (2. * (luma / 255. - 0.72)).clamp(0., 0.36);
-        rgba[3] = (87. + 138. * coverage) as u8;
-        for i in 0..3 {
-            let base = rgb[i] * 255.;
-            let edge = rgb[i] * intensity;
-            let lit = edge + glint * (255. - edge);
-            rgba[i] = (base + coverage * (lit - base)) as u8;
+    let leaves = block.launch_id() == 18;
+    let boards =
+        !leaves && crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5;
+    let glass = matches!(block.launch_id(), 160 | 253);
+    move |mut rgba| {
+        let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
+        let intensity = if leaves {
+            // Even dark and bright custom packs retain their tonal order.
+            0.42 * 255. + 0.4 * luma + (2.7 * luma - 0.62 * 255.).clamp(0., 0.68 * 255.)
+        } else if boards {
+            // The joints sit just below the board midtones. Separate the
+            // two while retaining the pack's grain in deep shade and sun.
+            0.49 * 255. + 0.4 * luma + (1.7 * luma - 0.56 * 255.).clamp(0., 0.43 * 255.)
+        } else {
+            140. + 0.85 * luma
+        };
+        if glass {
+            // A reflection picks up white light even on deeply dyed glass.
+            // Leave unpainted centers at the dye color and preserve the mask.
+            let coverage = f32::from(rgba[3]) / 255.;
+            let glint = (2. * (luma / 255. - 0.72)).clamp(0., 0.36);
+            rgba[3] = (87. + 138. * coverage) as u8;
+            for i in 0..3 {
+                let base = rgb[i] * 255.;
+                let edge = rgb[i] * intensity;
+                let lit = edge + glint * (255. - edge);
+                rgba[i] = (base + coverage * (lit - base)) as u8;
+            }
+        } else {
+            for i in 0..3 {
+                rgba[i] = (rgb[i] * intensity) as u8;
+            }
         }
-    } else {
-        for i in 0..3 {
-            rgba[i] = (rgb[i] * intensity) as u8;
-        }
+        rgba
     }
-    rgba
 }
 
 pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
