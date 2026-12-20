@@ -144,7 +144,7 @@ def validate_stairs(data, sheets):
     if "stair_turns" not in data["counts"] and not turns and not rows:
         return  # Older exports predate the turn sheets.
     count = data["counts"].get("stair_turns")
-    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148}
+    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176}
     if (type(count) is not int or len(rows) != count
             or any(("stair_turns" in r) != (r["item_id"] in stairs) for r in data["states"].values())):
         raise ValueError("Incomplete stair catalog")

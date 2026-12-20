@@ -129,7 +129,11 @@ class ItemReportTests(unittest.TestCase):
         panes = {k: str(i)*64 for i, k in enumerate(("inner-left", "inner-right", "outer-left", "outer-right"))}
         row = self.manifest["states"][1]
         record = row["stair_turns"] = dict(sheet=name, row=0, sha256=panes)
-        for item in (140, 146, 148):
+        for item in (164, 166, 169, 173, 175, 177):
+            row["item_id"] = item
+            with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
+                self.check()
+        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176):
             row["item_id"] = item
             self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
         (self.old / name).write_bytes(header)
@@ -146,6 +150,11 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid stair frames"):
             self.check()
         del row["stair_turns"]
+        with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
+            self.check()
+        # Dropping a whole page and its count still leaves a stair without views.
+        del self.manifest["files"][name]
+        self.manifest["counts"]["stair_turns"] = 0
         with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
             self.check()
 
