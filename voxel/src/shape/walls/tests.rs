@@ -143,6 +143,26 @@ fn top_change_reaches_the_foot_of_a_full_height_wall_run_without_recursion() {
 }
 
 #[test]
+fn every_pressure_plate_keeps_a_post_under_its_base() {
+    for &plate in Block::ALL {
+        if plate.plate_signal().is_none() {
+            continue;
+        }
+        let cover = Cover::from_bottom(plate, at(plate, [Air; 4], true));
+        for arms in [3, 12, 15] {
+            let top = cover.below(arms);
+            assert_eq!(top.high, 0, "{plate:?}");
+            assert_eq!(
+                top.geometry(false).bounds().unwrap().max[1],
+                16,
+                "{plate:?}"
+            );
+            assert!(top.cover().below(arms).post, "{plate:?}");
+        }
+    }
+}
+
+#[test]
 fn stairs_need_a_full_face_and_can_cover_a_single_strip() {
     let stairs = Block::StoneStairs.stair().unwrap();
     for d in 0..4 {
