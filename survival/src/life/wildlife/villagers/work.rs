@@ -100,28 +100,38 @@ impl Offer {
 /// Keep the original workbench combinations for established villages.
 /// A stonecutter designates a mason's post on any foundation.
 fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
-    use Profession::*;
     if !(0..HEIGHT as i32).contains(&y) {
         return None;
     }
-    let top = w.loaded_block([x, y, z])?.launch_id();
-    let support = w.loaded_block([x, y - 1, z])?.launch_id();
-    Some(match (top, support) {
+    job_at(w.loaded_block([x, y, z])?, w.loaded_block([x, y - 1, z])?)
+}
+
+fn job_at(top: Block, support: Block) -> Option<Profession> {
+    use Profession::*;
+    Some(match (top.launch_id(), support.launch_id()) {
         (61 | 62, 42) => Armorer,
         (61 | 62, 17) => Butcher,
         (58, 20) => Cartographer,
-        (117, _) => Cleric,
         (58, 86) => Farmer,
         (54, 5) => Fisherman,
         (58, 13) => Fletcher,
-        (118, _) => Leatherworker,
         (47, 5) => Librarian,
-        (58, 1) | (149, _) => Mason,
+        (58, 1) => Mason,
         (58, 35) => Shepherd,
         (58, 42) => Toolsmith,
         (61 | 62, 4) => Weaponsmith,
-        _ => return None,
+        _ => return independent_post(top),
     })
+}
+
+// These jobs do not depend on the block under the post.
+fn independent_post(top: Block) -> Option<Profession> {
+    match top.launch_id() {
+        117 => Some(Profession::Cleric),
+        118 => Some(Profession::Leatherworker),
+        149 => Some(Profession::Mason),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -199,6 +209,31 @@ fn reachable(w: &mut World, begin: Point, site: Cell) -> bool {
     clear_line(w, start, edge)
 }
 
+// The path to a workstation ends just outside its cell, sometimes in a
+// different column. Validate the claimed post even across that boundary.
+fn still_workshop(w: &mut World, site: Cell, job: Profession, supply: Option<Point>) -> bool {
+    if w.loaded_block(site).is_some() {
+        return workshop(w, site) == Some(job);
+    }
+    let [x, y, z] = site;
+    let top = w.edited_block(site);
+    if let Some(role) = top.and_then(independent_post) {
+        return role == job;
+    }
+    match (top, w.edited_block([x, y - 1, z])) {
+        (Some(top), Some(base)) => job_at(top, base) == Some(job),
+        (Some(Block::Air), _) => false,
+        // Unedited terrain still contains the original post. Resolve a
+        // partially edited pair only when a worker could actually refill.
+        (None, None) => true,
+        _ if supply.is_some_and(|at| reachable(w, at, site)) => {
+            w.get(x, y, z);
+            workshop(w, site) == Some(job)
+        }
+        _ => true,
+    }
+}
+
 impl Life {
     pub(in crate::life::wildlife) fn assign_work(&mut self, w: &mut World, mobs: &[(usize, Mob)]) {
         let mut workers = Vec::new();
@@ -245,18 +280,17 @@ impl Life {
             if !career.traded && career.site.is_none() {
                 look.profession = Profession::Unemployed;
             }
-            if let Some(p) = career.site {
-                // Do not generate distant columns to revoke an absent site.
-                if w.loaded_block(p).is_some()
-                    && (workshop(w, p) != Some(look.profession) || taken.get(&p) != Some(&m.id))
-                {
-                    if taken.get(&p) == Some(&m.id) {
-                        taken.remove(&p);
-                    }
-                    career.site = None;
-                    if !career.traded {
-                        look.profession = Profession::Unemployed;
-                    }
+            let supply = shift(now).filter(|&period| career.last_supply != Some(period));
+            if let Some(p) = career.site
+                && (taken.get(&p) != Some(&m.id)
+                    || !still_workshop(w, p, look.profession, supply.map(|_| m.at)))
+            {
+                if taken.get(&p) == Some(&m.id) {
+                    taken.remove(&p);
+                }
+                career.site = None;
+                if !career.traded {
+                    look.profession = Profession::Unemployed;
                 }
             }
             if career.site.is_none() && now % DAY < 12_000 {
@@ -287,8 +321,7 @@ impl Life {
                 }
             }
             let mut cleric = None;
-            if let Some(period) = shift(now)
-                && career.last_supply != Some(period)
+            if let Some(period) = supply
                 && let Some(site) = career.site
                 && reachable(w, m.at, site)
             {
@@ -492,6 +525,86 @@ mod tests {
         assert_eq!(reached, [11, 71, 151, 250]);
         assert_eq!(career.experience, 250);
         assert!(!career.advance(GOLD));
+    }
+
+    #[test]
+    fn restored_posts_across_a_seam_must_still_match_the_job_to_refill() {
+        use crate::life::StandSound;
+        use rustcraft_voxel::Block::{Air, BrewingStand, CraftingTable, Pumpkin, Stone};
+
+        let site = [16, 117, 0];
+        let guest = [15.5, 116., 2.5];
+        // The path ends in the worker's column just before the post.
+        for (post, top, base, intact) in [
+            (CraftingTable, Air, Pumpkin, false),
+            (CraftingTable, CraftingTable, Air, false),
+            (CraftingTable, CraftingTable, Stone, false),
+            (CraftingTable, CraftingTable, Pumpkin, true),
+            (BrewingStand, Air, Pumpkin, false),
+            (BrewingStand, BrewingStand, Pumpkin, true),
+        ] {
+            let mut w = World::new(65);
+            for x in 12..=18 {
+                for z in -2..=4 {
+                    w.set(x, 115, z, Stone);
+                }
+            }
+            w.set(16, 116, 0, Pumpkin);
+            w.set(16, 117, 0, post);
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            life.set_world_time(5480);
+            if post == BrewingStand {
+                life.brewing.push((site, Default::default()));
+            }
+            life.entity([15.5, 116., 0.5], Body::Creature(Creature::Villager), 20);
+            life.tick(&mut w, &[guest]);
+            let id = life.entities[0].id;
+            assert_eq!(life.careers[&id].site, Some(site));
+            let mut customer = Explorer::default();
+            let aim = Aim {
+                feet: guest,
+                direction: [0., -0.25, -1.],
+                hit: None,
+                slot: 0,
+                can_place: false,
+            };
+            for _ in 0..STOCK {
+                customer.pack.items.belt[0] = Some(Stack::one(EMERALD));
+                assert!(life.villager_use(&mut w, &mut customer, aim, 0, None));
+            }
+            assert!(life.entities[0].sold_out());
+            life.change(&mut w, site, top);
+            life.change(&mut w, [16, 116, 0], base);
+            life.take_changes();
+            while (life.time + 1) % 20 != id % 20 {
+                life.tick(&mut w, &[guest]);
+                life.take_changes();
+            }
+            assert_eq!(life.world_time(), 5500);
+            let mut terrain = Vec::new();
+            w.snapshot().write_to(&mut terrain).unwrap();
+            let mut restored = World::from_bytes(&terrain).unwrap();
+            let mut life: Life =
+                serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            let previous = life.time;
+            life.tick(&mut restored, &[guest]);
+            assert_eq!(
+                life.entities[0].sold_out(),
+                !intact,
+                "{post:?} to {top:?} on {base:?}"
+            );
+            assert_eq!(life.careers[&id].site, intact.then_some(site));
+            assert!(restored.loaded_block(site).is_none());
+            let gain = life.brewing_view(&customer, guest).gain(
+                StandSound::Cleric,
+                previous,
+                life.time,
+                guest,
+            );
+            assert_eq!(gain > 0., post == BrewingStand && intact);
+        }
     }
 
     #[test]
