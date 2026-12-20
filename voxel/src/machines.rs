@@ -105,6 +105,9 @@ struct Node {
     signal: u8,
     setting: u8,
     manual: bool,
+    /// Uphill connection under a parked cart, while its terrain is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    detector_rise: Option<pressure::DetectorRise>,
     /// Scheduled change of output. The timestamp is in simulation ticks.
     pending: Option<(u64, u8)>,
     magazine: Vec<(u16, u64, u8)>,
@@ -141,6 +144,7 @@ impl Node {
             },
             setting: 0,
             manual: false,
+            detector_rise: None,
             pending: None,
             magazine: Vec::new(),
             torch_switches: Vec::new(),

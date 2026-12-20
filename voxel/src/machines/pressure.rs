@@ -2,6 +2,7 @@
 //! with the sensitive area counts, including across a column boundary.
 use super::*;
 use crate::player::{HALF, HEIGHT as PLAYER_HEIGHT, PICKUP_RADIUS};
+use crate::vehicles::RailPath;
 
 const RAIL_TOP: f32 = 0.8;
 const PLATE_TOP: f32 = 0.25;
@@ -76,7 +77,46 @@ impl PressureBody {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct DetectorRise([i8; 2]);
+
+impl DetectorRise {
+    fn high(self, p: Cell) -> Option<Cell> {
+        let [dx, dz] = self.0.map(i32::from);
+        (dx.abs() + dz.abs() == 1).then(|| offset(p, [dx, 1, dz], 1))
+    }
+}
+
 impl Machines {
+    fn detector_path(&self, w: &World, p: Cell, block: Block) -> Option<RailPath> {
+        if tag(block) != 28 {
+            return None;
+        }
+        let high = self
+            .nodes
+            .get(&p)
+            .filter(|n| n.id == 28 && n.manual)
+            .and_then(|n| n.detector_rise?.high(p));
+        Some(RailPath::at(p, block, |q| {
+            if let Some(material) = w.loaded_block(q).or_else(|| w.edited_block(q)) {
+                return material;
+            }
+            // A confirmed ramp had two supporting faces and an upper rail.
+            // The generated mine rail and natural floors have no saved edits.
+            // Supply their track properties only while those cells are unknown.
+            if let Some(high) = high {
+                if q == high {
+                    return Block::Rail;
+                }
+                let above = offset(q, [0, 1, 0], 1);
+                if above == p || above == high {
+                    return Block::Stone;
+                }
+            }
+            Block::Air
+        }))
+    }
+
     /// Register every intersected sensor before advancing the signal clock.
     pub fn press(&mut self, w: &World, [x, y, z]: [f32; 3], body: PressureBody, time: u64) {
         let (r, h) = body.dimensions();
@@ -107,19 +147,19 @@ impl Machines {
                     let inside = |v: f32, i: i32| {
                         v > i as f32 + inset - r && v < i as f32 + (1. - inset) + r
                     };
-                    let surface = if cart {
-                        let path = crate::vehicles::RailPath::at(p, block, |q| {
-                            w.loaded_block(q)
-                                .or_else(|| w.edited_block(q))
-                                .unwrap_or(Block::Air)
+                    if !inside(x, ix) || !inside(z, iz) {
+                        continue;
+                    }
+                    let path = self.detector_path(w, p, block);
+                    let surface = base
+                        + path.map_or(0., |track| {
+                            track.height(
+                                (x - ix as f32).clamp(0., 1.),
+                                (z - iz as f32).clamp(0., 1.),
+                            )
                         });
-                        base + path
-                            .height((x - ix as f32).clamp(0., 1.), (z - iz as f32).clamp(0., 1.))
-                    } else {
-                        base
-                    };
-                    if y > surface - h && y < surface + top && inside(x, ix) && inside(z, iz) {
-                        self.hold_sensor(p, block, time);
+                    if y > surface - h && y < surface + top {
+                        self.hold_sensor(p, block, time, path.and_then(RailPath::rise));
                     }
                 }
             }
@@ -137,14 +177,16 @@ impl Machines {
         };
         let block = read(w, p);
         if body.sensor(block).is_some() {
-            self.hold_sensor(p, block, time);
+            let rise = self.detector_path(w, p, block).and_then(RailPath::rise);
+            self.hold_sensor(p, block, time, rise);
         }
     }
 
-    fn hold_sensor(&mut self, p: Cell, block: Block, time: u64) {
+    fn hold_sensor(&mut self, p: Cell, block: Block, time: u64, rise: Option<[i32; 2]>) {
         let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
         let changed = !n.manual;
         n.manual = true;
+        n.detector_rise = rise.map(|d| DetectorRise(d.map(|v| v as i8)));
         if n.pending.is_none_or(|(due, _)| due <= time) {
             // Preserve the 20-tick sampling phase. Retire a renewed
             // deadline so a steady contact never reloads an evicted column.

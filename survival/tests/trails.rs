@@ -218,6 +218,67 @@ fn detector_catches_a_cart_at_the_top_of_a_ramp() {
 }
 
 #[test]
+fn parked_cart_holds_an_evicted_mine_ramp_until_release_or_a_terrain_edit() {
+    // Dig into an existing east-west mineshaft. The upper rail and its
+    // plank riser across the column seam have no entries in the save.
+    let mut w = World::with_generator(7, rustcraft_voxel::Generator::Quarry);
+    let low @ [x, y, z] = [4719, 38, 4735];
+    let high = [x + 1, y + 1, z];
+    let riser = [x + 1, y, z];
+    assert_eq!(w.get(x + 1, y + 1, z), Rail);
+    assert_eq!(w.get(x + 1, y, z), Planks);
+    for dx in [-1, 0] {
+        w.set(x + dx, y + 1, z, Air);
+    }
+    w.set(x, y - 1, z, Stone);
+    let mut m = Machines::default();
+    edit(&mut w, &mut m, low, DetectorRail);
+    let mut fleet = Fleet::default();
+    let east = [1., 0., 0.];
+    let id = fleet
+        .launch(&mut w, VehicleKind::FurnaceCart, low, east)
+        .unwrap();
+    assert!(fleet.fuel(id, east));
+    let player = low.map(|v| v as f32);
+    fleet.tick(&mut w, &mut m, &[player], 1);
+    m.tick(&mut w, 1);
+    assert_eq!(m.signal(low), 15);
+    let at = fleet.views().next().unwrap().at;
+    assert!(at[1] > y as f32 + 0.8);
+    let state = serde_json::to_vec(&(m, fleet)).unwrap();
+    let mut terrain = Vec::new();
+    w.snapshot().write_to(&mut terrain).unwrap();
+
+    for change in [
+        None,
+        Some((high, Air)),
+        Some((riser, Air)),
+        Some(([x, y + 1, z], Stone)),
+    ] {
+        let (mut m, mut fleet): (Machines, Fleet) = serde_json::from_slice(&state).unwrap();
+        let mut w = World::from_bytes(&terrain).unwrap();
+        assert_eq!(w.edited_block(high), None);
+        assert_eq!(w.edited_block(riser), None);
+        if let Some(([u, v, r], block)) = change {
+            w.set(u, v, r, block);
+            w.unload(rustcraft_voxel::ChunkPos::at(u, r));
+        }
+        let release = if change.is_some() { 21 } else { 41 };
+        for tick in 2..=41 {
+            if tick == 22 {
+                assert!(!fleet.break_vehicle(id).is_empty());
+            }
+            fleet.tick(&mut w, &mut m, &[], tick);
+            m.tick(&mut w, tick);
+            assert_eq!(m.signal(low) != 0, tick < release, "{change:?} at {tick}");
+            if tick < release {
+                assert_eq!(w.loaded_count(), 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn real_placement_requires_support_and_detaches_only_the_lost_end() {
     use rustcraft_survival::{
         Stack,

@@ -123,6 +123,7 @@ impl Machines {
             28 | 69 | 70 | 72 | 77 => {
                 if due.is_some() {
                     node.manual = false;
+                    node.detector_rise = None;
                 }
                 if node.manual { 15 } else { 0 }
             }

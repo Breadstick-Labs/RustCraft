@@ -166,7 +166,8 @@ impl Machines {
         self.write(w, to, b.with_waterlogged(false));
         self.write(w, from, Block::Air);
         self.remove_node(to);
-        if let Some(node) = self.nodes.remove(&from) {
+        if let Some(mut node) = self.nodes.remove(&from) {
+            node.detector_rise = None;
             if let Some((t, _)) = node.pending {
                 self.due.entry(t).or_default().insert(to);
             }
