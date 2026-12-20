@@ -259,6 +259,99 @@ static STEPS: std::sync::LazyLock<Vec<glam::Vec3A>> = std::sync::LazyLock::new(|
     steps
 });
 
+// A power-four ray starts with at most 5.2 energy and spends at least
+// 0.225 per sample. Its last sample follows at most 23 additions. Within
+// this coordinate range the center is exact and even rounding by 1/128
+// per step leaves 23 * (0.301 + 1/128) < 7.5 on each axis.
+//
+// Each half includes the center plane. A grazing ray can stay on it until
+// exhausted. Unknown terrain must still be visited in normal ray order.
+fn empty_half(w: &World, [x, y, z]: Cell, power: u8, up: bool) -> bool {
+    use crate::{ChunkPos, WIDTH};
+    if power > 4 || [x, y, z].iter().any(|n| n.unsigned_abs() > 65_536) {
+        return false;
+    }
+    let lo = ChunkPos::at(x - 7, z - 7);
+    let hi = ChunkPos::at(x + 7, z + 7);
+    let local = |n: i32, chunk: i32| {
+        let begin = n - chunk * WIDTH as i32;
+        (begin - 7).max(0) as usize..=(begin + 7).min(WIDTH as i32 - 1) as usize
+    };
+    for cz in lo.z..=hi.z {
+        for cx in lo.x..=hi.x {
+            let Some(column) = w.loaded(ChunkPos { x: cx, z: cz }) else {
+                return false;
+            };
+            for dy in 0..=7 {
+                let row = if up { y + dy } else { y - dy };
+                if !(0..crate::HEIGHT as i32).contains(&row) {
+                    continue;
+                }
+                for lz in local(z, cz) {
+                    for lx in local(x, cx) {
+                        if column.get(lx, row as usize, lz) != Block::Air {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+#[test]
+fn skipping_air_requires_both_sides_of_seams_and_the_origin_plane() {
+    use crate::{ChunkPos, Column};
+    let mut w = World::new(3);
+    for x in -1..=0 {
+        for z in -1..=0 {
+            w.install(ChunkPos { x, z }, Column::empty());
+        }
+    }
+    let p = [-1, 120, 0];
+    assert!(empty_half(&w, p, 4, true));
+    assert!(empty_half(&w, p, 4, false));
+    assert!(!empty_half(&w, p, 6, true));
+    assert!(!empty_half(&w, [i32::MIN, 120, 0], 4, true));
+    w.set(6, 127, -7, Block::Water);
+    assert!(!empty_half(&w, p, 4, true));
+    assert!(empty_half(&w, p, 4, false));
+    w.set(6, 127, -7, Block::Air);
+    w.set(-8, 113, 7, Block::Glass);
+    assert!(empty_half(&w, p, 4, true));
+    assert!(!empty_half(&w, p, 4, false));
+    w.set(-8, 113, 7, Block::Air);
+    w.set(0, 120, 0, Block::Tnt);
+    assert!(!empty_half(&w, p, 4, true));
+    assert!(!empty_half(&w, p, 4, false));
+    w.set(0, 120, 0, Block::Air);
+    w.unload(ChunkPos { x: 0, z: 0 });
+    assert!(!empty_half(&w, p, 4, true));
+    assert!(!empty_half(&w, p, 4, false));
+    assert_eq!(w.loaded_count(), 3);
+}
+
+#[test]
+fn empty_upper_half_preserves_chain_timing_and_actor_exposure() {
+    let mut w = World::new(7);
+    w.install(crate::ChunkPos { x: 0, z: 0 }, crate::Column::empty());
+    let p = [8, 122, 8];
+    let tnt = [8, 121, 8];
+    w.set(8, 121, 8, Block::Tnt);
+    assert!(empty_half(&w, p, 4, true));
+    assert!(!empty_half(&w, p, 4, false));
+    let mut m = Machines::default();
+    let burst = m.detonate(&mut w, p, 4, 57);
+    assert_eq!(burst.broken[&tnt], Block::Tnt);
+    assert!(burst.damage(&mut w, [8.5, 124., 8.5]) > 0);
+    let seed = 7 ^ 57 ^ 8_u64.rotate_left(17) ^ 8_u64.rotate_left(41);
+    let final_rng = (0..1352).fold(seed, |rng, _| {
+        rng.wrapping_mul(6364136223846793005).wrapping_add(1)
+    });
+    assert_eq!(m.fuses[&(57 + 10 + final_rng % 20)][0], tnt);
+}
+
 impl Machines {
     /// Sample the surface of the launch simulation's 16³ direction cube.
     /// All rays see the original terrain before any affected block is changed.
@@ -270,6 +363,10 @@ impl Machines {
         // rays revisit the same cells before this burst writes anything.
         // Fill lazily to avoid generating terrain behind a wall. Stronger
         // bursts and large-coordinate rounding can go beyond the cache.
+        let empty = [
+            empty_half(w, p, power, false),
+            empty_half(w, p, power, true),
+        ];
         let mut cache = [None; 16 * 16 * 16];
         let mut sample = |cell: Cell| {
             let [x, y, z] =
@@ -284,6 +381,10 @@ impl Machines {
         for &step in STEPS.iter() {
             let mut pos = center;
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+            // Chain fuse delays use the RNG state after every direction.
+            if empty[usize::from(step.y > 0.)] {
+                continue;
+            }
             let mut energy = f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
             while energy > 0. {
                 let cell = pos.floor().as_ivec3().to_array();
