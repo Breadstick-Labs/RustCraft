@@ -68,7 +68,13 @@ pub(crate) fn slab_edit(
             || ((old == Block::Air || old.is_water())
                 && [(1, 0), (-1, 0), (0, 1), (0, -1)]
                     .into_iter()
-                    .filter(|&(dx, dz)| w.get(x + dx, y, z + dz).water_material() == Block::Water)
+                    .filter(|&(dx, dz)| {
+                        let source = [x + dx, y, z + dz];
+                        let block = read(w, source);
+                        block == Block::Water
+                            || (block.is_waterlogged()
+                                && rustcraft_voxel::water::side_open(w, source, [-dx, 0, -dz]))
+                    })
                     .nth(1)
                     .is_some());
         (half.with_waterlogged(wet), half)

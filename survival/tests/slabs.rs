@@ -373,7 +373,11 @@ fn side_height_selects_the_same_preview_and_edit_for_all_families_and_modes() {
 
 #[test]
 fn placing_between_water_sources_fills_only_the_missing_half() {
-    use Block::{Air, FallingWater, FlowingWater, Water, WhiteStainedGlassPaneWaterlogged as Pane};
+    use Block::{
+        Air, FallingWater, FlowingWater, Water, WetMangroveRoots, WetOakStairsEast,
+        WetOakStairsWest, WetOpenBambooTrapdoorEast, WetUpperOpenCherryTrapdoorWest,
+        WhiteStainedGlassPaneWaterlogged as Pane,
+    };
     let mut w = World::new(65);
     let mut player = Player::in_world(&w);
     let mut life = Life::default();
@@ -392,6 +396,26 @@ fn placing_between_water_sources_fills_only_the_missing_half() {
                 (Air, Water, FlowingWater, FallingWater, half),
                 (FallingWater, Pane, Air, Air, half),
                 (Air, half, Water, Air, half),
+                (Air, WetOakStairsEast, Water, Air, half),
+                (Air, Water, WetOakStairsWest, Air, half),
+                (Air, WetOakStairsWest, WetOakStairsEast, Air, wet),
+                (Air, WetMangroveRoots, WetMangroveRoots, Air, half),
+                (FlowingWater, WetMangroveRoots, Water, Air, half),
+                (Water, WetMangroveRoots, WetMangroveRoots, Air, wet),
+                (
+                    Air,
+                    WetOpenBambooTrapdoorEast,
+                    WetUpperOpenCherryTrapdoorWest,
+                    Air,
+                    half,
+                ),
+                (
+                    Air,
+                    WetUpperOpenCherryTrapdoorWest,
+                    WetOpenBambooTrapdoorEast,
+                    Air,
+                    wet,
+                ),
             ] {
                 w.set(16, 116, 0, old);
                 w.set(15, 116, 0, west);
