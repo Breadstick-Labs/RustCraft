@@ -36,7 +36,7 @@ impl Machines {
     pub(super) fn enqueue(&mut self, p: Cell, id: u16) {
         match id {
             28 | 69 | 70 | 72 | 77 => self.dirty.insert(p),
-            27 | 55 => self.lines.insert(p),
+            27 | 55 | 211 => self.lines.insert(p),
             _ => self.receivers.insert(p),
         };
     }
@@ -85,10 +85,10 @@ impl Machines {
             }
             match phase {
                 Phase::Drive => self.drive(w, p, block, time),
-                Phase::Propagate if matches!(id, 27 | 55) => self.propagate(w, p, id, block),
+                Phase::Propagate if matches!(id, 27 | 55 | 211) => self.propagate(w, p, id, block),
                 Phase::Invert if id == 76 => self.invert(w, p, time),
                 Phase::Notify => self.wake_neighbors(p, true),
-                Phase::Sample if matches!(id, 27 | 55) => {
+                Phase::Sample if matches!(id, 27 | 55 | 211) => {
                     // Only publish a line's final terrain state. In particular,
                     // avoid invalidating the light cache for a steady handoff.
                     self.transition(w, p, id, n.signal != 0, time);
@@ -199,16 +199,18 @@ impl Machines {
         } else if self.adjacent(w, p) > 0 {
             15
         } else {
-            // Rails pass traction power up to eight connected rails.
+            // Power travels up to eight links of the same rail type.
             crate::vehicles::RailPath::at(p, block, |q| read(w, q))
                 .edges()
                 .filter_map(|edge| self.nodes.get(&offset(p, edge, 1)))
-                .filter(|n| n.id == 27 && n.signal >= 8)
+                .filter(|n| n.id == id && n.signal >= 8)
                 .map(|n| n.signal - 1)
                 .max()
                 .unwrap_or(0)
         };
-        if matches!(block, Block::LitWire | Block::ActiveRail) != (next != 0) {
+        // Activators also publish a changed axis or slope when the power
+        // stayed constant. Ordinary rail and wire transitions remain sparse.
+        if id == 211 || matches!(block, Block::LitWire | Block::ActiveRail) != (next != 0) {
             self.receivers.insert(p);
         }
         let node = self.nodes.get_mut(&p).unwrap();
@@ -340,7 +342,7 @@ impl Machines {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
-        if matches!(id, 23 | 25 | 123) {
+        if matches!(id, 23 | 25 | 123 | 210) {
             // These loads neither supply power nor change shape. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {

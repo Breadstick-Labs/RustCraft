@@ -1,0 +1,216 @@
+use super::*;
+
+#[test]
+fn source_order_wins_until_an_earlier_stack_has_no_matching_destination() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::Chest);
+    l.prepare_storage(&mut w, UP);
+    *l.storage_slot(UP, 0).unwrap() = stack(265, 2);
+    *l.storage_slot(UP, 1).unwrap() = stack(4, 3);
+    slots(&mut l, P)[0] = stack(4, 48);
+    step(&mut l, &mut w, 1);
+    assert_eq!(&l.hopper(P).unwrap()[..2], &[stack(4, 48), stack(265, 1)]);
+    slots(&mut l, P)[1..].fill(stack(1, 64));
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 49));
+    assert_eq!(&l.chest(UP).unwrap()[..2], &[stack(265, 1), stack(4, 2)]);
+}
+
+#[test]
+fn both_halves_of_a_covered_double_chest_share_one_ordered_inventory() {
+    let (mut l, mut w) = scene();
+    let mate = offset(UP, [1, 0, 0]);
+    for p in [mate, UP] {
+        put(&mut l, &mut w, p, Block::Chest);
+        put(&mut l, &mut w, offset(p, [0, 1, 0]), Block::Stone);
+        l.prepare_storage(&mut w, p);
+    }
+    assert!(!l.open_storage(&mut w, UP));
+    *l.storage_slot(UP, 27).unwrap() = stack(265, 3);
+    *l.storage_slot(mate, 26).unwrap() = stack(4, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 1));
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.hopper(P).unwrap()[1], stack(265, 1));
+    assert_eq!(l.chest(mate).unwrap()[0], stack(265, 2));
+    l.environment
+        .chests
+        .get_mut(&UP)
+        .unwrap()
+        .fill(stack(4, 64));
+    let intake = offset(UP, [0, 1, 0]);
+    put(&mut l, &mut w, intake, Block::Hopper);
+    slots(&mut l, intake)[0] = stack(265, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.chest(mate).unwrap()[0], stack(265, 3));
+    assert_eq!(l.hopper(intake).unwrap()[0], None);
+}
+
+#[test]
+fn machine_slot_rules_and_player_smelt_credit_survive_automatic_extraction() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::Furnace);
+    let top = offset(UP, [0, 1, 0]);
+    let side = offset(UP, [1, 0, 0]);
+    put(&mut l, &mut w, top, Block::Hopper);
+    put(&mut l, &mut w, side, Block::HopperWest);
+    slots(&mut l, top)[0] = stack(1, 3);
+    slots(&mut l, side)[0] = stack(4, 2);
+    slots(&mut l, side)[1] = stack(263, 4);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.forge(UP).input, stack(1, 1));
+    assert_eq!(l.forge(UP).fuel, stack(263, 1));
+    assert_eq!(slots(&mut l, side)[0], stack(4, 2));
+    assert_eq!(delay(&l, P), 0);
+    l.forge(UP).output = stack(265, 1);
+    l.forge(UP).fuel = stack(325, 1);
+    l.furnace_xp.insert(UP, 250);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(265, 1));
+    assert_eq!(l.furnace_xp[&UP], 250);
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.hopper(P).unwrap()[1], stack(325, 1));
+    // The side feed can load the next coal in the very tick the empty
+    // bucket leaves. Both transfers consume exactly one item.
+    assert_eq!(l.forge(UP).fuel, stack(263, 1));
+    assert_eq!(slots(&mut l, side)[1], stack(263, 2));
+    assert_eq!(l.furnace_xp[&UP], 250);
+    put(&mut l, &mut w, UP, Block::Air);
+    assert!(!l.furnace_xp.contains_key(&UP));
+}
+
+#[test]
+fn locked_drain_finishes_a_complete_paid_batch_and_releases_exactly_one_awaiting_bottle() {
+    let (mut l, mut w) = scene();
+    let top = offset(UP, [0, 1, 0]);
+    let side = offset(UP, [1, 0, 0]);
+    let lever = offset(P, [-1, 0, 0]);
+    put(&mut l, &mut w, offset(lever, [0, -1, 0]), Block::Stone);
+    put(&mut l, &mut w, lever, Block::Lever);
+    assert!(l.machines.interact(&mut w, lever, l.time));
+    put(&mut l, &mut w, UP, Block::BrewingStand);
+    put(&mut l, &mut w, top, Block::Hopper);
+    put(&mut l, &mut w, side, Block::HopperWest);
+    slots(&mut l, top)[0] = stack(4, 2);
+    slots(&mut l, top)[1] = stack(372, 1);
+    slots(&mut l, side)[0] = stack(372, 2);
+    slots(&mut l, side)[1] = stack(377, 1);
+    slots(&mut l, side)[2] = stack(373, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.stand(UP).ingredient, stack(372, 1));
+    assert_eq!(l.stand(UP).fuel.powder, stack(377, 1));
+    assert_eq!(l.stand(UP).occupancy(), 0);
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.stand(UP).occupancy(), 1);
+    assert_eq!(at(&mut w, UP).brewing_wells(), Some(1));
+    l.tick_stands(&mut w);
+    assert_eq!(l.stand(UP).remaining, 400);
+    assert_eq!(l.stand(UP).fuel.charges, 19);
+    for i in 0..400 {
+        if i == 231 {
+            reload(&mut l, &mut w);
+            for p in [UP, side] {
+                at(&mut w, p);
+            }
+        }
+        step(&mut l, &mut w, 1);
+        l.tick_stands(&mut w);
+    }
+    assert_eq!(l.stand(UP).remaining, 0);
+    assert_eq!(l.stand(UP).bottles[0].unwrap().meta, 16);
+    assert_eq!(l.hopper(P).unwrap(), &[None; 5]);
+    assert!(l.machines.interact(&mut w, lever, l.time));
+    step(&mut l, &mut w, 1);
+    assert_eq!(at(&mut w, UP).brewing_wells(), Some(0));
+    assert_eq!(l.hopper(P).unwrap()[0].unwrap().meta, 16);
+    assert_eq!(l.stand(UP).fuel.charges, 19);
+    assert_eq!(l.stand(UP).ingredient, None);
+    assert_eq!(slots(&mut l, top)[0], stack(4, 2));
+    assert_eq!(slots(&mut l, side)[0], stack(372, 2));
+}
+
+#[test]
+fn unlocked_drain_interrupts_a_batch_and_takes_returned_glass_only_after_wells() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::BrewingStand);
+    let s = l.stand(UP);
+    s.ingredient = stack(372, 1);
+    s.bottles[2] = stack(373, 1);
+    s.fuel.powder = stack(377, 1);
+    l.tick_stands(&mut w);
+    assert_eq!(l.stand(UP).remaining, 400);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.stand(UP).remaining, 0);
+    assert_eq!(l.stand(UP).fuel.charges, 19);
+    assert_eq!(l.stand(UP).ingredient, stack(372, 1));
+    let side = offset(UP, [1, 0, 0]);
+    put(&mut l, &mut w, side, Block::HopperWest);
+    slots(&mut l, side)[0] = stack(374, 64);
+    l.stand(UP).ingredient = stack(374, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.stand(UP).bottles[0], stack(374, 1));
+    assert_eq!(slots(&mut l, side)[0], stack(374, 63));
+    slots(&mut l, side)[0] = None;
+    step(&mut l, &mut w, 7);
+    assert_eq!(l.stand(UP).ingredient, stack(374, 1));
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.stand(UP).ingredient, None);
+    assert_eq!(l.hopper(P).unwrap()[1], stack(374, 2));
+}
+
+#[test]
+fn dispensers_and_overlapping_carts_use_the_first_compatible_physical_slot() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::Rail);
+    let id = l
+        .fleet
+        .launch(
+            &mut w,
+            rustcraft_voxel::vehicles::VehicleKind::ChestCart,
+            UP,
+            [0., 0., 1.],
+        )
+        .unwrap();
+    assert!(l.fleet.store(id, 265, 0, 64));
+    assert!(l.fleet.store(id, 4, 0, 64));
+    l.drop_stack([-0.5, 112.4, 3.5], Stack::one(264));
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(265, 1));
+    assert_eq!(l.entities.len(), 1);
+    put(&mut l, &mut w, UP, Block::Dispenser);
+    for (item, meta) in [(210, 0), (4, 0)] {
+        assert!(l.machines.load_dispenser(&mut w, UP, item, meta, 64));
+    }
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.hopper(P).unwrap()[1], stack(210, 1));
+    assert_eq!(l.fleet.stored_stacks().collect::<Vec<_>>(), vec![(4, 0, 1)]);
+    assert_eq!(
+        l.machines.stored_stacks().collect::<Vec<_>>(),
+        vec![(4, 0, 1)]
+    );
+    put(&mut l, &mut w, DOWN, Block::Dispenser);
+    step(&mut l, &mut w, 8);
+    assert_eq!(
+        l.machines.stored_stacks().collect::<Vec<_>>(),
+        vec![(265, 0, 1)]
+    );
+}
+
+#[test]
+fn disc_lock_covers_playback_but_releases_the_same_record_at_its_real_end() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::Jukebox);
+    let top = offset(UP, [0, 1, 0]);
+    put(&mut l, &mut w, top, Block::Hopper);
+    slots(&mut l, top)[0] = stack(2256, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.furnishings.records[&UP].disc, 2256);
+    step(&mut l, &mut w, 1);
+    assert_eq!(at(&mut w, P), Block::DisabledHopper);
+    l.time = 2399;
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], None);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(2256, 1));
+    assert!(!l.furnishings.records.contains_key(&UP));
+}

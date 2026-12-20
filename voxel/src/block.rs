@@ -1346,12 +1346,30 @@ materials! {
         WetBigDripleafFullSouth, WetBigDripleafFullWest, WetBigDripleafStem, WetBigDripleafStemEast,
         WetBigDripleafStemSouth, WetBigDripleafStemWest
     ];
+
+    Hopper = 210 => [];
+    HopperNorth = Hopper => [HopperSouth, HopperWest, HopperEast,
+        DisabledHopper, DisabledHopperNorth, DisabledHopperSouth, DisabledHopperWest, DisabledHopperEast];
+
+    ActivatorRail = 211 => [];
+    ActivatorRailEastWest = ActivatorRail => [
+        ActivatorRailUpEast, ActivatorRailUpWest, ActivatorRailUpSouth,
+        ActivatorRailUpNorth, ActiveActivatorRail, ActiveActivatorRailEastWest,
+        ActiveActivatorRailUpEast, ActiveActivatorRailUpWest, ActiveActivatorRailUpSouth,
+        ActiveActivatorRailUpNorth, WetActivatorRail, WetActivatorRailEastWest,
+        WetActivatorRailUpEast, WetActivatorRailUpWest, WetActivatorRailUpSouth,
+        WetActivatorRailUpNorth, WetActiveActivatorRail, WetActiveActivatorRailEastWest,
+        WetActiveActivatorRailUpEast, WetActiveActivatorRailUpWest, WetActiveActivatorRailUpSouth,
+        WetActiveActivatorRailUpNorth
+    ];
 }
 
+mod activator;
 mod bamboo;
 mod fungus;
 mod garden;
 pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
+mod hopper;
 mod joinery;
 mod mangrove;
 mod orientation;
@@ -1645,7 +1663,7 @@ impl Block {
             _ if self.nether_vine() > 0 => return 6,
             _ if self.propagule() => return 6,
             Self::WetMangroveRoots => return 0,
-            _ if self.is_waterlogged() => {
+            _ if self.launch_id() == 160 && self.is_waterlogged() => {
                 return (self as usize - Self::WhiteStainedGlassPaneWaterlogged as usize) as u8;
             }
             _ if self.launch_id() == 235 => {
@@ -1822,7 +1840,7 @@ impl Block {
         !self.is_fluid()
             && !matches!(
                 self.launch_id(),
-                6 | 50 | 59 | 65 | 72 | 158 | 178 | 179 | 180 | 206..=208
+                6 | 50 | 59 | 65 | 72 | 158 | 178 | 179 | 180 | 206..=208 | 211
             )
             && self != Self::BambooShoot
             && !self.is_open_door()

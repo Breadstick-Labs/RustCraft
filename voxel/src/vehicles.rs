@@ -4,14 +4,16 @@ use crate::{
     machines::{Cell, Machines, PressureBody},
 };
 use serde::{Deserialize, Serialize};
+mod activator;
 mod boat;
+mod cargo;
 mod track;
 pub use boat::boat_position;
 pub use track::RailPath;
 type Point = [f32; 3];
 const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 pub fn rail(b: Block) -> bool {
-    matches!(b.launch_id(), 27 | 28 | 66)
+    matches!(b.launch_id(), 27 | 28 | 66 | 211)
 }
 /// A quarter circle between an ordinary rail's two perpendicular neighbors.
 #[derive(Clone, Copy)]
@@ -140,6 +142,7 @@ pub enum VehicleKind {
     Cart,
     ChestCart,
     FurnaceCart,
+    HopperCart { enabled: bool },
 }
 impl VehicleKind {
     pub fn from_item(id: u16) -> Option<Self> {
@@ -148,6 +151,7 @@ impl VehicleKind {
             328 => Some(Self::Cart),
             342 => Some(Self::ChestCart),
             343 => Some(Self::FurnaceCart),
+            408 => Some(Self::HopperCart { enabled: true }),
             _ => None,
         }
     }
@@ -157,6 +161,7 @@ impl VehicleKind {
             Self::Cart => 328,
             Self::ChestCart => 342,
             Self::FurnaceCart => 343,
+            Self::HopperCart { .. } => 408,
         }
     }
 }
@@ -175,12 +180,16 @@ struct Vehicle {
     // Sample once per simulation tick. Only momentum persists across saves.
     #[serde(skip)]
     push: [f32; 2],
+    #[serde(skip)]
+    eject: bool,
+    #[serde(skip)]
+    hurt: u8,
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
     last_ridden: u64,
 }
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Fleet {
     next: u64,
     crafts: Vec<Vehicle>,
@@ -235,8 +244,14 @@ impl Fleet {
             dir,
             speed: 0.,
             push: [0.; 2],
+            eject: false,
+            hurt: 0,
             fuel: 0,
-            cargo: vec![],
+            cargo: if kind.hopper() {
+                vec![cargo::EMPTY; 5]
+            } else {
+                vec![]
+            },
             rider: None,
             last_ridden: 0,
         });
@@ -264,6 +279,7 @@ impl Fleet {
         }
         self.next = self.next.checked_add(1)?;
         v.rider = Some(self.next);
+        v.eject = false;
         v.last_ridden = time;
         v.push = [0.; 2];
         v.rider
@@ -339,10 +355,27 @@ impl Fleet {
         let Some(v) = self
             .crafts
             .iter_mut()
-            .find(|v| v.view.id == id && v.view.kind == VehicleKind::ChestCart)
+            .find(|v| v.view.id == id && v.view.kind.has_storage())
         else {
             return false;
         };
+        if item == 0 || limit == 0 {
+            return false;
+        }
+        if v.view.kind.hopper() {
+            // Automation scans physical slots from left to right, including gaps.
+            for slot in &mut v.cargo {
+                if *slot == cargo::EMPTY {
+                    *slot = (item, meta, 1);
+                    return true;
+                }
+                if slot.0 == item && slot.1 == meta && slot.2 < limit {
+                    slot.2 += 1;
+                    return true;
+                }
+            }
+            return false;
+        }
         if let Some(slot) = v
             .cargo
             .iter_mut()
@@ -357,9 +390,31 @@ impl Fleet {
         v.cargo.push((item, meta, 1));
         true
     }
+    /// Horizontal loading and unloading by a block hopper uses physical
+    /// stack order. Manual riders keep the original whole-stack gesture.
+    pub fn take_cargo_if(
+        &mut self,
+        id: u64,
+        accept: impl FnMut(u16, u64) -> bool,
+    ) -> Option<(u16, u64)> {
+        let cart = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.view.kind.has_storage())?;
+        if cart.view.kind.hopper() {
+            return cargo::take(&mut cart.cargo, accept);
+        }
+        crate::machines::take_cargo(&mut cart.cargo, accept)
+    }
+
     /// Read-only access for the save layer's item identity checks.
     pub fn stored_stacks(&self) -> impl Iterator<Item = (u16, u64, u8)> + '_ {
-        self.crafts.iter().flat_map(|v| v.cargo.iter().copied())
+        self.crafts.iter().flat_map(|v| {
+            v.cargo
+                .iter()
+                .copied()
+                .filter(|s| !v.view.kind.hopper() || *s != cargo::EMPTY)
+        })
     }
     /// Cargo is stored outside the survival inventory. Apply its save
     /// migration in place without unloading the cart.
@@ -377,6 +432,9 @@ impl Fleet {
     ) -> Result<(), E> {
         for vehicle in &mut self.crafts {
             for (id, meta, count) in &mut vehicle.cargo {
+                if vehicle.view.kind.hopper() && (*id, *meta, *count) == cargo::EMPTY {
+                    continue;
+                }
                 *meta = migrate(*id, *meta, *count)?;
             }
         }
@@ -406,6 +464,9 @@ impl Fleet {
             return vec![];
         };
         let mut v = self.crafts.swap_remove(i);
+        if v.view.kind.hopper() {
+            v.cargo.retain(|s| *s != cargo::EMPTY);
+        }
         v.cargo.push((v.view.kind.item(), 0, 1));
         v.cargo
     }
@@ -423,7 +484,22 @@ impl Fleet {
         m: &mut Machines,
         players: &[Point],
         time: u64,
+        uproot: impl FnMut(&mut World, Cell),
+    ) {
+        self.tick_with_limits(w, m, players, time, uproot, |_| 64);
+        self.activators(w, players);
+    }
+
+    /// Resolve stack capacities from the gameplay catalog for loaded drag.
+    /// The caller samples activators after updating the redstone network.
+    pub fn tick_with_limits(
+        &mut self,
+        w: &mut World,
+        m: &mut Machines,
+        players: &[Point],
+        time: u64,
         mut uproot: impl FnMut(&mut World, Cell),
+        limit: impl Fn(u16) -> u8,
     ) {
         let mut boats: Vec<_> = self
             .views()
@@ -437,6 +513,7 @@ impl Fleet {
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
             }
+            v.hurt = v.hurt.saturating_sub(1);
             if time.saturating_sub(v.last_ridden) > 5 {
                 v.rider = None
             }
@@ -465,6 +542,7 @@ impl Fleet {
                     path.propel(v, push);
                     v.speed = match track {
                         Block::ActiveRail => (v.speed + 0.06).min(0.4),
+                        _ if v.view.kind.hopper() => v.freight_speed(&limit),
                         _ if v.rider.is_some() => v.speed * 0.997,
                         _ => v.speed * 0.995,
                     };
@@ -479,6 +557,16 @@ impl Fleet {
                     bend.advance(v, here);
                     path.align(w, here, &mut v.view.at);
                     continue;
+                }
+                if track.launch_id() == 211 {
+                    let along_x = path.along_x();
+                    if (along_x && v.dir[0] == 0.) || (!along_x && v.dir[1] == 0.) {
+                        v.dir = path
+                            .rise()
+                            .map_or(if along_x { [1., 0.] } else { [0., 1.] }, |rise| {
+                                rise.map(|d| -d as f32)
+                            });
+                    }
                 }
                 let junction = if track.launch_id() == 66 {
                     junction_exit(w, m, here, v.dir, path)

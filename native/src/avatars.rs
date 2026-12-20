@@ -253,7 +253,7 @@ pub(crate) fn skin_box(
     }
 }
 
-fn miniature_block(
+pub(crate) fn miniature_block(
     out: &mut Vec<Vertex>,
     at: [f32; 3],
     yaw: f32,

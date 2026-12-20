@@ -45,6 +45,7 @@ struct Track {
 pub(super) struct Nearby {
     last: Option<(u64, Vec3)>,
     residents: HashMap<u64, Track>,
+    rolling: super::freight::Rolling,
     next_motion: u64,
     next_voice: u64,
     next_idle: u64,
@@ -135,6 +136,7 @@ impl Audio {
         volume: f32,
         village: &VillageView,
     ) {
+        let fresh = self.wildlife.last.is_none_or(|(tick, _)| now > tick);
         if let Some((voice, level)) = self.wildlife.sample(entities, now, feet, volume, village) {
             let cue = match voice.sound {
                 Sound::Treatment => Cue::Ignite,
@@ -142,6 +144,9 @@ impl Audio {
                 _ => Cue::Wildlife(voice),
             };
             self.play(cue, level);
+        }
+        if fresh && let Some((pitch, level)) = self.wildlife.rolling.mix(now) {
+            self.play(Cue::Freight(pitch), level * volume.min(1.));
         }
     }
 }
@@ -165,11 +170,13 @@ impl Nearby {
                 || previous.distance_squared(listener) > 64.
             {
                 self.residents.clear();
+                self.rolling = Default::default();
             }
         }
         self.last = Some((now, listener));
         if !volume.is_finite() || volume <= 0. || !listener.is_finite() {
             self.residents.clear();
+            self.rolling = Default::default();
             return None;
         }
 
@@ -177,6 +184,10 @@ impl Nearby {
         // Match the Life::visible limit even for a larger incoming list.
         for e in entities.iter().take(512) {
             let (kind, young) = match e.body {
+                Body::Vehicle(kind, _) if kind.hopper() => {
+                    self.rolling.hear(e.id, now, listener, e.at.into());
+                    continue;
+                }
                 Body::Creature(k) => (k, false),
                 Body::Young(k) => (k, true),
                 Body::SaddledPig => (Pig, false),

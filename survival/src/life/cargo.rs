@@ -98,6 +98,11 @@ pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Flee
     fleet
         .try_migrate_item_metadata(restore_cargo(tagged))
         .map_err(D::Error::custom)?;
+    // Legacy carts may contain opaque metadata. The new kind has no
+    // historical payloads, so every occupied slot must be fully valid.
+    if !fleet.valid_hopper_cargo(|id, meta, count| Stack { id, meta, count }.valid()) {
+        return Err(D::Error::custom("invalid hopper cart stack"));
+    }
     Ok(fleet)
 }
 

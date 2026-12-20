@@ -11,6 +11,7 @@ pub(crate) mod garden;
 mod geology;
 pub(crate) mod glaze;
 mod grove;
+pub(crate) mod hopper;
 pub(crate) mod joinery;
 mod look;
 pub(crate) mod lush;
@@ -301,7 +302,8 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
                 + quarry::HEIGHT
                 + 32
                 + joinery::HEIGHT
-                + lush::HEIGHT,
+                + lush::HEIGHT
+                + 16,
         ),
         mip_level_count: 1,
         sample_count: 1,
@@ -354,6 +356,15 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         (
             64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 32 + joinery::HEIGHT,
             lush::sheet(pixels),
+        ),
+        (
+            64 + timber::HEIGHT
+                + canopy::HEIGHT
+                + quarry::HEIGHT
+                + 32
+                + joinery::HEIGHT
+                + lush::HEIGHT,
+            hopper::row(pixels),
         ),
     ] {
         let mut destination = texture.as_image_copy();

@@ -73,7 +73,20 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 1101);
+    assert_eq!(creative::PALETTE.len(), 1104);
+    for id in [210, 211, 408] {
+        let index = creative::PALETTE
+            .iter()
+            .position(|v| *v == (id, 0))
+            .unwrap();
+        let stack = creative::stack(index).unwrap();
+        assert!(stack.valid() && stack.is_hopper_item());
+        assert_eq!(
+            rustcraft_survival::ItemSet::Current.palette(index),
+            Some(stack)
+        );
+        assert_eq!(rustcraft_survival::ItemSet::Garden.palette(index), None);
+    }
     assert_eq!(creative::PALETTE[790], (580, 0));
     assert_eq!(creative::PALETTE[996], (181, 0));
     for index in 790..997 {

@@ -212,6 +212,8 @@ pub(super) fn panel(
         Station::Brew(_) => "Brewing Stand",
         Station::Enchant(_) => "Enchanting table",
         Station::Chest(_) => "Chest",
+        Station::Hopper(_) => "Item Hopper",
+        Station::HopperCart(_) => "Minecart with Hopper",
         Station::Pack => "Inventory",
         Station::Horse(_) => "Horse gear",
         Station::Table(_) => "Crafting table",
@@ -248,6 +250,22 @@ pub(super) fn panel(
                         if (pack || table) && ui.available_width() < 350. {
                             ui.label(
                                 egui::RichText::new(if pack { "Pack" } else { "Table" }).size(18.),
+                            );
+                        } else if matches!(actor.station, Station::HopperCart(_))
+                            && ui.available_width() < 350.
+                        {
+                            // Leave the entire Done target clear, even when the
+                            // five-slot cart's name needs two lines.
+                            let width = ui.available_width() - 68. - ui.spacing().item_spacing.x;
+                            ui.add_sized(
+                                [width, 30.],
+                                egui::Label::new(
+                                    egui::RichText::new(title)
+                                        .size(18.)
+                                        .strong()
+                                        .color(Color32::from_rgb(255, 229, 179)),
+                                )
+                                .wrap(),
                             );
                         } else if matches!(actor.station, Station::Brew(_))
                             && ui.available_width() < 250.
@@ -358,8 +376,11 @@ pub(super) fn panel(
                             }
                         });
                     } else if let Some(chest) = chest {
-                        for (row, slots) in chest.as_chunks::<9>().0.iter().enumerate() {
+                        for (row, slots) in chest.chunks(9).enumerate() {
                             ui.horizontal(|ui| {
+                                if slots.len() == 5 {
+                                    ui.add_space(2. * side(ctx));
+                                }
                                 for (col, slot) in slots.iter().enumerate() {
                                     grid_button(
                                         ui,

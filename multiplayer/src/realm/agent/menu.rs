@@ -128,14 +128,19 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             rustcraft_survival::stonecutting::INPUT,
             pack.grid.slots[0],
         )),
-        Station::Chest(pos) => {
+        Station::Chest(_) | Station::Hopper(_) | Station::HopperCart(_) => {
+            let name = if matches!(actor.station, Station::Chest(_)) {
+                "chest"
+            } else {
+                "hopper"
+            };
             for (i, item) in life
-                .chest_view(pos)
+                .storage_view(&actor.station)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
             {
-                slots.push((format!("chest{}", i + 1), Slot::Chest(i as u8), item));
+                slots.push((format!("{name}{}", i + 1), Slot::Chest(i as u8), item));
             }
         }
         Station::Furnace(pos) => {
@@ -199,6 +204,14 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
             "stonecutter"
         }
         Station::Chest(_) => "chest",
+        Station::HopperCart(id) => {
+            result["vehicle_id"] = json!(id);
+            "hopper_minecart"
+        }
+        Station::Hopper(p) => {
+            result["comparator_signal"] = json!(life.hopper_signal(p));
+            "hopper"
+        }
         Station::Brew(_) => {
             if let Some(b) = &actor.gear.stand {
                 result["fuel_charges"] = json!(b.fuel.charges);

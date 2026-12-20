@@ -266,7 +266,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=179 | 181..=201 | 203..=208 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=179 | 181..=201 | 203..=208 | 210 | 211 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -303,6 +303,8 @@ pub(crate) fn prepare(
         offset
     };
     let b = match b.launch_id() {
+        210 => Block::hopper(offset, true),
+        211 => rustcraft_voxel::vehicles::RailPath::place_activator(w, at, direction),
         64 => joinery::hinged(w, b, at, direction, local),
         96 => {
             let hatch = b.facing(direction).attached(offset)?;

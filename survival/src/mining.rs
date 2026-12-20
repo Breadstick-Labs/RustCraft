@@ -140,7 +140,7 @@ pub(crate) fn digging_with(
         47 => (150, Tool::Axe, 0, 340),
         48 => (200, Tool::Pick, 1, 48),
         85 => (200, Tool::Axe, 0, 85),
-        27 | 28 | 66 => (70, Tool::Pick, 0, block),
+        27 | 28 | 66 | 211 => (70, Tool::Pick, 0, block),
         23 => (350, Tool::Pick, 1, 23),
         25 => (80, Tool::Axe, 0, 25),
         29 | 33 => (50, Tool::Pick, 0, block),
@@ -182,6 +182,7 @@ pub(crate) fn digging_with(
             };
             (profile.hardness, tool, 0, drop)
         }
+        210 => (300, Tool::Pick, 1, 210),
         _ if material.is_quarry() => {
             let (hardness, _) = material.quarry_strength()?;
             let tool = if material == Block::RedSand {

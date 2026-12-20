@@ -684,3 +684,6 @@ GC003,shaped,2,1,189:0:3,Pale Moss Carpet,187:0:1 | 187:0:1,Pale Moss Block | Pa
 GC004,furnace,,,198:0:1,Leaf Litter,18:-1:1,Leaves
 GC005,furnace,,,198:0:1,Leaf Litter,193:0:1,Azalea Leaves
 GC006,furnace,,,198:0:1,Leaf Litter,194:0:1,Flowering Azalea Leaves
+HF01,shaped,3,3,210:0:1,Hopper,265:0:1 | - | 265:0:1 / 265:0:1 | 54:0:1 | 265:0:1 / - | 265:0:1 | -,Iron Ingot | - | Iron Ingot / Iron Ingot | Chest | Iron Ingot / - | Iron Ingot | -
+HF02,shaped,3,3,211:0:6,Activator Rail,265:0:1 | 280:0:1 | 265:0:1 / 265:0:1 | 76:0:1 | 265:0:1 / 265:0:1 | 280:0:1 | 265:0:1,Iron Ingot | Stick | Iron Ingot / Iron Ingot | Redstone Torch | Iron Ingot / Iron Ingot | Stick | Iron Ingot
+HF03,shapeless,,,408:0:1,Minecart with Hopper,210:0:1 + 328:0:1,Hopper + Minecart

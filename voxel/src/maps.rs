@@ -50,6 +50,9 @@ pub const TERRACOTTA: [[u8; 3]; 17] = [
 // Keep the original survey bytes stable. New surveys record which
 // face lies on top, even when identical logs lie on different axes.
 const WOOD_START: u8 = 163;
+// The existing bark ink also supplies the stone-colored metal surface.
+// Reuse the byte so old map readers display it exactly.
+const STONE_INK: u8 = WOOD_START + 12;
 const WOOD_INKS: [[u8; 3]; 18] = [
     [143, 119, 72],
     [129, 86, 49],
@@ -189,9 +192,14 @@ impl MapSheet {
                 let b = (0..HEIGHT)
                     .rev()
                     .map(|y| col.get(lx, y, lz))
-                    // A button has no map pigment. Look through any mount
-                    // to the material below on newly surveyed columns.
-                    .find(|&b| b != Block::Air && b.circuit_id() != 77)
+                    // Look through buttons and dry activator rails. A submerged rail
+                    // contributes the surface water over the supporting cell.
+                    .find_map(|b| match b {
+                        Block::Air => None,
+                        _ if b.circuit_id() == 77 => None,
+                        _ if b.launch_id() == 211 => b.is_waterlogged().then_some(Block::Water),
+                        _ => Some(b),
+                    })
                     .unwrap_or_default();
                 let b = b.wall_source().unwrap_or(b);
                 let b = b.stair().map_or(b, |s| s.source());
@@ -200,6 +208,7 @@ impl MapSheet {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
                     117 => 117,
+                    210 => STONE_INK,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 64 | 72 | 85 | 96 | 107 | 204 | 205 => b.wood_kind().unwrap().ink,
@@ -297,6 +306,57 @@ impl Atlas {
         sheet.visit(w, p);
         sheet.view(p)
     }
+}
+
+#[test]
+fn activator_surveys_keep_the_support_or_the_surface_water_and_preserve_old_ink() {
+    let mut world = World::new(64);
+    let pos = [-12, 4];
+    let mut sheet = MapSheet::new(pos);
+    let [x, z] = sheet.coord(pos[0], pos[1]);
+    let i = (z * SIZE + x) as usize;
+    let old = [117, 175, 180, 181, 190, 193, 194];
+    sheet.pixels[i + 8..i + 15].copy_from_slice(&old);
+    for (support, byte) in [
+        (Block::Hopper, 175),
+        (Block::BrewingStand, 117),
+        (Block::Stone, 1),
+    ] {
+        world.set(pos[0], 118, pos[1], support);
+        for &b in Block::ALL.iter().filter(|b| b.launch_id() == 211) {
+            world.set(pos[0], 119, pos[1], b);
+            sheet.visit(&world, pos);
+            assert_eq!(
+                sheet.pixels[i],
+                if b.is_waterlogged() {
+                    Block::Water.launch_id() as u8
+                } else {
+                    byte
+                }
+            );
+            assert_eq!(sheet.pixels[i + 8..i + 15], old);
+        }
+    }
+    assert_eq!(STONE_INK, 175);
+    assert_eq!(ink(175), Some([112; 3]));
+    assert_eq!(ink(117), Some([167; 3]));
+}
+
+#[test]
+fn hopper_surveys_share_the_exact_stone_ink_in_all_ten_poses() {
+    let mut w = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.launch_id() == 210) {
+        count += 1;
+        w.set(-12, 118, 4, b);
+        let view = atlas.survey(&w, &mut id, [-12, 4]);
+        assert_eq!(view[view.len() / 2], STONE_INK);
+        assert_eq!(ink(STONE_INK), Some([112; 3]));
+        assert_eq!(ink(1), Some([124, 128, 126]));
+    }
+    assert_eq!(count, 10);
 }
 
 #[test]

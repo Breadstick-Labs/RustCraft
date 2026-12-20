@@ -267,7 +267,9 @@ impl Block {
         match self.launch_id() {
             50 if self == Self::Torch => Some([0, -1, 0]),
             64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),
-            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 => Some([0, -1, 0]),
+            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211 => {
+                Some([0, -1, 0])
+            }
             178 | 206 => Some(match self.button_pose() / 4 {
                 0 => [0, -1, 0],
                 1 => SIDES[(self.rotation() + 2) % 4],
@@ -337,6 +339,8 @@ impl Block {
             55 => Self::RedstoneWire,
             62 => self.furnace_state(false),
             117 => Self::BrewingStand,
+            210 => Self::hopper(self.outlet().unwrap(), true),
+            211 => self.activator_state(false, self.wet_activator()),
             69 => Self::Lever,
             70 => Self::StonePlate,
             72 | 207 | 208 => self.plate_power(0),

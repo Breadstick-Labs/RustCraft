@@ -2,8 +2,8 @@
 //! decoder accepting a prefix would mask an accidental protocol change.
 use super::*;
 use crate::{
-    ELIXIR_PROTOCOL, FISH_PROTOCOL, GARDEN_PROTOCOL, JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request,
-    STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, WALL_PROTOCOL,
+    ELIXIR_PROTOCOL, FISH_PROTOCOL, GARDEN_PROTOCOL, HOPPER_PROTOCOL, JOINERY_PROTOCOL,
+    QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, WALL_PROTOCOL,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
@@ -60,7 +60,8 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (GARDEN_PROTOCOL, ItemSet::Current),
+        (HOPPER_PROTOCOL, ItemSet::Current),
+        (GARDEN_PROTOCOL, ItemSet::Garden),
         (SWITCH_PROTOCOL, ItemSet::Switches),
         (STAND_PROTOCOL, ItemSet::Stillroom),
         (JOINERY_PROTOCOL, ItemSet::Joinery),
@@ -85,6 +86,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | STAND_PROTOCOL
                     | SWITCH_PROTOCOL
                     | GARDEN_PROTOCOL
+                    | HOPPER_PROTOCOL
             )
         );
         assert_eq!(set.supports_elixirs(), crate::supports_elixirs(wire));
@@ -92,19 +94,30 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
             set.supports_joinery(),
             matches!(
                 wire,
-                JOINERY_PROTOCOL | STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL
+                JOINERY_PROTOCOL
+                    | STAND_PROTOCOL
+                    | SWITCH_PROTOCOL
+                    | GARDEN_PROTOCOL
+                    | HOPPER_PROTOCOL
             )
         );
         assert_eq!(
             set.supports_stands(),
-            matches!(wire, STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL)
+            matches!(
+                wire,
+                STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL
+            )
         );
         assert_eq!(set.supports_stands(), crate::supports_stands(wire));
         assert_eq!(
             set.supports_switches(),
-            matches!(wire, SWITCH_PROTOCOL | GARDEN_PROTOCOL)
+            matches!(wire, SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL)
         );
-        assert_eq!(set.supports_gardens(), wire == GARDEN_PROTOCOL);
+        assert_eq!(
+            set.supports_gardens(),
+            matches!(wire, GARDEN_PROTOCOL | HOPPER_PROTOCOL)
+        );
+        assert_eq!(set.supports_hoppers(), wire == HOPPER_PROTOCOL);
         assert_eq!(
             crate::supports_quarry(wire),
             matches!(
@@ -115,6 +128,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | STAND_PROTOCOL
                     | SWITCH_PROTOCOL
                     | GARDEN_PROTOCOL
+                    | HOPPER_PROTOCOL
             )
         );
         assert_eq!(
@@ -128,6 +142,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | STAND_PROTOCOL
                     | SWITCH_PROTOCOL
                     | GARDEN_PROTOCOL
+                    | HOPPER_PROTOCOL
             )
         );
         for stack in rustcraft_survival::creative::search("")
@@ -135,6 +150,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
             .filter(|s| {
                 s.is_switch_addition()
                     || s.is_garden()
+                    || s.is_hopper_item()
                     || s.is_joinery()
                     || s.elixir_item()
                     || s.is_quarry()
@@ -143,7 +159,9 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         {
             assert_eq!(
                 set.allows(stack),
-                if stack.is_garden() {
+                if stack.is_hopper_item() {
+                    set.supports_hoppers()
+                } else if stack.is_garden() {
                     set.supports_gardens()
                 } else if stack.is_switch_addition() {
                     set.supports_switches()
@@ -171,6 +189,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | STAND_PROTOCOL
                     | SWITCH_PROTOCOL
                     | GARDEN_PROTOCOL
+                    | HOPPER_PROTOCOL
             )
         );
         for meta in 0..=8 {
@@ -192,6 +211,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                         | ItemSet::Joinery
                         | ItemSet::Stillroom
                         | ItemSet::Switches
+                        | ItemSet::Garden
                         | ItemSet::Current
                 )
             );
@@ -209,6 +229,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | ItemSet::Joinery
                     | ItemSet::Stillroom
                     | ItemSet::Switches
+                    | ItemSet::Garden
                     | ItemSet::Current
             )
         );
@@ -228,6 +249,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                         | STAND_PROTOCOL
                         | SWITCH_PROTOCOL
                         | GARDEN_PROTOCOL
+                        | HOPPER_PROTOCOL
                 ),
                 "{stack:?}"
             );

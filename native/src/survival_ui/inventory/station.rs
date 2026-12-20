@@ -251,12 +251,18 @@ mod tests {
             Station::Furnace([0; 3]),
             Station::Enchant([0; 3]),
             Station::Chest([0; 3]),
+            Station::Hopper([0; 3]),
+            Station::HopperCart(1),
         ] {
             let mut actor = Explorer::default();
             actor.station = station;
             actor.gear.stand = Some(Default::default());
             actor.gear.offers = [1, 3, 6];
-            let chest = matches!(actor.station, Station::Chest(_)).then_some(chest.as_slice());
+            let chest = match actor.station {
+                Station::Chest(_) => Some(chest.as_slice()),
+                Station::Hopper(_) | Station::HopperCart(_) => Some(&chest[..5]),
+                _ => None,
+            };
             let furnace = matches!(actor.station, Station::Furnace(_)).then_some(&furnace);
             for touch in [false, true] {
                 let mut state = Panel {
@@ -267,6 +273,7 @@ mod tests {
                     [1280., 720.],
                     [480., 340.],
                     [810., 304.],
+                    [832., 304.],
                     [320., 568.],
                     [390., 700.],
                     [520., 400.],
@@ -291,6 +298,37 @@ mod tests {
                         let _ = frame();
                     }
                     let out = frame();
+                    if matches!(actor.station, Station::HopperCart(_)) {
+                        let text = |name: &str| {
+                            out.shapes
+                                .iter()
+                                .find_map(|s| {
+                                    let egui::Shape::Text(t) = &s.shape else {
+                                        return None;
+                                    };
+                                    if t.galley.text() != name {
+                                        return None;
+                                    }
+                                    let box_ = egui::Rect::from_min_size(t.pos, t.galley.size());
+                                    assert!(
+                                        s.clip_rect
+                                            .intersect(screen)
+                                            .expand(1.)
+                                            .contains_rect(box_),
+                                        "{name} {screen:?}"
+                                    );
+                                    assert!(t.galley.rows.len() <= 2);
+                                    Some(box_)
+                                })
+                                .unwrap()
+                        };
+                        let title = text("Minecart with Hopper");
+                        let done = text("Done");
+                        assert!(
+                            title.right() + 16. <= done.left(),
+                            "{screen:?} {touch} {title:?} {done:?}"
+                        );
+                    }
                     // Station controls paint first. The last 36 wells must always
                     // be outside the collapsed or scrolled station viewport.
                     let slots: Vec<_> = out
@@ -331,18 +369,41 @@ mod tests {
             (egui::vec2(480., 340.), true),
             (egui::vec2(960., 720.), false),
         ] {
-            for items in [ItemSet::Current, ItemSet::Joinery, ItemSet::Elixirs] {
+            for (items, hopper, cart) in [
+                (ItemSet::Current, true, false),
+                (ItemSet::Current, true, true),
+                (ItemSet::Current, false, false),
+                (ItemSet::Stillroom, false, false),
+                (ItemSet::Joinery, false, false),
+                (ItemSet::Elixirs, false, false),
+            ] {
                 let ctx = egui::Context::default();
                 crate::item_art::install(&ctx, &crate::textures::original());
                 let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
                 let mut actor = Explorer::default();
-                actor.station = Station::Brew([-12, 114, 4]);
+                let contents = [4, 210, 264, 265, 263].map(|id| Some(Stack::one(id)));
+                let target = |index| {
+                    if hopper {
+                        Slot::Chest(index)
+                    } else {
+                        Slot::Brew(index)
+                    }
+                };
                 actor.item_set = items;
-                let b = actor.gear.stand.get_or_insert_default();
-                b.bottles = [Some(Stack::one(373)); 3];
-                b.ingredient = Some(Stack::one(372));
-                if items.supports_stands() {
-                    b.fuel.powder = Some(Stack::one(377));
+                if hopper {
+                    actor.station = if cart {
+                        Station::HopperCart(7)
+                    } else {
+                        Station::Hopper([-12, 114, 4])
+                    };
+                } else {
+                    actor.station = Station::Brew([-12, 114, 4]);
+                    let b = actor.gear.stand.get_or_insert_default();
+                    b.bottles = [Some(Stack::one(373)); 3];
+                    b.ingredient = Some(Stack::one(372));
+                    if items.supports_stands() {
+                        b.fuel.powder = Some(Stack::one(377));
+                    }
                 }
                 let mut state = Panel {
                     touch,
@@ -359,7 +420,15 @@ mod tests {
                             ..Default::default()
                         },
                         |ctx| {
-                            command = panel(ctx, &actor, &wardrobe, 0, None, None, &mut state);
+                            command = panel(
+                                ctx,
+                                &actor,
+                                &wardrobe,
+                                0,
+                                None,
+                                hopper.then_some(&contents[..]),
+                                &mut state,
+                            );
                         },
                     );
                     (command, output)
@@ -390,7 +459,9 @@ mod tests {
                         _ => {}
                     }
                 }
-                let indices: &[u8] = if items.supports_stands() {
+                let indices: &[u8] = if hopper {
+                    &[0, 1, 2, 3, 4]
+                } else if items.supports_stands() {
                     &[4, 3, 0, 1, 2]
                 } else {
                     &[3, 0, 1, 2]
@@ -428,7 +499,7 @@ mod tests {
                 for (&pos, &i) in slots.iter().zip(indices) {
                     assert!(
                         matches!(click(pos, PointerButton::Primary, Modifiers::NONE),
-                        Some(Command::Click(Slot::Brew(k),false)) if k==i)
+                        Some(Command::Click(address,false)) if address==target(i))
                     );
                 }
                 let secondary = if touch {
@@ -441,7 +512,7 @@ mod tests {
                 };
                 for (&pos, &i) in slots.iter().zip(indices) {
                     assert!(matches!(click(pos, secondary, Modifiers::NONE),
-                        Some(Command::Click(Slot::Brew(k), true)) if k == i
+                        Some(Command::Click(address, true)) if address == target(i)
                     ));
                 }
                 let mods = if touch {
@@ -454,7 +525,7 @@ mod tests {
                 };
                 for (&pos, &i) in slots.iter().zip(indices) {
                     assert!(
-                        matches!(click(pos, PointerButton::Primary, mods),Some(Command::QuickMove(Slot::Brew(k))) if k==i)
+                        matches!(click(pos, PointerButton::Primary, mods),Some(Command::QuickMove(address)) if address==target(i))
                     );
                 }
                 if !touch {
@@ -482,7 +553,7 @@ mod tests {
                             let (cmd, _) =
                                 frame(vec![Event::PointerMoved(pos), key(true)], Modifiers::NONE);
                             assert!(
-                                matches!(cmd, Some(Command::SwapBelt(Slot::Brew(k), dst)) if k == i && dst == belt)
+                                matches!(cmd, Some(Command::SwapBelt(address, dst)) if address == target(i) && dst == belt)
                             );
                             assert!(frame(vec![key(false)], Modifiers::NONE).0.is_none());
                         }

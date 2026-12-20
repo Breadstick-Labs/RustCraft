@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149
+        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210
     )
 }
 
@@ -56,6 +56,14 @@ impl Life {
             self.windows.ids.remove(&p);
             let stand = self.brewing.swap_remove(i).1;
             for stack in stand.contents() {
+                self.drop_stack(center(p), stack);
+            }
+        }
+        if block.launch_id() != 210
+            && let Some(store) = self.hoppers.retire(p)
+        {
+            self.windows.ids.remove(&p);
+            for stack in store.into_iter().flatten() {
                 self.drop_stack(center(p), stack);
             }
         }

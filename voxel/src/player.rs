@@ -1171,8 +1171,12 @@ pub fn slime_surface(world: &mut World, feet: [f32; 3], floor: Option<Block>) ->
     if floor == Some(Block::SlimeBlock) {
         return true;
     }
-    if !floor.is_some_and(|b| matches!(b.launch_id(), 27 | 28 | 66 | 70 | 72 | 93 | 94 | 96 | 171))
-    {
+    if !floor.is_some_and(|b| {
+        matches!(
+            b.launch_id(),
+            27 | 28 | 66 | 70 | 72 | 93 | 94 | 96 | 171 | 211
+        )
+    }) {
         return false;
     }
     world.get(

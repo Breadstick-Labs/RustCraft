@@ -6,7 +6,7 @@ pub(crate) mod dust;
 pub const fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 75..=77 | 93 | 94
+        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 75..=77 | 93 | 94 | 211
     )
 }
 
@@ -52,15 +52,16 @@ pub fn device(
     b: Block,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
-    let powered = matches!(
-        b,
-        Block::LitWire
-            | Block::ActiveRail
-            | Block::ActiveDetectorRail
-            | Block::OnLever
-            | Block::PoweredRepeater
-            | Block::RedstoneTorch
-    );
+    let powered = b.activator_powered()
+        || matches!(
+            b,
+            Block::LitWire
+                | Block::ActiveRail
+                | Block::ActiveDetectorRail
+                | Block::OnLever
+                | Block::PoweredRepeater
+                | Block::RedstoneTorch
+        );
     let red = if powered {
         [1., 0.23, 0.09]
     } else {
@@ -116,7 +117,7 @@ pub fn device(
         return;
     }
     let along_x = path.is_some_and(|p| p.along_x());
-    let ramp = path.filter(|p| p.rise().is_some());
+    let ramp = path.and_then(|p| p.rise()).or_else(|| b.activator_rise());
     let first = mesh.len();
     let mut part = |mut offset: [f32; 3], mut half: [f32; 3], col| {
         if along_x {
@@ -127,6 +128,32 @@ pub fn device(
         cuboid(mesh, origin, 0., offset, half, col)
     };
     match b.launch_id() {
+        211 => {
+            // Four insulated crossbars around a continuous dark bus make
+            // the activator distinct from gold rails and detector plates.
+            part(
+                [0.5, 0.037, 0.5],
+                [0.0625, 0.027, 0.495],
+                [0.255, 0.127, 0.085],
+            );
+            for z in [0.105, 0.37, 0.63, 0.895] {
+                part([0.5, 0.033, z], [0.48, 0.033, 0.071], SLEEPERS[1]);
+                part([0.5, 0.08, z], [0.31, 0.017, 0.064], red);
+                part(
+                    [0.5, 0.099, z],
+                    [0.105, 0.01, 0.058],
+                    if powered { ember } else { [0.64, 0.415, 0.286] },
+                );
+            }
+            for x in [0.18, 0.82] {
+                part([x, 0.083, 0.5], [0.069, 0.039, 0.5], STEEL);
+                part(
+                    [x - 0.029, 0.126, 0.5],
+                    [0.027, 0.005, 0.5],
+                    [0.77, 0.8, 0.78],
+                );
+            }
+        }
         27 | 28 | 66 => {
             for (z, sleeper) in [0.16, 0.49, 0.82].into_iter().zip(SLEEPERS) {
                 part([0.5, 0.035, z], [0.47, 0.035, 0.07], sleeper);
@@ -248,17 +275,26 @@ pub fn device(
     }
     // Lift every local surface, including sleepers and detector contacts,
     // before translating to world coordinates. The two edge heights are exact.
-    if let Some(ramp) = ramp {
+    if let Some([dx, dz]) = ramp {
         for v in &mut mesh[first..] {
             let [x, y, z] = v.pos;
-            v.pos = [p[0] + x, p[1] + y + ramp.height(x, z), p[2] + z];
+            let lift = 0.5 + (x - 0.5) * dx as f32 + (z - 0.5) * dz as f32;
+            v.pos = [p[0] + x, p[1] + y + lift, p[2] + z];
         }
     }
 }
 pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
     use std::sync::OnceLock;
-    static MODELS: [OnceLock<Vec<Vertex>>; 4] = [const { OnceLock::new() }; 4];
-    let model = MODELS[kind as usize].get_or_init(|| {
+    // Both gathering states share the same exterior.
+    static MODELS: [OnceLock<Vec<Vertex>>; 5] = [const { OnceLock::new() }; 5];
+    let index = match kind {
+        Kind::Boat => 0,
+        Kind::Cart => 1,
+        Kind::ChestCart => 2,
+        Kind::FurnaceCart => 3,
+        Kind::HopperCart { .. } => 4,
+    };
+    let model = MODELS[index].get_or_init(|| {
         let mut vertices = Vec::new();
         build_vehicle(&mut vertices, kind);
         vertices
@@ -277,6 +313,7 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     match kind {
         Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
         Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
+        Kind::HopperCart { .. } => Some((Block::Hopper, [0.75, 0.58, 0.75])),
         Kind::Boat | Kind::Cart => None,
     }
 }
@@ -358,12 +395,18 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         return;
     };
     let start = mesh.len();
-    crate::avatars::miniature(
-        mesh,
-        [0.; 3],
-        0.,
-        rustcraft_survival::Stack::one(block.launch_id()),
-    );
+    if kind.hopper() {
+        // The dropped sprite is flat. The cart carries an actual open
+        // funnel with a rim, four walls and a recessed grate.
+        crate::avatars::miniature_block(mesh, [0.; 3], 0., block, None);
+    } else {
+        crate::avatars::miniature(
+            mesh,
+            [0.; 3],
+            0.,
+            rustcraft_survival::Stack::one(block.launch_id()),
+        );
+    }
     let load = &mut mesh[start..];
     let extent = load.iter().fold(glam::Vec3::ZERO, |edge, v| {
         edge.max(glam::Vec3::from(v.pos).abs())

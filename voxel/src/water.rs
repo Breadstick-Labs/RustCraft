@@ -19,6 +19,7 @@ impl Block {
     pub const fn is_waterlogged(self) -> bool {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
+            || self.wet_activator()
             || self.wet_fixture()
             || self.wet_wall()
             || self.wet_root()

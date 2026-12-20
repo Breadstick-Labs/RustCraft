@@ -1286,6 +1286,51 @@ if (servingsReport) {
   })
 }
 
+test('a five-slot hopper merges glow berries and keeps the remainder across reloads', async ({ page }) => {
+  const stack = (id, count) => ({ id, count, meta: { material: 0 } })
+  const berries = count => stack(199, count)
+  await survivalFixture(page, ({ player, explorer, life }) => {
+    Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+    Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+    explorer.pack.items.belt.splice(0, 3, stack(210, 1), berries(63), berries(4))
+  })
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const transfer = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+    await page.keyboard.up('Shift')
+  }
+  const inspect = async (contents, returned) => {
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+    const { info: { life, explorer } } = await savedWorld(page)
+    expect(life.hoppers.cells).toHaveLength(1)
+    const [[position, hopper]] = life.hoppers.cells
+    expect(position).toEqual([1, expect.any(Number), -2])
+    expect(hopper.slots).toEqual(contents)
+    const { belt, bag } = explorer.pack.items
+    expect([...belt, ...bag].filter(Boolean)).toEqual(returned)
+    expect(explorer.pack.cursor).toBeNull()
+    return position
+  }
+  await use() // Place on solid ground so nothing drains.
+  await use()
+  await screen(page, 'inventory')
+  await transfer(511, 460)
+  await transfer(554, 460)
+  const cell = await inspect([berries(64), berries(3), null, null, null], [])
+  await reopenWorld(page)
+  await use()
+  await screen(page, 'inventory')
+  await transfer(554, 276)
+  expect(await inspect([null, berries(3), null, null, null], [berries(64)])).toEqual(cell)
+})
+
 for (const station of ['furnace', 'stand']) {
   test('Shift-click starts a batch in the ' + station, async ({ page }) => {
     const cooking = station === 'furnace'

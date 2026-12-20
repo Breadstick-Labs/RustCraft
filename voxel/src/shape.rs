@@ -384,7 +384,8 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
             18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 => false,
             _ if base.is_wall() => false,
             88 | 156 => true,
-            118 => matches!(part.launch_id(), 27 | 28 | 66),
+            118 => matches!(part.launch_id(), 27 | 28 | 66 | 211),
+            210 => matches!(part.launch_id(), 27 | 28 | 55 | 66 | 211),
             _ => full_face(base, [0, -1, 0]),
         }
 }
@@ -478,7 +479,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
         }
         26 | 149 => shape.add([0, 0, 0], [16, 9, 16]),
-        27 | 28 | 66 => shape.add([0, 0, 0], [16, 2, 16]),
+        27 | 28 | 66 | 211 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {
             let d = block.head_direction().unwrap_or([0, 1, 0]);
             let axis = d.iter().position(|&v| v != 0).unwrap();
@@ -608,6 +609,24 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         117 => {
             shape.add([1, 0, 1], [15, 2, 15]);
             shape.add([7, 2, 7], [9, 14, 9]);
+        }
+        210 => {
+            // The rim supports a rail. An item in the throat is below a
+            // solid cover and still reachable by the intake.
+            shape.add([0, 10, 0], [16, 11, 16]);
+            shape.add([0, 11, 0], [2, 16, 16]);
+            shape.add([14, 11, 0], [16, 16, 16]);
+            shape.add([2, 11, 0], [14, 16, 2]);
+            shape.add([2, 11, 14], [14, 16, 16]);
+            shape.add([4, 4, 4], [12, 10, 12]);
+            let (min, max) = match block.outlet() {
+                Some([0, 0, -1]) => ([6, 4, 0], [10, 8, 4]),
+                Some([0, 0, 1]) => ([6, 4, 12], [10, 8, 16]),
+                Some([-1, 0, 0]) => ([0, 4, 6], [4, 8, 10]),
+                Some([1, 0, 0]) => ([12, 4, 6], [16, 8, 10]),
+                _ => ([6, 0, 6], [10, 4, 10]),
+            };
+            shape.add(min, max);
         }
         118 => {
             shape.add([0, 0, 0], [16, 5, 16]);

@@ -117,3 +117,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 199,Glow Berries,cave_vines,glow_berries,64,0,0
 200,Small Dripleaf,small_dripleaf,small_dripleaf,64,0,0
 201,Big Dripleaf,big_dripleaf,big_dripleaf,64,0,0
+210,Hopper,hopper,hopper,64,0,0
+211,Activator Rail,activator_rail,activator_rail,64,0,0
+408,Minecart with Hopper,,hopper_minecart,1,0,0

@@ -7,6 +7,7 @@ mod canopy;
 mod collections;
 mod devices;
 mod footsteps;
+mod freight;
 mod interaction;
 mod materials;
 #[cfg(not(target_arch = "wasm32"))]
@@ -43,6 +44,7 @@ enum Cue {
     Notes(Vec<(Note, f32)>),
     Devices(Vec<(rustcraft_voxel::machines::DeviceEvent, f32)>),
     Wildlife(wildlife::Voice),
+    Freight(f32),
 }
 struct Tone {
     cue: Cue,
@@ -86,6 +88,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Devices(events) => return devices::render(&events, t.gain, t.variant),
         Cue::Notes(notes) => return crate::chime::render(&notes, t.gain),
         Cue::Wildlife(voice) => return wildlife::render(voice, t.gain),
+        Cue::Freight(pitch) => return freight::render(pitch, t.gain, t.variant),
         Cue::Music | Cue::Title => unreachable!(),
     };
     let mut state = t.variant.wrapping_mul(991).wrapping_add(1);

@@ -173,9 +173,8 @@ impl Surface {
             18 | 106 | 111 => Self::Leaves,
             19 | 26 | 30 | 35 | 46 | 92 | 147 | 148 | 171 => Self::Cloth,
             20 | 79 | 89 | 102 | 160 | 253 => Self::Glass,
-            27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 | 207 | 208 => {
-                Self::Metal
-            }
+            27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 | 207 | 208 | 210
+            | 211 => Self::Metal,
             143 => Self::Deepslate,
             78 | 80 => Self::Snow,
             _ => Self::Stone,
@@ -389,6 +388,10 @@ mod tests {
     fn surfaces_follow_variants_and_shared_slab_ids() {
         use Surface::*;
         for (block, family) in [
+            (Block::Hopper, Metal),
+            (Block::DisabledHopperEast, Metal),
+            (Block::ActivatorRail, Metal),
+            (Block::WetActiveActivatorRailUpNorth, Metal),
             (Block::WoodenSlab, Wood),
             (Block::DoubleWoodenSlab, Wood),
             (Block::WetUpperBlackWoolStairsEast, Cloth),

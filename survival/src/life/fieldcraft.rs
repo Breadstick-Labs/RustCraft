@@ -258,7 +258,7 @@ impl Life {
                 let age = self.time.saturating_sub(rec.started);
                 let disc = rec.disc.saturating_sub(2256);
                 let period = 5 + u64::from(disc % 4);
-                if age > 0 && age < 2400 + u64::from(disc) * 140 && age.is_multiple_of(period) {
+                if age > 0 && rec.playing(self.time) && age.is_multiple_of(period) {
                     let notes = [0, 7, 12, 4, 9, 2, 5, 11, 3, 10, 5, 7];
                     let step = (age / period) as usize;
                     let note = Note {

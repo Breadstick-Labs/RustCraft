@@ -65,13 +65,14 @@ impl Tiles {
                         || b.is_quarry()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
-                        || matches!(b.launch_id(), 149 | 180 | 181 | 235)
+                        || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235)
                         || crate::textures::timber::selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
                     b if b.launch_id() == 117 => "terrain::brewing",
+                    b if b.launch_id() == 210 => "textures::hopper",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
@@ -97,6 +98,7 @@ impl Tiles {
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 => Some(["Wood", "Light", "Band"]),
                 117 => Some(["Side", "Arms", "Stone"]),
+                210 => Some(["Band", "Rim", "Outlet"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 180 => Some(["Shoots", "Shoots", "Shoots"]),
                 181 => Some(["Side", "Top", "Base"]),
@@ -242,7 +244,7 @@ impl State {
             || self.block.is_wall()
             || matches!(
                 self.block.launch_id(),
-                64 | 72 | 96 | 107 | 178 | 179 | 206..=208
+                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -288,7 +290,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     || block.stair().is_some()
                     || matches!(
                         block.launch_id(),
-                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208
+                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211
                     ) {
                     " "
                 } else {
@@ -340,6 +342,37 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     search.push_str(" closed");
                 }
                 caption.push_str(&format!(" {state}{pose} {}", &side[..1]));
+            } else if block.launch_id() == 211 {
+                let (axis, label) = match block.activator_rise() {
+                    Some([1, 0]) => ("+E", "ascending east"),
+                    Some([-1, 0]) => ("+W", "ascending west"),
+                    Some([0, 1]) => ("+S", "ascending south"),
+                    Some(_) => ("+N", "ascending north"),
+                    _ if block.activator_along_x() => ("EW", "east west"),
+                    _ => ("NS", "north south"),
+                };
+                let (power, state) = if block.activator_powered() {
+                    ("On", "powered")
+                } else {
+                    ("Off", "unpowered")
+                };
+                caption.push_str(&format!(" {axis} {power}"));
+                search.push_str(&format!(" {label} {state}"));
+            } else if let Some(face) = block.outlet() {
+                let (short, label) = match face {
+                    [0, -1, 0] => ("D", "down"),
+                    [0, 0, -1] => ("N", "north"),
+                    [0, 0, 1] => ("S", "south"),
+                    [-1, 0, 0] => ("W", "west"),
+                    _ => ("E", "east"),
+                };
+                let (power, description) = if block.hopper_enabled() {
+                    ("On", "enabled unpowered")
+                } else {
+                    ("Off", "disabled powered locked")
+                };
+                caption.push_str(&format!(" {short} {power}"));
+                search.push_str(&format!(" outlet {label} {description}"));
             } else if let Some(mask) = block.brewing_wells() {
                 caption.push_str(&format!("  {}/3", mask.count_ones()));
                 search.push_str(" bottle wells");
@@ -399,7 +432,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             }
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
-                    caption.push_str(if block.launch_id() == 96 {
+                    caption.push_str(if matches!(block.launch_id(), 96 | 211) {
                         " Wet"
                     } else {
                         " · Wet"
@@ -644,6 +677,35 @@ mod tests {
     }
 
     #[test]
+    fn every_outlet_and_power_state_has_a_distinct_caption_and_search_identity() {
+        let entries = items();
+        let cases = states(&entries);
+        let mut seen = std::collections::BTreeSet::new();
+        for row in cases
+            .iter()
+            .filter(|s| s.matches("hopper outlet", &entries))
+        {
+            let b = row.block;
+            assert_eq!(b.launch_id(), 210);
+            assert!(seen.insert(row.caption.clone()));
+            let item = &entries[row.item.unwrap()];
+            assert_eq!(item.stack, Stack::one(210));
+            assert!(row.matches(&format!("#{}", b.state_id()), &entries));
+            assert!(row.matches("210:0", &entries));
+            assert!(row.matches(
+                if b.hopper_enabled() {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
+                &entries
+            ));
+            assert_eq!(item.tiles.sprite, Some(680));
+        }
+        assert_eq!(seen.len(), 10);
+    }
+
+    #[test]
     fn bottle_states_keep_the_placed_key_and_filter_by_every_filled_well() {
         let entries = items();
         let states = states(&entries);
@@ -701,6 +763,10 @@ mod tests {
                 assert_eq!(tiles.procedural, (mask != 0).then_some("terrain::brewing"));
                 assert_eq!(tiles.terrain, Some([351, 352, 353]));
                 assert_eq!(tiles.roles, Some(["Side", "Arms", "Stone"]));
+            } else if block.launch_id() == 210 {
+                assert_eq!(tiles.procedural, Some("textures::hopper"));
+                assert_eq!(tiles.terrain, Some([126, 127, 128]));
+                assert_eq!(tiles.roles, Some(["Band", "Rim", "Outlet"]));
             } else if block.launch_id() == 149 {
                 assert_eq!(tiles.procedural, Some("terrain::stonecutter"));
                 assert_eq!(tiles.terrain, Some([126, 3, 15]));

@@ -3,6 +3,37 @@ use super::*;
 mod slime;
 
 impl Machines {
+    /// A new perpendicular connection makes a previously single-ended
+    /// activator favor east-west. Two existing through links keep their axis.
+    pub(super) fn align_activators(&mut self, w: &mut World, p: Cell) {
+        for dx in [-1, 1] {
+            for dy in [-1, 0, 1] {
+                let q = offset(p, [dx, dy, 0], 1);
+                if !self.nodes.get(&q).is_some_and(|n| n.id == 211) {
+                    continue;
+                }
+                let old = read(w, q);
+                if old.launch_id() != 211 || old.activator_along_x() {
+                    continue;
+                }
+                let path = crate::vehicles::RailPath::at(q, old, |cell| read(w, cell));
+                if path.edges().count() <= 1 {
+                    let turned =
+                        Block::activator(true, None, old.activator_powered(), old.is_waterlogged());
+                    let new = crate::vehicles::RailPath::activator_shape(
+                        w,
+                        q,
+                        turned,
+                        old.activator_powered(),
+                    );
+                    if new.activator_along_x() {
+                        self.write(w, q, new);
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn transition(&mut self, w: &mut World, p: Cell, id: u16, on: bool, time: u64) {
         let toggle = |high, low| if on { high } else { low };
         let b = match id {
@@ -19,6 +50,14 @@ impl Machines {
             77 => toggle(Block::DownButton, Block::StoneButton),
             28 => toggle(Block::ActiveDetectorRail, Block::DetectorRail),
             27 => toggle(Block::ActiveRail, Block::PoweredRail),
+            211 => {
+                let old = read(w, p);
+                let aligned = crate::vehicles::RailPath::activator_shape(w, p, old, on);
+                if old != aligned {
+                    self.write(w, p, aligned);
+                }
+                return;
+            }
             76 => toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch),
             93 => toggle(Block::PoweredRepeater, Block::Repeater),
             64 | 71 | 96 | 107 => {
@@ -111,7 +150,7 @@ impl Machines {
             && !b.is_hall_fixture()
             && !matches!(
                 b.launch_id(),
-                23 | 26 | 34 | 52 | 61..=64 | 68 | 71 | 90 | 117
+                23 | 26 | 34 | 52 | 61..=64 | 68 | 71 | 90 | 117 | 210
             )
             && !matches!(
                 b,

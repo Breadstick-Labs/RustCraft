@@ -29,6 +29,14 @@ pub struct Record {
     pub disc: u16,
     pub started: u64,
 }
+
+impl Record {
+    /// Use the existing arrangement length for both notes and the tray lock.
+    pub(crate) fn playing(self, now: u64) -> bool {
+        now.saturating_sub(self.started) < 2400 + u64::from(self.disc.saturating_sub(2256)) * 140
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct FishingLine {
     pub hand: Point,

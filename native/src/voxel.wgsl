@@ -506,7 +506,7 @@ fn stonecutter(tile: u32) -> bool {
 // the same atlas path, including runtime rows above the skin selectors.
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
-        || (tile >= 1344u && tile <= 1347u);
+        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u);
 }
 
 fn block_color(
@@ -560,6 +560,8 @@ fn block_color(
             index += (u32(round(tick)) / 5u) % 3u;
         }
         origin = vec2<i32>(i32(index % 16u) * 16, 1136 + i32(index / 16u) * 16);
+    } else if tile >= 1408u && tile <= 1410u {
+        origin = vec2<i32>(i32(tile - 1408u) * 16, 1200);
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);

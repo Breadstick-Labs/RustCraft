@@ -199,6 +199,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if face < 3 && block.brewing_wells().is_some_and(|wells| wells != 0) {
         return pack_tile(brewing::selector(face));
     }
+    if block.launch_id() == 210 {
+        return pack_tile(crate::textures::hopper::FIRST + face.min(2));
+    }
     if block.launch_id() == 149 {
         return pack_tile(stonecutter::selector(block, face));
     }
@@ -248,6 +251,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     match block.launch_id() {
         0 => return 0,
         149 => return [126, 3, 15][face as usize],
+        210 => return crate::textures::hopper::source(face.min(2)),
         154..=158 => {
             return crate::textures::canopy::ground_source(
                 crate::textures::canopy::selector(block, face).unwrap(),
@@ -354,6 +358,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if b.launch_id() == 210 => [0.245, 0.249, 0.265],
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
         b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
@@ -597,7 +602,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208
+                | 206..=208 | 210
         )
 }
 pub(crate) mod brewing;
@@ -757,6 +762,46 @@ pub fn mesh_column(
                         }
                         continue;
                     }
+                    // Emit the device once before projecting a wet cell to water.
+                    // Its +X face may be hidden even when the model is visible.
+                    let device = crate::machine_art::special(block);
+                    if device {
+                        if axis == 0 && positive {
+                            model_triangles.clear();
+                            crate::machine_art::device(
+                                &mut model_triangles,
+                                [
+                                    (pos.x * WIDTH as i32 + p[0]) as f32,
+                                    p[1] as f32,
+                                    (pos.z * WIDTH as i32 + p[2]) as f32,
+                                ],
+                                block,
+                                |[dx, dy, dz]| read([p[0] + dx, p[1] + dy, p[2] + dz]),
+                            );
+                            let light = field.sample(p);
+                            let (faces, tail) = model_triangles.as_chunks::<6>();
+                            debug_assert!(tail.is_empty());
+                            for face in faces {
+                                mesh.extend([0, 1, 2, 5].map(|i| {
+                                    let mut vertex = face[i];
+                                    // Procedural devices still receive mining feedback.
+                                    if vertex.tile == u32::MAX {
+                                        vertex.tile = 509;
+                                    }
+                                    ColumnVertex::new(
+                                        vertex.pos,
+                                        vertex.color,
+                                        vertex.tile,
+                                        light,
+                                        0,
+                                    )
+                                }));
+                            }
+                        }
+                        if !block.is_waterlogged() {
+                            continue;
+                        }
+                    }
                     if block.is_waterlogged() && axis == 0 && positive {
                         let out = if block.launch_id() == 160 {
                             &mut translucent
@@ -765,7 +810,7 @@ pub fn mesh_column(
                         };
                         if block.propagule() || plant(block) {
                             foliage(out, pos, p, block, field.sample(p));
-                        } else {
+                        } else if !device {
                             models::append(out, pos, p, block, &read, &field, &mut walls);
                         }
                         let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();
@@ -814,41 +859,6 @@ pub fn mesh_column(
                                     bounds,
                                     field.sample(p),
                                 );
-                            }
-                        }
-                        continue;
-                    }
-                    if crate::machine_art::special(block) {
-                        if axis == 0 && positive {
-                            model_triangles.clear();
-                            crate::machine_art::device(
-                                &mut model_triangles,
-                                [
-                                    (pos.x * WIDTH as i32 + p[0]) as f32,
-                                    p[1] as f32,
-                                    (pos.z * WIDTH as i32 + p[2]) as f32,
-                                ],
-                                block,
-                                |[dx, dy, dz]| read([p[0] + dx, p[1] + dy, p[2] + dz]),
-                            );
-                            let light = field.sample(p);
-                            let (faces, tail) = model_triangles.as_chunks::<6>();
-                            debug_assert!(tail.is_empty());
-                            for face in faces {
-                                mesh.extend([0, 1, 2, 5].map(|i| {
-                                    let mut vertex = face[i];
-                                    // Procedural devices still receive mining feedback.
-                                    if vertex.tile == u32::MAX {
-                                        vertex.tile = 509;
-                                    }
-                                    ColumnVertex::new(
-                                        vertex.pos,
-                                        vertex.color,
-                                        vertex.tile,
-                                        light,
-                                        0,
-                                    )
-                                }));
                             }
                         }
                         continue;

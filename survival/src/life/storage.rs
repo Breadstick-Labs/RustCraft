@@ -158,6 +158,38 @@ impl Life {
             .or_insert_with(|| source.map_or([None; 27], |kind| initial_contents(seed, p, kind)));
     }
 
+    // Automation reaches covered chests. Check the other half using
+    // resident terrain and saved ownership without generating a column.
+    pub(super) fn hopper_chest(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
+        let neighbor = |q| match w.loaded_block(q) {
+            Some(b) => Some(b == Block::Chest),
+            None if w.edited_block(q) == Some(Block::Chest)
+                || self.environment.chests.contains_key(&q) =>
+            {
+                None
+            }
+            None => Some(false),
+        };
+        let mut mate = None;
+        for q in adjacent(p) {
+            if neighbor(q)? && mate.replace(q).is_some() {
+                return None;
+            }
+        }
+        if let Some(q) = mate {
+            for n in adjacent(q) {
+                if n != p && neighbor(n)? {
+                    return None;
+                }
+            }
+        }
+        let halves = pair(p, mate);
+        for q in halves.into_iter().flatten() {
+            self.prepare_storage(w, q);
+        }
+        Some(halves)
+    }
+
     fn accessible_halves(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
         if at(w, p) != Block::Chest {
             self.reconcile_cell(w, p);
@@ -233,6 +265,12 @@ impl Life {
         }
     }
 
+    pub(super) fn open_hopper(&mut self, actor: &mut Explorer, p: Cell) {
+        self.hoppers.register(p);
+        actor.station = Station::Hopper(p);
+        actor.window = Some(self.windows.identify([Some(p), None]));
+    }
+
     /// Check each command and each view against live terrain. Closing also
     /// returns the cursor and crafting grid to their owner exactly once.
     pub fn validate_station(&mut self, w: &mut World, actor: &mut Explorer, feet: Point) -> bool {
@@ -240,6 +278,16 @@ impl Life {
         let valid = match actor.station {
             Station::Closed | Station::Pack => true,
             Station::Horse(id) => self.can_access_tack(w, actor, feet, id),
+            // The ticket is local to the current layer. A saved or disconnected
+            // actor has no live window, even when a cart reuses the same id.
+            Station::HopperCart(id) => {
+                actor.item_set.supports_hoppers()
+                    && actor.window == Some([id, 0])
+                    && self
+                        .fleet
+                        .views()
+                        .any(|v| v.id == id && v.kind.hopper() && cart_in_reach(feet, v.at))
+            }
             Station::Stonecutter(p) => {
                 actor.item_set.allows(Stack::one(149))
                     && near(p)
@@ -261,6 +309,13 @@ impl Life {
             Station::Sign(p) => {
                 near(p)
                     && matches!(at(w, p), Block::WallSign | Block::StandingSign)
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
+            }
+            Station::Hopper(p) => {
+                actor.item_set.supports_hoppers()
+                    && near(p)
+                    && at(w, p).launch_id() == 210
+                    && self.hopper(p).is_some()
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Chest(p) => {
@@ -300,6 +355,16 @@ impl Life {
     fn valid_window(&mut self, actor: &mut Explorer, cells: [Option<Cell>; 2]) -> bool {
         let ids = self.windows.identify(cells);
         *actor.window.get_or_insert(ids) == ids
+    }
+
+    /// Only the active window's inventory goes to the local HUD or peer.
+    pub fn storage_view(&self, window: &Station) -> Option<Vec<Option<Stack>>> {
+        match *window {
+            Station::Chest(p) => self.chest_view(p),
+            Station::Hopper(p) => self.hopper(p).map(|slots| slots.to_vec()),
+            Station::HopperCart(id) => self.cart_slots(id).map(|slots| slots.to_vec()),
+            _ => None,
+        }
     }
 
     pub fn chest_view(&self, p: Cell) -> Option<Vec<Option<Stack>>> {

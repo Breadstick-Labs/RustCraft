@@ -26,6 +26,7 @@ mod farming;
 pub(crate) use farming::FarmOccupants;
 mod fieldcraft;
 mod food;
+mod hoppers;
 mod interactions;
 mod leads;
 pub use leads::LeadView;
@@ -71,6 +72,8 @@ pub enum Station {
     Sign(Cell),
     Horse(u64),
     Stonecutter(Cell),
+    Hopper(Cell),
+    HopperCart(u64),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -384,6 +387,8 @@ pub struct Life {
     alchemy: splash::Alchemy,
     #[serde(default, deserialize_with = "brewing::restore")]
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
+    #[serde(default, skip_serializing_if = "hoppers::Network::is_empty")]
+    hoppers: hoppers::Network,
     #[serde(skip)]
     bubbles: std::collections::VecDeque<(u64, Cell, StandSound)>,
     // Private to the simulation. The shared furnace view and old positional
@@ -468,6 +473,11 @@ fn cell(p: Point) -> Cell {
 fn center(p: Cell) -> Point {
     [p[0] as f32 + 0.5, p[1] as f32 + 0.3, p[2] as f32 + 0.5]
 }
+/// The host and the receiving peer agree on the reach of a moving container.
+pub fn cart_in_reach(feet: Point, at: Point) -> bool {
+    dist(feet, at) <= interactions::STATION_REACH_SQUARED
+}
+
 fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
@@ -536,6 +546,9 @@ impl Life {
             && !(old.is_furnace() && b.is_furnace())
         {
             self.reconcile_station(p, Block::Air);
+        }
+        if b.launch_id() == 210 {
+            self.hoppers.register(p);
         }
         if let Some((other, expected)) = old.bed_partner(p)
             && at(w, other) == expected
@@ -749,12 +762,22 @@ impl Life {
     }
 
     pub fn visible(&self, feet: Point) -> Vec<Entity> {
+        self.visible_for(feet, &Station::Closed)
+    }
+
+    pub fn visible_for(&self, feet: Point, station: &Station) -> Vec<Entity> {
         // Keep the ordinary frame in insertion order. On overflow, protect
         // moving blocks and bodies within reach (including their far face),
         // then spend the remaining slots nearest the viewer. Vehicle and
         // resident IDs come from separate counters.
         const LIMIT: usize = Life::VIEW_LIMIT;
-        let priority = |e: &Entity| self.view_priority(feet, e);
+        // A selected cart is part of the inventory view. A crowd of other
+        // vehicles must not evict it before an inspecting peer can verify it.
+        let priority = |e: &Entity| {
+            let selected = matches!(station, Station::HopperCart(id) if *id == e.id)
+                && matches!(e.body, Body::Vehicle(k, _) if k.hopper());
+            (!selected, self.view_priority(feet, e))
+        };
         let mut stream = self.view_candidates(feet);
         let mut frame: Vec<_> = stream.by_ref().take(LIMIT).collect();
         // Bound scratch space even when a farm has thousands of drops.
@@ -911,6 +934,7 @@ impl Life {
         self.release_detached(w);
         self.check_storage(w);
         self.tick_furnishings(w, players);
+        self.tick_hoppers(w, players);
         self.alchemy.closed_water.retain(|id, cast| {
             self.furnishings
                 .lines
@@ -1013,7 +1037,7 @@ impl Life {
             if matches!(
                 stack.id,
                 27 | 28 | 69 | 70 | 72 | 76 | 77 | 96 | 178 | 179 | 206
-                    ..=208 | 324 | 330 | 331 | 356
+                    ..=208 | 211 | 324 | 330 | 331 | 356
             ) && matches!(at(w, p).launch_id(), 0 | 8..=11)
             {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
@@ -1229,18 +1253,8 @@ impl Life {
         actor: &mut Explorer,
         i: usize,
     ) -> bool {
-        let mut damage: u8 = match held {
-            268 | 283 => 4,
-            272 => 5,
-            267 => 6,
-            276 => 7,
-            _ => 1,
-        };
         let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);
-        damage = damage
-            .saturating_add(spells.level(16))
-            .saturating_add(actor.gear.strength());
-        damage = damage.saturating_sub(actor.gear.weakness());
+        let mut damage = combat::base_hit(held, spells, &actor.gear);
         match self.entities[i].body {
             Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton)
             | Body::Young(Creature::Zombie) => damage = damage.saturating_add(2 * spells.level(17)),
@@ -1351,6 +1365,16 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        if let Some(Ride::Craft(ticket)) = a.mount
+            && let Some(exit) = self.fleet.eject_cart(w, ticket)
+        {
+            a.mount = None;
+            a.last_height = None;
+            return Outcome {
+                teleport: Some(exit),
+                ..Default::default()
+            };
+        }
         let old_signal = if cmd.is_some() {
             a.gear
                 .stand
@@ -1545,6 +1569,34 @@ impl Life {
             && let Some(out) = self.vehicle_use(w, a, aim, player)
         {
             return out;
+        }
+        if active
+            && using
+            && a.mount.is_none()
+            && a.item_set.supports_hoppers()
+            && let Some((target, _)) = aim.hit
+            && !self.arrivals.contains_key(&a.owner)
+        {
+            let on_hopper = at(w, target).launch_id() == 210;
+            // Sneak to aim the outlet at an inventory, or place a receiver
+            // against a hopper, without opening either window.
+            if let Some(stack) = original
+                && (stack.id == 210 || on_hopper)
+                && player.is_some_and(|p| p.sneaking)
+                && crate::placement::block(stack).is_some()
+            {
+                let mut out = Outcome::default();
+                self.try_placement(w, a, aim, original, &mut out, player);
+                if a.mode == crate::progress::Mode::Creative {
+                    a.pack.items.belt[aim.slot] = original;
+                }
+                return out;
+            }
+            if on_hopper && matches!(cmd, Some(Command::Use)) {
+                self.open_hopper(a, target);
+                self.validate_station(w, a, aim.feet);
+                return Outcome::default();
+            }
         }
         if active && matches!(cmd, Some(Command::Use)) && self.load_device(w, a, aim) {
             return Outcome::default();

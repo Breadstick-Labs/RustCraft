@@ -33,6 +33,8 @@ mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
+mod hopper_tests;
+#[cfg(test)]
 mod horse_tests;
 #[cfg(test)]
 mod lead_tests;
@@ -676,7 +678,7 @@ impl Realm {
         } else {
             None
         };
-        let entities = layer.life.visible(p.player.feet);
+        let entities = layer.life.visible_for(p.player.feet, &explorer.station);
         let mut elixirs = layer.life.elixir_view(
             p.player.feet,
             &entities,
@@ -743,11 +745,7 @@ impl Realm {
                 notes.reverse();
                 notes
             },
-            chest: if let Station::Chest(p) = explorer.station {
-                layer.life.chest_view(p)
-            } else {
-                None
-            },
+            chest: layer.life.storage_view(&explorer.station),
             weather: layer.life.environment.weather,
             lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),

@@ -11,6 +11,7 @@ mod fittings;
 mod food;
 mod gear;
 mod harvest;
+mod hopper;
 mod keepsakes;
 mod lush;
 mod materials;
@@ -42,6 +43,8 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         324 if (1..=12).contains(&s.meta) => 576 + s.meta as u32 - 1,
         190 | 195..=201 => 528 + u32::from(s.id - 190),
         203 => 588,
+        210 => 680,
+        408 => 681,
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -435,6 +438,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         321 => fittings::painting(c),
         323 => fittings::sign(c),
         203 => fittings::bamboo(c),
+        210 => hopper::draw(c),
+        408 => hopper::cart(c),
         324 => fittings::wood_door(
             c,
             rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),

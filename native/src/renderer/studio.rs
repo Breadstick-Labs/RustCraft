@@ -302,6 +302,23 @@ impl Neighbors {
         }
     }
 
+    /// A connected preview is a strip of level track with a real step
+    /// under one end. The game's rail resolver supplies the center slope.
+    fn track_pad(self, block: Block) -> Block {
+        if block.launch_id() == 211
+            && let Some([x, _, _]) = self.offsets().first()
+        {
+            Block::activator(
+                *x != 0,
+                None,
+                block.activator_powered(),
+                block.is_waterlogged(),
+            )
+        } else {
+            block
+        }
+    }
+
     fn supports(self, block: Block) -> bool {
         match self {
             Self::Solo => true,
@@ -313,14 +330,14 @@ impl Neighbors {
                     && !crate::machine_art::special(block)
             }
             Self::RiseEast | Self::RiseWest | Self::RiseSouth | Self::RiseNorth => {
-                matches!(block.launch_id(), 27 | 28 | 55 | 66)
+                matches!(block.launch_id(), 27 | 28 | 55 | 66 | 211)
             }
             Self::InnerLeft | Self::InnerRight | Self::OuterLeft | Self::OuterRight => {
                 block.stair().is_some()
             }
             _ if block.stair().is_some() => false,
             _ if rustcraft_voxel::shape::connected(block) => true,
-            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66),
+            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66 | 211),
             Self::Corner => block.launch_id() == 66,
             Self::Cross => false,
         }
@@ -513,6 +530,7 @@ impl Exhibit {
             return;
         }
         self.placed = Some((block, y, neighbors));
+        let block = neighbors.track_pad(block);
         // Mesh both halves together, then leave the floor clear for pickups.
         let at = [8, y, 8];
         let support = match block.launch_id() {
@@ -921,7 +939,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
                 distance = 5.5;
             }
             _ => {
-                if matches!(b.launch_id(), 27 | 28 | 66) {
+                if matches!(b.launch_id(), 27 | 28 | 66 | 211) {
                     focus.y -= 0.4;
                 }
                 distance = 5.1;

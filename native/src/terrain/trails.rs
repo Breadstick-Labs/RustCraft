@@ -289,3 +289,65 @@ fn dust_toggles_change_the_palette_without_changing_the_surface() {
         }
     }
 }
+
+#[test]
+fn activator_tracks_transmit_skylight_and_still_allow_bouncing() {
+    let mut world = World::new(19);
+    world.set(8, 111, 8, SlimeBlock);
+    for &b in Block::ALL.iter().filter(|b| b.launch_id() == 211) {
+        let expected = if b.is_waterlogged() { Water } else { Rail };
+        assert_eq!(
+            rustcraft_voxel::lighting::opacity(b),
+            rustcraft_voxel::lighting::opacity(expected),
+            "{b:?}"
+        );
+        assert!(
+            rustcraft_voxel::player::slime_surface(&mut world, [8.5, 112.05, 8.5], Some(b)),
+            "{b:?}"
+        );
+    }
+}
+
+#[test]
+fn waterlogged_activators_retain_geometry_and_visible_power() {
+    let mut world = World::new(19);
+    let pos = ChunkPos::at(8, 8);
+    world.set(8, 111, 8, Stone);
+    let mut sample = |b: Block| {
+        world.set(8, 112, 8, b);
+        let (mesh, _) = mesh_column(
+            pos,
+            world.loaded(pos).unwrap(),
+            neighbors(pos).map(|p| world.loaded(p)),
+        );
+        assert_eq!(
+            mesh.iter()
+                .any(|v| v.translucent() && v.position()[1] >= 112.),
+            b.is_waterlogged(),
+            "{b:?}"
+        );
+        let fixtures = mesh
+            .iter()
+            .filter(|v| v.material & 511 == 509 && v.position()[1] >= 112.)
+            .map(|v| {
+                (
+                    v.position(),
+                    [v.color_light[0], v.color_light[1], v.color_light[2]],
+                )
+            })
+            .collect::<Vec<_>>();
+        assert!(!fixtures.is_empty(), "{b:?}");
+        fixtures
+    };
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| b.launch_id() == 211 && !b.is_waterlogged() && !b.activator_powered())
+    {
+        let on = Block::activator(b.activator_along_x(), b.activator_rise(), true, false);
+        let dry = sample(b);
+        let powered = sample(on);
+        assert_ne!(dry, powered, "{b:?}");
+        assert_eq!(dry, sample(b.with_waterlogged(true)), "{b:?}");
+        assert_eq!(powered, sample(on.with_waterlogged(true)), "{on:?}");
+    }
+}

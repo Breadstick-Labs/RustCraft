@@ -43,13 +43,13 @@ impl Life {
                         .click_for(actor.item_set, slot, right, false, None);
                 }
             }
-            Station::Chest(position) => {
+            Station::Chest(_) | Station::Hopper(_) | Station::HopperCart(_) => {
                 if let Slot::Chest(index) = slot {
-                    if let Some(dest) = self.storage_slot(position, index) {
+                    self.shared_slot(&actor.station, index, |dest| {
                         let before = *dest;
                         Pack::transfer_for(actor.item_set, &mut actor.pack.cursor, dest, right);
                         actor.journal.withdrawn(before, *dest);
-                    }
+                    });
                 } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
                     actor
                         .pack
@@ -345,7 +345,7 @@ impl Life {
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
-            && (!matches!(block.launch_id(), 64 | 85 | 96 | 107 | 113)
+            && (!matches!(block.launch_id(), 64 | 85 | 96 | 107 | 113 | 210)
                 || !blocked(
                     position,
                     &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),

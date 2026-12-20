@@ -232,11 +232,11 @@ impl Life {
                 for (bit, slot) in Spread::addresses() {
                     let Some(held) = cursor else { break };
                     if targets.0 & bit != 0
-                        && let Some(dest) = self.slot(actor, slot)
-                        && let Some(next) = targets.placement(slot, held, *dest)
+                        && let Some(dest) = self.slot_value(actor, slot)
+                        && let Some(next) = targets.placement(slot, held, dest)
                         && items.allows(next)
                     {
-                        *dest = Some(next);
+                        self.set_slot(actor, slot, Some(next));
                         if !targets.is_creative() {
                             cursor = (held.count > 1).then_some(Stack {
                                 count: held.count - 1,
@@ -264,6 +264,39 @@ impl Life {
         true
     }
 
+    /// The three station kinds use the same physical addresses. Cart
+    /// slots are converted only while this synchronous edit is in flight.
+    pub(super) fn shared_slot<R>(
+        &mut self,
+        station: &Station,
+        i: u8,
+        edit: impl FnOnce(&mut Option<Stack>) -> R,
+    ) -> Option<R> {
+        match *station {
+            Station::Chest(p) => self.storage_slot(p, i).map(edit),
+            Station::Hopper(p) => self.hoppers.slot(p, i).map(edit),
+            Station::HopperCart(id) => self.edit_cart_slot(id, i, edit),
+            _ => None,
+        }
+    }
+
+    fn slot_value(&mut self, actor: &mut Explorer, address: Slot) -> Option<Option<Stack>> {
+        if let Slot::Chest(i) = address {
+            self.shared_slot(&actor.station, i, |s| *s)
+        } else {
+            self.slot(actor, address).copied()
+        }
+    }
+
+    // Called only after slot_value succeeded in this same gesture.
+    fn set_slot(&mut self, actor: &mut Explorer, address: Slot, stack: Option<Stack>) {
+        if let Slot::Chest(i) = address {
+            self.shared_slot(&actor.station, i, |s| *s = stack).unwrap()
+        } else {
+            *self.slot(actor, address).unwrap() = stack
+        }
+    }
+
     fn slot<'a>(
         &'a mut self,
         actor: &'a mut Explorer,
@@ -276,7 +309,6 @@ impl Life {
             (Station::Stonecutter(_), Slot::Grid(0)) => Some(&mut actor.pack.grid.slots[0]),
             (Station::Pack, Slot::Grid(i @ (0 | 1 | 3 | 4)))
             | (Station::Table(_), Slot::Grid(i)) => actor.pack.grid.slots.get_mut(i as usize),
-            (Station::Chest(p), Slot::Chest(i)) => self.storage_slot(*p, i),
             (Station::Furnace(p), Slot::Fuel) => Some(&mut self.forge(*p).fuel),
             (Station::Furnace(p), Slot::SmeltInput) => Some(&mut self.forge(*p).input),
             (Station::Brew(p), Slot::Brew(i)) => self.stand(*p).slot(i),
@@ -292,11 +324,11 @@ impl Life {
             self.output(actor, from, Output::Slot(to));
             return;
         }
-        let Some(mut source) = self.slot(actor, from).copied() else {
+        let Some(mut source) = self.slot_value(actor, from) else {
             return;
         };
         let items = actor.item_set;
-        let Some(target) = self.slot(actor, to) else {
+        let Some(mut target) = self.slot_value(actor, to) else {
             return;
         };
         if source.is_some_and(|s| !accepts(to, s)) || target.is_some_and(|s| !accepts(from, s)) {
@@ -312,23 +344,23 @@ impl Life {
         {
             return;
         }
-        let original = (source, *target);
+        let original = (source, target);
         if swap {
-            std::mem::swap(&mut source, target);
+            std::mem::swap(&mut source, &mut target);
         } else if source.is_some() {
-            deposit(items, to, &mut source, target, false);
+            deposit(items, to, &mut source, &mut target, false);
         }
-        let destination = *target;
+        self.set_slot(actor, to, target);
         // Either direction can withdraw during a swap. Moving between
         // two shared slots or sorting private slots never counts.
         if shared(from) && matches!(to, Slot::Belt(_) | Slot::Bag(_)) {
             actor.journal.withdrawn(original.0, source);
         } else if shared(to) && matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
-            actor.journal.withdrawn(original.1, destination);
+            actor.journal.withdrawn(original.1, target);
         }
         // Both slots were resolved on this tick. No other player can change
         // the station during this command.
-        *self.slot(actor, from).unwrap() = source;
+        self.set_slot(actor, from, source);
     }
 
     fn output(&mut self, actor: &mut Explorer, slot: Slot, destination: Output) {
@@ -417,7 +449,7 @@ impl Life {
             }
             return;
         }
-        let Some(Some(stack)) = self.slot(actor, from).copied() else {
+        let Some(Some(stack)) = self.slot_value(actor, from) else {
             return;
         };
         let items = actor.item_set;
@@ -437,6 +469,9 @@ impl Life {
                     targets.push(crate::stonecutting::INPUT)
                 }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
+                Station::Hopper(_) | Station::HopperCart(_) => {
+                    targets.extend((0..5).map(Slot::Chest))
+                }
                 Station::Pack if armor_slot.is_some() => {
                     targets.extend(armor_slot.map(Slot::Armor));
                 }
@@ -460,15 +495,16 @@ impl Life {
                     if carried.is_none() {
                         break;
                     }
-                    if let Some(target) = self.slot(actor, to)
+                    if let Some(mut target) = self.slot_value(actor, to)
                         && target.is_none() == empty
                         && target.is_none_or(|s| s.matches(stack))
                     {
-                        deposit(items, to, &mut carried, target, false);
+                        deposit(items, to, &mut carried, &mut target, false);
+                        self.set_slot(actor, to, target);
                     }
                 }
             }
         }
-        *self.slot(actor, from).unwrap() = carried;
+        self.set_slot(actor, from, carried);
     }
 }

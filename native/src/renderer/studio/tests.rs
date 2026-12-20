@@ -1,4 +1,5 @@
 mod elixirs;
+mod hoppers;
 mod lush;
 mod stills;
 use super::*;

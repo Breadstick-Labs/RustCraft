@@ -1,7 +1,8 @@
 //! Authenticated binary protocol shared by the integration and load tests.
 use crate::{
-    ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame, GARDEN_PROTOCOL, Hello, JOINERY_PROTOCOL,
-    QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, Welcome, web_proof,
+    ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame, GARDEN_PROTOCOL, HOPPER_PROTOCOL, Hello,
+    JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL,
+    Welcome, web_proof,
 };
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
@@ -37,7 +38,7 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     name: &str,
     code: &str,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
-    authenticate_version(socket, key, name, code, GARDEN_PROTOCOL).await
+    authenticate_version(socket, key, name, code, HOPPER_PROTOCOL).await
 }
 
 pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -79,7 +80,7 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web: &mut WebSocketStream<S>,
     req: Request,
 ) -> Result<Frame> {
-    exchange_version(web, req, GARDEN_PROTOCOL).await
+    exchange_version(web, req, HOPPER_PROTOCOL).await
 }
 
 pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -91,7 +92,10 @@ pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
         .await?;
     let msg = web.next().await.context("missing frame")??;
     let data = msg.into_data();
-    let (frame, rest) = if matches!(protocol, STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL) {
+    let (frame, rest) = if matches!(
+        protocol,
+        STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL
+    ) {
         let (scene, rest) = postcard::take_from_bytes(&data)?;
         (Frame::with_stand(scene), rest)
     } else if matches!(protocol, ELIXIR_PROTOCOL | JOINERY_PROTOCOL) {

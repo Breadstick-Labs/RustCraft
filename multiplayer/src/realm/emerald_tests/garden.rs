@@ -40,7 +40,7 @@ async fn garden_admission_and_snapshot_agree_across_both_transports() -> Result<
             (native.exchange(Input::default()).await?, ItemSet::Current),
             (
                 reply(&mut web, GARDEN_PROTOCOL, Input::default()).await?,
-                ItemSet::Current,
+                ItemSet::Garden,
             ),
         ] {
             assert_eq!(frame.generator, g);

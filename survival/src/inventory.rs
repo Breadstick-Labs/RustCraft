@@ -158,6 +158,7 @@ pub enum ItemSet {
     Joinery,
     Stillroom,
     Switches,
+    Garden,
     #[default]
     Current,
 }
@@ -167,6 +168,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
                 | Self::Joinery
@@ -181,17 +183,29 @@ impl ItemSet {
     }
 
     pub fn supports_gardens(self) -> bool {
+        matches!(self, Self::Current | Self::Garden)
+    }
+
+    pub fn supports_hoppers(self) -> bool {
         matches!(self, Self::Current)
     }
 
     pub fn supports_stands(self) -> bool {
-        matches!(self, Self::Current | Self::Switches | Self::Stillroom)
+        matches!(
+            self,
+            Self::Current | Self::Garden | Self::Switches | Self::Stillroom
+        )
     }
 
     pub fn supports_elixirs(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Switches | Self::Stillroom | Self::Joinery | Self::Elixirs
+            Self::Current
+                | Self::Garden
+                | Self::Switches
+                | Self::Stillroom
+                | Self::Joinery
+                | Self::Elixirs
         )
     }
 
@@ -199,6 +213,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
                 | Self::Joinery
@@ -213,6 +228,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
                 | Self::Joinery
@@ -225,12 +241,12 @@ impl ItemSet {
     pub fn supports_joinery(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Switches | Self::Stillroom | Self::Joinery
+            Self::Current | Self::Garden | Self::Switches | Self::Stillroom | Self::Joinery
         )
     }
 
     pub fn supports_switches(self) -> bool {
-        matches!(self, Self::Current | Self::Switches)
+        matches!(self, Self::Current | Self::Garden | Self::Switches)
     }
 
     /// Earlier visitors can move individual oak doors in old worlds.
@@ -252,6 +268,8 @@ impl ItemSet {
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.is_hopper_item() => false,
+            Self::Garden => true,
             _ if stack.is_garden() => false,
             Self::Switches => true,
             _ if stack.is_switch_addition() => false,
@@ -298,6 +316,10 @@ impl Stack {
     /// Preserve the historic oak pressure plate and guard later controls.
     pub const fn is_switch_addition(self) -> bool {
         matches!(self.id, 206..=208) || self.id == 72 && self.meta != 0
+    }
+
+    pub const fn is_hopper_item(self) -> bool {
+        matches!(self.id, 210 | 211 | 408)
     }
 
     /// A single oak door still has its historic representation. Larger
@@ -349,7 +371,7 @@ impl Stack {
     // Cart cargo started carrying an identity list with joinery.
     // Keep earlier cart formats intact while sharing the newer guards.
     pub(crate) const fn guarded_cart_item(self) -> bool {
-        self.is_joinery() || self.is_switch_addition() || self.is_garden()
+        self.is_joinery() || self.is_switch_addition() || self.is_garden() || self.is_hopper_item()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -443,7 +465,7 @@ impl Stack {
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (!matches!(
                 self.id,
-                64 | 388 | 560 | crate::fish::REEF..=crate::fish::PUFFER
+                64 | 210 | 211 | 388 | 408 | 560 | crate::fish::REEF..=crate::fish::PUFFER
             ) || self.meta == 0)
             && (!matches!(
                 self.id,

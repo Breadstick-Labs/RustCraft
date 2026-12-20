@@ -9,6 +9,7 @@ pub struct RailPath {
     // Height of the adjacent rail's floor relative to ours, E W S N.
     pub(super) links: [Option<i32>; 4],
     pub bend: Option<RailBend>,
+    remembered_x: bool,
 }
 
 fn exits([x, y, z]: Cell, b: Block, read: &mut impl FnMut(Cell) -> Block) -> [Option<i32>; 4] {
@@ -30,6 +31,20 @@ fn exits([x, y, z]: Cell, b: Block, read: &mut impl FnMut(Cell) -> Block) -> [Op
         }
         Some(dy)
     });
+    if b.launch_id() == 211 {
+        // A single link overrides the stored axis. Ambiguous layouts and
+        // isolated rails remember the builder's choice. A straight pair of
+        // neighbors always remains a possible route.
+        let x = links[..2].iter().any(Option::is_some);
+        let z = links[2..].iter().any(Option::is_some);
+        if x && z {
+            if b.activator_along_x() {
+                links[2..].fill(None);
+            } else {
+                links[..2].fill(None);
+            }
+        }
+    }
     // Only one high edge per ramp. Break ties west, east, south, north
     // so reloads and clients receiving edits in any order agree.
     let rise = [1, 0, 2, 3].into_iter().find(|&i| links[i] == Some(1));
@@ -48,6 +63,23 @@ fn exits([x, y, z]: Cell, b: Block, read: &mut impl FnMut(Cell) -> Block) -> [Op
 }
 
 impl RailPath {
+    /// Seed a new activator with the player's axis, then let the actual
+    /// supported exits select a straight route or a ramp.
+    pub fn place_activator(w: &mut super::World, p: Cell, look: [f32; 3]) -> Block {
+        let hint = Block::activator(look[0].abs() > look[2].abs(), None, false, false);
+        Self::activator_shape(w, p, hint, false)
+    }
+
+    pub(crate) fn activator_shape(
+        w: &mut super::World,
+        p: Cell,
+        block: Block,
+        powered: bool,
+    ) -> Block {
+        let path = Self::at(p, block, |[x, y, z]| w.get(x, y, z));
+        Block::activator(path.along_x(), path.rise(), powered, block.is_waterlogged())
+    }
+
     /// Rider controls add a small impulse toward walking input. A player
     /// on foot can transfer their full walking speed through contact.
     pub(super) fn propel(self, v: &mut super::Vehicle, mut push: [f32; 2]) {
@@ -131,11 +163,15 @@ impl RailPath {
         } else {
             None
         };
-        Self { links, bend }
+        Self {
+            links,
+            bend,
+            remembered_x: b.activator_along_x(),
+        }
     }
 
     pub fn along_x(self) -> bool {
-        (self.links[0].is_some() || self.links[1].is_some())
+        (self.remembered_x || self.links[0].is_some() || self.links[1].is_some())
             && self.links[2..].iter().all(Option::is_none)
     }
 

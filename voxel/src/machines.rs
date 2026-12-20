@@ -39,8 +39,24 @@ fn tag(b: Block) -> u16 {
         _ => b.circuit_id(),
     }
 }
+pub(crate) fn take_cargo(
+    slots: &mut Vec<(u16, u64, u8)>,
+    mut accept: impl FnMut(u16, u64) -> bool,
+) -> Option<(u16, u64)> {
+    let index = slots
+        .iter()
+        .position(|&(id, meta, count)| count > 0 && accept(id, meta))?;
+    let (id, meta, count) = &mut slots[index];
+    let one = (*id, *meta);
+    *count -= 1;
+    if *count == 0 {
+        slots.remove(index);
+    }
+    Some(one)
+}
+
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -341,7 +357,7 @@ impl Machines {
         if self
             .nodes
             .get(&p)
-            .is_some_and(|n| matches!(n.id, 23 | 25) && n.id != tag(block))
+            .is_some_and(|n| matches!(n.id, 23 | 25 | 210) && n.id != tag(block))
         {
             self.remove_node(p);
             self.wake(p);
@@ -404,6 +420,9 @@ impl Machines {
     }
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
         let b = read(w, p);
+        if crate::vehicles::rail(b) {
+            self.align_activators(w, p);
+        }
         if let Some(old) = self.remove_node(p) {
             if matches!(old.id, 64 | 71) {
                 let top = offset(p, [0, 1, 0], 1);
@@ -594,6 +613,17 @@ impl Machines {
         n.magazine.push((id, meta, 1));
         true
     }
+    /// Unload from the first compatible slot. The caller checks the
+    /// destination before the item leaves its owner.
+    pub fn take_dispenser_if(
+        &mut self,
+        p: Cell,
+        accept: impl FnMut(u16, u64) -> bool,
+    ) -> Option<(u16, u64)> {
+        let node = self.nodes.get_mut(&p).filter(|n| n.id == 23)?;
+        take_cargo(&mut node.magazine, accept)
+    }
+
     /// A wire beside a passive cube can end against that face. A branch
     /// across its axis turns it away, including steps on the adjacent row.
     fn wire_end(&self, w: &mut World, wire: Cell, [x, _, z]: Cell) -> bool {

@@ -1,0 +1,108 @@
+//! A hopper cart stores its five wells in the same save record as other
+//! carts. Empty wells are explicit so a viewer keeps the same slot numbers.
+use super::{Fleet, Vehicle, VehicleKind};
+use serde::{Deserialize, Deserializer, de::Error};
+use std::collections::HashSet;
+
+type Raw = (u16, u64, u8);
+pub(super) const EMPTY: Raw = (0, 0, 0);
+
+impl VehicleKind {
+    pub fn hopper(self) -> bool {
+        matches!(self, Self::HopperCart { .. })
+    }
+
+    pub fn has_storage(self) -> bool {
+        self == Self::ChestCart || self.hopper()
+    }
+}
+
+impl<'de> Deserialize<'de> for Fleet {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        // Preserve the original { next, crafts } object and binary field order.
+        #[derive(Deserialize)]
+        struct Saved {
+            next: u64,
+            crafts: Vec<Vehicle>,
+        }
+        let Saved { next, crafts } = Saved::deserialize(de)?;
+        let mut ids = HashSet::new();
+        for v in &crafts {
+            let kind = v.view.kind;
+            if v.view.id == 0
+                || v.view.id > next
+                || !ids.insert(v.view.id)
+                || !v
+                    .view
+                    .at
+                    .into_iter()
+                    .chain(v.dir)
+                    .chain([v.speed, v.view.yaw])
+                    .all(f32::is_finite)
+                || v.rider.is_some_and(|r| {
+                    !matches!(kind, VehicleKind::Cart | VehicleKind::Boat)
+                        || r <= v.view.id
+                        || r > next
+                        || !ids.insert(r)
+                })
+            {
+                return Err(D::Error::custom("invalid vehicle or seat identity"));
+            }
+            if kind.hopper()
+                && (v.cargo.len() != 5
+                    || v.fuel != 0
+                    || v.cargo
+                        .iter()
+                        .any(|s| *s != EMPTY && (s.0 == 0 || s.2 == 0)))
+            {
+                return Err(D::Error::custom("invalid hopper cart contents"));
+            }
+        }
+        Ok(Self { next, crafts })
+    }
+}
+
+impl Fleet {
+    /// Only the authoritative vehicle owns these slots. An empty well is
+    /// (0, 0, 0) and never appears in stored_stacks, spills or migrations.
+    pub fn hopper_cargo(&self, id: u64) -> Option<&[Raw; 5]> {
+        let v = self
+            .crafts
+            .iter()
+            .find(|v| v.view.id == id && v.view.kind.hopper())?;
+        v.cargo.as_slice().try_into().ok()
+    }
+
+    pub fn hopper_cargo_mut(&mut self, id: u64) -> Option<&mut [Raw; 5]> {
+        let v = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.view.kind.hopper())?;
+        v.cargo.as_mut_slice().try_into().ok()
+    }
+
+    pub fn valid_hopper_cargo(&self, mut valid: impl FnMut(u16, u64, u8) -> bool) -> bool {
+        self.crafts
+            .iter()
+            .filter(|v| v.view.kind.hopper())
+            .all(|v| {
+                v.cargo
+                    .iter()
+                    .all(|&(id, meta, n)| (id, meta, n) == EMPTY || valid(id, meta, n))
+            })
+    }
+}
+
+pub(super) fn take(
+    cargo: &mut [Raw],
+    mut accepts: impl FnMut(u16, u64) -> bool,
+) -> Option<(u16, u64)> {
+    for slot in cargo {
+        let (id, meta, n) = *slot;
+        if n != 0 && accepts(id, meta) {
+            *slot = if n == 1 { EMPTY } else { (id, meta, n - 1) };
+            return Some((id, meta));
+        }
+    }
+    None
+}

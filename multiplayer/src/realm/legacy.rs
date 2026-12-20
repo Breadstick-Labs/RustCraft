@@ -60,6 +60,12 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             _ => Block::TallGrass,
         });
     }
+    if block.launch_id() == 211 && !items.supports_hoppers() {
+        return Some(Block::Rail);
+    }
+    if block.launch_id() == 210 && !items.supports_hoppers() {
+        return Some(Block::Cauldron);
+    }
     if !items.supports_stands() && block.brewing_wells().is_some_and(|mask| mask != 0) {
         return Some(Block::BrewingStand);
     }
@@ -229,7 +235,10 @@ impl Realm {
         actor.item_set = items;
         // A hot checkpoint can still contain an open window from a newer
         // session. Return its cursor before handing controls to an old peer.
-        if !items.supports_stands() && matches!(actor.station, Station::Brew(_)) {
+        if (!items.supports_stands() && matches!(actor.station, Station::Brew(_)))
+            || (!items.supports_hoppers()
+                && matches!(actor.station, Station::Hopper(_) | Station::HopperCart(_)))
+        {
             let layer = self
                 .layers
                 .get_mut(&actor.journey.dimension)
@@ -279,16 +288,14 @@ pub(super) fn action(
         // cannot drain a waterlogged shape or act through a substituted bed.
         Use | RepeatUse | Attack if items != ItemSet::Current => {
             !aim.hit.is_some_and(|(cell, adjacent)| {
+                use rustcraft_survival::fish;
                 let face = world.loaded_block(cell);
                 // The bucket can reach a different cell than a placed block.
-                let bucket = if matches!(action, Use)
-                    && let Some(Some(stack)) = a.pack.items.belt.get(aim.slot)
-                    && let Some(block) = face
-                {
-                    rustcraft_survival::placement::bucket_target(stack.id, block, (cell, adjacent))
-                } else {
-                    None
-                };
+                let held = a.pack.items.belt.get(aim.slot).copied().flatten()
+                    .filter(|_| matches!(action, Use)).map(|stack| stack.id);
+                let bucket = held.zip(face).and_then(|(id, block)| {
+                    rustcraft_survival::placement::bucket_target(id, block, (cell, adjacent))
+                });
                 face.is_some_and(|b| {
                     unavailable(cell, b)
                         || (!items.supports_stands()
@@ -299,6 +306,10 @@ pub(super) fn action(
                         (b.is_joinery() && !items.supports_joinery())
                             || (b.is_switch_addition() && !items.supports_switches())
                             || (b.is_garden() && !items.supports_gardens())
+                            // A filled fish bucket can also waterlog a track.
+                            || (b.launch_id() == 211
+                                && !items.supports_hoppers()
+                                && matches!(held, Some(326 | fish::REEF_BUCKET..=fish::PUFFER_BUCKET)))
                     }))
             })
         }
@@ -310,6 +321,7 @@ pub(super) fn action(
             match a.station {
                 Station::Brew(p) => items.supports_stands() && !locked_stand(life, p, items),
                 Station::Chest(p) => !locked_chest(life, p, items),
+                Station::Hopper(_) | Station::HopperCart(_) => items.supports_hoppers(),
                 Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
                 Station::Pack | Station::Table(_)
                     if matches!(
@@ -338,6 +350,30 @@ impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
         use rustcraft_survival::life::Creature;
         let mut affected = false;
+        if !items.supports_hoppers() {
+            for e in &mut self.entities {
+                if let Body::Vehicle(kind, _) = &mut e.body
+                    && kind.hopper()
+                {
+                    *kind = rustcraft_voxel::vehicles::VehicleKind::ChestCart;
+                    affected = true;
+                }
+            }
+            if matches!(
+                self.explorer.station,
+                Station::Hopper(_) | Station::HopperCart(_)
+            ) {
+                self.explorer.station = Station::Closed;
+                self.chest = None;
+                affected = true;
+            }
+            if self.placement.is_some_and(|(_, id)| {
+                Block::from_state_id(id).is_some_and(|b| matches!(b.launch_id(), 210 | 211))
+            }) {
+                self.placement = None;
+                affected = true;
+            }
+        }
         if !items.supports_stands() {
             self.brewing = Default::default();
             if matches!(self.explorer.station, Station::Brew(_)) {
@@ -479,7 +515,7 @@ impl Frame {
                     .any(|&s| !items.allows(s))
                 || self.furnace.as_ref().is_some_and(|f| smelting(f, items)))
         {
-            self.chat.push("Update RustCraft to see horses and fish and use newer items. Some blocks appear as stone, cutters as read-only beds, notes as harp. Containers with newer items are read-only.".into());
+            self.chat.push("Update RustCraft to see horses and fish and use newer items. Some blocks appear as stone, cutters as read-only beds, hoppers as read-only cauldrons, notes as harp. Containers with newer items are read-only.".into());
             *warned = true;
         }
     }

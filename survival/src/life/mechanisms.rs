@@ -302,10 +302,14 @@ impl Life {
                     .lodged_arrow(w, shot.support, shot.arrow.at, self.time);
             }
         }
-        self.fleet
-            .tick_with_pads(w, &mut self.machines, players, self.time, |w, p| {
-                self.environment.uproot(w, self.time, p, Block::LilyPad)
-            });
+        self.fleet.tick_with_limits(
+            w,
+            &mut self.machines,
+            players,
+            self.time,
+            |w, p| self.environment.uproot(w, self.time, p, Block::LilyPad),
+            |id| crate::item(id).map_or(1, |i| i.limit),
+        );
         self.machines.tick_with_actors(
             w,
             self.time,
@@ -329,6 +333,7 @@ impl Life {
             self.environment
                 .leaf_contact(w, self.time, &self.machines, v.at, body);
         }
+        self.fleet.activators(w, players);
         self.notes
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
@@ -1042,6 +1047,12 @@ impl Life {
                     }
                 }
             }
+            VehicleKind::HopperCart { .. } => {
+                if a.item_set.supports_hoppers() {
+                    a.station = Station::HopperCart(v.id);
+                    a.window = Some([v.id, 0]);
+                }
+            }
             VehicleKind::ChestCart => {
                 if let Some(s) = *hand {
                     if let Some(def) = crate::item(s.id)
@@ -1145,6 +1156,21 @@ impl Life {
             let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
                 return false;
             };
+            if v.kind.hopper() {
+                if !a.item_set.supports_hoppers() {
+                    return true;
+                }
+                let damage = combat::base_hit(
+                    hand.map_or(0, |s| s.id),
+                    hand.map_or(Default::default(), Stack::spells),
+                    &a.gear,
+                );
+                if a.mode != crate::progress::Mode::Creative
+                    && !self.fleet.strike_hopper(v.id, damage)
+                {
+                    return true;
+                }
+            }
             for (id, meta, count) in self.fleet.break_vehicle(v.id) {
                 self.drop_stack(v.at, Stack { id, meta, count });
             }

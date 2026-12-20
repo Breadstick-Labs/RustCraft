@@ -1100,6 +1100,9 @@ slot,id,meta,key,variant_name
 1098,199,0,glow_berries,
 1099,200,0,small_dripleaf,
 1100,201,0,big_dripleaf,
+1101,210,0,hopper,
+1102,211,0,activator_rail,
+1103,408,0,hopper_minecart,
 ,26,0,red_bed_placed,Red Bed (placed)
 ,26,1,orange_bed_placed,Orange Bed (placed)
 ,26,2,magenta_bed_placed,Magenta Bed (placed)

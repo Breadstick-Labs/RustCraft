@@ -64,12 +64,17 @@ pub const SWITCH_PROTOCOL: u32 = STAND_PROTOCOL | (1 << 15);
 /// continues to end with the current brewing data.
 pub const GARDEN_PROTOCOL: u32 = SWITCH_PROTOCOL | (1 << 18);
 
+/// Reuses the current frame tail. Only compatible readers can receive
+/// the five-slot window or the new terrain and item identifiers.
+pub const HOPPER_PROTOCOL: u32 = GARDEN_PROTOCOL | (1 << 14);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        GARDEN_PROTOCOL => ItemSet::Current,
+        HOPPER_PROTOCOL => ItemSet::Current,
+        GARDEN_PROTOCOL => ItemSet::Garden,
         SWITCH_PROTOCOL => ItemSet::Switches,
         STAND_PROTOCOL => ItemSet::Stillroom,
         JOINERY_PROTOCOL => ItemSet::Joinery,
@@ -87,7 +92,10 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 }
 
 pub fn supports_stands(protocol: u32) -> bool {
-    matches!(protocol, STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL)
+    matches!(
+        protocol,
+        STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL
+    )
 }
 
 pub fn supports_elixirs(protocol: u32) -> bool {
@@ -112,6 +120,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | STAND_PROTOCOL
             | SWITCH_PROTOCOL
             | GARDEN_PROTOCOL
+            | HOPPER_PROTOCOL
     )
 }
 
@@ -131,11 +140,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | STAND_PROTOCOL
             | SWITCH_PROTOCOL
             | GARDEN_PROTOCOL
+            | HOPPER_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        HOPPER_PROTOCOL => Some(GARDEN_PROTOCOL),
         GARDEN_PROTOCOL => Some(SWITCH_PROTOCOL),
         SWITCH_PROTOCOL => Some(STAND_PROTOCOL),
         STAND_PROTOCOL => Some(JOINERY_PROTOCOL),
@@ -390,6 +401,33 @@ impl Frame {
             frame.simulation_clock,
         ) {
             return None;
+        }
+        if matches!(
+            frame.explorer.station,
+            rustcraft_survival::life::Station::Hopper(_)
+                | rustcraft_survival::life::Station::HopperCart(_)
+        ) && !frame
+            .chest
+            .as_ref()
+            .is_some_and(|slots| slots.len() == 5 && slots.iter().flatten().all(|s| s.valid()))
+        {
+            return None;
+        }
+        if let rustcraft_survival::life::Station::HopperCart(id) = frame.explorer.station {
+            use rustcraft_survival::life::Body;
+            // Vehicle ids and creature ids are separate namespaces.
+            let mut carts = frame
+                .entities
+                .iter()
+                .filter(|e| e.id == id && matches!(e.body, Body::Vehicle(..)));
+            let vehicle = carts.next()?;
+            if id == 0
+                || carts.next().is_some()
+                || !matches!(vehicle.body, Body::Vehicle(k, yaw) if k.hopper() && yaw.is_finite())
+                || !rustcraft_survival::life::cart_in_reach(frame.player.feet, vehicle.at)
+            {
+                return None;
+            }
         }
         frame.brewing = brewing;
         Some(frame)
