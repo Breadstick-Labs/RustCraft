@@ -51,12 +51,17 @@ pub const QUARRY_PROTOCOL: u32 = TIMBER_PROTOCOL | (1 << 20);
 /// Bounded clouds, coated shots and visible status effects.
 pub const ELIXIR_PROTOCOL: u32 = QUARRY_PROTOCOL | (1 << 19);
 
+/// Four-way gates, paired panels and bamboo extend only the registries,
+/// device sounds and supported terrain. The snapshot tail is unchanged.
+pub const JOINERY_PROTOCOL: u32 = ELIXIR_PROTOCOL | (1 << 17);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        ELIXIR_PROTOCOL => ItemSet::Current,
+        JOINERY_PROTOCOL => ItemSet::Current,
+        ELIXIR_PROTOCOL => ItemSet::Elixirs,
         QUARRY_PROTOCOL => ItemSet::Quarry,
         TIMBER_PROTOCOL => ItemSet::Timber,
         FISH_PROTOCOL => ItemSet::Fish,
@@ -69,8 +74,15 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     }
 }
 
+pub fn supports_elixirs(protocol: u32) -> bool {
+    matches!(protocol, ELIXIR_PROTOCOL | JOINERY_PROTOCOL)
+}
+
 pub fn supports_quarry(protocol: u32) -> bool {
-    matches!(protocol, QUARRY_PROTOCOL | ELIXIR_PROTOCOL)
+    matches!(
+        protocol,
+        QUARRY_PROTOCOL | ELIXIR_PROTOCOL | JOINERY_PROTOCOL
+    )
 }
 
 pub fn supports_horses(protocol: u32) -> bool {
@@ -83,6 +95,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | TIMBER_PROTOCOL
             | QUARRY_PROTOCOL
             | ELIXIR_PROTOCOL
+            | JOINERY_PROTOCOL
     )
 }
 
@@ -98,11 +111,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | TIMBER_PROTOCOL
             | QUARRY_PROTOCOL
             | ELIXIR_PROTOCOL
+            | JOINERY_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        JOINERY_PROTOCOL => Some(ELIXIR_PROTOCOL),
         ELIXIR_PROTOCOL => Some(QUARRY_PROTOCOL),
         QUARRY_PROTOCOL => Some(TIMBER_PROTOCOL),
         TIMBER_PROTOCOL => Some(FISH_PROTOCOL),

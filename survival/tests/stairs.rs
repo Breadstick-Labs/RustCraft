@@ -27,7 +27,7 @@ fn materials() -> impl Iterator<Item = Stack> {
         (109, 1),
         (114, 1),
         (140, 7),
-        (141, 12),
+        (141, 14),
         (146, 16),
         (148, 16),
         (165, 10),
@@ -60,7 +60,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
     let mut w = World::new(65);
     for (id, limit) in [
         (140, 7),
-        (141, 12),
+        (141, 14),
         (146, 16),
         (148, 16),
         (165, 10),
@@ -151,7 +151,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 79 * 16);
+    assert_eq!(saved.len(), 81 * 16);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();

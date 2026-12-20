@@ -111,6 +111,27 @@ fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane
     })
 }
 
+fn bamboo_leaves(
+    mesh: &mut Vec<ColumnVertex>,
+    base: [i32; 3],
+    stage: u8,
+    [x, z]: [u8; 2],
+    light: u8,
+) {
+    // Two crossing, double-sided leaf sprays. Faces stay inside their
+    // source cell and meet the stalk even at the extreme offsets.
+    for (a, b, center, plane) in [(0, 2, x, z), (2, 0, z, x)] {
+        let tile = pack_tile(crate::textures::joinery::leaves(stage, center));
+        for i in [0, 1, 2, 3, 3, 2, 1, 0] {
+            let mut p = base.map(|v| v as f32);
+            p[a] += f32::from(matches!(i, 1 | 2));
+            p[1] += f32::from(i >= 2);
+            p[b] += f32::from(plane) / 16.;
+            mesh.push(ColumnVertex::new(p, [0.31, 0.54, 0.22], tile, light, 0));
+        }
+    }
+}
+
 pub(super) fn append(
     mesh: &mut Vec<ColumnVertex>,
     pos: ChunkPos,
@@ -125,8 +146,31 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    let shape = walls.shape_at(p, block, read);
-    let parts = visual_parts(block, &shape);
+    // Bamboo uses world coordinates so a plant imported at a signed
+    // chunk edge has the same offset as its ray target and collision.
+    let shoot;
+    let shape;
+    let parts = if block.launch_id() == 203 {
+        let target = shape::resolve(block, base, false, |_| Block::Air).parts()[0];
+        let center = [0, 2].map(|i| (target.min[i] + target.max[i]) / 2);
+        let (thick, stage, _) = block.stalk().unwrap_or((false, 3, true));
+        if stage > 0 {
+            bamboo_leaves(mesh, base, stage, center, field.sample(p));
+            if stage == 3 {
+                return;
+            }
+        }
+        let [x, z] = center;
+        let width = 1 + u8::from(thick);
+        shoot = [Bounds {
+            min: [x - 1, 0, z - 1],
+            max: [x + width, 16, z + width],
+        }];
+        &shoot[..]
+    } else {
+        shape = walls.shape_at(p, block, read);
+        visual_parts(block, &shape)
+    };
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {

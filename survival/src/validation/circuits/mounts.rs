@@ -293,7 +293,7 @@ fn moving_a_floor_frees_its_part_even_with_a_solid_replacement() {
 }
 
 #[test]
-fn a_powered_stroke_against_either_half_retries_after_the_pair_is_removed() {
+fn a_powered_stroke_breaks_a_wooden_door_or_retries_after_the_other_pair_is_removed() {
     use Block::*;
     let first = [15, 115, 0];
     let floor = [15, 114, 0];
@@ -341,8 +341,24 @@ fn a_powered_stroke_against_either_half_retries_after_the_pair_is_removed() {
                 };
                 step(&mut w, &mut life);
                 let intact = pair.map(|p| read(&mut w, p)) == original;
-                assert!(intact, "{key} split on contact");
-                assert!(life.entities.is_empty(), "{key} unexpected pickup");
+                assert_eq!(intact, block != WoodDoor, "{key} on contact");
+                let expected = if block == WoodDoor {
+                    let mut removed = [Air; 2];
+                    removed[half] = PistonHeadSouth;
+                    removed
+                } else {
+                    original
+                };
+                assert_eq!(
+                    pair.map(|p| read(&mut w, p)),
+                    expected,
+                    "{key} paired state"
+                );
+                assert_eq!(
+                    life.entities.len(),
+                    usize::from(block == WoodDoor),
+                    "{key} pickup"
+                );
                 w.save(&path).unwrap();
                 let mut w = World::load(&path).unwrap();
                 let mut life: Life =
@@ -350,7 +366,7 @@ fn a_powered_stroke_against_either_half_retries_after_the_pair_is_removed() {
                 step(&mut w, &mut life);
                 assert_eq!(
                     pair.map(|p| read(&mut w, p)),
-                    original,
+                    expected,
                     "{key} after reload"
                 );
                 // Take the support away with the circuit still powered.

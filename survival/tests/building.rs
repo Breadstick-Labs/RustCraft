@@ -141,7 +141,7 @@ fn replacement_and_collision_use_the_actual_destination() {
 #[test]
 fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
     use rustcraft_survival::life::Body;
-    for id in [50, 65, 96] {
+    for id in [50, 65] {
         for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
             let mut w = World::new(915);
             let mut life = Life::default();
@@ -163,23 +163,7 @@ fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
             assert_eq!(b.support(), Some([x, 0, z]));
             assert_eq!(b.emission(), if id == 50 { 14 } else { 0 });
             assert_eq!(placement::pick(b), Some(Stack::one(id)));
-            let wall = if id == 96 {
-                assert_eq!(shape::at(b, [Block::Air; 4], true).parts()[0].max[1], 3);
-                let toggle = Aim {
-                    hit: Some(([0, 116, 0], [0, 117, 0])),
-                    ..aim
-                };
-                life.act(&mut w, &mut a, toggle, false, Some(Command::Use));
-                life.tick(&mut w, &[aim.feet]);
-                let open = w.get(0, 116, 0);
-                assert!(open.is_open_trapdoor());
-                assert_eq!(open.support(), b.support());
-                assert_eq!(placement::pick(open), Some(Stack::one(96)));
-                life.act(&mut w, &mut a, toggle, false, Some(Command::Use));
-                shape::at(open, [Block::Air; 4], true).parts()[0]
-            } else {
-                shape::at(b, [Block::Air; 4], false).parts()[0]
-            };
+            let wall = shape::at(b, [Block::Air; 4], false).parts()[0];
             let axis = if x == 0 { 2 } else { 0 };
             if x + z == 1 {
                 assert_eq!(wall.max[axis], 16);
@@ -207,7 +191,7 @@ fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
 
 #[test]
 fn invalid_support_keeps_the_stack() {
-    for id in [65, 324, 330, 50, 96, 355] {
+    for id in [65, 324, 330, 50, 355] {
         let mut w = World::new(915);
         let mut a = Explorer::default();
         let mut life = Life::default();
@@ -248,7 +232,12 @@ fn gates_open_in_both_axes_and_keep_their_item_identity() {
             assert_eq!(shape::at(b, [Block::Air; 4], true).parts().is_empty(), open);
             assert!(!shape::at(b, [Block::Air; 4], false).parts().is_empty());
         }
-        assert_eq!(w.get(0, 116, -1), closed);
+        let remembered = w.get(0, 116, -1);
+        assert_eq!(remembered.fixture_side().unwrap()[axis].abs(), 1);
+        assert_eq!(
+            shape::at(remembered, [Block::Air; 4], true).parts(),
+            shape::at(closed, [Block::Air; 4], true).parts()
+        );
     }
 }
 

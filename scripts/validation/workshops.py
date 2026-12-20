@@ -129,7 +129,7 @@ def validate_generated_chests(cases):
     sources = {"Dungeon": 4, "Mine": 4, "Stronghold": 4}
     require("site_source", cases.get("site_source", {}).keys(),
             (f"{gen}/{kind}" for gen in ("Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands",
-                                         "MasonVillages", "Woodlands", "Quarry") for kind in sources))
+                                         "MasonVillages", "Woodlands", "Quarry", "Bamboo") for kind in sources))
     for key, row in cases["site_source"].items():
         expect(row, f"site_source/{key}", floors=4, preserved=True, stacks=sources[key.split("/")[1]])
     require("site_pair", cases.get("site_pair", {}).keys(),

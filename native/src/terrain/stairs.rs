@@ -45,8 +45,11 @@ pub(super) fn water(
                     let [x, mut y, z] = std::array::from_fn(|i| {
                         f32::from(if high[i] { part.max[i] } else { part.min[i] }) / 16.
                     });
-                    if high[1] {
-                        y = water::height(heights, x, z);
+                    let surface = water::height(heights, x, z);
+                    if high[1] && part.max[1] == 16 {
+                        y = surface;
+                    } else {
+                        y = y.min(surface);
                     }
                     let point = [origin[0] + x, origin[1] + y, origin[2] + z];
                     out.push(ColumnVertex::new(point, shade, tile, light, 0));
@@ -54,7 +57,10 @@ pub(super) fn water(
             }
         }
     };
-    if block.is_wall() {
+    if matches!(block.launch_id(), 85 | 96) {
+        let assembly = shape::resolve(block, p, false, read);
+        shape::fixture_water(block, &assembly).for_each(draw);
+    } else if block.is_wall() {
         walls.form(p, read).water().for_each(draw);
     } else {
         shape::stair_water(block, shape::horizontal(p, read))
@@ -201,5 +207,5 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 79 * 16 * 5);
+    assert_eq!(seen, 81 * 16 * 5);
 }

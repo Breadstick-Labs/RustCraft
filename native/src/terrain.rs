@@ -185,6 +185,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
         return pack_tile(tile);
     }
     let block = slab_surface(block);
+    if let Some(tile) = crate::textures::joinery::selector(block, face) {
+        return pack_tile(tile);
+    }
     if let Some(tile) = crate::textures::canopy::selector(block, face) {
         return pack_tile(tile);
     }
@@ -214,6 +217,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         return crate::textures::masonry::source(tile);
     }
     let block = slab_surface(block);
+    if let Some(tile) = crate::textures::joinery::selector(block, face) {
+        return crate::textures::joinery::source(tile);
+    }
     match block.launch_id() {
         0 => return 0,
         149 => return [126, 3, 15][face as usize],
@@ -313,6 +319,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.is_joinery() => crate::textures::joinery::pigment(b),
         b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
         Block::Bricks if wall => [0.66, 0.37, 0.28],
@@ -389,7 +396,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     };
     if variant != 0 {
         rgb = match block.launch_id() {
-            5 | 17 if variant >= 3 => crate::textures::timber::pigment(block),
+            5 | 17 if (3..12).contains(&variant) => crate::textures::timber::pigment(block),
             5 if variant == 1 => [0.45, 0.29, 0.18],
             5 if variant == 2 => [0.86, 0.76, 0.51],
             26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
@@ -546,6 +553,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 160
                 | 178
                 | 179
+                | 203
         )
 }
 mod details;
@@ -684,7 +692,11 @@ pub fn mesh_column(
                     let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
                     // The positive X pass always includes models, even for
                     // a waterlogged cell surrounded by other fluid or rock.
-                    if block.is_waterlogged() && (block.stair().is_some() || block.is_wall()) {
+                    if block.is_waterlogged()
+                        && (block.stair().is_some()
+                            || block.is_wall()
+                            || matches!(block.launch_id(), 85 | 96))
+                    {
                         if axis == 0 && positive {
                             models::append(&mut mesh, pos, p, block, &read, &field, &mut walls);
                             stairs::water(
@@ -1517,3 +1529,6 @@ mod tests {
 
 #[cfg(test)]
 mod trails;
+
+#[cfg(test)]
+mod joinery_tests;

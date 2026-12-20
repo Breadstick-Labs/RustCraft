@@ -1,7 +1,7 @@
 //! Build compatibility views on the recipient's private frame, after
 //! replication. Keep the real blocks, stacks and other peers unchanged.
 use super::*;
-use rustcraft_survival::{Furnace, ItemSet, Slot, Stack, creative, life::Body};
+use rustcraft_survival::{Furnace, ItemSet, Slot, Stack, life::Body};
 use rustcraft_voxel::{Block, machines::Instrument};
 
 fn carrying(a: &Explorer, items: ItemSet) -> bool {
@@ -65,8 +65,17 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         });
     }
     let old = items == ItemSet::Original;
-    let newer_wood =
-        matches!(block.launch_id(), 138 | 141) && block.variant() >= 3 && !items.supports_timber();
+    let joinery = block.is_joinery() && !items.supports_joinery();
+    if joinery && !matches!(block.launch_id(), 138 | 141) {
+        return Some(match block {
+            Block::BambooShoot => Block::Air,
+            Block::BambooPlanks | Block::BambooMosaic => Block::Planks,
+            b if b.launch_id() == 204 => Block::Log,
+            b => b.old_fixture().unwrap_or(Block::Stone),
+        });
+    }
+    let newer_wood = matches!(block.launch_id(), 138 | 141)
+        && (joinery || block.variant() >= 3 && !items.supports_timber());
     match block.launch_id() {
         142..=144 if old => Some(Block::Stone),
         180 if !items.supports_elixirs() => block.carrot_age().map(Block::wheat),
@@ -148,6 +157,14 @@ impl Realm {
                     .any(|l| l.world.generator().has_quarry()),
             "Update RustCraft to join. This world requires quarry terrain."
         );
+        ensure!(
+            items.supports_joinery()
+                || !self
+                    .layers
+                    .values()
+                    .any(|l| l.world.generator().has_bamboo()),
+            "Update RustCraft to join. This world requires bamboo terrain."
+        );
         // Unlike the new ceiling and wall mounts, the original button is
         // always drawn on the floor. All other added shapes have proxies.
         ensure!(
@@ -194,10 +211,18 @@ pub(super) fn action(
 ) -> (bool, Option<Command>) {
     use Command::*;
     let items = a.item_set;
+    let unavailable = |cell, block: Block| {
+        proxy(block, items).is_some()
+            || block.door_partner(cell).is_some_and(|(other, _)| {
+                world
+                    .loaded_block(other)
+                    .is_some_and(|b| proxy(b, items).is_some())
+            })
+    };
     let protected = (mine || matches!(cmd, Some(PickBlock)))
         && aim.hit.is_some_and(|(cell, _)| {
             world.loaded_block(cell).is_some_and(|block| {
-                proxy(block, items).is_some()
+                unavailable(cell, block)
                     || (block == Block::BrewingStand && locked_stand(life, cell, items))
                     || (block == Block::Chest && locked_chest(life, cell, items))
                     || (block.is_furnace()
@@ -213,18 +238,20 @@ pub(super) fn action(
         // Projected cells are read-only. In particular an older player
         // cannot drain a waterlogged shape or act through a substituted bed.
         Use | RepeatUse | Attack if items != ItemSet::Current => {
-            !aim.hit.is_some_and(|(cell, _)| {
+            !aim.hit.is_some_and(|(cell, adjacent)| {
                 world
                     .loaded_block(cell)
-                    .is_some_and(|b| proxy(b, items).is_some())
+                    .is_some_and(|b| unavailable(cell, b))
+                    || (aim.can_place
+                        && world
+                            .loaded_block(adjacent)
+                            .is_some_and(|b| b.is_joinery() && !items.supports_joinery()))
             })
         }
         CreativeSlot(i)
         | CreativeAssign(i, _)
         | CreativePick(i, _)
-        | CatalogSlot { index: Some(i), .. } => {
-            creative::stack(usize::from(i)).is_none_or(|s| items.allows(s))
-        }
+        | CatalogSlot { index: Some(i), .. } => items.palette(usize::from(i)).is_some(),
         Click(..) | QuickMove(_) | MoveStack(..) | SwapBelt(..) | TakeOutput(_) | Spread(_) => {
             match a.station {
                 Station::Brew(p) => !locked_stand(life, p, items),
@@ -287,6 +314,15 @@ impl Frame {
                 self.explorer.gear.stand = None;
                 affected = true;
             }
+        }
+        if !items.supports_joinery() {
+            self.devices.retain_mut(|event| {
+                let Some(sound) = event.sound.legacy() else {
+                    return false;
+                };
+                event.sound = sound;
+                true
+            });
         }
         if !items.supports_fish() {
             use rustcraft_survival::alchemy::Effect;
@@ -400,7 +436,7 @@ fn every_colored_shape_projects_to_a_readable_state_without_losing_a_supported_h
             assert_eq!(shown.is_double_slab(), b.is_double_slab());
         }
     }
-    assert_eq!(count, 672 + 9 * 21);
+    assert_eq!(count, 672 + 11 * 21);
 }
 
 #[test]
@@ -501,4 +537,53 @@ fn earlier_clients_cannot_harvest_substituted_crops_or_mine_substituted_slime() 
             }
         }
     }
+}
+
+#[test]
+fn joinery_projections_are_read_only_for_prior_readers() {
+    let mut world = World::with_generator(43, rustcraft_voxel::Generator::Quarry);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let hit = [0, 116, 0];
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((hit, [0, 116, 1])),
+        can_place: true,
+    };
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.is_joinery()) {
+        count += 1;
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        world.set(0, 116, 0, b);
+        for items in [
+            ItemSet::Original,
+            ItemSet::Timber,
+            ItemSet::Quarry,
+            ItemSet::Elixirs,
+        ] {
+            actor.item_set = items;
+            let substitute = proxy(b, items).unwrap_or_else(|| panic!("no old view for {b:?}"));
+            assert!(!substitute.is_joinery());
+            assert!(proxy(substitute, items).is_none());
+            if matches!(b.launch_id(), 64 | 85 | 96 | 107) && substitute != Block::Stone {
+                for neighbor in [Block::Air, Block::Stone] {
+                    let form = |block| rustcraft_voxel::shape::at(block, [neighbor; 4], true);
+                    assert_eq!(form(b).parts(), form(substitute).parts(), "{b:?}");
+                }
+            }
+            for cmd in [
+                Command::PickBlock,
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+            ] {
+                let (mine, action) = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert!(!mine && action.is_none(), "{b:?}");
+            }
+            assert_eq!(world.loaded_block(hit), Some(b));
+        }
+    }
+    assert_eq!(count, 996);
 }

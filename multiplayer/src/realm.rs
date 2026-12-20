@@ -178,13 +178,8 @@ impl Realm {
                 "an updated"
             }
         );
-        let pack = &mut self
-            .explorers
-            .get_mut(&id)
-            .context("Unknown explorer")?
-            .pack;
-        // Inventory::insert splits a quantity across legal stack sizes.
-        let remaining = pack.items.insert(item);
+        let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
+        let remaining = actor.pack.items.insert_for(actor.item_set, item);
         let given = item.count - remaining.map_or(0, |s| s.count);
         let key = if item.id == 383 {
             format!("383:{}", item.meta)

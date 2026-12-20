@@ -57,9 +57,14 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Quarry);
-    assert_eq!(Generator::WILDERNESS, Generator::QuarryWilderness);
-    for home in [Generator::CURRENT, Generator::WILDERNESS] {
+    assert_eq!(Generator::CURRENT, Generator::Bamboo);
+    assert_eq!(Generator::WILDERNESS, Generator::BambooWilderness);
+    for home in [
+        Generator::Quarry,
+        Generator::QuarryWilderness,
+        Generator::CURRENT,
+        Generator::WILDERNESS,
+    ] {
         assert!(home.is_overworld() && home.has_quarry() && home.has_woodlands());
         assert_eq!(home.nether(), Generator::NetherQuarry);
         assert!(home.nether().is_nether() && !home.nether().is_overworld());

@@ -45,7 +45,7 @@ fn resistance(block: Block) -> f32 {
         return match stair.source() {
             Block::Sandstone => 0.8,
             Block::EndStoneBricks => 9.,
-            b if matches!(b.launch_id(), 5 | 35 | 251) => resistance(b),
+            b if matches!(b.launch_id(), 5 | 35 | 205 | 251) => resistance(b),
             _ => 6.,
         };
     }
@@ -54,7 +54,7 @@ fn resistance(block: Block) -> f32 {
     {
         return match slab.source {
             Block::EndStoneBricks => 9.,
-            b if matches!(b.launch_id(), 5 | 35 | 251) => resistance(b),
+            b if matches!(b.launch_id(), 5 | 35 | 205 | 251) => resistance(b),
             _ => 6.,
         };
     }
@@ -86,10 +86,12 @@ fn resistance(block: Block) -> f32 {
         171 => 0.1,
         235 => 1.4,
         251 => 1.8,
-        5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 | 142 | 143 => 3.0,
+        5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 | 142 | 143 | 205 => {
+            3.0
+        }
         7 | 119 | 120 => 3600000.0,
         8 | 9 | 11 => 100.0,
-        17 | 118 | 151..=153 => 2.0,
+        17 | 118 | 151..=153 | 204 => 2.0,
         18 | 26 | 80 | 99 | 100 | 106 => 0.2,
         20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 => 0.3,
         23 | 61 | 62 | 149 => 3.5,
@@ -100,7 +102,7 @@ fn resistance(block: Block) -> f32 {
         49 | 116 => 1200.0,
         52 | 71 => 5.0,
         54 | 58 | 125 => 2.5,
-        63 | 68 | 86 | 91 | 103 => 1.0,
+        63 | 68 | 86 | 91 | 103 | 203 => 1.0,
         65 | 81 | 87 => 0.4,
         78 => 0.1,
         97 => 0.75,
@@ -117,7 +119,11 @@ fn wooden_slab_resistance_tracks_planks_and_water_across_all_species() {
             continue;
         }
         let source = b.slab().unwrap().source;
-        assert_eq!(source.launch_id(), 5, "{b:?}");
+        assert_eq!(
+            source.launch_id(),
+            if b.variant() == 13 { 205 } else { 5 },
+            "{b:?}"
+        );
         assert_eq!(resistance(source), 3., "{b:?}");
         assert_eq!(
             resistance(b),
@@ -126,7 +132,7 @@ fn wooden_slab_resistance_tracks_planks_and_water_across_all_species() {
         );
         count += 1;
     }
-    assert_eq!(count, 12 * 5);
+    assert_eq!(count, 14 * 5);
 }
 
 #[test]

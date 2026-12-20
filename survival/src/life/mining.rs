@@ -51,12 +51,10 @@ impl Life {
         self.machines.edit(world, position, direction, [0, -1, 0]);
         self.torches.remove(&position);
         // A loaded or generated pair can be missing its machine registration.
-        if matches!(material.launch_id(), 64 | 71) {
-            let above = [position[0], position[1] + 1, position[2]];
-            let upper = at(world, above);
-            if upper.launch_id() == material.launch_id() && upper.is_upper_door() {
-                self.environment.set(world, self.time, above, Block::Air);
-            }
+        if let Some((other, expected)) = material.door_partner(position)
+            && at(world, other) == expected
+        {
+            self.environment.set(world, self.time, other, Block::Air);
         }
         true
     }
@@ -87,7 +85,7 @@ impl Life {
         } else if face.is_upper_door() {
             let below = [selected[0], selected[1] - 1, selected[2]];
             let lower = at(world, below);
-            if lower.launch_id() != face.launch_id() || lower.is_upper_door() {
+            if face.door_partner(selected) != Some((below, lower)) {
                 actor.reset_mining();
                 return;
             }

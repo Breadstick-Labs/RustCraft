@@ -289,7 +289,10 @@ impl Palette {
 
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query)
-            .filter(|(_, stack, _)| self.item_set.allows(*stack) && self.tab.accepts(*stack))
+            .filter_map(|(index, _, name)| {
+                let stack = self.item_set.palette(index.into())?;
+                self.tab.accepts(stack).then_some((index, stack, name))
+            })
             .collect();
     }
     fn show(&mut self, ctx: &egui::Context, active: usize, carrying: bool) -> Option<Command> {

@@ -19,6 +19,7 @@ impl Block {
     pub const fn is_waterlogged(self) -> bool {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
+            || self.wet_fixture()
             || self.wet_wall()
             || self.wet_root()
             || self.wet_slab()
@@ -38,7 +39,11 @@ impl Block {
     /// A bottom slab or stair holds its source above a solid floor. Lava
     /// contact still uses water_material even through that closed face.
     pub const fn downward_fluid(self) -> Self {
-        if self.is_lower_slab() || self.is_lower_stair() || self.launch_id() == 154 {
+        if self.is_lower_slab()
+            || self.is_lower_stair()
+            || self.launch_id() == 154
+            || (self.launch_id() == 96 && !self.is_upper_hatch() && !self.is_open_trapdoor())
+        {
             self
         } else {
             self.water_material()
@@ -76,6 +81,9 @@ pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> boo
     if b.launch_id() == 154 {
         return false;
     }
+    if b.is_open_trapdoor() {
+        return b.hatch_side() != Some(direction);
+    }
     let Some(stair) = b.stair() else {
         return true;
     };
@@ -98,6 +106,9 @@ pub const SOURCE_HEIGHT: f32 = 228. / 256.;
 /// Each corner reads the same four cells regardless of which column draws it.
 pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [f32; 4] {
     let center = read([x, y, z]);
+    if center.is_upper_hatch() && center.is_waterlogged() && !center.is_open_trapdoor() {
+        return [13. / 16.; 4];
+    }
     if (center.is_upper_slab() || center.is_upper_stair()) && center.is_waterlogged() {
         return [0.5; 4];
     }
@@ -193,7 +204,7 @@ impl World {
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
-        if block.is_wall() && block.is_waterlogged() {
+        if (block.is_wall() || matches!(block.launch_id(), 85 | 96)) && block.is_waterlogged() {
             let solid = crate::shape::resolve(block, cell, false, |[x, y, z]| self.get(x, y, z));
             let local = [x, y, z].map(|n| ((n - n.floor()) * 16.) as u8);
             if solid

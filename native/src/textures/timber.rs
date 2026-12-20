@@ -10,6 +10,9 @@ pub(crate) const HEIGHT: u32 = 96;
 // transposed side of each for beams. A Z beam's top already runs along
 // the grain in XZ world coordinates, so it uses the upright side.
 pub(crate) fn selector(block: Block, face: u32) -> Option<u32> {
+    if block.launch_id() == 204 {
+        return None;
+    }
     let axis = block.timber_axis()?;
     let id = block.launch_id();
     let species = u32::from(block.variant());
@@ -40,7 +43,7 @@ type Rgb = [u8; 3];
 
 // Bark, heartwood and boards. The outer sapwood catches more light
 // than the end grain. Keep chroma in the shadows on the two dark oaks.
-const WOOD: [[Rgb; 3]; 12] = [
+pub(super) const WOOD: [[Rgb; 3]; 12] = [
     [[108, 84, 49], [185, 152, 91], [164, 131, 79]],
     [[57, 37, 18], [123, 95, 53], [120, 87, 50]],
     [[218, 216, 207], [201, 182, 123], [193, 175, 122]],

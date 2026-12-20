@@ -138,7 +138,7 @@ impl Life {
             && let Some(item) = crate::item(held.id)
             && self
                 .machines
-                .load_dispenser(w, p, held.id, held.meta, item.limit)
+                .load_dispenser(w, p, held.id, held.meta, actor.item_set.limit(item))
             && actor.mode != crate::progress::Mode::Creative
         {
             consume(slot);

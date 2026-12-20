@@ -73,6 +73,8 @@ profiles! {
     PoplarPlanks: 9 => [PoplarSlab, UpperPoplarSlab, DoublePoplarSlab, WetPoplarSlab, WetUpperPoplarSlab],
     CrimsonPlanks: 10 => [CrimsonSlab, UpperCrimsonSlab, DoubleCrimsonSlab, WetCrimsonSlab, WetUpperCrimsonSlab],
     WarpedPlanks: 11 => [WarpedSlab, UpperWarpedSlab, DoubleWarpedSlab, WetWarpedSlab, WetUpperWarpedSlab],
+    BambooPlanks: 12 => [BambooSlab, UpperBambooSlab, DoubleBambooSlab, WetBambooSlab, WetUpperBambooSlab],
+    BambooMosaic: 13 => [BambooMosaicSlab, UpperBambooMosaicSlab, DoubleBambooMosaicSlab, WetBambooMosaicSlab, WetUpperBambooMosaicSlab],
     WhiteConcrete: 0 => [WhiteConcreteSlab, UpperWhiteConcreteSlab, DoubleWhiteConcreteSlab, WetWhiteConcreteSlab, WetUpperWhiteConcreteSlab],
     OrangeConcrete: 1 => [OrangeConcreteSlab, UpperOrangeConcreteSlab, DoubleOrangeConcreteSlab, WetOrangeConcreteSlab, WetUpperOrangeConcreteSlab],
     MagentaConcrete: 2 => [MagentaConcreteSlab, UpperMagentaConcreteSlab, DoubleMagentaConcreteSlab, WetMagentaConcreteSlab, WetUpperMagentaConcreteSlab],
@@ -134,7 +136,7 @@ profiles! {
 impl Block {
     pub const fn can_waterlog(self) -> bool {
         self.is_wall()
-            || matches!(self.launch_id(), 154 | 160)
+            || matches!(self.launch_id(), 85 | 96 | 154 | 160)
             || self.propagule()
             || self.is_lower_slab()
             || self.is_upper_slab()
@@ -142,6 +144,9 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if matches!(self.launch_id(), 85 | 96) {
+            return self.fixture_water(wet);
+        }
         if self.is_wall() {
             return self.with_wall_water(wet);
         }

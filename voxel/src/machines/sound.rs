@@ -1,6 +1,7 @@
 //! Short-lived, server-confirmed sounds. The device owns the transition,
 //! so a blocked stroke, a failed click or a steady input stays silent.
 use super::{Cell, Machines};
+use crate::{Block, wood::Sound};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +17,11 @@ pub enum DeviceSound {
     Piston(bool),
     Dispense,
     Empty,
+    // Appended variants keep every earlier discriminant stable.
+    SpeciesDoor(Sound, bool),
+    SpeciesHatch(Sound, bool),
+    SpeciesGate(Sound, bool),
+    WoodFall(Sound),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,13 +32,51 @@ pub struct DeviceEvent {
 }
 
 impl DeviceSound {
+    pub(super) fn fixture(b: Block, open: bool) -> Self {
+        let group = b.wood_kind().map_or(Sound::Wood, |kind| kind.sound);
+        match (b.launch_id(), group) {
+            (71, _) => Self::IronDoor(open),
+            (64, Sound::Wood) => Self::WoodDoor(open),
+            (96, Sound::Wood) => Self::Hatch(open),
+            (107, Sound::Wood) => Self::Gate(open),
+            (64, _) => Self::SpeciesDoor(group, open),
+            (96, _) => Self::SpeciesHatch(group, open),
+            (107, _) => Self::SpeciesGate(group, open),
+            _ => unreachable!(),
+        }
+    }
+
+    pub fn legacy(self) -> Option<Self> {
+        Some(match self {
+            Self::SpeciesDoor(_, v) => Self::WoodDoor(v),
+            Self::SpeciesHatch(_, v) => Self::Hatch(v),
+            Self::SpeciesGate(_, v) => Self::Gate(v),
+            Self::WoodFall(_) => return None,
+            old => old,
+        })
+    }
+    pub fn pitch(self, seed: u32) -> f32 {
+        use DeviceSound::*;
+        let mix = seed as f32 / u32::MAX as f32;
+        match self {
+            WoodFall(_) => 0.75,
+            SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
+            WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
+            | SpeciesGate(..) => 0.9 + 0.1 * mix,
+            _ => 1.,
+        }
+    }
+
     /// Relative source level, before distance attenuation and the sound slider.
     pub fn volume(self) -> f32 {
         use DeviceSound::*;
         match self {
             Lever(_) | Button(_) | WoodPlate(_) | StonePlate(_) => 0.3,
-            WoodDoor(_) | IronDoor(_) | Hatch(_) | Gate(_) => 0.9,
-            Piston(_) => 0.5,
+            SpeciesDoor(Sound::Nether, _) | SpeciesGate(Sound::Nether, _) | SpeciesHatch(..) => 1.,
+            WoodDoor(_) | IronDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesGate(..) => {
+                0.9
+            }
+            Piston(_) | WoodFall(_) => 0.5,
             Dispense | Empty => 1.,
         }
     }
@@ -64,6 +108,18 @@ impl DeviceEvent {
 }
 
 impl Machines {
+    /// Use the same bounded, per-listener event history for the contact
+    /// of a falling actor. This is distinct from a gate or panel moving.
+    pub fn wood_landing(&mut self, tick: u64, at: Cell, material: Block) {
+        if let Some(wood) = material.wood_kind()
+            && matches!(
+                material.launch_id(),
+                5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205
+            )
+        {
+            self.emit(tick, at, DeviceSound::WoodFall(wood.sound));
+        }
+    }
     pub(super) fn emit(&mut self, tick: u64, at: Cell, sound: DeviceSound) {
         if self.sounds.len() >= DeviceEvent::HISTORY {
             self.sounds.pop_front();

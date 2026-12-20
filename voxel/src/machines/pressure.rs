@@ -39,7 +39,12 @@ impl PressureBody {
 
     /// Positive overlap with an isolated block, including inset cactus sides.
     pub fn intersects(self, feet: [f32; 3], cell: [i32; 3], block: Block) -> bool {
-        self.intersects_shape(feet, cell, &crate::shape::at(block, [Block::Air; 4], true))
+        let shape = if block.launch_id() == 203 {
+            crate::shape::resolve(block, cell, true, |_| Block::Air)
+        } else {
+            crate::shape::at(block, [Block::Air; 4], true)
+        };
+        self.intersects_shape(feet, cell, &shape)
     }
 
     /// Use the resolved corners when a proposed edit depends on neighbors.

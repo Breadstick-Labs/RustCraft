@@ -54,6 +54,8 @@ def _ground_ticks(state, name, tools):
     if material == 157 and variant in (2, 3, 4):
         tier, _, kind = name.partition("_")
         return _ticks(1, SPEED[tier] if kind == "hoe" else 1, True)
+    if material == 203 and state["name"] == "BambooShoot":
+        return _ticks(1, 1, True)
     timing = _TIMING_BASE.get((material, variant), material)
     return tools[str(timing)]["ticks"][name]
 
@@ -101,6 +103,14 @@ def validate_state_times(cases):
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
             dry = _ground_ticks(state, name, cases["tools"]) if material and not protected else None
+            if material in (64, 85, 96, 107, 203, 204, 205):
+                hardness = 3 if material in (64, 96) else 1 if material == 203 else 2
+                tier, _, kind = name.partition("_")
+                speed = SPEED[tier] if kind == "axe" and state["name"] != "BambooShoot" else 1
+                expect(state, label, hardness=hardness)
+                expect(trial, ref, speed=speed, harvestable=True)
+                if _ticks(hardness, speed, True) != dry:
+                    raise ValueError(f"{ref} fixture timing changed")
             if material in _QUARRY:
                 strength, speed, collect = quarry_timing(material, state["variant"], name)
                 expect(state, label, hardness=strength)

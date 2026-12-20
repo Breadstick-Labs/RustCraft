@@ -36,6 +36,11 @@ enum Surface {
     Fungus,
     Tendril,
     Wood,
+    Cherry,
+    NetherWood,
+    Bamboo,
+    Stalk,
+    Shoot,
     Bark,
     Metal,
     Glass,
@@ -51,6 +56,22 @@ enum Surface {
 
 impl Surface {
     fn of(block: Block) -> Self {
+        use rustcraft_voxel::wood::Sound;
+        if block.launch_id() == 203 {
+            return if block == Block::BambooShoot {
+                Self::Shoot
+            } else {
+                Self::Stalk
+            };
+        }
+        if let Some(kind) = block.wood_kind() {
+            match kind.sound {
+                Sound::Cherry => return Self::Cherry,
+                Sound::Nether => return Self::NetherWood,
+                Sound::Bamboo => return Self::Bamboo,
+                Sound::Wood => {}
+            }
+        }
         // The original slab IDs also cover stone, brick and sandstone.
         if matches!(block.launch_id(), 138 | 141)
             || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab)
@@ -173,6 +194,11 @@ impl Surface {
             Self::NetherOre => (372., 0.34, 0.021, 0.37, 1.30),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
+            Self::Cherry => (323., 0.64, 0.045, 0.29, 0.74),
+            Self::NetherWood => (192., 0.43, 0.052, 0.17, 0.95),
+            Self::Bamboo => (424., 0.67, 0.036, 0.45, 0.73),
+            Self::Stalk => (531., 0.51, 0.029, 0.32, 0.78),
+            Self::Shoot => (207., 0.10, 0.019, 0.21, 1.37),
             Self::Bark => (194., 0.57, 0.034, 0.29, 1.12),
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
             Self::Glass => (808., 0.27, 0.055, 0.42, 0.63),
@@ -202,6 +228,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let gain = gain
         * match (surface, hit) {
             (Surface::NetherBrick, Impact::Place | Impact::Break) => 0.8,
+            (Surface::Bamboo, Impact::Place | Impact::Break | Impact::Tap) => 0.9,
             (Surface::DarkBrick, Impact::Place | Impact::Break)
             | (Surface::DarkTile, Impact::Place) => 0.85,
             (Surface::DarkTile, Impact::Break) => 0.92,
@@ -211,6 +238,12 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         };
     let pitch = pitch
         * match (surface, hit) {
+            (Surface::NetherWood, Impact::Tap) => 0.45,
+            (Surface::NetherWood, Impact::Place | Impact::Break) => 0.72,
+            (Surface::Wood | Surface::Cherry | Surface::Bamboo, Impact::Tap) => 0.5,
+            (Surface::Wood | Surface::Cherry | Surface::Bamboo, Impact::Place | Impact::Break) => {
+                0.8
+            }
             (Surface::DarkTile, Impact::Tap | Impact::Break) => 1.3,
             (Surface::DarkTile | Surface::PolishedTuff, _) => 1.2,
             _ => 1.,
@@ -359,7 +392,25 @@ mod tests {
             assert!(Surface::of(block) == family, "{block:?}");
         }
         for &block in Block::ALL {
-            if block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
+            if block.launch_id() == 203 {
+                assert!(
+                    Surface::of(block)
+                        == if block == Block::BambooShoot {
+                            Shoot
+                        } else {
+                            Stalk
+                        }
+                );
+            } else if let Some(kind) = block.wood_kind() {
+                let family = match kind.meta {
+                    7 => Cherry,
+                    10 | 11 => NetherWood,
+                    12 => Bamboo,
+                    _ if matches!(block.launch_id(), 17 | 151..=153) => Bark,
+                    _ => Wood,
+                };
+                assert!(Surface::of(block) == family, "{block:?}");
+            } else if block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
                 assert!(Surface::of(block) == Wood, "{block:?}");
             } else if matches!(block.launch_id(), 157 | 158) {
                 let family = match block {

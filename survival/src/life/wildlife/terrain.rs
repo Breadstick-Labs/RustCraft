@@ -390,10 +390,8 @@ pub(super) fn landing(
     surface(w, dest, 0.001, low, high)?;
     dest[1] = y;
     let floor = at(w, cell(above(dest, -0.01)));
-    if matches!(
-        floor,
-        Block::Cactus | Block::Fence | Block::NetherFence | Block::FenceGate
-    ) || at(w, cell(dest)).is_fluid()
+    if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
+        || at(w, cell(dest)).is_fluid()
         || !fits(w, me, dest)
     {
         return None;

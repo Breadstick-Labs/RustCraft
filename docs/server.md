@@ -1,5 +1,7 @@
 # Host a private RustCraft world
 
+Worlds created with jungle bamboo require a client that recognizes that terrain. If someone receives an update prompt, update their game before they rejoin. An older world keeps its original terrain when reopened.
+
 Use the game, server and any agents from the same release. RustCraft 1.5 uses graphical protocol 24. Older clients cannot display partially served cakes. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
 
 New emerald terrain requires a client with emerald support, including when returning from another dimension. A player whose inventory holds newer items must update before joining. On a compatible world, older clients see unfamiliar ores and construction blocks as stone or stone shapes. They hear unfamiliar instruments as harp. Unknown stacks may display a question mark. These players can recover materials from the crafting grid, but cannot take an unsupported result, pick up new items or move items in containers that hold them. The server preserves the original items and blocks.

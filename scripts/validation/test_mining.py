@@ -7,6 +7,13 @@ import mining
 
 
 class BreakTimes(unittest.TestCase):
+    def test_shoot_does_not_receive_the_stalk_axe_bonus(self):
+        tools = {"203": {"ticks": {"gold_axe": 3}}}
+        state = dict(material=203, variant=0, name="Bamboo")
+        self.assertEqual(mining._ground_ticks(state, "gold_axe", tools), 3)
+        state.update(name="BambooShoot")
+        self.assertEqual(mining._ground_ticks(state, "gold_axe", tools), mining._ticks(1, 1, True))
+
     def setUp(self):
         grade = {key: name == "wood_pick" for key, name in mining.TOOLS.items()}
         trials = {

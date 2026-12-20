@@ -124,7 +124,7 @@ class Workshops(unittest.TestCase):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
         for source, count in [("Dungeon", 4), ("Mine", 4), ("Stronghold", 4)]:
             for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands", "MasonVillages",
-                        "Woodlands", "Quarry"]:
+                        "Woodlands", "Quarry", "Bamboo"]:
                 cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:
@@ -141,6 +141,7 @@ class Workshops(unittest.TestCase):
             ("site_source", "Uplands/Dungeon", "preserved", False),
             ("site_source", "Launch/Dungeon", "stacks", 3),
             ("site_source", "Quarry/Stronghold", "preserved", False),
+            ("site_source", "Bamboo/Mine", "preserved", False),
             ("site_pair", "Mine/south/site", "offset", 27),
             ("site_removal", "Dungeon/world/sealed", "spilled", 0),
             ("site_removal", "Mine/mine/partial", "drops", 5),

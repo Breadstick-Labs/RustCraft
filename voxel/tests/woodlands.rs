@@ -75,12 +75,22 @@ fn woodland_and_grove_columns_keep_their_saved_ids() {
 fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::Woodlands as u16, 14);
     assert_eq!(Generator::WoodlandsWilderness as u16, 15);
-    assert_eq!(Generator::CURRENT as u16, 17);
-    assert_eq!(Generator::WILDERNESS as u16, 18);
-    for g in [Generator::CURRENT, Generator::WILDERNESS] {
+    assert_eq!(Generator::Quarry as u16, 17);
+    assert_eq!(Generator::CURRENT as u16, 22);
+    assert_eq!(Generator::QuarryWilderness as u16, 18);
+    assert_eq!(Generator::WILDERNESS as u16, 23);
+    for g in [
+        Generator::Quarry,
+        Generator::QuarryWilderness,
+        Generator::CURRENT,
+        Generator::WILDERNESS,
+    ] {
         assert!(g.has_woodlands() && g.has_quarry());
         assert_eq!(Generator::from_version(g as u16), Some(g));
-        assert_eq!(g.structures(), g == Generator::CURRENT);
+        assert_eq!(
+            g.structures(),
+            matches!(g, Generator::Quarry | Generator::CURRENT)
+        );
         assert_eq!(g.has_mason_houses(), g.structures());
         assert!(g.has_emeralds());
     }

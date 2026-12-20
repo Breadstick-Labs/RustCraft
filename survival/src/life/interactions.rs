@@ -38,30 +38,34 @@ impl Life {
             Station::Closed => {}
             Station::Horse(_) => {
                 if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
-                    actor.pack.click(slot, right, false, None);
+                    actor
+                        .pack
+                        .click_for(actor.item_set, slot, right, false, None);
                 }
             }
             Station::Chest(position) => {
                 if let Slot::Chest(index) = slot {
                     if let Some(dest) = self.storage_slot(position, index) {
                         let before = *dest;
-                        Pack::transfer(&mut actor.pack.cursor, dest, right);
+                        Pack::transfer_for(actor.item_set, &mut actor.pack.cursor, dest, right);
                         actor.journal.withdrawn(before, *dest);
                     }
                 } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
-                    actor.pack.click(slot, right, false, None);
+                    actor
+                        .pack
+                        .click_for(actor.item_set, slot, right, false, None);
                 }
             }
             Station::Pack => {
                 actor
                     .pack
-                    .craft_click(slot, right, false, &mut actor.journal);
+                    .craft_click(actor.item_set, slot, right, false, &mut actor.journal);
             }
             Station::Stonecutter(_) => actor.cutter_click(slot, right),
             Station::Table(_) => {
                 actor
                     .pack
-                    .craft_click(slot, right, true, &mut actor.journal);
+                    .craft_click(actor.item_set, slot, right, true, &mut actor.journal);
             }
             Station::Furnace(position) => {
                 if !matches!(
@@ -87,7 +91,9 @@ impl Life {
                 } else {
                     let forge = self.forge(position);
                     let before = (forge.input, forge.fuel);
-                    actor.pack.click(slot, right, false, Some(forge));
+                    actor
+                        .pack
+                        .click_for(actor.item_set, slot, right, false, Some(forge));
                     match slot {
                         Slot::SmeltInput => actor.journal.withdrawn(before.0, forge.input),
                         Slot::Fuel => actor.journal.withdrawn(before.1, forge.fuel),
@@ -250,6 +256,14 @@ impl Life {
             entities: &self.entities,
             user: Some(player.map_or(aim.feet, |p| p.feet)),
         };
+        if material == Block::Bamboo {
+            return (aim.can_place
+                && held.valid()
+                && self
+                    .environment
+                    .place_bamboo(world, self.time, position, occupants))
+            .then_some(position);
+        }
         let blocked = |p, shape: &rustcraft_voxel::shape::Shape| {
             occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
                 || self.fleet.views().any(|v| {
@@ -315,20 +329,51 @@ impl Life {
             }
             return self.change(world, cell, block).then_some(cell);
         }
+        let local = if let Some(player) = player
+            && matches!(material.launch_id(), 64 | 96)
+        {
+            let (ray, local) = player.target_local(world)?;
+            if ray.cell.to_array() != target
+                || (ray.previous.to_array() != position
+                    && !(target == position && crate::placement::replaceable(at(world, target))))
+            {
+                return None;
+            }
+            local
+        } else {
+            [0.5; 3]
+        };
         if let Some((block, support)) =
-            crate::placement::prepare(world, material, (target, position), aim.direction)
+            crate::placement::prepare(world, material, (target, position), aim.direction, local)
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
+            && (!matches!(block.launch_id(), 64 | 85 | 96 | 107 | 113)
+                || !blocked(
+                    position,
+                    &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),
+                ))
+            && block.door_partner(position).is_none_or(|(top, upper)| {
+                !blocked(
+                    top,
+                    &rustcraft_voxel::shape::at(upper, [Block::Air; 4], true),
+                )
+            })
             && (!matches!(block.launch_id(), 64 | 71)
                 || (position[1] + 1 < HEIGHT as i32
-                    && at(world, [position[0], position[1] + 1, position[2]]) == Block::Air))
+                    && crate::placement::replaceable(at(
+                        world,
+                        [position[0], position[1] + 1, position[2]],
+                    ))))
             && !expands_into_body(world, position, block)
             && self.change(world, position, block)
         {
             // A bed occupies both cells, but the caller consumes only one item.
             if let Some((head, pillow)) = block.bed_partner(position) {
                 self.change(world, head, pillow);
+            }
+            if let Some((upper, other)) = block.door_partner(position) {
+                self.change(world, upper, other);
             }
             if block == Block::Pumpkin {
                 self.construct_golem(world, position);

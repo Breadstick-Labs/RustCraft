@@ -240,6 +240,24 @@ const MATERIALS: &[Material] = materials![
         WetUpperWarpedStairs
     ),
     (
+        BambooPlanks,
+        12,
+        BambooStairs,
+        BambooStairsNorth,
+        UpperBambooStairs,
+        WetBambooStairs,
+        WetUpperBambooStairs
+    ),
+    (
+        BambooMosaic,
+        13,
+        BambooMosaicStairs,
+        BambooMosaicStairsNorth,
+        UpperBambooMosaicStairs,
+        WetBambooMosaicStairs,
+        WetUpperBambooMosaicStairs
+    ),
+    (
         WhiteConcrete,
         0,
         WhiteConcreteStairs,

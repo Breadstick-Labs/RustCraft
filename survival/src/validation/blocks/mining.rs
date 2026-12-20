@@ -22,7 +22,7 @@ fn aim(upper: bool) -> Aim {
 fn place(w: &mut World, b: Block) {
     w.set(15, 115, -16, Block::Stone);
     if b.is_upper_door() {
-        w.set(15, 116, -16, Block::from_launch_id(b.launch_id()).unwrap());
+        w.set(15, 116, -16, b.door_partner([15, 117, -16]).unwrap().1);
         w.set(15, 117, -16, b);
     } else {
         w.set(15, 116, -16, b);

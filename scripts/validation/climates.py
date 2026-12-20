@@ -8,7 +8,7 @@ def validate_ice(cases):
     rows = cases.get("ice", {})
     nether = ("Nether", "NetherGroves", "NetherQuarry")
     worlds = ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
-              "Quarry", "QuarryWilderness", *nether)
+              "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness", *nether)
     require("ice", rows.keys(), (f"{world}/{floor}" for world in worlds for floor in ("Stone", "Water", "Air")))
     for key, row in rows.items():
         world, floor = key.split("/")
@@ -23,7 +23,7 @@ def validate(cases):
     woods = uplands + ("Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
                        "MangroveSwamp", "PaleGarden")
     maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands,
-            "Woodlands": woods, "Quarry": woods}
+            "Woodlands": woods, "Quarry": woods, "Bamboo": woods}
     maps.update({f"{gen}Wilderness": names for gen, names in maps.items()})
     # MasonVillages used EmeraldHighlandsWilderness for structure-free worlds.
     maps["MasonVillages"] = uplands
@@ -44,7 +44,7 @@ def validate(cases):
             expect(row, f"climate/{key}", x=other["x"], z=other["z"])
     clocks = cases.get("climate_clock", {})
     rain_clocks = ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
-                   "Quarry", "QuarryWilderness")
+                   "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness")
     require("climate_clock", clocks.keys(), ("Nether", "NetherGroves", "NetherQuarry", "End", *rain_clocks))
     for name, row in clocks.items():
         rains = name in rain_clocks

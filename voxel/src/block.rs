@@ -1182,9 +1182,76 @@ materials! {
     Carrots1 = Carrots => [Carrots2, Carrots3, Carrots4, Carrots5, Carrots6, Carrots7];
     SlimeBlock = 181 => [];
     ;
+
+    // Bamboo uses one inventory ID for all shoot and stalk stages.
+    Bamboo = 203 => [],
+    BambooBlock = 204 => [StrippedBambooBlock],
+    BambooMosaic = 205 => [];
+    BambooShoot = Bamboo => [BambooSmall, BambooLarge, BambooFinal, BambooSmallFinal, BambooLargeFinal, ThickBamboo, ThickBambooSmall, ThickBambooLarge, ThickBambooFinal, ThickBambooSmallFinal, ThickBambooLargeFinal],
+    BambooBlockX = BambooBlock => [BambooBlockZ],
+    StrippedBambooBlockX = StrippedBambooBlock => [StrippedBambooBlockZ],
+    BambooPlanks = Planks => [],
+    BambooSlab = OakSlab => [UpperBambooSlab, DoubleBambooSlab, WetBambooSlab, WetUpperBambooSlab],
+    BambooStairs = OakStairs => [BambooStairsNorth, BambooStairsEast, BambooStairsWest, UpperBambooStairs, UpperBambooStairsNorth, UpperBambooStairsEast, UpperBambooStairsWest, WetBambooStairs, WetBambooStairsNorth, WetBambooStairsEast, WetBambooStairsWest, WetUpperBambooStairs, WetUpperBambooStairsNorth, WetUpperBambooStairsEast, WetUpperBambooStairsWest],
+    BambooMosaicSlab = OakSlab => [UpperBambooMosaicSlab, DoubleBambooMosaicSlab, WetBambooMosaicSlab, WetUpperBambooMosaicSlab],
+    BambooMosaicStairs = OakStairs => [BambooMosaicStairsNorth, BambooMosaicStairsEast, BambooMosaicStairsWest, UpperBambooMosaicStairs, UpperBambooMosaicStairsNorth, UpperBambooMosaicStairsEast, UpperBambooMosaicStairsWest, WetBambooMosaicStairs, WetBambooMosaicStairsNorth, WetBambooMosaicStairsEast, WetBambooMosaicStairsWest, WetUpperBambooMosaicStairs, WetUpperBambooMosaicStairsNorth, WetUpperBambooMosaicStairsEast, WetUpperBambooMosaicStairsWest],
+    WetOakFence = Fence => [],
+    SpruceFence = Fence => [WetSpruceFence],
+    BirchFence = Fence => [WetBirchFence],
+    JungleFence = Fence => [WetJungleFence],
+    AcaciaFence = Fence => [WetAcaciaFence],
+    DarkOakFence = Fence => [WetDarkOakFence],
+    MangroveFence = Fence => [WetMangroveFence],
+    CherryFence = Fence => [WetCherryFence],
+    PaleOakFence = Fence => [WetPaleOakFence],
+    PoplarFence = Fence => [WetPoplarFence],
+    CrimsonFence = Fence => [WetCrimsonFence],
+    WarpedFence = Fence => [WetWarpedFence],
+    BambooFence = Fence => [WetBambooFence],
+    OakGateSouth = FenceGate => [OpenOakGateSouth, OakGateWest, OpenOakGateWest],
+    SpruceGateNorth = FenceGate => [OpenSpruceGateNorth, SpruceGateEast, OpenSpruceGateEast, SpruceGateSouth, OpenSpruceGateSouth, SpruceGateWest, OpenSpruceGateWest],
+    BirchGateNorth = FenceGate => [OpenBirchGateNorth, BirchGateEast, OpenBirchGateEast, BirchGateSouth, OpenBirchGateSouth, BirchGateWest, OpenBirchGateWest],
+    JungleGateNorth = FenceGate => [OpenJungleGateNorth, JungleGateEast, OpenJungleGateEast, JungleGateSouth, OpenJungleGateSouth, JungleGateWest, OpenJungleGateWest],
+    AcaciaGateNorth = FenceGate => [OpenAcaciaGateNorth, AcaciaGateEast, OpenAcaciaGateEast, AcaciaGateSouth, OpenAcaciaGateSouth, AcaciaGateWest, OpenAcaciaGateWest],
+    DarkOakGateNorth = FenceGate => [OpenDarkOakGateNorth, DarkOakGateEast, OpenDarkOakGateEast, DarkOakGateSouth, OpenDarkOakGateSouth, DarkOakGateWest, OpenDarkOakGateWest],
+    MangroveGateNorth = FenceGate => [OpenMangroveGateNorth, MangroveGateEast, OpenMangroveGateEast, MangroveGateSouth, OpenMangroveGateSouth, MangroveGateWest, OpenMangroveGateWest],
+    CherryGateNorth = FenceGate => [OpenCherryGateNorth, CherryGateEast, OpenCherryGateEast, CherryGateSouth, OpenCherryGateSouth, CherryGateWest, OpenCherryGateWest],
+    PaleOakGateNorth = FenceGate => [OpenPaleOakGateNorth, PaleOakGateEast, OpenPaleOakGateEast, PaleOakGateSouth, OpenPaleOakGateSouth, PaleOakGateWest, OpenPaleOakGateWest],
+    PoplarGateNorth = FenceGate => [OpenPoplarGateNorth, PoplarGateEast, OpenPoplarGateEast, PoplarGateSouth, OpenPoplarGateSouth, PoplarGateWest, OpenPoplarGateWest],
+    CrimsonGateNorth = FenceGate => [OpenCrimsonGateNorth, CrimsonGateEast, OpenCrimsonGateEast, CrimsonGateSouth, OpenCrimsonGateSouth, CrimsonGateWest, OpenCrimsonGateWest],
+    WarpedGateNorth = FenceGate => [OpenWarpedGateNorth, WarpedGateEast, OpenWarpedGateEast, WarpedGateSouth, OpenWarpedGateSouth, WarpedGateWest, OpenWarpedGateWest],
+    BambooGateNorth = FenceGate => [OpenBambooGateNorth, BambooGateEast, OpenBambooGateEast, BambooGateSouth, OpenBambooGateSouth, BambooGateWest, OpenBambooGateWest],
+    OakLeftDoorNorth = WoodDoor => [OpenOakLeftDoorNorth, UpperOakLeftDoorNorth, UpperOpenOakLeftDoorNorth, OakLeftDoorEast, OpenOakLeftDoorEast, UpperOakLeftDoorEast, UpperOpenOakLeftDoorEast, OakLeftDoorSouth, OpenOakLeftDoorSouth, UpperOakLeftDoorSouth, UpperOpenOakLeftDoorSouth, OakLeftDoorWest, OpenOakLeftDoorWest, UpperOakLeftDoorWest, UpperOpenOakLeftDoorWest],
+    SpruceDoorNorth = WoodDoor => [OpenSpruceDoorNorth, UpperSpruceDoorNorth, UpperOpenSpruceDoorNorth, SpruceDoorEast, OpenSpruceDoorEast, UpperSpruceDoorEast, UpperOpenSpruceDoorEast, SpruceDoorSouth, OpenSpruceDoorSouth, UpperSpruceDoorSouth, UpperOpenSpruceDoorSouth, SpruceDoorWest, OpenSpruceDoorWest, UpperSpruceDoorWest, UpperOpenSpruceDoorWest, SpruceLeftDoorNorth, OpenSpruceLeftDoorNorth, UpperSpruceLeftDoorNorth, UpperOpenSpruceLeftDoorNorth, SpruceLeftDoorEast, OpenSpruceLeftDoorEast, UpperSpruceLeftDoorEast, UpperOpenSpruceLeftDoorEast, SpruceLeftDoorSouth, OpenSpruceLeftDoorSouth, UpperSpruceLeftDoorSouth, UpperOpenSpruceLeftDoorSouth, SpruceLeftDoorWest, OpenSpruceLeftDoorWest, UpperSpruceLeftDoorWest, UpperOpenSpruceLeftDoorWest],
+    BirchDoorNorth = WoodDoor => [OpenBirchDoorNorth, UpperBirchDoorNorth, UpperOpenBirchDoorNorth, BirchDoorEast, OpenBirchDoorEast, UpperBirchDoorEast, UpperOpenBirchDoorEast, BirchDoorSouth, OpenBirchDoorSouth, UpperBirchDoorSouth, UpperOpenBirchDoorSouth, BirchDoorWest, OpenBirchDoorWest, UpperBirchDoorWest, UpperOpenBirchDoorWest, BirchLeftDoorNorth, OpenBirchLeftDoorNorth, UpperBirchLeftDoorNorth, UpperOpenBirchLeftDoorNorth, BirchLeftDoorEast, OpenBirchLeftDoorEast, UpperBirchLeftDoorEast, UpperOpenBirchLeftDoorEast, BirchLeftDoorSouth, OpenBirchLeftDoorSouth, UpperBirchLeftDoorSouth, UpperOpenBirchLeftDoorSouth, BirchLeftDoorWest, OpenBirchLeftDoorWest, UpperBirchLeftDoorWest, UpperOpenBirchLeftDoorWest],
+    JungleDoorNorth = WoodDoor => [OpenJungleDoorNorth, UpperJungleDoorNorth, UpperOpenJungleDoorNorth, JungleDoorEast, OpenJungleDoorEast, UpperJungleDoorEast, UpperOpenJungleDoorEast, JungleDoorSouth, OpenJungleDoorSouth, UpperJungleDoorSouth, UpperOpenJungleDoorSouth, JungleDoorWest, OpenJungleDoorWest, UpperJungleDoorWest, UpperOpenJungleDoorWest, JungleLeftDoorNorth, OpenJungleLeftDoorNorth, UpperJungleLeftDoorNorth, UpperOpenJungleLeftDoorNorth, JungleLeftDoorEast, OpenJungleLeftDoorEast, UpperJungleLeftDoorEast, UpperOpenJungleLeftDoorEast, JungleLeftDoorSouth, OpenJungleLeftDoorSouth, UpperJungleLeftDoorSouth, UpperOpenJungleLeftDoorSouth, JungleLeftDoorWest, OpenJungleLeftDoorWest, UpperJungleLeftDoorWest, UpperOpenJungleLeftDoorWest],
+    AcaciaDoorNorth = WoodDoor => [OpenAcaciaDoorNorth, UpperAcaciaDoorNorth, UpperOpenAcaciaDoorNorth, AcaciaDoorEast, OpenAcaciaDoorEast, UpperAcaciaDoorEast, UpperOpenAcaciaDoorEast, AcaciaDoorSouth, OpenAcaciaDoorSouth, UpperAcaciaDoorSouth, UpperOpenAcaciaDoorSouth, AcaciaDoorWest, OpenAcaciaDoorWest, UpperAcaciaDoorWest, UpperOpenAcaciaDoorWest, AcaciaLeftDoorNorth, OpenAcaciaLeftDoorNorth, UpperAcaciaLeftDoorNorth, UpperOpenAcaciaLeftDoorNorth, AcaciaLeftDoorEast, OpenAcaciaLeftDoorEast, UpperAcaciaLeftDoorEast, UpperOpenAcaciaLeftDoorEast, AcaciaLeftDoorSouth, OpenAcaciaLeftDoorSouth, UpperAcaciaLeftDoorSouth, UpperOpenAcaciaLeftDoorSouth, AcaciaLeftDoorWest, OpenAcaciaLeftDoorWest, UpperAcaciaLeftDoorWest, UpperOpenAcaciaLeftDoorWest],
+    DarkOakDoorNorth = WoodDoor => [OpenDarkOakDoorNorth, UpperDarkOakDoorNorth, UpperOpenDarkOakDoorNorth, DarkOakDoorEast, OpenDarkOakDoorEast, UpperDarkOakDoorEast, UpperOpenDarkOakDoorEast, DarkOakDoorSouth, OpenDarkOakDoorSouth, UpperDarkOakDoorSouth, UpperOpenDarkOakDoorSouth, DarkOakDoorWest, OpenDarkOakDoorWest, UpperDarkOakDoorWest, UpperOpenDarkOakDoorWest, DarkOakLeftDoorNorth, OpenDarkOakLeftDoorNorth, UpperDarkOakLeftDoorNorth, UpperOpenDarkOakLeftDoorNorth, DarkOakLeftDoorEast, OpenDarkOakLeftDoorEast, UpperDarkOakLeftDoorEast, UpperOpenDarkOakLeftDoorEast, DarkOakLeftDoorSouth, OpenDarkOakLeftDoorSouth, UpperDarkOakLeftDoorSouth, UpperOpenDarkOakLeftDoorSouth, DarkOakLeftDoorWest, OpenDarkOakLeftDoorWest, UpperDarkOakLeftDoorWest, UpperOpenDarkOakLeftDoorWest],
+    MangroveDoorNorth = WoodDoor => [OpenMangroveDoorNorth, UpperMangroveDoorNorth, UpperOpenMangroveDoorNorth, MangroveDoorEast, OpenMangroveDoorEast, UpperMangroveDoorEast, UpperOpenMangroveDoorEast, MangroveDoorSouth, OpenMangroveDoorSouth, UpperMangroveDoorSouth, UpperOpenMangroveDoorSouth, MangroveDoorWest, OpenMangroveDoorWest, UpperMangroveDoorWest, UpperOpenMangroveDoorWest, MangroveLeftDoorNorth, OpenMangroveLeftDoorNorth, UpperMangroveLeftDoorNorth, UpperOpenMangroveLeftDoorNorth, MangroveLeftDoorEast, OpenMangroveLeftDoorEast, UpperMangroveLeftDoorEast, UpperOpenMangroveLeftDoorEast, MangroveLeftDoorSouth, OpenMangroveLeftDoorSouth, UpperMangroveLeftDoorSouth, UpperOpenMangroveLeftDoorSouth, MangroveLeftDoorWest, OpenMangroveLeftDoorWest, UpperMangroveLeftDoorWest, UpperOpenMangroveLeftDoorWest],
+    CherryDoorNorth = WoodDoor => [OpenCherryDoorNorth, UpperCherryDoorNorth, UpperOpenCherryDoorNorth, CherryDoorEast, OpenCherryDoorEast, UpperCherryDoorEast, UpperOpenCherryDoorEast, CherryDoorSouth, OpenCherryDoorSouth, UpperCherryDoorSouth, UpperOpenCherryDoorSouth, CherryDoorWest, OpenCherryDoorWest, UpperCherryDoorWest, UpperOpenCherryDoorWest, CherryLeftDoorNorth, OpenCherryLeftDoorNorth, UpperCherryLeftDoorNorth, UpperOpenCherryLeftDoorNorth, CherryLeftDoorEast, OpenCherryLeftDoorEast, UpperCherryLeftDoorEast, UpperOpenCherryLeftDoorEast, CherryLeftDoorSouth, OpenCherryLeftDoorSouth, UpperCherryLeftDoorSouth, UpperOpenCherryLeftDoorSouth, CherryLeftDoorWest, OpenCherryLeftDoorWest, UpperCherryLeftDoorWest, UpperOpenCherryLeftDoorWest],
+    PaleOakDoorNorth = WoodDoor => [OpenPaleOakDoorNorth, UpperPaleOakDoorNorth, UpperOpenPaleOakDoorNorth, PaleOakDoorEast, OpenPaleOakDoorEast, UpperPaleOakDoorEast, UpperOpenPaleOakDoorEast, PaleOakDoorSouth, OpenPaleOakDoorSouth, UpperPaleOakDoorSouth, UpperOpenPaleOakDoorSouth, PaleOakDoorWest, OpenPaleOakDoorWest, UpperPaleOakDoorWest, UpperOpenPaleOakDoorWest, PaleOakLeftDoorNorth, OpenPaleOakLeftDoorNorth, UpperPaleOakLeftDoorNorth, UpperOpenPaleOakLeftDoorNorth, PaleOakLeftDoorEast, OpenPaleOakLeftDoorEast, UpperPaleOakLeftDoorEast, UpperOpenPaleOakLeftDoorEast, PaleOakLeftDoorSouth, OpenPaleOakLeftDoorSouth, UpperPaleOakLeftDoorSouth, UpperOpenPaleOakLeftDoorSouth, PaleOakLeftDoorWest, OpenPaleOakLeftDoorWest, UpperPaleOakLeftDoorWest, UpperOpenPaleOakLeftDoorWest],
+    PoplarDoorNorth = WoodDoor => [OpenPoplarDoorNorth, UpperPoplarDoorNorth, UpperOpenPoplarDoorNorth, PoplarDoorEast, OpenPoplarDoorEast, UpperPoplarDoorEast, UpperOpenPoplarDoorEast, PoplarDoorSouth, OpenPoplarDoorSouth, UpperPoplarDoorSouth, UpperOpenPoplarDoorSouth, PoplarDoorWest, OpenPoplarDoorWest, UpperPoplarDoorWest, UpperOpenPoplarDoorWest, PoplarLeftDoorNorth, OpenPoplarLeftDoorNorth, UpperPoplarLeftDoorNorth, UpperOpenPoplarLeftDoorNorth, PoplarLeftDoorEast, OpenPoplarLeftDoorEast, UpperPoplarLeftDoorEast, UpperOpenPoplarLeftDoorEast, PoplarLeftDoorSouth, OpenPoplarLeftDoorSouth, UpperPoplarLeftDoorSouth, UpperOpenPoplarLeftDoorSouth, PoplarLeftDoorWest, OpenPoplarLeftDoorWest, UpperPoplarLeftDoorWest, UpperOpenPoplarLeftDoorWest],
+    CrimsonDoorNorth = WoodDoor => [OpenCrimsonDoorNorth, UpperCrimsonDoorNorth, UpperOpenCrimsonDoorNorth, CrimsonDoorEast, OpenCrimsonDoorEast, UpperCrimsonDoorEast, UpperOpenCrimsonDoorEast, CrimsonDoorSouth, OpenCrimsonDoorSouth, UpperCrimsonDoorSouth, UpperOpenCrimsonDoorSouth, CrimsonDoorWest, OpenCrimsonDoorWest, UpperCrimsonDoorWest, UpperOpenCrimsonDoorWest, CrimsonLeftDoorNorth, OpenCrimsonLeftDoorNorth, UpperCrimsonLeftDoorNorth, UpperOpenCrimsonLeftDoorNorth, CrimsonLeftDoorEast, OpenCrimsonLeftDoorEast, UpperCrimsonLeftDoorEast, UpperOpenCrimsonLeftDoorEast, CrimsonLeftDoorSouth, OpenCrimsonLeftDoorSouth, UpperCrimsonLeftDoorSouth, UpperOpenCrimsonLeftDoorSouth, CrimsonLeftDoorWest, OpenCrimsonLeftDoorWest, UpperCrimsonLeftDoorWest, UpperOpenCrimsonLeftDoorWest],
+    WarpedDoorNorth = WoodDoor => [OpenWarpedDoorNorth, UpperWarpedDoorNorth, UpperOpenWarpedDoorNorth, WarpedDoorEast, OpenWarpedDoorEast, UpperWarpedDoorEast, UpperOpenWarpedDoorEast, WarpedDoorSouth, OpenWarpedDoorSouth, UpperWarpedDoorSouth, UpperOpenWarpedDoorSouth, WarpedDoorWest, OpenWarpedDoorWest, UpperWarpedDoorWest, UpperOpenWarpedDoorWest, WarpedLeftDoorNorth, OpenWarpedLeftDoorNorth, UpperWarpedLeftDoorNorth, UpperOpenWarpedLeftDoorNorth, WarpedLeftDoorEast, OpenWarpedLeftDoorEast, UpperWarpedLeftDoorEast, UpperOpenWarpedLeftDoorEast, WarpedLeftDoorSouth, OpenWarpedLeftDoorSouth, UpperWarpedLeftDoorSouth, UpperOpenWarpedLeftDoorSouth, WarpedLeftDoorWest, OpenWarpedLeftDoorWest, UpperWarpedLeftDoorWest, UpperOpenWarpedLeftDoorWest],
+    BambooDoorNorth = WoodDoor => [OpenBambooDoorNorth, UpperBambooDoorNorth, UpperOpenBambooDoorNorth, BambooDoorEast, OpenBambooDoorEast, UpperBambooDoorEast, UpperOpenBambooDoorEast, BambooDoorSouth, OpenBambooDoorSouth, UpperBambooDoorSouth, UpperOpenBambooDoorSouth, BambooDoorWest, OpenBambooDoorWest, UpperBambooDoorWest, UpperOpenBambooDoorWest, BambooLeftDoorNorth, OpenBambooLeftDoorNorth, UpperBambooLeftDoorNorth, UpperOpenBambooLeftDoorNorth, BambooLeftDoorEast, OpenBambooLeftDoorEast, UpperBambooLeftDoorEast, UpperOpenBambooLeftDoorEast, BambooLeftDoorSouth, OpenBambooLeftDoorSouth, UpperBambooLeftDoorSouth, UpperOpenBambooLeftDoorSouth, BambooLeftDoorWest, OpenBambooLeftDoorWest, UpperBambooLeftDoorWest, UpperOpenBambooLeftDoorWest],
+    UpperOakTrapdoorNorth = Trapdoor => [UpperOpenOakTrapdoorNorth, UpperOakTrapdoorEast, UpperOpenOakTrapdoorEast, UpperOakTrapdoorSouth, UpperOpenOakTrapdoorSouth, UpperOakTrapdoorWest, UpperOpenOakTrapdoorWest, WetOakTrapdoorNorth, WetOpenOakTrapdoorNorth, WetOakTrapdoorEast, WetOpenOakTrapdoorEast, WetOakTrapdoorSouth, WetOpenOakTrapdoorSouth, WetOakTrapdoorWest, WetOpenOakTrapdoorWest, WetUpperOakTrapdoorNorth, WetUpperOpenOakTrapdoorNorth, WetUpperOakTrapdoorEast, WetUpperOpenOakTrapdoorEast, WetUpperOakTrapdoorSouth, WetUpperOpenOakTrapdoorSouth, WetUpperOakTrapdoorWest, WetUpperOpenOakTrapdoorWest],
+    SpruceTrapdoorNorth = Trapdoor => [OpenSpruceTrapdoorNorth, SpruceTrapdoorEast, OpenSpruceTrapdoorEast, SpruceTrapdoorSouth, OpenSpruceTrapdoorSouth, SpruceTrapdoorWest, OpenSpruceTrapdoorWest, UpperSpruceTrapdoorNorth, UpperOpenSpruceTrapdoorNorth, UpperSpruceTrapdoorEast, UpperOpenSpruceTrapdoorEast, UpperSpruceTrapdoorSouth, UpperOpenSpruceTrapdoorSouth, UpperSpruceTrapdoorWest, UpperOpenSpruceTrapdoorWest, WetSpruceTrapdoorNorth, WetOpenSpruceTrapdoorNorth, WetSpruceTrapdoorEast, WetOpenSpruceTrapdoorEast, WetSpruceTrapdoorSouth, WetOpenSpruceTrapdoorSouth, WetSpruceTrapdoorWest, WetOpenSpruceTrapdoorWest, WetUpperSpruceTrapdoorNorth, WetUpperOpenSpruceTrapdoorNorth, WetUpperSpruceTrapdoorEast, WetUpperOpenSpruceTrapdoorEast, WetUpperSpruceTrapdoorSouth, WetUpperOpenSpruceTrapdoorSouth, WetUpperSpruceTrapdoorWest, WetUpperOpenSpruceTrapdoorWest],
+    BirchTrapdoorNorth = Trapdoor => [OpenBirchTrapdoorNorth, BirchTrapdoorEast, OpenBirchTrapdoorEast, BirchTrapdoorSouth, OpenBirchTrapdoorSouth, BirchTrapdoorWest, OpenBirchTrapdoorWest, UpperBirchTrapdoorNorth, UpperOpenBirchTrapdoorNorth, UpperBirchTrapdoorEast, UpperOpenBirchTrapdoorEast, UpperBirchTrapdoorSouth, UpperOpenBirchTrapdoorSouth, UpperBirchTrapdoorWest, UpperOpenBirchTrapdoorWest, WetBirchTrapdoorNorth, WetOpenBirchTrapdoorNorth, WetBirchTrapdoorEast, WetOpenBirchTrapdoorEast, WetBirchTrapdoorSouth, WetOpenBirchTrapdoorSouth, WetBirchTrapdoorWest, WetOpenBirchTrapdoorWest, WetUpperBirchTrapdoorNorth, WetUpperOpenBirchTrapdoorNorth, WetUpperBirchTrapdoorEast, WetUpperOpenBirchTrapdoorEast, WetUpperBirchTrapdoorSouth, WetUpperOpenBirchTrapdoorSouth, WetUpperBirchTrapdoorWest, WetUpperOpenBirchTrapdoorWest],
+    JungleTrapdoorNorth = Trapdoor => [OpenJungleTrapdoorNorth, JungleTrapdoorEast, OpenJungleTrapdoorEast, JungleTrapdoorSouth, OpenJungleTrapdoorSouth, JungleTrapdoorWest, OpenJungleTrapdoorWest, UpperJungleTrapdoorNorth, UpperOpenJungleTrapdoorNorth, UpperJungleTrapdoorEast, UpperOpenJungleTrapdoorEast, UpperJungleTrapdoorSouth, UpperOpenJungleTrapdoorSouth, UpperJungleTrapdoorWest, UpperOpenJungleTrapdoorWest, WetJungleTrapdoorNorth, WetOpenJungleTrapdoorNorth, WetJungleTrapdoorEast, WetOpenJungleTrapdoorEast, WetJungleTrapdoorSouth, WetOpenJungleTrapdoorSouth, WetJungleTrapdoorWest, WetOpenJungleTrapdoorWest, WetUpperJungleTrapdoorNorth, WetUpperOpenJungleTrapdoorNorth, WetUpperJungleTrapdoorEast, WetUpperOpenJungleTrapdoorEast, WetUpperJungleTrapdoorSouth, WetUpperOpenJungleTrapdoorSouth, WetUpperJungleTrapdoorWest, WetUpperOpenJungleTrapdoorWest],
+    AcaciaTrapdoorNorth = Trapdoor => [OpenAcaciaTrapdoorNorth, AcaciaTrapdoorEast, OpenAcaciaTrapdoorEast, AcaciaTrapdoorSouth, OpenAcaciaTrapdoorSouth, AcaciaTrapdoorWest, OpenAcaciaTrapdoorWest, UpperAcaciaTrapdoorNorth, UpperOpenAcaciaTrapdoorNorth, UpperAcaciaTrapdoorEast, UpperOpenAcaciaTrapdoorEast, UpperAcaciaTrapdoorSouth, UpperOpenAcaciaTrapdoorSouth, UpperAcaciaTrapdoorWest, UpperOpenAcaciaTrapdoorWest, WetAcaciaTrapdoorNorth, WetOpenAcaciaTrapdoorNorth, WetAcaciaTrapdoorEast, WetOpenAcaciaTrapdoorEast, WetAcaciaTrapdoorSouth, WetOpenAcaciaTrapdoorSouth, WetAcaciaTrapdoorWest, WetOpenAcaciaTrapdoorWest, WetUpperAcaciaTrapdoorNorth, WetUpperOpenAcaciaTrapdoorNorth, WetUpperAcaciaTrapdoorEast, WetUpperOpenAcaciaTrapdoorEast, WetUpperAcaciaTrapdoorSouth, WetUpperOpenAcaciaTrapdoorSouth, WetUpperAcaciaTrapdoorWest, WetUpperOpenAcaciaTrapdoorWest],
+    DarkOakTrapdoorNorth = Trapdoor => [OpenDarkOakTrapdoorNorth, DarkOakTrapdoorEast, OpenDarkOakTrapdoorEast, DarkOakTrapdoorSouth, OpenDarkOakTrapdoorSouth, DarkOakTrapdoorWest, OpenDarkOakTrapdoorWest, UpperDarkOakTrapdoorNorth, UpperOpenDarkOakTrapdoorNorth, UpperDarkOakTrapdoorEast, UpperOpenDarkOakTrapdoorEast, UpperDarkOakTrapdoorSouth, UpperOpenDarkOakTrapdoorSouth, UpperDarkOakTrapdoorWest, UpperOpenDarkOakTrapdoorWest, WetDarkOakTrapdoorNorth, WetOpenDarkOakTrapdoorNorth, WetDarkOakTrapdoorEast, WetOpenDarkOakTrapdoorEast, WetDarkOakTrapdoorSouth, WetOpenDarkOakTrapdoorSouth, WetDarkOakTrapdoorWest, WetOpenDarkOakTrapdoorWest, WetUpperDarkOakTrapdoorNorth, WetUpperOpenDarkOakTrapdoorNorth, WetUpperDarkOakTrapdoorEast, WetUpperOpenDarkOakTrapdoorEast, WetUpperDarkOakTrapdoorSouth, WetUpperOpenDarkOakTrapdoorSouth, WetUpperDarkOakTrapdoorWest, WetUpperOpenDarkOakTrapdoorWest],
+    MangroveTrapdoorNorth = Trapdoor => [OpenMangroveTrapdoorNorth, MangroveTrapdoorEast, OpenMangroveTrapdoorEast, MangroveTrapdoorSouth, OpenMangroveTrapdoorSouth, MangroveTrapdoorWest, OpenMangroveTrapdoorWest, UpperMangroveTrapdoorNorth, UpperOpenMangroveTrapdoorNorth, UpperMangroveTrapdoorEast, UpperOpenMangroveTrapdoorEast, UpperMangroveTrapdoorSouth, UpperOpenMangroveTrapdoorSouth, UpperMangroveTrapdoorWest, UpperOpenMangroveTrapdoorWest, WetMangroveTrapdoorNorth, WetOpenMangroveTrapdoorNorth, WetMangroveTrapdoorEast, WetOpenMangroveTrapdoorEast, WetMangroveTrapdoorSouth, WetOpenMangroveTrapdoorSouth, WetMangroveTrapdoorWest, WetOpenMangroveTrapdoorWest, WetUpperMangroveTrapdoorNorth, WetUpperOpenMangroveTrapdoorNorth, WetUpperMangroveTrapdoorEast, WetUpperOpenMangroveTrapdoorEast, WetUpperMangroveTrapdoorSouth, WetUpperOpenMangroveTrapdoorSouth, WetUpperMangroveTrapdoorWest, WetUpperOpenMangroveTrapdoorWest],
+    CherryTrapdoorNorth = Trapdoor => [OpenCherryTrapdoorNorth, CherryTrapdoorEast, OpenCherryTrapdoorEast, CherryTrapdoorSouth, OpenCherryTrapdoorSouth, CherryTrapdoorWest, OpenCherryTrapdoorWest, UpperCherryTrapdoorNorth, UpperOpenCherryTrapdoorNorth, UpperCherryTrapdoorEast, UpperOpenCherryTrapdoorEast, UpperCherryTrapdoorSouth, UpperOpenCherryTrapdoorSouth, UpperCherryTrapdoorWest, UpperOpenCherryTrapdoorWest, WetCherryTrapdoorNorth, WetOpenCherryTrapdoorNorth, WetCherryTrapdoorEast, WetOpenCherryTrapdoorEast, WetCherryTrapdoorSouth, WetOpenCherryTrapdoorSouth, WetCherryTrapdoorWest, WetOpenCherryTrapdoorWest, WetUpperCherryTrapdoorNorth, WetUpperOpenCherryTrapdoorNorth, WetUpperCherryTrapdoorEast, WetUpperOpenCherryTrapdoorEast, WetUpperCherryTrapdoorSouth, WetUpperOpenCherryTrapdoorSouth, WetUpperCherryTrapdoorWest, WetUpperOpenCherryTrapdoorWest],
+    PaleOakTrapdoorNorth = Trapdoor => [OpenPaleOakTrapdoorNorth, PaleOakTrapdoorEast, OpenPaleOakTrapdoorEast, PaleOakTrapdoorSouth, OpenPaleOakTrapdoorSouth, PaleOakTrapdoorWest, OpenPaleOakTrapdoorWest, UpperPaleOakTrapdoorNorth, UpperOpenPaleOakTrapdoorNorth, UpperPaleOakTrapdoorEast, UpperOpenPaleOakTrapdoorEast, UpperPaleOakTrapdoorSouth, UpperOpenPaleOakTrapdoorSouth, UpperPaleOakTrapdoorWest, UpperOpenPaleOakTrapdoorWest, WetPaleOakTrapdoorNorth, WetOpenPaleOakTrapdoorNorth, WetPaleOakTrapdoorEast, WetOpenPaleOakTrapdoorEast, WetPaleOakTrapdoorSouth, WetOpenPaleOakTrapdoorSouth, WetPaleOakTrapdoorWest, WetOpenPaleOakTrapdoorWest, WetUpperPaleOakTrapdoorNorth, WetUpperOpenPaleOakTrapdoorNorth, WetUpperPaleOakTrapdoorEast, WetUpperOpenPaleOakTrapdoorEast, WetUpperPaleOakTrapdoorSouth, WetUpperOpenPaleOakTrapdoorSouth, WetUpperPaleOakTrapdoorWest, WetUpperOpenPaleOakTrapdoorWest],
+    PoplarTrapdoorNorth = Trapdoor => [OpenPoplarTrapdoorNorth, PoplarTrapdoorEast, OpenPoplarTrapdoorEast, PoplarTrapdoorSouth, OpenPoplarTrapdoorSouth, PoplarTrapdoorWest, OpenPoplarTrapdoorWest, UpperPoplarTrapdoorNorth, UpperOpenPoplarTrapdoorNorth, UpperPoplarTrapdoorEast, UpperOpenPoplarTrapdoorEast, UpperPoplarTrapdoorSouth, UpperOpenPoplarTrapdoorSouth, UpperPoplarTrapdoorWest, UpperOpenPoplarTrapdoorWest, WetPoplarTrapdoorNorth, WetOpenPoplarTrapdoorNorth, WetPoplarTrapdoorEast, WetOpenPoplarTrapdoorEast, WetPoplarTrapdoorSouth, WetOpenPoplarTrapdoorSouth, WetPoplarTrapdoorWest, WetOpenPoplarTrapdoorWest, WetUpperPoplarTrapdoorNorth, WetUpperOpenPoplarTrapdoorNorth, WetUpperPoplarTrapdoorEast, WetUpperOpenPoplarTrapdoorEast, WetUpperPoplarTrapdoorSouth, WetUpperOpenPoplarTrapdoorSouth, WetUpperPoplarTrapdoorWest, WetUpperOpenPoplarTrapdoorWest],
+    CrimsonTrapdoorNorth = Trapdoor => [OpenCrimsonTrapdoorNorth, CrimsonTrapdoorEast, OpenCrimsonTrapdoorEast, CrimsonTrapdoorSouth, OpenCrimsonTrapdoorSouth, CrimsonTrapdoorWest, OpenCrimsonTrapdoorWest, UpperCrimsonTrapdoorNorth, UpperOpenCrimsonTrapdoorNorth, UpperCrimsonTrapdoorEast, UpperOpenCrimsonTrapdoorEast, UpperCrimsonTrapdoorSouth, UpperOpenCrimsonTrapdoorSouth, UpperCrimsonTrapdoorWest, UpperOpenCrimsonTrapdoorWest, WetCrimsonTrapdoorNorth, WetOpenCrimsonTrapdoorNorth, WetCrimsonTrapdoorEast, WetOpenCrimsonTrapdoorEast, WetCrimsonTrapdoorSouth, WetOpenCrimsonTrapdoorSouth, WetCrimsonTrapdoorWest, WetOpenCrimsonTrapdoorWest, WetUpperCrimsonTrapdoorNorth, WetUpperOpenCrimsonTrapdoorNorth, WetUpperCrimsonTrapdoorEast, WetUpperOpenCrimsonTrapdoorEast, WetUpperCrimsonTrapdoorSouth, WetUpperOpenCrimsonTrapdoorSouth, WetUpperCrimsonTrapdoorWest, WetUpperOpenCrimsonTrapdoorWest],
+    WarpedTrapdoorNorth = Trapdoor => [OpenWarpedTrapdoorNorth, WarpedTrapdoorEast, OpenWarpedTrapdoorEast, WarpedTrapdoorSouth, OpenWarpedTrapdoorSouth, WarpedTrapdoorWest, OpenWarpedTrapdoorWest, UpperWarpedTrapdoorNorth, UpperOpenWarpedTrapdoorNorth, UpperWarpedTrapdoorEast, UpperOpenWarpedTrapdoorEast, UpperWarpedTrapdoorSouth, UpperOpenWarpedTrapdoorSouth, UpperWarpedTrapdoorWest, UpperOpenWarpedTrapdoorWest, WetWarpedTrapdoorNorth, WetOpenWarpedTrapdoorNorth, WetWarpedTrapdoorEast, WetOpenWarpedTrapdoorEast, WetWarpedTrapdoorSouth, WetOpenWarpedTrapdoorSouth, WetWarpedTrapdoorWest, WetOpenWarpedTrapdoorWest, WetUpperWarpedTrapdoorNorth, WetUpperOpenWarpedTrapdoorNorth, WetUpperWarpedTrapdoorEast, WetUpperOpenWarpedTrapdoorEast, WetUpperWarpedTrapdoorSouth, WetUpperOpenWarpedTrapdoorSouth, WetUpperWarpedTrapdoorWest, WetUpperOpenWarpedTrapdoorWest],
+    BambooTrapdoorNorth = Trapdoor => [OpenBambooTrapdoorNorth, BambooTrapdoorEast, OpenBambooTrapdoorEast, BambooTrapdoorSouth, OpenBambooTrapdoorSouth, BambooTrapdoorWest, OpenBambooTrapdoorWest, UpperBambooTrapdoorNorth, UpperOpenBambooTrapdoorNorth, UpperBambooTrapdoorEast, UpperOpenBambooTrapdoorEast, UpperBambooTrapdoorSouth, UpperOpenBambooTrapdoorSouth, UpperBambooTrapdoorWest, UpperOpenBambooTrapdoorWest, WetBambooTrapdoorNorth, WetOpenBambooTrapdoorNorth, WetBambooTrapdoorEast, WetOpenBambooTrapdoorEast, WetBambooTrapdoorSouth, WetOpenBambooTrapdoorSouth, WetBambooTrapdoorWest, WetOpenBambooTrapdoorWest, WetUpperBambooTrapdoorNorth, WetUpperOpenBambooTrapdoorNorth, WetUpperBambooTrapdoorEast, WetUpperOpenBambooTrapdoorEast, WetUpperBambooTrapdoorSouth, WetUpperOpenBambooTrapdoorSouth, WetUpperBambooTrapdoorWest, WetUpperOpenBambooTrapdoorWest];
 }
 
+mod bamboo;
 mod fungus;
+mod joinery;
 mod mangrove;
 mod orientation;
 mod quarry;
@@ -1192,6 +1259,7 @@ mod slabs;
 mod stairs;
 mod timber;
 mod walls;
+pub mod wood;
 impl Block {
     /// Stable registry index for saves and network overlays. Item IDs are separate.
     pub const fn state_id(self) -> u16 {
@@ -1281,6 +1349,8 @@ impl Block {
                 Self::PoplarSlab,
                 Self::CrimsonSlab,
                 Self::WarpedSlab,
+                Self::BambooSlab,
+                Self::BambooMosaicSlab,
             ],
             141 => &[
                 Self::OakStairs,
@@ -1295,6 +1365,8 @@ impl Block {
                 Self::PoplarStairs,
                 Self::CrimsonStairs,
                 Self::WarpedStairs,
+                Self::BambooStairs,
+                Self::BambooMosaicStairs,
             ],
             _ => Self::original_palette(id),
         }
@@ -1320,20 +1392,7 @@ impl Block {
                 Self::RedWool,
                 Self::BlackWool,
             ],
-            5 => &[
-                Self::Planks,
-                Self::SprucePlanks,
-                Self::BirchPlanks,
-                Self::JunglePlanks,
-                Self::AcaciaPlanks,
-                Self::DarkOakPlanks,
-                Self::MangrovePlanks,
-                Self::CherryPlanks,
-                Self::PaleOakPlanks,
-                Self::PoplarPlanks,
-                Self::CrimsonPlanks,
-                Self::WarpedPlanks,
-            ],
+            5 => &wood::PLANKS,
             17 => &[
                 Self::Log,
                 Self::SpruceLog,
@@ -1422,6 +1481,9 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        if matches!(id, 64 | 85 | 96 | 107 | 324) {
+            return wood::get(metadata)?.fixture(id);
+        }
         let palette = Self::palette(id);
         if !palette.is_empty() {
             if metadata >= 16 {
@@ -1433,7 +1495,8 @@ impl Block {
             return (metadata < 16).then(|| Self::bed_state(metadata as usize, 0, false));
         }
         if (matches!(id, 43 | 44) && metadata >= 6)
-            || (matches!(id, 5 | 17 | 18) && metadata >= 12)
+            || (id == 5 && metadata >= wood::ALL.len() as u64)
+            || (matches!(id, 17 | 18) && metadata >= 12)
             || (id == 6 && metadata >= 10)
         {
             return None;
@@ -1446,6 +1509,9 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if let Some(kind) = self.fixture_kind() {
+            return kind;
+        }
         if let Some(upright) = self.along(1)
             && self != upright
         {
@@ -1593,7 +1659,8 @@ impl Block {
             || matches!(self.cauldron_level(), Some(0..=2))
     }
     pub const fn ticks_as_plant(self) -> bool {
-        self.natural_leaves()
+        self.launch_id() == 203
+            || self.natural_leaves()
             || self.nylium()
             || matches!(self.vine_age(), Some(0..=24))
             || matches!(
@@ -1608,6 +1675,7 @@ impl Block {
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
             && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158 | 178 | 179 | 180)
+            && self != Self::BambooShoot
             && !self.is_open_door()
             && !self.is_open_gate()
             && !self.is_open_trapdoor()

@@ -38,6 +38,10 @@ pub(crate) fn sprite_uv(x: f32, y: f32) -> egui::Pos2 {
 pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
 }
+pub(crate) const fn sprite_item(id: u16) -> bool {
+    id >= 256 || id == 203
+}
+
 pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
     sprites::origin(s)
 }
@@ -221,6 +225,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
+    let joinery = crate::textures::joinery::sheet(pixels);
     let cutter = crate::terrain::stonecutter::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
@@ -257,6 +262,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&canopy, index)
             } else if let Some(index) = crate::textures::quarry::index(tile) {
                 (&quarry, index)
+            } else if let Some(index) = crate::textures::joinery::index(tile) {
+                (&joinery, index)
             } else if tile >= crate::textures::variants::START {
                 (&variants, tile - crate::textures::variants::START)
             } else {
@@ -658,7 +665,7 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
     } else {
         s
     };
-    if s.id < 256 {
+    if !sprite_item(s.id) {
         block(&Canvas { p, r }, s);
         return;
     }
@@ -1173,7 +1180,8 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
                 }
             }
         }
-        let sheet = timber::sheet(&pack, &variants::row(&pack));
+        let logs = timber::sheet(&pack, &variants::row(&pack));
+        let bundles = crate::textures::joinery::sheet(&pack);
         let (pixels, visible) = icon_pixels(&pack);
         let mut counts = [0; 3];
         for &block in Block::ALL {
@@ -1192,13 +1200,20 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
                     let face = face_index(block, axis, sign);
                     let tile = face_tile(block, face);
                     let source = tile_index(source_tile(block, face));
-                    let cap = axis == direction && matches!(block.launch_id(), 17 | 151);
+                    let cap = axis == direction && matches!(block.launch_id(), 17 | 151 | 204);
                     assert_eq!(
                         source,
                         51 + if cap { if sign { 1 } else { 2 } } else { 0 },
                         "{block:?} face {face}"
                     );
-                    let Some(index) = timber::index(tile_index(tile)) else {
+                    let (sheet, index) = if block.launch_id() == 204 {
+                        (
+                            &bundles,
+                            crate::textures::joinery::index(tile_index(tile)).unwrap(),
+                        )
+                    } else if let Some(index) = timber::index(tile_index(tile)) {
+                        (&logs, index)
+                    } else {
                         assert!(direction == 1 && block.launch_id() == 17 && block.variant() < 3);
                         continue;
                     };
@@ -1234,6 +1249,6 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
                 }
             }
         }
-        assert_eq!(counts, [48; 3]);
+        assert_eq!(counts, [50; 3]);
     }
 }

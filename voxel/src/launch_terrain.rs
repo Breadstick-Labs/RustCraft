@@ -1,6 +1,7 @@
 use crate::climate::{Biome, SEA_LEVEL, field, hash};
 use crate::sites;
 
+mod bamboo;
 mod emeralds;
 pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
@@ -331,6 +332,9 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     forest(generator, seed, &mut column, x0, z0);
     if generator.structures() {
         sites::place(seed, pos, &mut column, generator);
+    }
+    if generator.has_bamboo() {
+        bamboo::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     column.compact();
     column

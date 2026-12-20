@@ -42,12 +42,16 @@ fn previous_tiers_see_only_the_bottles_they_understand() {
         crate::previous_protocol(ELIXIR_PROTOCOL),
         Some(QUARRY_PROTOCOL)
     );
-    assert_eq!(crate::wire::item_set(ELIXIR_PROTOCOL), ItemSet::Current);
+    assert_eq!(crate::wire::item_set(ELIXIR_PROTOCOL), ItemSet::Elixirs);
     assert!(crate::supports_horses(ELIXIR_PROTOCOL));
     assert!(crate::supports_emeralds(ELIXIR_PROTOCOL));
     for (_, stack, _) in rustcraft_survival::creative::search("") {
         assert!(ItemSet::Current.allows(stack));
-        assert_eq!(ItemSet::Quarry.allows(stack), !stack.elixir_item());
+        assert_eq!(ItemSet::Elixirs.allows(stack), !stack.is_joinery());
+        assert_eq!(
+            ItemSet::Quarry.allows(stack),
+            !stack.elixir_item() && !stack.is_joinery()
+        );
     }
     let mut stand = rustcraft_survival::alchemy::BrewingStand::default();
     stand.bottles[0] = Some(Stack {
@@ -88,7 +92,15 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
             Some("127.0.0.1:0".parse().unwrap()),
         )
     };
-    let host = start(config.clone()).await?;
+    // Reopen a world all three peers can generate, then exercise the
+    // original potion tier alongside the current and quarry readers.
+    let import = root.path().join("quarry.rcvox");
+    World::with_generator(79, rustcraft_voxel::Generator::Quarry).save(&import)?;
+    let host = start(Config {
+        import: Some(import),
+        ..config.clone()
+    })
+    .await?;
     let (mut brewer, _) = Client::connect(
         Target::direct(host.address, String::new()),
         "Brewer",
@@ -195,6 +207,7 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
     assert_eq!(frame.elixirs.clouds[0].source, bottle);
     assert_eq!(frame.explorer.gear.active(Effect::NightVision), Some(0));
     let seen = receive(&mut watcher, ELIXIR_PROTOCOL).await?;
+    assert_eq!(seen.explorer.item_set, ItemSet::Elixirs);
     assert_eq!(seen.elixirs.clouds[0].source, bottle);
     assert_eq!(seen.elixirs.peers.len(), 2);
     let legacy = receive(&mut old, QUARRY_PROTOCOL).await?;

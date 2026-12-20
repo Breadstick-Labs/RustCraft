@@ -109,6 +109,8 @@ def validate_content(cases, items, recipes):
         elif item == 181 or 580 <= item <= 591 or (item == 373 and meta >> 12 in (1, 5)):
             output_meta = {"elixir_item": meta}
         elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
+              or 203 <= item <= 205 or (item in (85, 96, 107, 324) and meta != 0)
+              or (item == 324 and count > 1)
               or (item in (5, 6, 17, 18, 138, 141) and meta >= 3)):
             output_meta = {"material": meta}
         else:
@@ -613,6 +615,8 @@ def validate(cases):
     for row in items:
         if row["id"] == "35":
             row["fuel_ticks"] = "100"
+        elif row["id"] == "324":
+            row.update(max_stack="64", fuel_ticks="200")
     require("items", cases["item"].keys(), (row["id"] for row in items))
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     durability.validate(cases)

@@ -357,6 +357,10 @@ impl Fleet {
         v.cargo.push((item, meta, 1));
         true
     }
+    /// Read-only access for the save layer's item identity checks.
+    pub fn stored_stacks(&self) -> impl Iterator<Item = (u16, u64, u8)> + '_ {
+        self.crafts.iter().flat_map(|v| v.cargo.iter().copied())
+    }
     /// Cargo is stored outside the survival inventory. Apply its save
     /// migration in place without unloading the cart.
     pub fn migrate_item_metadata(&mut self, migrate: impl Fn(u16, u64, u8) -> u64) {

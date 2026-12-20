@@ -1,6 +1,9 @@
 //! Mix one short buffer per group of confirmed device transitions.
 use super::{Audio, Cue, TAU};
-use rustcraft_voxel::machines::{DeviceEvent, DeviceSound};
+use rustcraft_voxel::{
+    machines::{DeviceEvent, DeviceSound},
+    wood::Sound,
+};
 
 impl Audio {
     pub fn devices(
@@ -60,6 +63,27 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
         WoodPlate(on) => (if on { 304. } else { 266. }, -41., 110, 0.44),
         StonePlate(on) => spring(on, 448., 76, 0.46),
         WoodDoor(open) => hinge(open, 163., 315, 0.31),
+        // A short, descending body tone without the latch's second click.
+        WoodFall(kind) => match kind {
+            Sound::Wood => (156., -50., 133, 0.49),
+            Sound::Cherry => (204., -58., 121, 0.39),
+            Sound::Bamboo => (287., -81., 114, 0.45),
+            Sound::Nether => (118., -28., 145, 0.55),
+        },
+        SpeciesDoor(group, open) | SpeciesHatch(group, open) | SpeciesGate(group, open) => {
+            // Pair resonance and scrape duration with the panel material.
+            let (hz, grain) = match group {
+                Sound::Cherry => (211., 0.22),
+                Sound::Nether => (127., 0.49),
+                Sound::Bamboo => (298., 0.37),
+                Sound::Wood => (163., 0.31),
+            };
+            match sound {
+                SpeciesGate(..) => hinge(open, hz * 1.28, 242, grain + 0.06),
+                SpeciesHatch(..) => hinge(open, hz * 0.86, 183, grain + 0.09),
+                _ => hinge(open, hz, 306, grain),
+            }
+        }
         IronDoor(open) => hinge(open, 334., 265, 0.22),
         Gate(open) => hinge(open, 213., 250, 0.36),
         Hatch(open) => hinge(open, 142., 190, 0.41),
@@ -77,6 +101,8 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
     let mut out = Vec::new();
     for &(e, level) in events {
         let (hz, sweep, ms, grain) = voice(e.sound);
+        let pitch = e.sound.pitch(seed.rotate_left(17));
+        let (hz, sweep) = (hz * pitch, sweep * pitch);
         let start = (e.tick - first) as usize * PER_TICK;
         let len = RATE * ms / 1000;
         out.resize(out.len().max(start + len), 0_f32);
@@ -141,6 +167,28 @@ mod tests {
             IronDoor(false),
             Gate(true),
             Gate(false),
+            WoodFall(Sound::Wood),
+            WoodFall(Sound::Cherry),
+            WoodFall(Sound::Bamboo),
+            WoodFall(Sound::Nether),
+            SpeciesDoor(Sound::Cherry, true),
+            SpeciesDoor(Sound::Cherry, false),
+            SpeciesGate(Sound::Cherry, true),
+            SpeciesGate(Sound::Cherry, false),
+            SpeciesHatch(Sound::Cherry, true),
+            SpeciesHatch(Sound::Cherry, false),
+            SpeciesDoor(Sound::Bamboo, true),
+            SpeciesDoor(Sound::Bamboo, false),
+            SpeciesGate(Sound::Bamboo, true),
+            SpeciesGate(Sound::Bamboo, false),
+            SpeciesHatch(Sound::Bamboo, true),
+            SpeciesHatch(Sound::Bamboo, false),
+            SpeciesDoor(Sound::Nether, true),
+            SpeciesDoor(Sound::Nether, false),
+            SpeciesGate(Sound::Nether, true),
+            SpeciesGate(Sound::Nether, false),
+            SpeciesHatch(Sound::Nether, true),
+            SpeciesHatch(Sound::Nether, false),
             Hatch(true),
             Hatch(false),
             Piston(true),

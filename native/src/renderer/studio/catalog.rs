@@ -41,7 +41,7 @@ impl Tiles {
     pub fn new(stack: Option<Stack>, block: Option<Block>) -> Self {
         let faces = |b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511);
         Self {
-            sprite: stack.filter(|s| s.id >= 256).map(|s| {
+            sprite: stack.filter(|s| item_art::sprite_item(s.id)).map(|s| {
                 let [x, y] = item_art::sprite_origin(s);
                 y + x / 16
             }),
@@ -62,6 +62,8 @@ impl Tiles {
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || b.is_quarry()
+                        || crate::textures::joinery::selector(b, 0).is_some()
+                        || b.is_joinery()
                         || matches!(b.launch_id(), 149 | 180 | 181 | 235)
                         || crate::textures::timber::selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
@@ -69,6 +71,9 @@ impl Tiles {
                 })
                 .map(|b| match b {
                     b if b.is_quarry() => "textures::quarry",
+                    b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
+                        "textures::joinery"
+                    }
                     b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
                     b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
@@ -233,7 +238,7 @@ impl State {
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
-            || matches!(self.block.launch_id(), 178 | 179)
+            || matches!(self.block.launch_id(), 64 | 96 | 107 | 178 | 179)
             || self.block.stair().is_some())
             && let Some(index) = self.item
         {
@@ -276,7 +281,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     .expect("each state has a material stack");
                 let separator = if block.slab().is_some()
                     || block.stair().is_some()
-                    || matches!(block.launch_id(), 178 | 179)
+                    || matches!(block.launch_id(), 64 | 96 | 107 | 178 | 179)
                 {
                     " "
                 } else {
@@ -297,6 +302,37 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
+            } else if matches!(block.launch_id(), 64 | 96 | 107) {
+                let side = match block.fixture_side().unwrap() {
+                    [0, 0, -1] => "North",
+                    [1, 0, 0] => "East",
+                    [0, 0, 1] => "South",
+                    _ => "West",
+                };
+                let opened =
+                    block.is_open_door() || block.is_open_gate() || block.is_open_trapdoor();
+                let pose = if opened { "Open" } else { "Shut" };
+                let state = match block.launch_id() {
+                    64 => {
+                        let half = if block.is_upper_door() { "Top" } else { "Low" };
+                        let hinge = if block.left_hinge() { "Left" } else { "Right" };
+                        search.push_str(&format!(" {half} {hinge} hinge").to_lowercase());
+                        format!("{half} {} ", &hinge[..1])
+                    }
+                    96 => {
+                        if block.is_upper_hatch() {
+                            "Top ".to_string()
+                        } else {
+                            "Low ".to_string()
+                        }
+                    }
+                    _ => String::new(),
+                };
+                search.push_str(&format!(" {side} {state}{pose}").to_lowercase());
+                if !opened {
+                    search.push_str(" closed");
+                }
+                caption.push_str(&format!(" {state}{pose} {}", &side[..1]));
             } else if matches!(block.launch_id(), 178 | 179) {
                 if let Some(turn) = block.button_turn() {
                     let side = ["North", "East", "South", "West"][turn];
@@ -337,7 +373,11 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             }
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
-                    caption.push_str(" · Wet");
+                    caption.push_str(if block.launch_id() == 96 {
+                        " Wet"
+                    } else {
+                        " · Wet"
+                    });
                 }
                 search.push_str(" wet waterlogged");
             }
@@ -598,6 +638,9 @@ mod tests {
             ) {
                 assert_eq!(tiles.procedural, Some("textures::masonry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if block.is_joinery() || crate::textures::joinery::selector(block, 0).is_some() {
+                assert_eq!(tiles.procedural, Some("textures::joinery"));
+                assert!(tiles.terrain.unwrap().into_iter().all(|tile| tile < 384));
             } else if block.is_quarry() {
                 assert_eq!(tiles.procedural, Some("textures::quarry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));

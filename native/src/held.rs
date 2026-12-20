@@ -41,6 +41,7 @@ fn grip(stack: Option<Stack>) -> Grip {
     match stack {
         None => Grip::Arm,
         Some(s) if s.id == 261 => Grip::Bow,
+        Some(s) if matches!(s.id, 203 | 324) => Grip::Item,
         Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 352 | 369 | 581 | 582) => {
             Grip::Tool
         }
@@ -663,7 +664,7 @@ mod tests {
                 assert!(top.y < 0.865, "{name} at {aspect} too low at {top:?}");
             }
         }
-        assert_eq!(count, 82);
+        assert_eq!(count, 84);
     }
 
     #[test]

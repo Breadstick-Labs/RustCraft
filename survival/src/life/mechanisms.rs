@@ -435,18 +435,15 @@ impl Life {
                     direction,
                 } if direction != [0; 3] => {
                     let plant = super::at(w, at);
-                    if !self.environment.fertilize_at(w, self.time, at)
-                        && !self.environment.grow_tree(
-                            w,
-                            self.time,
-                            at,
-                            plant,
-                            super::farming::FarmOccupants {
-                                players,
-                                entities: &self.entities,
-                                user: None,
-                            },
-                        )
+                    let occupants = super::farming::FarmOccupants {
+                        players,
+                        entities: &self.entities,
+                        user: None,
+                    };
+                    if !self.environment.feed_near(w, self.time, at, occupants)
+                        && !self
+                            .environment
+                            .grow_tree(w, self.time, at, plant, occupants)
                     {
                         // A failed growth attempt must not destroy the meal.
                         let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
@@ -1006,7 +1003,8 @@ impl Life {
                 if let Some(s) = *hand {
                     if let Some(def) = crate::item(s.id)
                         && (1..=def.limit).contains(&s.count)
-                        && self.fleet.store(v.id, s.id, s.meta, def.limit)
+                        && a.item_set.allows(s)
+                        && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
                         && !free
                     {
                         consume(hand);
@@ -1017,7 +1015,7 @@ impl Life {
                     })
                 {
                     let cargo = Stack { id, meta, count };
-                    let left = a.pack.items.insert(cargo);
+                    let left = a.pack.items.insert_for(a.item_set, cargo);
                     a.journal.withdrawn(Some(cargo), left);
                     if let Some(s) = left {
                         self.drop_stack(aim.feet, s);
@@ -1170,7 +1168,12 @@ impl Life {
             self.play_note(w, h, pitch);
             return true;
         }
-        self.machines.interact(w, h, self.time)
+        self.machines.interact_from(
+            w,
+            h,
+            self.time,
+            a.item_set.supports_joinery().then_some(aim.feet),
+        )
     }
 }
 

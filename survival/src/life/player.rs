@@ -162,6 +162,18 @@ impl Life {
             && (!stopped || motion.touchdown.is_some())
         {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
+            if distance >= 1.
+                && !wet
+                && !motion.interrupted
+                && !actor.interaction.resting()
+                && let Some(surface) = support
+            {
+                let mut at = cell([feet[0], y - 0.01, feet[2]]);
+                if surface.tall_barrier() {
+                    at[1] -= 1;
+                }
+                self.machines.wood_landing(self.time, at, surface);
+            }
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
             let damage = (distance - 3. - jump).floor().max(0.) as u8;
@@ -277,5 +289,52 @@ impl Explorer {
         self.moving = false;
         self.break_delay = 0;
         self.swing = 0;
+    }
+}
+
+#[test]
+fn wood_fall_uses_the_landed_material_once_even_on_a_multitick_descent() {
+    use rustcraft_voxel::{Block, machines::DeviceSound, player::Descent, wood};
+    let mut w = World::new(31);
+    let feet = [15.5, 116., -0.5];
+    let mut life = Life::default();
+    for (n, k) in wood::ALL.iter().enumerate() {
+        let mut a = Explorer::default();
+        life.time = 100 * n as u64 + 3;
+        let at = [15, 115, -1];
+        w.set(15, 115, -1, k.planks);
+        w.set(15, 116, -1, Block::Air);
+        w.set(15, 117, -1, Block::Air);
+        a.last_height = Some(118.);
+        life.tick_survival(&mut w, &mut a, feet, Descent::default(), true);
+        life.tick_survival(&mut w, &mut a, feet, Descent::default(), false);
+        let events: Vec<_> = life.machines.audible_devices(life.time, feet).collect();
+        assert_eq!(events.len(), 1);
+        let e = events[0];
+        assert_eq!(e.at, at);
+        assert_eq!(e.sound, DeviceSound::WoodFall(k.sound));
+        assert_eq!(e.sound.legacy(), None);
+        assert_eq!(e.sound.volume(), 0.5);
+        assert_eq!(e.sound.pitch(123), 0.75);
+        assert!(e.gain([30.5, 115.5, -0.5]).is_some());
+        assert!(e.gain([32.5, 115.5, -0.5]).is_none());
+        life.time += 100;
+        life.tick_survival(
+            &mut w,
+            &mut a,
+            feet,
+            Descent {
+                peak: Some(118.),
+                wet: true,
+                ..Default::default()
+            },
+            true,
+        );
+        assert!(
+            life.machines
+                .audible_devices(life.time, feet)
+                .next()
+                .is_none()
+        );
     }
 }

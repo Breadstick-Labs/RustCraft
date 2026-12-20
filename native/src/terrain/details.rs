@@ -178,6 +178,15 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         },
         117 if axis == 1 && part.min[1] == 0 => 2,
         64 | 71 if span == 3 || axis == 1 => 2,
+        96 if block.is_open_trapdoor() => {
+            if span == 3 || axis == 1 {
+                return 2;
+            }
+            // A lower hatch folds up, placing its top against the mount.
+            // An upper hatch folds down, exposing the opposite face.
+            let toward_mount = (block.hatch_side().unwrap()[axis] > 0) == positive;
+            u32::from(toward_mount == block.is_upper_hatch())
+        }
         65 | 101 | 102 | 160 if span == 2 => 2,
         _ => super::face_index(block, axis, positive),
     }

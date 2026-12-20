@@ -291,6 +291,12 @@ impl Environment {
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
+            if (old.launch_id() == 203 || old.bamboo_soil())
+                && b.launch_id() != 203
+                && !b.bamboo_soil()
+            {
+                self.cut_bamboo_above(w, t, p);
+            }
             if b.stair().is_some() || old.stair().is_some() {
                 // A turn can open a fluid path or remove a side supporting
                 // an attachment one more cell away, even across a chunk edge.
@@ -367,7 +373,20 @@ impl Environment {
         self.fertilize_at(w, 0, p)
     }
     pub(crate) fn fertilize_at(&mut self, w: &mut World, t: u64, p: Cell) -> bool {
+        self.feed_near(w, t, p, FarmOccupants::default())
+    }
+
+    pub(crate) fn feed_near(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+    ) -> bool {
         let b = get(w, p);
+        if b.launch_id() == 203 && plant_supported(w, p, b) {
+            return self.feed_bamboo(w, t, p, occupants);
+        }
         if !plant_supported(w, p, b) {
             return false;
         }
@@ -581,7 +600,10 @@ impl Environment {
                             | 147
                             | 148
                             | 171
-                ) || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
+                            | 204
+                            | 205
+                ) || b.stalk().is_some()
+                    || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
         };
         let nearby = ADJ.map(|d| add(p, d));
         // A flame occupies one cell. Even a roof immediately above it shelters it.
@@ -595,7 +617,14 @@ impl Environment {
             return;
         }
         for (i, q) in nearby.into_iter().enumerate() {
-            if (r.rotate_left(i as u32 * 7) % 12) < 2 && fuel(get(w, q)) {
+            let candidate = get(w, q);
+            let spark = r.rotate_left(i as u32 * 7);
+            let catches = if candidate.stalk().is_some() {
+                spark % 300 < 60
+            } else {
+                spark % 12 < 2
+            };
+            if catches && fuel(candidate) {
                 let roll = r.rotate_left(i as u32);
                 // Within the shared spread tick use carpet's relative
                 // ignition and burnout weights for flame versus ash.
@@ -663,15 +692,19 @@ impl Environment {
             && !crate::placement::supports(w, add(p, offset), block, offset)
             && self.set(w, t, p, Block::Air)
         {
+            if let Some((upper, expected)) = block.door_partner(p)
+                && get(w, upper) == expected
+            {
+                self.set(w, t, upper, Block::Air);
+            }
             // Use the portable form for lit wire and powered repeaters.
             if let Some(stack) = crate::placement::pick(block) {
                 self.detached.push((p, stack));
             }
             return;
         }
-        if block.launch_id() == 171 {
-            // A nearby lava source can light the exposed air above a rug.
-            // Only recheck a hot rug. Normal floors need no periodic scan.
+        if block.launch_id() == 171 || block.stalk().is_some() {
+            // Only recheck hot rugs and stalks beside lava.
             let top = add(p, [0, 1, 0]);
             if get(w, top) == Block::Air
                 && SIDES

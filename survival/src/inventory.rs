@@ -154,6 +154,7 @@ pub enum ItemSet {
     Fish,
     Timber,
     Quarry,
+    Elixirs,
     #[default]
     Current,
 }
@@ -163,6 +164,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Elixirs
                 | Self::Quarry
                 | Self::Timber
                 | Self::Fish
@@ -173,23 +175,48 @@ impl ItemSet {
     }
 
     pub fn supports_elixirs(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Elixirs)
     }
 
     pub fn supports_fish(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Quarry | Self::Timber | Self::Fish
+            Self::Current | Self::Elixirs | Self::Quarry | Self::Timber | Self::Fish
         )
     }
 
     pub fn supports_timber(self) -> bool {
-        matches!(self, Self::Current | Self::Quarry | Self::Timber)
+        matches!(
+            self,
+            Self::Current | Self::Elixirs | Self::Quarry | Self::Timber
+        )
     }
 
+    pub fn supports_joinery(self) -> bool {
+        matches!(self, Self::Current)
+    }
+
+    /// Earlier visitors can move individual oak doors in old worlds.
+    /// Bound the host's merge, pickup and palette paths to the same count.
+    pub fn limit(self, def: &crate::ItemDef) -> u8 {
+        if def.id == 324 && !self.supports_joinery() {
+            1
+        } else {
+            def.limit
+        }
+    }
+    pub fn palette(self, index: usize) -> Option<Stack> {
+        let mut stack = crate::creative::stack(index)?;
+        if stack.id == 324 && !self.supports_joinery() {
+            stack.count = 1;
+        }
+        self.allows(stack).then_some(stack)
+    }
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.is_joinery() => false,
+            Self::Elixirs => true,
             _ if stack.elixir_item() => false,
             Self::Quarry => true,
             _ if stack.is_quarry() => false,
@@ -227,6 +254,18 @@ impl Stack {
         }
     }
 
+    /// A single oak door still has its historic representation. Larger
+    /// stacks need a guard even when their species number is zero.
+    pub const fn is_joinery(self) -> bool {
+        match self.id {
+            203..=205 => true,
+            5 | 138 | 141 => self.meta >= 12,
+            64 | 85 | 96 | 107 => self.meta != 0,
+            324 => self.meta != 0 || self.count > 1,
+            _ => false,
+        }
+    }
+
     pub const fn is_quarry(self) -> bool {
         matches!(self.id, 161..=170 | 173..=179 | 560)
     }
@@ -251,7 +290,7 @@ impl Stack {
 
     // Keep the historical encoding of old species when resaving their stacks.
     fn guarded_material(self) -> bool {
-        matches!(self.id, 149 | 150) || self.timber_item() || self.is_quarry()
+        matches!(self.id, 149 | 150) || self.timber_item() || self.is_quarry() || self.is_joinery()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -311,9 +350,15 @@ impl Stack {
     pub fn fuel_ticks(self) -> u16 {
         match (self.id, self.meta) {
             (44, 2) => 150,
-            // The two Nether species and unsupported metadata never burn.
-            (5 | 17 | 151..=153, 10..) => 0,
-            (138 | 141, 10..) | (35 | 147 | 148 | 171, 16..) => 0,
+            // Species can disallow burning. Each item definition supplies the duration.
+            (5 | 17 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=205 | 324, _)
+                if !rustcraft_voxel::Block::from_item(self.id, self.meta)
+                    .and_then(|b| b.wood_kind())
+                    .is_some_and(|k| k.burns()) =>
+            {
+                0
+            }
+            (35 | 147 | 148 | 171, 16..) | (64, 1..) => 0,
             _ => item(self.id).map_or(0, |i| i.fuel),
         }
     }
@@ -337,13 +382,15 @@ impl Stack {
                 _ => true,
             }
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
-            && (!matches!(self.id, 388 | 560 | crate::fish::REEF..=crate::fish::PUFFER)
-                || self.meta == 0)
+            && (!matches!(
+                self.id,
+                64 | 388 | 560 | crate::fish::REEF..=crate::fish::PUFFER
+            ) || self.meta == 0)
             && (!matches!(
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 136..=138 | 140..=158 | 161..=170 | 173..=179)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 203..=205 | 324)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }
@@ -356,7 +403,13 @@ pub struct Inventory {
 
 impl Inventory {
     /// Returns any overflow so callers can leave it as a world pickup.
-    pub fn insert(&mut self, mut incoming: Stack) -> Option<Stack> {
+    pub fn insert(&mut self, incoming: Stack) -> Option<Stack> {
+        self.insert_for(ItemSet::Current, incoming)
+    }
+    pub fn insert_for(&mut self, items: ItemSet, mut incoming: Stack) -> Option<Stack> {
+        if !items.allows(incoming) {
+            return Some(incoming);
+        }
         let Some(def) = item(incoming.id) else {
             return Some(incoming);
         };
@@ -365,7 +418,9 @@ impl Inventory {
         }
         for held in self.belt.iter_mut().chain(&mut self.bag).flatten() {
             if held.matches(incoming) {
-                let n = incoming.count.min(def.limit.saturating_sub(held.count));
+                let n = incoming
+                    .count
+                    .min(items.limit(def).saturating_sub(held.count));
                 held.count += n;
                 incoming.count -= n;
                 if incoming.count == 0 {
@@ -379,7 +434,7 @@ impl Inventory {
             .chain(&mut self.bag)
             .filter(|s| s.is_none())
         {
-            let n = incoming.count.min(def.limit);
+            let n = incoming.count.min(items.limit(def));
             *slot = Some(Stack {
                 count: n,
                 ..incoming

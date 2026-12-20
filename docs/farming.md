@@ -57,6 +57,23 @@ A loose item sinks in still water. Moving water carries it along the bottom and 
 
 **Cactus.** Put sand level with the channel and plant a cactus. Set a fence on the far side of the cactus, one block above the existing tip and one block sideways. Keep the cell directly above the cactus empty. When a new tip grows beside the fence it breaks off toward the stream. Collect downstream before loose items disappear.
 
+## Grow bamboo and build a gate
+
+Look for green stalks in jungles in newly created worlds. Plant bamboo on grass, dirt, sand or gravel. Give the top open space and light level 9 or higher. Bone meal adds one or two sections if there is room to grow. Cut above the root to harvest the stem and crown together. A flood washes away young shoots but leaves established stems standing.
+
+Fill the crafting table with nine stalks to make a block of bamboo. Place the block and use an axe on it to strip the green outer layer. Either block makes two planks. Three planks in a row make six slabs. Stack two of those slabs vertically in the grid for one bamboo mosaic. Both planks and mosaic make matching stairs and slabs.
+
+Use one kind of plank for each recipe below. A bamboo mosaic has its own pattern and cannot substitute for planks here.
+
+| Build | Crafting table layout | Yield |
+| --- | --- | --- |
+| Fence | Two rows of plank, stick, plank | 3 |
+| Fence gate | Two rows of stick, plank, stick | 1 |
+| Door | Two full columns of planks side by side | 3 |
+| Trapdoor | Two full rows of planks | 2 |
+
+Wooden fences of different kinds join each other. Aim at the middle of the gate to swing it away from you. Place a door on a full supporting surface with two clear cells above it. Try placing the next door alongside the first for a pair. Aim high or low on a side face to choose where a trapdoor sits. Fences and trapdoors can hold water.
+
 ## Cut a tree without losing a hedge
 
 Natural leaves stay green if they can reach any log in six face-to-face steps through foliage. Check for a high branch or a neighboring tree. After you remove the last support, the crown thins over the next few minutes. Look for saplings and sticks, and occasionally apples from oak.

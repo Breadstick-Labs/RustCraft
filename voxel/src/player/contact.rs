@@ -90,6 +90,16 @@ pub fn body_contact(
         for z in lo.z..=hi.z {
             for y in lo.y..=hi.y {
                 let b = read([x, y, z]);
+                if b.is_open_trapdoor()
+                    && x == p.x.floor() as i32
+                    && z == p.z.floor() as i32
+                    && y as f32 <= p.y + 0.5
+                {
+                    let ladder = read([x, y - 1, z]);
+                    if ladder.launch_id() == 65 && ladder.support() == b.hatch_side() {
+                        result.climbing = true;
+                    }
+                }
                 match b.water_material().launch_id() {
                     8 | 9 => {
                         if b.is_wall() {

@@ -6,7 +6,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
 use rustcraft_net::{
-    COLLECTION_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request,
+    COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, JOINERY_PROTOCOL, MAX_FRAME, Request,
     SCENE_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
@@ -95,7 +95,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: ELIXIR_PROTOCOL,
+            protocol: JOINERY_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -203,7 +203,7 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if self.protocol == ELIXIR_PROTOCOL {
+                let frame = if rustcraft_net::supports_elixirs(self.protocol) {
                     Frame::with_elixirs(packet(&data)?).context("Invalid potion effects")?
                 } else if rustcraft_net::supports_quarry(self.protocol) {
                     Frame::with_quarry(packet(&data)?).context("Invalid quarry world view")?

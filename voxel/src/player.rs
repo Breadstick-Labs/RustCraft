@@ -535,10 +535,16 @@ impl Player {
     /// Return the actual side-hit height, including inset faces and the
     /// reduced eye height while sneaking. Exactly halfway counts as lower.
     pub fn target_height(&self, world: &mut World) -> Option<(Hit, f32)> {
+        self.target_local(world).map(|(hit, p)| (hit, p[1]))
+    }
+
+    /// Point on the selected face in cell coordinates. Both hinge and
+    /// half selection use the same authoritative trace as block picking.
+    pub fn target_local(&self, world: &mut World) -> Option<(Hit, [f32; 3])> {
         let dir = self.forward();
         let (hit, distance) = self.trace(world, dir, 5., Ray::Pick { bucket: false })?;
-        let y = self.eye().y - hit.cell.y as f32 + dir.y * distance;
-        Some((hit, y))
+        let local = self.eye() - hit.cell.as_vec3() + dir * distance;
+        Some((hit, local.to_array()))
     }
 
     pub fn target_with_bucket(&self, world: &mut World, bucket: bool) -> Option<Hit> {

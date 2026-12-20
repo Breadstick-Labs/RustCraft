@@ -390,7 +390,7 @@ impl Life {
                     .cursor
                     .is_none_or(|s| super::transfers::accepts(Slot::Armor(i), s))
             {
-                Pack::transfer(&mut a.pack.cursor, dest, right);
+                Pack::transfer_for(a.item_set, &mut a.pack.cursor, dest, right);
             }
             return true;
         }
@@ -409,11 +409,11 @@ impl Life {
                         3 => &mut b.ingredient,
                         _ => return true,
                     };
-                    if Pack::transfer(&mut a.pack.cursor, target, right) {
+                    if Pack::transfer_for(a.item_set, &mut a.pack.cursor, target, right) {
                         a.brew_edited(b);
                     }
                 } else if matches!(s, Slot::Bag(_) | Slot::Belt(_)) {
-                    a.pack.click(s, right, false, None);
+                    a.pack.click_for(a.item_set, s, right, false, None);
                 }
                 return true;
             }
@@ -449,7 +449,7 @@ impl Life {
             }
             (Station::Enchant(_), Some(Command::Click(s, right))) => {
                 if matches!(s, Slot::Belt(_) | Slot::Bag(_)) {
-                    a.pack.click(s, right, false, None);
+                    a.pack.click_for(a.item_set, s, right, false, None);
                 }
                 return true;
             }

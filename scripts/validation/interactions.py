@@ -126,7 +126,7 @@ def validate_return(cases):
     rows = cases.get("return_spawn", {})
     require("return_spawn", rows.keys(), ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                                           "EmeraldHighlandsWilderness", "MasonVillages",
-                                          "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness"))
+                                          "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness"))
     for key, row in rows.items():
         expect(row, f"return_spawn/{key}", missing_bed=[6, 119, 0], origin=[0, 119, 0],
                spawn=[-0.5, 119, 0.5], station_item=264, held=388)

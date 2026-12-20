@@ -91,3 +91,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 589,Turtle Scute,,turtle_scute,64,0,0
 590,Ice Ball,,ice_ball,16,0,0
 591,Breeze Rod,,breeze_rod,64,0,0
+203,Bamboo,bamboo,bamboo,64,0,50
+204,Block of Bamboo,bamboo_block,bamboo_block,64,0,300
+205,Bamboo Mosaic,bamboo_mosaic,bamboo_mosaic,64,0,300

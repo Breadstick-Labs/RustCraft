@@ -28,7 +28,7 @@ fn links(neighbors: [Block; 4], mut around: impl FnMut([i32; 3]) -> [Block; 4]) 
         let joined = match b.launch_id() {
             101 | 102 | 160 => true,
             _ if b.is_wall() => true,
-            107 => b.rotation() == i / 2,
+            107 => b.rotation() % 2 == i / 2,
             18 | 85 | 86 | 91 | 103 | 113 => false,
             _ if b.is_solid() => {
                 let sides = if b.stair().is_some() {

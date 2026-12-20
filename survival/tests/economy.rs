@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 699);
+    assert_eq!(RECIPES.len(), 756);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -42,6 +42,12 @@ fn recipe_book_matches_player_actions() {
         (582, 1),
         (584, 1),
         (588, 1),
+        (85, 13),
+        (107, 13),
+        (96, 13),
+        (324, 13),
+        (204, 1),
+        (205, 1),
     ] {
         assert_eq!(RECIPES.iter().filter(|r| r.output.id == id).count(), count);
     }
@@ -182,7 +188,7 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
         // Exhaust the original three-species combinations and cover every
         // added species both on its own and mixed with each other species.
         let original = (0..3u16.pow(boards as u32)).map(|n| (n, None));
-        let added = (3..12).flat_map(|a| (0..12).map(move |b| (0, Some([a, b]))));
+        let added = (3..13).flat_map(|a| (0..13).map(move |b| (0, Some([a, b]))));
         for (mut species, pair) in original.chain(added) {
             let mut n = 0;
             let mut grid = CraftGrid::default();
@@ -193,7 +199,7 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 }
                 let slot = i.checked_div(width).map_or(i, |row| row * 3 + i % width);
                 let material = if id == 5 {
-                    if matches!(recipe.output.id, 138 | 141) {
+                    if matches!(recipe.output.id, 138 | 141 | 85 | 107 | 96 | 324) {
                         assert_eq!(meta, recipe.output.meta as i16);
                     } else {
                         assert_eq!(meta, -1);
@@ -206,6 +212,25 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                     meta.max(0) as u16
                 };
                 grid.slots[slot] = Some(stack(id, material, 1));
+            }
+            if matches!(recipe.output.id, 85 | 107 | 96 | 324) {
+                let mut materials = grid.slots.iter().flatten().filter(|s| s.id == 5);
+                let first = materials.next().unwrap().meta;
+                let expected = materials.all(|s| s.meta == first).then_some(Stack {
+                    meta: first,
+                    ..recipe.output
+                });
+                let original = grid.slots;
+                assert_eq!(grid.collect(true, &mut Inventory::default()), expected);
+                assert_eq!(
+                    grid.slots,
+                    if expected.is_some() {
+                        [None; 9]
+                    } else {
+                        original
+                    }
+                );
+                continue;
             }
             let expected = if matches!(recipe.output.id, 44 | 53 | 138 | 141) {
                 let stairs = matches!(recipe.output.id, 53 | 141);
@@ -232,5 +257,5 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 63);
+    assert_eq!(uses, 63 - 3 + 4 * 13 + 2);
 }

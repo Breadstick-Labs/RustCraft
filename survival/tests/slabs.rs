@@ -18,7 +18,7 @@ fn slabs() -> impl Iterator<Item = Stack> {
     [
         (44, 6),
         (137, 8),
-        (138, 12),
+        (138, 14),
         (145, 16),
         (147, 16),
         (164, 11),
@@ -53,14 +53,14 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     assert_eq!(Block::DownPolishedBlackstonePressurePlate.state_id(), 2680);
     assert_eq!(
         Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
-        410
+        420
     );
     for (id, count) in [
         (43, 6),
         (44, 6),
         (136, 1),
         (137, 8),
-        (138, 12),
+        (138, 14),
         (145, 16),
         (147, 16),
         (164, 11),
@@ -128,7 +128,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut restored = World::from_bytes(&bytes).unwrap();
-    assert_eq!(states.len(), 410);
+    assert_eq!(states.len(), 420);
     for b in states {
         assert_eq!(restored.get(i32::from(b.state_id()) - 360, 116, -16), b);
     }
@@ -271,7 +271,7 @@ fn each_source_cuts_six_only_at_the_table_and_two_nether_slabs_carve_one_block()
 #[test]
 fn slab_fuel_counts_survive_reloading_a_working_furnace() {
     for s in slabs() {
-        let wooden = s.id == 138 && s.meta < 10 || s == stack(44, 2);
+        let wooden = s.id == 138 && !matches!(s.meta, 10 | 11) || s == stack(44, 2);
         let wool = s.id == 147;
         let count = if wool { 4 } else { 2 };
         assert_eq!(
@@ -300,7 +300,10 @@ fn slab_fuel_counts_survive_reloading_a_working_furnace() {
         }
         assert_eq!(f.output, (wooden || wool).then_some(Stack::one(1)));
     }
-    assert_eq!(stack(138, 12).fuel_ticks(), 0);
+    for meta in [12, 13] {
+        assert_eq!(stack(138, meta).fuel_ticks(), 150);
+    }
+    assert_eq!(stack(138, 14).fuel_ticks(), 0);
 }
 
 #[test]

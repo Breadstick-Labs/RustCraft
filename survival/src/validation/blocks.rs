@@ -35,7 +35,10 @@ fn tool(id: u16) -> u16 {
         | 125
         | 138
         | 141
-        | 151..=154 => 279,
+        | 151..=154
+        | 204
+        | 205 => 279,
+        203 => 276,
         155 | 156 => 277,
         _ => 278,
     }
@@ -120,7 +123,7 @@ fn break_block(
     w.set(15, 116, -16, b);
     w.set(15, 117, -16, Block::Air);
     if b.is_upper_door() {
-        w.set(15, 116, -16, Block::from_launch_id(b.launch_id()).unwrap());
+        w.set(15, 116, -16, b.door_partner([15, 117, -16]).unwrap().1);
         w.set(15, 117, -16, b);
     }
     let aim = Aim {
@@ -188,6 +191,14 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 Block::Air
             };
             assert_eq!(w.get(15, 116, -16), removed, "{b:?}");
+            if matches!(id, 203..=205) {
+                // Compare a blade through each bamboo stage and an axe
+                // through the processed blocks with an unsuitable pick.
+                let baseline = break_block(&mut w, b, Stack::one(278), 5, Block::Air);
+                let (fast, slow) = if id == 203 { (1, 30) } else { (8, 60) };
+                assert_eq!(ticks, Some(fast), "{b:?}");
+                assert_eq!(baseline, (Some(slow), drops.clone()), "{b:?}");
+            }
             if id == 171 {
                 for tool in [None, Some(Stack::one(359))] {
                     let actual = break_block(&mut w, b, tool, 2, Block::Stone);
@@ -282,7 +293,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     };
                     let variant = if id == 21 {
                         4
-                    } else if item == id || matches!(id, 26 | 43) {
+                    } else if item == id || matches!(id, 26 | 43 | 64) {
                         u64::from(b.variant())
                     } else {
                         0
@@ -442,6 +453,8 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
         Generator::WoodlandsWilderness,
         Generator::Quarry,
         Generator::QuarryWilderness,
+        Generator::Bamboo,
+        Generator::BambooWilderness,
         Generator::Nether,
         Generator::NetherGroves,
         Generator::NetherQuarry,

@@ -34,6 +34,8 @@ pillars! {
     PoplarLog => [PoplarLogX, PoplarLogZ],
     CrimsonStem => [CrimsonStemX, CrimsonStemZ],
     WarpedStem => [WarpedStemX, WarpedStemZ],
+    BambooBlock => [BambooBlockX, BambooBlockZ],
+    StrippedBambooBlock => [StrippedBambooBlockX, StrippedBambooBlockZ],
     StrippedOakLog => [StrippedOakLogX, StrippedOakLogZ],
     StrippedSpruceLog => [StrippedSpruceLogX, StrippedSpruceLogZ],
     StrippedBirchLog => [StrippedBirchLogX, StrippedBirchLogZ],
@@ -82,13 +84,13 @@ impl Block {
         let id = match self.launch_id() {
             17 => 151,
             152 => 153,
+            204 if self.variant() == 0 => return StrippedBambooBlock.along(self.timber_axis()?),
             _ => return None,
         };
         Self::from_item(id, u64::from(self.variant()))?.along(self.timber_axis()?)
     }
 
     pub fn nether_wood(self) -> bool {
-        matches!(self.launch_id(), 5 | 17 | 138 | 141 | 151..=153)
-            && matches!(self.variant(), 10 | 11)
+        self.wood_kind().is_some_and(|wood| !wood.burns())
     }
 }

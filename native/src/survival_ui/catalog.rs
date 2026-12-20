@@ -310,12 +310,14 @@ mod tests {
                     .uses
                     .iter()
                     .copied()
-                    .filter(|&i| !matches!(book.plans[i].output.id, 138 | 141))
+                    .filter(|&i| {
+                        !matches!(book.plans[i].output.id, 85 | 96 | 107 | 138 | 141 | 324)
+                    })
                     .collect::<Vec<_>>()
             };
             assert_eq!(shared(planks), shared(entry(5, 0)));
-            for other in 0..12 {
-                for id in [138, 141] {
+            for other in 0..13 {
+                for id in [85, 96, 107, 138, 141, 324] {
                     let shaped = entry(id, other);
                     assert_eq!(shaped.recipes.len(), 1);
                     assert_eq!(planks.uses.contains(&shaped.recipes[0]), other == tree);
@@ -323,6 +325,15 @@ mod tests {
             }
             assert!(planks.uses.contains(&entry(44, 2).recipes[0]));
             assert!(planks.uses.contains(&entry(53, 0).recipes[0]));
+        }
+        let bamboo = entry(5, 12);
+        assert_eq!(bamboo.label, "Bamboo Planks");
+        assert_eq!(bamboo.recipes.len(), 2);
+        for id in [85, 96, 107, 138, 141, 324] {
+            for species in 0..13 {
+                let recipe = entry(id, species).recipes[0];
+                assert_eq!(bamboo.uses.contains(&recipe), species == 12);
+            }
         }
         let pick = &book.plans[entry(270, 0).recipes[0]];
         assert_eq!(pick.side, 3);

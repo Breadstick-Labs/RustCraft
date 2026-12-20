@@ -3,6 +3,7 @@
 use crate::Stack;
 use rustcraft_voxel::{Block, World, machines::PressureBody, player::Player, shape};
 
+mod joinery;
 mod walls;
 pub(crate) use walls::wall_edit;
 mod stairs;
@@ -182,7 +183,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     };
     let extra = match building {
         _ if boat_top.is_some() => Some([x, y + 1, z]),
-        Some(Block::WoodDoor | Block::IronDoor) => {
+        Some(b) if matches!(b.launch_id(), 64 | 71) => {
             let [x, y, z] = destination;
             Some([x, y + 1, z])
         }
@@ -223,7 +224,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=179 | 181 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=179 | 181 | 203..=205 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -235,6 +236,7 @@ pub(crate) fn prepare(
     b: Block,
     (hit, at): (Cell, Cell),
     direction: [f32; 3],
+    local: [f32; 3],
 ) -> Option<(Block, Cell)> {
     if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1])
         || matches!(b.launch_id(), 59 | 104 | 105 | 115 | 180)
@@ -258,7 +260,18 @@ pub(crate) fn prepare(
     } else {
         offset
     };
-    let b = b.facing(direction).attached(offset)?.placed();
+    let b = match b.launch_id() {
+        64 => joinery::hinged(w, b, at, direction, local),
+        96 => {
+            let hatch = b.facing(direction).attached(offset)?;
+            if offset[1] == 0 && local[1] > 0.5 {
+                hatch.upper_hatch(true)
+            } else {
+                hatch
+            }
+        }
+        _ => b.facing(direction).attached(offset)?.placed(),
+    };
     let b = if b.can_waterlog() {
         b.with_waterlogged(w.get(at[0], at[1], at[2]) == Block::Water)
     } else {

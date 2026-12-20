@@ -38,6 +38,8 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         514 => 244,
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
+        324 if (1..=12).contains(&s.meta) => 576 + s.meta as u32 - 1,
+        203 => 588,
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -49,7 +51,10 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
     ATLAS.get_or_init(|| {
         let mut sheet = image::RgbaImage::new(SPRITE_SIZE[0], SPRITE_SIZE[1]);
         gear::fabric(&mut sheet);
-        for def in rustcraft_survival::ITEMS.iter().filter(|i| i.id >= 256) {
+        for def in rustcraft_survival::ITEMS
+            .iter()
+            .filter(|i| sprite_item(i.id))
+        {
             let mut paint = |meta| {
                 rasterize(
                     &mut sheet,
@@ -61,6 +66,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
             };
             match def.id {
                 351 | 355 => (0..16).for_each(paint),
+                324 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
                 373 => {
                     use rustcraft_survival::alchemy::{Delivery, Formula};
                     bottles::variants().map(u64::from).for_each(&mut paint);
@@ -429,7 +435,12 @@ fn draw(c: &mut Sprite, s: Stack) {
         319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
         323 => fittings::sign(c),
-        324 | 330 => fittings::door(c, id == 330),
+        203 => fittings::bamboo(c),
+        324 => fittings::wood_door(
+            c,
+            rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),
+        ),
+        330 => fittings::iron_door(c),
         325..=327 | 335 => fittings::bucket(c, id),
         328 | 342 | 343 => fittings::cart(c, id),
         329 => fittings::saddle(c),

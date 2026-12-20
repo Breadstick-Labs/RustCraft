@@ -102,7 +102,13 @@ fn main() {
             "Missing item identity for {id}"
         );
         let wear = wear.parse::<u16>().unwrap();
-        let limit = limit.parse::<u8>().unwrap();
+        // The launch file records single doors. New worlds craft three
+        // portable wooden doors at once. ID 64 remains the historic block.
+        let limit = if id == "324" {
+            64
+        } else {
+            limit.parse::<u8>().unwrap()
+        };
         let profile = equipment.remove(&id.parse().unwrap());
         // Only surviving damage is stored. The upper bits belong to spells.
         assert!(
@@ -117,7 +123,11 @@ fn main() {
         let profile = profile.as_deref().unwrap_or("Equipment::NONE");
         // Two full wool blocks fire one furnace operation. The launch
         // manifest predates wool fuel and remains a save reference.
-        let fuel = if id == "35" { "100" } else { fuel };
+        let fuel = match id {
+            "35" => "100",
+            "324" => "200",
+            _ => fuel,
+        };
         // Keep the historical rows intact. Journals and text clients read the
         // base name directly, so distinguish these blocks before formatting.
         let name = match (id, name) {

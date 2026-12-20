@@ -127,13 +127,23 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
                 && full_face(neighbor, offsets[side]));
     }
     if matches!(block.launch_id(), 101 | 102) {
-        neighbor == block || neighbor == Block::Glass || neighbor.is_solid()
-    } else {
         neighbor == block
-            || neighbor.launch_id() == 107
+            || neighbor == Block::Glass
+            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 85 | 107 | 113 | 203))
+    } else {
+        let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
+        neighbor.launch_id() == block.launch_id()
+            // The projecting head keeps the existing arm and pickup
+            // exclusion during a stroke, including at the shaft edge.
+            || neighbor.launch_id() == 34
+            || (neighbor.launch_id() == 107 && neighbor.rotation() % 2 == side / 2)
             || (neighbor.is_solid()
                 && !neighbor.is_wall()
-                && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 160 | 253))
+                && !matches!(
+                    neighbor.launch_id(),
+                    18 | 20 | 85 | 101 | 102 | 107 | 113 | 160 | 253
+                )
+                && full_face(neighbor, offsets[side]))
     }
 }
 pub fn connected(b: Block) -> bool {
@@ -177,7 +187,81 @@ pub fn resolve(
             }
         }
     }
-    at(block, neighbors, collision)
+    let mut shape = at(block, neighbors, collision);
+    if block.launch_id() == 203 {
+        // Stable across all heights, including a shoot growing into a stalk.
+        let hash = crate::climate::hash(0x4ac6, cell[0].into(), 0, cell[2].into());
+        for part in &mut shape.parts[..shape.count] {
+            for (axis, bits) in [(0, hash), (2, hash >> 8)] {
+                let shift = (bits % 9) as u8;
+                part.min[axis] = part.min[axis] + shift - 4;
+                part.max[axis] = part.max[axis] + shift - 4;
+            }
+        }
+    }
+    shape
+}
+
+/// Partition the space around the post and rails, or the single gap
+/// next to a wooden hatch. These cells never overlap. The four edge
+/// strips are split at an attached rail only when the rail is present.
+pub fn fixture_water(block: Block, shape: &Shape) -> impl Iterator<Item = Bounds> {
+    let mut free = [Bounds::default(); 20];
+    let mut n = 0;
+    let mut add = |min, max| {
+        free[n] = Bounds { min, max };
+        n += 1;
+    };
+    if block.launch_id() == 96 {
+        let panel = shape.parts()[0];
+        let mut empty = Bounds::FULL;
+        for axis in 0..3 {
+            if panel.min[axis] > 0 {
+                empty.max[axis] = panel.min[axis];
+            }
+            if panel.max[axis] < 16 {
+                empty.min[axis] = panel.max[axis];
+            }
+        }
+        add(empty.min, empty.max);
+    } else if block.launch_id() == 85 {
+        let post = shape.parts()[0];
+        for (axis, forward) in [(0, false), (0, true), (2, false), (2, true)] {
+            let across = 2 - axis;
+            let mut lo = [0; 3];
+            let mut hi = [16; 3];
+            if axis == 0 {
+                lo[2] = post.min[2];
+                hi[2] = post.max[2];
+            }
+            if forward {
+                lo[axis] = post.max[axis];
+            } else {
+                hi[axis] = post.min[axis];
+            }
+            let mut rails = shape.parts()[1..]
+                .iter()
+                .filter(move |r| r.min[axis] == lo[axis] && r.max[axis] == hi[axis]);
+            if let Some(first) = rails.next() {
+                let mut left = hi;
+                left[across] = first.min[across];
+                add(lo, left);
+                let mut right = lo;
+                right[across] = first.max[across];
+                add(right, hi);
+                lo[across] = first.min[across];
+                hi[across] = first.max[across];
+                for rail in std::iter::once(first).chain(rails) {
+                    hi[1] = rail.min[1];
+                    add(lo, hi);
+                    lo[1] = rail.max[1];
+                }
+                hi[1] = 16;
+            }
+            add(lo, hi);
+        }
+    }
+    free.into_iter().take(n)
 }
 
 /// Solid volume added by placing a stair or changing an adjacent turn.
@@ -414,7 +498,9 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         180 => shape.add([0, 0, 0], [16, block.carrot_age().unwrap() + 2, 16]),
         64 | 71 => {
-            if block.is_open_door() {
+            if block.is_open_door() && block.left_hinge() {
+                shape.add([13, 0, 0], [16, 16, 16]);
+            } else if block.is_open_door() {
                 shape.add([0, 0, 0], [3, 16, 16]);
             } else {
                 shape.add([0, 0, 0], [16, 16, 3]);
@@ -434,6 +520,15 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         77 => shape.add([5, 0, 5], [11, 2, 11]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
+        203 if block == Block::BambooShoot => shape.add([4, 0, 4], [12, 12, 12]),
+        203 => {
+            let r = if !collision && block.stalk().is_some_and(|(thick, _, _)| thick) {
+                3
+            } else {
+                2
+            };
+            shape.add([8 - r, 0, 8 - r], [8 + r, 16, 8 + r]);
+        }
         _ if block.is_wall() => return walls::single(neighbors, collision),
         85 | 101 | 102 | 113 | 160 => {
             let fence = matches!(id, 85 | 113);
@@ -477,10 +572,11 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
         96 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
+        96 if block.is_upper_hatch() => shape.add([0, 13, 0], [16, 16, 16]),
         96 => shape.add([0, 0, 0], [16, 3, 16]),
         107 if collision => shape.add([0, 0, 6], [16, 24, 10]),
         107 => {
-            let a = 2 * block.rotation();
+            let a = 2 * (block.rotation() % 2);
             let dip = if neighbors[a].is_wall() || neighbors[a + 1].is_wall() {
                 3
             } else {
@@ -497,6 +593,9 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 for y in [4, 11] {
                     shape.add([3, y - dip, 7], [13, y + 3 - dip, 9]);
                 }
+                // The two gate leaves meet at the center. Keep this narrow
+                // rail selectable without changing the movement barrier.
+                shape.add([7, 7 - dip, 7], [9, 11 - dip, 9]);
             }
         }
         117 => {

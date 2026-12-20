@@ -328,7 +328,11 @@ pub struct Life {
     pub environment: crate::environment::Environment,
     #[serde(default, with = "cargo")]
     pub machines: rustcraft_voxel::machines::Machines,
-    #[serde(default, deserialize_with = "cargo::deserialize_fleet")]
+    #[serde(
+        default,
+        serialize_with = "cargo::serialize_fleet",
+        deserialize_with = "cargo::deserialize_fleet"
+    )]
     pub fleet: rustcraft_voxel::vehicles::Fleet,
     #[serde(default)]
     atlas: rustcraft_voxel::maps::Atlas,
@@ -745,7 +749,7 @@ impl Life {
         actor.placing = None;
         actor.weapon = None;
         actor.weapon_pose = None;
-        for s in actor.pack.close() {
+        for s in actor.pack.close_for(actor.item_set) {
             self.drop_stack(feet, s)
         }
         actor.station = Station::Closed;
@@ -1149,7 +1153,7 @@ impl Life {
             if !a.item_set.allows(stack) || !self.pickups.can_collect(e, feet) {
                 return true;
             }
-            let left = a.pack.items.insert(stack);
+            let left = a.pack.items.insert_for(a.item_set, stack);
             if left != Some(stack) {
                 a.journal.picked_up(stack.id);
                 self.receipts.record(
@@ -1500,7 +1504,7 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             match cmd {
                 Some(Command::CreativeSlot(i)) if matches!(a.station, Station::Pack) => {
-                    if let Some(stack) = crate::creative::stack(i as usize)
+                    if let Some(stack) = a.item_set.palette(i as usize)
                         && let Some(slot) = a.pack.items.belt.get_mut(aim.slot)
                     {
                         *slot = Some(stack);

@@ -464,6 +464,10 @@ fn garden(tile: u32) -> bool {
     return tile >= 864u && tile <= 870u;
 }
 
+fn joinery(tile: u32) -> bool {
+    return tile >= 1024u && tile < 1332u;
+}
+
 fn stonecutter(tile: u32) -> bool {
     return tile >= 517u && tile <= 523u;
 }
@@ -471,7 +475,7 @@ fn stonecutter(tile: u32) -> bool {
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile);
+    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || joinery(tile);
 }
 
 fn block_color(
@@ -510,8 +514,8 @@ fn block_color(
         // Six timber and six foliage, root and fungus rows follow the workshop at y=432.
         origin.y -= 80;
     } else if garden(tile) {
-        // The crop and gel share a final row after the material sheets.
-        origin = vec2<i32>(i32(tile - 864u) * 16, i32(textureDimensions(atlas, 0).y) - 16);
+        // The crop and gel share a row after the nine quarry rows.
+        origin = vec2<i32>(i32(tile - 864u) * 16, 784);
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
@@ -519,6 +523,11 @@ fn block_color(
         let index = tile - 720u;
         // Quarry surfaces follow the six timber and six canopy rows.
         origin = vec2<i32>(i32(index % 16u) * 16, 640 + i32(index / 16u) * 16);
+    } else if joinery(tile) {
+        // Fittings, bamboo and reflected hatch faces follow the crop and gel row.
+        let index = tile - 1024u;
+        let y = 800u;
+        origin = vec2<i32>(i32(index % 16u) * 16, i32(y + index / 16u * 16u));
     } else if stonecutter(tile) {
         // Two mirrored four-phase saws, four rotated decks and a wood base.
         var index = tile - 511u;
@@ -537,7 +546,7 @@ fn block_color(
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
     let stained = blend && dyed_glass;
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && slime);
-    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || shoots || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (has_cutout(id) || joinery(tile) || variant_plant || shoots || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 

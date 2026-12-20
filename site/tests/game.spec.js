@@ -2057,3 +2057,62 @@ for (const [finish, source, result, x, y, outputX] of [
     expect(await verify(1)).toBe(placed)
   })
 }
+
+for (const [piece, id, kind, hinge] of [
+  ['spruce fence', 85, 1, false],
+  ['cherry door', 324, 7, true],
+  ['bamboo gate', 107, 12, true],
+  ['warped trapdoor', 96, 11, true],
+  ['bamboo mosaic stairs', 141, 13, false],
+]) {
+  test('wood joinery places and reloads a ' + piece, async ({ page }) => {
+    const stack = count => ({ id, meta: { material: kind }, count })
+    await survivalFixture(page, ({ player, explorer }) => {
+      // Aim through the gate's bottom rail, above the gap between the feet.
+      Object.assign(player, { pitch: id === 107 ? -0.54 : -0.62, yaw: Math.atan(0.5), slot: 0 })
+      explorer.pack.items.belt[0] = stack(2)
+    })
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 7)
+    }
+    const verify = async () => {
+      await saveAndLeave(page)
+      const { info: { explorer }, terrain } = await savedWorld(page)
+      expect(explorer.pack.items.belt[0]).toEqual(stack(1))
+      // Compare the target and eight neighbors in the format-2 save. Random ticks can change
+      // distant foliage between the two saves.
+      const bytes = Buffer.from(terrain, 'base64')
+      expect(bytes.readUInt16LE(8)).toBe(2)
+      const cells = []
+      for (let offset = 28; offset < bytes.length - 32; offset += 12) {
+        if (bytes.readInt32LE(offset) !== 0 || bytes.readInt32LE(offset + 4) !== -1) continue
+        const index = bytes.readUInt16LE(offset + 8)
+        if (index % 16 <= 2 && index % 256 >= 13 * 16) {
+          const state = bytes.readUInt16LE(offset + 10)
+          expect(index % 256).toBe(14 * 16 + 1)
+          expect(state).toBeGreaterThan(0)
+          cells.push([index, state])
+        }
+      }
+      expect(cells).toHaveLength(id === 324 ? 2 : 1)
+      return cells
+    }
+    await use()
+    await page.screenshot({ path: test.info().outputPath('placed.png') })
+    let state = await verify()
+    await reopenWorld(page)
+    await frames(page, 7)
+    if (hinge) {
+      await use()
+      await page.screenshot({ path: test.info().outputPath('open.png') })
+      const opened = await verify()
+      expect(opened).not.toEqual(state)
+      state = opened
+      await reopenWorld(page)
+      await frames(page, 7)
+    }
+    await page.screenshot({ path: test.info().outputPath('reloaded.png') })
+    expect(await verify()).toEqual(state)
+  })
+}

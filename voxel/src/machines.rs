@@ -110,6 +110,10 @@ struct Node {
     magazine: Vec<(u16, u64, u8)>,
     #[serde(default)]
     torch_switches: Vec<u64>,
+    // A direct edit arrives after its lower cell has been replaced.
+    // Only remove a matching upper half owned by this registration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    door_top: Option<u16>,
 }
 impl Node {
     /// Support that receives power. Dust gives its support weak power,
@@ -140,6 +144,7 @@ impl Node {
             pending: None,
             magazine: Vec::new(),
             torch_switches: Vec::new(),
+            door_top: b.door_partner([0; 3]).map(|(_, other)| other.state_id()),
         }
     }
 }
@@ -397,7 +402,11 @@ impl Machines {
         if let Some(old) = self.remove_node(p) {
             if matches!(old.id, 64 | 71) {
                 let top = offset(p, [0, 1, 0], 1);
-                if read(w, top).is_upper_door() {
+                let existing = read(w, top);
+                if existing.is_upper_door()
+                    && existing.launch_id() == old.id
+                    && old.door_top == Some(existing.state_id())
+                {
                     self.write(w, top, Block::Air);
                     // A piston beside the upper half is two cells from the
                     // lower one. It only retries on a direct neighbor change.
@@ -412,7 +421,7 @@ impl Machines {
                 }
             }
         }
-        if is_device(tag(b)) {
+        if is_device(tag(b)) && !b.is_upper_door() {
             let mut node = Node::new(b);
             node.facing = NEIGHBORS[aim_index(look)];
             if let Some(oriented) = b.aimed_device(look)
@@ -474,7 +483,22 @@ impl Machines {
         }
     }
     pub fn interact(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
+        self.interact_from(w, p, time, None)
+    }
+
+    pub fn interact_from(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        time: u64,
+        feet: Option<[f32; 3]>,
+    ) -> bool {
         let hit = read(w, p);
+        if let Some((other, expected)) = hit.door_partner(p)
+            && read(w, other) != expected
+        {
+            return false;
+        }
         let (p, block) = if hit.is_upper_door() {
             // Before neighbor cleanup, a partial door can stand above an
             // unrelated device. Only its own lower half may receive Use.
@@ -497,10 +521,26 @@ impl Machines {
         if !matches!(id, 64 | 69 | 77 | 93 | 96 | 107) {
             return false;
         }
-        let n = self
-            .nodes
-            .entry(p)
-            .or_insert_with(|| Node::new(Block::from_launch_id(id).unwrap()));
+        if id == 107
+            && !block.is_open_gate()
+            && let Some(feet) = feet
+        {
+            let axis = if block.rotation().is_multiple_of(2) {
+                2
+            } else {
+                0
+            };
+            let dist = p[axis] as f32 + 0.5 - feet[axis];
+            if dist != 0. {
+                let mut view = [0.; 3];
+                view[axis] = dist;
+                let turned = block.facing(view);
+                if turned != block {
+                    self.write(w, p, turned);
+                }
+            }
+        }
+        let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
         match id {
             // A hand action changes the door itself. It lasts until the
             // next power edge, even if the current input is held high.

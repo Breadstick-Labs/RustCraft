@@ -74,22 +74,21 @@ impl Machines {
 
     pub(super) fn door(&mut self, w: &mut World, p: Cell, id: u16, open: bool, time: u64) {
         let base = read(w, p);
+        let pair = base.door_partner(p);
+        if base.is_upper_door() || pair.is_some_and(|(top, expected)| read(w, top) != expected) {
+            return;
+        }
         let next = base.door_state(false, open);
         if next != base {
-            let sound = match id {
-                64 => DeviceSound::WoodDoor(open),
-                71 => DeviceSound::IronDoor(open),
-                96 => DeviceSound::Hatch(open),
-                107 => DeviceSound::Gate(open),
-                _ => unreachable!(),
-            };
+            debug_assert_eq!(base.launch_id(), id);
+            let sound = DeviceSound::fixture(base, open);
             self.emit(time, p, sound);
         }
         self.write(w, p, next);
-        if matches!(id, 64 | 71) {
-            let top = offset(p, [0, 1, 0], 1);
-            if read(w, top).is_upper_door() {
-                self.write(w, top, base.door_state(true, open));
+        if let Some((top, expected)) = next.door_partner(p) {
+            self.write(w, top, expected);
+            if let Some(n) = self.nodes.get_mut(&p) {
+                n.door_top = Some(expected.state_id());
             }
         }
     }
@@ -98,7 +97,7 @@ impl Machines {
         b.is_fluid()
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180)
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 203)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -124,6 +123,16 @@ impl Machines {
             )
     }
 
+    fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
+        if let Some((other, expected)) = block.door_partner(p)
+            && read(w, other) == expected
+        {
+            self.remove_node(other);
+            self.write(w, other, Block::Air);
+            self.wake(other);
+        }
+    }
+
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell) {
         let b = read(w, from);
         // A piston head or another block can fill the gap in the same
@@ -138,6 +147,7 @@ impl Machines {
                 let block = read(w, at);
                 let face = block.support().or_else(|| self.control_face(at, block));
                 if face.is_some_and(|face| offset(at, face, 1) == from) {
+                    self.release_pair(w, at, block);
                     self.write(w, at, Block::Air);
                     self.edit(w, at, [0.; 3], [0, -1, 0]);
                     self.effects.push(Effect::Unmounted { at, block });
@@ -216,6 +226,7 @@ impl Machines {
                 return false;
             }
             if let Some((at, block)) = displaced {
+                self.release_pair(w, at, block);
                 self.remove_node(at);
                 self.effects.push(Effect::PistonDisplaced {
                     at,

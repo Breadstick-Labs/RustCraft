@@ -1,0 +1,206 @@
+//! Decode the original oak poses before indexing appended wood species.
+//! The low bits retain the same part and swing order as the original tables.
+use super::Block;
+use Block::*;
+
+impl Block {
+    pub(super) fn fixture_kind(self) -> Option<u8> {
+        Some(match self.launch_id() {
+            85 => self.fence_slot() / 2,
+            107 => self.gate_slot() / 8,
+            64 => self.door_slot() / 32,
+            96 => self.hatch_slot() / 32,
+            _ => return None,
+        } as u8)
+    }
+
+    const fn fence_slot(self) -> usize {
+        if self as u16 == Fence as u16 {
+            0
+        } else {
+            self as usize - WetOakFence as usize + 1
+        }
+    }
+    pub(super) const fn wood_fence(kind: usize, wet: bool) -> Self {
+        let slot = kind * 2 + wet as usize;
+        if slot == 0 {
+            Fence
+        } else {
+            Self::ALL[WetOakFence as usize + slot - 1]
+        }
+    }
+    pub(super) const fn gate_slot(self) -> usize {
+        match self {
+            FenceGate => 0,
+            OpenGate => 1,
+            CrossGate => 2,
+            OpenCrossGate => 3,
+            _ => self as usize - OakGateSouth as usize + 4,
+        }
+    }
+    pub(super) const fn gate(kind: usize, turn: usize, open: bool) -> Self {
+        let slot = 8 * kind + (turn % 4) * 2 + open as usize;
+        if slot < 4 {
+            [FenceGate, OpenGate, CrossGate, OpenCrossGate][slot]
+        } else {
+            Self::ALL[OakGateSouth as usize + slot - 4]
+        }
+    }
+    pub(super) const fn door_slot(self) -> usize {
+        match self {
+            WoodDoor => 0,
+            OpenWoodDoor => 1,
+            UpperWoodDoor => 2,
+            UpperOpenWoodDoor => 3,
+            WoodDoorEast
+            | OpenWoodDoorEast
+            | UpperWoodDoorEast
+            | UpperOpenWoodDoorEast
+            | WoodDoorSouth
+            | OpenWoodDoorSouth
+            | UpperWoodDoorSouth
+            | UpperOpenWoodDoorSouth
+            | WoodDoorWest
+            | OpenWoodDoorWest
+            | UpperWoodDoorWest
+            | UpperOpenWoodDoorWest => self as usize - WoodDoorEast as usize + 4,
+            _ => self as usize - OakLeftDoorNorth as usize + 16,
+        }
+    }
+    pub(super) const fn wood_door(
+        kind: usize,
+        turn: usize,
+        left: bool,
+        upper: bool,
+        open: bool,
+    ) -> Self {
+        let slot =
+            kind * 32 + left as usize * 16 + (turn % 4) * 4 + upper as usize * 2 + open as usize;
+        match slot {
+            0..=3 => [WoodDoor, OpenWoodDoor, UpperWoodDoor, UpperOpenWoodDoor][slot],
+            4..=15 => Self::ALL[WoodDoorEast as usize + slot - 4],
+            _ => Self::ALL[OakLeftDoorNorth as usize + slot - 16],
+        }
+    }
+    pub const fn left_hinge(self) -> bool {
+        self.launch_id() == 64 && self.door_slot() & 16 != 0
+    }
+    pub fn with_hinge(self, left: bool) -> Self {
+        if self.launch_id() == 64 {
+            Self::wood_door(
+                self.door_slot() / 32,
+                self.rotation(),
+                left,
+                self.is_upper_door(),
+                self.is_open_door(),
+            )
+        } else {
+            self
+        }
+    }
+    /// Read-only view for clients without species and hinge metadata.
+    /// Preserve actual panel, swing and axis geometry. An upper horizontal
+    /// hatch has no historical counterpart, so project a solid barrier.
+    pub fn old_fixture(self) -> Option<Self> {
+        let turn = self.rotation();
+        Some(match self.launch_id() {
+            64 => {
+                let flip = usize::from(self.is_open_door() && self.left_hinge()) * 2;
+                Self::wood_door(
+                    0,
+                    turn + flip,
+                    false,
+                    self.is_upper_door(),
+                    self.is_open_door(),
+                )
+            }
+            85 => Self::Fence,
+            96 if self.is_upper_hatch() && !self.is_open_trapdoor() => Self::Stone,
+            96 => Self::hatch(0, turn, false, self.is_open_trapdoor(), false),
+            107 => Self::gate(0, turn % 2, self.is_open_gate()),
+            _ => return None,
+        })
+    }
+
+    /// Horizontal edge occupied by a closed door or open hatch, or
+    /// the direction toward which a gate opens.
+    pub fn fixture_side(self) -> Option<[i32; 3]> {
+        matches!(self.launch_id(), 64 | 71 | 96 | 107)
+            .then(|| [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][self.rotation()])
+    }
+    /// Keep a damaged save from erasing a different door or a replacement.
+    pub fn door_partner(self, [x, y, z]: [i32; 3]) -> Option<([i32; 3], Self)> {
+        if !matches!(self.launch_id(), 64 | 71) {
+            return None;
+        }
+        let upper = self.is_upper_door();
+        Some((
+            [x, y + if upper { -1 } else { 1 }, z],
+            self.door_state(!upper, self.is_open_door()),
+        ))
+    }
+    pub(super) const fn hatch_slot(self) -> usize {
+        match self {
+            Trapdoor => 0,
+            OpenTrapdoor => 1,
+            TrapdoorNorth | OpenTrapdoorNorth | TrapdoorEast | OpenTrapdoorEast | TrapdoorSouth
+            | OpenTrapdoorSouth | TrapdoorWest | OpenTrapdoorWest => {
+                self as usize - TrapdoorNorth as usize
+            }
+            _ => self as usize - UpperOakTrapdoorNorth as usize + 8,
+        }
+    }
+    pub(super) const fn hatch(
+        kind: usize,
+        turn: usize,
+        upper: bool,
+        open: bool,
+        wet: bool,
+    ) -> Self {
+        let slot =
+            kind * 32 + wet as usize * 16 + upper as usize * 8 + (turn % 4) * 2 + open as usize;
+        if slot < 8 {
+            Self::ALL[TrapdoorNorth as usize + slot]
+        } else {
+            Self::ALL[UpperOakTrapdoorNorth as usize + slot - 8]
+        }
+    }
+    pub const fn is_upper_hatch(self) -> bool {
+        self.launch_id() == 96 && self.hatch_slot() & 8 != 0
+    }
+    pub fn upper_hatch(self, upper: bool) -> Self {
+        self.mounted_hatch(self.rotation(), upper)
+    }
+    pub fn mounted_hatch(self, turn: usize, upper: bool) -> Self {
+        if self.launch_id() != 96 {
+            return self;
+        }
+        Self::hatch(
+            self.hatch_slot() / 32,
+            turn,
+            upper,
+            self.is_open_trapdoor(),
+            self.wet_fixture(),
+        )
+    }
+    pub(crate) const fn wet_fixture(self) -> bool {
+        match self.launch_id() {
+            85 => self.fence_slot() & 1 != 0,
+            96 => self.hatch_slot() & 16 != 0,
+            _ => false,
+        }
+    }
+    pub(super) fn fixture_water(self, wet: bool) -> Self {
+        match self.launch_id() {
+            85 => Self::wood_fence(self.fence_slot() / 2, wet),
+            96 if self.wet_fixture() != wet => Self::hatch(
+                self.hatch_slot() / 32,
+                self.rotation(),
+                self.is_upper_hatch(),
+                self.is_open_trapdoor(),
+                wet,
+            ),
+            _ => self,
+        }
+    }
+}

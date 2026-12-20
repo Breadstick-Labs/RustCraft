@@ -73,11 +73,6 @@ impl Block {
         Self::WallTorchSouth,
         Self::WallTorchWest,
     ];
-    const GATES: [[Self; 2]; 2] = [
-        [Self::FenceGate, Self::OpenGate],
-        [Self::CrossGate, Self::OpenCrossGate],
-    ];
-
     // Red used item metadata 0 before beds could be dyed. Swap it with
     // white so all other colors line up with the wool and dye palette.
     pub const fn bed_wool(metadata: u8) -> u8 {
@@ -129,12 +124,6 @@ impl Block {
             self
         }
     }
-    const HATCHES: [[Self; 2]; 4] = [
-        [Self::TrapdoorNorth, Self::OpenTrapdoorNorth],
-        [Self::TrapdoorEast, Self::OpenTrapdoorEast],
-        [Self::TrapdoorSouth, Self::OpenTrapdoorSouth],
-        [Self::TrapdoorWest, Self::OpenTrapdoorWest],
-    ];
     pub fn is_bed_head(self) -> bool {
         self.launch_id() == 26 && self.bed_offset() % 2 == 1
     }
@@ -152,13 +141,20 @@ impl Block {
             Self::bed_state(self.variant() as usize, turn, !head),
         ))
     }
-    pub fn is_open_trapdoor(self) -> bool {
-        self.launch_id() == 96
-            && (self == Self::OpenTrapdoor || Self::HATCHES.iter().any(|row| row[1] == self))
+    pub const fn is_open_trapdoor(self) -> bool {
+        self.launch_id() == 96 && self.hatch_slot() & 1 != 0
+    }
+    /// Direction of the occupied face in the open position.
+    pub fn hatch_side(self) -> Option<[i32; 3]> {
+        (self.launch_id() == 96).then(|| SIDES[self.rotation()])
     }
 
     fn door(self) -> Option<(usize, usize)> {
-        if !matches!(self.launch_id(), 64 | 71) {
+        if self.launch_id() == 64 {
+            let slot = self.door_slot();
+            return Some(((slot / 4) % 4, slot % 4));
+        }
+        if self.launch_id() != 71 {
             return None;
         }
         Self::DOORS
@@ -195,11 +191,23 @@ impl Block {
         if self.launch_id() == 26 {
             return Self::bed_state(self.variant() as usize, turn, self.is_bed_head());
         }
+        if self.launch_id() == 64 {
+            return Self::wood_door(
+                self.door_slot() / 32,
+                turn,
+                self.left_hinge(),
+                self.is_upper_door(),
+                self.is_open_door(),
+            );
+        }
         if let Some((row, part)) = self.door() {
             return Self::DOORS[row / 4 * 4 + turn][part];
         }
         if self.launch_id() == 107 {
-            return Self::GATES[turn % 2][usize::from(self.is_open_gate())];
+            return Self::gate(self.gate_slot() / 8, turn, self.is_open_gate());
+        }
+        if self.launch_id() == 96 {
+            return self.mounted_hatch(turn, self.is_upper_hatch());
         }
         self
     }
@@ -237,7 +245,13 @@ impl Block {
         let row = match self.launch_id() {
             50 => Self::LIGHTS,
             65 => Self::LADDERS,
-            96 => Self::HATCHES.map(|pair| pair[usize::from(self.is_open_trapdoor())]),
+            96 => {
+                let turn = SIDES
+                    .iter()
+                    .position(|&d| d == offset)
+                    .unwrap_or(self.rotation());
+                return Some(self.mounted_hatch(turn, offset[1] > 0));
+            }
             _ => return Some(self),
         };
         SIDES.iter().position(|&d| d == offset).map(|i| row[i])
@@ -253,9 +267,6 @@ impl Block {
                 _ => [0, 1, 0],
             }),
             50 | 65 => Some(SIDES[self.rotation()]),
-            96 if !matches!(self, Self::Trapdoor | Self::OpenTrapdoor) => {
-                Some(SIDES[self.rotation()])
-            }
             _ => None,
         }
     }
@@ -266,29 +277,41 @@ impl Block {
                 .position(|pair| pair.contains(&self))
                 .unwrap_or(2),
             26 => self.bed_offset() % 8 / 2,
-            96 => Self::HATCHES
-                .iter()
-                .position(|pair| pair.contains(&self))
-                .unwrap_or(0),
+            96 => self.hatch_slot() / 2 % 4,
             50 => Self::LIGHTS.iter().position(|&b| b == self).unwrap_or(0),
             65 => Self::LADDERS.iter().position(|&b| b == self).unwrap_or(0),
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
-            107 => usize::from(Self::GATES[1].contains(&self)),
+            107 => self.gate_slot() / 2 % 4,
             149 => self.stonecutter_turn(),
             178 => self.button_pose() % 4,
             _ => 0,
         }
     }
     pub(crate) fn door_state(self, upper: bool, open: bool) -> Self {
+        if self.launch_id() == 64 {
+            return Self::wood_door(
+                self.door_slot() / 32,
+                self.rotation(),
+                self.left_hinge(),
+                upper,
+                open,
+            );
+        }
         if let Some((i, _)) = self.door() {
             return Self::DOORS[i][usize::from(upper) * 2 + usize::from(open)];
         }
         if self.launch_id() == 107 {
-            return Self::GATES[self.rotation()][usize::from(open)];
+            return Self::gate(self.gate_slot() / 8, self.rotation(), open);
         }
         if self.launch_id() == 96 {
-            if let Some(pair) = Self::HATCHES.iter().find(|pair| pair.contains(&self)) {
-                return pair[usize::from(open)];
+            if !matches!(self, Self::Trapdoor | Self::OpenTrapdoor) {
+                return Self::hatch(
+                    self.hatch_slot() / 32,
+                    self.rotation(),
+                    self.is_upper_hatch(),
+                    open,
+                    self.wet_fixture(),
+                );
             }
             return if open {
                 Self::OpenTrapdoor
@@ -325,6 +348,6 @@ impl Block {
         self.door().is_some_and(|(_, part)| part % 2 == 1)
     }
     pub fn is_open_gate(self) -> bool {
-        matches!(self, Self::OpenGate | Self::OpenCrossGate)
+        self.launch_id() == 107 && self.gate_slot() & 1 != 0
     }
 }

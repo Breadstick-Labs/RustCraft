@@ -112,6 +112,8 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         192 => [112, 2, 0],
         193 => [0, 124, 0],
         194 => [127, 178, 56],
+        208 => [229, 229, 51],
+        209 => [0, 124, 0],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -179,7 +181,10 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
-                    5 | 17 | 151..=153 => wood_ink(b),
+                    203 => 209,
+                    204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
+                    5 | 64 | 85 | 96 | 107 | 204 | 205 => b.wood_kind().unwrap().ink,
+                    17 | 151..=153 => wood_ink(b),
                     154 | 155 => WOOD_START + 1,
                     156 => 144 + 9,
                     157 => match b.variant() {

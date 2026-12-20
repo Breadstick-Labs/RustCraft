@@ -17,10 +17,11 @@ fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
 /// Only fragile blocks can be harvested by a flood. Signs, doors, reeds,
 /// rails, ladders and permanent structures still hold back a stream.
 pub(crate) fn washable(b: Block) -> bool {
-    !b.propagule()
-        && matches!(b.launch_id(),
-            6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 111 | 115 | 158 | 171 | 180
-        )
+    b == Block::BambooShoot
+        || !b.propagule()
+            && matches!(b.launch_id(),
+                6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 111 | 115 | 158 | 171 | 180
+            )
 }
 
 /// Score all four exits together. The first step and four further steps

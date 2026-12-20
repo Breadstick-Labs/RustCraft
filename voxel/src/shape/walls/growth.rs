@@ -47,8 +47,8 @@ impl WallGrowth {
                 continue;
             }
             let b = read(p);
-            if i < 4 && matches!(b.launch_id(), 101 | 102 | 160) {
-                if block.is_wall() {
+            if i < 4 && matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160) {
+                if block.is_wall() || matches!(b.launch_id(), 85 | 113) {
                     let old = resolve(b, p, true, &mut read);
                     let new = resolve(b, p, true, |q| if q == at { block } else { read(q) });
                     out.arms[i] = added_arm(old, new, i);

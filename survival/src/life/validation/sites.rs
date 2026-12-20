@@ -50,6 +50,7 @@ fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
         Generator::MasonVillages,
         Generator::Woodlands,
         Generator::Quarry,
+        Generator::Bamboo,
     ] {
         for (seed, p, source) in SITES {
             let mut w = World::with_generator(seed, generator);

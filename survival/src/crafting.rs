@@ -75,10 +75,12 @@ impl Ingredient {
             && stack.count > 0
             && match self.kind {
                 Match::Exact => stack.meta == self.stack.meta,
-                Match::Any if self.stack.id == 5 => stack.meta < 12,
+                Match::Any if self.stack.id == 5 => {
+                    rustcraft_voxel::wood::get(stack.meta).is_some()
+                }
                 Match::Any => true,
                 Match::Charcoal => stack.meta < 10,
-                Match::MixedPlanks => stack.meta < 12,
+                Match::MixedPlanks => rustcraft_voxel::wood::get(stack.meta).is_some(),
                 Match::RedSandstone { cut } => {
                     matches!(stack.meta, 1 | 2) || (cut && stack.meta == 3)
                 }

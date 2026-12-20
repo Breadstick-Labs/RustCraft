@@ -166,7 +166,7 @@ impl Life {
             Command::CreativeAssign(index, slot)
                 if actor.mode == Mode::Creative && matches!(actor.station, Station::Pack) =>
             {
-                if let Some(stack) = crate::creative::stack(index as usize)
+                if let Some(stack) = actor.item_set.palette(index as usize)
                     && let Some(place) = actor.pack.items.belt.get_mut(usize::from(slot))
                 {
                     *place = Some(stack);
@@ -175,7 +175,7 @@ impl Life {
             Command::CreativePick(index, secondary)
                 if actor.mode == Mode::Creative && matches!(actor.station, Station::Pack) =>
             {
-                if let Some(stack) = crate::creative::stack(index as usize) {
+                if let Some(stack) = actor.item_set.palette(index as usize) {
                     let cursor = &mut actor.pack.cursor;
                     *cursor = match *cursor {
                         None => Some(Stack { count: 1, ..stack }),
@@ -195,12 +195,14 @@ impl Life {
             Command::Spread(targets) => {
                 // Recheck live contents. Another player may have filled or
                 // replaced a destination since the gesture began.
+                let items = actor.item_set;
                 let mut cursor = actor.pack.cursor;
                 for (bit, slot) in Spread::addresses() {
                     let Some(held) = cursor else { break };
                     if targets.0 & bit != 0
                         && let Some(dest) = self.slot(actor, slot)
                         && let Some(next) = targets.placement(slot, held, *dest)
+                        && items.allows(next)
                     {
                         *dest = Some(next);
                         if !targets.is_creative() {
@@ -262,6 +264,7 @@ impl Life {
         let Some(mut source) = self.slot(actor, from).copied() else {
             return;
         };
+        let items = actor.item_set;
         let Some(target) = self.slot(actor, to) else {
             return;
         };
@@ -272,7 +275,7 @@ impl Life {
         if swap {
             std::mem::swap(&mut source, target);
         } else if source.is_some() {
-            Pack::transfer(&mut source, target, false);
+            Pack::transfer_for(items, &mut source, target, false);
         }
         let destination = *target;
         // Either direction can withdraw during a swap. Moving between
@@ -304,6 +307,14 @@ impl Life {
         match (slot, &actor.station) {
             (Slot::CraftResult, Station::Pack | Station::Table(_)) => {
                 let table = matches!(actor.station, Station::Table(_));
+                if !actor.item_set.supports_joinery()
+                    && pack
+                        .grid
+                        .result(table)
+                        .is_some_and(|s| !actor.item_set.allows(s))
+                {
+                    return;
+                }
                 if let Some(out) = pack.grid.take_result(table, dest) {
                     actor.journal.crafted(out.id, out.count);
                 }
@@ -331,6 +342,9 @@ impl Life {
                 let Some(first) = pack.grid.result(table) else {
                     return;
                 };
+                if !actor.item_set.allows(first) {
+                    return;
+                }
                 for _ in 0..64 {
                     if pack.grid.result(table) != Some(first)
                         || pack.grid.collect(table, &mut pack.items).is_none()
@@ -365,9 +379,10 @@ impl Life {
         let Some(Some(stack)) = self.slot(actor, from).copied() else {
             return;
         };
+        let items = actor.item_set;
         let mut carried = Some(stack);
         if !matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
-            carried = actor.pack.items.insert(stack);
+            carried = actor.pack.items.insert_for(items, stack);
             if shared(from) {
                 actor.journal.withdrawn(Some(stack), carried);
             }
@@ -407,7 +422,7 @@ impl Life {
                         && target.is_none() == empty
                         && target.is_none_or(|s| s.matches(stack))
                     {
-                        Pack::transfer(&mut carried, target, false);
+                        Pack::transfer_for(items, &mut carried, target, false);
                     }
                 }
             }

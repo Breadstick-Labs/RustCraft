@@ -2,7 +2,8 @@
 //! decoder accepting a prefix would mask an accidental protocol change.
 use super::*;
 use crate::{
-    ELIXIR_PROTOCOL, FISH_PROTOCOL, QUARRY_PROTOCOL, Request, TIMBER_PROTOCOL, WALL_PROTOCOL,
+    ELIXIR_PROTOCOL, FISH_PROTOCOL, JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, TIMBER_PROTOCOL,
+    WALL_PROTOCOL,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
@@ -59,7 +60,8 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (ELIXIR_PROTOCOL, ItemSet::Current),
+        (JOINERY_PROTOCOL, ItemSet::Current),
+        (ELIXIR_PROTOCOL, ItemSet::Elixirs),
         (QUARRY_PROTOCOL, ItemSet::Quarry),
         (TIMBER_PROTOCOL, ItemSet::Timber),
         (FISH_PROTOCOL, ItemSet::Fish),
@@ -72,20 +74,33 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         assert_eq!(crate::supports_horses(wire), set.supports_horses());
         assert!(crate::supports_emeralds(wire));
         assert_eq!(
+            crate::supports_elixirs(wire),
+            matches!(wire, ELIXIR_PROTOCOL | JOINERY_PROTOCOL)
+        );
+        assert_eq!(set.supports_elixirs(), crate::supports_elixirs(wire));
+        assert_eq!(set.supports_joinery(), wire == JOINERY_PROTOCOL);
+        assert_eq!(
             crate::supports_quarry(wire),
-            matches!(wire, QUARRY_PROTOCOL | ELIXIR_PROTOCOL)
+            matches!(wire, QUARRY_PROTOCOL | ELIXIR_PROTOCOL | JOINERY_PROTOCOL)
         );
         assert_eq!(
             set.supports_timber(),
-            matches!(wire, TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL)
+            matches!(
+                wire,
+                TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL | JOINERY_PROTOCOL
+            )
         );
         for stack in rustcraft_survival::creative::search("")
             .map(|(_, s, _)| s)
-            .filter(|s| s.is_quarry() || s.timber_item())
+            .filter(|s| s.is_joinery() || s.elixir_item() || s.is_quarry() || s.timber_item())
         {
             assert_eq!(
                 set.allows(stack),
-                if stack.is_quarry() {
+                if stack.is_joinery() {
+                    set.supports_joinery()
+                } else if stack.elixir_item() {
+                    set.supports_elixirs()
+                } else if stack.is_quarry() {
                     crate::supports_quarry(wire)
                 } else {
                     set.supports_timber()
@@ -97,7 +112,11 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
             set.supports_fish(),
             matches!(
                 wire,
-                FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL
+                FISH_PROTOCOL
+                    | TIMBER_PROTOCOL
+                    | QUARRY_PROTOCOL
+                    | ELIXIR_PROTOCOL
+                    | JOINERY_PROTOCOL
             )
         );
         for meta in 0..=8 {
@@ -114,6 +133,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     ItemSet::Walls
                         | ItemSet::Fish
                         | ItemSet::Timber
+                        | ItemSet::Elixirs
                         | ItemSet::Quarry
                         | ItemSet::Current
                 )
@@ -127,6 +147,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | ItemSet::Walls
                     | ItemSet::Fish
                     | ItemSet::Timber
+                    | ItemSet::Elixirs
                     | ItemSet::Quarry
                     | ItemSet::Current
             )
@@ -139,7 +160,11 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                 set.allows(stack),
                 matches!(
                     wire,
-                    FISH_PROTOCOL | TIMBER_PROTOCOL | QUARRY_PROTOCOL | ELIXIR_PROTOCOL
+                    FISH_PROTOCOL
+                        | TIMBER_PROTOCOL
+                        | QUARRY_PROTOCOL
+                        | ELIXIR_PROTOCOL
+                        | JOINERY_PROTOCOL
                 ),
                 "{stack:?}"
             );

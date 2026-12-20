@@ -119,6 +119,7 @@ impl Life {
             return true;
         }
         if a.item_set.supports_timber()
+            && (!soil.is_joinery() || a.item_set.supports_joinery())
             && kind == crate::EquipmentKind::Axe
             && let Some(bare) = soil.stripped()
             && self.change(w, h, bare)
@@ -145,20 +146,16 @@ impl Life {
             out.changed = Some(h);
             return true;
         }
+        let occupants = FarmOccupants {
+            players: &self.growth_players,
+            entities: &self.entities,
+            user: Some(aim.feet),
+        };
         if id == 351
+            && (!soil.is_joinery() || a.item_set.supports_joinery())
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
-            && (self.environment.fertilize_at(w, self.time, h)
-                || self.environment.grow_tree(
-                    w,
-                    self.time,
-                    h,
-                    soil,
-                    FarmOccupants {
-                        players: &self.growth_players,
-                        entities: &self.entities,
-                        user: Some(aim.feet),
-                    },
-                ))
+            && (self.environment.feed_near(w, self.time, h, occupants)
+                || self.environment.grow_tree(w, self.time, h, soil, occupants))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
             a.journal.use_item(id);

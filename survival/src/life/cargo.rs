@@ -48,10 +48,55 @@ fn restore_cargo(tagged: bool) -> impl Fn(u16, u64, u8) -> Result<u64, &'static 
     }
 }
 
+// Chest carts also store raw voxel tuples. Preserve the map for ordinary
+// legacy cargo, including all pre-joinery carts.
+fn new_cargo(fleet: &Fleet) -> Vec<(u16, u64)> {
+    let mut ids: Vec<_> = fleet
+        .stored_stacks()
+        .map(|(id, meta, count)| Stack { id, meta, count })
+        .filter(|s| s.is_joinery())
+        .map(|s| (s.id, s.meta))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+pub(super) fn serialize_fleet<S: Serializer>(
+    fleet: &Fleet,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    if serializer.is_human_readable() {
+        let ids = new_cargo(fleet);
+        if !ids.is_empty() {
+            return (TAG, fleet, ids).serialize(serializer);
+        }
+    }
+    fleet.serialize(serializer)
+}
+
 pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Fleet, D::Error> {
-    let mut fleet = Fleet::deserialize(de)?;
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Guarded((String, Fleet, Vec<(u16, u64)>)),
+        Original(Fleet),
+    }
+    let (mut fleet, tagged) = if de.is_human_readable() {
+        match Stored::deserialize(de)? {
+            Stored::Guarded((tag, fleet, ids)) => {
+                if tag != TAG || ids.is_empty() || ids != new_cargo(&fleet) {
+                    return Err(D::Error::custom("invalid cart cargo identities"));
+                }
+                (fleet, true)
+            }
+            Stored::Original(fleet) => (fleet, false),
+        }
+    } else {
+        (Fleet::deserialize(de)?, false)
+    };
     fleet
-        .try_migrate_item_metadata(restore_cargo(false))
+        .try_migrate_item_metadata(restore_cargo(tagged))
         .map_err(D::Error::custom)?;
     Ok(fleet)
 }
@@ -422,5 +467,47 @@ mod acceptance {
             assert!(reloaded.machines.take_spills().is_empty());
             assert!(serde_json::to_value(reloaded).unwrap()["machines"].is_object());
         }
+    }
+
+    #[test]
+    fn joinery_cargo_guards_apply_to_single_variants_and_combined_oak_doors() {
+        use super::{Fleet, TAG};
+        use rustcraft_voxel::vehicles::VehicleKind;
+        use serde_json::{from_value, to_value};
+        let mut w = World::new(222);
+        let mut l = Life::default();
+        w.set(8, 115, 8, Block::Stone);
+        w.set(8, 116, 8, Block::Rail);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        let cart = l
+            .fleet
+            .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+            .unwrap();
+        for (index, (id, meta)) in [(324, 0), (324, 0), (85, 7), (204, 1), (5, 12)]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(l.fleet.store(cart, id, meta, 64));
+            assert!(l.machines.load_dispenser(&mut w, AT, id, meta, 64));
+            let data = to_value(&l).unwrap();
+            assert_eq!(
+                to_value(from_value::<Life>(data.clone()).unwrap()).unwrap(),
+                data
+            );
+            for field in ["fleet", "machines"] {
+                if index == 0 {
+                    assert!(data[field].is_object());
+                    continue;
+                }
+                assert_eq!(data[field][0], TAG);
+                let mut corrupt = data.clone();
+                corrupt[field][2].as_array_mut().unwrap().pop();
+                assert!(from_value::<Life>(corrupt).is_err());
+            }
+        }
+        let mut data = to_value(&l).unwrap();
+        assert!(from_value::<Fleet>(data["fleet"].clone()).is_err());
+        data["fleet"][1]["crafts"][0]["cargo"][0][2] = serde_json::json!(65);
+        assert!(from_value::<Life>(data).is_err());
     }
 }

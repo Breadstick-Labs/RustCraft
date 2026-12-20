@@ -18,10 +18,7 @@ impl std::fmt::Display for Durability {
     }
 }
 
-const WOOD: [&str; 12] = [
-    "Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Mangrove", "Cherry", "Pale Oak",
-    "Poplar", "Crimson", "Warped",
-];
+use rustcraft_voxel::wood;
 
 fn elixir(s: Stack) -> String {
     use crate::alchemy::{Delivery, Formula, Grade, Kind};
@@ -175,6 +172,9 @@ pub(crate) fn variant_name(s: Stack) -> String {
     }
     let base = match s.id {
         5 => "Planks",
+        64 if s.meta != 0 => "Door Block",
+        324 => "Door",
+        204 if s.meta == 1 => return "Block of Stripped Bamboo".into(),
         137 | 138 => "Slab",
         140 | 141 => "Stairs",
         _ => item(s.id).map_or("?", |it| it.name),
@@ -191,7 +191,8 @@ pub(crate) fn variant_name(s: Stack) -> String {
     }
     let meta = s.meta as usize & 15;
     if matches!(s.id, 17 | 151..=153)
-        && let Some(species) = WOOD.get(meta)
+        && s.meta < 12
+        && let Some(species) = wood::get(s.meta).map(|k| k.name)
     {
         let stripped = if matches!(s.id, 151 | 153) {
             "Stripped "
@@ -313,7 +314,10 @@ pub(crate) fn variant_name(s: Stack) -> String {
         18 if meta == 9 => "Yellow Poplar",
         18 if meta == 10 => "Orange Poplar",
         18 if meta == 11 => "Red Poplar",
-        5 | 6 | 17 | 18 | 138 | 141 => WOOD.get(meta).copied().unwrap_or(""),
+        138 | 141 if s.meta == 13 => "Bamboo Mosaic",
+        64 if s.meta != 0 => wood::get(s.meta).map_or("", |k| k.name),
+        5 | 85 | 96 | 107 | 138 | 141 | 324 => wood::get(s.meta).map_or("", |k| k.name),
+        6 | 17 | 18 if s.meta < 12 => wood::get(s.meta).map_or("", |k| k.name),
         98 if meta == 1 => "Mossy",
         98 if meta == 2 => "Cracked",
         263 if meta == 1 => return "Charcoal".into(),

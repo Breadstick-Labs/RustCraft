@@ -3,6 +3,7 @@
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::VecDeque;
+mod bamboo;
 mod fungi;
 
 const UP: Cell = [0, 1, 0];
@@ -22,6 +23,10 @@ fn garden_soil(b: Block) -> bool {
 pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
     let soil = add(p, DOWN);
     match b {
+        b if b.launch_id() == 203 => {
+            let ground = get(w, soil);
+            ground.bamboo_soil() || ground.launch_id() == 203
+        }
         Block::SugarCane => {
             let ground = get(w, soil);
             ground == b
@@ -402,7 +407,9 @@ impl Environment {
             self.uproot(w, t, p, b);
             return;
         }
-        if b.nylium() {
+        if b.launch_id() == 203 {
+            self.tick_bamboo(w, t, hour, p, occupants);
+        } else if b.nylium() {
             let roof = get(w, above);
             if roof == Block::SnowLayer
                 || (!roof.is_fluid() && rustcraft_voxel::lighting::opacity(roof) == 15)

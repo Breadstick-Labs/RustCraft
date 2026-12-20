@@ -90,7 +90,9 @@ pub(crate) fn digging_with(
         14 => (300, Tool::Pick, 3, 14),
         15 => (300, Tool::Pick, 2, 15),
         16 => (300, Tool::Pick, 1, 263),
-        17 | 151..=153 => (200, Tool::Axe, 0, block),
+        17 | 151..=153 | 204 | 205 => (200, Tool::Axe, 0, block),
+        203 if material == Block::BambooShoot => (100, Tool::None, 0, 203),
+        203 => (100, Tool::Axe, 0, 203),
         154 => (70, Tool::Axe, 0, block),
         155 => (70, Tool::Shovel, 0, block),
         156 => (50, Tool::Shovel, 0, block),
@@ -273,7 +275,12 @@ pub(crate) fn digging_with(
     }
     // Work = hardness × (30 or 100) × 50. Keep both independent 1/5
     // penalties exact even as the actor changes environment mid-swing.
-    let required = hardness as u32 * if can_collect { 15 } else { 50 };
+    let required = if block == 203 && blade {
+        // Sword cuts stay instantaneous while swimming or airborne.
+        0
+    } else {
+        hardness as u32 * if can_collect { 15 } else { 50 }
+    };
     let per_tick = speed * if underwater { 1 } else { 5 } * if grounded { 5 } else { 1 };
     let drop = (can_collect && drop != 0 && !matches!(material.hanging_propagule(), Some(0..=3)))
         .then_some(Stack {
@@ -286,6 +293,7 @@ pub(crate) fn digging_with(
             {
                 1 // Cobbled deepslate
             } else if material.is_wall()
+                || matches!(block, 5 | 64 | 85 | 96 | 107 | 204)
                 || material.stair().is_some()
                 || material.slab().is_some()
                 || (drop == block && (material.is_quarry() || matches!(block, 6 | 157 | 158)))
@@ -316,4 +324,30 @@ fn efficiency_adds_to_preferred_tool_speed_before_rounding() {
     assert_eq!(rate.required.div_ceil(rate.per_tick), 3); // ceil(45 / (8 + 10))
     let wrong_tool = digging_state(rustcraft_voxel::Block::Stone, 277, 3, false, true).unwrap();
     assert_eq!(wrong_tool.required.div_ceil(wrong_tool.per_tick), 150);
+}
+
+#[test]
+fn joinery_preserves_portable_species_and_bamboo_swords_cut_in_one_tick() {
+    use rustcraft_voxel::Block;
+    for &b in Block::ALL {
+        if !b.is_joinery() {
+            continue;
+        }
+        let plain = harvest_state(b, 0, false, true).unwrap();
+        let axe = harvest_state(b, 279, false, true).unwrap();
+        let pick = harvest_state(b, 278, false, true).unwrap();
+        let mut drop = crate::placement::pick(b).unwrap();
+        if b.is_double_slab() {
+            drop.count = 2;
+        }
+        assert_eq!(plain.drop, Some(drop), "{b:?}");
+        assert_eq!(pick.ticks, plain.ticks, "{b:?}");
+        assert_eq!(axe.ticks < plain.ticks, b != Block::BambooShoot, "{b:?}");
+        if b.launch_id() == 203 {
+            assert_eq!(plain.ticks, 30);
+            for sword in [268, 272, 267, 276, 283] {
+                assert_eq!(harvest_state(b, sword, true, false).unwrap().ticks, 1);
+            }
+        }
+    }
 }
