@@ -86,13 +86,14 @@ pub(super) fn board(c: &mut Sprite, s: Stack) {
                 b"44333433322432",
                 b"32823332332821",
                 b"11101111011110",
-                b"......21......",
-                b"......42......",
-                b"......32......",
-                b"......31......",
-                b"......21......",
             ],
             &palette,
+        );
+        let post = crate::textures::joinery::sign_post(wood).map(|v| (255. * v).round() as u8);
+        c.stamp(
+            [7, 10],
+            &[b"10", b"31", b"21", b"20", b"10"],
+            &[shade(post, 127), shade(post, 193), post, light(post, 43)],
         );
     }
 }
@@ -126,17 +127,8 @@ pub(super) fn chain(c: &mut Sprite) {
 }
 pub(super) fn nugget(c: &mut Sprite) {
     c.stamp(
-        [3, 4],
-        &[
-            b"....4432..",
-            b"..5444332.",
-            b".554433321",
-            b"4543332221",
-            b"3433222110",
-            b".23111110.",
-            b"..211100..",
-            b"...100....",
-        ],
+        [5, 6],
+        &[b".34432", b"455432", b"343221", b"21110."],
         &[
             [65, 57, 61],
             [104, 95, 92],
@@ -146,6 +138,41 @@ pub(super) fn nugget(c: &mut Sprite) {
             [255, 255, 245],
         ],
     );
+}
+
+#[test]
+fn standing_sign_icons_keep_their_bark_below_the_writing_area() {
+    let sprites = sheet();
+    // The original oak icon has its own handwritten design.
+    for wood in &rustcraft_voxel::wood::ALL[1..] {
+        let [x, y] = origin(Stack {
+            id: 323,
+            meta: u64::from(wood.meta),
+            count: 1,
+        });
+        let post = match wood.origin {
+            rustcraft_voxel::Block::BambooBlock => crate::textures::joinery::pigment(wood.planks),
+            log => crate::textures::timber::pigment(log),
+        };
+        let [r, g, b] = post.map(|c| (c * 255.).round() as u8);
+        assert_eq!(sprites[(x + 7, y + 12)].0, [r, g, b, 255], "{}", wood.name);
+    }
+}
+
+#[test]
+fn loose_iron_nugget_fits_its_small_beveled_profile() {
+    let [x, y] = origin(Stack::one(452));
+    let sprites = sheet();
+    let visible = |i, j| sprites[(x + i, y + j)][3] != 0;
+    for j in 0..16 {
+        for i in 0..16 {
+            if visible(i, j) {
+                assert!((4..12).contains(&i) && (5..11).contains(&j), "{i},{j}");
+            }
+        }
+    }
+    assert!(visible(4, 8) && visible(11, 7));
+    assert!(sprites[(x + 6, y + 7)][0] > sprites[(x + 9, y + 9)][0]);
 }
 
 #[test]

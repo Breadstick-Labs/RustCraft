@@ -144,6 +144,16 @@ pub(crate) fn pigment(b: Block) -> [f32; 3] {
     rgb.map(|v| f32::from(v) / 255.)
 }
 
+/// Standing signs have bark or stem posts. Bamboo uses the yellow culm
+/// and the original oak model retains its warm brown support.
+pub(crate) fn sign_post(kind: &wood::Kind) -> [f32; 3] {
+    match kind.origin {
+        Block::Log => [0.41, 0.26, 0.15],
+        Block::BambooBlock => pigment(kind.planks),
+        origin => timber::pigment(origin),
+    }
+}
+
 fn shade(rgb: Rgb, delta: i32) -> Rgb {
     rgb.map(|v| (i32::from(v) + delta).clamp(0, 255) as u8)
 }

@@ -22,7 +22,8 @@ pub(crate) fn board_trim(mount: Mount) -> [f32; 2] {
 /// Keep the board's pale center readable on dark timber. Match the
 /// standing and wall oak trim on historical builds.
 pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board: Board) {
-    let plank = crate::textures::joinery::pigment(wood::ALL[board.kind as usize].planks);
+    let kind = &wood::ALL[usize::from(board.kind)];
+    let plank = crate::textures::joinery::pigment(kind.planks);
     let shade = |oak: [f32; 3], scale: f32| {
         if board.kind == 0 {
             oak
@@ -72,7 +73,7 @@ pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board
         part(
             [0., 0.213, 0.],
             [0.054, 0.213, 0.038],
-            shade([0.41, 0.26, 0.15], 0.62),
+            crate::textures::joinery::sign_post(kind),
         );
     }
     // Tuck the pale writing surface inside the trim so their end faces
@@ -275,6 +276,38 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::Block;
+    #[test]
+    fn standing_sign_posts_use_the_source_material_at_every_turn() {
+        let mut count = 0;
+        let mut mesh = Vec::new();
+        for board in Block::ALL
+            .iter()
+            .filter_map(|b| b.sign())
+            .filter(|b| b.mount == Mount::Post)
+        {
+            let wood = &wood::ALL[usize::from(board.kind)];
+            let rgb = match wood.origin {
+                Block::Log => [0.41, 0.26, 0.15],
+                Block::BambooBlock => crate::textures::joinery::pigment(Block::BambooPlanks),
+                log => crate::textures::timber::pigment(log),
+            };
+            mesh.clear();
+            sign_board(
+                &mut mesh,
+                Vec3::ZERO,
+                f32::from(board.rotation) * std::f32::consts::PI / 8.,
+                board,
+            );
+            let foot = mesh.iter().filter(|v| v.pos[1] == 0.);
+            assert!(foot.clone().next().is_some());
+            for v in foot {
+                assert_eq!(v.color, rgb.map(|c| c * 0.84), "{board:?}");
+            }
+            count += 1;
+        }
+        assert_eq!(count, wood::ALL.len() * 16 * 2);
+    }
+
     #[test]
     fn turns_and_reverse_writing_follow_the_board_without_mutating_it() {
         let p = [3, 110, -3];
