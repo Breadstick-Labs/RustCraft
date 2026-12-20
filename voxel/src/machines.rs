@@ -665,7 +665,21 @@ impl Machines {
         // neighbors even before registration. Read only the driver here.
         // The receiver's own activation must never feed another cell.
         let mut best = 0;
-        let support = read(w, q);
+        // Existing cells and saved edits already identify the support. For
+        // unknown terrain, only a live driver other than the receiver can
+        // energize it. A remote switch alone must not load the next column.
+        let support = match w.loaded_block(q).or_else(|| w.edited_block(q)) {
+            Some(block) => block,
+            None => {
+                if !NEIGHBORS.into_iter().any(|d| {
+                    let r = offset(q, d, 1);
+                    r != p && self.signal(r) > 0
+                }) {
+                    return 0;
+                }
+                read(w, q)
+            }
+        };
         let repeater_only = matches!(tag(support), 23 | 25);
         if (is_device(tag(support)) && !repeater_only) || !crate::shape::conducts_redstone(support)
         {

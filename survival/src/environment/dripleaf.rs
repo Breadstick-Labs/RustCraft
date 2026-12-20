@@ -156,4 +156,44 @@ mod tests {
         assert!(env.tilts.is_empty());
         assert_eq!(sounds(&machines, 210), [DeviceSound::Dripleaf(true)]);
     }
+
+    #[test]
+    fn unrelated_lever_does_not_reload_a_neighbor_for_a_tilting_leaf() {
+        use Tilt::*;
+        let mut env = Environment::default();
+        let mut w = World::new(12);
+        let mut machines = Machines::default();
+        let p = [-16, 110, 8];
+        let edge = ChunkPos::at(-17, 8);
+        let lever = [-10, 110, 8];
+        w.set(-10, 109, 8, Block::Stone);
+        w.set(-10, 110, 8, Block::Lever);
+        machines.edit(&mut w, lever, [1., 0., 0.], [0, -1, 0]);
+        assert!(machines.interact(&mut w, lever, 0));
+        machines.tick(&mut w, 0);
+        assert_eq!(machines.signal(lever), 15);
+        w.set(-16, 109, 8, Block::MossBlock);
+        w.set(-16, 110, 8, Block::BigDripleaf);
+        w.unload(edge);
+        env.leaf_contact(
+            &mut w,
+            0,
+            &machines,
+            [-15.5, 110.9375, 8.5],
+            PressureBody::Player,
+        );
+        for t in 0..=120 {
+            if t > 0 {
+                env.advance_leaves(&mut w, t, &mut machines);
+            }
+            let expected = match t {
+                0..10 => Unstable,
+                10..20 => Partial,
+                20..120 => Full,
+                _ => Flat,
+            };
+            assert_eq!(w.loaded_block(p).and_then(Block::tilt), Some(expected));
+            assert!(w.loaded(edge).is_none(), "tick {t}");
+        }
+    }
 }

@@ -178,3 +178,48 @@ fn isolated_door_tops_cannot_use_the_wrong_controller() {
         assert!(m.audible_devices(1, [0., 116., 0.]).next().is_none());
     }
 }
+
+#[test]
+fn edge_power_checks_generated_support_only_when_driven_and_respects_edits() {
+    use rustcraft_voxel::{ChunkPos, Generator};
+    let at = [15, 14, 8];
+    let edge = ChunkPos::at(16, 8);
+    for driver in [Block::RedstoneWire, Block::Repeater] {
+        let mut w = World::with_generator(64, Generator::LushCaves);
+        let mut m = Machines::default();
+        w.set(15, 14, 8, Block::BigDripleaf);
+        assert_eq!(w.get(16, 14, 8), Block::Stone);
+        assert!(w.edited_block([16, 14, 8]).is_none());
+        w.set(17, 13, 8, Block::Stone);
+        w.set(18, 13, 8, Block::Stone);
+        w.set(17, 14, 8, driver);
+        m.edit(&mut w, [17, 14, 8], [-1., 0., 0.], [0, -1, 0]);
+        let lever = [18, 14, 8];
+        place(&mut w, &mut m, lever, Block::Lever);
+        m.tick(&mut w, 0);
+        w.unload(edge);
+        assert_eq!(m.adjacent(&mut w, at), 0);
+        assert!(w.loaded(edge).is_none());
+
+        assert!(m.interact(&mut w, lever, 1));
+        m.tick(&mut w, 1);
+        m.tick(&mut w, 3);
+        assert_eq!(m.signal([17, 14, 8]), 15);
+        w.unload(edge);
+        assert_eq!(m.adjacent(&mut w, at), 15);
+        let timer = if driver == Block::Repeater { 15 } else { 0 };
+        for (support, expected) in [
+            (Block::Air, 0),
+            (Block::Glass, 0),
+            (Block::Stone, 15),
+            (Block::NoteBlock, timer),
+            (Block::Dispenser, timer),
+        ] {
+            w.set(16, 14, 8, support);
+            assert_eq!(m.adjacent(&mut w, at), expected);
+            w.unload(edge);
+            assert_eq!(m.adjacent(&mut w, at), expected);
+            assert!(w.loaded(edge).is_none(), "{driver:?} through {support:?}");
+        }
+    }
+}
