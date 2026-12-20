@@ -103,7 +103,7 @@ fn draw(roll: u64, level: u8, open: bool) -> Stack {
 }
 
 #[cfg(test)]
-mod tests {
+mod validation {
     use super::*;
     use crate::{
         alchemy::{Delivery, Formula, Grade, Kind},
