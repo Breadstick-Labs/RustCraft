@@ -455,7 +455,7 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     let mut color = color(block, 1, true);
     let mut y = [0., 1.];
     if let Some(age) = block.carrot_age() {
-        y = [-1. / 16., f32::from(age + 2) / 16.];
+        y = [-1. / 16., crate::textures::garden::carrot_top(age)];
     } else if let Some(age) = block.wheat_age() {
         // Meet the lowered farmland surface. Green blades gradually reach
         // full height and the last stage uses the original golden ears.
@@ -963,7 +963,8 @@ mod tests {
     }
 
     #[test]
-    fn the_eight_carrot_heights_meet_the_soil_and_match_the_pick_box() {
+    fn eight_carrot_pick_heights_share_four_visible_stages_on_the_soil() {
+        let mut previous = Vec::new();
         for age in 0..=7 {
             let crop = Block::carrots(age);
             let mut vertices = vec![];
@@ -971,10 +972,12 @@ mod tests {
             let top = rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
             let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
             assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
-            assert_eq!(
-                *heights.iter().max().unwrap(),
-                111 * 256 + u16::from(top) * 16
-            );
+            assert_eq!(top, age + 2, "pick height at age {age}");
+            let visible = [3, 3, 5, 5, 8, 8, 8, 9][usize::from(age)];
+            assert_eq!(*heights.iter().max().unwrap(), 111 * 256 + visible * 16);
+            let bytes: &[u8] = bytemuck::cast_slice(&vertices);
+            assert_eq!(bytes != previous.as_slice(), matches!(age, 0 | 2 | 4 | 7));
+            previous = bytes.to_vec();
             assert_eq!(vertices.len(), 32);
             assert!(vertices.iter().all(|v| v.material & 512 == 0));
             for axis in 0..=1 {

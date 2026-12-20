@@ -48,7 +48,9 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 
 #[test]
 fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
-    assert_eq!(Block::ALL.len(), 2681);
+    // Pin the last state in this registry expansion. Later families append
+    // states without shifting existing world and network IDs.
+    assert_eq!(Block::DownPolishedBlackstonePressurePlate.state_id(), 2680);
     assert_eq!(
         Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
         410

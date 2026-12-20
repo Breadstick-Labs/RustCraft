@@ -6,17 +6,21 @@ use rustcraft_voxel::Block;
 const FIRST: u32 = 864;
 pub(crate) const GEL: std::ops::RangeInclusive<u32> = 868..=870;
 
+// Eight simulation ages share four drawings. Keep the plane at the
+// height of the selected drawing even as the interaction box grows.
+const STAGES: [usize; 8] = [0, 0, 1, 1, 2, 2, 2, 3];
+const FRONDS: [&[&[u8; 16]]; 4] = [YOUNG, SHOOTS, LEAVES, RIPE];
+
+pub(crate) fn carrot_top(age: u8) -> f32 {
+    let rows = FRONDS[STAGES[usize::from(age)]];
+    (rows.len() - 1) as f32 / 16.
+}
+
 pub(crate) fn selector(b: Block, face: u32) -> Option<u32> {
     if b == Block::SlimeBlock {
         return Some(FIRST + 4 + face);
     }
-    let offset = match b.carrot_age()? {
-        0..=1 => 0,
-        2..=3 => 1,
-        4..=6 => 2,
-        _ => 3,
-    };
-    Some(FIRST + offset)
+    Some(FIRST + STAGES[usize::from(b.carrot_age()?)] as u32)
 }
 pub(crate) fn index(tile: u32) -> Option<u32> {
     (FIRST..=870).contains(&tile).then(|| tile - FIRST)
@@ -52,7 +56,7 @@ const LEAVES: &[&[u8; 16]] = &[
     b"22.11231.3210.32",
     b"..12121..11212..",
     b"...101....0211..",
-    b"....0......00...",
+    b"...rr......rr...",
 ];
 const RIPE: &[&[u8; 16]] = &[
     b".....54..4..5...",
@@ -72,7 +76,7 @@ const GREEN: [u32; 10] = [
 ];
 
 fn leaves(stage: usize, x: u32, y: u32) -> [u8; 4] {
-    let rows = [YOUNG, SHOOTS, LEAVES, RIPE][stage];
+    let rows = FRONDS[stage];
     let Some(row) = (y as usize)
         .checked_sub(16 - rows.len())
         .and_then(|n| rows.get(n))
@@ -82,6 +86,11 @@ fn leaves(stage: usize, x: u32, y: u32) -> [u8; 4] {
     let key = row[x as usize];
     if key == b'.' {
         return [0; 4];
+    }
+    // The first shoulders are still mostly buried. Reserve the bright
+    // orange two-row band for a fully mature crop.
+    if key == b'r' {
+        return [131, 70, 32, 255];
     }
     let [_, r, g, b] = GREEN[usize::from(key - b'0')].to_be_bytes();
     [r, g, b, 255]
@@ -183,6 +192,8 @@ fn growth_masks_and_slime_layers_follow_each_pack_face() {
             last = coverage;
             let roots = a.pixels().any(|p| p[0] > p[1] && p[0] > 170);
             assert_eq!(roots, i == 3);
+            let shoulders = a.pixels().filter(|p| p.0 == [131, 70, 32, 255]).count();
+            assert_eq!(shoulders, if i == 2 { 4 } else { 0 });
         } else {
             assert_eq!(coverage, 256);
             assert!(a[(6, 6)][3] > a[(1, 5)][3]);

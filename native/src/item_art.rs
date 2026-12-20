@@ -15,6 +15,22 @@ pub(crate) use sprites::{dyed_tack, open_bottle, pigment, solution};
 pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1024];
 pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) as usize;
 
+/// Icons for placed states normally have their own material entry.
+/// Crops without one use the same inventory stack as the pick action.
+pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
+    let id = block.launch_id();
+    if rustcraft_survival::item(id).is_none()
+        && let Some(held) = rustcraft_survival::placement::pick(block)
+    {
+        return held;
+    }
+    Stack {
+        id,
+        meta: u64::from(block.variant()),
+        count: 1,
+    }
+}
+
 pub(crate) fn sprite_uv(x: f32, y: f32) -> egui::Pos2 {
     egui::pos2(x / SPRITE_SIZE[0] as f32, y / SPRITE_SIZE[1] as f32)
 }

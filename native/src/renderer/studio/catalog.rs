@@ -257,14 +257,9 @@ impl State {
     }
 }
 
-// Every carrot age is planted and picked as the same carrot. Age
-// belongs to the block state and is never a separate inventory stack.
 fn material_key(block: Block) -> (u16, u64) {
-    if block.launch_id() == 180 {
-        (alchemy::CARROT, 0)
-    } else {
-        (block.launch_id(), u64::from(block.variant()))
-    }
+    let stack = item_art::material_stack(block);
+    (stack.id, stack.meta)
 }
 
 pub(super) fn states(items: &[Entry]) -> Vec<State> {

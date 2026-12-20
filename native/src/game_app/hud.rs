@@ -307,17 +307,15 @@ fn material(block: Block) -> Option<(Stack, String)> {
         Block::FlowingLava => Block::Lava,
         _ => block,
     };
-    let icon = Stack {
-        id: block.launch_id(),
-        meta: u64::from(block.variant()),
-        count: 1,
-    };
+    let icon = crate::item_art::material_stack(block);
     let label = match block {
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
         b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
         b if b.launch_id() == 118 => format!("Cauldron · {}/3", b.cauldron_level().unwrap()),
+        b if b.carrot_age() == Some(7) => "Ripe carrots".into(),
+        b if b.carrot_age().is_some() => "Growing carrots".into(),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
         b if b.wheat_age().is_some() => "Growing wheat".into(),
         _ => labels::name(Some(icon)),
@@ -412,6 +410,21 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
     assert_eq!(label(Block::from_item(35, 14).unwrap()), "Red Wool");
     assert_eq!(label(Block::wheat(1)), "Growing wheat");
     assert_eq!(label(Block::wheat(7)), "Ripe wheat");
+    for age in 0..=7 {
+        let crop = Block::carrots(age);
+        let (stack, name) = material(crop).unwrap();
+        assert_eq!(Some(stack), rustcraft_survival::placement::pick(crop));
+        assert_eq!(stack, Stack::one(rustcraft_survival::alchemy::CARROT));
+        assert_eq!(
+            name,
+            if age == 7 {
+                "Ripe carrots"
+            } else {
+                "Growing carrots"
+            }
+        );
+    }
+    assert_eq!(label(Block::SlimeBlock), "Slime Block");
     for slices in 1..=6 {
         assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/6"));
     }
@@ -428,7 +441,11 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
         );
     }
     for &block in &Block::ALL[1..] {
-        let text = label(block);
+        let (icon, text) = material(block).unwrap();
+        assert!(
+            rustcraft_survival::item(icon.id).is_some(),
+            "{block:?} {icon:?}"
+        );
         assert!(!text.is_empty() && !text.contains('?'), "{block:?}");
     }
 }
