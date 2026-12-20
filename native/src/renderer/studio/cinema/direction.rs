@@ -478,11 +478,12 @@ impl Scene {
                             continue;
                         }
                     };
-                    self.life.entity(position, body, 10);
                     // Hidden actors keep their identity across arrivals and exits.
-                    let entity = self.life.entities.last_mut().unwrap();
-                    entity.id = id;
-                    entity.fleece = fleece;
+                    self.life
+                        .entities
+                        .push(rustcraft_survival::life::Entity::staged(
+                            id, position, body, fleece,
+                        ));
                     if hearts {
                         ensure!(
                             matches!(body, Body::Creature(_)),

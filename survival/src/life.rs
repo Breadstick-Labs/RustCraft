@@ -268,6 +268,22 @@ pub struct Entity {
     pub health: u8,
     age: u32,
 }
+#[cfg(feature = "studio")]
+impl Entity {
+    /// A shot supplies its own stable identities and appearances. Staging
+    /// a new frame must not register animals in the simulation.
+    pub fn staged(id: u64, at: Point, body: Body, fleece: u8) -> Self {
+        Self {
+            id,
+            at,
+            body,
+            fleece,
+            health: 10,
+            age: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
     #[serde(skip)]

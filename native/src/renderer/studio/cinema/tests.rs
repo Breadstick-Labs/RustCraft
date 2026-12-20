@@ -297,6 +297,52 @@ fn camera_samples_do_not_repeat_gameplay_and_frames_do_not_leak_between_shots() 
 }
 
 #[test]
+fn staged_horses_keep_their_coats_and_ids_without_creating_birth_records() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}
+mob fern Horse coat Black marking Spots
+pose fern 0,0,0
+at 2 show fern off
+at 5 show fern on
+at 7 recast fern young Horse coat Gray
+at 8 recast fern mob Sheep dye 3
+at 9 recast fern mob Horse coat Black marking Spots
+young foal Horse coat Creamy
+pose foal 1,0,0
+"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    let mut replay = Scene::new(shot)?;
+    let mut coat = None;
+    for frame in 0..shot.length {
+        let shown = step(&film, shot, &mut scene, frame)?;
+        assert_eq!(shown.digest, step(&film, shot, &mut replay, frame)?.digest);
+        let cast = &scene.life.entities;
+        let foal = cast.last().unwrap();
+        assert_eq!(foal.id, 2);
+        assert!(matches!(
+            foal.body,
+            Body::Young(rustcraft_survival::life::Creature::Horse)
+        ));
+        if (2..5).contains(&frame) {
+            assert_eq!(cast.len(), 1);
+        } else {
+            let fern = &cast[0];
+            assert_eq!(fern.id, 1);
+            assert_eq!(fern.health, 10);
+            match frame {
+                7 => assert_ne!(Some(fern.fleece), coat),
+                8 => assert_eq!(fern.fleece, 3),
+                _ => assert_eq!(fern.fleece, *coat.get_or_insert(fern.fleece)),
+            }
+        }
+        assert!(serde_json::to_value(&scene.life)?.get("horses").is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn staged_models_change_on_cue_without_renumbering_the_cast() -> Result<()> {
     let film = Script::parse(&format!(
         "{BASIC}
