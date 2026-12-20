@@ -585,7 +585,14 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     let slabs: Vec<_> = palette()
         .filter_map(|(id, meta, b)| Some((id, meta, b.slab()?)))
         .collect();
-    assert_eq!(slabs.len(), 82);
+    assert_eq!(slabs.len(), 84);
+    for (variant, source) in [(12, Block::BambooPlanks), (13, Block::BambooMosaic)] {
+        assert!(
+            slabs.iter().any(|&(id, meta, block)| {
+                (id, meta) == (138, variant) && block.source == source
+            })
+        );
+    }
     let vault = samples(&mut chamber, y, |b| b.slab().is_some());
     assert_eq!(vault.len(), slabs.len() * 5);
     chamber.save(path)?;
@@ -743,7 +750,12 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     chamber.set(3, y + 1, 0, Block::Stone);
     chamber.set(-3, y, -1, Block::SpruceStairsNorth);
     let stairs: Vec<_> = palette().filter(|(_, _, b)| b.stair().is_some()).collect();
-    assert_eq!(stairs.len(), 79);
+    assert_eq!(stairs.len(), 81);
+    for (variant, source) in [(12, Block::BambooPlanks), (13, Block::BambooMosaic)] {
+        assert!(stairs.iter().any(|&(id, meta, block)| {
+            (id, meta) == (141, variant) && block.stair().unwrap().source() == source
+        }));
+    }
     let vault = samples(&mut chamber, y, |b| b.stair().is_some());
     assert_eq!(vault.len(), stairs.len() * 16);
     chamber.save(path)?;
