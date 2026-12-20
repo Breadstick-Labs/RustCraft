@@ -137,12 +137,25 @@ impl TerrainStream {
         };
         self.settled = false;
         self.mark(p);
-        let join = self.seam.is_empty() && self.resident.contains_key(&p);
-        for neighbor in neighbors(p) {
+        let distance = |neighbor: ChunkPos| {
             let min_x = neighbor.x.saturating_mul(16);
             let min_z = neighbor.z.saturating_mul(16);
             let dx = x.abs_diff(x.clamp(min_x, min_x.saturating_add(15)));
             let dz = z.abs_diff(z.clamp(min_z, min_z.saturating_add(15)));
+            (dx, dz)
+        };
+        // A batch of edits can reach an edge before the corner. Replace the
+        // earlier seam only if this edit will re-mark every member of it.
+        let join = self.resident.contains_key(&p)
+            && self.seam.iter().all(|&q| {
+                let (dx, dz) = distance(q);
+                dx <= 1 && dz <= 1
+            });
+        if join {
+            self.seam.clear();
+        }
+        for neighbor in neighbors(p) {
+            let (dx, dz) = distance(neighbor);
             if dx.saturating_add(dz) <= 15 {
                 self.mark(neighbor);
             }
@@ -388,6 +401,30 @@ mod tests {
 
     #[test]
     fn a_corner_edit_replaces_the_visible_seam_in_one_frame() {
+        check_corner_upload(|world, stream| {
+            world.set(0, 66, 0, rustcraft_voxel::Block::GlassPane);
+            stream.invalidate(0, 0);
+        });
+    }
+
+    #[test]
+    fn sorted_wire_edits_publish_both_sides_of_a_corner_in_one_frame() {
+        use rustcraft_voxel::Block;
+        check_corner_upload(|world, stream| {
+            // Life::take_changes sends the first edge before the corner.
+            for x in -2..=2 {
+                let block = if x == 0 {
+                    Block::DownButton
+                } else {
+                    Block::LitWire
+                };
+                world.set(x, 110, 0, block);
+                stream.invalidate(x, 0);
+            }
+        });
+    }
+
+    fn check_corner_upload(edit: impl FnOnce(&mut World, &mut TerrainStream)) {
         let mut stream = TerrainStream::new(1);
         let mut world = World::new(64);
         let center = ChunkPos { x: 0, z: 0 };
@@ -404,8 +441,7 @@ mod tests {
                 world.column(q);
             }
         }
-        world.set(0, 66, 0, rustcraft_voxel::Block::GlassPane);
-        stream.invalidate(0, 0);
+        edit(&mut world, &mut stream);
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let mut updated = HashSet::new();
