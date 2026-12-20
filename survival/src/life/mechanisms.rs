@@ -299,6 +299,12 @@ impl Life {
             for e in self.entities.iter().filter(|e| e.health > 0) {
                 self.machines.press(w, e.at, e.pressure_body(), self.time);
             }
+            // A lodged shot has left the active projectile list. Renew
+            // only while it still touches the supporting surface.
+            for shot in &self.lodged_arrows {
+                self.machines
+                    .lodged_arrow(w, shot.support, shot.arrow.at, self.time);
+            }
         }
         self.fleet
             .tick_with_pads(w, &mut self.machines, players, self.time, |w, p| {
@@ -1200,3 +1206,6 @@ mod push_tests;
 
 #[cfg(test)]
 mod outlet_tests;
+
+#[cfg(test)]
+mod switch_tests;

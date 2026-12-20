@@ -67,7 +67,9 @@ impl Kind {
         let kind = usize::from(self.meta);
         Some(match id {
             64 | 324 => Block::wood_door(kind, 0, false, false, false),
+            72 => Block::wood_plate(kind, false),
             85 => Block::wood_fence(kind, false),
+            206 => Block::wood_button(kind, 0, false),
             96 if kind == 0 => Block::Trapdoor,
             96 => Block::hatch(kind, 0, false, false, false),
             107 => Block::gate(kind, 0, false),
@@ -81,7 +83,7 @@ impl Block {
         let meta = match self.launch_id() {
             203..=205 => 12,
             138 | 141 if self.variant() == 13 => 12, // Mosaic is not a plank.
-            5 | 17 | 64 | 85 | 96 | 107 | 138 | 141 | 151..=153 => self.variant(),
+            5 | 17 | 64 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 206 => self.variant(),
             _ => return None,
         };
         get(u64::from(meta))

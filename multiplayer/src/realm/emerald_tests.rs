@@ -3,6 +3,7 @@ mod joinery;
 mod quarry;
 mod shapes;
 mod stonecutter;
+mod switches;
 mod timber;
 mod walls;
 use super::*;

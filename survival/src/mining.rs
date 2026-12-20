@@ -149,8 +149,8 @@ pub(crate) fn digging_with(
         71 => (500, Tool::Pick, 1, 330),
         69 => (50, Tool::None, 0, block),
         77 => (50, Tool::Pick, 0, block),
-        70 => (50, Tool::Pick, 0, block),
-        72 => (50, Tool::Axe, 0, block),
+        70 | 207 | 208 => (50, Tool::Pick, 0, block),
+        72 | 206 => (50, Tool::Axe, 0, block),
         96 => (300, Tool::Axe, 0, block),
         75 | 76 => (0, Tool::None, 0, 76),
         93 | 94 => (0, Tool::None, 0, 356),
@@ -293,7 +293,7 @@ pub(crate) fn digging_with(
             {
                 1 // Cobbled deepslate
             } else if material.is_wall()
-                || matches!(block, 5 | 64 | 85 | 96 | 107 | 204)
+                || matches!(block, 5 | 64 | 72 | 85 | 96 | 107 | 204 | 206)
                 || material.stair().is_some()
                 || material.slab().is_some()
                 || (drop == block && (material.is_quarry() || matches!(block, 6 | 157 | 158)))
@@ -348,6 +348,26 @@ fn joinery_preserves_portable_species_and_bamboo_swords_cut_in_one_tick() {
             for sword in [268, 272, 267, 276, 283] {
                 assert_eq!(harvest_state(b, sword, true, false).unwrap().ticks, 1);
             }
+        }
+    }
+}
+
+#[test]
+fn switch_states_drop_the_unpowered_variant_even_without_a_tool() {
+    use rustcraft_voxel::Block;
+    for &b in Block::ALL {
+        if !matches!(b.launch_id(), 72 | 206..=208) {
+            continue;
+        }
+        let wooden = matches!(b.launch_id(), 72 | 206);
+        for (held, ticks) in [
+            (0, 15),
+            (279, if wooden { 2 } else { 15 }),
+            (278, if wooden { 15 } else { 2 }),
+        ] {
+            let dig = harvest_state(b, held, false, true).unwrap();
+            assert_eq!(dig.ticks, ticks, "{b:?} {held}");
+            assert_eq!(dig.drop, crate::placement::pick(b), "{b:?}");
         }
     }
 }

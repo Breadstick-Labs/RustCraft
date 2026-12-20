@@ -175,7 +175,14 @@ fn dust_never_branches_toward_unconnected_hardware() {
         (Piston, false),
         (Repeater, false),
         (PoweredRepeater, false),
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 70 | 72 | 77 | 178 | 179 | 206..=208))
+            .map(|&b| (b, true)),
+    ) {
         let mut mesh = Vec::new();
         crate::machine_art::device(&mut mesh, [0.; 3], RedstoneWire, |p| match p {
             [0, 0, 1] | [0, 0, -1] => RedstoneWire,

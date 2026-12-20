@@ -274,3 +274,109 @@ fn lost_support_is_saved_before_a_renderer_polls_the_change() {
         }
     }
 }
+
+#[test]
+fn switch_bucket_sources_displace_buttons_once_and_never_replace_plates() {
+    for id in [77, 178, 206, 70, 72, 179, 207, 208] {
+        for meta in 0..if matches!(id, 72 | 206) { 13 } else { 1 } {
+            let b = Block::from_item(id, meta).unwrap();
+            let button = b.circuit_id() == 77;
+            for (bucket, source) in [(326, Water), (327, Lava)] {
+                let (mut w, mut life) = fresh(Generator::CURRENT);
+                put(&mut w, FLOOR, Stone);
+                device(&mut life, &mut w, PART, b);
+                if button {
+                    assert!(life.machines.interact(&mut w, PART, 0));
+                    step(&mut w, &mut life);
+                    assert_eq!(life.machines.signal(PART), 15);
+                }
+                let mut player = Explorer::default();
+                player.pack.items.belt[0] = Some(Stack::one(bucket));
+                use_at(&mut life, &mut w, &mut player, 0, FLOOR);
+                let want = if button { source } else { b };
+                assert_eq!(read(&mut w, PART), want, "{source:?} {b:?}");
+                assert_eq!(
+                    player.pack.items.belt[0],
+                    Some(Stack::one(if button { 325 } else { bucket }))
+                );
+                assert_eq!(life.machines.signal(PART), 0);
+                let drops = pickups(&life);
+                if button {
+                    assert_eq!(drops, [Stack { id, meta, count: 1 }]);
+                } else {
+                    assert!(drops.is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
+    for b in [
+        StoneButton,
+        PolishedBlackstoneButton,
+        CherryButton,
+        StonePlate,
+        WoodPlate,
+        PolishedBlackstonePressurePlate,
+        CherryPressurePlate,
+        LightWeightedPressurePlate,
+        HeavyWeightedPressurePlate,
+    ] {
+        let button = b.circuit_id() == 77;
+        for (g, source, delay) in [
+            (Generator::CURRENT, Water, 5),
+            (Generator::CURRENT, Lava, 30),
+            (Generator::Nether, Lava, 10),
+        ] {
+            for inlet in [[16, 116, 0], [15, 117, 0]] {
+                let (mut w, mut life) = fresh(g);
+                around(&mut w, PART);
+                around(&mut w, inlet);
+                device(&mut life, &mut w, PART, b);
+                device(&mut life, &mut w, SWITCH, Tideglass);
+                assert!(life.change(&mut w, inlet, source));
+                for _ in 0..delay - 2 {
+                    step(&mut w, &mut life);
+                }
+                // The pulse would run past the wave. A removed switch must
+                // release its neighbor even when the timer has been restored.
+                if button {
+                    assert!(life.machines.interact(&mut w, PART, life.time));
+                } else {
+                    life.machines.contact(&mut w, PART, false, false, life.time);
+                }
+                step(&mut w, &mut life);
+                let power = if matches!(b.launch_id(), 207 | 208) {
+                    1
+                } else {
+                    15
+                };
+                assert_eq!(
+                    life.machines.signal(PART),
+                    power,
+                    "{b:?} {source:?} {inlet:?}"
+                );
+                assert_eq!(life.machines.signal(SWITCH), power);
+                restore(&mut w, &mut life);
+                step(&mut w, &mut life);
+                if button {
+                    let wet = read(&mut w, PART);
+                    assert_eq!(
+                        wet.launch_id(),
+                        if source == Water { 8 } else { 10 },
+                        "{b:?} {source:?} {inlet:?}"
+                    );
+                    assert_eq!(life.machines.signal(PART), 0);
+                    assert_eq!(life.machines.signal(SWITCH), 0);
+                    assert_eq!(pickups(&life), [crate::placement::pick(b).unwrap()]);
+                } else {
+                    assert_eq!(read(&mut w, PART).mining_state(), b);
+                    assert_eq!(life.machines.signal(PART), power);
+                    assert!(pickups(&life).is_empty());
+                }
+            }
+        }
+    }
+}

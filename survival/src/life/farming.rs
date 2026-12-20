@@ -90,7 +90,7 @@ impl Life {
                 };
                 (filled, 325)
             }
-            327 if old == Block::Air || old.is_fluid() => (Block::Lava, 325),
+            327 if crate::environment::admits_lava(old) || old.is_fluid() => (Block::Lava, 325),
             _ => return None,
         };
         self.change(w, p, next).then_some(result)

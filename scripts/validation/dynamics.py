@@ -122,6 +122,50 @@ def validate_pressure(cases):
         expect(row, f"detector_cross/{key}", center=4, rise=3, release=23)
 
 
+def validate_switches(cases):
+    """Cover every pressed pose, mounting surface and portable variant."""
+    controls = cases.get("switch_control", {})
+    states = {key: row for key, row in cases["state"].items()
+              if row["material"] in (72, 206, 207, 208)}
+    released = {str(row["released"]) for row in controls.values()}
+    require("switch states", [*controls, *released], states.keys())
+    wall = ((0, 0, 1), (-1, 0, 0), (0, 0, -1), (1, 0, 0))
+    floor, ceiling = (0, -1, 0), (0, 1, 0)
+    expected = [(72, meta, floor, None, 15) for meta in range(13)]
+    expected += [(206, meta, anchor, turn, 15)
+                 for meta, turn in product(range(13), range(4))
+                 for anchor in (floor, ceiling, wall[turn])]
+    expected += [(item, 0, floor, None, power)
+                 for item, power in product((207, 208), range(1, 16))]
+    require("switch_control", ((row["material"], row["variant"], tuple(row["anchor"]),
+                                row["turn"], row["power"]) for row in controls.values()), expected)
+    for key, row in controls.items():
+        ref = f"switch_control/{key}"
+        item, meta = row["material"], row["variant"]
+        base = states[str(row["released"])]["name"]
+        power = row["power"]
+        down = f"Down{base}" if item in (72, 206) else f"{base}{power}"
+        expect(states[key], f"state/{key}", name=down)
+        tag = 0 if (item, meta) == (72, 0) else {"material": meta}
+        pick = dict(id=item, meta=tag, count=1)
+        for state in (key, str(row["released"])):
+            expect(states[state], f"state/{state}", material=item, variant=meta,
+                   instrument="Bass" if item == 72 else "Harp", height=0, light=0, hardness=0.5, pick=pick)
+            expect(cases["piston"][state], f"piston/{state}", response="displace")
+            name = states[state]["name"]
+            if name in cases["displaced"]:
+                expect(cases["displaced"][name], f"displaced/{name}", material=item,
+                       drops=[pick], outlet_power=15)
+        bodies, period, pitches = {
+            72: (1, 20, [80, 70]), 206: (0, 30, [60, 50]),
+            207: (power, 10, [75, 65]), 208: (10 * power, 10, [75, 65]),
+        }[item]
+        volume = 40 if (item, meta) == (206, 7) else 30
+        fuel = 0 if meta in (10, 11) else {72: 300, 206: 100}.get(item, 0)
+        expect(row, ref, bodies=bodies, clicks=[0, period], pitch=pitches,
+               volume=[volume, volume], fuel=fuel)
+
+
 def validate_water_updates(cases):
     parts = {"RedstoneWire": (55, 331), "Repeater": (93, 356), "RedstoneTorch": (76, 76),
              "Lever": (69, 69), "StoneButton": (77, 77), "Torch": (50, 50)}

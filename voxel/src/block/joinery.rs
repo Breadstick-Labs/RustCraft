@@ -6,7 +6,9 @@ use Block::*;
 impl Block {
     pub(super) fn fixture_kind(self) -> Option<u8> {
         Some(match self.launch_id() {
+            72 => self.wood_plate_kind(),
             85 => self.fence_slot() / 2,
+            206 => self.wood_button_kind(),
             107 => self.gate_slot() / 8,
             64 => self.door_slot() / 32,
             96 => self.hatch_slot() / 32,

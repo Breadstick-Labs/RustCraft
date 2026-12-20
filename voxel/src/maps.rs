@@ -114,6 +114,7 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         194 => [127, 178, 56],
         208 => [229, 229, 51],
         209 => [0, 124, 0],
+        219 => [250, 238, 77],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -174,7 +175,9 @@ impl MapSheet {
                 let b = (0..HEIGHT)
                     .rev()
                     .map(|y| col.get(lx, y, lz))
-                    .find(|&b| b != Block::Air)
+                    // A button has no map pigment. Look through any mount
+                    // to the material below on newly surveyed columns.
+                    .find(|&b| b != Block::Air && b.circuit_id() != 77)
                     .unwrap_or_default();
                 let b = b.wall_source().unwrap_or(b);
                 let b = b.stair().map_or(b, |s| s.source());
@@ -185,7 +188,7 @@ impl MapSheet {
                     117 => 117,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
-                    5 | 64 | 85 | 96 | 107 | 204 | 205 => b.wood_kind().unwrap().ink,
+                    5 | 64 | 72 | 85 | 96 | 107 | 204 | 205 => b.wood_kind().unwrap().ink,
                     17 | 151..=153 => wood_ink(b),
                     154 | 155 => WOOD_START + 1,
                     156 => 144 + 9,
@@ -206,7 +209,8 @@ impl MapSheet {
                     },
                     id @ 0..=127 => id as u8,
                     128 | 129 | 142 | 149 => 1,
-                    178 => 0,
+                    207 => 219,
+                    208 => 117,
                     // The matching launch IDs already mean wood and fungi on saved maps.
                     180 => 193,
                     181 => 194,

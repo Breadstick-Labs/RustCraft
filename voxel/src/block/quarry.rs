@@ -93,19 +93,9 @@ impl Block {
         })
     }
 
-    /// Circuits share the original stone timing, power and sensor rules.
-    /// The placed block and stack keep their own material IDs.
-    pub const fn circuit_id(self) -> u16 {
-        match self.launch_id() {
-            178 => 77,
-            179 => 70,
-            id => id,
-        }
-    }
-
     // The inventory pose precedes other items in the save registry.
     // Keep the shape and power pairing independent of numeric ordering.
-    const BUTTONS: [[Self; 2]; 12] = [
+    pub(super) const BUTTONS: [[Self; 2]; 12] = [
         [
             PolishedBlackstoneButton,
             DownPolishedBlackstoneButtonFloorNorth,
@@ -155,23 +145,4 @@ impl Block {
             DownPolishedBlackstoneButtonCeilingWest,
         ],
     ];
-
-    pub(crate) fn button_pose(self) -> usize {
-        Self::BUTTONS
-            .iter()
-            .position(|pair| pair.contains(&self))
-            .expect("blackstone button")
-    }
-
-    pub(crate) fn pressed_button(self) -> bool {
-        Self::BUTTONS[self.button_pose()][1] == self
-    }
-
-    pub(crate) fn button_power(self, on: bool) -> Self {
-        Self::blackstone_button(self.button_pose(), on)
-    }
-
-    pub(super) fn blackstone_button(pose: usize, on: bool) -> Self {
-        Self::BUTTONS[pose][usize::from(on)]
-    }
 }

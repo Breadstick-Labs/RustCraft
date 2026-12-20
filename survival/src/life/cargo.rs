@@ -54,7 +54,7 @@ fn new_cargo(fleet: &Fleet) -> Vec<(u16, u64)> {
     let mut ids: Vec<_> = fleet
         .stored_stacks()
         .map(|(id, meta, count)| Stack { id, meta, count })
-        .filter(|s| s.is_joinery())
+        .filter(|s| s.is_joinery() || s.is_switch_addition())
         .map(|s| (s.id, s.meta))
         .collect();
     ids.sort_unstable();
@@ -162,6 +162,40 @@ mod tests {
         w.set(AT[0], AT[1], AT[2], Block::Dispenser);
         assert!(l.machines.load_dispenser(&mut w, AT, id, meta, 1));
         l
+    }
+
+    #[test]
+    fn legacy_oak_keeps_plain_storage_while_each_new_switch_guards_both_containers() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        let mut w = World::new(222);
+        w.set(8, 115, 8, Block::Stone);
+        w.set(8, 116, 8, Block::Rail);
+        for id in [72, 206, 207, 208] {
+            for meta in 0..if id <= 206 { 13 } else { 1 } {
+                let mut l = loaded(id, meta);
+                let cart = l
+                    .fleet
+                    .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+                    .unwrap();
+                assert!(l.fleet.store(cart, id, meta, 1));
+                let data = to_value(&l).unwrap();
+                assert_eq!(
+                    to_value(from_value::<Life>(data.clone()).unwrap()).unwrap(),
+                    data
+                );
+                for field in ["fleet", "machines"] {
+                    if (id, meta) == (72, 0) {
+                        assert!(data[field].is_object());
+                        continue;
+                    }
+                    assert_eq!(data[field][0], TAG);
+                    assert_eq!(data[field][2], serde_json::json!([[id, meta]]));
+                    let mut corrupt = data.clone();
+                    corrupt[field][2][0][1] = serde_json::json!(meta + 1);
+                    assert!(from_value::<Life>(corrupt).is_err());
+                }
+            }
+        }
     }
 
     #[test]

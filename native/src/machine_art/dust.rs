@@ -177,7 +177,7 @@ pub(super) fn placed(
         } else if side.launch_id() == 55 {
             links |= 1 << i;
             rise[i] = (bed(read(below)) - height).max(0.);
-        } else if matches!(side.launch_id(), 28 | 69 | 70 | 72 | 75..=77)
+        } else if matches!(side.circuit_id(), 28 | 69 | 70 | 72 | 75..=77)
             || read(below).launch_id() == 55
                 && shape::wire_faces(below, &mut read).any(|face| direction(&face) == (i ^ 1))
         {

@@ -47,7 +47,8 @@ fn links(neighbors: [Block; 4], mut around: impl FnMut([i32; 3]) -> [Block; 4]) 
 
 impl Cover {
     fn from_bottom(b: Block, shape: Shape) -> Self {
-        let force = matches!(b.launch_id(), 63 | 70 | 72 | 75 | 76) || b == Block::Torch;
+        let force =
+            matches!(b.launch_id(), 63 | 70 | 72 | 75 | 76 | 207 | 208) || b == Block::Torch;
         // Merge bottom rectangles first. A turned stair or other multipart
         // base can cover a strip with more than one component.
         let mut rows = [0u16; 16];

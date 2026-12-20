@@ -315,6 +315,26 @@ class Probes(unittest.TestCase):
             with patch.dict(cutter, meta=incorrect), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], rows)
 
+    def test_wood_and_weighted_switches_preserve_new_variants_and_legacy_oak(self):
+        for item, meta, source, width in [
+            (72, 0, 5, 2), (72, 12, 5, 2), (206, 0, 5, 1), (206, 7, 5, 1),
+            (207, 0, 266, 2), (208, 0, 265, 2),
+        ]:
+            tagged = {"material": meta}
+            old = item == 72 and meta == 0
+            output = dict(id=item, count=1, meta=meta if old else tagged)
+            grid = [[source, meta]] * width
+            recipe = dict(type="shaped", width=str(width), height="1",
+                          input_id_meta_count=" | ".join([f"{source}:{meta}:1"] * width),
+                          output_id_meta_count=f"{item}:{meta}:1")
+            sample = dict(inputs=grid, width=width, height=1, output=output)
+            cases = {"craft": {"0": sample}}
+            run.validate_content(cases, [], [recipe])
+            with patch.dict(output, meta=tagged if old else meta), self.assertRaisesRegex(ValueError, "output"):
+                run.validate_content(cases, [], [recipe])
+            with patch.dict(sample, inputs=[[source, -1]] * width), self.assertRaisesRegex(ValueError, "inputs"):
+                run.validate_content(cases, [], [recipe])
+
     def test_wall_recipe_keeps_its_material_variant_and_full_batch(self):
         rows = [dict(type="shaped", width="3", height="2",
                      input_id_meta_count="98:0:1 | 98:0:1 | 98:0:1 / 98:0:1 | 98:0:1 | 98:0:1",

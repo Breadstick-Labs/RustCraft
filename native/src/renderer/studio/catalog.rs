@@ -240,7 +240,10 @@ impl State {
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
-            || matches!(self.block.launch_id(), 64 | 96 | 107 | 178 | 179)
+            || matches!(
+                self.block.launch_id(),
+                64 | 72 | 96 | 107 | 178 | 179 | 206..=208
+            )
             || self.block.stair().is_some())
             && let Some(index) = self.item
         {
@@ -283,8 +286,10 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     .expect("each state has a material stack");
                 let separator = if block.slab().is_some()
                     || block.stair().is_some()
-                    || matches!(block.launch_id(), 64 | 96 | 107 | 117 | 178 | 179)
-                {
+                    || matches!(
+                        block.launch_id(),
+                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208
+                    ) {
                     " "
                 } else {
                     "  ·  "
@@ -349,7 +354,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         search.push_str(labels);
                     }
                 }
-            } else if matches!(block.launch_id(), 178 | 179) {
+            } else if matches!(block.launch_id(), 72 | 178 | 179 | 206..=208) {
                 if let Some(turn) = block.button_turn() {
                     let side = ["North", "East", "South", "West"][turn];
                     let mount = match block.support() {
@@ -366,6 +371,11 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 } else {
                     caption.push_str(" · Down");
                     search.push_str(" pressed");
+                }
+                if matches!(block.launch_id(), 207 | 208) {
+                    let n = block.plate_signal().unwrap();
+                    caption.push_str(&format!(" {n}"));
+                    search.push_str(&format!(" power {n}"));
                 }
             } else if let Some(stair) = block.stair() {
                 let side = ["North", "East", "South", "West"][usize::from(stair.facing)];
@@ -667,6 +677,11 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
+            } else if matches!(block.launch_id(), 72 | 206..=208) {
+                let source = Tiles::new(None, Some(terrain::masonry_surface(block)));
+                assert_eq!(tiles.terrain, source.terrain);
+                assert_eq!(tiles.procedural, source.procedural);
+                assert_eq!(tiles.variant, source.variant);
             } else if matches!(
                 block
                     .slab()
@@ -820,6 +835,44 @@ mod tests {
             }
         }
         assert_eq!(poses.len(), 26);
+    }
+
+    #[test]
+    fn switch_state_links_keep_each_material_face_mount_and_signal() {
+        let items = items();
+        let mut seen = std::collections::HashSet::new();
+        for row in states(&items)
+            .into_iter()
+            .filter(|r| matches!(r.block.launch_id(), 72 | 206..=208))
+        {
+            let block = row.block;
+            let material = &items[row.item.unwrap()];
+            assert_eq!(
+                material.stack,
+                rustcraft_survival::placement::pick(block).unwrap()
+            );
+            assert_eq!(row.list_name(&items), &material.name);
+            assert_eq!(row.name, format!("{block:?}"));
+            let (_, pose) = row.caption.split_once(':').unwrap();
+            assert!(seen.insert((material.key.clone(), pose.to_owned())));
+            let down = block != block.mining_state();
+            assert_eq!(row.matches("pressed", &items), down);
+            assert_eq!(row.matches("released", &items), !down);
+            if let Some(turn) = block.button_turn() {
+                let face = match block.support().unwrap()[1] {
+                    -1 => "floor",
+                    1 => "ceiling",
+                    _ => "wall",
+                };
+                let side = ["north", "east", "south", "west"][turn];
+                assert!(row.matches(&format!("{face} {side}"), &items));
+            } else if block.launch_id() != 72 {
+                let power = block.plate_signal().unwrap();
+                assert!(row.matches(&format!("power {power}"), &items));
+                assert!(pose.ends_with(&format!(" {power}")));
+            }
+        }
+        assert_eq!(seen.len(), 370);
     }
 
     #[test]

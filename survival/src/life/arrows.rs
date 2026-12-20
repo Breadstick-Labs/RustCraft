@@ -9,7 +9,7 @@ const SETTLE: u32 = 10;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Lodged {
     pub(super) arrow: Entity,
-    support: Cell,
+    pub(super) support: Cell,
     recoverable: bool,
     settled: u32,
 }

@@ -108,7 +108,8 @@ struct Node {
     /// Uphill connection under a parked cart, while its terrain is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     detector_rise: Option<pressure::DetectorRise>,
-    /// Scheduled change of output. The timestamp is in simulation ticks.
+    /// Simulation deadline and its payload. A weighted plate holds the
+    /// number of bodies sampled together, an inverter or repeater its target.
     pending: Option<(u64, u8)>,
     magazine: Vec<(u16, u64, u8)>,
     #[serde(default)]
@@ -555,8 +556,9 @@ impl Machines {
             77 if n.manual => return true,
             77 => {
                 n.manual = true;
-                n.pending = Some((time + 20, 0));
-                self.due.entry(time + 20).or_default().insert(p);
+                let due = time.saturating_add(block.button_ticks());
+                n.pending = Some((due, 0));
+                self.due.entry(due).or_default().insert(p);
             }
             93 => n.setting = (n.setting + 1) % 4,
             _ => n.manual = !n.manual,

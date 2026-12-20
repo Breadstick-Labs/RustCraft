@@ -156,6 +156,7 @@ pub enum ItemSet {
     Quarry,
     Elixirs,
     Joinery,
+    Stillroom,
     #[default]
     Current,
 }
@@ -165,6 +166,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Stillroom
                 | Self::Joinery
                 | Self::Elixirs
                 | Self::Quarry
@@ -177,17 +179,21 @@ impl ItemSet {
     }
 
     pub fn supports_stands(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Stillroom)
     }
 
     pub fn supports_elixirs(self) -> bool {
-        matches!(self, Self::Current | Self::Joinery | Self::Elixirs)
+        matches!(
+            self,
+            Self::Current | Self::Stillroom | Self::Joinery | Self::Elixirs
+        )
     }
 
     pub fn supports_fish(self) -> bool {
         matches!(
             self,
             Self::Current
+                | Self::Stillroom
                 | Self::Joinery
                 | Self::Elixirs
                 | Self::Quarry
@@ -199,12 +205,21 @@ impl ItemSet {
     pub fn supports_timber(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Joinery | Self::Elixirs | Self::Quarry | Self::Timber
+            Self::Current
+                | Self::Stillroom
+                | Self::Joinery
+                | Self::Elixirs
+                | Self::Quarry
+                | Self::Timber
         )
     }
 
     pub fn supports_joinery(self) -> bool {
-        matches!(self, Self::Current | Self::Joinery)
+        matches!(self, Self::Current | Self::Stillroom | Self::Joinery)
+    }
+
+    pub fn supports_switches(self) -> bool {
+        matches!(self, Self::Current)
     }
 
     /// Earlier visitors can move individual oak doors in old worlds.
@@ -225,7 +240,9 @@ impl ItemSet {
     }
     pub fn allows(self, stack: Stack) -> bool {
         match self {
-            Self::Current | Self::Joinery => true,
+            Self::Current => true,
+            _ if stack.is_switch_addition() => false,
+            Self::Stillroom | Self::Joinery => true,
             _ if stack.is_joinery() => false,
             Self::Elixirs => true,
             _ if stack.elixir_item() => false,
@@ -265,6 +282,11 @@ impl Stack {
         }
     }
 
+    /// Preserve the historic oak pressure plate and guard later controls.
+    pub const fn is_switch_addition(self) -> bool {
+        matches!(self.id, 206..=208) || self.id == 72 && self.meta != 0
+    }
+
     /// A single oak door still has its historic representation. Larger
     /// stacks need a guard even when their species number is zero.
     pub const fn is_joinery(self) -> bool {
@@ -301,7 +323,11 @@ impl Stack {
 
     // Keep the historical encoding of old species when resaving their stacks.
     fn guarded_material(self) -> bool {
-        matches!(self.id, 149 | 150) || self.timber_item() || self.is_quarry() || self.is_joinery()
+        matches!(self.id, 149 | 150)
+            || self.timber_item()
+            || self.is_quarry()
+            || self.is_joinery()
+            || self.is_switch_addition()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -362,7 +388,7 @@ impl Stack {
         match (self.id, self.meta) {
             (44, 2) => 150,
             // Species can disallow burning. Each item definition supplies the duration.
-            (5 | 17 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=205 | 324, _)
+            (5 | 17 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=206 | 324, _)
                 if !rustcraft_voxel::Block::from_item(self.id, self.meta)
                     .and_then(|b| b.wood_kind())
                     .is_some_and(|k| k.burns()) =>
@@ -401,7 +427,7 @@ impl Stack {
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 203..=205 | 324)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 203..=208 | 324)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

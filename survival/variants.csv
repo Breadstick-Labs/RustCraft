@@ -107,7 +107,7 @@ slot,id,meta,key,variant_name
 105,109,0,stone_brick_stairs,
 106,69,0,lever,
 107,70,0,stone_pressure_plate,
-108,72,0,wooden_pressure_plate,
+108,72,0,wooden_pressure_plate,Oak Pressure Plate
 109,76,0,redstone_torch_on,
 110,77,0,stone_button,
 111,96,0,oak_trapdoor,Oak Trapdoor
@@ -1053,6 +1053,33 @@ slot,id,meta,key,variant_name
 1051,96,10,crimson_trapdoor,Crimson Trapdoor
 1052,96,11,warped_trapdoor,Warped Trapdoor
 1053,96,12,bamboo_trapdoor,Bamboo Trapdoor
+1054,206,0,oak_button,Oak Button
+1055,206,1,spruce_button,Spruce Button
+1056,206,2,birch_button,Birch Button
+1057,206,3,jungle_button,Jungle Button
+1058,206,4,acacia_button,Acacia Button
+1059,206,5,dark_oak_button,Dark Oak Button
+1060,206,6,mangrove_button,Mangrove Button
+1061,206,7,cherry_button,Cherry Button
+1062,206,8,pale_oak_button,Pale Oak Button
+1063,206,9,poplar_button,Poplar Button
+1064,206,10,crimson_button,Crimson Button
+1065,206,11,warped_button,Warped Button
+1066,206,12,bamboo_button,Bamboo Button
+1067,72,1,spruce_pressure_plate,Spruce Pressure Plate
+1068,72,2,birch_pressure_plate,Birch Pressure Plate
+1069,72,3,jungle_pressure_plate,Jungle Pressure Plate
+1070,72,4,acacia_pressure_plate,Acacia Pressure Plate
+1071,72,5,dark_oak_pressure_plate,Dark Oak Pressure Plate
+1072,72,6,mangrove_pressure_plate,Mangrove Pressure Plate
+1073,72,7,cherry_pressure_plate,Cherry Pressure Plate
+1074,72,8,pale_oak_pressure_plate,Pale Oak Pressure Plate
+1075,72,9,poplar_pressure_plate,Poplar Pressure Plate
+1076,72,10,crimson_pressure_plate,Crimson Pressure Plate
+1077,72,11,warped_pressure_plate,Warped Pressure Plate
+1078,72,12,bamboo_pressure_plate,Bamboo Pressure Plate
+1079,207,0,light_weighted_pressure_plate,Light Weighted Pressure Plate
+1080,208,0,heavy_weighted_pressure_plate,Heavy Weighted Pressure Plate
 ,26,0,red_bed_placed,Red Bed (placed)
 ,26,1,orange_bed_placed,Orange Bed (placed)
 ,26,2,magenta_bed_placed,Magenta Bed (placed)

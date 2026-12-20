@@ -650,3 +650,31 @@ JT09,shaped,3,2,96:9:2,Poplar Trapdoor,5:9:1 | 5:9:1 | 5:9:1 / 5:9:1 | 5:9:1 | 5
 JT10,shaped,3,2,96:10:2,Crimson Trapdoor,5:10:1 | 5:10:1 | 5:10:1 / 5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks | Crimson Planks
 JT11,shaped,3,2,96:11:2,Warped Trapdoor,5:11:1 | 5:11:1 | 5:11:1 / 5:11:1 | 5:11:1 | 5:11:1,Warped Planks | Warped Planks | Warped Planks / Warped Planks | Warped Planks | Warped Planks
 JT12,shaped,3,2,96:12:2,Bamboo Trapdoor,5:12:1 | 5:12:1 | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks
+SB00,shaped,1,1,206:0:1,Oak Button,5:0:1,Oak Planks
+SB01,shaped,1,1,206:1:1,Spruce Button,5:1:1,Spruce Planks
+SB02,shaped,1,1,206:2:1,Birch Button,5:2:1,Birch Planks
+SB03,shaped,1,1,206:3:1,Jungle Button,5:3:1,Jungle Planks
+SB04,shaped,1,1,206:4:1,Acacia Button,5:4:1,Acacia Planks
+SB05,shaped,1,1,206:5:1,Dark Oak Button,5:5:1,Dark Oak Planks
+SB06,shaped,1,1,206:6:1,Mangrove Button,5:6:1,Mangrove Planks
+SB07,shaped,1,1,206:7:1,Cherry Button,5:7:1,Cherry Planks
+SB08,shaped,1,1,206:8:1,Pale Oak Button,5:8:1,Pale Oak Planks
+SB09,shaped,1,1,206:9:1,Poplar Button,5:9:1,Poplar Planks
+SB10,shaped,1,1,206:10:1,Crimson Button,5:10:1,Crimson Planks
+SB11,shaped,1,1,206:11:1,Warped Button,5:11:1,Warped Planks
+SB12,shaped,1,1,206:12:1,Bamboo Button,5:12:1,Bamboo Planks
+C127,shaped,2,1,72:0:1,Oak Pressure Plate,5:0:1 | 5:0:1,Oak Planks | Oak Planks
+SP01,shaped,2,1,72:1:1,Spruce Pressure Plate,5:1:1 | 5:1:1,Spruce Planks | Spruce Planks
+SP02,shaped,2,1,72:2:1,Birch Pressure Plate,5:2:1 | 5:2:1,Birch Planks | Birch Planks
+SP03,shaped,2,1,72:3:1,Jungle Pressure Plate,5:3:1 | 5:3:1,Jungle Planks | Jungle Planks
+SP04,shaped,2,1,72:4:1,Acacia Pressure Plate,5:4:1 | 5:4:1,Acacia Planks | Acacia Planks
+SP05,shaped,2,1,72:5:1,Dark Oak Pressure Plate,5:5:1 | 5:5:1,Dark Oak Planks | Dark Oak Planks
+SP06,shaped,2,1,72:6:1,Mangrove Pressure Plate,5:6:1 | 5:6:1,Mangrove Planks | Mangrove Planks
+SP07,shaped,2,1,72:7:1,Cherry Pressure Plate,5:7:1 | 5:7:1,Cherry Planks | Cherry Planks
+SP08,shaped,2,1,72:8:1,Pale Oak Pressure Plate,5:8:1 | 5:8:1,Pale Oak Planks | Pale Oak Planks
+SP09,shaped,2,1,72:9:1,Poplar Pressure Plate,5:9:1 | 5:9:1,Poplar Planks | Poplar Planks
+SP10,shaped,2,1,72:10:1,Crimson Pressure Plate,5:10:1 | 5:10:1,Crimson Planks | Crimson Planks
+SP11,shaped,2,1,72:11:1,Warped Pressure Plate,5:11:1 | 5:11:1,Warped Planks | Warped Planks
+SP12,shaped,2,1,72:12:1,Bamboo Pressure Plate,5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks
+SW01,shaped,2,1,207:0:1,Light Weighted Pressure Plate,266:0:1 | 266:0:1,Gold Ingot | Gold Ingot
+SW02,shaped,2,1,208:0:1,Heavy Weighted Pressure Plate,265:0:1 | 265:0:1,Iron Ingot | Iron Ingot

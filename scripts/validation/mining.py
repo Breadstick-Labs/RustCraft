@@ -103,6 +103,13 @@ def validate_state_times(cases):
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
             dry = _ground_ticks(state, name, cases["tools"]) if material and not protected else None
+            if material in (72, 206, 207, 208):
+                kind = "_axe" if material in (72, 206) else "_pick"
+                speed = SPEED[name.split("_")[0]] if name.endswith(kind) else 1
+                expect(state, label, hardness=0.5)
+                expect(trial, ref, speed=speed, harvestable=True)
+                if _ticks(0.5, speed, True) != dry:
+                    raise ValueError(f"{ref} switch timing changed")
             if material in (64, 85, 96, 107, 203, 204, 205):
                 hardness = 3 if material in (64, 96) else 1 if material == 203 else 2
                 tier, _, kind = name.partition("_")

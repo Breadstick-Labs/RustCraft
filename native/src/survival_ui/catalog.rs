@@ -162,6 +162,7 @@ mod tests {
             ItemSet::Horses,
             ItemSet::Cutters,
             ItemSet::Walls,
+            ItemSet::Joinery,
             ItemSet::Current,
         ] {
             let book = Catalog::new(items);
@@ -175,7 +176,7 @@ mod tests {
             }
             for id in [
                 145, 149, 150, 161, 162, 164, 165, 166, 167, 169, 170, 173, 174, 175, 176, 177,
-                178, 179, 560,
+                178, 179, 206, 207, 208, 560,
             ] {
                 let expected = items.allows(Stack::one(id));
                 assert_eq!(book.items.iter().any(|e| e.stack.id == id), expected);
@@ -263,6 +264,7 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(entry(50, 0).recipes.len(), 2);
+        let matching_planks = [72, 85, 96, 107, 138, 141, 206, 324];
         for (tree, species) in [
             "Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Mangrove", "Cherry",
             "Pale Oak", "Poplar", "Crimson", "Warped",
@@ -310,14 +312,12 @@ mod tests {
                     .uses
                     .iter()
                     .copied()
-                    .filter(|&i| {
-                        !matches!(book.plans[i].output.id, 85 | 96 | 107 | 138 | 141 | 324)
-                    })
+                    .filter(|&i| !matching_planks.contains(&book.plans[i].output.id))
                     .collect::<Vec<_>>()
             };
             assert_eq!(shared(planks), shared(entry(5, 0)));
             for other in 0..13 {
-                for id in [85, 96, 107, 138, 141, 324] {
+                for id in matching_planks {
                     let shaped = entry(id, other);
                     assert_eq!(shaped.recipes.len(), 1);
                     assert_eq!(planks.uses.contains(&shaped.recipes[0]), other == tree);
@@ -329,7 +329,7 @@ mod tests {
         let bamboo = entry(5, 12);
         assert_eq!(bamboo.label, "Bamboo Planks");
         assert_eq!(bamboo.recipes.len(), 2);
-        for id in [85, 96, 107, 138, 141, 324] {
+        for id in matching_planks {
             for species in 0..13 {
                 let recipe = entry(id, species).recipes[0];
                 assert_eq!(bamboo.uses.contains(&recipe), species == 12);

@@ -450,3 +450,33 @@ fn bow_grip_and_string_surround_open_space_even_with_the_outline() {
     assert_ne!(pixel(6, 4), grip);
     assert!((5..=8).all(|u| pixel(u, 7)[3] == 0));
 }
+
+#[test]
+fn wood_button_icons_show_the_upright_face_in_compact_slots() {
+    for look in crate::textures::Look::ALL {
+        let ctx = egui::Context::default();
+        install(&ctx, &look.terrain());
+        for kind in rustcraft_voxel::wood::ALL {
+            let stack = Stack {
+                id: 206,
+                meta: kind.meta.into(),
+                count: 1,
+            };
+            for size in [21., 42., 128.] {
+                let slot = Rect::from_min_size(egui::pos2(3.25, 8.75), egui::Vec2::splat(size));
+                let vertices = draw(&ctx, slot.shrink(size * 0.1), stack);
+                assert_eq!(vertices.len(), 12);
+                let [front, side, top] = vertices.as_chunks::<4>().0 else {
+                    unreachable!()
+                };
+                let width = front[1].pos.x - front[0].pos.x;
+                let depth = side[1].pos.x - side[0].pos.x;
+                let height = front[2].pos.y - top[0].pos.y;
+                // The face is six units across, with a two-unit rim.
+                assert!((width - 3. * depth).abs() < 0.01, "{stack:?}");
+                assert!((0.85..=0.97).contains(&((width + depth) / height)));
+                assert!(height >= size * 0.45);
+            }
+        }
+    }
+}

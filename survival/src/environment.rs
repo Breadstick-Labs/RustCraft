@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod fluids;
 mod motion;
 mod plants;
-pub(crate) use fluids::washable;
+pub(crate) use fluids::{admits_lava, washable};
 pub(crate) use plants::plant_supported;
 pub(crate) use plants::{harvest_leaves, leaf_drops};
 
@@ -312,7 +312,9 @@ impl Environment {
             if old.is_solid() && (!b.is_solid() || old.mining_state() != b.mining_state()) {
                 self.lost_supports.push(p);
             }
-            if b.is_water() && washable(old) {
+            if (b.is_water() && washable(old))
+                || (matches!(b, Block::Lava | Block::FlowingLava) && old.circuit_id() == 77)
+            {
                 self.harvest(w.seed(), t, p, old);
             }
             if old.water_material().is_water() && !b.water_material().is_water() {

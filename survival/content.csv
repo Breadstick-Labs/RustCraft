@@ -94,3 +94,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 203,Bamboo,bamboo,bamboo,64,0,50
 204,Block of Bamboo,bamboo_block,bamboo_block,64,0,300
 205,Bamboo Mosaic,bamboo_mosaic,bamboo_mosaic,64,0,300
+206,Wooden Button,wooden_button,wooden_button,64,0,100
+207,Light Weighted Pressure Plate,light_weighted_pressure_plate,light_weighted_pressure_plate,64,0,0
+208,Heavy Weighted Pressure Plate,heavy_weighted_pressure_plate,heavy_weighted_pressure_plate,64,0,0

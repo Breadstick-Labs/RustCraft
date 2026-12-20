@@ -406,6 +406,8 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         // A shallow view keeps the 2/16 edge visible even in a small slot.
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
+        // Keep the narrow rim legible on a six-unit button face.
+        206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
     }
 }
@@ -497,8 +499,15 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     let shape;
     let parts = match rail_icon(s.id) {
         [] => {
-            shape = rustcraft_voxel::shape::item(block);
-            crate::terrain::visual_parts(block, &shape)
+            // Show the wide face of a wooden button in the slot. A held
+            // or placed button keeps its own orientation.
+            let pose = if s.id == 206 {
+                block.attached([0, 0, 1]).expect("wall button")
+            } else {
+                block
+            };
+            shape = rustcraft_voxel::shape::item(pose);
+            crate::terrain::visual_parts(pose, &shape)
         }
         rails => rails,
     };
@@ -1330,5 +1339,37 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
             }
         }
         assert_eq!(counts, [50; 3]);
+    }
+}
+
+#[test]
+fn switch_icons_reuse_the_full_plank_or_metal_face_in_both_looks() {
+    use rustcraft_voxel::Block;
+    for look in crate::textures::Look::ALL {
+        let (pixels, visible) = icon_pixels(&look.terrain());
+        let mut materials = std::collections::HashSet::new();
+        let mut count = 0;
+        for &b in Block::ALL {
+            let source = match b.launch_id() {
+                72 | 206 => Block::from_item(5, b.variant().into()).unwrap(),
+                207 => Block::GoldBlock,
+                208 => Block::IronBlock,
+                _ => continue,
+            };
+            assert!(visible[b as usize], "{b:?}");
+            assert!(!crate::machine_art::special(b));
+            let face = |block, side| {
+                let tile = icon_tile(block, side) as u32;
+                (0..256)
+                    .map(|n| pixels[icon_texel(tile, n % 16, n / 16)].0)
+                    .collect::<Vec<_>>()
+            };
+            for side in 0..3 {
+                assert_eq!(face(b, side), face(source, side), "{b:?} side {side}");
+            }
+            materials.insert(face(b, 1));
+            count += 1;
+        }
+        assert_eq!((count, materials.len()), (370, 15));
     }
 }

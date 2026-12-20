@@ -19,9 +19,15 @@ fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
 pub(crate) fn washable(b: Block) -> bool {
     b == Block::BambooShoot
         || !b.propagule()
-            && matches!(b.launch_id(),
+            && matches!(b.circuit_id(),
                 6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 111 | 115 | 158 | 171 | 180
             )
+}
+
+/// Unlike plates, a mounted button yields to either liquid. Other
+/// water-sensitive parts retain their own lava placement rules.
+pub(crate) fn admits_lava(b: Block) -> bool {
+    b == Block::Air || b.circuit_id() == 77
 }
 
 /// Score all four exits together. The first step and four further steps
@@ -207,11 +213,11 @@ impl Environment {
             Block::Lava | Block::FlowingLava => Block::Lava,
             b if b == Block::Air || washable(b) => {
                 let up = get(w, add(p, [0, 1, 0])).downward_fluid();
-                if b == Block::Air && matches!(up, Block::Lava | Block::FlowingLava) {
+                if admits_lava(b) && matches!(up, Block::Lava | Block::FlowingLava) {
                     Block::Lava
                 } else if up.is_water() || SIDES.iter().any(|&d| inlet(w, p, d).is_water()) {
                     Block::Water
-                } else if b == Block::Air
+                } else if admits_lava(b)
                     && SIDES
                         .iter()
                         .any(|&d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
@@ -315,7 +321,7 @@ impl Environment {
                     continue;
                 }
                 let below = get(w, add(q, [0, -1, 0]));
-                if (below == Block::Air
+                if (admits_lava(below)
                     || water && washable(below)
                     || b != source && matches!(below.launch_id(), 8 | 10))
                     && !get(w, q).is_lower_slab()

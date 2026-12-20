@@ -141,6 +141,14 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 /// Keep historical stair slots intact. New steps and walls use their source
 /// for pack assignments, generated selectors and the palette tint.
 pub(crate) fn masonry_surface(block: Block) -> Block {
+    // Small switches use their source board or metal at every scale,
+    // including custom packs. No new art slots are required.
+    match block.launch_id() {
+        72 | 206 => return block.wood_kind().unwrap().planks,
+        207 => return Block::GoldBlock,
+        208 => return Block::IronBlock,
+        _ => {}
+    }
     if let Some(rock) = block.quarry_source() {
         rock
     } else if let Some(source) = block.wall_source() {
@@ -557,6 +565,8 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 178
                 | 179
                 | 203
+                | 72
+                | 206..=208
         )
 }
 pub(crate) mod brewing;

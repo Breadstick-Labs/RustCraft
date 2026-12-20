@@ -164,7 +164,7 @@ impl Block {
     }
     /// Clockwise quarter turns from north, independent of mounting face and power.
     pub fn button_turn(self) -> Option<usize> {
-        (self.launch_id() == 178).then(|| self.rotation())
+        matches!(self.launch_id(), 178 | 206).then(|| self.rotation())
     }
 
     /// Quarter turns clockwise from north for the blade and feed slot.
@@ -175,8 +175,8 @@ impl Block {
             .unwrap_or(0)
     }
     pub(super) fn turn_to(self, turn: usize) -> Self {
-        if self.launch_id() == 178 {
-            return Self::blackstone_button(turn, self.pressed_button());
+        if matches!(self.launch_id(), 178 | 206) {
+            return self.button_at(turn, self.pressed_button());
         }
         if self.launch_id() == 149 {
             return Self::STONECUTTERS[(turn + 2) % 4];
@@ -231,13 +231,13 @@ impl Block {
         if let Some(b) = self.orient_pillar(offset) {
             return Some(b);
         }
-        if self.launch_id() == 178 {
+        if matches!(self.launch_id(), 178 | 206) {
             let pose = match offset {
                 [0, -1, 0] => self.rotation(),
                 [0, 1, 0] => 8 + self.rotation(),
                 _ => 4 + (SIDES.iter().position(|&d| d == offset)? + 2) % 4,
             };
-            return Some(Self::blackstone_button(pose, self.pressed_button()));
+            return Some(self.button_at(pose, self.pressed_button()));
         }
         if self.launch_id() == 50 && offset == [0, -1, 0] {
             return Some(Self::Torch);
@@ -260,8 +260,8 @@ impl Block {
         match self.launch_id() {
             50 if self == Self::Torch => Some([0, -1, 0]),
             64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),
-            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 => Some([0, -1, 0]),
-            178 => Some(match self.button_pose() / 4 {
+            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 => Some([0, -1, 0]),
+            178 | 206 => Some(match self.button_pose() / 4 {
                 0 => [0, -1, 0],
                 1 => SIDES[(self.rotation() + 2) % 4],
                 _ => [0, 1, 0],
@@ -283,7 +283,7 @@ impl Block {
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
             107 => self.gate_slot() / 2 % 4,
             149 => self.stonecutter_turn(),
-            178 => self.button_pose() % 4,
+            178 | 206 => self.button_pose() % 4,
             _ => 0,
         }
     }
@@ -332,9 +332,9 @@ impl Block {
             117 => Self::BrewingStand,
             69 => Self::Lever,
             70 => Self::StonePlate,
-            72 => Self::WoodPlate,
+            72 | 207 | 208 => self.plate_power(0),
             77 => Self::StoneButton,
-            178 => self.button_power(false),
+            178 | 206 => self.button_power(false),
             179 => Self::PolishedBlackstonePressurePlate,
             64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
             74 => Self::RedstoneOre,

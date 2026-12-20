@@ -153,7 +153,8 @@ impl Surface {
             | 85
             | 95
             | 96
-            | 107 => Self::Wood,
+            | 107
+            | 206 => Self::Wood,
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
@@ -166,7 +167,9 @@ impl Surface {
             18 | 106 | 111 => Self::Leaves,
             19 | 26 | 30 | 35 | 46 | 92 | 147 | 148 | 171 => Self::Cloth,
             20 | 79 | 89 | 102 | 160 | 253 => Self::Glass,
-            27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 => Self::Metal,
+            27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 | 207 | 208 => {
+                Self::Metal
+            }
             143 => Self::Deepslate,
             78 | 80 => Self::Snow,
             _ => Self::Stone,
@@ -238,6 +241,11 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         };
     let pitch = pitch
         * match (surface, hit) {
+            (Surface::Metal, Impact::Tap) if block.launch_id() == 207 => 0.75,
+            (Surface::Metal, Impact::Place | Impact::Break) if block.launch_id() == 207 => 1.2,
+            (Surface::Metal, Impact::Step) if block.launch_id() == 207 => 1.5,
+            (Surface::Metal, Impact::Tap) if block.launch_id() == 208 => 0.5,
+            (Surface::Metal, Impact::Place | Impact::Break) if block.launch_id() == 208 => 0.8,
             (Surface::NetherWood, Impact::Tap) => 0.45,
             (Surface::NetherWood, Impact::Place | Impact::Break) => 0.72,
             (Surface::Wood | Surface::Cherry | Surface::Bamboo, Impact::Tap) => 0.5,
@@ -380,6 +388,8 @@ mod tests {
             (Block::NetherQuartzOre, NetherOre),
             (Block::RedSand, Sand),
             (Block::EmeraldBlock, Metal),
+            (Block::LightWeightedPressurePlate, Metal),
+            (Block::HeavyWeightedPressurePlate15, Metal),
             (Block::Slab, Stone),
             (Block::DoubleSlab, Stone),
             (Block::Bed, Cloth),

@@ -1249,6 +1249,38 @@ materials! {
     BambooTrapdoorNorth = Trapdoor => [OpenBambooTrapdoorNorth, BambooTrapdoorEast, OpenBambooTrapdoorEast, BambooTrapdoorSouth, OpenBambooTrapdoorSouth, BambooTrapdoorWest, OpenBambooTrapdoorWest, UpperBambooTrapdoorNorth, UpperOpenBambooTrapdoorNorth, UpperBambooTrapdoorEast, UpperOpenBambooTrapdoorEast, UpperBambooTrapdoorSouth, UpperOpenBambooTrapdoorSouth, UpperBambooTrapdoorWest, UpperOpenBambooTrapdoorWest, WetBambooTrapdoorNorth, WetOpenBambooTrapdoorNorth, WetBambooTrapdoorEast, WetOpenBambooTrapdoorEast, WetBambooTrapdoorSouth, WetOpenBambooTrapdoorSouth, WetBambooTrapdoorWest, WetOpenBambooTrapdoorWest, WetUpperBambooTrapdoorNorth, WetUpperOpenBambooTrapdoorNorth, WetUpperBambooTrapdoorEast, WetUpperOpenBambooTrapdoorEast, WetUpperBambooTrapdoorSouth, WetUpperOpenBambooTrapdoorSouth, WetUpperBambooTrapdoorWest, WetUpperOpenBambooTrapdoorWest],
     // The empty stand keeps 117. Bit order is left, middle, right.
     BrewLeft = BrewingStand => [BrewMiddle, BrewLeftMiddle, BrewRight, BrewLeftRight, BrewMiddleRight, BrewFull];
+
+    // Buttons retain both the mounting face and look direction. Weighted plates store power.
+    OakButton = 206 => [];
+    DownOakButton = OakButton => [OakButtonFloorEast, DownOakButtonFloorEast, OakButtonFloorSouth, DownOakButtonFloorSouth, OakButtonFloorWest, DownOakButtonFloorWest, OakButtonWallNorth, DownOakButtonWallNorth, OakButtonWallEast, DownOakButtonWallEast, OakButtonWallSouth, DownOakButtonWallSouth, OakButtonWallWest, DownOakButtonWallWest, OakButtonCeilingNorth, DownOakButtonCeilingNorth, OakButtonCeilingEast, DownOakButtonCeilingEast, OakButtonCeilingSouth, DownOakButtonCeilingSouth, OakButtonCeilingWest, DownOakButtonCeilingWest],
+    SpruceButton = OakButton => [DownSpruceButton, SpruceButtonFloorEast, DownSpruceButtonFloorEast, SpruceButtonFloorSouth, DownSpruceButtonFloorSouth, SpruceButtonFloorWest, DownSpruceButtonFloorWest, SpruceButtonWallNorth, DownSpruceButtonWallNorth, SpruceButtonWallEast, DownSpruceButtonWallEast, SpruceButtonWallSouth, DownSpruceButtonWallSouth, SpruceButtonWallWest, DownSpruceButtonWallWest, SpruceButtonCeilingNorth, DownSpruceButtonCeilingNorth, SpruceButtonCeilingEast, DownSpruceButtonCeilingEast, SpruceButtonCeilingSouth, DownSpruceButtonCeilingSouth, SpruceButtonCeilingWest, DownSpruceButtonCeilingWest],
+    BirchButton = OakButton => [DownBirchButton, BirchButtonFloorEast, DownBirchButtonFloorEast, BirchButtonFloorSouth, DownBirchButtonFloorSouth, BirchButtonFloorWest, DownBirchButtonFloorWest, BirchButtonWallNorth, DownBirchButtonWallNorth, BirchButtonWallEast, DownBirchButtonWallEast, BirchButtonWallSouth, DownBirchButtonWallSouth, BirchButtonWallWest, DownBirchButtonWallWest, BirchButtonCeilingNorth, DownBirchButtonCeilingNorth, BirchButtonCeilingEast, DownBirchButtonCeilingEast, BirchButtonCeilingSouth, DownBirchButtonCeilingSouth, BirchButtonCeilingWest, DownBirchButtonCeilingWest],
+    JungleButton = OakButton => [DownJungleButton, JungleButtonFloorEast, DownJungleButtonFloorEast, JungleButtonFloorSouth, DownJungleButtonFloorSouth, JungleButtonFloorWest, DownJungleButtonFloorWest, JungleButtonWallNorth, DownJungleButtonWallNorth, JungleButtonWallEast, DownJungleButtonWallEast, JungleButtonWallSouth, DownJungleButtonWallSouth, JungleButtonWallWest, DownJungleButtonWallWest, JungleButtonCeilingNorth, DownJungleButtonCeilingNorth, JungleButtonCeilingEast, DownJungleButtonCeilingEast, JungleButtonCeilingSouth, DownJungleButtonCeilingSouth, JungleButtonCeilingWest, DownJungleButtonCeilingWest],
+    AcaciaButton = OakButton => [DownAcaciaButton, AcaciaButtonFloorEast, DownAcaciaButtonFloorEast, AcaciaButtonFloorSouth, DownAcaciaButtonFloorSouth, AcaciaButtonFloorWest, DownAcaciaButtonFloorWest, AcaciaButtonWallNorth, DownAcaciaButtonWallNorth, AcaciaButtonWallEast, DownAcaciaButtonWallEast, AcaciaButtonWallSouth, DownAcaciaButtonWallSouth, AcaciaButtonWallWest, DownAcaciaButtonWallWest, AcaciaButtonCeilingNorth, DownAcaciaButtonCeilingNorth, AcaciaButtonCeilingEast, DownAcaciaButtonCeilingEast, AcaciaButtonCeilingSouth, DownAcaciaButtonCeilingSouth, AcaciaButtonCeilingWest, DownAcaciaButtonCeilingWest],
+    DarkOakButton = OakButton => [DownDarkOakButton, DarkOakButtonFloorEast, DownDarkOakButtonFloorEast, DarkOakButtonFloorSouth, DownDarkOakButtonFloorSouth, DarkOakButtonFloorWest, DownDarkOakButtonFloorWest, DarkOakButtonWallNorth, DownDarkOakButtonWallNorth, DarkOakButtonWallEast, DownDarkOakButtonWallEast, DarkOakButtonWallSouth, DownDarkOakButtonWallSouth, DarkOakButtonWallWest, DownDarkOakButtonWallWest, DarkOakButtonCeilingNorth, DownDarkOakButtonCeilingNorth, DarkOakButtonCeilingEast, DownDarkOakButtonCeilingEast, DarkOakButtonCeilingSouth, DownDarkOakButtonCeilingSouth, DarkOakButtonCeilingWest, DownDarkOakButtonCeilingWest],
+    MangroveButton = OakButton => [DownMangroveButton, MangroveButtonFloorEast, DownMangroveButtonFloorEast, MangroveButtonFloorSouth, DownMangroveButtonFloorSouth, MangroveButtonFloorWest, DownMangroveButtonFloorWest, MangroveButtonWallNorth, DownMangroveButtonWallNorth, MangroveButtonWallEast, DownMangroveButtonWallEast, MangroveButtonWallSouth, DownMangroveButtonWallSouth, MangroveButtonWallWest, DownMangroveButtonWallWest, MangroveButtonCeilingNorth, DownMangroveButtonCeilingNorth, MangroveButtonCeilingEast, DownMangroveButtonCeilingEast, MangroveButtonCeilingSouth, DownMangroveButtonCeilingSouth, MangroveButtonCeilingWest, DownMangroveButtonCeilingWest],
+    CherryButton = OakButton => [DownCherryButton, CherryButtonFloorEast, DownCherryButtonFloorEast, CherryButtonFloorSouth, DownCherryButtonFloorSouth, CherryButtonFloorWest, DownCherryButtonFloorWest, CherryButtonWallNorth, DownCherryButtonWallNorth, CherryButtonWallEast, DownCherryButtonWallEast, CherryButtonWallSouth, DownCherryButtonWallSouth, CherryButtonWallWest, DownCherryButtonWallWest, CherryButtonCeilingNorth, DownCherryButtonCeilingNorth, CherryButtonCeilingEast, DownCherryButtonCeilingEast, CherryButtonCeilingSouth, DownCherryButtonCeilingSouth, CherryButtonCeilingWest, DownCherryButtonCeilingWest],
+    PaleOakButton = OakButton => [DownPaleOakButton, PaleOakButtonFloorEast, DownPaleOakButtonFloorEast, PaleOakButtonFloorSouth, DownPaleOakButtonFloorSouth, PaleOakButtonFloorWest, DownPaleOakButtonFloorWest, PaleOakButtonWallNorth, DownPaleOakButtonWallNorth, PaleOakButtonWallEast, DownPaleOakButtonWallEast, PaleOakButtonWallSouth, DownPaleOakButtonWallSouth, PaleOakButtonWallWest, DownPaleOakButtonWallWest, PaleOakButtonCeilingNorth, DownPaleOakButtonCeilingNorth, PaleOakButtonCeilingEast, DownPaleOakButtonCeilingEast, PaleOakButtonCeilingSouth, DownPaleOakButtonCeilingSouth, PaleOakButtonCeilingWest, DownPaleOakButtonCeilingWest],
+    PoplarButton = OakButton => [DownPoplarButton, PoplarButtonFloorEast, DownPoplarButtonFloorEast, PoplarButtonFloorSouth, DownPoplarButtonFloorSouth, PoplarButtonFloorWest, DownPoplarButtonFloorWest, PoplarButtonWallNorth, DownPoplarButtonWallNorth, PoplarButtonWallEast, DownPoplarButtonWallEast, PoplarButtonWallSouth, DownPoplarButtonWallSouth, PoplarButtonWallWest, DownPoplarButtonWallWest, PoplarButtonCeilingNorth, DownPoplarButtonCeilingNorth, PoplarButtonCeilingEast, DownPoplarButtonCeilingEast, PoplarButtonCeilingSouth, DownPoplarButtonCeilingSouth, PoplarButtonCeilingWest, DownPoplarButtonCeilingWest],
+    CrimsonButton = OakButton => [DownCrimsonButton, CrimsonButtonFloorEast, DownCrimsonButtonFloorEast, CrimsonButtonFloorSouth, DownCrimsonButtonFloorSouth, CrimsonButtonFloorWest, DownCrimsonButtonFloorWest, CrimsonButtonWallNorth, DownCrimsonButtonWallNorth, CrimsonButtonWallEast, DownCrimsonButtonWallEast, CrimsonButtonWallSouth, DownCrimsonButtonWallSouth, CrimsonButtonWallWest, DownCrimsonButtonWallWest, CrimsonButtonCeilingNorth, DownCrimsonButtonCeilingNorth, CrimsonButtonCeilingEast, DownCrimsonButtonCeilingEast, CrimsonButtonCeilingSouth, DownCrimsonButtonCeilingSouth, CrimsonButtonCeilingWest, DownCrimsonButtonCeilingWest],
+    WarpedButton = OakButton => [DownWarpedButton, WarpedButtonFloorEast, DownWarpedButtonFloorEast, WarpedButtonFloorSouth, DownWarpedButtonFloorSouth, WarpedButtonFloorWest, DownWarpedButtonFloorWest, WarpedButtonWallNorth, DownWarpedButtonWallNorth, WarpedButtonWallEast, DownWarpedButtonWallEast, WarpedButtonWallSouth, DownWarpedButtonWallSouth, WarpedButtonWallWest, DownWarpedButtonWallWest, WarpedButtonCeilingNorth, DownWarpedButtonCeilingNorth, WarpedButtonCeilingEast, DownWarpedButtonCeilingEast, WarpedButtonCeilingSouth, DownWarpedButtonCeilingSouth, WarpedButtonCeilingWest, DownWarpedButtonCeilingWest],
+    BambooButton = OakButton => [DownBambooButton, BambooButtonFloorEast, DownBambooButtonFloorEast, BambooButtonFloorSouth, DownBambooButtonFloorSouth, BambooButtonFloorWest, DownBambooButtonFloorWest, BambooButtonWallNorth, DownBambooButtonWallNorth, BambooButtonWallEast, DownBambooButtonWallEast, BambooButtonWallSouth, DownBambooButtonWallSouth, BambooButtonWallWest, DownBambooButtonWallWest, BambooButtonCeilingNorth, DownBambooButtonCeilingNorth, BambooButtonCeilingEast, DownBambooButtonCeilingEast, BambooButtonCeilingSouth, DownBambooButtonCeilingSouth, BambooButtonCeilingWest, DownBambooButtonCeilingWest],
+    SprucePressurePlate = WoodPlate => [DownSprucePressurePlate],
+    BirchPressurePlate = WoodPlate => [DownBirchPressurePlate],
+    JunglePressurePlate = WoodPlate => [DownJunglePressurePlate],
+    AcaciaPressurePlate = WoodPlate => [DownAcaciaPressurePlate],
+    DarkOakPressurePlate = WoodPlate => [DownDarkOakPressurePlate],
+    MangrovePressurePlate = WoodPlate => [DownMangrovePressurePlate],
+    CherryPressurePlate = WoodPlate => [DownCherryPressurePlate],
+    PaleOakPressurePlate = WoodPlate => [DownPaleOakPressurePlate],
+    PoplarPressurePlate = WoodPlate => [DownPoplarPressurePlate],
+    CrimsonPressurePlate = WoodPlate => [DownCrimsonPressurePlate],
+    WarpedPressurePlate = WoodPlate => [DownWarpedPressurePlate],
+    BambooPressurePlate = WoodPlate => [DownBambooPressurePlate];
+    LightWeightedPressurePlate = 207 => [];
+    LightWeightedPressurePlate1 = LightWeightedPressurePlate => [LightWeightedPressurePlate2, LightWeightedPressurePlate3, LightWeightedPressurePlate4, LightWeightedPressurePlate5, LightWeightedPressurePlate6, LightWeightedPressurePlate7, LightWeightedPressurePlate8, LightWeightedPressurePlate9, LightWeightedPressurePlate10, LightWeightedPressurePlate11, LightWeightedPressurePlate12, LightWeightedPressurePlate13, LightWeightedPressurePlate14, LightWeightedPressurePlate15];
+    HeavyWeightedPressurePlate = 208 => [];
+    HeavyWeightedPressurePlate1 = HeavyWeightedPressurePlate => [HeavyWeightedPressurePlate2, HeavyWeightedPressurePlate3, HeavyWeightedPressurePlate4, HeavyWeightedPressurePlate5, HeavyWeightedPressurePlate6, HeavyWeightedPressurePlate7, HeavyWeightedPressurePlate8, HeavyWeightedPressurePlate9, HeavyWeightedPressurePlate10, HeavyWeightedPressurePlate11, HeavyWeightedPressurePlate12, HeavyWeightedPressurePlate13, HeavyWeightedPressurePlate14, HeavyWeightedPressurePlate15];
 }
 
 mod bamboo;
@@ -1259,6 +1291,7 @@ mod orientation;
 mod quarry;
 mod slabs;
 mod stairs;
+mod switches;
 mod timber;
 mod walls;
 pub mod wood;
@@ -1483,7 +1516,7 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
-        if matches!(id, 64 | 85 | 96 | 107 | 324) {
+        if matches!(id, 64 | 72 | 85 | 96 | 107 | 206 | 324) {
             return wood::get(metadata)?.fixture(id);
         }
         let palette = Self::palette(id);
@@ -1698,7 +1731,10 @@ impl Block {
     }
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
-            && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158 | 178 | 179 | 180)
+            && !matches!(
+                self.launch_id(),
+                6 | 50 | 59 | 65 | 72 | 158 | 178 | 179 | 180 | 206..=208
+            )
             && self != Self::BambooShoot
             && !self.is_open_door()
             && !self.is_open_gate()
@@ -1736,7 +1772,6 @@ impl Block {
                     | Self::RedstoneTorch
                     | Self::UnlitRedstoneTorch
                     | Self::StonePlate
-                    | Self::WoodPlate
                     | Self::Repeater
                     | Self::PoweredRepeater
                     | Self::LitWire
@@ -1745,7 +1780,6 @@ impl Block {
                     | Self::OnLever
                     | Self::DownButton
                     | Self::DownStonePlate
-                    | Self::DownWoodPlate
             )
     }
     pub const fn emission(self) -> u8 {

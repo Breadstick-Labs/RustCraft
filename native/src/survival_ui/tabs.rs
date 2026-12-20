@@ -68,7 +68,10 @@ fn category(id: u16) -> Tab {
         | 107
         | 123
         | 124
+        | 178
+        | 179
         | 181
+        | 206..=208
         | 328
         | 331
         | 342
@@ -194,4 +197,10 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
     }
     assert!(counts.iter().all(|n| *n > 0));
     assert_eq!(counts[0], counts[1..].iter().sum::<usize>());
+    let switches = rustcraft_survival::creative::search("")
+        .filter(|(_, s, _)| matches!(s.id, 70 | 72 | 77 | 178 | 179 | 206..=208))
+        .map(|(_, s, _)| s)
+        .collect::<Vec<_>>();
+    assert_eq!(switches.len(), 32);
+    assert!(switches.into_iter().all(|s| Devices.accepts(s)));
 }

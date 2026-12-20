@@ -244,3 +244,130 @@ fn dormant_support_checks_never_reload_terrain_or_reset_the_saved_expiry() {
     assert!(life.lodged_arrows.is_empty());
     assert_eq!(life.entities.len(), 1);
 }
+
+#[test]
+fn wooden_buttons_recheck_lodged_ammo_after_reload_pickup_and_expiry() {
+    let mount = [1, 0, 0];
+    let cell = [1, 113, 0];
+    let pickup = [1.6, 112., 0.5];
+    for skeleton in [false, true] {
+        let (mut w, mut life) = range();
+        let button = Block::from_item(206, 12).unwrap().attached(mount).unwrap();
+        w.set(1, 113, 0, button);
+        life.machines.edit(&mut w, cell, SPEED, mount);
+        if skeleton {
+            life.entity(
+                START,
+                Body::Missile {
+                    arrow: true,
+                    velocity: SPEED,
+                },
+                1,
+            );
+            life.tick(&mut w, &[FEET]);
+        } else {
+            shoot(&mut w, &mut life, true);
+        }
+        assert_eq!(life.lodged_arrows[0].arrow.at, [2., 113.5, 0.5]);
+        life.tick(&mut w, &[FEET]);
+        let first = life.time;
+        assert_eq!(life.machines.signal(cell), 15);
+        let down = w.get(1, 113, 0);
+        assert_ne!(down, button);
+        assert_eq!(down.mining_state(), button);
+
+        // Reload immediately before a recheck. The still-lodged arrow must
+        // renew for a complete second cycle without another activation.
+        for _ in 1..30 {
+            life.tick(&mut w, &[FEET]);
+        }
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        life.tick(&mut w, &[FEET]);
+        assert_eq!(life.time, first + 30);
+        assert_eq!(life.machines.signal(cell), 15);
+        assert_eq!(w.get(1, 113, 0), down);
+        assert!(
+            life.machines
+                .audible_devices(life.time, pickup)
+                .all(|e| e.tick != life.time)
+        );
+        let mut actor = Explorer::default();
+        life.tick_actor(&mut w, &mut actor, pickup, false);
+        life.tick_actor(&mut w, &mut actor, pickup, false);
+        assert_eq!(
+            life.collections(&actor, pickup).len(),
+            usize::from(!skeleton)
+        );
+        assert_eq!(life.lodged_arrows.len(), usize::from(skeleton));
+        if skeleton {
+            life.lodged_arrows[0].settled = LIFETIME - 1;
+        }
+        life.tick(&mut w, &[FEET]);
+        assert!(life.lodged_arrows.is_empty());
+        // No shot remains. Persist the timer independently of its source.
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        while life.time < first + 59 {
+            life.tick(&mut w, &[FEET]);
+        }
+        assert_eq!(life.machines.signal(cell), 15);
+        life.tick(&mut w, &[FEET]);
+        assert_eq!(life.time, first + 60);
+        assert_eq!(life.machines.signal(cell), 0);
+        assert_eq!(w.get(1, 113, 0), button);
+        assert_eq!(
+            life.machines
+                .audible_devices(life.time, pickup)
+                .filter(|e| e.tick == life.time && e.at == cell)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn an_arrow_drops_with_the_switch_once_when_its_support_breaks() {
+    let (mut w, mut life) = range();
+    let mount = [1, 0, 0];
+    let p = [1, 113, 0];
+    let item = Stack {
+        id: 206,
+        meta: 7,
+        count: 1,
+    };
+    let button = crate::placement::block(item)
+        .unwrap()
+        .attached(mount)
+        .unwrap();
+    w.set(1, 113, 0, button);
+    life.machines.edit(&mut w, p, SPEED, mount);
+    shoot(&mut w, &mut life, true);
+    life.tick(&mut w, &[FEET]);
+    assert_eq!(life.machines.signal(p), 15);
+    assert!(
+        life.environment
+            .set(&mut w, life.time, [2, 113, 0], Block::Air)
+    );
+    life.tick(&mut w, &[FEET]);
+    assert!(life.lodged_arrows.is_empty());
+    assert_eq!(w.get(1, 113, 0), Block::Air);
+    assert_eq!(life.machines.signal(p), 0);
+    for want in [item, Stack::one(262)] {
+        assert_eq!(
+            life.entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Drop(s) if s==want))
+                .count(),
+            1,
+            "{want:?}"
+        );
+    }
+    life.time += 30;
+    life.step_machines(&mut w, &[]);
+    assert_eq!(w.get(1, 113, 0), Block::Air);
+    assert_eq!(life.machines.signal(p), 0);
+    assert!(
+        life.machines
+            .audible_devices(life.time, FEET)
+            .all(|e| e.at != p)
+    );
+}

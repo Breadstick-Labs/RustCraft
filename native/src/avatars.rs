@@ -269,7 +269,7 @@ fn miniature_block(
         (Vec3::new(8., f32::from(height) / 2., 8.), 0.28 / 16.)
     };
     // A portable button is small enough to disappear against the hand.
-    let scale = if b.launch_id() == 178 {
+    let scale = if matches!(b.launch_id(), 178 | 206) {
         1.5 * scale
     } else {
         scale

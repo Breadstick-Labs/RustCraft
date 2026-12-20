@@ -424,3 +424,4 @@ mod mounts;
 mod pistons;
 mod settling;
 mod signals;
+mod switches;

@@ -6,7 +6,7 @@ pub(crate) mod dust;
 pub const fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 72 | 75..=77 | 93 | 94
+        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 75..=77 | 93 | 94
     )
 }
 
@@ -190,12 +190,8 @@ pub fn device(
                 v.pos = (pivot + tilt * glam::Vec3::from(v.pos)).to_array();
             }
         }
-        70 | 72 | 77 => {
-            let down = matches!(
-                b,
-                Block::DownStonePlate | Block::DownWoodPlate | Block::DownButton
-            );
-            let wood = b.launch_id() == 72;
+        70 | 77 => {
+            let down = matches!(b, Block::DownStonePlate | Block::DownButton);
             let button = b.launch_id() == 77;
             let [w, d] = if button {
                 [0.1875, 0.157]
@@ -213,33 +209,21 @@ pub fn device(
             // see. Darken the face in its socket and expose a warm rim.
             let rim = if down {
                 [0.56, 0.24, 0.16]
-            } else if wood {
-                [0.40, 0.25, 0.15]
             } else {
                 [0.31, 0.34, 0.37]
             };
             let shade = if down { 0.74 } else { 1. };
             part([0.5, h * 0.7, 0.5], [w, h * 0.7, d], rim);
-            if wood {
-                for (i, light) in [0.96, 1.0, 0.91].into_iter().enumerate() {
-                    part(
-                        [0.5, h * 1.7, 0.21 + i as f32 * 0.29],
-                        [0.43, h * 0.3, 0.137],
-                        [0.73, 0.51, 0.30].map(|v| v * light * shade),
-                    );
-                }
+            let stone = if button {
+                [0.70, 0.72, 0.70]
             } else {
-                let stone = if button {
-                    [0.70, 0.72, 0.70]
-                } else {
-                    [0.59, 0.61, 0.60]
-                };
-                part(
-                    [0.5, h * 1.7, 0.5],
-                    [w - 0.02, h * 0.3, d - 0.02],
-                    stone.map(|v| v * shade),
-                );
-            }
+                [0.59, 0.61, 0.60]
+            };
+            part(
+                [0.5, h * 1.7, 0.5],
+                [w - 0.02, h * 0.3, d - 0.02],
+                stone.map(|v| v * shade),
+            );
         }
         75 | 76 => {
             part([0.5, 0.27, 0.5], [0.064, 0.27, 0.064], [0.59, 0.38, 0.21]);
@@ -548,7 +532,6 @@ mod tests {
         for (up, down) in [
             (Block::StoneButton, Block::DownButton),
             (Block::StonePlate, Block::DownStonePlate),
-            (Block::WoodPlate, Block::DownWoodPlate),
         ] {
             assert!(brightness(up) - brightness(down) > 0.1, "{up:?}");
         }

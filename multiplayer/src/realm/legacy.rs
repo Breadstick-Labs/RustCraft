@@ -69,6 +69,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             _ => return None,
         });
     }
+    if block.is_switch_addition() && !items.supports_switches() {
+        return block.old_switch(items.allows(Stack::one(178)));
+    }
     let old = items == ItemSet::Original;
     let joinery = block.is_joinery() && !items.supports_joinery();
     if joinery && !matches!(block.launch_id(), 138 | 141) {
@@ -180,8 +183,8 @@ impl Realm {
                     .any(|layer| layer.world.edited_positions().any(|pos| layer
                         .world
                         .column_edits(pos)
-                        .any(|(_, b)| b.launch_id() == 178))),
-            "Update RustCraft to join. This world contains mounted blackstone buttons."
+                        .any(|(_, b)| matches!(b.launch_id(), 178 | 206)))),
+            "Update RustCraft to join. This world contains mounted blackstone buttons or wooden buttons."
         );
         ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
@@ -257,9 +260,10 @@ pub(super) fn action(
                             && b.launch_id() == 117
                             && !matches!(action, Attack))
                 }) || (aim.can_place
-                    && world
-                        .loaded_block(adjacent)
-                        .is_some_and(|b| b.is_joinery() && !items.supports_joinery()))
+                    && world.loaded_block(adjacent).is_some_and(|b| {
+                        (b.is_joinery() && !items.supports_joinery())
+                            || (b.is_switch_addition() && !items.supports_switches())
+                    }))
             })
         }
         CreativeSlot(i)
@@ -337,7 +341,11 @@ impl Frame {
                 affected = true;
             }
         }
-        if !items.supports_joinery() {
+        if items.supports_joinery() && !items.supports_switches() {
+            for event in &mut self.devices {
+                event.sound = event.sound.before_switches();
+            }
+        } else if !items.supports_joinery() {
             self.devices.retain_mut(|event| {
                 let Some(sound) = event.sound.legacy() else {
                     return false;
@@ -608,4 +616,82 @@ fn joinery_projections_are_read_only_for_prior_readers() {
         }
     }
     assert_eq!(count, 996);
+}
+
+#[test]
+fn switch_projections_keep_their_signal_pose_and_protect_both_aimed_cells() {
+    let mut world = World::with_generator(43, rustcraft_voxel::Generator::Quarry);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let hit = [0, 116, 0];
+    let adjacent = [0, 116, 1];
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((hit, adjacent)),
+        can_place: true,
+    };
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.is_switch_addition()) {
+        count += 1;
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        world.set(0, 116, 0, b);
+        for items in [
+            ItemSet::Original,
+            ItemSet::Timber,
+            ItemSet::Quarry,
+            ItemSet::Elixirs,
+            ItemSet::Joinery,
+            ItemSet::Stillroom,
+        ] {
+            actor.item_set = items;
+            let shown = proxy(b, items).unwrap();
+            assert!(!shown.is_switch_addition());
+            assert_eq!(proxy(shown, items), None);
+            if b.launch_id() == 206 {
+                assert_eq!(
+                    shown.launch_id(),
+                    if items.allows(Stack::one(178)) {
+                        178
+                    } else {
+                        77
+                    }
+                );
+                assert_eq!(shown != shown.mining_state(), b != b.mining_state());
+                if shown.launch_id() == 178 {
+                    assert_eq!(shown.support(), b.support());
+                    assert_eq!(shown.button_turn(), b.button_turn());
+                    let shape = |block| rustcraft_voxel::shape::at(block, [Block::Air; 4], false);
+                    assert_eq!(shape(shown).parts(), shape(b).parts());
+                }
+            } else {
+                assert_eq!(shown.launch_id(), 72);
+                assert_eq!(
+                    shown.plate_signal().unwrap() > 0,
+                    b.plate_signal().unwrap() > 0
+                );
+            }
+            for cmd in [
+                Command::PickBlock,
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+            ] {
+                let (mine, command) = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert!(!mine && command.is_none(), "{items:?} {b:?}");
+            }
+            let aimed = Aim {
+                hit: Some((adjacent, hit)),
+                ..aim
+            };
+            let (_, command) = action(&life, &actor, &world, &aimed, false, Some(Command::Use));
+            assert!(command.is_none());
+            assert_eq!(world.loaded_block(hit), Some(b));
+        }
+    }
+    assert_eq!(count, 368);
+    for b in [Block::WoodPlate, Block::DownWoodPlate] {
+        assert_eq!(proxy(b, ItemSet::Original), None);
+    }
 }

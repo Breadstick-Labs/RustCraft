@@ -305,7 +305,7 @@ impl Hand {
         // Shrink them toward the bottom of the hand projection (1.6*y/depth).
         // Taller models already run offscreen and need their full height.
         let fixture = self.stack.is_some_and(|s| {
-            matches!(s.id, 50 | 96 | 111 | 178 | 179)
+            matches!(s.id, 50 | 72 | 96 | 111 | 178 | 179 | 206..=208)
                 || rustcraft_voxel::Block::from_item(s.id, s.meta)
                     .is_some_and(crate::machine_art::special)
         });
@@ -764,7 +764,8 @@ mod tests {
     fn compact_devices_remain_attached_to_the_frame() {
         for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
             for id in [
-                27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111, 178, 179,
+                27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111, 178, 179, 206,
+                207, 208,
             ] {
                 let vertices = model(Some(Stack::one(id)), 0., aspect);
                 let (lo, hi) = projected_extents(&vertices, aspect);

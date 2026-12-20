@@ -183,6 +183,10 @@ impl Machines {
     }
 
     fn hold_sensor(&mut self, p: Cell, block: Block, time: u64, rise: Option<[i32; 2]>) {
+        if matches!(block.launch_id(), 207 | 208) {
+            self.weigh(p, block, time);
+            return;
+        }
         let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
         let changed = !n.manual;
         n.manual = true;
@@ -199,6 +203,75 @@ impl Machines {
         }
         if changed {
             self.wake(p);
+        }
+    }
+    /// Contacts arrive before a tick, once per body regardless of stack size.
+    /// Recount at the next ten-tick sample. Reaching the previous strength
+    /// cancels the provisional wake so a steady load stays off the work queue.
+    fn weigh(&mut self, p: Cell, block: Block, time: u64) {
+        let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
+        let next = time.saturating_add(10);
+        let renewed = n.pending.filter(|(due, _)| *due > time);
+        let count = match renewed {
+            Some((due, _)) if due != next => return,
+            Some((_, count)) => count.saturating_add(1),
+            None => 1,
+        };
+        let previous = n.pending.replace((next, count));
+        n.manual = true;
+        if block.weigh(count) == n.signal {
+            self.dirty.remove(&p);
+        } else {
+            self.dirty.insert(p);
+        }
+        if renewed.is_none() {
+            if let Some((old, _)) = previous {
+                self.cancel_deadline(p, old);
+            }
+            self.due.entry(next).or_default().insert(p);
+        }
+    }
+
+    /// Use the resolved impact against the support. The arrow stays owned by
+    /// the projectile simulation, so a released shot cannot renew the timer.
+    pub fn lodged_arrow(&mut self, w: &World, support: Cell, at: [f32; 3], time: u64) {
+        self.press(w, at, PressureBody::Loose, time);
+        for dir in NEIGHBORS {
+            let p = offset(support, dir, 1);
+            let Some(b) = w.edited_block(p) else {
+                continue;
+            };
+            if b.launch_id() != 206 || b.support() != Some(dir.map(|d| -d)) {
+                continue;
+            }
+            let local: [f32; 3] = std::array::from_fn(|i| at[i] - p[i] as f32);
+            let hit = crate::shape::at(b, [Block::Air; 4], false)
+                .parts()
+                .iter()
+                .any(|bounds| {
+                    bounds.overlaps(
+                        local.map(|v| v - 0.001).into(),
+                        local.map(|v| v + 0.001).into(),
+                    )
+                });
+            if !hit {
+                continue;
+            }
+            let n = self.nodes.entry(p).or_insert_with(|| Node::new(b));
+            if n.pending.is_some_and(|(due, _)| due > time) {
+                continue;
+            }
+            let changed = !n.manual;
+            n.manual = true;
+            n.attachment = dir.map(|v| -v);
+            let next = time.saturating_add(b.button_ticks());
+            if let Some((old, _)) = n.pending.replace((next, 0)) {
+                self.cancel_deadline(p, old);
+            }
+            self.due.entry(next).or_default().insert(p);
+            if changed {
+                self.wake(p);
+            }
         }
     }
 }

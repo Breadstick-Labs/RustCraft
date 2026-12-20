@@ -22,6 +22,9 @@ pub enum DeviceSound {
     SpeciesHatch(Sound, bool),
     SpeciesGate(Sound, bool),
     WoodFall(Sound),
+    WoodButton(Sound, bool),
+    SpeciesPlate(Sound, bool),
+    WeightedPlate(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,8 +49,27 @@ impl DeviceSound {
         }
     }
 
+    pub(super) fn button(b: Block, on: bool) -> Self {
+        b.wood_kind()
+            .map_or(Self::Button(on), |k| Self::WoodButton(k.sound, on))
+    }
+    pub(super) fn plate(b: Block, on: bool) -> Self {
+        match b.wood_kind().map(|k| k.sound) {
+            None => Self::WeightedPlate(on),
+            Some(Sound::Wood) => Self::WoodPlate(on),
+            Some(sound) => Self::SpeciesPlate(sound, on),
+        }
+    }
+    pub fn before_switches(self) -> Self {
+        match self {
+            Self::WoodButton(_, on) => Self::Button(on),
+            Self::SpeciesPlate(_, on) => Self::WoodPlate(on),
+            Self::WeightedPlate(on) => Self::StonePlate(on),
+            older => older,
+        }
+    }
     pub fn legacy(self) -> Option<Self> {
-        Some(match self {
+        Some(match self.before_switches() {
             Self::SpeciesDoor(_, v) => Self::WoodDoor(v),
             Self::SpeciesHatch(_, v) => Self::Hatch(v),
             Self::SpeciesGate(_, v) => Self::Gate(v),
@@ -59,6 +81,12 @@ impl DeviceSound {
         use DeviceSound::*;
         let mix = seed as f32 / u32::MAX as f32;
         match self {
+            WoodButton(_, true) => 0.6,
+            WoodButton(_, false) => 0.5,
+            WoodPlate(true) | SpeciesPlate(_, true) => 0.8,
+            WoodPlate(false) | SpeciesPlate(_, false) => 0.7,
+            WeightedPlate(true) => 0.75,
+            WeightedPlate(false) => 0.65,
             WoodFall(_) => 0.75,
             SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
             WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
@@ -71,7 +99,9 @@ impl DeviceSound {
     pub fn volume(self) -> f32 {
         use DeviceSound::*;
         match self {
-            Lever(_) | Button(_) | WoodPlate(_) | StonePlate(_) => 0.3,
+            WoodButton(Sound::Cherry, _) => 0.4,
+            Lever(_) | Button(_) | WoodPlate(_) | StonePlate(_) | WoodButton(..)
+            | SpeciesPlate(..) | WeightedPlate(_) => 0.3,
             SpeciesDoor(Sound::Nether, _) | SpeciesGate(Sound::Nether, _) | SpeciesHatch(..) => 1.,
             WoodDoor(_) | IronDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesGate(..) => {
                 0.9

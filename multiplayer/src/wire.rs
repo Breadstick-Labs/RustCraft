@@ -58,12 +58,16 @@ pub const JOINERY_PROTOCOL: u32 = ELIXIR_PROTOCOL | (1 << 17);
 /// Adds an owner's stand fuel and nearby brewing completions.
 pub const STAND_PROTOCOL: u32 = JOINERY_PROTOCOL | (1 << 16);
 
+/// Switches add saved block poses and species sounds. Keep the brewing snapshot.
+pub const SWITCH_PROTOCOL: u32 = STAND_PROTOCOL | (1 << 15);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        STAND_PROTOCOL => ItemSet::Current,
+        SWITCH_PROTOCOL => ItemSet::Current,
+        STAND_PROTOCOL => ItemSet::Stillroom,
         JOINERY_PROTOCOL => ItemSet::Joinery,
         ELIXIR_PROTOCOL => ItemSet::Elixirs,
         QUARRY_PROTOCOL => ItemSet::Quarry,
@@ -78,11 +82,12 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     }
 }
 
+pub fn supports_stands(protocol: u32) -> bool {
+    matches!(protocol, STAND_PROTOCOL | SWITCH_PROTOCOL)
+}
+
 pub fn supports_elixirs(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        ELIXIR_PROTOCOL | JOINERY_PROTOCOL | STAND_PROTOCOL
-    )
+    matches!(protocol, ELIXIR_PROTOCOL | JOINERY_PROTOCOL) || supports_stands(protocol)
 }
 
 pub fn supports_quarry(protocol: u32) -> bool {
@@ -101,6 +106,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | ELIXIR_PROTOCOL
             | JOINERY_PROTOCOL
             | STAND_PROTOCOL
+            | SWITCH_PROTOCOL
     )
 }
 
@@ -118,11 +124,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | ELIXIR_PROTOCOL
             | JOINERY_PROTOCOL
             | STAND_PROTOCOL
+            | SWITCH_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        SWITCH_PROTOCOL => Some(STAND_PROTOCOL),
         STAND_PROTOCOL => Some(JOINERY_PROTOCOL),
         JOINERY_PROTOCOL => Some(ELIXIR_PROTOCOL),
         ELIXIR_PROTOCOL => Some(QUARRY_PROTOCOL),

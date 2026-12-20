@@ -14,8 +14,8 @@ impl Machines {
                 Block::PolishedBlackstonePressurePlate,
             ),
             70 => toggle(Block::DownStonePlate, Block::StonePlate),
-            72 => toggle(Block::DownWoodPlate, Block::WoodPlate),
-            77 if read(w, p).launch_id() == 178 => read(w, p).button_power(on),
+            72 => read(w, p).plate_power(self.signal(p)),
+            77 if matches!(read(w, p).launch_id(), 178 | 206) => read(w, p).button_power(on),
             77 => toggle(Block::DownButton, Block::StoneButton),
             28 => toggle(Block::ActiveDetectorRail, Block::DetectorRail),
             27 => toggle(Block::ActiveRail, Block::PoweredRail),
@@ -60,8 +60,10 @@ impl Machines {
         let click = match id {
             69 => Some(DeviceSound::Lever(on)),
             70 => Some(DeviceSound::StonePlate(on)),
-            72 => Some(DeviceSound::WoodPlate(on)),
-            77 => Some(DeviceSound::Button(on)),
+            72 if (read(w, p).plate_signal().unwrap_or(0) > 0) != on => {
+                Some(DeviceSound::plate(b, on))
+            }
+            77 => Some(DeviceSound::button(b, on)),
             _ => None,
         };
         if let Some(sound) = click

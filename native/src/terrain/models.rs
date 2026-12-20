@@ -178,6 +178,11 @@ pub(super) fn append(
     {
         super::brewing::plume(mesh, base, field.sample(p));
     }
+    // Give a pressed face a recessed shadow even from directly above.
+    // The old stone devices have their own colored meshes.
+    let pressed = matches!(block.launch_id(), 72 | 206..=208) && block.mining_state() != block;
+    let sunk =
+        block == Block::DownPolishedBlackstonePressurePlate || pressed && block.launch_id() != 206;
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {
@@ -232,7 +237,7 @@ pub(super) fn append(
                 let facing = positive != inward;
                 let rgb = color(material, axis, facing);
                 let order = if facing { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
-                let shade = if inward { 2 } else { 0 };
+                let shade = if inward || pressed { 2 } else { 0 };
                 for i in order {
                     let mut point = part.min;
                     point[axis] = plane;
@@ -246,7 +251,7 @@ pub(super) fn append(
                         std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
                     // Keep the one-texel pick surface. The contact itself
                     // travels half a texel, below the voxel shape grid.
-                    if block == Block::DownPolishedBlackstonePressurePlate && point[1] == 1 {
+                    if sunk && point[1] == 1 {
                         xyz[1] -= 1. / 32.;
                     }
                     mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
@@ -336,7 +341,7 @@ mod tests {
         }
     }
     #[test]
-    fn isolated_walls_and_blackstone_controls_mesh_their_actual_pick_bounds() {
+    fn isolated_walls_and_controls_mesh_their_actual_pick_bounds() {
         let mut w = World::with_generator(64, Generator::End);
         let pos = ChunkPos::at(-513, 512);
         let p = [-513, 123, 512];
@@ -344,7 +349,7 @@ mod tests {
         for b in Block::ALL
             .iter()
             .copied()
-            .filter(|b| b.is_wall() || matches!(b.launch_id(), 178 | 179))
+            .filter(|b| b.is_wall() || matches!(b.launch_id(), 72 | 178 | 179 | 206..=208))
         {
             assert!(partial_block(b));
             w.set(p[0], p[1], p[2], b);
@@ -366,19 +371,37 @@ mod tests {
                 );
                 assert_eq!(
                     values.reduce(f32::max),
-                    Some(
-                        if b == Block::DownPolishedBlackstonePressurePlate && axis == 1 {
-                            0.5
-                        } else {
-                            f32::from(high)
-                        }
-                    ),
+                    Some(if b.plate_signal().is_some_and(|n| n != 0) && axis == 1 {
+                        0.5
+                    } else {
+                        f32::from(high)
+                    }),
                     "{b:?} max {axis}"
                 );
             }
+            if matches!(b.launch_id(), 72 | 206..=208) {
+                let pressed = b.mining_state() != b;
+                assert!(
+                    mesh.iter()
+                        .all(|v| (v.material >> 10) & 3 == if pressed { 2 } else { 0 })
+                );
+                let source = match b.launch_id() {
+                    207 => Block::GoldBlock,
+                    208 => Block::IronBlock,
+                    _ => {
+                        rustcraft_voxel::wood::get(b.variant().into())
+                            .unwrap()
+                            .planks
+                    }
+                };
+                for face in 0..3 {
+                    assert_eq!(source_tile(b, face), source_tile(source, face));
+                    assert_eq!(face_tile(b, face), face_tile(source, face));
+                }
+            }
             seen += 1;
         }
-        assert_eq!(seen, 26 * 2 + 24 + 2);
+        assert_eq!(seen, 26 * 2 + 24 + 2 + 370);
     }
 
     #[test]

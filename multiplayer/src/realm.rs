@@ -455,6 +455,7 @@ impl Realm {
                 let blocked = actor.pack.items.belt[p.player.slot].and_then(|s| match s.id {
                     150 | 166 | 173 | 177 if !walls_supported => Some("Wall"),
                     178 if !quarry_supported => Some("Blackstone button"),
+                    206 if !quarry_supported => Some("Wooden button"),
                     _ => None,
                 });
                 if blocked.is_some()

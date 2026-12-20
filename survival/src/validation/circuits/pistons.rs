@@ -48,7 +48,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 179
             | 64
             | 180
-            | 203 => ("displace", PistonHeadEast, Air, Air),
+            | 203
+            | 206..=208 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -200,6 +201,11 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
     };
     use Block::*;
     let mut w = World::new(53);
+    let switches = Block::ALL.iter().filter_map(|&b| {
+        let id = b.launch_id();
+        (b.is_switch_addition() && Block::from_item(id, b.variant().into()) == Some(b))
+            .then_some((b, id))
+    });
     for (block, item) in [
         (RedstoneWire, 331),
         (RedstoneTorch, 76),
@@ -218,7 +224,10 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         (Cake, 0),
         (SnowLayer, 0),
         (Fire, 0),
-    ] {
+    ]
+    .into_iter()
+    .chain(switches)
+    {
         let mut life = Life::default();
         life.rules.spawn_animals = false;
         life.rules.spawn_monsters = false;
@@ -280,6 +289,9 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
             assert_eq!(drops.len(), 1, "{block:?}");
             assert_eq!(drops[0].id, item, "{block:?}");
             assert!(drops[0].valid());
+            if matches!(item, 72 | 206..=208) {
+                assert_eq!(drops[0], crate::placement::pick(block).unwrap());
+            }
             if block == Melon {
                 assert!((3..=7).contains(&drops[0].count));
             } else {

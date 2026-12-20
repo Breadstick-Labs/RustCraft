@@ -508,8 +508,8 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         65 => shape.add([0, 0, 0], [16, 16, 2]),
         69 => shape.add([4, 0, 4], [12, 10, 12]),
-        70 | 72 | 179 => shape.add([1, 0, 1], [15, 1, 15]),
-        178 => {
+        70 | 72 | 179 | 207 | 208 => shape.add([1, 0, 1], [15, 1, 15]),
+        178 | 206 => {
             let depth = if block.pressed_button() { 1 } else { 2 };
             match block.support().unwrap()[1] {
                 -1 => shape.add([5, 0, 6], [11, depth, 10]),

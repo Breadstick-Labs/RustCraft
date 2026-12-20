@@ -84,7 +84,7 @@ impl Machines {
                 continue;
             }
             match phase {
-                Phase::Drive => self.drive(w, p, id, time),
+                Phase::Drive => self.drive(w, p, block, time),
                 Phase::Propagate if matches!(id, 27 | 55) => self.propagate(w, p, id, block),
                 Phase::Invert if id == 76 => self.invert(w, p, time),
                 Phase::Notify => self.wake_neighbors(p, true),
@@ -102,14 +102,17 @@ impl Machines {
                     }
                     self.sample_timer(w, p, time);
                 }
-                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77) => self.drive(w, p, id, time),
+                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77) => {
+                    self.drive(w, p, block, time)
+                }
                 Phase::Sample => self.sample_receiver(w, p, id, time, push),
                 Phase::Propagate | Phase::Invert => self.enqueue(p, id),
             }
         }
     }
 
-    fn drive(&mut self, w: &mut World, p: Cell, id: u16, time: u64) {
+    fn drive(&mut self, w: &mut World, p: Cell, block: Block, time: u64) {
+        let id = tag(block);
         let node = self.nodes.get_mut(&p).unwrap();
         let due = node.pending.filter(|&(due, _)| due <= time);
         if id == 76 && due.is_some() {
@@ -125,7 +128,13 @@ impl Machines {
                     node.manual = false;
                     node.detector_rise = None;
                 }
-                if node.manual { 15 } else { 0 }
+                if !node.manual {
+                    0
+                } else if matches!(block.launch_id(), 207 | 208) {
+                    block.weigh(node.pending.map_or(0, |(_, count)| count))
+                } else {
+                    15
+                }
             }
             93 if let Some((_, level)) = due => {
                 // Deliver the previously sampled edge first. Sample the next

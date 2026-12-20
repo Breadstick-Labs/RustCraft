@@ -132,7 +132,7 @@ def validate_content(cases, items, recipes):
         elif item == 181 or 580 <= item <= 591 or (item == 373 and meta >> 12 in (1, 5)):
             output_meta = {"elixir_item": meta}
         elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
-              or 203 <= item <= 205 or (item in (85, 96, 107, 324) and meta != 0)
+              or 203 <= item <= 208 or (item in (72, 85, 96, 107, 324) and meta != 0)
               or (item == 324 and count > 1)
               or (item in (5, 6, 17, 18, 138, 141) and meta >= 3)):
             output_meta = {"material": meta}
@@ -435,6 +435,10 @@ def validate_samples(cases):
     groups["silk"] += "".join(f" {color}{material}" for color in colors
                               for material in ("StainedGlass", "StainedGlassPane", "StainedGlassPaneWaterlogged"))
     groups["silk"] += " CrimsonNylium WarpedNylium"
+    woods = "Oak Spruce Birch Jungle Acacia DarkOak Mangrove Cherry PaleOak Poplar Crimson Warped Bamboo".split()
+    groups["displaced"] += "".join(f" {wood}Button" for wood in woods)
+    groups["displaced"] += "".join(f" {wood}PressurePlate" for wood in woods[1:])
+    groups["displaced"] += " LightWeightedPressurePlate HeavyWeightedPressurePlate"
     groups["silk"] += "".join(f" {vine}{suffix}" for vine in ("WeepingVines", "TwistingVines")
                               for suffix in ("", "Plant", *range(1, 26)))
     for group, keys in groups.items():
@@ -478,6 +482,7 @@ def validate_samples(cases):
     dynamics.validate_gravity(cases)
     dynamics.validate_water_updates(cases)
     dynamics.validate_pressure(cases)
+    dynamics.validate_switches(cases)
     dynamics.validate_cauldrons(cases)
     dynamics.validate_catchment(cases)
     workshops.validate_craft_gestures(cases)

@@ -2148,3 +2148,77 @@ for (const [piece, id, kind, hinge] of [
     expect(await verify()).toEqual(state)
   })
 }
+
+for (const [piece, id, meta, bodies, strength] of [
+  ['cherry button', 206, 7, 0, 15],
+  ['bamboo pressure plate', 72, 12, 1, 15],
+  ['heavy weighted pressure plate', 208, 0, 11, 2],
+]) {
+  test('switches retain the placement and timer of a ' + piece, async ({ page }) => {
+    const stack = count => ({ id, meta: { material: meta }, count })
+    await survivalFixture(page, ({ player, explorer, life }) => {
+      Object.assign(player, { pitch: -0.61, yaw: Math.atan(0.5), slot: 0 })
+      explorer.pack.items.belt[0] = stack(2)
+      Object.assign(life.rules, { spawn_monsters: false, spawn_animals: false })
+      // Full stacks cannot merge. Eleven bodies weigh two on iron.
+      const [x, y, z] = player.feet
+      for (let i = 0; i < bodies; i++) {
+        life.entities.push({
+          at: [x + 1, y, z - 2], id: ++life.next_id, fleece: 0, health: 1, age: 0,
+          body: { Drop: { id: 4, meta: 0, count: 64 } },
+        })
+      }
+    })
+    const use = async () => {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 5)
+    }
+    const verify = async power => {
+      await saveAndLeave(page)
+      const { info: { life, explorer }, terrain } = await savedWorld(page)
+      expect(explorer.pack.items.belt[0]).toEqual(stack(1))
+      const entries = life.machines.nodes.filter(([[x, , z]]) => x === 1 && z === -2)
+      expect(entries).toHaveLength(1)
+      const [[[x, y, z], node]] = entries
+      expect(node.id).toBe(id === 206 ? 77 : 72)
+      expect(node.attachment).toEqual([0, -1, 0])
+      expect(node.signal).toBe(power)
+      expect(node.manual).toBe(power > 0)
+      if (power) {
+        expect(node.pending[0]).toBeGreaterThan(life.time)
+        expect(node.pending[0] - life.time).toBeLessThanOrEqual(id === 206 ? 30 : id === 72 ? 20 : 10)
+        expect(node.pending[1]).toBe(id === 208 ? bodies : 0)
+      } else {
+        expect(node.pending).toBeNull()
+      }
+      const bytes = Buffer.from(terrain, 'base64')
+      expect(bytes.readUInt16LE(8)).toBe(2)
+      const cells = []
+      for (let i = 28; i < bytes.length - 32; i += 12) {
+        if (bytes.readInt32LE(i) !== 0 || bytes.readInt32LE(i + 4) !== -1) continue
+        const index = bytes.readUInt16LE(i + 8)
+        if (index % 16 <= 2 && index % 256 >= 13 * 16) {
+          expect(index).toBe((y * 16 + z + 16) * 16 + x)
+          cells.push(bytes.readUInt16LE(i + 10))
+        }
+      }
+      expect(cells).toHaveLength(1)
+      expect(cells[0]).toBeGreaterThan(0)
+      return cells[0]
+    }
+    await use()
+    await page.screenshot({ path: test.info().outputPath('placed.png') })
+    const original = await verify(bodies ? strength : 0)
+    await reopenWorld(page)
+    if (id === 206) {
+      await use()
+      expect(await verify(strength)).not.toBe(original)
+      await reopenWorld(page)
+    }
+    // Cross the saved deadline so a released button and a plate held by
+    // surviving drops are both observed after the next simulation sample.
+    await Promise.all([frames(page, 40), page.waitForTimeout(1800)])
+    await page.screenshot({ path: test.info().outputPath('resumed.png') })
+    expect(await verify(bodies ? strength : 0)).toBe(original)
+  })
+}

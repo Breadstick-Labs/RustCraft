@@ -37,7 +37,8 @@ fn tool(id: u16) -> u16 {
         | 141
         | 151..=154
         | 204
-        | 205 => 279,
+        | 205
+        | 206 => 279,
         203 => 276,
         155 | 156 => 277,
         _ => 278,
@@ -198,6 +199,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 let (fast, slow) = if id == 203 { (1, 30) } else { (8, 60) };
                 assert_eq!(ticks, Some(fast), "{b:?}");
                 assert_eq!(baseline, (Some(slow), drops.clone()), "{b:?}");
+            }
+            if matches!(id, 72 | 206..=208) {
+                let hand = break_block(&mut w, b, None, 2, Block::Stone);
+                assert_eq!(hand, (Some(15), vec![placement::pick(b).unwrap()]));
+                assert_eq!(drops, hand.1);
             }
             if id == 171 {
                 for tool in [None, Some(Stack::one(359))] {
@@ -612,14 +618,16 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
         // These families used to fall through to a hand-only control
         // or inherit the hardness of a different staircase material.
         let timing = match b {
-            Block::StoneButton | Block::StonePlate | Block::BrewingStand => {
-                Some(("pick", [15, 8, 4, 3, 2, 2]))
-            }
+            Block::StoneButton
+            | Block::StonePlate
+            | Block::BrewingStand
+            | Block::LightWeightedPressurePlate
+            | Block::HeavyWeightedPressurePlate => Some(("pick", [15, 8, 4, 3, 2, 2])),
             Block::Sponge => Some(("hoe", [18, 9, 5, 3, 3, 2])),
             Block::Leaves => Some(("hoe", [6, 3, 2, 1, 1, 1])),
             Block::Vines => Some(("axe", [6, 3, 2, 1, 1, 1])),
             Block::InfestedStone => Some(("pick", [23, 12, 6, 4, 3, 2])),
-            Block::WoodPlate => Some(("axe", [15, 8, 4, 3, 2, 2])),
+            Block::WoodPlate | Block::OakButton => Some(("axe", [15, 8, 4, 3, 2, 2])),
             Block::Trapdoor => Some(("axe", [90, 45, 23, 15, 12, 8])),
             Block::StoneBrickStairs => Some(("pick", [150, 23, 12, 8, 6, 4])),
             _ => None,
