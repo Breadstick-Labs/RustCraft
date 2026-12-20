@@ -411,6 +411,86 @@ fn a_preview_accounts_for_the_receiving_arm_and_posts_below_other_players() {
 }
 
 #[test]
+fn turning_a_stair_must_leave_the_new_arm_clear_across_the_diagonal() {
+    use Block::*;
+    for receiver in [WetCobblestoneWall, WetBambooFence, NetherFence] {
+        for (x, allowed) in [(15.71, true), (15.72, false)] {
+            let mut w = World::new(65);
+            let mut user = Player::in_world(&w);
+            let mut guest = user;
+            let destination = [15, 116, 1];
+            w.set(15, 115, 1, Stone);
+            w.set(15, 116, 0, BirchStairsNorth);
+            w.set(16, 116, 0, receiver);
+            user.relocate([12.5, 115., 1.5]);
+            user.yaw = std::f32::consts::FRAC_PI_2;
+            user.pitch = (116. - user.eye().y).atan2(3.);
+            // The guest stands on the old step and is clear of both stairs.
+            // Its east face becomes a full block and brings the barrier closer.
+            guest.relocate([x, 117., 0.5]);
+            let mut life = Life::default();
+            life.tick(&mut w, &[user.feet, guest.feet]);
+            let mut actor = Explorer::default();
+            let step = Stack::one(140);
+            actor.pack.items.belt[0] = Some(step);
+            let target = placement::target(&mut w, &user, Some(step)).unwrap();
+            assert_eq!(target.hit, ([15, 115, 1], destination));
+            assert_eq!(target.clear_of(&guest), allowed, "{receiver:?} at {x}");
+            assert_eq!(target.stair_preview(&guest).is_some(), allowed);
+            let aim = Aim {
+                feet: user.feet,
+                hit: Some(target.hit),
+                direction: user.forward().into(),
+                can_place: target.clear_of(&user),
+                slot: 0,
+            };
+            let result = life.act_from(
+                &mut w,
+                &mut actor,
+                aim,
+                false,
+                Some(Command::Use),
+                Some(&user),
+            );
+            assert_eq!(result.changed, allowed.then_some(destination));
+            assert_eq!(actor.pack.items.belt[0], (!allowed).then_some(step));
+            assert_eq!(
+                w.get(15, 116, 1),
+                if allowed { StoneStairsEast } else { Air }
+            );
+            assert_eq!(w.get(16, 116, 0), receiver);
+        }
+    }
+}
+
+#[test]
+fn disconnecting_the_last_pane_link_can_restore_three_arms() {
+    use Block::*;
+    let at = [-16, 116, -1];
+    let pane = [-15, 116, 0];
+    for block in [GlassPane, IronBars] {
+        let read = |p: [i32; 3]| match p {
+            [-16, 116, 0] => BirchStairsNorth,
+            [-16, 116, 1] => StoneStairsEast,
+            p if p == pane => block,
+            _ => Air,
+        };
+        // The north neighbor changes the step from an inner corner
+        // to an outer one. The pane loses its single west connection.
+        let step = StoneStairsWest;
+        let before = shape::resolve(block, pane, true, read);
+        let after = shape::resolve(block, pane, true, |p| if p == at { step } else { read(p) });
+        assert_eq!(before.parts().len(), 2);
+        assert_eq!(after.parts().len(), 5);
+        let growth = shape::WallGrowth::project(at, step, read);
+        for part in after.parts() {
+            let added = growth.blocked(at, |p, s| p == pane && s.parts().contains(part));
+            assert_eq!(added, !before.parts().contains(part), "{block:?} {part:?}");
+        }
+    }
+}
+
+#[test]
 fn support_edits_cannot_widen_a_run_into_an_occupant() {
     for item in [1, 101, 102, 160, 50, 70, 72, 76] {
         let mut w = World::new(17);

@@ -324,7 +324,7 @@ impl Life {
                 }
                 (edit.at, edit.placed)
             };
-            if !material.is_wall() && expands_into_body(world, cell, block) {
+            if material.is_lower_slab() && expands_into_body(world, cell, block) {
                 return None;
             }
             return self.change(world, cell, block).then_some(cell);

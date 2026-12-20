@@ -2,26 +2,17 @@
 //! stairs before committing the edit. The server repeats this from aim.
 use super::{Block, Cell, World, replaceable, shape};
 
-const SIDES: [[i32; 3]; 4] = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
-
 #[derive(Clone, Copy)]
 pub(crate) struct StairEdit {
     pub at: Cell,
     pub placed: Block,
     pub mask: u8,
-    growth: [u8; 4],
+    growth: shape::WallGrowth,
 }
 
 impl StairEdit {
     pub fn blocked(self, mut test: impl FnMut(Cell, &shape::Shape) -> bool) -> bool {
-        test(self.at, &shape::octants(self.mask))
-            || self.growth.iter().zip(SIDES).any(|(&added, d)| {
-                added != 0
-                    && test(
-                        std::array::from_fn(|i| self.at[i] + d[i]),
-                        &shape::octants(added),
-                    )
-            })
+        test(self.at, &shape::octants(self.mask)) || self.growth.blocked(self.at, test)
     }
 }
 
@@ -44,24 +35,11 @@ pub(crate) fn stair_edit(
     let upper = side < 0 || (side == 0 && height > 0.5);
     let stair = material.facing(direction).stair()?;
     let placed = stair.block(stair.facing, upper, old == Block::Water);
-    let neighbors = shape::horizontal(at, &mut read);
-    let mask = placed.stair()?.octants(neighbors);
-    let mut growth = [0; 4];
-    for (i, neighbor) in neighbors.into_iter().enumerate() {
-        if let Some(other) = neighbor.stair()
-            && other.upper == upper
-        {
-            let q = std::array::from_fn(|axis| at[axis] + SIDES[i][axis]);
-            let mut around = shape::horizontal(q, &mut read);
-            let before = other.octants(around);
-            around[i ^ 1] = placed;
-            growth[i] = other.octants(around) & !before;
-        }
-    }
+    let (growth, mask) = shape::WallGrowth::project_with_stair_mask(at, placed, read);
     Some(StairEdit {
         at,
         placed,
-        mask,
+        mask: mask?,
         growth,
     })
 }
