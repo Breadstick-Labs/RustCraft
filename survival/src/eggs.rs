@@ -94,6 +94,7 @@ pub const EGGS: &[Egg] = &[
     egg(122, Creature::Cod, "Cod", Block::SquidSpawner),
     egg(123, Creature::Salmon, "Salmon", Block::SquidSpawner),
     egg(124, Creature::Pufferfish, "Pufferfish", Block::SquidSpawner),
+    egg(125, Creature::GlowSquid, "Glow Squid", Block::SquidSpawner),
 ];
 
 pub fn from_meta(meta: u64) -> Option<Egg> {

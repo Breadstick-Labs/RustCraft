@@ -32,6 +32,41 @@ const RUN: [Rgb; 7] = [
     [245, 220, 182],
 ];
 
+// The dark back curls under the tied neck. Cool glassy highlights pick
+// out the widest side of the ink bulb at belt size.
+pub(super) fn glow_ink(c: &mut Sprite) {
+    c.stamp(
+        [1, 2],
+        &[
+            b"..........889.",
+            b".........9a981",
+            b"..........901.",
+            b".........4311.",
+            b"........75321.",
+            b"......4675321.",
+            b"....34556531..",
+            b"..2565445421..",
+            b".4677443431...",
+            b"2556542321....",
+            b".23345621.....",
+            b"...1221.......",
+        ],
+        &[
+            [23, 45, 57],
+            [12, 67, 71],
+            [19, 99, 101],
+            [23, 137, 134],
+            [32, 174, 165],
+            [59, 211, 182],
+            [115, 239, 197],
+            [195, 255, 229],
+            [124, 77, 75],
+            [192, 128, 101],
+            [250, 203, 164],
+        ],
+    );
+}
+
 pub(super) fn draw(c: &mut Sprite, id: u16) {
     match id {
         REEF => c.stamp(
@@ -179,5 +214,21 @@ fn fish_tiles_stay_distinct_in_all_four_bucket_families() {
     for (name, kind) in PRESETS {
         let stack = Fish::Tropical(kind).bucket(1).unwrap();
         assert_eq!(origin(stack), origin(Stack::one(REEF_BUCKET)), "{name}");
+    }
+}
+
+#[test]
+fn luminous_ink_has_a_dedicated_tile_and_mint_highlights() {
+    let p = origin(Stack::one(602));
+    assert_eq!(p, [0, 736]);
+    let [x, y] = p;
+    let sheet = sheet();
+    let pixels = |[x, y]: [u32; 2]| (0..256).map(move |i| sheet[(x + i % 16, y + i / 16)].0);
+    assert!(pixels([x, y]).filter(|v| v[3] > 0).count() > 70);
+    assert!(pixels([x, y]).any(|[r, g, b, a]| r > 150 && g > 230 && b > 200 && a == 255));
+    for raw in [351, 515, 517, 518, 601] {
+        let other = origin(Stack::one(raw));
+        assert_ne!(p, other);
+        assert!(!pixels(p).eq(pixels(other)));
     }
 }

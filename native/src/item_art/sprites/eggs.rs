@@ -21,6 +21,7 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
         Mooshroom   => (144, [193, 48, 45]),
         Wolf        => (145, [191, 188, 181]),
         Squid       => (146, [60, 91, 110]),
+        GlowSquid   => (737, [25, 128, 129]),
         SnowGolem   => (147, [221, 234, 234]),
         Villager    => (148, [173, 111, 82]),
         Zombie      => (149, [112, 151, 74]),
@@ -124,6 +125,14 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
             (7, 9) => [47, 39, 35],
             (6.., 9..=11) | (5, 10) | (7, 3..=7) => [241, 234, 219],
             (5, 8..=9) | (4, 10) => [117, 110, 107],
+            _ => base,
+        },
+        GlowSquid => match (x, y) {
+            (6, 6) | (10, 8) | (5, 10) => [155, 255, 218],
+            (5 | 7, 6) | (6, 5 | 7) | (10, 9) | (7, 11) => [76, 208, 172],
+            (7 | 10, 12) | (4, 11) => [89, 218, 240],
+            (_, 11..) => [30, 101, 161],
+            (7, 4) | (9, 6) | (4, 8) | (11, 10) => [26, 87, 102],
             _ => base,
         },
         Squid => match (side, y) {
@@ -348,7 +357,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [3, 17, 7]);
+    assert_eq!(sizes, [3, 18, 7]);
 }
 
 #[test]

@@ -11,7 +11,16 @@ fn every_body_checks_the_path_and_the_available_clearance() {
             if young
                 && !matches!(
                     kind,
-                    Chicken | Sheep | Pig | Mooshroom | Cow | Wolf | Slime | MagmaCube | Horse
+                    Chicken
+                        | Sheep
+                        | Pig
+                        | Mooshroom
+                        | Cow
+                        | Wolf
+                        | Slime
+                        | MagmaCube
+                        | Horse
+                        | GlowSquid
                 )
             {
                 continue;
@@ -31,6 +40,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Cod
                         | Salmon
                         | Pufferfish
+                        | GlowSquid
                         | Slime
                         | MagmaCube
                         | Spider
@@ -38,8 +48,8 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Silverfish
                 );
             let tall = !young && kind == Enderman;
-            let wide =
-                kind == Horse || (!young && matches!(kind, Ghast | Spider | Slime | MagmaCube));
+            let wide = kind == Horse
+                || (!young && matches!(kind, Ghast | Spider | Slime | MagmaCube | GlowSquid));
             let mut results = serde_json::Map::new();
             for (name, dx, dy, block, clear) in [
                 ("open", 0, 0, Block::Air, true),

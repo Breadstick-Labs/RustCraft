@@ -266,7 +266,7 @@ fn shove(e: &mut Entity, w: &mut World, [dx, dz]: [f32; 2]) {
     let [x, y, z] = e.at;
     for n in (1..=8).rev() {
         let scale = n as f32 / 8.;
-        e.displace(w, [x + dx * scale, y, z + dz * scale], false);
+        e.knockback(w, [x + dx * scale, y, z + dz * scale], false);
         if e.at != [x, y, z] {
             break;
         }

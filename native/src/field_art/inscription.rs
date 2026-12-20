@@ -210,7 +210,8 @@ impl Inscription {
             if let Some((i, _)) = self.pending {
                 ui.label(format!("Saving line {}…", i + 1));
             }
-            let ink = super::Ink::for_dye(marks.signs.dye(&p, back));
+            let ink =
+                super::Ink::for_face(marks.signs.dye(&p, back), marks.signs.glowing(&p, back));
             let width = (ui.available_width() - 18.).clamp(130., 256.);
             let pad = (ui.available_width() - width - 18.).max(0.) * 0.5;
             ui.horizontal(|ui| {

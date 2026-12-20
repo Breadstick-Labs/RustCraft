@@ -144,6 +144,8 @@ fn creature_surface(
     facing: vec2<f32>,
 ) -> Surface {
     let joint = part & 255u;
+    let mantle = joint >= 44u && joint <= 47u;
+    let tentacle = joint == 45u || joint == 47u;
     let size = select(1., 0.58, (lighting & 1024u) != 0u);
     var local = pos;
     var center = mix(previous, at, camera.range_data.y);
@@ -216,6 +218,28 @@ fn creature_surface(
             local.z += 0.022 * cos(phase + flipper * 0.64);
             local.y += 0.028 * sin(phase + flipper * 0.64);
         }
+    } else if mantle {
+        // The eight arms rotate around their own sockets. All pieces of
+        // one arm share the same transform, including the luminous tip.
+        let phase = stride + (camera.range_data.y - 1.) * 0.15707963;
+        if tentacle {
+            let arm = part >> 8u;
+            let pair = arm & 3u;
+            let lateral = pair == 1u || pair == 2u;
+            let unit = select(0.8, 0.5, joint == 47u) / 26.;
+            let socket = vec2(
+                select(3., 8., lateral) * select(-1., 1., arm >= 4u),
+                select(8., 3., lateral) * select(-1., 1., pair >= 2u));
+            let radial = socket * 0.11704115;
+            let opening = 0.26 + 0.42 * sin(phase + 0.11 * f32(pair));
+            let height = pos.y - unit;
+            let reach = dot(pos.xz - socket * unit, radial);
+            let shift = reach * (cos(opening) - 1.) - height * sin(opening);
+            local = vec3(pos.x + radial.x * shift,
+                         unit + height * cos(opening) + reach * sin(opening),
+                         pos.z + radial.y * shift);
+        }
+        local.y += 0.012 * cos(phase);
     } else if joint < 28u {
         // Opposite diagonals of a quadruped pivot at the front/rear hips.
         // The biped pivots are on the center line at the hip or shoulder.
@@ -267,8 +291,11 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u;
-    out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, joint == 254u);
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle;
+    // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
+    // this group. Neither changes block lighting or the light on neighbors.
+    let self_lit = joint == 254u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);

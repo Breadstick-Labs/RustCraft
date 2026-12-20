@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 mod brain;
 mod family;
+pub(super) mod glow;
 mod hatch;
 mod herd;
 pub mod horses;
@@ -291,6 +292,9 @@ fn active(at: Point, players: &[Observer]) -> bool {
 impl Life {
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.horse_steps.clear();
+        if !self.glow_squids.is_empty() && self.time.is_multiple_of(20) && !players.is_empty() {
+            self.retire_glow_squids(players);
+        }
         if !self.swimmers.is_empty() && !players.is_empty() {
             // Bucket releases are permanent. Remove only distant wild
             // swimmers, leaving no loot or unowned behavior records.
@@ -455,6 +459,7 @@ impl Life {
             if e.health == 0 && e.at[1] < -64. {
                 self.horses.remove(&e.id);
                 self.swimmers.remove(&e.id);
+                self.glow_squids.remove(&e.id);
             }
             if e.health == 0
                 && e.at[1] >= -64.
@@ -536,6 +541,21 @@ impl Life {
                     self.alchemy.freeze(w, e, exposure);
                     if e.health == 0 {
                         continue;
+                    }
+                }
+                if mob.kind == Creature::GlowSquid {
+                    if !simulated {
+                        // Only active residents consult terrain. Restored
+                        // active cells must not depend on cache residency.
+                        e.age = e.age.saturating_sub(1);
+                        continue;
+                    }
+                    if let Some(swimmer) = self.glow_squids.get_mut(&e.id) {
+                        swimmer.step(w, e);
+                        mob.at = e.at;
+                        if e.health == 0 {
+                            continue;
+                        }
                     }
                 }
                 // Resolve contact before both the burn pulse and maturation.

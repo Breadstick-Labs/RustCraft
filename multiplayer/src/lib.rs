@@ -23,11 +23,12 @@ pub use wire::{
 };
 pub use wire::{
     COLLECTION_PROTOCOL, CUTTER_PROTOCOL, ELIXIR_PROTOCOL, EMERALD_PROTOCOL, EQUESTRIAN_PROTOCOL,
-    FISH_PROTOCOL, GARDEN_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL, JOINERY_PROTOCOL,
-    MAX_FRAME, QUARRY_PROTOCOL, Request, SCENE_PROTOCOL, SHAPE_PROTOCOL, STAND_PROTOCOL,
-    SWITCH_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL, WALL_PROTOCOL, Welcome, previous_protocol,
-    supports_elixirs, supports_emeralds, supports_horses, supports_inscriptions, supports_quarry,
-    supports_stands, web_proof,
+    FISH_PROTOCOL, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello,
+    INSCRIPTION_PROTOCOL, JOINERY_PROTOCOL, MAX_FRAME, QUARRY_PROTOCOL, Request, SCENE_PROTOCOL,
+    SHAPE_PROTOCOL, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL,
+    WALL_PROTOCOL, Welcome, previous_protocol, supports_elixirs, supports_emeralds,
+    supports_glow_ink, supports_horses, supports_inscriptions, supports_quarry, supports_stands,
+    web_proof,
 };
 
 /// A chat message must fit the host limit before whitespace is trimmed.

@@ -84,6 +84,7 @@ impl Mob {
         let adult = match self.kind {
             kind if kind.fish() => return schools::dimensions(kind, self.appearance).1,
             Horse => return horses::height(self.young),
+            GlowSquid => return glow::size(self.young),
             Enderman => 2.7,
             _ if self.kind == Villager || self.infected => {
                 return if self.young { 0.98 } else { 1.95 };
@@ -110,6 +111,7 @@ impl Mob {
             }
             kind if kind.fish() => schools::dimensions(kind, self.appearance).0,
             Horse => horses::radius(self.young),
+            GlowSquid => glow::size(self.young) * 0.5,
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,
@@ -199,6 +201,17 @@ impl Mob {
 }
 
 impl Entity {
+    /// Resistance scales attack impulses before the collision sweep.
+    /// Mechanical pushes and route clearance still use the full body.
+    pub(in crate::life) fn knockback(&mut self, w: &mut World, target: Point, terminal: bool) {
+        let target = if self.glow_squid() {
+            std::array::from_fn(|i| self.at[i] + (target[i] - self.at[i]) * 0.15)
+        } else {
+            target
+        };
+        self.displace(w, target, terminal);
+    }
+
     /// Short horizontal displacement has no step-up or detour. Keep the
     /// original position if any part of the body would pass through terrain.
     pub(in crate::life) fn displace(&mut self, w: &mut World, target: Point, terminal: bool) {

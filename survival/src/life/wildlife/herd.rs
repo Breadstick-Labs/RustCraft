@@ -266,10 +266,19 @@ impl Brain {
 
     pub(super) fn squid(&self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
+        // Active glow squid have already hydrated their own cell. A
+        // speculative turn must not generate new terrain at the rim.
+        let submerged = |w: &mut World, p| {
+            if me.kind == Creature::GlowSquid {
+                w.loaded_block(p).is_some_and(water)
+            } else {
+                water(at(w, p))
+            }
+        };
         if self.plan.goal == Goal::Swim
             && self.plan.until > s.now
             && dist(self.plan.destination, me.at) > 0.15
-            && water(at(w, cell(self.plan.destination)))
+            && submerged(w, cell(self.plan.destination))
         {
             return self.plan;
         }
@@ -282,7 +291,7 @@ impl Brain {
                 z + ((draw >> 16) % 7) as i32 - 3,
             ];
             draw = mix(draw.wrapping_add(1));
-            if (next[0] != x || next[2] != z) && water(at(w, next)) {
+            if (next[0] != x || next[2] != z) && submerged(w, next) {
                 return Plan::go(Goal::Swim, center(next), 0.065).until(s.now + 30 + draw % 40);
             }
         }

@@ -450,3 +450,138 @@ fn erasing_text_keeps_the_pigment_but_replacing_the_sign_releases_it() {
     assert!(life.change(&mut world, P, Block::StandingSign));
     assert_eq!(life.furnishings.signs.dye(&P, false), 0);
 }
+
+#[test]
+fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye() {
+    use rustcraft_survival::life::FieldAction;
+    use rustcraft_survival::progress::Mode;
+    for mount in [
+        Mount::Post,
+        Mount::Wall,
+        Mount::Parallel,
+        Mount::Converging,
+        Mount::Bracket,
+    ] {
+        for free in [false, true] {
+            let (mut l, mut w, mut a) = (Life::default(), World::new(19), Explorer::default());
+            if free {
+                a.mode = Mode::Creative;
+            }
+            let board = Board {
+                kind: 9,
+                mount,
+                rotation: if mount == Mount::Bracket { 12 } else { 0 },
+                wet: true,
+            };
+            assert!(l.change(&mut w, P, board.block().unwrap()));
+            let two = mount != Mount::Wall;
+            let count = if mount.hanging() { 10 } else { 15 };
+            for side in [1., -1.] {
+                if side < 0. && !two {
+                    continue;
+                }
+                a.pack.items.belt[0] = Some(Stack::one(602));
+                l.act(&mut w, &mut a, aim(side), false, Some(Command::Use));
+                assert_eq!(a.station, Station::Sign(P));
+                assert_eq!(a.pack.items.belt[0], Some(Stack::one(602)));
+                l.act(
+                    &mut w,
+                    &mut a,
+                    aim(side),
+                    false,
+                    Some(edit_columns(0, '\0', 'X', count)),
+                );
+                l.act(&mut w, &mut a, aim(side), false, Some(Command::Close));
+            }
+            let side = if two { -1. } else { 1. };
+            let use_ink =
+                |life: &mut Life, world: &mut World, actor: &mut Explorer, stack: Stack| {
+                    actor.pack.items.belt[0] = Some(stack);
+                    life.act(world, actor, aim(side), false, Some(Command::Use))
+                        .field_action
+                };
+            assert_eq!(
+                use_ink(&mut l, &mut w, &mut a, Stack::one(602)),
+                Some(FieldAction::Ink { glow: true })
+            );
+            assert_eq!(a.pack.items.belt[0], free.then(|| Stack::one(602)));
+            assert_eq!(l.furnishings.signs.glowing(&P, false), !two);
+            assert_eq!(l.furnishings.signs.glowing(&P, true), two);
+            assert_eq!(use_ink(&mut l, &mut w, &mut a, Stack::one(602)), None);
+            assert_eq!(a.pack.items.belt[0], Some(Stack::one(602)));
+            l.act(&mut w, &mut a, aim(side), false, Some(Command::Close));
+            use_ink(&mut l, &mut w, &mut a, stack(351, 14));
+            l = reload(&l);
+            assert_eq!(l.furnishings.signs.dye(&P, two), 14);
+            assert!(l.furnishings.signs.glowing(&P, two));
+            assert!(l.furnishings.view(aim(side).feet).signs.glowing(&P, two));
+            assert!(!l.furnishings.view([118., 115., 4.]).signs.glowing(&P, two));
+            a.item_set = ItemSet::Inscriptions;
+            assert_eq!(use_ink(&mut l, &mut w, &mut a, Stack::one(601)), None);
+            assert_eq!(a.pack.items.belt[0], Some(Stack::one(601)));
+            assert!(l.furnishings.signs.glowing(&P, two));
+            l.act(&mut w, &mut a, aim(side), false, Some(Command::Close));
+            a.item_set = ItemSet::Current;
+            assert_eq!(
+                use_ink(&mut l, &mut w, &mut a, Stack::one(601)),
+                Some(FieldAction::Ink { glow: false })
+            );
+            assert_eq!(a.pack.items.belt[0], free.then(|| Stack::one(601)));
+            l = reload(&l);
+            assert_eq!(l.furnishings.signs.dye(&P, two), 14);
+            assert!(!l.furnishings.signs.glowing(&P, two));
+            assert!(
+                serde_json::to_value(&l.furnishings.signs).unwrap()[0][1]
+                    .get("glow")
+                    .is_none()
+            );
+            assert_eq!(
+                use_ink(&mut l, &mut w, &mut a, Stack::one(602)),
+                Some(FieldAction::Ink { glow: true })
+            );
+            assert!(l.change(&mut w, P, Block::Air));
+            assert!(!l.furnishings.signs.glowing(&P, two));
+        }
+    }
+}
+
+#[test]
+fn only_attached_lit_faces_can_survive_a_save_or_scene_update() {
+    use rustcraft_survival::furnishings::Signs;
+    let before = serde_json::json!([[P,{"front":["front","","",""],"glow":[true,false]}]]);
+    let mut s: Signs = serde_json::from_value(before.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&s).unwrap(), before);
+    for mask in [
+        serde_json::json!([false, false]),
+        serde_json::json!([true]),
+        serde_json::json!([true, 2]),
+    ] {
+        let mut bad = before.clone();
+        bad[0][1]["glow"] = mask;
+        assert!(serde_json::from_value::<Signs>(bad).is_err());
+    }
+    let other = [1, 2, 3];
+    s.insert(other, Default::default());
+    assert!(!s.receive_glow(vec![(other, [true, false]), (P, [false, true])]));
+    assert!(!s.receive_glow(vec![(P, [true, false]); 2]));
+    assert!(s.glowing(&P, false));
+    s.insert(P, Default::default());
+    assert!(!s.glowing(&P, false));
+}
+
+#[test]
+fn a_survival_player_uses_glow_ink_only_on_the_side_with_text() {
+    let (mut l, mut w, mut a) = (Life::default(), World::new(19), Explorer::default());
+    assert!(l.change(&mut w, P, Block::StandingSign));
+    l.furnishings.signs.insert(
+        P,
+        ["Hello".into(), String::new(), String::new(), String::new()],
+    );
+    a.pack.items.belt[0] = Some(Stack::one(602));
+    l.act(&mut w, &mut a, aim(1.), false, Some(Command::Use));
+    let sign = serde_json::to_value(&l.furnishings.signs).unwrap();
+    assert_eq!(
+        (a.pack.items.belt[0], sign[0][1]["glow"].clone()),
+        (None, serde_json::json!([true, false]))
+    );
+}

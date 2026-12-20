@@ -206,7 +206,16 @@ fn a_direct_meal_never_uses_the_target() {
                 } else if form == "young"
                     && matches!(
                         kind,
-                        Chicken | Sheep | Pig | Mooshroom | Cow | Wolf | Slime | MagmaCube | Horse
+                        Chicken
+                            | Sheep
+                            | Pig
+                            | Mooshroom
+                            | Cow
+                            | Wolf
+                            | Slime
+                            | MagmaCube
+                            | Horse
+                            | GlowSquid
                     )
                 {
                     Body::Young(kind)

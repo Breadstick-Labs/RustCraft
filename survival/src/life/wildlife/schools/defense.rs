@@ -10,7 +10,7 @@ fn near(me: Mob, point: Point, radius: f32, height: f32, gap: f32) -> bool {
 }
 
 fn threat(m: Mob) -> bool {
-    !m.kind.fish() && m.kind != Creature::Squid
+    !m.kind.fish() && !matches!(m.kind, Creature::Squid | Creature::GlowSquid)
 }
 
 fn dose(level: u8) -> Dose {

@@ -95,6 +95,16 @@ impl Instance {
         self.stride = sequence as f32 * std::f32::consts::TAU / 20.;
     }
 
+    /// Glow squid share their mesh through the dark interval. Bit 13
+    /// carries light only for joints 44..47, separately from horse pace.
+    pub fn pulse(&mut self, tick: u64, id: u64, bright: bool) {
+        let sequence = (tick % 40 + id.wrapping_mul(11) % 40) % 40;
+        self.stride = sequence as f32 * std::f32::consts::TAU / 40.;
+        if bright {
+            self.lighting |= 1 << 13;
+        }
+    }
+
     /// A cage has no motion history or gait. Its instance uses those
     /// attributes for the local pivot and scale in voxel.wgsl::creature.
     pub fn preview(at: Vec3, pivot: Vec3, scale: f32, yaw: f32, light: u8) -> Self {
@@ -264,6 +274,23 @@ impl Motion {
         };
         (motion, instance)
     }
+}
+
+#[test]
+fn glow_squid_stroke_is_periodic_and_does_not_change_ambient_light_flash_or_horse_flag() {
+    let p = [0.; 3];
+    let (motion, _) = Motion::sample(None, p, 10, 0, 141);
+    let (_, base) = Motion::sample(Some(motion), p, 9, 1, 141);
+    let mut samples = [base; 4];
+    for (i, (tick, id)) in [(1, 5), (1, 6), (41, 5), (1, 5)].into_iter().enumerate() {
+        samples[i].pulse(tick, id, i != 3);
+        assert_eq!(samples[i].lighting & 8191, 141 | 512);
+        assert_eq!(samples[i].lighting >> 13, u32::from(i != 3));
+    }
+    assert_ne!(samples[0].stride, samples[1].stride);
+    assert_eq!(samples[0].stride, samples[2].stride);
+    assert_eq!(samples[0].stride, samples[3].stride);
+    assert_eq!(base.lighting, 141 | 512);
 }
 
 #[test]

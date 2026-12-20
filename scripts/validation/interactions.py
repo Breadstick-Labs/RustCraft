@@ -65,13 +65,13 @@ def validate_bed_placement(cases):
 
 def validate_body_paths(cases):
     rows = cases.get("body_path", {})
-    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse"}
+    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse", "GlowSquid"}
     adults = set(cases["health"])
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
     short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
-    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish"))
-    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse"}
+    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid"))
+    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid"}
     for key, row in rows.items():
         kind, form = key.split("/")
         # A foal still needs more than one full block of headroom and shoulder clearance.

@@ -158,11 +158,15 @@ impl Life {
         let damage = self
             .recovery
             .attack(&self.alchemy, source.id, if bite { 3 } else { 2 });
-        e.health = e
-            .health
-            .saturating_sub(self.alchemy.damage(e, self.recovery.protect(id, damage)));
+        let damage = self.alchemy.damage(e, self.recovery.protect(id, damage));
+        e.health = e.health.saturating_sub(damage);
+        if damage > 0 && e.health > 0 && e.glow_squid() {
+            e.squirt();
+            self.alarm(id, source.owner.unwrap_or(0), source.at);
+            return;
+        }
         if e.health == 0 && source.kind == Creature::Wolf && source.owner.is_some() {
-            if e.zombie_villager().is_some() {
+            if e.zombie_villager().is_some() || e.glow_squid() {
                 self.recovery.reward(&mut self.encounter, e, self.time);
             }
             if let Some(at) = crate::life::loot::carrot_loot(e, self.time, 0) {

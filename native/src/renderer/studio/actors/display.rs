@@ -74,6 +74,9 @@ impl Display {
             match opt {
                 "young" if !young => young = true,
                 "shorn" => appearance.push_str(" shorn"),
+                "dim" | "ink" if display.actor.glow_squid() => {
+                    appearance.push_str(&format!(" {opt}"))
+                }
                 "size" | "puff" | "preset" | "pattern" | "base" | "accent"
                     if matches!(display.actor, Actor::Mob(Mob::Fish(_))) =>
                 {
@@ -135,9 +138,7 @@ impl Display {
                 }
                 "field" if !display.field => display.field = true,
                 "night" if !display.night => display.night = true,
-                "swim" if !display.swim && matches!(display.actor, Actor::Mob(Mob::Fish(_))) => {
-                    display.swim = true
-                }
+                "swim" if !display.swim && display.actor.swims() => display.swim = true,
                 "walk" if !display.walk && display.actor.walks() => display.walk = true,
                 "curing" if !display.curing && display.actor.infected() => display.curing = true,
                 "frame" if !frame => {
@@ -320,12 +321,16 @@ impl Display {
                     fish: Some(&fish),
                     elixirs: None,
                     notes: &[],
-                    listener: [0.; 3],
+                    listener: if self.actor.glow_squid() {
+                        focus.into()
+                    } else {
+                        [0.; 3]
+                    },
                     view_yaw: 0.,
                     encounter: view,
                     furnishings: &life.furnishings,
                     tick: life.time
-                        + if matches!(self.actor, Actor::Mob(Mob::Fish(_))) {
+                        + if self.actor.swims() {
                             u64::from(self.frame)
                         } else {
                             0

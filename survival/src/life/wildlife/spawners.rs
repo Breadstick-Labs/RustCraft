@@ -13,7 +13,7 @@ pub(in crate::life) enum Countdown {
     Horse {
         horse: u16,
     },
-    // A fish shares the squid cage voxel. Only accept a registered fish
+    // Aquatic variants share the squid cage voxel. Only accept a registered aquatic
     // egg so a corrupt save cannot turn it into a different species.
     Fish {
         #[serde(deserialize_with = "fish_egg")]
@@ -25,7 +25,7 @@ pub(in crate::life) enum Countdown {
 fn fish_egg<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
     let meta = u16::deserialize(de)?;
     crate::eggs::from_meta(meta.into())
-        .filter(|egg| egg.kind.fish())
+        .filter(|egg| egg.kind.aquatic_cage())
         .map(|egg| egg.meta)
         .ok_or_else(|| serde::de::Error::custom("invalid fish spawner"))
 }
@@ -41,7 +41,7 @@ impl Countdown {
     pub(super) fn set(kind: Creature, delay: u16) -> Self {
         if kind == Creature::Horse {
             Self::Horse { horse: delay }
-        } else if kind.fish() {
+        } else if kind.aquatic_cage() {
             let egg = crate::eggs::EGGS
                 .iter()
                 .find(|egg| egg.kind == kind)
@@ -174,6 +174,9 @@ impl Life {
 
     fn cage_conditions(&self, w: &mut World, p: Cell, kind: Creature) -> bool {
         use Creature::*;
+        if kind == GlowSquid {
+            return glow::dark_water(w, p);
+        }
         let b = at(w, p);
         if kind == Squid || kind.fish() {
             return matches!(b.launch_id(), 8 | 9);
@@ -227,10 +230,89 @@ mod tests {
         }
     }
 
+    fn flooded_cave() -> World {
+        let mut w = World::new(1);
+        for x in -14..=29 {
+            for z in -14..=29 {
+                w.set(x, 32, z, Block::Stone);
+            }
+        }
+        for x in 2..=12 {
+            for z in 2..=12 {
+                w.set(x, 29, z, Block::Stone);
+                w.set(x, 30, z, Block::Water);
+                w.set(x, 31, z, Block::Stone);
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn a_lit_dry_or_high_glow_cage_retries_without_altering_ordinary_squid() {
+        let mut w = flooded_cave();
+        let mut l = Life::default();
+        let p = [7, 30, 7];
+        let near = [Observer::at([7.5, 30., 11.5]); 2];
+        w.set(7, 30, 7, Block::SquidSpawner);
+        l.spawner_ticks
+            .insert(p, Countdown::set(Creature::GlowSquid, 20));
+        for (y, expected) in [(29, true), (30, true), (31, false)] {
+            w.set(4, y, 4, Block::Water);
+            assert_eq!(w.light_at([4, y, 4], 15), 0);
+            assert_eq!(
+                l.cage_conditions(&mut w, [4, y, 4], Creature::GlowSquid),
+                expected
+            );
+        }
+        for dry in [Block::Air, Block::Stone, Block::Lava] {
+            w.set(4, 29, 4, dry);
+            assert!(!l.cage_conditions(&mut w, [4, 29, 4], Creature::GlowSquid));
+        }
+        w.set(4, 29, 4, Block::Stone);
+        w.set(7, 31, 7, Block::Glowstone);
+        assert!(l.cage_conditions(&mut w, [6, 30, 7], Creature::Squid));
+        assert!(!l.cage_conditions(&mut w, [6, 30, 7], Creature::GlowSquid));
+        // Water attenuates the center lamp before it reaches the corners.
+        // Keep the partly-lit control and verify each actual spawn cell.
+        let mut mixed = l.clone();
+        advance(&mut mixed, &mut w, &near, 40);
+        assert!((1..=4).contains(&mixed.entities.len()));
+        for e in &mixed.entities {
+            assert_eq!(w.light_at(cell(e.at), 15), 0);
+        }
+        let roof = |w: &mut World, b| {
+            for x in 3..=11 {
+                for z in 3..=11 {
+                    w.set(x, 31, z, b);
+                }
+            }
+        };
+        roof(&mut w, Block::Glowstone);
+        for x in 3..=11 {
+            for z in 3..=11 {
+                assert!(w.light_at([x, 30, z], 15) > 0);
+            }
+        }
+        advance(&mut l, &mut w, &near, 40);
+        assert!(l.entities.is_empty());
+        assert!(matches!(
+            l.spawner_ticks[&p],
+            Countdown::Fish {
+                fish: 125,
+                ticks: 0
+            }
+        ));
+        roof(&mut w, Block::Stone);
+        advance(&mut l, &mut w, &near, 20);
+        assert!((1..=4).contains(&l.entities.len()));
+        assert!(l.entities.iter().all(|e| e.glow_squid()));
+    }
+
     #[test]
     fn every_kind_can_spawn_under_its_own_conditions() {
         let mut light = World::new(1);
         let mut dark = World::new(1);
+        let mut cave = flooded_cave();
         room(&mut dark, Block::Stone);
         for x in -22..=20 {
             for z in -5..=37 {
@@ -239,7 +321,12 @@ mod tests {
         }
         for egg in EGGS {
             let mut l = Life::default();
-            let w = if egg.kind.monster() {
+            let deep = egg.kind == Creature::GlowSquid;
+            let site = if deep { [7, 30, 7] } else { P };
+            let observer = if deep { [7.5, 30., 11.5] } else { NEAR };
+            let w = if deep {
+                &mut cave
+            } else if egg.kind.monster() {
                 &mut dark
             } else {
                 room(
@@ -258,20 +345,24 @@ mod tests {
                 }
                 &mut light
             };
-            w.set(P[0], P[1], P[2], egg.spawner);
-            if egg.kind == Creature::Horse || egg.kind.fish() {
-                l.spawner_ticks.insert(P, Countdown::set(egg.kind, 20));
+            w.set(site[0], site[1], site[2], egg.spawner);
+            if egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
+                l.spawner_ticks.insert(site, Countdown::set(egg.kind, 20));
             }
             if egg.infected() {
-                l.recovery.cages.insert(P);
+                l.recovery.cages.insert(site);
             }
-            advance(&mut l, w, &[Observer::at(NEAR)], 48);
+            advance(&mut l, w, &[Observer::at(observer)], 48);
             assert!((1..=4).contains(&l.entities.len()), "{}", egg.name);
             for e in &l.entities {
                 assert!(matches!(e.body,Body::Creature(k)|Body::Young(k) if k==egg.kind));
                 assert_eq!(e.zombie_villager().is_some(), egg.infected());
                 let [x, y, z] = cell(e.at);
-                assert!((x - P[0]).abs() <= 4 && (y - P[1]).abs() <= 1 && (z - P[2]).abs() <= 4);
+                assert!(
+                    (x - site[0]).abs() <= 4
+                        && (y - site[1]).abs() <= 1
+                        && (z - site[2]).abs() <= 4
+                );
             }
         }
     }

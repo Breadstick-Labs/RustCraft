@@ -17,6 +17,7 @@ enum Sound {
     Inflate,
     Deflate,
     Hurt,
+    Squirt,
     Lost,
     Treatment,
     Recovered,
@@ -99,7 +100,7 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Ghast | Creeper | Enderman => return None,
+            Blaze | Ghast | Creeper | Enderman | GlowSquid => return None,
             Slime | MagmaCube => {
                 let lift = if self.kind == Slime { 0.24 } else { 0.32 };
                 return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
@@ -221,6 +222,16 @@ impl Nearby {
             // first seen during treatment or after a rejoin is silent.
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                // A recent squirt combines the hurt tone with a jet of
+                // bubbles. A dark appearance alone must never replay it.
+                _ if track.kind == GlowSquid
+                    && kind == GlowSquid
+                    && e.health < track.health
+                    && e.ink_age()
+                        .is_some_and(|age| u64::from(age) < now - track.tick) =>
+                {
+                    Some(Sound::Squirt)
+                }
                 _ if track.kind == Pufferfish
                     && kind == Pufferfish
                     && track.inflation != e.fleece =>
@@ -254,8 +265,12 @@ impl Nearby {
             let (range, level) = match sound {
                 Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
                 Sound::Motion if now >= self.next_motion => (9., 0.27),
-                Sound::Idle if now >= self.next_idle => (16., 0.62),
-                Sound::Hurt | Sound::Lost if now >= self.next_voice => (16., 0.9),
+                Sound::Idle if now >= self.next_idle => {
+                    (16., if kind == GlowSquid { 1. } else { 0.62 })
+                }
+                Sound::Hurt | Sound::Squirt | Sound::Lost if now >= self.next_voice => {
+                    (16., if kind == GlowSquid { 1. } else { 0.9 })
+                }
                 Sound::Treatment | Sound::Recovered => (16., 0.65),
                 _ => continue,
             };
@@ -280,7 +295,7 @@ impl Nearby {
                 self.next_motion = now.saturating_add(5)
             }
             Sound::Idle => self.next_idle = now.saturating_add(42),
-            Sound::Hurt | Sound::Lost | Sound::Treatment | Sound::Recovered => {
+            Sound::Hurt | Sound::Squirt | Sound::Lost | Sound::Treatment | Sound::Recovered => {
                 self.next_voice = now.saturating_add(5);
                 self.next_idle = now.saturating_add(42);
             }

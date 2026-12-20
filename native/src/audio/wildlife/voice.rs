@@ -4,6 +4,8 @@
 use super::{Creature::*, Sound, Voice};
 use std::f32::consts::{PI, TAU};
 
+mod glow;
+
 const RATE: f32 = 24_000.;
 
 struct Band {
@@ -76,6 +78,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Pufferfish if sound == Sound::Deflate => (272., [527., 326., 103.], [413., 794.], 0.76),
         Pufferfish => (314., [208., 772., 162.], [705., 1690.], 0.56),
         TropicalFish => (173., [427., 940., 562.], [1250., 2240.], 0.71),
+        GlowSquid => return glow::render(voice, gain),
         Squid => (362., [158., 378., 504.], [480., 1040.], 0.55),
         SnowGolem => (241., [395., 268., 155.], [1160., 3340.], 0.95),
         Zombie => (666., [76., 105., 64.], [494., 1100.], 0.34),

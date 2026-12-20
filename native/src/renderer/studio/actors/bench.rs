@@ -140,7 +140,7 @@ impl Workbench {
         self.display.actor = actor;
         self.display.gear = Default::default();
         self.display.walk &= actor.walks();
-        self.display.swim &= matches!(actor, Actor::Mob(Mob::Fish(_)));
+        self.display.swim &= actor.swims();
         self.display.curing &= actor.infected();
         self.notice = None;
     }
@@ -301,6 +301,12 @@ impl Workbench {
                 });
                 if *kind == Creature::Horse {
                     horse::controls(ui, fleece, *young, &mut self.display.gear);
+                } else if *kind == Creature::GlowSquid {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(fleece, 0, "Glow");
+                        ui.selectable_value(fleece, DIMMED, "Dim");
+                        ui.selectable_value(fleece, INK_BURST, "Ink");
+                    });
                 } else if *kind == Creature::Sheep {
                     wool(ui, fleece);
                 } else if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
@@ -358,7 +364,7 @@ impl Workbench {
             ui.selectable_value(&mut self.display.night, false, "Day");
             ui.selectable_value(&mut self.display.night, true, "Night");
         });
-        if matches!(self.display.actor, Actor::Mob(Mob::Fish(_))) {
+        if self.display.actor.swims() {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.display.swim, false, "Turntable");
                 ui.selectable_value(&mut self.display.swim, true, "Swim");

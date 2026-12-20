@@ -50,6 +50,7 @@ species!(
     Creeper,
     Enderman,
     Ghast,
+    GlowSquid,
     Horse,
     MagmaCube,
     Mooshroom,
@@ -69,6 +70,11 @@ species!(
     Wolf,
     Zombie,
 );
+
+// Frozen instants on the authoritative appearance clock. Keep gallery
+// previews static while the user orbits the model or switches packs.
+const DIMMED: u8 = 50;
+const INK_BURST: u8 = 128 + 94;
 
 impl Mob {
     fn new(kind: Creature) -> Self {
@@ -125,6 +131,19 @@ impl Mob {
         } = &mut mob
         {
             *age = young;
+            if *kind == Creature::GlowSquid {
+                *fleece = match words.next() {
+                    Some("dim") => DIMMED,
+                    Some("ink") => INK_BURST,
+                    None => 0,
+                    Some(opt) => bail!("invalid glow squid appearance '{opt}'. Choose dim or ink"),
+                };
+                ensure!(
+                    words.next().is_none(),
+                    "choose only one glow squid appearance"
+                );
+                return Ok(mob);
+            }
             if *kind == Creature::Horse {
                 *fleece = horse::parse_coat(words)?;
                 return Ok(mob);
@@ -379,6 +398,20 @@ impl Actor {
         )
     }
 
+    fn glow_squid(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::GlowSquid,
+                ..
+            })
+        )
+    }
+
+    fn swims(self) -> bool {
+        self.glow_squid() || matches!(self, Self::Mob(Mob::Fish(_)))
+    }
+
     fn walks(self) -> bool {
         matches!(
             self,
@@ -413,6 +446,12 @@ impl Actor {
                 let mut line = format!("{form} fern {}", mob.name());
                 if let Mob::Fish(fish) = mob {
                     line.push_str(&fish::snippet(fish));
+                } else if self.glow_squid() {
+                    match mob.fleece() {
+                        DIMMED => line.push_str(" dim"),
+                        INK_BURST => line.push_str(" ink"),
+                        _ => (),
+                    }
                 } else if let Mob::Creature {
                     kind: Creature::Villager | Creature::Zombie,
                     young,
@@ -445,7 +484,7 @@ impl Actor {
                 let y = if matches!(
                     mob,
                     Mob::Creature {
-                        kind: Creature::Ghast,
+                        kind: Creature::Ghast | Creature::GlowSquid,
                         ..
                     }
                 ) {
@@ -505,6 +544,10 @@ pub(super) fn listing() -> serde_json::Value {
             });
             if let Actor::Mob(Mob::Fish(fish)) = actor {
                 fish::properties(fish, &mut row);
+            }
+            if actor.glow_squid() {
+                row["swim"] = json!(true);
+                row["appearances"] = json!(["dim", "ink"]);
             }
             if actor.name() == "Horse" {
                 row["coats"] = json!(horse::COATS);

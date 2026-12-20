@@ -6,7 +6,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
 use rustcraft_net::{
-    COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, Hello, INSCRIPTION_PROTOCOL, Input, MAX_FRAME,
+    COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, GLOW_SQUID_PROTOCOL, Hello, Input, MAX_FRAME,
     Request, SCENE_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
@@ -95,7 +95,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: INSCRIPTION_PROTOCOL,
+            protocol: GLOW_SQUID_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -203,7 +203,9 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if rustcraft_net::supports_inscriptions(self.protocol) {
+                let frame = if rustcraft_net::supports_glow_ink(self.protocol) {
+                    Frame::with_glow_ink(packet(&data)?).context("Invalid sign glow")?
+                } else if rustcraft_net::supports_inscriptions(self.protocol) {
                     Frame::with_inscriptions(packet(&data)?).context("Invalid sign text")?
                 } else if rustcraft_net::supports_stands(self.protocol) {
                     Frame::with_stand(packet(&data)?).context("Invalid brewing stand")?

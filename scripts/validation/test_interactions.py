@@ -98,11 +98,16 @@ class Displacement(TestCase):
             rows[key] = dict(open=[True]*2, water=[True]*2, wall=[False]*2,
                              fence=[False]*2, one_high=[key.endswith("/young")]*2,
                              two_high=[key != "Enderman/adult"]*2, side=[key != "Ghast/adult"]*2)
+        cases["health"]["GlowSquid"] = {}
+        rows["GlowSquid/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
+        rows["GlowSquid/young"] = dict(rows["Pig/young"])
         cases["health"]["Horse"] = {}
         for age in ("young", "adult"):
             rows[f"Horse/{age}"] = dict(rows["Ghast/adult"])
         interactions.validate_body_paths(cases)
-        for key, field in [("Horse/young", "one_high"), ("Horse/young", "side"),
+        for key, field in [("GlowSquid/adult", "side"), ("GlowSquid/young", "side"),
+                           ("GlowSquid/adult", "one_high"),
+                           ("Horse/young", "one_high"), ("Horse/young", "side"),
                            ("Horse/adult", "side"), ("Pig/young", "fence"), ("Ghast/adult", "side"),
                            ("Enderman/adult", "two_high"), ("Slime/young", "wall")]:
             with patch.dict(rows[key], {field: [False, True]}), self.assertRaisesRegex(ValueError, key):

@@ -44,7 +44,7 @@ impl FishView {
 
     pub fn cage(&self, p: Cell) -> Option<crate::eggs::Egg> {
         let i = self.cages.binary_search_by_key(&p, |m| m.0).ok()?;
-        crate::eggs::from_meta(self.cages[i].1.into()).filter(|egg| egg.kind.fish())
+        crate::eggs::from_meta(self.cages[i].1.into()).filter(|egg| egg.kind.aquatic_cage())
     }
 
     pub fn valid(&self, entities: &[Entity]) -> bool {
@@ -63,6 +63,9 @@ impl FishView {
         let mut seen = BTreeSet::new();
         let mut reef = 0;
         for e in entities {
+            if e.glow_squid() && (!e.valid_glow() || !seen.insert(e.id)) {
+                return false;
+            }
             match e.body {
                 Body::Young(kind) if kind.fish() => return false,
                 Body::Creature(kind) if kind.fish() => {

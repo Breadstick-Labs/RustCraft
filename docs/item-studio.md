@@ -87,12 +87,15 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 
 For fish, switch from **Turntable** to **Swim** and press Space to repeat a 20-frame stroke from your chosen angle. Compare three salmon sizes or watch how the pufferfish silhouette changes with **Inflation**. Choose a tropical preset and change **Pattern**, **Base** or **Accent** to mix your own colors. In scripts, the color numbers run from 0 (white) through 15 (black) in menu order.
 
-The 40 rows cover **413 starting previews** when you count every age, region, job and coat. The fish controls open up thousands of further combinations.
+For a glow squid, choose **Adult** or **Young**. Switch to **Swim** to see all eight arms open and close over 40 frames. Use **Night** to compare **Glow**, **Dim** and **Ink**. The selected appearance stays fixed as the model moves.
+
+The 41 rows cover **415 starting previews** when you count every age, region, job and coat. The fish controls open up thousands of further combinations.
 
 | Actors | Previews |
 | --- | --- |
 | Villagers and zombie villagers | 112 each. Each of seven regions has 15 adult roles and one child. |
 | Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
+| Glow squid | Two ages. The three lighting and ink choices share those models. |
 | 19 other species | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
 | Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
 | Fish | Four species. Tropical fish have 22 named presets within 3,072 pattern and color combinations. |
@@ -120,6 +123,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
 ./rustcraft-studio preview mob:ChargedCreeper charged.png night field
 ./rustcraft-studio preview mob:Salmon salmon.png size Small side swim frame 8
+./rustcraft-studio preview mob:GlowSquid squid.png young ink night swim frame 18
 ./rustcraft-studio preview mob:Pufferfish puffer.png puff Full front
 ./rustcraft-studio preview mob:TropicalFish tang.png preset Blue_Tang
 ./rustcraft-studio preview mob:TropicalFish reef.png pattern Kob base 0 accent 7 side

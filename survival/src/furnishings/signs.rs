@@ -20,6 +20,8 @@ pub struct Signs {
     fronts: BTreeMap<Cell, Lines>,
     backs: BTreeMap<Cell, Lines>,
     dyes: BTreeMap<Cell, [u8; 2]>,
+    // The two sides share a board. Their text, pigment and light remain independent.
+    glow: BTreeMap<Cell, [bool; 2]>,
 }
 
 impl Signs {
@@ -41,12 +43,14 @@ impl Signs {
 
     pub fn insert(&mut self, p: Cell, lines: Lines) {
         self.backs.remove(&p);
+        self.glow.remove(&p);
         self.dyes.remove(&p);
         self.fronts.insert(p, lines);
     }
     pub(crate) fn remove(&mut self, p: &Cell) {
         self.fronts.remove(p);
         self.backs.remove(p);
+        self.glow.remove(p);
         self.dyes.remove(p);
     }
     pub fn entry(&mut self, p: Cell) -> btree_map::Entry<'_, Cell, Lines> {
@@ -83,6 +87,49 @@ impl Signs {
         if *pair == [0; 2] {
             self.dyes.remove(&p);
         }
+        true
+    }
+
+    pub fn glowing(&self, p: &Cell, back: bool) -> bool {
+        self.glow.get(p).is_some_and(|sides| sides[back as usize])
+    }
+
+    pub(crate) fn apply_ink(&mut self, p: Cell, back: bool, glow: bool) -> bool {
+        if self.glowing(&p, back) == glow
+            || self
+                .face(&p, back)
+                .is_none_or(|lines| lines.iter().all(String::is_empty))
+        {
+            return false;
+        }
+        let pair = self.glow.entry(p).or_default();
+        pair[back as usize] = glow;
+        if *pair == [false; 2] {
+            self.glow.remove(&p);
+        }
+        true
+    }
+
+    /// Borrow only the visible, glowing faces when the peer understands ink.
+    pub fn glowing_faces(&self) -> impl Serialize + '_ {
+        #[derive(Serialize)]
+        struct Lit<'a>(
+            #[serde(serialize_with = "entries::serialize")] &'a BTreeMap<Cell, [bool; 2]>,
+        );
+        Lit(&self.glow)
+    }
+
+    pub fn receive_glow(&mut self, rows: Vec<(Cell, [bool; 2])>) -> bool {
+        if self.fronts.len() > super::NEARBY_LIMIT
+            || rows.len() > self.fronts.len()
+            || !rows.windows(2).all(|v| v[0].0 < v[1].0)
+            || rows
+                .iter()
+                .any(|(p, flags)| !self.fronts.contains_key(p) || *flags == [false; 2])
+        {
+            return false;
+        }
+        self.glow = rows.into_iter().collect();
         true
     }
 
@@ -132,6 +179,7 @@ impl Signs {
         }
         self.backs = rows.into_iter().collect();
         self.dyes = dyes.into_iter().collect();
+        self.glow.clear();
         true
     }
 
@@ -141,10 +189,14 @@ impl Signs {
         // the limit. Keep precisely the backs of the visible boards.
         let mut backs = BTreeMap::new();
         let mut dyes = BTreeMap::new();
-        if !self.backs.is_empty() || !self.dyes.is_empty() {
+        let mut glow = BTreeMap::new();
+        if !self.backs.is_empty() || !self.dyes.is_empty() || !self.glow.is_empty() {
             for p in fronts.keys() {
                 if let Some(lines) = self.backs.get(p) {
                     backs.insert(*p, lines.clone());
+                }
+                if let Some(pair) = self.glow.get(p) {
+                    glow.insert(*p, *pair);
                 }
                 if let Some(pair) = self.dyes.get(p) {
                     dyes.insert(*p, *pair);
@@ -155,6 +207,7 @@ impl Signs {
             fronts,
             backs,
             dyes,
+            glow,
         }
     }
 }
@@ -183,18 +236,31 @@ enum Panel<T> {
         back: Option<T>,
         #[serde(skip_serializing_if = "Option::is_none")]
         dyes: Option<[u8; 2]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        glow: Option<[bool; 2]>,
     },
 }
 
 impl Serialize for Signs {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if !s.is_human_readable() || self.backs.is_empty() && self.dyes.is_empty() {
+        if !s.is_human_readable()
+            || self.backs.is_empty() && self.dyes.is_empty() && self.glow.is_empty()
+        {
             return entries::serialize(&self.fronts, s);
         }
         s.collect_seq(self.fronts.iter().map(|(p, front)| {
-            let panel = match (self.backs.get(p), self.dyes.get(p).copied()) {
-                (None, None) => Panel::Plain(front),
-                (back, dyes) => Panel::Decorated { front, back, dyes },
+            let panel = match (
+                self.backs.get(p),
+                self.dyes.get(p).copied(),
+                self.glow.get(p).copied(),
+            ) {
+                (None, None, None) => Panel::Plain(front),
+                (back, dyes, glow) => Panel::Decorated {
+                    front,
+                    back,
+                    dyes,
+                    glow,
+                },
             };
             (p, panel)
         }))
@@ -217,13 +283,24 @@ impl<'de> Deserialize<'de> for Signs {
         for (p, panel) in Vec::<(Cell, Panel<Lines>)>::deserialize(d)? {
             let front = match panel {
                 Panel::Plain(lines) => lines,
-                Panel::Decorated { front, back, dyes } => {
+                Panel::Decorated {
+                    front,
+                    back,
+                    dyes,
+                    glow,
+                } => {
+                    if let Some(pair) = glow {
+                        if pair == [false; 2] {
+                            return Err(serde::de::Error::custom("Empty sign glow"));
+                        }
+                        signs.glow.insert(p, pair);
+                    }
                     if let Some(pair) = dyes {
                         if !colored(pair) {
                             return Err(serde::de::Error::custom("Invalid sign color"));
                         }
                         signs.dyes.insert(p, pair);
-                    } else if back.is_none() {
+                    } else if back.is_none() && glow.is_none() {
                         return Err(serde::de::Error::custom("Missing sign decoration"));
                     }
                     if let Some(lines) = back {

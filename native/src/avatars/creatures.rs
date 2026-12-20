@@ -112,6 +112,8 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
+            // Squid hatchlings have shorter arms, not a scaled adult pose.
+            GlowSquid => return wild::glow_squid(vertices, at, young, ornate),
             TropicalFish | Salmon | Cod | Pufferfish => {
                 // Static cage and inspector fallbacks are species-specific.
                 // Runtime tropical markings come from the fish side channel.

@@ -200,6 +200,13 @@ impl Life {
                     return None;
                 }
                 let (radius, height) = match e.body {
+                    Body::Creature(GlowSquid) | Body::Young(GlowSquid) => {
+                        let size = e.glow_size();
+                        // Tentacles trail below the hittable body.
+                        return contact(eye, dir, e.at, size * 0.5, size)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
                     Body::Creature(kind) => match kind {
                         kind if kind.fish() => schools::dimensions(kind, e.fleece),
                         Horse => (horses::radius(false), horses::height(false)),

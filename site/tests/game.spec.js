@@ -1286,6 +1286,49 @@ if (servingsReport) {
   })
 }
 
+test('a sign keeps its lettering and dye when glow ink is washed off with ordinary ink', async ({ page }) => {
+  const sac = id => ({ id, count: 1, meta: { material: 0 } })
+  await survivalFixture(page, ({ player, explorer, life }) => {
+    Object.assign(player, { pitch: -0.57, yaw: Math.atan(0.5), slot: 0 })
+    Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+    explorer.pack.items.belt.splice(0, 4,
+      { id: 323, count: 1, meta: 0 }, { id: 351, count: 1, meta: 14 }, sac(602), sac(601))
+  })
+  const use = async key => {
+    await page.keyboard.press(key)
+    await frames(page, 3)
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const check = async glowing => {
+    await saveAndLeave(page)
+    const { info: { life, explorer } } = await savedWorld(page)
+    const signs = life.furnishings.signs
+    expect(signs).toHaveLength(1)
+    const [[at, board]] = signs
+    expect(board.front).toEqual(['Harbor', '', '', ''])
+    expect(board.dyes).toEqual([14, 0])
+    expect(board.glow).toEqual(glowing ? [true, false] : undefined)
+    expect(explorer.pack.items.belt.slice(0, 4)).toEqual([null, null, null, glowing ? sac(601) : null])
+    return at
+  }
+  await use('1')
+  await screen(page, 'inventory')
+  await page.mouse.click(640, 332)
+  await page.keyboard.type('Harbor')
+  await frames(page, 4)
+  await page.keyboard.press('Enter')
+  await frames(page, 8)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await use('2')
+  await use('3')
+  const cell = await check(true)
+  await reopenWorld(page)
+  await use('4')
+  expect(await check(false)).toEqual(cell)
+})
+
 test('a five-slot hopper merges glow berries and keeps the remainder across reloads', async ({ page }) => {
   const stack = (id, count) => ({ id, count, meta: { material: 0 } })
   const berries = count => stack(199, count)

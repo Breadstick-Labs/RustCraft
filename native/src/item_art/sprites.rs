@@ -41,6 +41,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         514 => 244,
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
+        602 => 736,
         324 if (1..=12).contains(&s.meta) => 576 + s.meta as u32 - 1,
         190 | 195..=201 => 528 + u32::from(s.id - 190),
         203 => 588,
@@ -546,6 +547,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         381 => materials::eye(c),
         383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
+        602 => aquatic::glow_ink(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}
     }

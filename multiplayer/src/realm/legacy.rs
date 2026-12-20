@@ -282,7 +282,12 @@ pub(super) fn action(
     use Command::*;
     let items = a.item_set;
     let unavailable = |cell, block: Block| {
-        proxy(block, items).is_some()
+        (block == Block::SquidSpawner
+            && !items.supports_glow_squid()
+            && life
+                .configured_egg(cell, block)
+                .is_some_and(|egg| egg.kind == rustcraft_survival::life::Creature::GlowSquid))
+            || proxy(block, items).is_some()
             || block.door_partner(cell).is_some_and(|(other, _)| {
                 world
                     .loaded_block(other)
@@ -484,6 +489,24 @@ impl Frame {
                 event.sound = sound;
                 true
             });
+        }
+        if !items.supports_glow_squid() {
+            if matches!(
+                self.interaction.notice,
+                Some((rustcraft_survival::life::Feedback::SignGlow(_), _))
+            ) {
+                self.interaction.notice = None;
+            }
+            self.field_actions
+                .retain(|(_, a)| !matches!(a, FieldAction::Ink { .. }));
+            for e in &mut self.entities {
+                if e.glow_squid() {
+                    e.body = Body::Creature(Creature::Squid);
+                    e.fleece = 0;
+                    affected = true;
+                }
+            }
+            self.fish.cages.retain(|&(_, egg)| egg != 125);
         }
         if !items.supports_fish() {
             use rustcraft_survival::alchemy::Effect;

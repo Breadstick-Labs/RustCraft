@@ -206,7 +206,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::INSCRIPTION_PROTOCOL;
+        let mut protocol = wire::GLOW_SQUID_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),
@@ -334,7 +334,10 @@ impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
         let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if wire::supports_inscriptions(self.1) {
+            if wire::supports_glow_ink(self.1) {
+                Frame::with_glow_ink(wire::receive(self.0, wire::MAX_FRAME).await?)
+                    .context("Invalid sign glow")
+            } else if wire::supports_inscriptions(self.1) {
                 Frame::with_inscriptions(wire::receive(self.0, wire::MAX_FRAME).await?)
                     .context("Invalid sign text")
             } else if wire::supports_stands(self.1) {

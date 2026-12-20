@@ -185,8 +185,25 @@ fn decode(f: &Frame) -> Result<Option<Frame>> {
     let village = (f, &f.collections, &f.leads, &f.village);
     let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
     let scene = ((horses, &f.fish), &f.village.orders);
-    let payload = postcard::to_allocvec(&((scene, &f.elixirs), &f.brewing))?;
-    Ok(Frame::with_stand(postcard::from_bytes(&payload)?))
+    let stand = ((scene, &f.elixirs), &f.brewing);
+    if f.explorer.item_set.supports_glow_squid() {
+        let boards = (stand, f.furnishings.signs.inscriptions(&f.explorer));
+        let bytes = postcard::to_allocvec(&(boards, f.furnishings.signs.glowing_faces()))?;
+        let (view, rest) = postcard::take_from_bytes(&bytes)?;
+        assert!(rest.is_empty());
+        Ok(Frame::with_glow_ink(view))
+    } else if f.explorer.item_set.supports_inscriptions() {
+        let signs = f.furnishings.signs.inscriptions(&f.explorer);
+        let bytes = postcard::to_allocvec(&(stand, signs))?;
+        let (view, rest) = postcard::take_from_bytes(&bytes)?;
+        assert!(rest.is_empty());
+        Ok(Frame::with_inscriptions(view))
+    } else {
+        let bytes = postcard::to_allocvec(&stand)?;
+        let (view, rest) = postcard::take_from_bytes(&bytes)?;
+        assert!(rest.is_empty());
+        Ok(Frame::with_stand(view))
+    }
 }
 
 #[test]
@@ -484,8 +501,32 @@ fn a_projected_activator_does_not_hide_the_clicked_face_or_swallow_unrelated_use
     assert_eq!(world.loaded_block(SITE), Some(Block::ActivatorRail));
 }
 
+fn hidden_cargo() -> [(ItemSet, Stack); 5] {
+    let ink = Stack::one(602);
+    let egg = Stack {
+        meta: 125,
+        ..Stack::one(383)
+    };
+    [
+        (ItemSet::Hoppers, Stack::one(601)),
+        (ItemSet::Hoppers, ink),
+        (ItemSet::Hoppers, egg),
+        (ItemSet::Inscriptions, ink),
+        (ItemSet::Inscriptions, egg),
+    ]
+}
+
 #[test]
 fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink() -> Result<()> {
+    for (items, hidden) in hidden_cargo() {
+        assert!(hidden.valid() && ItemSet::Current.allows(hidden));
+        assert!(!items.allows(hidden));
+        check_window(items, hidden)?;
+    }
+    Ok(())
+}
+
+fn check_window(items: ItemSet, hidden: Stack) -> Result<()> {
     for cart in [false, true] {
         let dir = tempfile::tempdir()?;
         let mut r = Realm::open(dir.path(), "49", None)?;
@@ -493,7 +534,7 @@ fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink
         let prior = [32; 32];
         r.join(owner, "Keeper".into(), 2)?;
         r.join(prior, "Guest".into(), 2)?;
-        r.set_item_set(prior, ItemSet::Hoppers);
+        r.set_item_set(prior, items);
         let window = if cart {
             Station::HopperCart(cart_setup(&mut r))
         } else {
@@ -505,9 +546,9 @@ fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink
             r.step();
             assert_eq!(r.explorers[who].station, window);
         }
-        let ink = Some(Stack::one(601));
+        let covered = Some(hidden);
         let iron = r.explorers[&owner].pack.items.belt[1];
-        r.explorers.get_mut(&owner).unwrap().pack.items.belt[2] = ink;
+        r.explorers.get_mut(&owner).unwrap().pack.items.belt[2] = covered;
         for (belt, slot) in [(1, 0), (2, 4)] {
             r.input(
                 &owner,
@@ -515,7 +556,7 @@ fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink
             )?;
             r.step();
         }
-        let full = [iron, None, None, None, ink];
+        let full = [iron, None, None, None, covered];
         let live = || {
             r.layers[&Dimension::Overworld]
                 .life
@@ -525,9 +566,16 @@ fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink
         assert_eq!(live(), full);
         let mut frame = r.frame(&prior, &mut Baseline::default())?;
         let mut warned = false;
-        frame.legacy_view(ItemSet::Hoppers, &mut warned);
+        frame.legacy_view(items, &mut warned);
         assert!(warned);
-        let projected = decode(&frame)?.unwrap();
+        assert_eq!(frame.explorer.item_set, items);
+        let packet = if items.supports_inscriptions() {
+            crate::INSCRIPTION_PROTOCOL
+        } else {
+            HOPPER_PROTOCOL
+        };
+        let projected = decode(&frame)?.unwrap().with_protocol(packet);
+        assert_eq!(projected.explorer.item_set, items);
         assert_eq!(projected.explorer.station, window);
         assert_eq!(projected.chest.unwrap(), [iron, None, None, None, None]);
         assert_eq!(live(), full);
@@ -577,7 +625,7 @@ fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink
         }
         r.input(&owner, input(Command::Click(Slot::Chest(4), false)))?;
         r.step();
-        assert_eq!(r.explorers[&owner].pack.cursor, ink);
+        assert_eq!(r.explorers[&owner].pack.cursor, covered);
         r.input(&prior, input(Command::Click(Slot::Chest(0), false)))?;
         r.step();
         assert_eq!(r.explorers[&prior].pack.cursor, iron);
@@ -595,6 +643,13 @@ fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink
 #[test]
 fn older_cart_attacks_preserve_hidden_cargo_but_supported_top_stacks_still_transfer() -> Result<()>
 {
+    for (items, hidden) in hidden_cargo() {
+        check_cart(items, hidden)?;
+    }
+    Ok(())
+}
+
+fn check_cart(items: ItemSet, hidden: Stack) -> Result<()> {
     use rustcraft_survival::{life::Body, progress::Mode};
     for item in [342, 408] {
         let dir = tempfile::tempdir()?;
@@ -615,13 +670,13 @@ fn older_cart_attacks_preserve_hidden_cargo_but_supported_top_stacks_still_trans
         let mut press = |life: &mut Life, actor: &mut Explorer, cmd| {
             life.act(&mut layer.world, actor, aim, false, Some(cmd));
         };
-        assert!(life.fleet.store(cart, 601, 0, 64));
-        actor.item_set = ItemSet::Hoppers;
+        assert!(life.fleet.store(cart, hidden.id, hidden.meta, 64));
+        actor.item_set = items;
         actor.mode = Mode::Creative;
         press(life, actor, Command::Attack);
         assert_eq!(
             life.fleet.stored_stacks().collect::<Vec<_>>(),
-            [(601, 0, 1)]
+            [(hidden.id, hidden.meta, hidden.count)]
         );
         actor.mode = Mode::Survival;
         if item == 342 {
@@ -634,7 +689,7 @@ fn older_cart_attacks_preserve_hidden_cargo_but_supported_top_stacks_still_trans
             assert_eq!(actor.pack.items.belt[0], None);
             assert_eq!(
                 life.fleet.stored_stacks().collect::<Vec<_>>(),
-                [(601, 0, 1)]
+                [(hidden.id, hidden.meta, hidden.count)]
             );
         }
         actor.item_set = ItemSet::Current;
@@ -648,9 +703,9 @@ fn older_cart_attacks_preserve_hidden_cargo_but_supported_top_stacks_still_trans
             );
             press(life, actor, Command::Close);
         }
-        assert_eq!(actor.pack.items.belt[0].take(), Some(Stack::one(601)));
+        assert_eq!(actor.pack.items.belt[0].take(), Some(hidden));
         assert!(life.fleet.store(cart, 265, 0, 64));
-        actor.item_set = ItemSet::Hoppers;
+        actor.item_set = items;
         actor.mode = Mode::Creative;
         press(life, actor, Command::Attack);
         assert!(!life.fleet.views().any(|v| v.id == cart));

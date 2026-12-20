@@ -23,6 +23,8 @@ use std::f32::consts::TAU;
 use std::sync::mpsc::{self, SyncSender};
 use web_time::{Duration, Instant};
 
+mod ink;
+
 enum Cue {
     Contact(Impact, Block),
     Till,
@@ -31,6 +33,7 @@ enum Cue {
     PickBerries,
     ClipVine,
     Flatten,
+    Ink(bool),
     Ignite,
     Blast,
     Button,
@@ -52,8 +55,9 @@ struct Tone {
     variant: u32,
 }
 
+const RATE: f32 = 24_000.;
+
 fn render(t: Tone) -> Vec<f32> {
-    const RATE: f32 = 24_000.;
     if matches!(t.cue, Cue::Music) {
         let notes = [146.83, 220., 261.63, 196., 174.61, 220., 164.81, 196.];
         return (0..(RATE as usize * 12))
@@ -77,6 +81,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::PickBerries => (512., 0.41, 0.028),
         Cue::ClipVine => (1096., 0.73, 0.024),
         Cue::Flatten => (117., 0.78, 0.069),
+        Cue::Ink(glow) => return ink::splotch(glow, t.gain, t.variant),
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),
         Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
@@ -280,6 +285,7 @@ impl Audio {
             FieldAction::PickBerries => self.play(Cue::PickBerries, gain),
             FieldAction::ClipVine => self.play(Cue::ClipVine, gain),
             FieldAction::Flatten => self.play(Cue::Flatten, gain),
+            FieldAction::Ink { glow } => self.play(Cue::Ink(glow), gain),
             FieldAction::Grow => self.play(Cue::Grow, gain * 0.55),
         }
     }
@@ -522,6 +528,8 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
         FieldAction::PickBerries,
         FieldAction::ClipVine,
         FieldAction::Flatten,
+        FieldAction::Ink { glow: true },
+        FieldAction::Ink { glow: false },
     ] {
         audio.field(action, 0.);
         assert!(rx.try_recv().is_err());
@@ -538,6 +546,8 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
                 | (FieldAction::PickBerries, Cue::PickBerries)
                 | (FieldAction::ClipVine, Cue::ClipVine)
                 | (FieldAction::Flatten, Cue::Flatten)
+                | (FieldAction::Ink { glow: true }, Cue::Ink(true))
+                | (FieldAction::Ink { glow: false }, Cue::Ink(false))
         ));
         assert!(tone.gain > 0. && tone.gain <= 0.5);
         let samples = render(tone);

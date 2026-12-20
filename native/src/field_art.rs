@@ -8,9 +8,32 @@ pub(crate) use boards::sign_board;
 mod inscription;
 pub use inscription::Inscription;
 
-// Ink on a pale or dark backing. These are dye metadata values in order,
-// independent of the reversed wool color numbers. Both the strokes and
-// their narrow edge receive normal scene lighting.
+// Dye metadata runs from black to white, opposite to wool. Each row
+// contains the bright stroke, its narrow outline and the ordinary paper tone.
+const SIGN_INK: [(u32, u32, bool); 16] = [
+    (0x000000, 0xf0ebcc, true),
+    (0xff0000, 0x660000, true),
+    (0x00ff00, 0x006600, true),
+    (0x8b4513, 0x371b07, true),
+    (0x0000ff, 0x000066, true),
+    (0xa020f0, 0x400c60, true),
+    (0x00ffff, 0x006666, false),
+    (0xd3d3d3, 0x545454, false),
+    (0x808080, 0x333333, true),
+    (0xff69b4, 0x662a48, false),
+    (0xbfff00, 0x4c6600, false),
+    (0xffff00, 0x666600, false),
+    (0x9ac0cd, 0x3d4c52, false),
+    (0xff00ff, 0x660066, true),
+    (0xff681f, 0x66290c, false),
+    (0xffffff, 0x666666, false),
+];
+
+fn pigment(value: u32) -> Color32 {
+    let [_, r, g, b] = value.to_be_bytes();
+    Color32::from_rgb(r, g, b)
+}
+
 #[derive(Clone, Copy)]
 struct Ink {
     text: Color32,
@@ -19,43 +42,37 @@ struct Ink {
 }
 
 impl Ink {
-    fn for_dye(dye: u8) -> Self {
-        let ([r, g, b], pale) = match dye {
-            1 => ([102, 0, 0], true),
-            2 => ([0, 102, 0], true),
-            3 => ([55, 27, 7], true),
-            4 => ([0, 0, 102], true),
-            5 => ([64, 12, 96], true),
-            6 => ([0, 255, 255], false),
-            7 => ([211, 211, 211], false),
-            8 => ([51, 51, 51], true),
-            9 => ([255, 105, 180], false),
-            10 => ([191, 255, 0], false),
-            11 => ([255, 255, 0], false),
-            12 => ([154, 192, 205], false),
-            13 => ([102, 0, 102], true),
-            14 => ([255, 104, 31], false),
-            15 => ([255, 255, 255], false),
-            _ => ([0, 0, 0], true),
+    fn for_face(dye: u8, glowing: bool) -> Self {
+        let (fill, rim, ordinary_pale) = SIGN_INK[usize::from(dye)];
+        let text = pigment(if !glowing && ordinary_pale && dye != 0 {
+            rim
+        } else {
+            fill
+        });
+        // Keep the editor and HUD legible independently of the world background.
+        let pale = if glowing {
+            matches!(dye, 0 | 3 | 4 | 5)
+        } else {
+            ordinary_pale
         };
         let (paper, focus) = if pale {
             (
                 Color32::from_rgb(255, 246, 223),
                 Color32::from_rgb(255, 237, 173),
             )
+        } else if glowing {
+            // Red and gray luminous strokes require darker paper even on
+            // the selected row. Keep their in-world pigment unchanged.
+            (Color32::from_rgb(6, 5, 9), Color32::from_rgb(22, 17, 26))
         } else {
             (Color32::from_rgb(29, 24, 30), Color32::from_rgb(49, 44, 57))
         };
-        Self {
-            text: Color32::from_rgb(r, g, b),
-            paper,
-            focus,
-        }
+        Self { text, paper, focus }
     }
 }
 
-pub fn read_sign(ctx: &egui::Context, lines: &[String; 4], dye: u8) {
-    let ink = Ink::for_dye(dye);
+pub fn read_sign(ctx: &egui::Context, lines: &[String; 4], dye: u8, glowing: bool) {
+    let ink = Ink::for_face(dye, glowing);
     egui::Area::new("placed sign text".into())
         .anchor(egui::Align2::CENTER_CENTER, [0., -60.])
         .show(ctx, |ui| {
@@ -149,12 +166,25 @@ fn strokes(ch: char, mut draw: impl FnMut([usize; 4])) {
     }
 }
 
-fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3, hanging: bool, dye: u8) {
+fn lettering(
+    v: &mut Vec<Vertex>,
+    text: &str,
+    origin: Vec3,
+    normal: Vec3,
+    hanging: bool,
+    dye: u8,
+    glowing: bool,
+) {
     use rustcraft_survival::furnishings::Signs;
-    let ink = Ink::for_dye(dye);
+    let start = v.len();
+    let ink = Ink::for_face(dye, glowing);
     let rgb = |c: Color32| [c.r(), c.g(), c.b()].map(|v| f32::from(v) / 255.);
     let fill = rgb(ink.text);
-    let edge = rgb(ink.paper);
+    let edge = rgb(if glowing {
+        pigment(SIGN_INK[usize::from(dye)].1)
+    } else {
+        ink.paper
+    });
     let width = Signs::columns(text) as f32;
     // Older strings can use all fifteen slots. Tighten the strokes
     // only when displaying an already saved line over the new limit.
@@ -188,13 +218,18 @@ fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3, hangin
                     });
                 }
             };
-            if dye != 0 {
+            if glowing || dye != 0 {
                 // Set the rim just behind the stroke so adjacent rectangles
                 // never cover one another, even around a narrow corner.
                 rect(0.16, edge, 0.0015);
             }
             rect(0., fill, 0.);
         });
+    }
+    if glowing {
+        // Mark only these strokes as self-lit. The board and adjacent terrain
+        // continue to receive ordinary light, including in the dark.
+        crate::avatars::projectiles::luminous(&mut v[start..]);
     }
 }
 
@@ -408,7 +443,7 @@ fn inscription_extents_fit_trim_even_for_old_lines_and_fallback_strokes() {
                 "!.,:!.,:!.,:!!!",
             ] {
                 out.clear();
-                lettering(&mut out, line, Vec3::ZERO, normal, hanging, 0);
+                lettering(&mut out, line, Vec3::ZERO, normal, hanging, 0, false);
                 assert!(!out.is_empty());
                 for v in &out {
                     let p = Vec3::from(v.pos);
@@ -425,6 +460,16 @@ fn inscription_extents_fit_trim_even_for_old_lines_and_fallback_strokes() {
 
 #[test]
 fn ordinary_ink_survives_the_active_row_and_small_reading_panel() {
+    check_readability(false);
+}
+
+#[test]
+fn glowing_ink_survives_the_active_row_and_small_reading_panel() {
+    check_readability(true);
+}
+
+#[cfg(test)]
+fn check_readability(glowing: bool) {
     let channel = |byte: u8| {
         let v = f32::from(byte) / 255.;
         if v < 0.04045 {
@@ -440,7 +485,7 @@ fn ordinary_ink_survives_the_active_row_and_small_reading_panel() {
     let ctx = egui::Context::default();
     let mut colors = std::collections::HashSet::new();
     for dye in 0..16 {
-        let ink = Ink::for_dye(dye);
+        let ink = Ink::for_face(dye, glowing);
         assert!(colors.insert(ink.text.to_array()));
         if dye == 15 {
             assert_eq!(ink.text, Color32::WHITE);
@@ -459,7 +504,7 @@ fn ordinary_ink_survives_the_active_row_and_small_reading_panel() {
                     ..Default::default()
                 },
                 |ctx| {
-                    read_sign(ctx, &lines, dye);
+                    read_sign(ctx, &lines, dye, glowing);
                 },
             );
             for shape in frame.shapes {
@@ -551,7 +596,7 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
                 .color;
             for dye in 0..16 {
                 mesh.clear();
-                lettering(&mut mesh, ".", Vec3::ZERO, Vec3::Z, hanging, dye);
+                lettering(&mut mesh, ".", Vec3::ZERO, Vec3::Z, hanging, dye, false);
                 let fill = mesh.last().unwrap().color;
                 let rim = mesh[0].color;
                 if dye == 0 {
@@ -661,6 +706,32 @@ fn a_paused_camera_crossing_a_board_changes_only_the_field_mesh() {
                 boards.face_camera(&mut out, &view, &world, front, |_, _| {}),
                 Some(0)
             );
+        }
+    }
+}
+
+#[test]
+fn glowing_strokes_and_outlines_keep_their_own_light_on_both_board_sizes() {
+    for hanging in [false, true] {
+        for dye in 0..16 {
+            let mut signs = vec![];
+            lettering(&mut signs, ".", Vec3::ZERO, Vec3::Z, hanging, dye, false);
+            let plain = signs.len();
+            assert_eq!(plain, if dye == 0 { 6 } else { 12 });
+            lettering(&mut signs, ".", Vec3::ZERO, Vec3::Z, hanging, dye, true);
+            let (fill, edge, _) = SIGN_INK[usize::from(dye)];
+            assert_eq!(signs.len(), plain + 12);
+            for light in [0, 15, 240, 255] {
+                for (i, v) in signs.iter_mut().enumerate() {
+                    v.light(light);
+                    assert_eq!(v.tile & 511 == 510, i >= plain);
+                    if i >= plain {
+                        let expected = if i < plain + 6 { edge } else { fill };
+                        let [_, r, g, b] = expected.to_be_bytes();
+                        assert_eq!(v.color, [r, g, b].map(|v| f32::from(v) / 255.));
+                    }
+                }
+            }
         }
     }
 }

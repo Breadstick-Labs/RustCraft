@@ -150,7 +150,18 @@ impl Life {
                             || delta[1] == 0 && s.mount == rustcraft_voxel::signs::Mount::Bracket))
                 {
                     let back = s.back_from(h, aim.feet);
-                    if a.item_set.supports_inscriptions()
+                    if a.item_set.supports_glow_squid()
+                        && let Some(ink) = held.filter(|s| matches!(s.id, 601 | 602) && s.valid())
+                        && self.furnishings.signs.apply_ink(h, back, ink.id == 602)
+                    {
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
+                        a.journal.use_item(id);
+                        let glow = ink.id == 602;
+                        a.interaction.tell(Feedback::SignGlow(glow), self.time);
+                        out.field_action = Some(FieldAction::Ink { glow });
+                    } else if a.item_set.supports_inscriptions()
                         && let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
                         && self.furnishings.signs.apply_dye(h, back, dye.meta)
                     {

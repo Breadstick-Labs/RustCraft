@@ -99,13 +99,17 @@ impl Life {
         if (infected
             || matches!(
                 kind,
-                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse
+                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse | GlowSquid
             ))
             && held.valid()
             && from_meta(held.meta)
                 .is_some_and(|egg| egg.kind == kind && infected == egg.infected())
             && self.may_spawn(kind)
-            && let Some(feet) = self.newborn_landing(w, child, [parent.at; 2])
+            && let Some(feet) = (if kind == GlowSquid {
+                self.glow_baby_site(w, child)
+            } else {
+                self.newborn_landing(w, child, [parent.at; 2])
+            })
         {
             let fleece = if kind == Villager || infected {
                 villagers::Outfit::from_code(parent.fleece, true).code()
@@ -160,7 +164,7 @@ impl Life {
             } else if !self.change(w, hit, egg.spawner) {
                 return;
             }
-            if egg.kind == Creature::Horse || egg.kind.fish() {
+            if egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
                 self.spawner_ticks.insert(hit, Countdown::set(egg.kind, 20));
             }
             if egg.infected() {

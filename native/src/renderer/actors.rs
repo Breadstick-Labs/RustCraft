@@ -5,6 +5,7 @@ mod capture;
 mod collections;
 mod contours;
 mod elixirs;
+mod glow;
 mod leads;
 mod motes;
 mod signals;
@@ -569,19 +570,22 @@ impl Actors {
     ) {
         if let Some(key) = CreatureModel::of(entity) {
             let previous = self.instance_creature(device, columns, frame, entity, key);
-            if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
-                let start = vertices.len();
+            let start = vertices.len();
+            if entity.glow_squid() {
+                // Crystals and ink remain visible through Invisibility.
+                glow::particles(vertices, entity, frame.tick, frame.listener);
+            } else if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
                 courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
                 columns.illuminate(&mut vertices[start..], entity.at);
-                if blend {
-                    interpolate(
-                        &mut vertices[start..],
-                        &mut self.offsets,
-                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
-                            .extend(0.)
-                            .to_array(),
-                    );
-                }
+            }
+            if start != vertices.len() && blend {
+                interpolate(
+                    &mut vertices[start..],
+                    &mut self.offsets,
+                    (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
+                        .extend(0.)
+                        .to_array(),
+                );
             }
             return;
         }
@@ -706,6 +710,15 @@ impl Actors {
                 rustcraft_survival::fish::Fish::Pufferfish(p) => p.width() * 0.47,
                 _ => 0.19,
             },
+            CreatureModel::Adult(Creature::GlowSquid, _)
+            | CreatureModel::Young(Creature::GlowSquid, _) => {
+                instance.pulse(frame.tick, entity.id, entity.dark_ticks() == 0);
+                if matches!(entity.body, Body::Young(_)) {
+                    0.24
+                } else {
+                    0.38
+                }
+            }
             CreatureModel::Young(Creature::Horse, _) => {
                 instance.lighting |= 1 << 10;
                 0.42

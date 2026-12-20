@@ -279,3 +279,54 @@ fn live_alchemy_inventory_shots_and_occluded_glow() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn glow_squid_invisibility_hides_the_body_but_leaves_crystals_and_ink() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        let mut life = Life::default();
+        life.time = 18000;
+        let empty = actors(&mut stage, &life, None, 4.)?;
+        let at = (FEET + Vec3::Y * 0.8).to_array();
+        life.entity(at, Body::Creature(Creature::GlowSquid), 10);
+        let invisible = ElixirView {
+            creatures: vec![(
+                life.entities[0].id,
+                Status {
+                    invisible: true,
+                    ..Default::default()
+                },
+            )],
+            ..Default::default()
+        };
+        let light = stage.world.light_at([8, Y + 1, 8], 0);
+        let visible = actors(&mut stage, &life, None, 4.)?;
+        let hidden = actors(&mut stage, &life, Some(&invisible), 4.)?;
+        life.entities[0].fleece = 128 + 94;
+        let ink = actors(&mut stage, &life, Some(&invisible), 4.)?;
+        let dim = actors(&mut stage, &life, None, 4.)?;
+        life.entities[0].body = Body::Creature(Creature::Squid);
+        life.entities[0].fleece = 0;
+        let ordinary = actors(&mut stage, &life, Some(&invisible), 4.)?;
+        assert_eq!(stage.world.light_at([8, Y + 1, 8], 0), light);
+        for (name, frame) in [
+            ("Empty", &empty),
+            ("Visible", &visible),
+            ("Crystals", &hidden),
+            ("Ink", &ink),
+            ("Dim", &dim),
+            ("Ordinary", &ordinary),
+        ] {
+            capture(&format!("GlowSquid-{look:?}-{name}"), frame)?;
+        }
+        assert_eq!(changed(&empty, &ordinary), 0);
+        assert!(changed(&empty, &hidden) > 1);
+        assert!(changed(&hidden, &ink) > 10);
+        assert!(changed(&visible, &empty) > 5 * changed(&ink, &empty));
+        assert!(changed(&visible, &dim) > 100);
+    }
+    Ok(())
+}

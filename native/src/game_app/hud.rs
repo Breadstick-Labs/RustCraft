@@ -82,16 +82,16 @@ impl Desktop {
         let mut clue = None;
         if let Some(cell) = &target
             && let Some(sign) = block.sign()
-            && let Some((lines, dye)) = {
+            && let Some((lines, dye, glowing)) = {
                 let signs = &self.furnishings.signs;
                 let back = sign.back_from(*cell, self.player.feet);
                 signs
                     .face(cell, back)
-                    .map(|text| (text, signs.dye(cell, back)))
+                    .map(|text| (text, signs.dye(cell, back), signs.glowing(cell, back)))
             }
             && lines.iter().any(|s| !s.is_empty())
         {
-            crate::field_art::read_sign(ctx, lines, dye);
+            crate::field_art::read_sign(ctx, lines, dye, glowing);
         } else if matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
             && !self.explorer.pack.items.belt[self.player.slot]

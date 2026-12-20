@@ -160,6 +160,7 @@ pub enum ItemSet {
     Switches,
     Garden,
     Hoppers,
+    Inscriptions,
     #[default]
     Current,
 }
@@ -169,6 +170,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
@@ -185,17 +187,25 @@ impl ItemSet {
     }
 
     pub fn supports_gardens(self) -> bool {
-        matches!(self, Self::Current | Self::Hoppers | Self::Garden)
+        matches!(
+            self,
+            Self::Current | Self::Inscriptions | Self::Hoppers | Self::Garden
+        )
     }
 
     pub fn supports_hoppers(self) -> bool {
-        matches!(self, Self::Current | Self::Hoppers)
+        matches!(self, Self::Current | Self::Inscriptions | Self::Hoppers)
     }
 
     pub fn supports_stands(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Hoppers | Self::Garden | Self::Switches | Self::Stillroom
+            Self::Current
+                | Self::Inscriptions
+                | Self::Hoppers
+                | Self::Garden
+                | Self::Switches
+                | Self::Stillroom
         )
     }
 
@@ -203,6 +213,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
@@ -216,6 +227,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
@@ -232,6 +244,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
@@ -247,6 +260,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
@@ -255,15 +269,19 @@ impl ItemSet {
         )
     }
 
+    pub fn supports_glow_squid(self) -> bool {
+        self == Self::Current
+    }
+
     pub fn supports_switches(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Hoppers | Self::Garden | Self::Switches
+            Self::Current | Self::Inscriptions | Self::Hoppers | Self::Garden | Self::Switches
         )
     }
 
     pub fn supports_inscriptions(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Inscriptions)
     }
 
     /// Earlier visitors can move single oak doors and signs in old worlds.
@@ -289,6 +307,8 @@ impl ItemSet {
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.glow_squid_item() => false,
+            Self::Inscriptions => true,
             _ if stack.is_inscription_addition() => false,
             Self::Hoppers => true,
             _ if stack.is_hopper_item() => false,
@@ -368,6 +388,10 @@ impl Stack {
         matches!(self.id, 182..=201)
     }
 
+    pub const fn glow_squid_item(self) -> bool {
+        self.id == 602 || self.id == 383 && self.meta == 125
+    }
+
     pub const fn is_quarry(self) -> bool {
         matches!(self.id, 161..=170 | 173..=179 | 560)
     }
@@ -406,6 +430,7 @@ impl Stack {
             || self.is_garden()
             || self.is_hopper_item()
             || self.is_inscription_addition()
+            || self.glow_squid_item()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -501,7 +526,7 @@ impl Stack {
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (!matches!(
                 self.id,
-                63 | 64 | 68 | 210 | 211 | 388 | 408 | 452 | 560 | 601 | crate::fish::REEF
+                63 | 64 | 68 | 210 | 211 | 388 | 408 | 452 | 560 | 601 | 602 | crate::fish::REEF
                     ..=crate::fish::PUFFER
             ) || self.meta == 0)
             && (!matches!(

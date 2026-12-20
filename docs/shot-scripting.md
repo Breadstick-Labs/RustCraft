@@ -326,6 +326,7 @@ Declare each actor before its first cue. Every actor needs an initial `pose`, ev
 | `player NAME OUTFIT` | Choose `keeper`, `coast` or `grove`. |
 | `mob NAME KIND` or `young NAME KIND` | Cast an adult or young creature. Use `young` for the small slime and magma cube. |
 | `mob NAME Cod` or `mob NAME Salmon [size SIZE]` | Salmon come in `Small`, `Medium` and `Large`. |
+| `mob NAME GlowSquid [dim or ink]` | Cast a luminous squid. Use `young` for a hatchling, `dim` for an unlit mantle or `ink` to show a spray of turquoise droplets. The chosen appearance stays fixed until a `recast`. |
 | `mob NAME Pufferfish [puff STATE]` | Choose `Calm`, `Warning` or `Full`. Change the silhouette during a shot with `recast`. |
 | `mob NAME TropicalFish preset PRESET` | For example, `mob Finn TropicalFish preset Blue_Tang`. Find the 22 names in `actors list`. |
 | `mob NAME TropicalFish pattern PATTERN base N accent N` | Use a pattern such as `Stripey` and two colors from 0 to 15 in the order shown in [Actors](item-studio.md#inspect-actors). |
@@ -349,7 +350,7 @@ Declare each actor before its first cue. Every actor needs an initial `pose`, ev
 
 Player poses use feet position and radians. Yaw 0 faces −Z. Yaw `pi/2` faces +X. Positive pitch looks up. Keep pitch between `-pi/2` and `pi/2`. Use a single cue per property per actor per frame. `hold` and `meal` share the hand track.
 
-Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf`, `Zombie` and `ZombieVillager`.
+Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `GlowSquid`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf`, `Zombie` and `ZombieVillager`.
 
 Projectile kinds are `Eye`, `Arrow`, `Snowball`, `Egg`, `Pearl`, `Splash`, `GhastFireball`, `BlazeFireball`, `SkeletonArrow` and `GolemSnowball`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
 

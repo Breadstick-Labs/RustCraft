@@ -177,6 +177,7 @@ pub(super) fn append(
         if let Some(lines) = view.signs.face(p, back) {
             let side = if back { -normal } else { normal };
             let dye = view.signs.dye(p, back);
+            let glow = view.signs.glowing(p, back);
             let (depth, top, step) = if board.mount.hanging() {
                 (0.059, 0.535, 0.126)
             } else {
@@ -184,7 +185,7 @@ pub(super) fn append(
             };
             for (row, line) in lines.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
                 let at = base + side * depth + Vec3::Y * (top - row as f32 * step);
-                lettering(vertices, line, at, side, board.mount.hanging(), dye);
+                lettering(vertices, line, at, side, board.mount.hanging(), dye, glow);
             }
         }
         // Actor lighting samples above its argument. Give it the foot of

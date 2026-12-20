@@ -173,6 +173,7 @@ impl Brain {
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
                 Squid => self.squid(w, s),
+                GlowSquid => self.glow_plan(w, s),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
                 Zombie | Skeleton | Spider | CaveSpider | Creeper | Silverfish | Slime
@@ -323,6 +324,7 @@ impl Life {
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
             Creature::Spider => (0., 300),
+            Creature::GlowSquid => (0., 40),
             Creature::Pig
             | Creature::Sheep
             | Creature::Cow

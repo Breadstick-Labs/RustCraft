@@ -98,6 +98,9 @@ impl Life {
             self.defeated_patterns
                 .insert(id, (self.time + 4, fish.pattern));
         }
+        if e.glow_squid() {
+            self.glow_squids.remove(&id);
+        }
         self.creature_loot(&e, looting);
         self.release_gear(&e, Some(looting));
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {

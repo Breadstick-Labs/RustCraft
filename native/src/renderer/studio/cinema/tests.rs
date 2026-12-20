@@ -343,6 +343,51 @@ pose foal 1,0,0
 }
 
 #[test]
+fn a_glow_squid_recasts_in_place_without_recoloring_the_ordinary_squid() -> Result<()> {
+    use rustcraft_survival::life::Creature::{GlowSquid, Squid};
+    let film = Script::parse(&format!(
+        "{BASIC}
+mob opal GlowSquid
+pose opal 0,1,0
+mob reef Squid
+pose reef 1,1,0
+at 2 recast opal mob GlowSquid dim
+at 5 recast opal young GlowSquid ink
+at 9 recast opal young GlowSquid
+"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    let mut replay = Scene::new(shot)?;
+    for frame in 0..shot.length {
+        let shown = step(&film, shot, &mut scene, frame)?;
+        assert_eq!(shown.digest, step(&film, shot, &mut replay, frame)?.digest);
+        let [opal, reef] = scene.life.entities.as_slice() else {
+            panic!("expected two squid")
+        };
+        assert_eq!((opal.id, reef.id), (1, 2));
+        assert!(matches!(reef.body, Body::Creature(Squid)));
+        assert_eq!((reef.fleece, reef.ink_age()), (0, None));
+        assert!(matches!(
+            (frame, opal.body),
+            (0..5, Body::Creature(GlowSquid)) | (5.., Body::Young(GlowSquid))
+        ));
+        let state = match frame {
+            2..5 => (50, None),
+            5..9 => (94, Some(6)),
+            _ => (0, None),
+        };
+        assert_eq!((opal.dark_ticks(), opal.ink_age()), state);
+        assert!(
+            serde_json::to_value(&scene.life)?
+                .get("glow_squids")
+                .is_none()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn staged_models_change_on_cue_without_renumbering_the_cast() -> Result<()> {
     let film = Script::parse(&format!(
         "{BASIC}

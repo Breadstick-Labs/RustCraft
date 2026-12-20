@@ -29,6 +29,8 @@ mod fish_tests;
 #[cfg(test)]
 mod fishing_tests;
 #[cfg(test)]
+mod glow_tests;
+#[cfg(test)]
 mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
@@ -485,20 +487,20 @@ impl Realm {
                     layer
                         .life
                         .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player));
+                // A successful use, including a change to sign ink, need not
+                // alter a terrain cell. Any edit hint must still match the ray.
+                if let Some(action) = outcome.field_action
+                    && (edit.is_none() || mine || place)
+                {
+                    let now = layer.life.time;
+                    p.field_actions.retain(|(tick, _)| {
+                        now.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+                    });
+                    p.field_actions.push((now, action));
+                }
                 if let Some(pos) = outcome.changed {
-                    // Use can open, feed, play a note or change the hit block.
-                    // A later patch at the adjacent cell proves none of these.
-                    if let Some(action) = outcome.field_action {
-                        // A direct Use may omit the placement hint. A supplied
-                        // hint must still agree with the server's current ray.
-                        if edit.is_none() || mine || place {
-                            let now = layer.life.time;
-                            p.field_actions.retain(|(tick, _)| {
-                                now.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
-                            });
-                            p.field_actions.push((now, action));
-                        }
-                    } else if matches!(cmd, Some(Command::Use | Command::RepeatUse))
+                    if outcome.field_action.is_none()
+                        && matches!(cmd, Some(Command::Use | Command::RepeatUse))
                         && target.is_some_and(|t| t.destination == pos)
                         && !actor.interaction.sounded_use(layer.life.time)
                     {

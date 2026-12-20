@@ -36,6 +36,7 @@ fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
 struct ProjectileTarget {
     feet: Point,
     horse: Option<(bool, Option<u64>)>,
+    glow_size: f32,
 }
 
 impl ProjectileTarget {
@@ -50,9 +51,19 @@ impl ProjectileTarget {
                 horses.get(&e.id).and_then(horses::Horse::rider),
             )
         });
-        Self { feet: e.at, horse }
+        Self {
+            feet: e.at,
+            horse,
+            glow_size: if e.glow_squid() { e.glow_size() } else { 0. },
+        }
     }
     fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+        if self.glow_size > 0. {
+            return (self.feet[1]..=self.feet[1] + self.glow_size).contains(&point[1])
+                && [0, 2]
+                    .into_iter()
+                    .all(|i| (self.feet[i] - point[i]).abs() <= self.glow_size * 0.5);
+        }
         if let Some((young, rider)) = self.horse {
             return (rider.is_none() || rider.as_ref() != shooter)
                 && (self.feet[1]..=self.feet[1] + horses::height(young)).contains(&point[1])
@@ -868,7 +879,7 @@ impl Life {
                                 .and_then(|h| h.tack.material())
                                 .map_or(1., horses::Armor::knockback_scale);
                             let to = std::array::from_fn(|i| e.at[i] + scale * contact.push[i]);
-                            e.displace(w, to, damage >= e.health);
+                            e.knockback(w, to, damage >= e.health);
                         }
                         e.health = e.health.saturating_sub(damage);
                         let damage = if item == 262 && self.alchemy.payloads.contains_key(&id) {
@@ -894,6 +905,9 @@ impl Life {
                         if damage > 0
                             && let Some(owner) = self.throwers.get(&id)
                         {
+                            if e.glow_squid() {
+                                e.squirt();
+                            }
                             alarm = Some((
                                 e.id,
                                 *owner,

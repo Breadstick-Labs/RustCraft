@@ -46,7 +46,11 @@ impl Navigation {
             }
         }
         let stride = (plan.speed * speed).min(0.25);
-        if me.kind.fish() || matches!(me.kind, Creature::Blaze | Creature::Ghast | Creature::Squid)
+        if me.kind.fish()
+            || matches!(
+                me.kind,
+                Creature::Blaze | Creature::Ghast | Creature::Squid | Creature::GlowSquid
+            )
         {
             e.at = drift(w, me, plan, stride);
             return;
@@ -331,8 +335,12 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
 }
 
 fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
-    let swimming = me.kind == Creature::Squid || me.kind.fish();
+    let swimming = matches!(me.kind, Creature::Squid | Creature::GlowSquid) || me.kind.fish();
     if swimming && !water(at(w, cell(me.at))) {
+        if me.kind == Creature::GlowSquid {
+            // Its dry-step handler owns the fall and air timer.
+            return me.at;
+        }
         let mut p = me.at;
         p[1] = floor_here(w, me).unwrap_or(p[1] - 0.24);
         return p;

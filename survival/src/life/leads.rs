@@ -103,6 +103,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     let (kind, scale) = match e.body {
         Body::Creature(k) => (k, 1.),
         Body::Young(Horse) => (Horse, 0.7),
+        Body::Young(GlowSquid) => (GlowSquid, 0.625),
         Body::Young(k) => (k, 0.58),
         Body::SaddledPig => (Pig, 1.),
         Body::Vehicle(VehicleKind::Boat, _) => {
@@ -113,6 +114,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     let height = match kind {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
+        GlowSquid => 0.55,
         Cow | Sheep | Mooshroom => 1.12,
         Horse => 1.32,
         SnowGolem => 1.45,
@@ -239,6 +241,11 @@ impl Life {
             }
             if held != LEAD || angry || !hand.is_some_and(|s| s.valid() && s.meta == 0) {
                 return false;
+            }
+            if let Subject::Mob(id) = subject
+                && let Some(swimmer) = self.glow_squids.get_mut(&id)
+            {
+                swimmer.wild = false;
             }
             self.leads.push(Link {
                 subject,

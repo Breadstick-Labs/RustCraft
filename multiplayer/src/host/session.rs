@@ -261,7 +261,13 @@ async fn play(
                         let stand = (elixirs, &frame.brewing);
                         if wire::supports_inscriptions(protocol) {
                             let signs = frame.furnishings.signs.inscriptions(&frame.explorer);
-                            time::timeout(WRITE_TIMEOUT, link.send(&(stand, signs))).await??;
+                            let boards = (stand, signs);
+                            if items.supports_glow_squid() {
+                                let glow = frame.furnishings.signs.glowing_faces();
+                                time::timeout(WRITE_TIMEOUT, link.send(&(boards, glow))).await??;
+                            } else {
+                                time::timeout(WRITE_TIMEOUT, link.send(&boards)).await??;
+                            }
                         } else {
                             time::timeout(WRITE_TIMEOUT, link.send(&stand)).await??;
                         }

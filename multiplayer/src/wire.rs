@@ -72,12 +72,18 @@ pub const HOPPER_PROTOCOL: u32 = GARDEN_PROTOCOL | (1 << 14);
 /// An earlier peer still receives the complete packet it negotiated.
 pub const INSCRIPTION_PROTOCOL: u32 = HOPPER_PROTOCOL | (1 << 13);
 
+/// Glow squid use the existing entity and aquatic cage fields. Earlier
+/// clients still get a squid appearance and cannot act on a hidden cage.
+/// The new scene ends with the sparse list of glowing sign faces.
+pub const GLOW_SQUID_PROTOCOL: u32 = INSCRIPTION_PROTOCOL | (1 << 12);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        INSCRIPTION_PROTOCOL => ItemSet::Current,
+        GLOW_SQUID_PROTOCOL => ItemSet::Current,
+        INSCRIPTION_PROTOCOL => ItemSet::Inscriptions,
         HOPPER_PROTOCOL => ItemSet::Hoppers,
         GARDEN_PROTOCOL => ItemSet::Garden,
         SWITCH_PROTOCOL => ItemSet::Switches,
@@ -96,14 +102,23 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     }
 }
 
+pub fn supports_glow_ink(protocol: u32) -> bool {
+    supports_inscriptions(protocol) && item_set(protocol).supports_glow_squid()
+}
+
 pub fn supports_inscriptions(protocol: u32) -> bool {
-    protocol == INSCRIPTION_PROTOCOL
+    matches!(protocol, INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL)
 }
 
 pub fn supports_stands(protocol: u32) -> bool {
     matches!(
         protocol,
-        STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL | INSCRIPTION_PROTOCOL
+        STAND_PROTOCOL
+            | SWITCH_PROTOCOL
+            | GARDEN_PROTOCOL
+            | HOPPER_PROTOCOL
+            | INSCRIPTION_PROTOCOL
+            | GLOW_SQUID_PROTOCOL
     )
 }
 
@@ -131,6 +146,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | GARDEN_PROTOCOL
             | HOPPER_PROTOCOL
             | INSCRIPTION_PROTOCOL
+            | GLOW_SQUID_PROTOCOL
     )
 }
 
@@ -152,11 +168,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | GARDEN_PROTOCOL
             | HOPPER_PROTOCOL
             | INSCRIPTION_PROTOCOL
+            | GLOW_SQUID_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        GLOW_SQUID_PROTOCOL => Some(INSCRIPTION_PROTOCOL),
         INSCRIPTION_PROTOCOL => Some(HOPPER_PROTOCOL),
         HOPPER_PROTOCOL => Some(GARDEN_PROTOCOL),
         GARDEN_PROTOCOL => Some(SWITCH_PROTOCOL),
@@ -395,6 +413,7 @@ type QuarrySnapshot = (
 
 type ElixirSnapshot = (QuarrySnapshot, rustcraft_survival::life::ElixirView);
 type StandSnapshot = (ElixirSnapshot, rustcraft_survival::life::BrewingView);
+type GlowSnapshot = (InscriptionSnapshot, Vec<([i32; 3], [bool; 2])>);
 type InscriptionSnapshot = (
     StandSnapshot,
     rustcraft_survival::furnishings::InscriptionView,
@@ -406,6 +425,11 @@ impl Frame {
     pub fn with_protocol(mut self, protocol: u32) -> Self {
         self.explorer.item_set = item_set(protocol);
         self
+    }
+
+    pub fn with_glow_ink((snapshot, glow): GlowSnapshot) -> Option<Self> {
+        let mut frame = Self::with_inscriptions(snapshot)?;
+        frame.furnishings.signs.receive_glow(glow).then_some(frame)
     }
 
     pub fn with_inscriptions((snapshot, signs): InscriptionSnapshot) -> Option<Self> {

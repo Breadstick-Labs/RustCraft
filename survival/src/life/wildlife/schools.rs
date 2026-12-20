@@ -60,29 +60,37 @@ impl Swimmer {
 pub(in crate::life) fn load<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<BTreeMap<u64, Swimmer>, D::Error> {
+    load_records(de, |record: &Swimmer| {
+        record.dry <= 219 && record.tension <= 100
+    })
+}
+
+pub(super) fn load_records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    de: D,
+    valid: fn(&T) -> bool,
+) -> Result<BTreeMap<u64, T>, D::Error> {
     use serde::de::{Error, MapAccess, Visitor};
-    struct Load;
-    impl<'de> Visitor<'de> for Load {
-        type Value = BTreeMap<u64, Swimmer>;
+    struct Load<T>(fn(&T) -> bool);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Load<T> {
+        type Value = BTreeMap<u64, T>;
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("fish records keyed by unique nonzero IDs")
+            f.write_str("aquatic records keyed by unique nonzero IDs")
         }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
             let mut records = BTreeMap::new();
-            while let Some((id, record)) = map.next_entry::<u64, Swimmer>()? {
+            while let Some((id, record)) = map.next_entry::<u64, T>()? {
                 if id == 0
                     || records.len() >= Life::VIEW_LIMIT
-                    || record.dry > 219
-                    || record.tension > 100
+                    || !(self.0)(&record)
                     || records.insert(id, record).is_some()
                 {
-                    return Err(A::Error::custom("invalid fish record"));
+                    return Err(A::Error::custom("invalid aquatic record"));
                 }
             }
             Ok(records)
         }
     }
-    de.deserialize_map(Load)
+    de.deserialize_map(Load(valid))
 }
 
 impl Life {
@@ -125,6 +133,24 @@ impl Life {
     pub fn valid_fish(&self) -> bool {
         let mut seen = BTreeSet::new();
         for e in &self.entities {
+            if e.glow_squid() {
+                if !e.valid_glow()
+                    || e.health == 0
+                    || e.id > self.next_id
+                    || !seen.insert(e.id)
+                    || self.swimmers.contains_key(&e.id)
+                    || !self
+                        .glow_squids
+                        .get(&e.id)
+                        .is_some_and(glow::Swimmer::valid)
+                {
+                    return false;
+                }
+                continue;
+            }
+            if self.glow_squids.contains_key(&e.id) {
+                return false;
+            }
             match e.body {
                 Body::Young(kind) if kind.fish() => return false,
                 Body::Creature(kind) if kind.fish() => (),
@@ -141,8 +167,9 @@ impl Life {
                 return false;
             }
         }
-        seen.len() == self.swimmers.len()
-            && seen.len() <= Self::VIEW_LIMIT
+        seen.len() == self.swimmers.len() + self.glow_squids.len()
+            && self.swimmers.len() <= Self::VIEW_LIMIT
+            && self.glow_squids.len() <= Self::VIEW_LIMIT
             && self.spawner_ticks.iter().all(|(p, count)| {
                 !matches!(count, Countdown::Fish { .. }) || (0..HEIGHT as i32).contains(&p[1])
             })

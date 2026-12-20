@@ -1131,6 +1131,8 @@ slot,id,meta,key,variant_name
 1129,600,11,warped_hanging_sign,Warped Hanging Sign
 1130,600,12,bamboo_hanging_sign,Bamboo Hanging Sign
 1131,601,0,ink_sac,
+1132,602,0,glow_ink_sac,
+1133,383,125,glow_squid_spawn_egg,
 ,26,0,red_bed_placed,Red Bed (placed)
 ,26,1,orange_bed_placed,Orange Bed (placed)
 ,26,2,magenta_bed_placed,Magenta Bed (placed)

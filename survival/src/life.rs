@@ -243,6 +243,7 @@ pub enum Creature {
     Cod,
     Salmon,
     Pufferfish,
+    GlowSquid,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -337,6 +338,12 @@ pub struct Life {
     families: wildlife::Families,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     careers: std::collections::BTreeMap<u64, villagers::Career>,
+    #[serde(
+        default,
+        deserialize_with = "wildlife::glow::load",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    glow_squids: std::collections::BTreeMap<u64, wildlife::glow::Swimmer>,
     #[serde(default, skip_serializing_if = "recovery::Recovery::is_empty")]
     recovery: recovery::Recovery,
     #[serde(skip)]
@@ -459,6 +466,7 @@ pub enum FieldAction {
     PickBerries,
     ClipVine,
     Flatten,
+    Ink { glow: bool },
 }
 
 #[derive(Default)]
@@ -659,6 +667,13 @@ impl Life {
         self.environment.weather.daylight(self.world_time())
     }
     pub fn entity(&mut self, at: Point, body: Body, health: u8) {
+        if matches!(
+            body,
+            Body::Creature(Creature::GlowSquid) | Body::Young(Creature::GlowSquid)
+        ) {
+            self.glow_arrival(at, body, health, false);
+            return;
+        }
         if let Body::Creature(kind) | Body::Young(kind) = body
             && let Some(fish) =
                 crate::fish::Fish::draw(kind, crate::environment::mix(self.next_id ^ self.time))
@@ -1324,6 +1339,9 @@ impl Life {
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
         }
         damage = self.alchemy.damage(e, damage);
+        if e.glow_squid() && damage > 0 {
+            e.squirt();
+        }
         let knock = spells.level(19);
         {
             let distance = (0.4 + f32::from(knock)) * push;
@@ -1332,7 +1350,7 @@ impl Life {
                 e.at[1],
                 e.at[2] + aim.direction[2] * distance,
             ];
-            e.displace(w, target, damage >= e.health);
+            e.knockback(w, target, damage >= e.health);
         }
         if spells.level(20) > 0
             && !self.alchemy.fireproof(e.id)
@@ -1480,17 +1498,19 @@ impl Life {
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
         if active
-            && !a.item_set.supports_fish()
+            && !a.item_set.supports_glow_squid()
             && (mining
                 || matches!(
                     cmd,
-                    Some(Command::Use | Command::PickBlock | Command::Attack)
+                    Some(Command::Use | Command::RepeatUse | Command::PickBlock | Command::Attack)
                 ))
             && let Some(i) = self.animal_target(w, aim, player)
             && matches!(
                 self.entities[i].body,
                 Body::Creature(kind) | Body::Young(kind)
-                    if kind.fish() || kind == Creature::Horse && !a.item_set.supports_horses()
+                    if kind == Creature::GlowSquid
+                     || kind.fish() && !a.item_set.supports_fish()
+                     || kind == Creature::Horse && !a.item_set.supports_horses()
             )
         {
             a.reset_mining();

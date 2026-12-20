@@ -44,7 +44,8 @@ class Probes(unittest.TestCase):
                       reference_name=k) for n, k in [(63, "EnderDragon"), (90, "Pig"), (95, "Wolf")]]
         cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95), "Horse": dict(entity=100)}
                  for group in ("mob", "health", "sight", "loot")}
-        for name, ident in [("TropicalFish",121), ("Cod",122), ("Salmon",123), ("Pufferfish",124)]:
+        for name, ident in [("TropicalFish",121), ("Cod",122), ("Salmon",123), ("Pufferfish",124),
+                            ("GlowSquid",125)]:
             for members in cases.values():
                 members[name] = dict(entity=ident)
             cases["health"][name]["form"] = "adult"
@@ -56,6 +57,8 @@ class Probes(unittest.TestCase):
         cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
                      cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
         run.validate_species(cases, world)
+        with patch.dict(cases["sight"]["GlowSquid"], entity=124), self.assertRaisesRegex(ValueError, "entity"):
+            run.validate_species(cases, world)
         with patch.dict(cases["sight"]["Salmon"], entity=122), self.assertRaisesRegex(ValueError, "entity"):
             run.validate_species(cases, world)
         with patch.dict(cases["loot"]["Horse"], entity=90), self.assertRaisesRegex(ValueError, "entity"):

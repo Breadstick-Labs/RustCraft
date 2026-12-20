@@ -254,7 +254,9 @@ fn boats_and_creatures_with_the_same_internal_number_keep_separate_links() {
 #[test]
 fn all_supported_species_and_their_young_can_be_led() {
     use Creature::*;
-    for kind in [Sheep, Cow, Pig, Chicken, Wolf, Mooshroom, SnowGolem, Squid] {
+    for kind in [
+        Sheep, Cow, Pig, Chicken, Wolf, Mooshroom, SnowGolem, Squid, GlowSquid,
+    ] {
         for young in [false, true] {
             if young && matches!(kind, SnowGolem | Squid) {
                 continue;

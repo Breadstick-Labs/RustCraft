@@ -239,23 +239,23 @@ impl Desktop {
         for [x, _, z] in self.life.take_changes() {
             self.scene.invalidate(x, z);
         }
-        if let Some(q) = result.changed {
+        // A sign can change ink without changing the terrain mesh.
+        if let Some(action) = result.field_action {
+            self.field_feedback(action);
+        } else if let Some(q) = result.changed {
             let after = self.world.get(q[0], q[1], q[2]);
             let before = if aim.hit.is_some_and(|(hit, _)| hit == q) || after == Block::Air {
                 before_hit
             } else {
                 Block::Air
             };
-            if let Some(action) = result.field_action {
-                self.field_feedback(action);
-            } else if before == Block::Tnt
-                && after == Block::Air
-                && matches!(cmd, Some(Command::Use))
-            {
+            if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
                 self.audio.ignite(self.prefs.sound);
             } else if !self.explorer.interaction.sounded_use(self.life.time) {
                 self.edit_feedback(q, before, after);
             }
+        }
+        if let Some(q) = result.changed {
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {
