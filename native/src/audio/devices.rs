@@ -18,7 +18,7 @@ impl Audio {
         // gain of the nearest one. Keep on/off edges and missed ticks.
         let mut batch: Vec<(DeviceEvent, f32)> = Vec::new();
         for e in events.take(DeviceEvent::PER_LISTENER) {
-            if e.tick <= previous || now.wrapping_sub(e.tick) >= DeviceEvent::WINDOW {
+            if !(previous < e.tick && e.tick <= now && now - e.tick < DeviceEvent::WINDOW) {
                 continue;
             }
             let Some(level) = e.gain(feet) else { continue };
@@ -160,6 +160,22 @@ mod tests {
             );
             assert!(heard.insert(wave.iter().map(|v| (v * 32767.) as i16).collect::<Vec<_>>()));
         }
+    }
+
+    #[test]
+    fn previous_epoch_sounds_cannot_replay_after_the_clock_wraps() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        let fresh = event(1, Button(true), 0);
+        let events = [fresh, event(u64::MAX, Button(false), 0)];
+        audio.devices(events.into_iter(), 0, 1, [0.5; 3], 1.);
+        let Cue::Devices(samples) = rx.try_recv().unwrap().cue else {
+            panic!("expected device audio")
+        };
+        assert_eq!(samples, vec![(fresh, 1.)]);
     }
 
     #[test]
