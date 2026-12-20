@@ -126,8 +126,8 @@ impl Life {
         let body = if mob.young {
             Body::Young(Creature::Zombie)
         } else {
-            look.profession =
-                Profession::ALL[mix(roll ^ 0x17da_2094) as usize % Profession::ALL.len()];
+            let draw = mix(roll ^ 0x17da_2094);
+            look.profession = Profession::ALL[(draw % Profession::ALL.len() as u64) as usize];
             Body::Creature(Creature::Zombie)
         };
         self.entity(mob.at, body, 20);

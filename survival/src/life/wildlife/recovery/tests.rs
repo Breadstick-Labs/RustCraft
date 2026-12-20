@@ -1,6 +1,19 @@
 use super::*;
 
 #[test]
+fn a_seeded_adult_job_uses_the_whole_roll_even_on_wasm() {
+    let w = World::new(64);
+    let mut l = Life::default();
+    let mob = infected([0.5, 116., 0.5], w.seed());
+    assert!(!mob.young);
+    l.infected_arrival(&w, mob, w.seed());
+    assert_eq!(
+        l.entities[0].zombie_villager().unwrap().profession,
+        Profession::Shepherd
+    );
+}
+
+#[test]
 fn infection_and_age_frequency_use_independent_draws() {
     let mut yes = 0;
     let mut babies = 0;
