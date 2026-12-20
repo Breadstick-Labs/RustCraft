@@ -24,10 +24,29 @@ const filter = 'scale=1280:720:flags=lanczos,eq=contrast=1.03:saturation=1.03:br
 function ffmpeg(...args) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' })
 }
+const hasWebp = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).includes(' libwebp ')
+
+async function writePoster(input, output) {
+  const frame = ['-i', input, '-vf', filter, '-frames:v', '1']
+  if (hasWebp) {
+    ffmpeg(...frame, '-c:v', 'libwebp', '-quality', '87', '-compression_level', '6', output)
+    return
+  }
+
+  // Keep the same scaling and color adjustments when FFmpeg can only decode WebP.
+  const { default: sharp } = await import('sharp')
+  const width = 1280
+  const height = 720
+  const pixels = execFileSync('ffmpeg', [
+    '-v', 'error', ...frame, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+  ], { maxBuffer: width * height * 3 })
+  await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .webp({ quality: 87, effort: 6 }).toFile(output)
+}
+
 for (const [name, source, still, start, count] of scenes) {
   const input = join(root, source, (source === 'native/demo' ? 'game-' : '') + '%04d.png')
-  ffmpeg('-i', input.replace('%04d', String(still).padStart(4, '0')), '-vf', filter,
-    '-frames:v', '1', '-c:v', 'libwebp', '-quality', '87', '-compression_level', '6', join(out, name + '.webp'))
+  await writePoster(input.replace('%04d', String(still).padStart(4, '0')), join(out, name + '.webp'))
   if (!count) continue
   const video = join(out, name + '.webm')
   ffmpeg('-framerate', '30', '-start_number', String(start), '-i', input,

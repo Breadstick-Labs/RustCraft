@@ -34,7 +34,7 @@ The eight 1.5.0 cards give short instructions directly on the page. Four open si
 
 Keep the frames from the [hero shoot](HERO.md#direct-and-capture). [Gallery](../examples/shots/gallery.shot) uses the same in-engine recorder for the flock, meal, bed, portal and field. Its five shots total 219 frames. In [RustCraft Studio](../docs/shot-scripting.md), select **Scripts → Examples → Gallery** for a preview. The mining sequence comes from the native player’s first-person demo, including its HUD.
 
-Run these commands from the checkout root with an empty gallery output directory. For an extracted release, use the matching [standalone Studio launcher](../docs/item-studio.md#run-commands) for `film` and the player executable for `--window-smoke`.
+If your FFmpeg build lacks libwebp, run `npm ci` in `site/` to install Sharp. Run these commands from the checkout root with an empty gallery output directory. For an extracted release, use the matching [standalone Studio launcher](../docs/item-studio.md#run-commands) for `film` and the player executable for `--window-smoke`.
 
 ```sh
 cargo run --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio -- \
@@ -49,7 +49,7 @@ node site/scripts/render-gallery.mjs target/cinema
 
 For the original capture test, replace the `cargo run` step with `RUSTCRAFT_FILM="$PWD/target/cinema/gallery" RUSTCRAFT_GALLERY=1 cargo test --locked --profile desktop -p rustcraft-native --features item-studio studio::cinema::capture -- --ignored --nocapture`. Both paths use the Gallery script.
 
-The [encoder](scripts/render-gallery.mjs) writes 1280 × 720 WebP images at quality 87 and silent VP9 videos at 30 fps. It checks each clip’s length. On a machine without libwebp, the 1.5.0 capture used the same RGB and Sharp fallback as the hero. Confirm the chick, the roof, the ore break and the two different meal gestures in the finished clips. Run `npm run test:browser -- tests/website.spec.js` from `site/` for the responsive gallery and opt-in audio checks.
+The [encoder](scripts/render-gallery.mjs) writes 1280 × 720 WebP images at quality 87 and silent VP9 videos at 30 fps. It checks each clip’s length. The Sharp fallback uses the same filtered RGB frame. Confirm the chick, the roof, the ore break and the two different meal gestures in the finished clips. Run `npm run test:browser -- tests/website.spec.js` from `site/` for the responsive gallery and opt-in audio checks.
 
 ## Soundtrack
 
@@ -58,11 +58,16 @@ The [turntable](public/turntable.svg) layers a wooden cabinet, vinyl, two illust
 - **Side A · Copper Lake** uses the second 128-step loop of `native/src/score.rs` at gain 0.66, encoded as 24 kHz stereo MP3.
 - **Side B · Gameplay Theme** uses the 12-second `Cue::Music` from `native/src/audio.rs` at gain 1.0, variant 0, encoded as 24 kHz mono MP3. The game varies the opening note and schedules the cue during exploration. The site loops a single take.
 
-To reproduce Side B from the repository root with PowerShell, Rust and FFmpeg, compile the game's cue types and renderer with a small export entry point. The intermediate files go in the ignored Playwright output directory.
+To reproduce Side B from the repository root with Git, PowerShell, Rust and FFmpeg, compile the renderer from the commit that added the recording. This keeps the export independent of later audio modules. The intermediate files go in the ignored Playwright output directory.
 
 ```powershell
-$source = Get-Content -Raw native/src/audio.rs
-$cue = $source.Substring($source.IndexOf('#[derive(Clone, Copy)]'), $source.IndexOf('#[test]') - $source.IndexOf('#[derive(Clone, Copy)]'))
+$revision = 'f13a3d800f828fcc40eae39bd6e81c6bd7b7eb84'
+$source = git show "${revision}:native/src/audio.rs" | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Use a checkout containing the soundtrack commit $revision" }
+$start = $source.IndexOf('#[derive(Clone, Copy)]')
+$end = $source.IndexOf('#[test]')
+if ($start -lt 0 -or $end -le $start) { throw 'Could not locate the cue renderer' }
+$cue = $source.Substring($start, $end - $start)
 $export = @'
 use std::f32::consts::TAU;
 fn main() {
@@ -77,6 +82,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not compile the audio exporter' }
 ./site/test-results/export.exe
 if ($LASTEXITCODE -ne 0) { throw 'Could not render the cue' }
 ffmpeg -y -v error -f f32le -ar 24000 -ac 1 -i site/test-results/gameplay.f32 -c:a libmp3lame -b:a 96k site/public/gameplay.mp3
+if ($LASTEXITCODE -ne 0) { throw 'Could not encode Side B' }
 ```
 
 ## Previous cover art
