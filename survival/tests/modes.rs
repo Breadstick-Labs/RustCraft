@@ -73,7 +73,7 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 1104);
+    assert_eq!(creative::PALETTE.len(), 1132);
     for id in [210, 211, 408] {
         let index = creative::PALETTE
             .iter()
@@ -124,6 +124,24 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
             "slot {index}: {stack:?}"
         );
         assert_eq!(rustcraft_survival::ItemSet::Switches.palette(index), None);
+    }
+    assert_eq!(creative::PALETTE[1103], (408, 0));
+    assert_eq!(creative::key(180), Some("sign"));
+    assert_eq!(creative::key(208), Some("black_dye"));
+    assert_eq!(creative::key(1131), Some("ink_sac"));
+    assert_eq!(creative::PALETTE[1104], (452, 0));
+    assert_eq!(creative::PALETTE[1105], (214, 0));
+    assert_eq!(creative::PALETTE[1106], (323, 1));
+    assert_eq!(creative::PALETTE[1118], (600, 0));
+    assert_eq!(creative::PALETTE[1130], (600, 12));
+    assert_eq!(creative::PALETTE[1131], (601, 0));
+    for index in 1104..1132 {
+        let stack = creative::stack(index).unwrap();
+        assert!(
+            stack.is_inscription_addition() && stack.valid(),
+            "slot {index}: {stack:?}"
+        );
+        assert_eq!(rustcraft_survival::ItemSet::Hoppers.palette(index), None);
     }
     assert_eq!(creative::PALETTE[679], (141, 11));
     assert_eq!(creative::PALETTE[680], (161, 0));

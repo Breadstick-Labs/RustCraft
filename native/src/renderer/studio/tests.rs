@@ -285,7 +285,20 @@ fn lookup_reaches_every_state_through_one_stack() {
         let query = format!("#{}", block.state_id());
         let mut matches = entries.iter().filter(|entry| entry.matches(&query));
         let found = matches.next().unwrap();
-        assert_eq!(found.block.unwrap().launch_id(), block.launch_id());
+        if block.is_inscription_addition()
+            && let Some(sign) = block.sign()
+        {
+            // An installed wall board returns to its portable sign.
+            let base = found.block.unwrap().sign().unwrap();
+            assert_eq!(
+                (found.stack.id, found.stack.meta),
+                (sign.item(), u64::from(sign.kind))
+            );
+            assert_eq!((base.item(), base.kind), (sign.item(), sign.kind));
+            assert!(!base.mount.side());
+        } else {
+            assert_eq!(found.block.unwrap().launch_id(), block.launch_id());
+        }
         assert!(matches.next().is_none());
         assert_eq!(catalog::state_query(&query), Some(block));
     }
@@ -430,4 +443,56 @@ fn hanging_specimens_have_their_natural_ceiling() {
     }
     assert_eq!(hanging_anchor(Block::MangrovePropagule), None);
     assert_eq!(hanging_anchor(Block::WetMangrovePropagule), None);
+    for &b in Block::ALL.iter().filter(|b| b.is_sign()) {
+        use rustcraft_voxel::signs::Mount;
+        let board = b.sign().unwrap();
+        assert_eq!(
+            hanging_anchor(b),
+            match board.mount {
+                Mount::Parallel => Some(rustcraft_voxel::wood::ALL[usize::from(board.kind)].planks),
+                Mount::Converging => Some(Block::IronChain),
+                _ => None,
+            }
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn a_hanging_sign_takes_light_from_the_board_instead_of_the_beam() -> anyhow::Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let p = [8, Y, 8];
+    let sign = Block::from_item(600, 0).unwrap();
+    stage.world.set(8, Y, 8, sign);
+    stage.world.set(8, Y + 1, 8, hanging_anchor(sign).unwrap());
+    mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+    let columns = &stage.gpu.columns;
+    let center = FEET + Vec3::Y * 0.5;
+    let beam = (center + Vec3::Y).to_array();
+    let light = columns.sample(center.to_array()).unwrap();
+    assert!(light > 0);
+    assert_eq!(columns.sample(beam), Some(0));
+
+    let mut life = Life::default();
+    life.furnishings
+        .signs
+        .insert(p, ["Dock", "", "", ""].map(String::from));
+    let mut vertices = Vec::new();
+    crate::field_art::mesh(
+        &mut vertices,
+        &life.furnishings,
+        &stage.world,
+        (center + Vec3::Z * 2.).to_array(),
+        6000,
+        |v, at| {
+            columns.illuminate(v, at);
+            assert_eq!(columns.light_at(at), Some(light));
+        },
+    );
+    assert!(!vertices.is_empty());
+    for v in vertices {
+        assert_eq!((v.tile >> 9) & 255, u32::from(light));
+    }
+    Ok(())
 }

@@ -352,6 +352,18 @@ def read_notes(path, catalog, previous=None):
     return notes, missing
 
 
+def material_key(state):
+    material, variant = state["material"], state["variant"]
+    if material == 180:
+        return "585:0"
+    if material in (212, 213):
+        return f"600:{variant}"
+    # Keep the original two launch materials on their existing pages.
+    if material in (63, 68) and not state.get("base", True):
+        return f"323:{variant}"
+    return f"{material}:{variant}"
+
+
 def match_simulation(path, catalog):
     """Join the simulation report by registry key, never by display label."""
     sim = reference.decode(path.read_text(encoding="utf-8"))
@@ -412,8 +424,7 @@ def match_simulation(path, catalog):
             raise ValueError(f"Visual state #{key} differs from simulation")
         if key == "0":
             continue
-        material = ("585:0" if state["material"] == 180
-                    else f'{state["material"]}:{state["variant"]}')
+        material = material_key(state)
         pick = stack(state["pick"]) if state["pick"] else None
         expected.add(material)
         if pick:

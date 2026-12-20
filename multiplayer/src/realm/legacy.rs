@@ -92,6 +92,16 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             _ => return None,
         });
     }
+    if block.is_inscription_addition() && !items.supports_inscriptions() {
+        return Some(match block.launch_id() {
+            // A newly placed beam or narrow iron chain can obstruct the
+            // player. A full solid proxy prevents walking through it.
+            213 | 214 => Block::Stone,
+            _ if block.is_waterlogged() => Block::Water,
+            68 => Block::WallSign,
+            _ => Block::StandingSign,
+        });
+    }
     if block.is_switch_addition() && !items.supports_switches() {
         return block.old_switch(items.allows(Stack::one(178)));
     }
@@ -218,6 +228,17 @@ impl Realm {
             "Update RustCraft to join. This world contains mounted blackstone buttons or wooden buttons."
         );
         ensure!(
+            items.supports_inscriptions()
+                || !self
+                    .layers
+                    .values()
+                    .any(|layer| layer.world.edited_positions().any(|pos| layer
+                        .world
+                        .column_edits(pos)
+                        .any(|(_, b)| matches!(b.launch_id(), 213 | 214)))),
+            "Update RustCraft to join. This world contains iron chains or wall hanging signs."
+        );
+        ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
                 || (matches!(a.station, Station::Stonecutter(_))
                     && !items.allows(Stack::one(149)))),
@@ -274,6 +295,8 @@ pub(super) fn action(
                 unavailable(cell, block)
                     || (block.launch_id() == 117 && locked_stand(life, cell, items))
                     || (block == Block::Chest && locked_chest(life, cell, items))
+                    || (block.launch_id() == 210
+                        && !life.hopper_accessible(&Station::Hopper(cell), items))
                     || (block.is_furnace()
                         && life.furnace_at(cell).is_some_and(|f| smelting(f, items)))
             })
@@ -305,7 +328,10 @@ pub(super) fn action(
                     && world.loaded_block(adjacent).is_some_and(|b| {
                         (b.is_joinery() && !items.supports_joinery())
                             || (b.is_switch_addition() && !items.supports_switches())
+                            || (b.is_inscription_addition() && !items.supports_inscriptions())
                             || (b.is_garden() && !items.supports_gardens())
+                            // Indirect pours can also upgrade raw oak into a wet pose.
+                            || (b.is_sign() && !items.supports_inscriptions() && matches!(held,Some(326|fish::REEF_BUCKET..=fish::PUFFER_BUCKET)))
                             // A filled fish bucket can also waterlog a track.
                             || (b.launch_id() == 211
                                 && !items.supports_hoppers()
@@ -321,7 +347,7 @@ pub(super) fn action(
             match a.station {
                 Station::Brew(p) => items.supports_stands() && !locked_stand(life, p, items),
                 Station::Chest(p) => !locked_chest(life, p, items),
-                Station::Hopper(_) | Station::HopperCart(_) => items.supports_hoppers(),
+                Station::Hopper(_) | Station::HopperCart(_) => life.hopper_accessible(&a.station,items),
                 Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
                 Station::Pack | Station::Table(_)
                     if matches!(
@@ -372,6 +398,19 @@ impl Frame {
             }) {
                 self.placement = None;
                 affected = true;
+            }
+        } else if matches!(
+            self.explorer.station,
+            Station::Hopper(_) | Station::HopperCart(_)
+        ) && let Some(slots) = &mut self.chest
+        {
+            // Earlier readers validate all five slots before accepting this frame.
+            // Mask the unavailable stacks only in this visitor's copy.
+            for slot in slots {
+                if slot.is_some_and(|s| !items.allows(s)) {
+                    *slot = None;
+                    affected = true;
+                }
             }
         }
         if !items.supports_stands() {
@@ -427,6 +466,11 @@ impl Frame {
                     FieldAction::ClipVine | FieldAction::PickBerries | FieldAction::Flatten
                 )
             });
+        }
+        if !items.supports_inscriptions() {
+            use rustcraft_voxel::machines::DeviceSound::{BeamFall, ChainFall};
+            self.devices
+                .retain(|event| !matches!(event.sound, BeamFall(_) | ChainFall));
         }
         if items.supports_joinery() && !items.supports_switches() {
             for event in &mut self.devices {
@@ -891,6 +935,67 @@ fn switch_projections_keep_their_signal_pose_and_protect_both_aimed_cells() {
     }
     assert_eq!(count, 368);
     for b in [Block::WoodPlate, Block::DownWoodPlate] {
+        assert_eq!(proxy(b, ItemSet::Original), None);
+    }
+}
+
+#[test]
+fn inscription_proxies_protect_every_new_pose_and_leave_plain_oak_alone() {
+    let mut world = World::new(82);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let hit = [0, 110, 0];
+    let adjacent = [0, 110, 1];
+    let aim = Aim {
+        feet: [0.5, 109., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((hit, adjacent)),
+        can_place: true,
+    };
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.is_inscription_addition()) {
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        world.set(0, 110, 0, b);
+        for items in [
+            ItemSet::Original,
+            ItemSet::Joinery,
+            ItemSet::Stillroom,
+            ItemSet::Switches,
+            ItemSet::Garden,
+            ItemSet::Hoppers,
+        ] {
+            actor.item_set = items;
+            let shown = proxy(b, items).unwrap();
+            assert_eq!(proxy(shown, items), None);
+            assert_eq!(shown.is_solid(), matches!(b.launch_id(), 213 | 214));
+            if !shown.is_solid() {
+                assert_eq!(shown.is_water(), b.is_waterlogged());
+            }
+            for cmd in [
+                Command::PickBlock,
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+            ] {
+                let (mine, action) = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert!(!mine && action.is_none(), "{items:?} {b:?}");
+            }
+            let reversed = Aim {
+                hit: Some((adjacent, hit)),
+                ..aim
+            };
+            assert!(
+                action(&life, &actor, &world, &reversed, false, Some(Command::Use))
+                    .1
+                    .is_none()
+            );
+            assert_eq!(world.loaded_block(hit), Some(b));
+        }
+        count += 1;
+    }
+    assert_eq!(count, 1460);
+    for b in [Block::StandingSign, Block::WallSign] {
         assert_eq!(proxy(b, ItemSet::Original), None);
     }
 }

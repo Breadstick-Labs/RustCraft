@@ -251,8 +251,9 @@ impl Life {
 
     // Bind only on a fresh Use or placement. A checkpoint can restore
     // the sign text and station, but never its private editing session.
-    pub(super) fn open_sign(&mut self, actor: &mut Explorer, p: Cell) {
+    pub(super) fn open_sign(&mut self, actor: &mut Explorer, p: Cell, back: bool) {
         actor.station = Station::Sign(p);
+        actor.sign_back = back;
         actor.window = Some(self.windows.identify([Some(p), None]));
     }
 
@@ -308,7 +309,12 @@ impl Life {
             }
             Station::Sign(p) => {
                 near(p)
-                    && matches!(at(w, p), Block::WallSign | Block::StandingSign)
+                    && {
+                        let board = at(w, p);
+                        board.is_sign()
+                            && (actor.item_set.supports_inscriptions()
+                                || !board.is_inscription_addition())
+                    }
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Hopper(p) => {
@@ -355,6 +361,25 @@ impl Life {
     fn valid_window(&mut self, actor: &mut Explorer, cells: [Option<Cell>; 2]) -> bool {
         let ids = self.windows.identify(cells);
         *actor.window.get_or_insert(ids) == ids
+    }
+
+    pub(super) fn cart_accessible(&self, id: u64, items: crate::ItemSet) -> bool {
+        self.fleet.cargo_matches(id, |id, meta, count| {
+            items.allows(Stack { id, meta, count })
+        })
+    }
+
+    /// A collector can pull a newer stack after a visitor opened its window.
+    /// Check the actual holder before any transfer, including slot swaps.
+    pub fn hopper_accessible(&self, window: &Station, items: crate::ItemSet) -> bool {
+        items.supports_hoppers()
+            && match *window {
+                Station::Hopper(p) => self
+                    .hopper(p)
+                    .is_none_or(|slots| slots.iter().flatten().all(|&s| items.allows(s))),
+                Station::HopperCart(id) => self.cart_accessible(id, items),
+                _ => false,
+            }
     }
 
     /// Only the active window's inventory goes to the local HUD or peer.

@@ -2,13 +2,14 @@
 //! may be in flight, including when Done saves several rows on a slow host.
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::{
-    furnishings::Furnishings,
+    furnishings::{Furnishings, Signs},
     life::{Cell, Command},
 };
 
 #[derive(Default)]
 pub struct Inscription {
-    target: Option<Cell>,
+    target: Option<(Cell, bool)>,
+    hanging: bool,
     row: usize,
     original: [String; 4],
     draft: [String; 4],
@@ -19,10 +20,6 @@ pub struct Inscription {
     retry: bool,
 }
 
-fn valid(line: &str) -> bool {
-    line.chars().count() <= 15 && !line.chars().any(char::is_control)
-}
-
 impl Inscription {
     pub fn reset(&mut self) {
         if self.target.is_some() {
@@ -30,10 +27,10 @@ impl Inscription {
         }
     }
 
-    fn sync(&mut self, p: Cell, lines: &[String; 4], now: f64) {
-        if self.target != Some(p) {
+    fn sync(&mut self, p: Cell, back: bool, lines: &[String; 4], now: f64) {
+        if self.target != Some((p, back)) {
             *self = Self {
-                target: Some(p),
+                target: Some((p, back)),
                 original: lines.clone(),
                 draft: lines.clone(),
                 ..Default::default()
@@ -74,7 +71,10 @@ impl Inscription {
         }
         let row = self.row;
         let line = &self.draft[row];
-        if !valid(line) || lines[row] != self.original[row] || line == &lines[row] {
+        if !Signs::fits(line, self.hanging)
+            || lines[row] != self.original[row]
+            || line == &lines[row]
+        {
             self.finishing = false;
             return None;
         }
@@ -94,10 +94,18 @@ impl Inscription {
         })
     }
 
-    pub fn panel(&mut self, ctx: &egui::Context, p: Cell, marks: &Furnishings) -> Option<Command> {
-        let lines = marks.signs.get(&p).cloned().unwrap_or_default();
+    pub fn panel(
+        &mut self,
+        ctx: &egui::Context,
+        p: Cell,
+        back: bool,
+        hanging: bool,
+        marks: &Furnishings,
+    ) -> Option<Command> {
+        let lines = marks.signs.face(&p, back).cloned().unwrap_or_default();
         let now = ctx.input(|i| i.time);
-        self.sync(p, &lines, now);
+        self.sync(p, back, &lines, now);
+        self.hanging = hanging;
         if self.closing {
             return None;
         }
@@ -110,7 +118,13 @@ impl Inscription {
                 self.confirm_discard = true;
             }
         }
-        crate::game_app::dialog(ctx, "Edit sign", 354., |ui| {
+        let title = match (hanging, back) {
+            (true, true) => "Back of hanging sign",
+            (true, false) => "Edit hanging sign",
+            (false, true) => "Edit sign back",
+            (false, false) => "Edit sign",
+        };
+        crate::game_app::dialog(ctx, title, 354., |ui| {
             ui.spacing_mut().item_spacing.x = 4.;
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -126,7 +140,11 @@ impl Inscription {
                 let row = self.row;
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut self.draft[row])
-                        .id(egui::Id::new(("sign_line", p, row)))
+                        .id(egui::Id::new((
+                            if back { "sign_back" } else { "sign_line" },
+                            p,
+                            row,
+                        )))
                         .desired_width(f32::INFINITY),
                 );
                 if field.changed() {
@@ -135,7 +153,7 @@ impl Inscription {
                 }
                 let enter = field.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter));
                 let conflict = self.original[row] != lines[row];
-                let fits = valid(&self.draft[row]);
+                let fits = Signs::fits(&self.draft[row], hanging);
                 if conflict {
                     ui.colored_label(Color32::YELLOW, format!("Sign changed to “{}”", lines[row]));
                     ui.horizontal(|ui| {
@@ -148,7 +166,12 @@ impl Inscription {
                         }
                     });
                 } else if !fits {
-                    ui.colored_label(Color32::LIGHT_RED, "Use up to 15 characters on one line.");
+                    let message = if hanging && Signs::fits(&self.draft[row], false) {
+                        "Shorten this line to fit the hanging sign."
+                    } else {
+                        "Use up to 15 characters on one line."
+                    };
+                    ui.colored_label(Color32::LIGHT_RED, message);
                 } else if self.retry {
                     ui.colored_label(
                         Color32::YELLOW,
@@ -187,29 +210,30 @@ impl Inscription {
             if let Some((i, _)) = self.pending {
                 ui.label(format!("Saving line {}…", i + 1));
             }
-            let pad = (ui.available_width() - 280.).max(0.) * 0.5;
+            let ink = super::Ink::for_dye(marks.signs.dye(&p, back));
+            let width = (ui.available_width() - 18.).clamp(130., 256.);
+            let pad = (ui.available_width() - width - 18.).max(0.) * 0.5;
             ui.horizontal(|ui| {
                 ui.add_space(pad);
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(133, 86, 52))
+                    .fill(ink.paper)
                     .stroke(egui::Stroke::new(2_f32, Color32::from_rgb(73, 44, 35)))
                     .inner_margin(5)
                     .show(ui, |ui| {
-                        ui.set_width(256.);
+                        ui.set_width(width);
                         ui.vertical_centered(|ui| {
                             ui.spacing_mut().item_spacing.y = 0.;
                             for (i, line) in self.draft.iter().enumerate() {
-                                let color = if self.row == i {
-                                    Color32::from_rgb(255, 225, 139)
-                                } else {
-                                    Color32::WHITE
-                                };
-                                ui.colored_label(
-                                    color,
+                                let text =
                                     egui::RichText::new(line.chars().take(15).collect::<String>())
                                         .monospace()
-                                        .size(16.),
-                                );
+                                        .size(16.)
+                                        .color(ink.text);
+                                ui.label(if self.row == i {
+                                    text.background_color(ink.focus)
+                                } else {
+                                    text
+                                });
                             }
                         });
                     });

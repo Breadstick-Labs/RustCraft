@@ -180,7 +180,7 @@ impl Life {
                         self.machines.garden_landing(self.time, at, material.sound);
                     }
                 } else {
-                    self.machines.wood_landing(self.time, at, surface);
+                    self.machines.landing(self.time, at, surface);
                 }
             }
             if actor.interaction.resting() {
@@ -373,6 +373,65 @@ fn garden_landing_sounds_once_on_a_damaging_drop_onto_the_actual_surface() {
                 assert_eq!(event.sound, DeviceSound::GardenFall(sound));
             }
             assert_eq!(heard.next(), None);
+        }
+    }
+}
+
+#[test]
+fn landing_sounds_belong_to_the_chain_or_the_beam_and_never_the_writing_surface() {
+    use rustcraft_voxel::{
+        Block,
+        machines::DeviceSound,
+        player::Descent,
+        signs::{Board, Mount},
+        wood,
+    };
+    let mut w = World::new(31);
+    let mut life = Life::default();
+    let mut surfaces = Vec::new();
+    for k in wood::ALL {
+        for mount in [
+            Mount::Post,
+            Mount::Wall,
+            Mount::Parallel,
+            Mount::Converging,
+            Mount::Bracket,
+        ] {
+            let b = Board {
+                kind: k.meta,
+                mount,
+                rotation: 4,
+                wet: false,
+            }
+            .block()
+            .unwrap();
+            let sound = (mount == Mount::Bracket).then_some(DeviceSound::BeamFall(k.sound));
+            surfaces.push((b, 116., sound));
+        }
+    }
+    for b in [Block::IronChainX, Block::IronChain, Block::IronChainZ] {
+        let y = if b == Block::IronChain { 116. } else { 115.625 };
+        surfaces.push((b, y, Some(DeviceSound::ChainFall)));
+    }
+    for (i, (b, y, expected)) in surfaces.into_iter().enumerate() {
+        let feet = [15.5, y, -0.5];
+        let mut actor = Explorer::default();
+        life.time = 100 * (i as u64 + 1);
+        w.set(15, 115, -1, b);
+        w.set(15, 116, -1, Block::Air);
+        w.set(15, 117, -1, Block::Air);
+        actor.last_height = Some(119.);
+        life.tick_survival(&mut w, &mut actor, feet, Descent::default(), true);
+        life.tick_survival(&mut w, &mut actor, feet, Descent::default(), false);
+        let mut events = life.machines.audible_devices(life.time, feet);
+        let event = events.next();
+        assert_eq!(event.map(|e| e.sound), expected, "{b:?}");
+        assert!(events.next().is_none());
+        if let Some(e) = event {
+            assert_eq!(e.at, [15, 115, -1]);
+            assert_eq!(e.sound.volume(), 0.5);
+            assert_eq!(e.sound.pitch(12), 0.75);
+            assert_eq!(e.sound.legacy(), None);
         }
     }
 }

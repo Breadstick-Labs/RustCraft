@@ -778,6 +778,24 @@ mod tests {
     }
 
     #[test]
+    fn sign_grips_keep_the_board_and_links_in_view() {
+        let stacks = (0..13)
+            .flat_map(|meta| [323, 600].map(|id| Stack { id, meta, count: 1 }))
+            .chain([Stack::one(214), Stack::one(452), Stack::one(601)]);
+        for s in stacks {
+            assert!(matches!(grip(Some(s)), Grip::Item));
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let vertices = model(Some(s), 0., aspect);
+                let (lo, hi) = projected_extents(&vertices, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.x < 0.97 && lo.y < 0.98 && hi.max_element() >= 1.,
+                    "{s:?} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn arrows_share_a_single_grip_across_all_coatings() {
         use rustcraft_survival::alchemy::{Delivery, Formula, SPECTRAL};
         let ordinary = Some(Stack::one(262));

@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 789);
+    assert_eq!(RECIPES.len(), 818);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -58,6 +58,11 @@ fn recipe_book_matches_player_actions() {
         (206, 13),
         (207, 1),
         (208, 1),
+        (214, 1),
+        (323, 13),
+        (351, 17),
+        (452, 1),
+        (600, 13),
     ] {
         assert_eq!(RECIPES.iter().filter(|r| r.output.id == id).count(), count);
     }
@@ -209,7 +214,10 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 }
                 let slot = i.checked_div(width).map_or(i, |row| row * 3 + i % width);
                 let material = if id == 5 {
-                    if matches!(recipe.output.id, 138 | 141 | 85 | 107 | 96 | 324 | 72 | 206) {
+                    if matches!(
+                        recipe.output.id,
+                        138 | 141 | 85 | 107 | 96 | 323 | 324 | 72 | 206
+                    ) {
                         assert_eq!(meta, recipe.output.meta as i16);
                     } else {
                         assert_eq!(meta, -1);
@@ -223,7 +231,7 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 };
                 grid.slots[slot] = Some(stack(id, material, 1));
             }
-            if matches!(recipe.output.id, 85 | 107 | 96 | 324 | 72 | 206) {
+            if matches!(recipe.output.id, 85 | 107 | 96 | 323 | 324 | 72 | 206) {
                 let mut materials = grid.slots.iter().flatten().filter(|s| s.id == 5);
                 let first = materials.next().unwrap().meta;
                 let expected = materials.all(|s| s.meta == first).then_some(Stack {
@@ -267,5 +275,5 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 63 - 4 + 6 * 13 + 2);
+    assert_eq!(uses, 63 - 5 + 7 * 13 + 2);
 }

@@ -2,14 +2,20 @@ use crate::{
     environment::{Precipitation, Weather},
     life::{Cell, Point},
 };
-use rustcraft_voxel::{Block, HEIGHT, World, lighting::opacity};
+use rustcraft_voxel::{
+    Block, HEIGHT, World,
+    lighting::opacity,
+    signs::{Board, side},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod signs;
+pub use signs::{InscriptionView, Signs};
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Furnishings {
-    #[serde(with = "crate::environment::entries")]
-    pub signs: BTreeMap<Cell, [String; 4]>,
+    pub signs: Signs,
     #[serde(with = "crate::environment::entries")]
     pub paintings: BTreeMap<Cell, Picture>,
     #[serde(with = "crate::environment::entries")]
@@ -89,26 +95,64 @@ pub(crate) fn within<T>(
     map.range(lo..=hi)
         .filter(move |(p, _)| p[1].abs_diff(y) <= radius && p[2].abs_diff(z) <= radius)
 }
-fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
+const NEARBY_LIMIT: usize = 256;
+fn nearby<T: Clone>(
+    map: &BTreeMap<Cell, T>,
+    feet: Point,
+    editing: Option<Cell>,
+) -> BTreeMap<Cell, T> {
     let mut entries: Vec<_> = near(map, feet).collect();
-    if entries.len() > 256 {
-        entries.select_nth_unstable_by_key(256, |(p, _)| {
+    if entries.len() > NEARBY_LIMIT {
+        entries.select_nth_unstable_by_key(NEARBY_LIMIT, |(p, _)| {
+            if editing.as_ref() == Some(*p) {
+                return -1;
+            }
             p.iter()
                 .zip(feet)
                 .map(|(v, f)| i64::from(*v - f.floor() as i32).pow(2))
                 .sum::<i64>()
         });
-        entries.truncate(256);
+        entries.truncate(NEARBY_LIMIT);
     }
     entries.into_iter().map(|(p, v)| (*p, v.clone())).collect()
 }
 impl Furnishings {
+    /// The original wall sign stored only a support, so recover its
+    /// orientation before drawing or waterlogging it. New poses stand alone.
+    pub fn board(&self, p: Cell, block: Block) -> Option<Board> {
+        let mut board = block.sign()?;
+        if block == Block::WallSign
+            && let Some(h) = self.attachments.get(&p)
+            && let Some(rotation) = side(std::array::from_fn(|i| p[i].saturating_sub(h[i])))
+        {
+            board.rotation = rotation;
+        }
+        Some(board)
+    }
+
     pub fn view(&self, feet: Point) -> Self {
+        self.visible(feet, None)
+    }
+    /// A dense room can have more signs than fit in a scene. Keep the
+    /// edited board and its attachment inside the same bounded selection.
+    pub fn view_for(&self, feet: Point, actor: &crate::life::Explorer) -> Self {
+        let editing = match actor.station {
+            crate::life::Station::Sign(p) => Some(p),
+            _ => None,
+        };
+        self.visible(feet, editing)
+    }
+    fn visible(&self, feet: Point, editing: Option<Cell>) -> Self {
+        let signs = self.signs.view(feet, editing);
+        let attachments = signs
+            .keys()
+            .filter_map(|p| self.attachments.get(p).map(|h| (*p, *h)))
+            .collect();
         Self {
-            signs: nearby(&self.signs, feet),
-            paintings: nearby(&self.paintings, feet),
-            attachments: nearby(&self.attachments, feet),
-            records: nearby(&self.records, feet),
+            signs,
+            paintings: nearby(&self.paintings, feet, None),
+            attachments,
+            records: nearby(&self.records, feet, None),
             lines: self
                 .lines
                 .iter()
@@ -166,23 +210,30 @@ impl Furnishings {
         });
     }
     pub fn set_sign(&mut self, w: &mut World, pos: Cell, row: u8, bytes: &[u8]) -> bool {
-        if !matches!(
-            w.get(pos[0], pos[1], pos[2]),
-            Block::WallSign | Block::StandingSign
-        ) {
+        self.write_sign(w, pos, false, row, bytes)
+    }
+    pub(crate) fn write_sign(
+        &mut self,
+        w: &mut World,
+        pos: Cell,
+        back: bool,
+        row: u8,
+        bytes: &[u8],
+    ) -> bool {
+        let Some(board) = w.get(pos[0], pos[1], pos[2]).sign() else {
             return false;
-        }
-        if row >= 4 {
+        };
+        if row >= 4 || back && board.mount == rustcraft_voxel::signs::Mount::Wall {
             return false;
         }
         let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
         let Ok(text) = std::str::from_utf8(&bytes[..end]) else {
             return false;
         };
-        if text.chars().count() > 15 || text.chars().any(char::is_control) {
+        if !Signs::fits(text, board.mount.hanging()) {
             return false;
         }
-        text.clone_into(&mut self.signs.entry(pos).or_default()[usize::from(row)]);
+        self.signs.write(pos, back, usize::from(row), text);
         true
     }
     pub fn picture(&mut self, p: Cell, normal: [i8; 2], seed: u64) -> bool {
@@ -209,6 +260,7 @@ impl Furnishings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustcraft_voxel::Block;
     #[test]
     fn bobber_bites_repeatedly_until_reeled_and_loses_water() {
         let mut w = World::new(17);

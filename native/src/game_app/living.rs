@@ -304,7 +304,7 @@ impl Desktop {
             self.capture(ctx, !input::locked(&self.explorer));
         }
         self.encounter = self.life.encounter.view(self.player.feet);
-        self.furnishings = self.life.furnishings.view(p);
+        self.furnishings = self.life.furnishings.view_for(p, &self.explorer);
         let previous = self.life.time.saturating_sub(1);
         self.collections(
             previous,

@@ -159,6 +159,10 @@ impl Life {
                 _ => {}
             }
         }
+        if matches!(item_id, 323 | 600) {
+            *out = self.place_sign(world, actor, aim, player);
+            return true;
+        }
         if item_id == 383 {
             self.egg_on_surface(world, actor, aim, out);
             return true;
@@ -222,6 +226,24 @@ impl Life {
         false
     }
 
+    pub(super) fn placement_blocked(
+        &self,
+        occupants: super::FarmOccupants<'_>,
+        p: Cell,
+        shape: &rustcraft_voxel::shape::Shape,
+    ) -> bool {
+        use rustcraft_voxel::{machines::PressureBody, vehicles::VehicleKind};
+        occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
+            || self.fleet.views().any(|v| {
+                let body = if v.kind == VehicleKind::Boat {
+                    PressureBody::Boat
+                } else {
+                    PressureBody::Cart
+                };
+                body.intersects_shape(v.at, p, shape)
+            })
+    }
+
     fn place_stack(
         &mut self,
         world: &mut World,
@@ -259,7 +281,7 @@ impl Life {
             return (aim.can_place && self.environment.plant(world, self.time, position, material))
                 .then_some(position);
         }
-        use rustcraft_voxel::{machines::PressureBody, shape::WallGrowth, vehicles::VehicleKind};
+        use rustcraft_voxel::shape::WallGrowth;
         let occupants = super::farming::FarmOccupants {
             players: &self.growth_players,
             entities: &self.entities,
@@ -273,17 +295,8 @@ impl Life {
                     .place_bamboo(world, self.time, position, occupants))
             .then_some(position);
         }
-        let blocked = |p, shape: &rustcraft_voxel::shape::Shape| {
-            occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
-                || self.fleet.views().any(|v| {
-                    let body = if v.kind == VehicleKind::Boat {
-                        PressureBody::Boat
-                    } else {
-                        PressureBody::Cart
-                    };
-                    body.intersects_shape(v.at, p, shape)
-                })
-        };
+        let blocked =
+            |p, shape: &rustcraft_voxel::shape::Shape| self.placement_blocked(occupants, p, shape);
         // A supporting cube, pane, wall or torch can widen masonry into
         // bodies that are entirely clear of the destination.
         let expands_into_body = |world: &mut World, p, block| {
@@ -345,7 +358,7 @@ impl Life {
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
-            && (!matches!(block.launch_id(), 64 | 85 | 96 | 107 | 113 | 210)
+            && (!matches!(block.launch_id(), 64 | 85 | 96 | 107 | 113 | 210 | 214)
                 || !blocked(
                     position,
                     &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),

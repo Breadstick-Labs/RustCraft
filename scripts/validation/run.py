@@ -133,9 +133,9 @@ def validate_content(cases, items, recipes):
         elif item == 181 or 580 <= item <= 591 or (item == 373 and meta >> 12 in (1, 5)):
             output_meta = {"elixir_item": meta}
         elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
-              or 182 <= item <= 201 or 203 <= item <= 208 or item in (210, 211, 408)
-              or (item in (72, 85, 96, 107, 324) and meta != 0)
-              or (item == 324 and count > 1)
+              or 182 <= item <= 201 or 203 <= item <= 208 or item in (210, 211, 214, 408, 452, 600, 601)
+              or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
+              or (item in (323, 324) and count > 1)
               or (item in (5, 6, 17, 18, 138, 141) and meta >= 3)):
             output_meta = {"material": meta}
         else:
@@ -457,6 +457,7 @@ def validate_samples(cases):
     fauna.validate_water(cases)
     fauna.validate_age(cases)
     fauna.validate_yields(cases)
+    fauna.validate_squid_ink(cases)
     interactions.validate_followers(cases)
     interactions.validate_conduction(cases)
     interactions.validate_surfaces(cases)
@@ -468,6 +469,8 @@ def validate_samples(cases):
     interactions.validate_young_aim(cases)
     interactions.validate_uses(cases)
     interactions.validate_signs(cases)
+    interactions.validate_boards(cases)
+    interactions.validate_sign_dyes(cases)
     interactions.validate_maps(cases)
     interactions.validate_cart_focus(cases)
     interactions.validate_cart_meals(cases)
@@ -650,9 +653,9 @@ def validate(cases):
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     durability.validate(cases)
     durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
-    # Carrots are planted with the edible item. The crop itself has
-    # material and mining data, but no inventory stack with ID 180.
-    materials = [180] + [int(row["id"]) for row in items if row["block_key"]]
+    # The crop and the two hanging mounts have mining records. Their
+    # portable items are the carrot and the shared hanging sign.
+    materials = [180, 212, 213] + [int(row["id"]) for row in items if row["block_key"]]
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + materials)
     require("tools", cases["tools"].keys(), map(str, materials))

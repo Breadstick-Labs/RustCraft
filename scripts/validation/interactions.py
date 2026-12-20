@@ -217,6 +217,71 @@ def validate_signs(cases):
         expect(row, key, kept="水"*15, neighbor="海"*15, saved=lines, closed=True, clean=True)
 
 
+def validate_sign_dyes(cases):
+    modes = ("Survival", "Hardcore", "Creative")
+    mounts = ("Post", "Wall", "Parallel", "Converging", "Bracket")
+    rows = cases.get("sign_dye", {})
+    require("sign_dye", rows.keys(),
+            (f"{mode}/{mount}/{side}/{dye}"
+             for mode, mount, side, dye in product(modes, mounts, ("false", "true"), range(16))
+             if mount != "Wall" or side == "false"))
+    for key, row in rows.items():
+        mode, _, face, dye = key.split("/")
+        back = face == "true"
+        # The front was left red when the player walked around.
+        dyes = [1, int(dye)] if back else [int(dye), 0]
+        lines = [("B" if back else "F") + str(n) for n in range(1, 5)]
+        expect(row, f"sign_dye/{key}", dyes=dyes, hand=2 if mode == "Creative" else 1,
+               uses=1, rows=lines, wet=True)
+
+
+def validate_boards(cases):
+    mounts = ((63, "Post", 1), (68, "Wall", 4), (212, "Parallel", 1),
+              (212, "Converging", 1), (213, "Bracket", 4))
+    poses = cases.get("sign_pose", {})
+    boards = {k: s for k, s in cases["state"].items() if s["material"] in (63, 68, 212, 213)}
+    require("sign_pose", poses.keys(), boards.keys())
+    turns = "S Ssw Sw Wsw W Wnw Nw Nnw N Nne Ne Ene E Ese Se Sse".split()
+    observed = []
+    for key, state in boards.items():
+        row = poses[key]
+        label = f"sign_pose/{key}"
+        material, variant = state["material"], state["variant"]
+        if type(row["wet"]) is not bool or type(row["turn"]) is not int or type(variant) is not int:
+            raise ValueError(f"{label} invalid pose")
+        observed.append((material, variant, row["mount"], row["turn"], row["wet"]))
+        suffix = state["name"].partition("Sign")[2]
+        turn = turns.index(suffix) if suffix else 8 if material in (68, 213) else 0
+        expect(row, label, turn=turn, wet=state["name"].startswith("Wet"))
+        if material == 212:
+            expect(row, label, mount="Converging" if "Tied" in state["name"] else "Parallel")
+        hanging = material in (212, 213)
+        double = material != 68
+        fuel = 0 if variant in (10, 11) else 800 if hanging else 200
+        expect(row, label, front="F"*10, back="B"*10 if double else None,
+               long=[0 if hanging else 15] * (2 if double else 1), fuel=fuel)
+        meta = {"material": variant} if hanging or variant else 0
+        pick = dict(id=600 if hanging else 323, meta=meta, count=1)
+        expect(state, label, height=16 if material == 213 else 0, instrument="Bass",
+               hardness=1, light=0, pick=pick)
+        expect(cases["piston"][key], label, response="stop")
+        expect(cases["harvest"][key], label, drops=[pick], tool=279, ticks=4)
+    require("board rotations", observed,
+            ((item, variant, mount, turn, wet) for item, mount, stride in mounts
+             for variant, turn, wet in product(range(13), range(0, 16, stride), (False, True))))
+
+    chains = {k: s for k, s in cases["state"].items() if s["material"] == 214}
+    require("chain axes", (s["name"] for s in chains.values()),
+            (f"{wet}IronChain{axis}" for wet, axis in product(("", "Wet"), ("", "X", "Z"))))
+    for key, state in chains.items():
+        label = f"chain/{key}"
+        pick = dict(id=214, meta={"material": 0}, count=1)
+        expect(state, label, variant=0, height=16 if state["name"].endswith("Chain") else 10,
+               instrument="Harp", hardness=5, light=0, pick=pick)
+        expect(cases["piston"][key], label, response="move")
+        expect(cases["harvest"][key], label, drops=[pick], tool=278, ticks=19)
+
+
 def validate_uses(cases):
     rows = cases.get("use_receipt", {})
     items = ["post/323", "wall/323", "picture/321", "saddle/329"]

@@ -15,6 +15,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             _ => &STANDING_TORCH,
         },
         117 => super::brewing::parts(block),
+        214 => &CHAINS[block.chain_axis().unwrap()],
         122 => &EGG,
         149 => super::stonecutter::parts(block),
         65 => {
@@ -41,6 +42,33 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
 
 const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
+}
+
+// The middle loop passes through both end loops. Each occupies a
+// separate set of texels within the four-pixel collision column.
+const CHAINS: [[Bounds; 12]; 3] = [chain(0), chain(1), chain(2)];
+const fn chain(axis: usize) -> [Bounds; 12] {
+    let mut parts = [
+        piece([6, 0, 7], [10, 1, 8]),
+        piece([6, 1, 7], [7, 5, 8]),
+        piece([9, 1, 7], [10, 5, 8]),
+        piece([6, 5, 7], [10, 6, 8]),
+        piece([7, 4, 6], [8, 5, 10]),
+        piece([7, 5, 6], [8, 11, 7]),
+        piece([7, 5, 9], [8, 11, 10]),
+        piece([7, 11, 6], [8, 12, 10]),
+        piece([6, 10, 7], [10, 11, 8]),
+        piece([6, 11, 7], [7, 15, 8]),
+        piece([9, 11, 7], [10, 15, 8]),
+        piece([6, 15, 7], [10, 16, 8]),
+    ];
+    let mut i = 0;
+    while i < parts.len() {
+        parts[i].min.swap(1, axis);
+        parts[i].max.swap(1, axis);
+        i += 1;
+    }
+    parts
 }
 
 // In perspective the far lattice is visible through the near one. Keep

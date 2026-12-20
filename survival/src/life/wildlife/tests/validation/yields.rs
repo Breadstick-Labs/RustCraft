@@ -88,3 +88,41 @@ fn heat_changes_only_the_food_and_larger_bonuses_favor_intermediate_counts() {
         }
     }
 }
+
+#[test]
+fn squid_drop_raw_ink_from_the_first_to_last_looting_tier() {
+    for level in 0..=3 {
+        let mut life = Life::default();
+        let mut counts = [0u32; 7];
+        for t in 0..u64::from(SAMPLES) {
+            life.time = t * 73 + 31;
+            let squid = Entity {
+                id: t + 1,
+                body: Body::Creature(Squid),
+                age: 1,
+                at: point(2, -6),
+                health: 0,
+                fleece: 0,
+            };
+            let [sacs, _] = sample(&mut life, &squid, level, 601, None);
+            assert!((1..=3 + usize::from(level)).contains(&sacs));
+            if t < 256 {
+                life.burning.insert(squid.id, life.time + 1);
+                assert_eq!(sample(&mut life, &squid, level, 601, None), [sacs, 0]);
+                if level == 3 {
+                    assert_eq!(sample(&mut life, &squid, u8::MAX, 601, None), [sacs, 0]);
+                }
+            }
+            counts[sacs] += 1;
+        }
+        let total: u32 = counts.iter().zip(0..).map(|(n, size)| n * size).sum();
+        let target = SAMPLES * (4 + u32::from(level)) / 2;
+        assert!(total.abs_diff(target) < SAMPLES / 40);
+        assert!(counts[1..=3 + usize::from(level)].iter().all(|&n| n > 0));
+        record(
+            "squid_ink",
+            level,
+            json!({"entity":expected(Squid).0,"item":601,"samples":SAMPLES,"counts":counts}),
+        );
+    }
+}

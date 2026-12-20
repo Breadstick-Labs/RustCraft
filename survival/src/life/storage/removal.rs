@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210
+        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213
     )
 }
 
@@ -67,7 +67,7 @@ impl Life {
                 self.drop_stack(center(p), stack);
             }
         }
-        if !matches!(block, Block::StandingSign | Block::WallSign) {
+        if !block.is_sign() {
             self.furnishings.signs.remove(&p);
             self.furnishings.attachments.remove(&p);
         }
@@ -109,7 +109,7 @@ impl Life {
                 .chain(self.furnishings.attachments.keys())
             {
                 if let Some(b) = w.edited_block(p)
-                    && !matches!(b, Block::StandingSign | Block::WallSign)
+                    && !b.is_sign()
                 {
                     stale.push((p, b));
                 }

@@ -230,11 +230,13 @@ pub(super) fn view<'a>(
                         crosshair["signal"] = json!(block.emission());
                     }
                 }
-                if reachable
-                    && matches!(block, Block::StandingSign | Block::WallSign)
-                    && let Some(lines) = layer.life.furnishings.signs.get(&cell.to_array())
-                {
-                    crosshair["sign"] = json!(lines);
+                if reachable && let Some(board) = block.sign() {
+                    let p = cell.to_array();
+                    crosshair["sign"] = json!(super::menu::sign_lines(
+                        &layer.life,
+                        p,
+                        board.back_from(p, player.feet)
+                    ));
                 }
             }
             let symbol = (b'A' + nearest.len() as u8) as char;

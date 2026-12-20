@@ -148,6 +148,9 @@ fn seen(frame: &Frame) -> Option<u16> {
 }
 
 fn cart_setup(r: &mut Realm) -> u64 {
+    cart_with(r, 408)
+}
+fn cart_with(r: &mut Realm, item: u16) -> u64 {
     setup(r);
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     assert!(
@@ -164,7 +167,7 @@ fn cart_setup(r: &mut Realm) -> u64 {
         .fleet
         .launch(
             &mut layer.world,
-            rustcraft_voxel::vehicles::VehicleKind::from_item(408).unwrap(),
+            rustcraft_voxel::vehicles::VehicleKind::from_item(item).unwrap(),
             SITE,
             [1., 0., 0.],
         )
@@ -309,7 +312,7 @@ async fn paired_viewers(rolling: bool) -> Result<()> {
     });
     assert_eq!(deposited.chest.unwrap(), [five, None, None, None, None]);
     let reader = web(&mut guest, Command::Use, HOPPER_PROTOCOL).await?;
-    assert_eq!(reader.explorer.item_set, ItemSet::Current);
+    assert_eq!(reader.explorer.item_set, ItemSet::Hoppers);
     assert_eq!(seen(&reader), Some(current.state_id()));
     assert_eq!(reader.explorer.station, station);
     assert_eq!(reader.chest.unwrap(), [five, None, None, None, None]);
@@ -479,4 +482,187 @@ fn a_projected_activator_does_not_hide_the_clicked_face_or_swallow_unrelated_use
     );
     assert_eq!(world.loaded_block(wall), Some(Block::WetUpperSlab));
     assert_eq!(world.loaded_block(SITE), Some(Block::ActivatorRail));
+}
+
+#[test]
+fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink() -> Result<()> {
+    for cart in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut r = Realm::open(dir.path(), "49", None)?;
+        let owner = [31; 32];
+        let prior = [32; 32];
+        r.join(owner, "Keeper".into(), 2)?;
+        r.join(prior, "Guest".into(), 2)?;
+        r.set_item_set(prior, ItemSet::Hoppers);
+        let window = if cart {
+            Station::HopperCart(cart_setup(&mut r))
+        } else {
+            setup(&mut r);
+            Station::Hopper(SITE)
+        };
+        for who in [&owner, &prior] {
+            r.input(who, input(Command::Use))?;
+            r.step();
+            assert_eq!(r.explorers[who].station, window);
+        }
+        let ink = Some(Stack::one(601));
+        let iron = r.explorers[&owner].pack.items.belt[1];
+        r.explorers.get_mut(&owner).unwrap().pack.items.belt[2] = ink;
+        for (belt, slot) in [(1, 0), (2, 4)] {
+            r.input(
+                &owner,
+                input(Command::MoveStack(Slot::Belt(belt), Slot::Chest(slot))),
+            )?;
+            r.step();
+        }
+        let full = [iron, None, None, None, ink];
+        let live = || {
+            r.layers[&Dimension::Overworld]
+                .life
+                .storage_view(&window)
+                .unwrap()
+        };
+        assert_eq!(live(), full);
+        let mut frame = r.frame(&prior, &mut Baseline::default())?;
+        let mut warned = false;
+        frame.legacy_view(ItemSet::Hoppers, &mut warned);
+        assert!(warned);
+        let projected = decode(&frame)?.unwrap();
+        assert_eq!(projected.explorer.station, window);
+        assert_eq!(projected.chest.unwrap(), [iron, None, None, None, None]);
+        assert_eq!(live(), full);
+        assert_eq!(
+            r.frame(&owner, &mut Baseline::default())?.chest.unwrap(),
+            full
+        );
+        if !cart {
+            let layer = &r.layers[&Dimension::Overworld];
+            let aim = Aim {
+                feet: FEET,
+                direction: [0., -0.5, -0.85],
+                hit: Some((SITE, [0, 116, -1])),
+                slot: 0,
+                can_place: false,
+            };
+            let (mine, pick) = legacy::action(
+                &layer.life,
+                &r.explorers[&prior],
+                &layer.world,
+                &aim,
+                true,
+                Some(Command::PickBlock),
+            );
+            assert!(!mine && pick.is_none());
+        }
+        for command in [
+            Command::Click(Slot::Chest(4), false),
+            Command::QuickMove(Slot::Chest(4)),
+            Command::MoveStack(Slot::Chest(4), Slot::Chest(3)),
+            Command::SwapBelt(Slot::Chest(4), 0),
+            Command::Click(Slot::Chest(0), false),
+        ] {
+            r.input(&prior, input(command))?;
+            r.step();
+            let actor = &r.explorers[&prior];
+            assert!(
+                actor.pack.cursor.is_none() && actor.pack.items.belt.iter().all(Option::is_none)
+            );
+            assert_eq!(
+                r.layers[&Dimension::Overworld]
+                    .life
+                    .storage_view(&window)
+                    .unwrap(),
+                full
+            );
+        }
+        r.input(&owner, input(Command::Click(Slot::Chest(4), false)))?;
+        r.step();
+        assert_eq!(r.explorers[&owner].pack.cursor, ink);
+        r.input(&prior, input(Command::Click(Slot::Chest(0), false)))?;
+        r.step();
+        assert_eq!(r.explorers[&prior].pack.cursor, iron);
+        assert_eq!(
+            r.layers[&Dimension::Overworld]
+                .life
+                .storage_view(&window)
+                .unwrap(),
+            [None; 5]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn older_cart_attacks_preserve_hidden_cargo_but_supported_top_stacks_still_transfer() -> Result<()>
+{
+    use rustcraft_survival::{life::Body, progress::Mode};
+    for item in [342, 408] {
+        let dir = tempfile::tempdir()?;
+        let mut r = Realm::open(dir.path(), "49", None)?;
+        let id = [53; 32];
+        r.join(id, "Guest".into(), 1)?;
+        let cart = cart_with(&mut r, item);
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        let actor = r.explorers.get_mut(&id).unwrap();
+        let life = &mut layer.life;
+        let aim = Aim {
+            feet: FEET,
+            direction: [0., -0.55_f32.sin(), -0.55_f32.cos()],
+            hit: None,
+            slot: 0,
+            can_place: true,
+        };
+        let mut press = |life: &mut Life, actor: &mut Explorer, cmd| {
+            life.act(&mut layer.world, actor, aim, false, Some(cmd));
+        };
+        assert!(life.fleet.store(cart, 601, 0, 64));
+        actor.item_set = ItemSet::Hoppers;
+        actor.mode = Mode::Creative;
+        press(life, actor, Command::Attack);
+        assert_eq!(
+            life.fleet.stored_stacks().collect::<Vec<_>>(),
+            [(601, 0, 1)]
+        );
+        actor.mode = Mode::Survival;
+        if item == 342 {
+            actor.pack.items.belt[0] = Some(Stack::one(265));
+            press(life, actor, Command::Use);
+            assert_eq!(actor.pack.items.belt[0], None);
+            press(life, actor, Command::Use);
+            assert_eq!(actor.pack.items.belt[0].take(), Some(Stack::one(265)));
+            press(life, actor, Command::Use);
+            assert_eq!(actor.pack.items.belt[0], None);
+            assert_eq!(
+                life.fleet.stored_stacks().collect::<Vec<_>>(),
+                [(601, 0, 1)]
+            );
+        }
+        actor.item_set = ItemSet::Current;
+        press(life, actor, Command::Use);
+        if item == 408 {
+            assert_eq!(actor.station, Station::HopperCart(cart));
+            press(
+                life,
+                actor,
+                Command::MoveStack(Slot::Chest(0), Slot::Belt(0)),
+            );
+            press(life, actor, Command::Close);
+        }
+        assert_eq!(actor.pack.items.belt[0].take(), Some(Stack::one(601)));
+        assert!(life.fleet.store(cart, 265, 0, 64));
+        actor.item_set = ItemSet::Hoppers;
+        actor.mode = Mode::Creative;
+        press(life, actor, Command::Attack);
+        assert!(!life.fleet.views().any(|v| v.id == cart));
+        let drops = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) => Some(s),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(drops, [Stack::one(265), Stack::one(item)]);
+    }
+    Ok(())
 }

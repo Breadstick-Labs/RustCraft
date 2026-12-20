@@ -39,7 +39,9 @@ fn tool(id: u16) -> u16 {
         | 201
         | 204
         | 205
-        | 206 => 279,
+        | 206
+        | 212
+        | 213 => 279,
         203 => 276,
         155 | 156 => 277,
         _ => 278,
@@ -309,7 +311,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     };
                     let variant = if id == 21 {
                         4
-                    } else if item == id || matches!(id, 26 | 43 | 64) {
+                    } else if item == id || matches!(id, 26 | 43 | 63 | 64 | 68 | 212 | 213) {
                         u64::from(b.variant())
                     } else {
                         0
@@ -590,7 +592,8 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 140
             | 145
             | 146
-            | 157 => Some(1),
+            | 157
+            | 214 => Some(1),
             15 | 21 | 22 | 42 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 | 142..=144 => Some(3),
             49 => Some(4),
@@ -644,6 +647,11 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             Block::Vines => Some(("axe", [6, 3, 2, 1, 1, 1])),
             Block::InfestedStone => Some(("pick", [23, 12, 6, 4, 3, 2])),
             Block::WoodPlate | Block::OakButton => Some(("axe", [15, 8, 4, 3, 2, 2])),
+            Block::StandingSign
+            | Block::WallSign
+            | Block::OakHangingSign
+            | Block::OakWallHangingSign => Some(("axe", [30, 15, 8, 5, 4, 3])),
+            Block::IronChain => Some(("pick", [500, 75, 38, 25, 19, 13])),
             Block::Trapdoor => Some(("axe", [90, 45, 23, 15, 12, 8])),
             Block::StoneBrickStairs => Some(("pick", [150, 23, 12, 8, 6, 4])),
             _ => None,

@@ -138,7 +138,7 @@ impl Block {
         self.is_wall()
             || matches!(
                 self.launch_id(),
-                85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211
+                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=214
             )
             || self.propagule()
             || self.is_lower_slab()
@@ -149,6 +149,13 @@ impl Block {
     pub fn with_waterlogged(self, wet: bool) -> Self {
         if self.launch_id() == 211 {
             return self.activator_state(self.activator_powered(), wet);
+        }
+        if let Some(mut board) = self.sign() {
+            board.wet = wet;
+            return board.block().unwrap();
+        }
+        if let Some(axis) = self.chain_axis() {
+            return Self::chain(axis, wet);
         }
         if matches!(self.launch_id(), 85 | 96) {
             return self.fixture_water(wet);

@@ -37,6 +37,8 @@ mod hopper_tests;
 #[cfg(test)]
 mod horse_tests;
 #[cfg(test)]
+mod inscription_tests;
+#[cfg(test)]
 mod lead_tests;
 mod legacy;
 #[cfg(test)]
@@ -749,7 +751,7 @@ impl Realm {
             weather: layer.life.environment.weather,
             lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),
-            furnishings: layer.life.furnishings.view(p.player.feet),
+            furnishings: layer.life.furnishings.view_for(p.player.feet, &explorer),
             encounter: layer.life.encounter.view(p.player.feet),
             entities,
             explorer,

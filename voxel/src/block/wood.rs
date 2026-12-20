@@ -66,6 +66,7 @@ impl Kind {
     pub(super) fn fixture(self, id: u16) -> Option<Block> {
         let kind = usize::from(self.meta);
         Some(match id {
+            63 | 68 | 212 | 213 | 323 | 600 => return super::signs::plain(id, self.meta),
             64 | 324 => Block::wood_door(kind, 0, false, false, false),
             72 => Block::wood_plate(kind, false),
             85 => Block::wood_fence(kind, false),
@@ -83,7 +84,21 @@ impl Block {
         let meta = match self.launch_id() {
             203..=205 => 12,
             138 | 141 if self.variant() == 13 => 12, // Mosaic is not a plank.
-            5 | 17 | 64 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 206 => self.variant(),
+            5
+            | 17
+            | 63
+            | 64
+            | 68
+            | 72
+            | 85
+            | 96
+            | 107
+            | 138
+            | 141
+            | 151..=153
+            | 206
+            | 212
+            | 213 => self.variant(),
             _ => return None,
         };
         get(u64::from(meta))

@@ -172,6 +172,10 @@ impl Node {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    // Only a sign's owner knows its exact support, including on older walls.
+    SignSupportMoved {
+        at: Cell,
+    },
     Unmounted {
         at: Cell,
         block: Block,

@@ -319,7 +319,7 @@ fn expanding_the_block_palette_preserves_complete_power_of_two_tiles() {
     }
     for tile in 0..16384 {
         let (x, y) = icon_texel(tile, 15, 15);
-        let [w, h] = if tile < (STATES * 3 + 16) as u32 {
+        let [w, h] = if tile < ICON_TILES as u32 {
             ICON_SIZE
         } else {
             icon_size(tile as usize + 1)
@@ -513,6 +513,64 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
                     .iter()
                     .all(|v| crate::terrain::tile_index(v.tile) != stem)
             );
+        }
+    }
+}
+
+#[test]
+fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
+    let mut seen = std::collections::BTreeMap::new();
+    for &b in Block::ALL {
+        for face in 0..3 {
+            let tile = icon_tile(b, face);
+            if (b as usize) < Block::IronChain as usize {
+                assert_eq!(tile, b as usize * 3 + face);
+            }
+            if let Some(previous) = seen.insert(tile, (b, face)) {
+                let (a, old_face) = previous;
+                assert_eq!(old_face, face);
+                assert!(a.is_inscription_addition() && a.is_sign());
+                assert!(b.is_inscription_addition() && b.is_sign());
+                assert_eq!((a.launch_id(), a.variant()), (b.launch_id(), b.variant()));
+            }
+        }
+        if b.launch_id() == 235 {
+            let fourth = icon_tile(b, 3);
+            assert_eq!(fourth, GLAZE + usize::from(b.variant()));
+            seen.entry(fourth).or_insert((b, 3));
+        }
+        if b.timber_axis() == Some(2) {
+            assert_eq!(icon_tile(b, 3), b.attached([0, 1, 0]).unwrap() as usize * 3);
+        }
+    }
+    assert_eq!(seen.len(), ICON_TILES);
+    assert!(seen.keys().copied().eq(0..ICON_TILES));
+    let custom = image::RgbaImage::from_fn(256, 384, |x, y| {
+        image::Rgba([
+            (x % 16) as u8,
+            (y % 16) as u8,
+            (x + 3 * y) as u8,
+            if (x + y) % 5 == 0 { 0 } else { 189 },
+        ])
+    });
+    use crate::textures::Look;
+    for source in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
+        let (sheet, visible) = icon_pixels(&source);
+        assert!(sheet.width() <= 2048 && sheet.height() <= 2048);
+        for &board in &Block::ALL[FIRST_SIGN..AFTER_SIGNS] {
+            let plank = board.wood_kind().unwrap().planks;
+            assert_eq!(visible[board as usize], visible[plank as usize]);
+            for face in 0..3 {
+                assert_eq!(
+                    crate::terrain::face_tile(board, face),
+                    crate::terrain::face_tile(plank, face)
+                );
+                for i in 0..256 {
+                    let pixel =
+                        |b| sheet[icon_texel(icon_tile(b, face as usize) as u32, i % 16, i / 16)];
+                    assert_eq!(pixel(board), pixel(plank), "{board:?} {face} {i}");
+                }
+            }
         }
     }
 }

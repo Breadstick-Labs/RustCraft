@@ -11,6 +11,19 @@ import unittest
 import item_report as report
 
 
+class SignPages(unittest.TestCase):
+    def test_links_keep_the_original_materials_and_use_portable_variants_for_new_mounts(self):
+        for material in (63, 68):
+            original = dict(material=material, variant=0, base=True)
+            self.assertEqual(report.material_key(original), f"{material}:0")
+        for material, page in ((63, 323), (68, 323), (212, 600), (213, 600)):
+            for variant in range(13):
+                state = dict(material=material, variant=variant, base=False)
+                self.assertEqual(report.material_key(state), f"{page}:{variant}")
+        self.assertEqual(report.material_key(dict(material=212, variant=0, base=True)), "600:0")
+        self.assertEqual(report.material_key(dict(material=214, variant=0)), "214:0")
+
+
 class ItemReportTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

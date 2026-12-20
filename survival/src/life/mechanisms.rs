@@ -338,7 +338,9 @@ impl Life {
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
             match event {
+                Effect::SignSupportMoved { at } => self.release_signs(w, at, true),
                 Effect::Unmounted { at, block } => {
+                    self.release_signs(w, at, true);
                     // The machine has already removed the old node. Editing
                     // here again could erase a later part of the same stroke.
                     self.environment.piston_displaced(w, self.time, at, block);
@@ -351,7 +353,12 @@ impl Life {
                     at,
                     block,
                     direction,
-                } => self.displaced_harvest(w, at, block, direction),
+                } => {
+                    if !block.is_fluid() {
+                        self.release_signs(w, at, true);
+                    }
+                    self.displaced_harvest(w, at, block, direction);
+                }
                 Effect::Dispense {
                     at,
                     item: id @ (325..=327 | 519..=522),
@@ -1156,6 +1163,13 @@ impl Life {
             let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
                 return false;
             };
+            // Breaking spills the whole cart, unlike withdrawing one supported top stack.
+            if a.item_set != crate::ItemSet::Current
+                && v.kind.has_storage()
+                && !self.cart_accessible(v.id, a.item_set)
+            {
+                return true;
+            }
             if v.kind.hopper() {
                 if !a.item_set.supports_hoppers() {
                     return true;

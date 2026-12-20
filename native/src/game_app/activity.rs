@@ -194,7 +194,7 @@ fn notice_text(note: Feedback) -> &'static str {
         PouredWater => "Poured water",
         Milked => "Bucket filled · Milk",
         StewReady => "Bowl filled · Mushroom stew",
-        Dyed => "Fleece dyed",
+        Dyed => "Dye applied",
         Sheared => "Sheared",
         NeedsGrass => "Let the sheep graze to regrow its wool",
         NeedsAdult => "Wait for this animal to grow up",

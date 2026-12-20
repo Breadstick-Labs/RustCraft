@@ -19,7 +19,8 @@ pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) a
 /// Crops without one use the same inventory stack as the pick action.
 pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
     let id = block.launch_id();
-    if rustcraft_survival::item(id).is_none()
+    if (rustcraft_survival::item(id).is_none()
+        || block.is_sign() && block.is_inscription_addition())
         && let Some(held) = rustcraft_survival::placement::pick(block)
     {
         return held;
@@ -43,7 +44,7 @@ pub(crate) const fn sprite_item(id: u16) -> bool {
 }
 
 pub(crate) const fn sprite_block(id: u16) -> bool {
-    matches!(id, 190 | 195..=201 | 203 | 210 | 324)
+    matches!(id, 190 | 195..=201 | 203 | 210 | 214 | 323 | 324 | 600)
 }
 
 pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
@@ -171,14 +172,37 @@ fn block_color(id: u16, meta: u64) -> Rgb {
 const STATES: usize = rustcraft_voxel::Block::ALL.len();
 // Keep tile boundaries exactly representable. Once a 256 px strip reaches
 // 2048 px, add columns so large block palettes still fit low-end adapters.
-// Three faces per state plus the 16 shared fourth turns of glazed motifs.
 const fn icon_size(tiles: usize) -> [usize; 2] {
     let capacity = tiles.next_power_of_two();
     let height = if capacity > 2048 { 2048 } else { capacity };
     [256 * (capacity / height), height]
 }
 
-const ICON_SIZE: [usize; 2] = icon_size(STATES * 3 + 16);
+// Keep every older tile, including the sixteen fourth glaze turns.
+// New sign poses share three faces within one species and physical form.
+// Orientation and water affect geometry only. Later states resume the
+// ordinary three-face layout immediately after these 52 groups.
+const GLAZE: usize = rustcraft_voxel::Block::IronChain as usize * 3;
+const FIRST_SIGN: usize = rustcraft_voxel::Block::OakHangingSign as usize;
+const AFTER_SIGNS: usize = rustcraft_voxel::Block::WetBambooWallSignW as usize + 1;
+const SIGN_GROUPS: usize = rustcraft_voxel::wood::ALL.len() * 4;
+const ICON_TILES: usize = (FIRST_SIGN + SIGN_GROUPS + STATES - AFTER_SIGNS) * 3 + 16;
+const ICON_SIZE: [usize; 2] = icon_size(ICON_TILES);
+const _: () = assert!(ICON_SIZE[0] <= 2048 && ICON_SIZE[1] <= 2048);
+
+fn sign_group(block: rustcraft_voxel::Block) -> Option<usize> {
+    if !(FIRST_SIGN..AFTER_SIGNS).contains(&(block as usize)) {
+        return None;
+    }
+    let form = match block.launch_id() {
+        63 => 0,
+        68 => 1,
+        212 => 2,
+        213 => 3,
+        _ => unreachable!(),
+    };
+    Some(usize::from(block.variant()) * 4 + form)
+}
 
 // Append whole 256 × 2048 strips. Reflowing the existing 16-column
 // rows when the atlas widens also changes subpixel rounding on angled
@@ -194,9 +218,18 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         // The fourth face of a Z beam is the upright block's bark.
         block.attached([0, 1, 0]).unwrap() as usize * 3
     } else if face == 3 && block.launch_id() == 235 {
-        STATES * 3 + usize::from(block.variant())
-    } else {
+        GLAZE + usize::from(block.variant())
+    } else if (block as usize) < rustcraft_voxel::Block::IronChain as usize {
         block as usize * 3 + face
+    } else {
+        let slot = if let Some(group) = sign_group(block) {
+            FIRST_SIGN + group
+        } else if (block as usize) >= AFTER_SIGNS {
+            FIRST_SIGN + SIGN_GROUPS + (block as usize - AFTER_SIGNS)
+        } else {
+            block as usize
+        };
+        slot * 3 + 16 + face
     }
 }
 struct Icons {
@@ -222,6 +255,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     use rustcraft_voxel::Block;
     let mut out = image::RgbaImage::new(ICON_SIZE[0] as u32, ICON_SIZE[1] as u32);
     let mut visible = [false; STATES];
+    let mut signs = [None; SIGN_GROUPS];
     let variants = crate::textures::variants::row(pixels);
     let timber = crate::textures::timber::sheet(pixels, &variants);
     let canopy = crate::textures::canopy::sheet(pixels);
@@ -236,6 +270,13 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let cutter = crate::terrain::stonecutter::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
+        if let Some(group) = sign_group(block) {
+            let first = *signs[group].get_or_insert(id);
+            if first != id {
+                visible[id] = visible[first];
+                continue;
+            }
+        }
         let mut available = true;
         // A pane can still use its broad face when a custom pack omits
         // the thin rim. Its projection no longer depends on this fallback.
@@ -812,7 +853,7 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     pack[(48, 0)] = image::Rgba([0, 17, 43, 255]);
     let (pixels, visible) = icon_pixels(&pack);
     assert!(pixels.height().is_power_of_two());
-    assert!(pixels.len() / (4 * 16 * 16) >= Block::ALL.len() * 3 + 16);
+    assert!(pixels.len() / (4 * 16 * 16) >= ICON_TILES);
     let face = |b: Block| {
         let i = b as u32 * 3;
         pixels[icon_texel(i, 0, 0)]

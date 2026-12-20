@@ -150,7 +150,7 @@ impl Machines {
             && !b.is_hall_fixture()
             && !matches!(
                 b.launch_id(),
-                23 | 26 | 34 | 52 | 61..=64 | 68 | 71 | 90 | 117 | 210
+                23 | 26 | 34 | 52 | 61..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213
             )
             && !matches!(
                 b,
@@ -181,6 +181,7 @@ impl Machines {
         // A piston head or another block can fill the gap in the same
         // stroke. Release attachments while the old face is identifiable.
         if b.is_solid() {
+            let mut beside_sign = false;
             for d in NEIGHBORS {
                 let at = offset(from, d, 1);
                 if at == to {
@@ -188,6 +189,7 @@ impl Machines {
                     continue;
                 }
                 let block = read(w, at);
+                beside_sign |= block.is_sign();
                 let face = block.support().or_else(|| self.control_face(at, block));
                 if face.is_some_and(|face| offset(at, face, 1) == from) {
                     self.release_pair(w, at, block);
@@ -195,6 +197,9 @@ impl Machines {
                     self.edit(w, at, [0.; 3], [0, -1, 0]);
                     self.effects.push(Effect::Unmounted { at, block });
                 }
+            }
+            if beside_sign {
+                self.effects.push(Effect::SignSupportMoved { at: from });
             }
         }
         // A piston moves the solid without the trapped water. The gap

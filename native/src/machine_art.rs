@@ -6,7 +6,7 @@ pub(crate) mod dust;
 pub const fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 75..=77 | 93 | 94 | 211
+        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 75..=77 | 93 | 94 | 211..=213
     )
 }
 
@@ -17,10 +17,18 @@ pub fn portable(b: Block) -> &'static [Vertex] {
     use std::sync::OnceLock;
     static MODELS: [OnceLock<Vec<Vertex>>; Block::ALL.len()] =
         [const { OnceLock::new() }; Block::ALL.len()];
+    // Wet states and world rotations share the centered portable model.
+    let b = if let Some(mut sign) = b.sign() {
+        sign.wet = false;
+        sign.rotation = 0;
+        sign.block().unwrap()
+    } else {
+        b
+    };
     MODELS[b as usize].get_or_init(|| {
         let mut mesh = Vec::new();
-        if matches!(b, Block::StandingSign | Block::WallSign) {
-            crate::field_art::sign_board(&mut mesh, Vec3::ZERO, 0., b == Block::WallSign);
+        if let Some(sign) = b.sign() {
+            crate::field_art::sign_board(&mut mesh, Vec3::ZERO, 0., sign);
         } else if b.launch_id() == 55 {
             dust::portable(&mut mesh, b == Block::LitWire);
         } else {

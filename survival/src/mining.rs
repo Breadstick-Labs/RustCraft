@@ -248,6 +248,8 @@ pub(crate) fn digging_with(
         53 | 84 | 107 => (200, Tool::Axe, 0, block),
         57 | 144 => (500, Tool::Pick, 3, block),
         63 | 68 => (100, Tool::Axe, 0, 323),
+        212 | 213 => (100, Tool::Axe, 0, 600),
+        214 => (500, Tool::Pick, 1, 214),
         65 => (40, Tool::Axe, 0, 65),
         78 => (10, Tool::Shovel, 1, 332),
         89 => (30, Tool::None, 0, 348),
@@ -312,7 +314,10 @@ pub(crate) fn digging_with(
             {
                 1 // Cobbled deepslate
             } else if material.is_wall()
-                || matches!(block, 5 | 64 | 72 | 85 | 96 | 107 | 204 | 206)
+                || matches!(
+                    block,
+                    5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 206 | 212 | 213
+                )
                 || material.stair().is_some()
                 || material.slab().is_some()
                 || (drop == block && (material.is_quarry() || matches!(block, 6 | 157 | 158)))
@@ -388,6 +393,52 @@ fn switch_states_drop_the_unpowered_variant_even_without_a_tool() {
             let dig = harvest_state(b, held, false, true).unwrap();
             assert_eq!(dig.ticks, ticks, "{b:?} {held}");
             assert_eq!(dig.drop, crate::placement::pick(b), "{b:?}");
+        }
+    }
+}
+
+#[test]
+fn boards_favor_axes_and_chain_needs_a_pick() {
+    use rustcraft_voxel::Block;
+    for &b in Block::ALL {
+        if let Some(sign) = b.sign() {
+            for (tool, ticks) in [
+                (0, 30),
+                (271, 15),
+                (275, 8),
+                (258, 5),
+                (279, 4),
+                (286, 3),
+                (278, 30),
+            ] {
+                let harvest = harvest_state(b, tool, false, true).unwrap();
+                assert_eq!(harvest.ticks, ticks, "{b:?} held {tool}");
+                assert_eq!(
+                    harvest.drop,
+                    Some(Stack {
+                        id: sign.item(),
+                        meta: u64::from(sign.kind),
+                        count: 1
+                    })
+                );
+            }
+        } else if b.chain_axis().is_some() {
+            for (tool, ticks) in [
+                (0, 500),
+                (270, 75),
+                (274, 38),
+                (257, 25),
+                (278, 19),
+                (285, 13),
+                (279, 500),
+            ] {
+                let harvest = harvest_state(b, tool, false, true).unwrap();
+                assert_eq!(harvest.ticks, ticks, "{b:?} held {tool}");
+                assert_eq!(
+                    harvest.drop,
+                    (!matches!(tool, 0 | 279)).then_some(Stack::one(214))
+                );
+            }
         }
     }
 }

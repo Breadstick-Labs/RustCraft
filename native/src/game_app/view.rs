@@ -490,6 +490,13 @@ impl Desktop {
                 .expect("GPU initialized");
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            gpu.face_boards(
+                &self.renderer.device,
+                &self.renderer.queue,
+                &self.world,
+                &self.furnishings,
+                eye.to_array(),
+            );
             let visible = self.view_mode != ViewMode::FirstPerson
                 && standing::clear_of_body(eye, self.player.eye() + sample);
             visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample))

@@ -517,3 +517,33 @@ class FindingShelter(TestCase):
                                   ("Skeleton/gap", "first_x", -1), ("Villager/clear", "day", True)]:
             with patch.dict(rows[key], {field: value}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_shelter({"shelter": rows})
+
+
+class SignDyes(TestCase):
+    def test_dye_is_applied_once_and_to_one_side_of_the_board(self):
+        rows = {}
+        for mode in ("Survival", "Creative", "Hardcore"):
+            for form in ("Post", "Wall", "Parallel", "Converging", "Bracket"):
+                for dye in range(16):
+                    rows[f"{mode}/{form}/false/{dye}"] = dict(
+                        dyes=[dye, 0], hand=2 if mode == "Creative" else 1, uses=1, wet=True,
+                        rows=["F1", "F2", "F3", "F4"])
+                    if form != "Wall":
+                        rows[f"{mode}/{form}/true/{dye}"] = dict(
+                            dyes=[1, dye], hand=2 if mode == "Creative" else 1, uses=1, wet=True,
+                            rows=["B1", "B2", "B3", "B4"])
+        cases = dict(sign_dye=rows)
+        interactions.validate_sign_dyes(cases)
+        for key, field, bad in [
+            ("Survival/Wall/false/6", "dyes", [6, 6]),
+            ("Creative/Bracket/true/0", "dyes", [0, 0]),
+            ("Creative/Post/false/1", "hand", 1),
+            ("Hardcore/Parallel/true/15", "wet", False),
+            ("Survival/Converging/true/9", "rows", ["F1", "B2", "B3", "B4"]),
+            ("Survival/Wall/false/8", "uses", 2),
+        ]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_sign_dyes(cases)
+        del rows["Hardcore/Bracket/true/15"]
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            interactions.validate_sign_dyes(cases)

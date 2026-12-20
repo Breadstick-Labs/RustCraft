@@ -153,8 +153,11 @@ pub(crate) fn masonry_surface(block: Block) -> Block {
     // including custom packs. No new art slots are required.
     match block.launch_id() {
         72 | 206 => return block.wood_kind().unwrap().planks,
+        63 | 68 | 212 | 213 if block.is_inscription_addition() => {
+            return block.wood_kind().unwrap().planks;
+        }
         207 => return Block::GoldBlock,
-        208 => return Block::IronBlock,
+        208 | 214 => return Block::IronBlock,
         _ => {}
     }
     if let Some(rock) = block.quarry_source() {
@@ -602,7 +605,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208 | 210
+                | 206..=208 | 210 | 214
         )
 }
 pub(crate) mod brewing;
@@ -1172,6 +1175,80 @@ mod tests {
             }
             assert_eq!(high, if block.slab().is_none() { 6 } else { 4 });
             assert_eq!(water, if block.is_waterlogged() { 5 } else { 0 });
+        }
+    }
+
+    #[test]
+    fn furnishing_boards_emit_only_water_and_chain_links_keep_the_iron_surface() {
+        use rustcraft_voxel::{
+            shape,
+            signs::{Board, Mount::*},
+        };
+        let mut world = World::with_generator(64, Generator::End);
+        let (x, y, z) = (-517, 110, 516);
+        let pos = ChunkPos::at(x, z);
+        let boards = [Wall, Post, Parallel, Converging, Bracket]
+            .into_iter()
+            .flat_map(|mount| {
+                [false, true].map(|wet| {
+                    Board {
+                        kind: 12,
+                        rotation: 4,
+                        mount,
+                        wet,
+                    }
+                    .block()
+                    .unwrap()
+                })
+            });
+        for b in boards
+            .inspect(|&b| assert!(crate::machine_art::special(b)))
+            .chain(
+                Block::ALL
+                    .iter()
+                    .copied()
+                    .filter(|b| b.chain_axis().is_some()),
+            )
+        {
+            world.set(x, y, z, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let (mut wet, mut links) = (0, 0);
+            for q in mesh.as_chunks::<4>().0 {
+                if !q.iter().all(|v| {
+                    let [i, j, k] = v.position();
+                    (x as f32..=(x + 1) as f32).contains(&i)
+                        && (y as f32..=(y + 1) as f32).contains(&j)
+                        && (z as f32..=(z + 1) as f32).contains(&k)
+                }) {
+                    continue;
+                }
+                if q.iter().all(ColumnVertex::translucent) {
+                    assert_eq!((q[0].material & 511) / 3, 9);
+                    wet += 1;
+                } else {
+                    assert_eq!((q[0].material & 511) / 3, 42, "{b:?}");
+                    links += 1;
+                }
+            }
+            assert_eq!(wet, if b.is_waterlogged() { 6 } else { 0 }, "{b:?}");
+            assert_eq!(links > 0, b.chain_axis().is_some(), "{b:?}");
+            if b.chain_axis().is_none() {
+                continue;
+            }
+            let shape = shape::at(b, [Block::Air; 4], false);
+            let cell = shape.parts()[0];
+            let parts = visual_parts(b, &shape);
+            assert_eq!(parts.len(), 12);
+            for (i, p) in parts.iter().enumerate() {
+                assert!((0..3).all(|a| cell.min[a] <= p.min[a]
+                    && p.min[a] < p.max[a]
+                    && p.max[a] <= cell.max[a]));
+                assert!(
+                    parts[..i]
+                        .iter()
+                        .all(|q| (0..3).any(|a| q.max[a] <= p.min[a] || p.max[a] <= q.min[a]))
+                );
+            }
         }
     }
 

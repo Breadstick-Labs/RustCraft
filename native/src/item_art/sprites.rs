@@ -12,6 +12,7 @@ mod food;
 mod gear;
 mod harvest;
 mod hopper;
+mod inscriptions;
 mod keepsakes;
 mod lush;
 mod materials;
@@ -45,6 +46,11 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         203 => 588,
         210 => 680,
         408 => 681,
+        323 if (1..=12).contains(&s.meta) => 704 + s.meta as u32 - 1,
+        600 if s.meta < 13 => 716 + s.meta as u32,
+        452 => 729,
+        214 => 730,
+        601 => 731,
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -71,7 +77,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
             };
             match def.id {
                 351 | 355 => (0..16).for_each(paint),
-                324 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
+                323 | 324 | 600 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
                 373 => {
                     use rustcraft_survival::alchemy::{Delivery, Formula};
                     bottles::variants().map(u64::from).for_each(&mut paint);
@@ -436,7 +442,11 @@ fn draw(c: &mut Sprite, s: Stack) {
         318 => materials::flint(c),
         319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
-        323 => fittings::sign(c),
+        323 if s.meta == 0 => fittings::sign(c),
+        323 | 600 => inscriptions::board(c, s),
+        214 => inscriptions::chain(c),
+        452 => inscriptions::nugget(c),
+        601 => inscriptions::ink(c),
         203 => fittings::bamboo(c),
         210 => hopper::draw(c),
         408 => hopper::cart(c),

@@ -58,7 +58,13 @@ impl Tiles {
                 BTreeMap::new()
             },
             procedural: block
-                .map(terrain::masonry_surface)
+                .map(|b| {
+                    if b.is_sign() {
+                        b
+                    } else {
+                        terrain::masonry_surface(b)
+                    }
+                })
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
@@ -83,7 +89,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 180 | 181) => "textures::garden",
                     b if b.launch_id() == 235 => "textures::glaze",
                     b if crate::textures::masonry::selector(b, 0).is_some() => "textures::masonry",
-                    Block::StandingSign | Block::WallSign => "field_art::sign_board",
+                    b if b.is_sign() => "field_art::sign_board",
                     _ => "machine_art::device",
                 }),
             water: block
@@ -242,6 +248,8 @@ impl State {
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
+            || self.block.is_sign()
+            || self.block.chain_axis().is_some()
             || matches!(
                 self.block.launch_id(),
                 64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211
@@ -288,6 +296,8 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     .expect("each state has a material stack");
                 let separator = if block.slab().is_some()
                     || block.stair().is_some()
+                    || block.is_sign()
+                    || block.chain_axis().is_some()
                     || matches!(
                         block.launch_id(),
                         64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211
@@ -410,6 +420,31 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     caption.push_str(&format!(" {n}"));
                     search.push_str(&format!(" power {n}"));
                 }
+            } else if let Some(board) = block.sign() {
+                use rustcraft_voxel::signs::Mount;
+                let (label, mount) = match board.mount {
+                    Mount::Post => ("Post", "standing post"),
+                    Mount::Wall => ("Wall", "wall"),
+                    Mount::Parallel => ("Pair", "ceiling parallel"),
+                    Mount::Converging => ("Tied", "ceiling converging"),
+                    Mount::Bracket => ("Beam", "wall bracket"),
+                };
+                // A side beam projects out from the support. The
+                // writing surface faces a quarter-turn from its axis.
+                let turn = (board.rotation + 4 * u8::from(board.mount == Mount::Bracket)) % 16;
+                let side = [
+                    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N", "NNE", "NE", "ENE", "E",
+                    "ESE", "SE", "SSE",
+                ][usize::from(turn)];
+                caption.push_str(&format!(" {label} {side}"));
+                search.push_str(&format!(" {mount} {label} {side} turn {turn}").to_lowercase());
+                if turn % 4 == 0 {
+                    search.push_str([" south", " west", " north", " east"][usize::from(turn / 4)]);
+                }
+            } else if let Some(axis) = block.chain_axis() {
+                let axis = ["X", "Y", "Z"][axis];
+                caption.push_str(&format!(" {axis}"));
+                search.push_str(&format!(" axis {axis}").to_lowercase());
             } else if let Some(stair) = block.stair() {
                 let side = ["North", "East", "South", "West"][usize::from(stair.facing)];
                 let half = if stair.upper { "Upper" } else { "Lower" };
@@ -432,11 +467,16 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             }
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
-                    caption.push_str(if matches!(block.launch_id(), 96 | 211) {
-                        " Wet"
-                    } else {
-                        " · Wet"
-                    });
+                    caption.push_str(
+                        if matches!(block.launch_id(), 96 | 211)
+                            || block.is_sign()
+                            || block.chain_axis().is_some()
+                        {
+                            " Wet"
+                        } else {
+                            " · Wet"
+                        },
+                    );
                 }
                 search.push_str(" wet waterlogged");
             }
@@ -495,7 +535,7 @@ pub(super) fn items() -> Vec<Entry> {
             // Vehicles and framed art use actor models. Pouring and signing
             // bypass the standard placement table.
             let block = placement::block(stack).or(match id {
-                323 => Some(Block::StandingSign),
+                323 | 600 => Block::from_item(id, meta),
                 326 => Some(Block::Water),
                 327 => Some(Block::Lava),
                 _ => None,
@@ -942,6 +982,48 @@ mod tests {
     }
 
     #[test]
+    fn boards_and_chains_link_every_pose_including_legacy_wall_attachments() {
+        use rustcraft_voxel::signs::Mount;
+        let items = items();
+        let mut seen = BTreeSet::new();
+        for row in states(&items)
+            .into_iter()
+            .filter(|r| r.block.is_sign() || r.block.chain_axis().is_some())
+        {
+            let material = &items[row.item.unwrap()];
+            let b = row.block;
+            let (_, pose) = row.caption.split_once(':').unwrap();
+            assert!(
+                seen.insert((material.key.clone(), pose.to_owned())),
+                "{b:?}"
+            );
+            assert_eq!(row.matches("waterlogged", &items), b.is_waterlogged());
+            assert_eq!(row.list_name(&items), &material.name);
+            if b.is_inscription_addition() {
+                assert_eq!(material.stack, placement::pick(b).unwrap());
+            }
+            if let Some(board) = b.sign() {
+                assert_eq!(row.tiles.procedural, Some("field_art::sign_board"));
+                let kind = match board.mount {
+                    Mount::Post => "standing post",
+                    Mount::Wall => "wall",
+                    Mount::Parallel => "ceiling parallel",
+                    Mount::Converging => "ceiling converging",
+                    Mount::Bracket => "wall bracket",
+                };
+                assert!(row.matches(kind, &items), "{b:?}");
+            } else if let Some(axis) = b.chain_axis() {
+                assert!(row.matches(["axis x", "axis y", "axis z"][axis], &items));
+                assert_eq!(
+                    row.tiles.terrain,
+                    Tiles::new(None, Some(Block::IronBlock)).terrain
+                );
+            }
+        }
+        assert_eq!(seen.len(), 1462);
+    }
+
+    #[test]
     fn single_cutter_stack_links_four_searchable_orientations_and_pack_faces() {
         let catalog = items();
         let key = Stack::one(149);
@@ -988,6 +1070,12 @@ mod tests {
                     .unwrap();
                 assert_eq!((entry.stack.id, entry.stack.meta), (585, 0));
                 carrots += 1;
+            } else if b.is_inscription_addition()
+                && let Some(board) = b.sign()
+            {
+                let key = (board.item(), u64::from(board.kind));
+                assert!(keys.contains(&key));
+                assert_eq!(material_key(*b), key);
             } else {
                 assert!(keys.contains(&(b.launch_id(), u64::from(b.variant()))));
             }

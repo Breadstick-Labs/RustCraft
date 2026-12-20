@@ -34,12 +34,15 @@ impl Life {
             if let Station::Sign(p) = a.station
                 && dist(aim.feet, center(p)) <= 36.
                 && aim.hit.is_some_and(|(h, _)| h == p)
+                && at(w, p)
+                    .sign()
+                    .is_some_and(|s| s.back_from(p, aim.feet) == a.editing_back())
             {
                 if let Command::EditSign { expected, .. } = cmd {
                     let current = self
                         .furnishings
                         .signs
-                        .get(&p)
+                        .face(&p, a.editing_back())
                         .and_then(|lines| lines.get(usize::from(row)))
                         .map_or("", String::as_str);
                     if !current
@@ -50,7 +53,8 @@ impl Life {
                     }
                 }
                 let line: String = text.into_iter().take_while(|c| *c != '\0').collect();
-                self.furnishings.set_sign(w, p, row, line.as_bytes());
+                self.furnishings
+                    .write_sign(w, p, a.editing_back(), row, line.as_bytes());
             }
             return Some(out);
         }
@@ -138,8 +142,26 @@ impl Life {
                     } else {
                         return None;
                     }
-                } else if matches!(at(w, h), Block::StandingSign | Block::WallSign) {
-                    self.open_sign(a, h);
+                } else if let Some(s) = at(w, h).sign()
+                    && (!matches!(id, 325..=327) || !a.item_set.supports_inscriptions())
+                    && !(id == 600
+                        && s.mount.hanging()
+                        && (delta[1] == -1
+                            || delta[1] == 0 && s.mount == rustcraft_voxel::signs::Mount::Bracket))
+                {
+                    let back = s.back_from(h, aim.feet);
+                    if a.item_set.supports_inscriptions()
+                        && let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
+                        && self.furnishings.signs.apply_dye(h, back, dye.meta)
+                    {
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
+                        a.journal.use_item(id);
+                        a.interaction.tell(Feedback::Dyed, self.time);
+                    } else if !back || a.item_set.supports_inscriptions() {
+                        self.open_sign(a, h, back);
+                    }
                 } else if let Some(remaining) = at(w, h).cake_slices() {
                     // Eating a serving takes priority over using the held item.
                     if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
@@ -179,27 +201,6 @@ impl Life {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }
                     }
-                } else if id == 323
-                    && delta[1] >= 0
-                    && aim.can_place
-                    && at(w, h).is_solid()
-                    && at(w, p) == Block::Air
-                {
-                    let block = if delta[1] == 1 {
-                        Block::StandingSign
-                    } else {
-                        Block::WallSign
-                    };
-                    if self.change(w, p, block) {
-                        self.furnishings.signs.insert(p, Default::default());
-                        self.furnishings.attachments.insert(p, h);
-                        self.open_sign(a, p);
-                        a.journal.use_item(id);
-                        if !free {
-                            consume(&mut a.pack.items.belt[aim.slot]);
-                        }
-                        out.changed = Some(p);
-                    }
                 } else {
                     return None;
                 }
@@ -226,9 +227,7 @@ impl Life {
         for &feet in players {
             if check_supports {
                 for (&p, &support) in near(&self.furnishings.attachments, feet) {
-                    if !matches!(at(w, p), Block::StandingSign | Block::WallSign)
-                        || !at(w, support).is_solid()
-                    {
+                    if !super::inscriptions::supported(w, p, support) {
                         signs.push(p);
                     }
                 }
@@ -280,14 +279,11 @@ impl Life {
                 }
             }
         }
-        for p in signs {
-            if self.furnishings.signs.remove(&p).is_some() {
-                self.furnishings.attachments.remove(&p);
-                if matches!(at(w, p), Block::StandingSign | Block::WallSign) {
-                    self.change(w, p, Block::Air);
-                    self.drop_stack(center(p), Stack::one(323));
-                }
+        if !signs.is_empty() {
+            for p in signs {
+                self.detach_sign(w, p);
             }
+            self.release_detached(w);
         }
         for p in pictures {
             if self.furnishings.paintings.remove(&p).is_some() {

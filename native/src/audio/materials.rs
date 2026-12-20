@@ -46,6 +46,7 @@ enum Surface {
     Shoot,
     Bark,
     Metal,
+    Chain,
     Glass,
     Dirt,
     Grass,
@@ -160,7 +161,10 @@ impl Surface {
             | 95
             | 96
             | 107
-            | 206 => Self::Wood,
+            | 206
+            | 212
+            | 213 => Self::Wood,
+            214 => Self::Chain,
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
@@ -210,6 +214,7 @@ impl Surface {
             Self::Shoot => (207., 0.10, 0.019, 0.21, 1.37),
             Self::Bark => (194., 0.57, 0.034, 0.29, 1.12),
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
+            Self::Chain => (834., 0.43, 0.067, 0.41, 0.64),
             Self::Glass => (808., 0.27, 0.055, 0.42, 0.63),
             Self::Dirt => (129., 0.21, 0.019, 0.21, 1.58),
             Self::Grass => (152., 0.13, 0.016, 0.37, 1.47),
@@ -234,9 +239,15 @@ impl Noise {
 pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<f32> {
     let surface = Surface::of(block);
     let (pitch, ring, decay, color, grit) = surface.voice();
+    let hanging = matches!(block.launch_id(), 212 | 213);
     let gain = gain
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).0,
+            (Surface::Chain, Impact::Place | Impact::Break) => 0.5,
+            (Surface::Chain, Impact::Tap) => 0.8,
+            (Surface::Bamboo, Impact::Place | Impact::Break) if hanging => 0.8,
+            (Surface::Bamboo, Impact::Tap) if hanging => 0.7,
+            (Surface::NetherWood, Impact::Tap) if hanging => 0.8,
             (Surface::NetherBrick, Impact::Place | Impact::Break) => 0.8,
             (Surface::Bamboo, Impact::Place | Impact::Break | Impact::Tap) => 0.9,
             (Surface::DarkBrick, Impact::Place | Impact::Break)
@@ -254,6 +265,9 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Metal, Impact::Step) if block.launch_id() == 207 => 1.5,
             (Surface::Metal, Impact::Tap) if block.launch_id() == 208 => 0.5,
             (Surface::Metal, Impact::Place | Impact::Break) if block.launch_id() == 208 => 0.8,
+            (Surface::Bamboo, Impact::Tap) if hanging => 0.55,
+            (_, Impact::Tap) if hanging || surface == Surface::Chain => 0.5,
+            (_, Impact::Place | Impact::Break) if hanging || surface == Surface::Chain => 0.8,
             (Surface::NetherWood, Impact::Tap) => 0.45,
             (Surface::NetherWood, Impact::Place | Impact::Break) => 0.72,
             (Surface::Wood | Surface::Cherry | Surface::Bamboo, Impact::Tap) => 0.5,
@@ -322,7 +336,10 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         let strength = (1. - 0.63 * u) * (0.86 + 0.14 * rng.next());
         let width = if fracture || wet { 0.028 } else { 0.016 } * (1. + 0.29 * rng.next());
         let filter = color * (1. + 0.20 * rng.next()) * if step { 0.76 } else { 1. };
-        let clink = if wet
+        // A short metal reply rides on the board's wood resonance.
+        let clink = if hanging || surface == Surface::Chain {
+            (1040. + 110. * rng.next()) * speed
+        } else if wet
             || shards
             || (fracture
                 && matches!(
@@ -331,7 +348,8 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
                         | Surface::Garden(GardenSound::Gravel)
                         | Surface::Wood
                         | Surface::Bark
-                )) {
+                ))
+        {
             pitch * (1.51 + 0.59 * rng.next())
         } else {
             0.
@@ -513,6 +531,40 @@ mod tests {
     }
 
     #[test]
+    fn hanging_boards_carry_both_the_wood_and_the_links() {
+        use rustcraft_voxel::{
+            signs::{Board, Mount},
+            wood,
+        };
+        for hit in [Impact::Tap, Impact::Place, Impact::Break, Impact::Step] {
+            let mut timbres = std::collections::HashSet::new();
+            for k in wood::ALL {
+                let face = |mount, wet| {
+                    Board {
+                        kind: k.meta,
+                        mount,
+                        rotation: 4,
+                        wet,
+                    }
+                    .block()
+                    .unwrap()
+                };
+                let plain = render(hit, face(Mount::Wall, false), 1., 7);
+                let tied = render(hit, face(Mount::Converging, false), 1., 7);
+                assert_eq!(plain, render(hit, k.planks, 1., 7));
+                assert_ne!(plain, tied);
+                for mount in [Mount::Bracket, Mount::Parallel] {
+                    assert_eq!(tied, render(hit, face(mount, true), 1., 7));
+                }
+                timbres.insert(tied.iter().map(|v| (v * 32767.) as i16).collect::<Vec<_>>());
+            }
+            assert_eq!(timbres.len(), 4);
+            let chain = render(hit, Block::IronChain, 1., 7);
+            assert_ne!(chain, render(hit, Block::IronBlock, 1., 7));
+            assert_eq!(chain, render(hit, Block::WetIronChainX, 1., 7));
+        }
+    }
+    #[test]
     fn contacts_are_immediate_varied_and_quieter_before_fracture() {
         use Block::*;
         use Impact::*;
@@ -534,6 +586,8 @@ mod tests {
             Planks,
             Log,
             IronBlock,
+            IronChain,
+            OakHangingSign,
             Glass,
             Dirt,
             Grass,

@@ -3,6 +3,7 @@
 use crate::Block;
 use glam::Vec3;
 mod garden;
+mod signs;
 mod walls;
 pub use walls::{WallForm, WallGrowth, wall_stack};
 
@@ -130,7 +131,8 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
     if matches!(block.launch_id(), 101 | 102) {
         neighbor == block
             || neighbor == Block::Glass
-            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 85 | 107 | 113 | 203))
+            || (neighbor.is_solid()
+                && !matches!(neighbor.launch_id(), 85 | 107 | 113 | 203 | 213 | 214))
     } else {
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
         neighbor.launch_id() == block.launch_id()
@@ -167,6 +169,9 @@ pub fn resolve(
     collision: bool,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) -> Shape {
+    if !collision && block == Block::WallSign {
+        return signs::original_wall(horizontal(cell, read));
+    }
     if block.is_wall() {
         return walls::column(cell, collision, read);
     }
@@ -446,6 +451,17 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     }
     if block.is_garden() {
         return garden::shape(block, neighbors, collision);
+    }
+    if let Some(sign) = block.sign() {
+        return signs::board(sign, collision);
+    }
+    if let Some(axis) = block.chain_axis() {
+        let mut lo = [6; 3];
+        let mut hi = [10; 3];
+        lo[axis] = 0;
+        hi[axis] = 16;
+        shape.add(lo, hi);
+        return shape;
     }
     if block.propagule() {
         let start = block.hanging_propagule().map_or(0, |age| 12 - 3 * age);

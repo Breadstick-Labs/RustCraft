@@ -226,9 +226,14 @@ impl Actors {
             frame.world.seed(),
             self.ornate,
         );
-        crate::field_art::mesh(&mut vertices, frame.furnishings, frame.tick, |out, p| {
-            columns.illuminate(out, p)
-        });
+        crate::field_art::mesh(
+            &mut vertices,
+            frame.furnishings,
+            frame.world,
+            frame.listener,
+            frame.tick,
+            |out, p| columns.illuminate(out, p),
+        );
         self.capture.flush(&mut vertices, device, queue, budget)?;
         self.capture.meshes.truncate(self.capture.written);
         self.actor_vertices = vertices;

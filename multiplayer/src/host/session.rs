@@ -258,8 +258,13 @@ async fn play(
                     let quarry = (scene, &frame.village.orders);
                     if items.supports_stands() {
                         let elixirs = (quarry, &frame.elixirs);
-                        time::timeout(WRITE_TIMEOUT, link.send(&(elixirs, &frame.brewing)))
-                            .await??;
+                        let stand = (elixirs, &frame.brewing);
+                        if wire::supports_inscriptions(protocol) {
+                            let signs = frame.furnishings.signs.inscriptions(&frame.explorer);
+                            time::timeout(WRITE_TIMEOUT, link.send(&(stand, signs))).await??;
+                        } else {
+                            time::timeout(WRITE_TIMEOUT, link.send(&stand)).await??;
+                        }
                     } else if wire::supports_elixirs(protocol) {
                         time::timeout(WRITE_TIMEOUT, link.send(&(quarry, &frame.elixirs)))
                             .await??;

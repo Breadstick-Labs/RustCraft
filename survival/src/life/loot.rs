@@ -103,7 +103,9 @@ impl Life {
             Body::Creature(Zombie) | Body::Young(Zombie) => give(367, roll(367, 3) + bonus(367)),
             Body::Creature(Blaze) => give(369, roll(369, 2) + bonus(369)),
             Body::Creature(Enderman) => give(368, roll(368, 2) + bonus(368)),
-            Body::Creature(Squid) => give(351, 1 + roll(351, 3) + bonus(351)),
+            // Keep the existing squid draw. A sac now needs one crafting step
+            // before it becomes black dye, without changing its quantity.
+            Body::Creature(Squid) => give(601, 1 + roll(351, 3) + bonus(351)),
             Body::Creature(kind @ (Cod | Salmon | TropicalFish | Pufferfish)) => {
                 let item = match kind {
                     Cod if burning => 350,

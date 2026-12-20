@@ -259,7 +259,41 @@ pub(super) struct Actors {
     creature_models: HashMap<CreatureModel, Herd>,
 
     actor_vertices: Vec<Vertex>,
+    boards: crate::field_art::BoardView,
     dynamic_mesh: Option<(wgpu::Buffer, u32)>,
+}
+
+impl super::TerrainGpu {
+    pub fn face_boards(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &rustcraft_voxel::World,
+        view: &super::Furnishings,
+        eye: [f32; 3],
+    ) {
+        let actors = &mut self.actors;
+        let vertices = &mut actors.actor_vertices;
+        let Some(start) = actors
+            .boards
+            .face_camera(vertices, view, world, eye, |out, p| {
+                self.columns.illuminate(out, p)
+            })
+        else {
+            return;
+        };
+        if let Some((buffer, count)) = &mut actors.dynamic_mesh
+            && buffer.size() >= std::mem::size_of_val(vertices.as_slice()) as u64
+        {
+            let offset = std::mem::size_of_val(&vertices[..start]) as u64;
+            if vertices.len() > start {
+                queue.write_buffer(buffer, offset, bytemuck::cast_slice(&vertices[start..]));
+            }
+            *count = vertices.len() as u32;
+        } else {
+            super::upload_mesh(&mut actors.dynamic_mesh, vertices, device, queue);
+        }
+    }
 }
 
 impl Actors {
@@ -303,6 +337,7 @@ impl Actors {
 
             creature_models: HashMap::new(),
             actor_vertices: Vec::new(),
+            boards: Default::default(),
             dynamic_mesh: None,
         }
     }
@@ -384,9 +419,14 @@ impl Actors {
             frame.world.seed(),
             self.ornate,
         );
-        crate::field_art::mesh(&mut vertices, frame.furnishings, frame.tick, |out, p| {
-            columns.illuminate(out, p)
-        });
+        self.boards.append(
+            &mut vertices,
+            frame.furnishings,
+            frame.world,
+            frame.listener,
+            frame.tick,
+            |out, p| columns.illuminate(out, p),
+        );
         self.actor_vertices = vertices;
         super::upload_mesh(&mut self.dynamic_mesh, &self.actor_vertices, device, queue);
     }
@@ -865,6 +905,7 @@ impl Actors {
         self.arrows = Arrows::default();
         self.offsets.clear();
         self.actor_vertices = Vec::new();
+        self.boards = Default::default();
         self.staging.clear();
     }
 }

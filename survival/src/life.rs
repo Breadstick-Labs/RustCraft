@@ -27,6 +27,7 @@ pub(crate) use farming::FarmOccupants;
 mod fieldcraft;
 mod food;
 mod hoppers;
+mod inscriptions;
 mod interactions;
 mod leads;
 pub use leads::LeadView;
@@ -172,6 +173,10 @@ pub struct Explorer {
     pub station: Station,
     #[serde(skip)]
     window: Option<[u64; 2]>,
+    // Bound once when an editor opens. An actor crossing the board or
+    // reloading cannot silently redirect a pending line to the other face.
+    #[serde(skip)]
+    sign_back: bool,
     #[serde(default)]
     pub mount: Option<Ride>,
     #[serde(default)]
@@ -482,6 +487,24 @@ fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
 impl Explorer {
+    pub fn editing_back(&self) -> bool {
+        matches!(self.station, Station::Sign(_)) && self.sign_back
+    }
+
+    /// Restore only the visible editor side. This cannot recreate an
+    /// authoritative writing session or resurrect a closed window.
+    pub fn receive_inscriptions(
+        &mut self,
+        signs: &mut crate::furnishings::Signs,
+        (rows, editing_back, dyes): crate::furnishings::InscriptionView,
+    ) -> bool {
+        if editing_back && !matches!(self.station, Station::Sign(_)) || !signs.receive(rows, dyes) {
+            return false;
+        }
+        self.sign_back = editing_back;
+        true
+    }
+
     pub fn mining_cell(&self) -> Option<[i32; 3]> {
         self.mining.map(|m| m.cell)
     }
@@ -521,6 +544,18 @@ impl Life {
         if old == b {
             return false;
         }
+        // An original wall sign can face any of four ways. Filling it
+        // preserves the saved support, text and corresponding wet pose.
+        let (old, b) = if old == Block::WallSign && b == Block::WetOakWallSign {
+            let dry = self
+                .furnishings
+                .board(p, old)
+                .and_then(|board| board.block())
+                .unwrap_or(old);
+            (dry, dry.with_waterlogged(true))
+        } else {
+            (old, b)
+        };
         if old == Block::Chest {
             // Roll unopened structure loot while the generator still owns this cell.
             self.prepare_storage(w, p);
@@ -542,7 +577,8 @@ impl Life {
         // Retire the previous owner, including stale records under empty
         // terrain in older saves. Relighting or rotating preserves ownership.
         if (storage::has_station_data(old) || storage::has_station_data(b))
-            && old.launch_id() != b.launch_id()
+            && (old.launch_id() != b.launch_id()
+                || old.is_sign() && old.with_waterlogged(false) != b.with_waterlogged(false))
             && !(old.is_furnace() && b.is_furnace())
         {
             self.reconcile_station(p, Block::Air);
@@ -809,6 +845,7 @@ impl Life {
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
         actor.window = None;
+        actor.sign_back = false;
         actor.gear.stand = None;
         actor.reset_mining();
         actor.break_delay = 0;
@@ -1012,16 +1049,21 @@ impl Life {
                 self.environment.machine_opened(self.time, p);
             }
         }
-        for p in std::mem::take(&mut self.environment.lost_supports) {
-            for q in self.machines.mounted_controls(w, p) {
-                let part = at(w, q);
-                let face = std::array::from_fn(|i| p[i] - q[i]);
-                if !crate::placement::supports(w, p, part, face)
-                    && let Some(stack) = crate::placement::pick(part)
-                    && self.environment.set(w, self.time, q, Block::Air)
-                {
-                    self.machines.edit(w, q, [0.; 3], [0, -1, 0]);
-                    self.drop_stack(center(q), stack);
+        // A post can itself hold another sign. Process the next row
+        // iteratively, so removing a long run never recurses.
+        while !self.environment.lost_supports.is_empty() {
+            for p in std::mem::take(&mut self.environment.lost_supports) {
+                self.release_signs(w, p, false);
+                for q in self.machines.mounted_controls(w, p) {
+                    let part = at(w, q);
+                    let face = std::array::from_fn(|i| p[i] - q[i]);
+                    if !crate::placement::supports(w, p, part, face)
+                        && let Some(stack) = crate::placement::pick(part)
+                        && self.environment.set(w, self.time, q, Block::Air)
+                    {
+                        self.machines.edit(w, q, [0.; 3], [0, -1, 0]);
+                        self.drop_stack(center(q), stack);
+                    }
                 }
             }
         }
@@ -1569,6 +1611,16 @@ impl Life {
             && let Some(out) = self.vehicle_use(w, a, aim, player)
         {
             return out;
+        }
+        // Sneaking with a sign targets the face even on usable blocks.
+        // Animals and vehicles still get first use. A normal press follows
+        // the workstation path in use_target before trying this same edit.
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && player.is_some_and(|p| p.sneaking)
+            && original.is_some_and(|s| matches!(s.id, 323 | 600))
+        {
+            return self.place_sign(w, a, aim, player);
         }
         if active
             && using

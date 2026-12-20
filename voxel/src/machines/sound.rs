@@ -28,6 +28,8 @@ pub enum DeviceSound {
     // True is the return to the original horizontal blade.
     Dripleaf(bool),
     GardenFall(GardenSound),
+    BeamFall(Sound),
+    ChainFall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +78,11 @@ impl DeviceSound {
             Self::SpeciesDoor(_, v) => Self::WoodDoor(v),
             Self::SpeciesHatch(_, v) => Self::Hatch(v),
             Self::SpeciesGate(_, v) => Self::Gate(v),
-            Self::WoodFall(_) | Self::Dripleaf(_) | Self::GardenFall(_) => return None,
+            Self::WoodFall(_)
+            | Self::Dripleaf(_)
+            | Self::GardenFall(_)
+            | Self::BeamFall(_)
+            | Self::ChainFall => return None,
             old => old,
         })
     }
@@ -93,7 +99,7 @@ impl DeviceSound {
             Dripleaf(_) => 0.8 + 0.4 * mix,
             GardenFall(GardenSound::SmallDripleaf) => 0.9,
             GardenFall(GardenSound::MossCarpet) => 0.825,
-            GardenFall(_) | WoodFall(_) => 0.75,
+            GardenFall(_) | WoodFall(_) | BeamFall(_) | ChainFall => 0.75,
             SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
             WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
             | SpeciesGate(..) => 0.9 + 0.1 * mix,
@@ -113,7 +119,7 @@ impl DeviceSound {
                 0.9
             }
             GardenFall(GardenSound::MossCarpet | GardenSound::SmallDripleaf) => 0.45,
-            Piston(_) | WoodFall(_) | GardenFall(_) => 0.5,
+            Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall => 0.5,
             Dispense | Empty | Dripleaf(_) => 1.,
         }
     }
@@ -147,15 +153,19 @@ impl DeviceEvent {
 impl Machines {
     /// Use the same bounded, per-listener event history for the contact
     /// of a falling actor. This is distinct from a gate or panel moving.
-    pub fn wood_landing(&mut self, tick: u64, at: Cell, material: Block) {
-        if let Some(wood) = material.wood_kind()
-            && matches!(
-                material.launch_id(),
-                5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205
-            )
-        {
-            self.emit(tick, at, DeviceSound::WoodFall(wood.sound));
-        }
+    pub fn landing(&mut self, tick: u64, at: Cell, material: Block) {
+        let sound = match material.launch_id() {
+            214 => DeviceSound::ChainFall,
+            213 => DeviceSound::BeamFall(material.wood_kind().unwrap().sound),
+            5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205 => {
+                let Some(wood) = material.wood_kind() else {
+                    return;
+                };
+                DeviceSound::WoodFall(wood.sound)
+            }
+            _ => return,
+        };
+        self.emit(tick, at, sound);
     }
     pub fn dripleaf(&mut self, tick: u64, at: Cell, up: bool) {
         self.emit(tick, at, DeviceSound::Dripleaf(up));

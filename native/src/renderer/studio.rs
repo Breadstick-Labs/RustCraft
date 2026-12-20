@@ -501,6 +501,13 @@ fn hanging_anchor(block: Block) -> Option<Block> {
             195 => Block::RootedDirt,
             _ => Block::MossBlock,
         })
+    } else if let Some(board) = block.sign() {
+        use rustcraft_voxel::{signs::Mount, wood};
+        match board.mount {
+            Mount::Parallel => Some(wood::ALL[board.kind as usize].planks),
+            Mount::Converging => Some(Block::IronChain),
+            _ => None,
+        }
     } else if block.nether_vine() < 0 {
         Some(Block::NetherWartBlock)
     } else if block.hanging_propagule().is_some() {
@@ -687,14 +694,22 @@ impl Stage {
         }
         // The terrain reserves cells for signs. The board, post and
         // inscription are supplied by the world's furnishings instead.
-        if placed && matches!(block, Some(Block::StandingSign | Block::WallSign)) {
+        if placed && let Some(board) = block.and_then(Block::sign) {
+            use rustcraft_voxel::signs::Mount;
             let at = [8, y, 8];
-            let support = if block == Some(Block::WallSign) {
-                [8, y, 7]
-            } else {
-                [8, y - 1, 8]
+            let support = match board.mount {
+                Mount::Post => Some([8, y - 1, 8]),
+                Mount::Wall if block == Some(Block::WallSign) => Some([8, y, 7]),
+                Mount::Wall => {
+                    let [nx, _, nz] = board.normal();
+                    Some([8 - nx as i32, y, 8 - nz as i32])
+                }
+                Mount::Parallel | Mount::Converging => Some([8, y + 1, 8]),
+                Mount::Bracket => None,
             };
-            life.furnishings.attachments.insert(at, support);
+            if let Some(p) = support {
+                life.furnishings.attachments.insert(at, p);
+            }
             life.furnishings.signs.insert(at, Default::default());
         }
         if showcase && let Some(stack) = stack {
@@ -712,17 +727,17 @@ impl Stage {
         let peer = stack
             .filter(|_| view == View::Explorer)
             .map(|s| explorer(s, controls));
-        // Exhibit::place clears the stage after meshing. The in-game
-        // miniature looks up the configured cage in the live world.
-        let cage = block.filter(|b| placed && b.configured_spawner());
+        // Exhibit::place clears the stage after meshing. The actor
+        // pass reads sign poses and configured cages from the live world.
+        let actor_block = block.filter(|b| placed && (b.configured_spawner() || b.is_sign()));
         let neighbors = if hand {
             Neighbors::Solo
         } else {
             controls.neighbors
         };
-        let cage_cells = std::iter::once([0; 3]).chain(neighbors.offsets().iter().copied());
-        if let Some(b) = cage {
-            for [x, dy, z] in cage_cells.clone() {
+        let actor_cells = std::iter::once([0; 3]).chain(neighbors.offsets().iter().copied());
+        if let Some(b) = actor_block {
+            for [x, dy, z] in actor_cells.clone() {
                 self.world.set(8 + x, y + dy, 8 + z, b);
             }
         }
@@ -739,7 +754,7 @@ impl Stage {
                 fish: None,
                 elixirs: None,
                 notes: &[],
-                listener: cage.map_or([0.; 3], |_| [8.5, y as f32 + 0.5, 8.5]),
+                listener: actor_block.map_or([0.; 3], |_| [8.5, y as f32 + 0.5, 8.5]),
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
@@ -747,8 +762,8 @@ impl Stage {
                 world: &self.world,
             },
         );
-        if cage.is_some() {
-            for [x, dy, z] in cage_cells {
+        if actor_block.is_some() {
+            for [x, dy, z] in actor_cells {
                 self.world.set(8 + x, y + dy, 8 + z, Block::Air);
             }
         }

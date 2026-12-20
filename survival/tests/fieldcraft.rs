@@ -85,7 +85,7 @@ fn reachable_furniture_can_be_placed_edited_heard_and_recovered_after_reload() {
     e.pack.items.belt[0] = Some(Stack::one(323));
     l.act(&mut w, &mut e, a, false, Some(Command::Use));
     assert!(matches!(e.station,Station::Sign(p) if p==board));
-    assert_eq!(w.get(2, 120, 0), Block::WallSign);
+    assert_eq!(w.get(2, 120, 0), Block::OakWallSignW);
     assert!(e.pack.items.belt[0].is_none());
     let hand = aim(board, [1, 120, 0]);
     for (row, s) in ["North shore", "Camp", "食堂", "↦"].into_iter().enumerate() {

@@ -68,12 +68,17 @@ pub const GARDEN_PROTOCOL: u32 = SWITCH_PROTOCOL | (1 << 18);
 /// the five-slot window or the new terrain and item identifiers.
 pub const HOPPER_PROTOCOL: u32 = GARDEN_PROTOCOL | (1 << 14);
 
+/// A sparse reverse face, editor side and dyes follow the brewing data.
+/// An earlier peer still receives the complete packet it negotiated.
+pub const INSCRIPTION_PROTOCOL: u32 = HOPPER_PROTOCOL | (1 << 13);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        HOPPER_PROTOCOL => ItemSet::Current,
+        INSCRIPTION_PROTOCOL => ItemSet::Current,
+        HOPPER_PROTOCOL => ItemSet::Hoppers,
         GARDEN_PROTOCOL => ItemSet::Garden,
         SWITCH_PROTOCOL => ItemSet::Switches,
         STAND_PROTOCOL => ItemSet::Stillroom,
@@ -91,10 +96,14 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     }
 }
 
+pub fn supports_inscriptions(protocol: u32) -> bool {
+    protocol == INSCRIPTION_PROTOCOL
+}
+
 pub fn supports_stands(protocol: u32) -> bool {
     matches!(
         protocol,
-        STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL
+        STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL | INSCRIPTION_PROTOCOL
     )
 }
 
@@ -121,6 +130,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | SWITCH_PROTOCOL
             | GARDEN_PROTOCOL
             | HOPPER_PROTOCOL
+            | INSCRIPTION_PROTOCOL
     )
 }
 
@@ -141,11 +151,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | SWITCH_PROTOCOL
             | GARDEN_PROTOCOL
             | HOPPER_PROTOCOL
+            | INSCRIPTION_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        INSCRIPTION_PROTOCOL => Some(HOPPER_PROTOCOL),
         HOPPER_PROTOCOL => Some(GARDEN_PROTOCOL),
         GARDEN_PROTOCOL => Some(SWITCH_PROTOCOL),
         SWITCH_PROTOCOL => Some(STAND_PROTOCOL),
@@ -382,6 +394,11 @@ type QuarrySnapshot = (
 );
 
 type ElixirSnapshot = (QuarrySnapshot, rustcraft_survival::life::ElixirView);
+type StandSnapshot = (ElixirSnapshot, rustcraft_survival::life::BrewingView);
+type InscriptionSnapshot = (
+    StandSnapshot,
+    rustcraft_survival::furnishings::InscriptionView,
+);
 
 impl Frame {
     /// The item set belongs to this connection. It is omitted from the
@@ -391,9 +408,18 @@ impl Frame {
         self
     }
 
-    pub fn with_stand(
-        (snapshot, brewing): (ElixirSnapshot, rustcraft_survival::life::BrewingView),
-    ) -> Option<Self> {
+    pub fn with_inscriptions((snapshot, signs): InscriptionSnapshot) -> Option<Self> {
+        let mut frame = Self::with_stand(snapshot)?;
+        if !frame
+            .explorer
+            .receive_inscriptions(&mut frame.furnishings.signs, signs)
+        {
+            return None;
+        }
+        Some(frame)
+    }
+
+    pub fn with_stand((snapshot, brewing): StandSnapshot) -> Option<Self> {
         let mut frame = Self::with_elixirs(snapshot)?;
         if !brewing.apply(
             &mut frame.explorer,

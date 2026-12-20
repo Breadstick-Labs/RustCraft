@@ -163,9 +163,21 @@ mod tests {
             ItemSet::Cutters,
             ItemSet::Walls,
             ItemSet::Joinery,
+            ItemSet::Stillroom,
+            ItemSet::Switches,
+            ItemSet::Garden,
+            ItemSet::Hoppers,
             ItemSet::Current,
         ] {
             let book = Catalog::new(items);
+            assert_eq!(
+                book.items.iter().any(|e| e.stack.id == 601),
+                items.supports_inscriptions()
+            );
+            assert_eq!(
+                book.items.iter().filter(|e| e.stack.id == 323).count(),
+                if items.supports_inscriptions() { 13 } else { 1 }
+            );
             for entry in &book.items {
                 assert!(items.allows(entry.stack));
                 for &index in entry.recipes.iter().chain(&entry.uses) {
@@ -176,7 +188,7 @@ mod tests {
             }
             for id in [
                 145, 149, 150, 161, 162, 164, 165, 166, 167, 169, 170, 173, 174, 175, 176, 177,
-                178, 179, 206, 207, 208, 560,
+                178, 179, 206, 207, 208, 214, 452, 560, 600,
             ] {
                 let expected = items.allows(Stack::one(id));
                 assert_eq!(book.items.iter().any(|e| e.stack.id == id), expected);
@@ -264,7 +276,7 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(entry(50, 0).recipes.len(), 2);
-        let matching_planks = [72, 85, 96, 107, 138, 141, 206, 324];
+        let matching_planks = [72, 85, 96, 107, 138, 141, 206, 323, 324];
         for (tree, species) in [
             "Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Mangrove", "Cherry",
             "Pale Oak", "Poplar", "Crimson", "Warped",
@@ -346,6 +358,60 @@ mod tests {
             [(5, 3), (280, 2)]
         );
         assert!(book.items.iter().all(|e| !e.label.contains('?')));
+    }
+
+    #[test]
+    fn boards_link_to_the_matching_timber_and_a_shared_chain_recipe() {
+        let book = Catalog::new(ItemSet::Current);
+        let entry = |id, meta| {
+            book.items
+                .iter()
+                .find(|e| (e.stack.id, e.stack.meta) == (id, meta))
+                .unwrap()
+        };
+        let ink = entry(601, 0);
+        assert_eq!(ink.label, "Ink Sac");
+        assert!(ink.recipes.is_empty());
+        assert_eq!(ink.uses.len(), 1);
+        let dye = &book.plans[ink.uses[0]];
+        assert_eq!(dye.side, 2);
+        assert_eq!(dye.output, Stack::one(351));
+        assert_eq!(dye.cells[0].unwrap().stack, Stack::one(601));
+        assert!(entry(351, 0).recipes.contains(&ink.uses[0]));
+        let chain = entry(214, 0);
+        assert_eq!(chain.recipes.len(), 1);
+        let forged = &book.plans[chain.recipes[0]];
+        assert_eq!(
+            forged
+                .ingredients()
+                .into_iter()
+                .map(|(i, n)| (i.stack.id, n))
+                .collect::<Vec<_>>(),
+            [(452, 2), (265, 1)]
+        );
+        let nugget = entry(452, 0);
+        assert!(nugget.uses.contains(&chain.recipes[0]));
+        assert_eq!(book.plans[nugget.recipes[0]].output.count, 9);
+        for kind in rustcraft_voxel::wood::ALL {
+            let m = u64::from(kind.meta);
+            let standard = entry(323, m);
+            let hanging = entry(600, m);
+            assert_eq!(standard.label, format!("{} Sign", kind.name));
+            assert_eq!(hanging.label, format!("{} Hanging Sign", kind.name));
+            assert_eq!(book.plans[standard.recipes[0]].output.count, 3);
+            assert_eq!(hanging.recipes.len(), 1);
+            let recipe = hanging.recipes[0];
+            assert_eq!(book.plans[recipe].output.count, 6);
+            assert!(chain.uses.contains(&recipe));
+            for v in 0..13 {
+                let timber = if v == 12 {
+                    entry(204, 1)
+                } else {
+                    entry(151, v)
+                };
+                assert_eq!(timber.uses.contains(&recipe), v == m);
+            }
+        }
     }
 
     #[test]

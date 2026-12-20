@@ -314,3 +314,91 @@ fn only_reachable_gauges_and_cakes_report_a_reading() {
         layer.world.set(0, 117, -2, Block::Air);
     }
 }
+
+#[test]
+fn a_reachable_board_shows_only_the_face_turned_toward_the_reader() -> Result<()> {
+    use rustcraft_survival::life::Aim;
+    let p = [0, 117, -3];
+    let blank = [""; 4];
+    let observe =
+        |layer: &mut Layer, player: &Player| sight::view(layer, player, std::iter::empty(), None);
+    for (block, width) in [(Block::StandingSign, 15), (Block::OakHangingSign, 10)] {
+        let (mut layer, mut player) = scene();
+        layer.world.set(0, 117, -3, block);
+        let mut actor = Explorer::default();
+        assert!(
+            layer
+                .life
+                .furnishings
+                .set_sign(&mut layer.world, p, 0, b"Village")
+        );
+        assert_eq!(
+            observe(&mut layer, &player)["crosshair"]["sign"][0],
+            "Village"
+        );
+        player.feet[2] = -5.5;
+        player.yaw = std::f32::consts::PI;
+        let back = observe(&mut layer, &player);
+        assert_eq!(back["crosshair"]["sign"], json!(blank));
+        assert!(!back.to_string().contains("Village"));
+        let aim = Aim {
+            feet: player.feet,
+            direction: [0., 0., 1.],
+            slot: 0,
+            hit: Some((p, [0, 117, -4])),
+            can_place: true,
+        };
+        layer
+            .life
+            .act(&mut layer.world, &mut actor, aim, false, Some(Command::Use));
+        assert!(actor.editing_back());
+        let panel =
+            |layer: &Layer, actor: &Explorer| menu::panel(actor, &layer.life, &Action::default());
+        assert_eq!(panel(&layer, &actor)["lines"], json!(blank));
+        let write = |layer: &mut Layer, actor: &mut Explorer, row, text: &str| -> Result<()> {
+            let request = Action {
+                action: Verb::Write,
+                index: Some(row),
+                text: text.into(),
+                ..Action::default()
+            };
+            let cmd = command(&request, actor, &layer.life, &layer.world)?;
+            layer.life.act(&mut layer.world, actor, aim, false, cmd);
+            Ok(())
+        };
+        for text in [
+            "R".repeat(width + 1),
+            "水".repeat(width + 1),
+            "!".repeat(16),
+        ] {
+            assert!(write(&mut layer, &mut actor, 3, &text).is_err());
+        }
+        assert_eq!(panel(&layer, &actor)["lines"], json!(blank));
+        let wide = "R".repeat(width);
+        for row in 1..=4 {
+            write(&mut layer, &mut actor, row, &wide)?;
+            assert_eq!(panel(&layer, &actor)["lines"][usize::from(row) - 1], wide);
+        }
+        let back = observe(&mut layer, &player);
+        assert_eq!(back["crosshair"]["sign"][2], wide);
+        assert!(!back.to_string().contains("Village"));
+        player.feet[2] = 0.5;
+        player.yaw = 0.;
+        let front = observe(&mut layer, &player);
+        assert_eq!(front["crosshair"]["sign"][0], "Village");
+        assert!(!front.to_string().contains(&wide));
+        // Fifteen characters can fit a suspended board when enough of them are narrow.
+        write(&mut layer, &mut actor, 1, "RRRRR!!!!!!!!!!")?;
+        if width == 10 {
+            let error = write(&mut layer, &mut actor, 1, "RRRRRR!!!!!!!!!").unwrap_err();
+            assert!(error.to_string().contains("too wide"));
+            assert_eq!(panel(&layer, &actor)["lines"][0], "RRRRR!!!!!!!!!!");
+        }
+        for row in 1..=4 {
+            write(&mut layer, &mut actor, row, "")?;
+        }
+        assert_eq!(panel(&layer, &actor)["lines"], json!(blank));
+        assert_eq!(layer.life.furnishings.signs[&p][0], "Village");
+    }
+    Ok(())
+}

@@ -192,12 +192,14 @@ impl MapSheet {
                 let b = (0..HEIGHT)
                     .rev()
                     .map(|y| col.get(lx, y, lz))
-                    // Look through buttons and dry activator rails. A submerged rail
-                    // contributes the surface water over the supporting cell.
+                    // Look through buttons, dry activator rails and iron chains.
+                    // A water source in a rail or chain is still visible.
                     .find_map(|b| match b {
                         Block::Air => None,
                         _ if b.circuit_id() == 77 => None,
-                        _ if b.launch_id() == 211 => b.is_waterlogged().then_some(Block::Water),
+                        _ if matches!(b.launch_id(), 211 | 214) => {
+                            b.is_waterlogged().then_some(Block::Water)
+                        }
                         _ => Some(b),
                     })
                     .unwrap_or_default();
@@ -211,7 +213,9 @@ impl MapSheet {
                     210 => STONE_INK,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
-                    5 | 64 | 72 | 85 | 96 | 107 | 204 | 205 => b.wood_kind().unwrap().ink,
+                    5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {
+                        b.wood_kind().unwrap().ink
+                    }
                     17 | 151..=153 => wood_ink(b),
                     154 | 155 => WOOD_START + 1,
                     156 => 144 + 9,
@@ -505,4 +509,37 @@ fn a_map_distinguishes_end_grain_bark_and_exposed_cherry_wood() {
     // Old survey pixels remain readable even after adding distinct wood colors.
     assert_eq!(ink(17), Some([49, 96, 53]));
     assert_eq!(ink(162), Some([0, 217, 58]));
+}
+
+#[test]
+fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink() {
+    let mut world = World::new(64);
+    let pos = [4, -12];
+    let mut sheet = MapSheet::new(pos);
+    let [x, z] = sheet.coord(pos[0], pos[1]);
+    let i = (z * SIZE + x) as usize;
+    sheet.pixels[i + 8] = 117;
+    world.set(pos[0], 118, pos[1], Block::Stone);
+    let mut survey = |block, expected| {
+        world.set(pos[0], 119, pos[1], block);
+        sheet.visit(&world, pos);
+        assert_eq!(sheet.pixels[i], expected, "{block:?}");
+        assert_eq!(sheet.pixels[i + 8], 117);
+    };
+    for axis in 0..3 {
+        survey(Block::chain(axis, false), 1);
+        survey(Block::chain(axis, true), Block::Water.launch_id() as u8);
+    }
+    for meta in 0..13 {
+        let planks = Block::from_item(5, meta).unwrap();
+        let ink = planks.wood_kind().unwrap().ink;
+        survey(planks, ink);
+        for id in [63, 68, 212, 213] {
+            let b = Block::from_item(id, meta).unwrap();
+            let color = b.wood_kind().unwrap().ink;
+            assert_eq!(color, ink);
+            survey(b, color);
+            survey(b.with_waterlogged(true), color);
+        }
+    }
 }

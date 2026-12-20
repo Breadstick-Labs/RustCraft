@@ -20,6 +20,7 @@ impl Block {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || self.wet_activator()
+            || self.wet_board_or_chain()
             || self.wet_fixture()
             || self.wet_wall()
             || self.wet_root()
@@ -206,8 +207,13 @@ impl World {
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
-        if (block.is_wall() || matches!(block.launch_id(), 85 | 96)) && block.is_waterlogged() {
-            let solid = crate::shape::resolve(block, cell, false, |[x, y, z]| self.get(x, y, z));
+        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214))
+            && block.is_waterlogged()
+        {
+            let solid =
+                crate::shape::resolve(block, cell, block.launch_id() == 213, |[x, y, z]| {
+                    self.get(x, y, z)
+                });
             let local = [x, y, z].map(|n| ((n - n.floor()) * 16.) as u8);
             if solid
                 .parts()

@@ -84,6 +84,19 @@ def quarry_timing(material, variant, tool):
     return levels[variant], speed, collect
 
 
+def fixture_timing(material, tool):
+    if material == 214:
+        hardness = 5
+    elif material in (63, 68, 212, 213):
+        hardness = 1
+    else:
+        hardness = 0.5
+    kind = "_pick" if material in (207, 208, 214) else "_axe"
+    effective = tool.endswith(kind)
+    speed = SPEED[tool.split("_")[0]] if effective else 1
+    return hardness, speed, effective or material != 214
+
+
 def validate_state_times(cases):
     states = cases["state"]
     samples = cases.get("mining_state", {})
@@ -103,13 +116,12 @@ def validate_state_times(cases):
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
             dry = _ground_ticks(state, name, cases["tools"]) if material and not protected else None
-            if material in (72, 206, 207, 208):
-                kind = "_axe" if material in (72, 206) else "_pick"
-                speed = SPEED[name.split("_")[0]] if name.endswith(kind) else 1
-                expect(state, label, hardness=0.5)
-                expect(trial, ref, speed=speed, harvestable=True)
-                if _ticks(0.5, speed, True) != dry:
-                    raise ValueError(f"{ref} switch timing changed")
+            if material in (63, 68, 72, 206, 207, 208, 212, 213, 214):
+                hardness, speed, collect = fixture_timing(material, name)
+                expect(state, label, hardness=hardness)
+                expect(trial, ref, speed=speed, harvestable=collect)
+                if _ticks(hardness, speed, collect) != dry:
+                    raise ValueError(f"{ref} switch, chain or sign timing changed")
             if material in (64, 85, 96, 107, 203, 204, 205):
                 hardness = 3 if material in (64, 96) else 1 if material == 203 else 2
                 tier, _, kind = name.partition("_")

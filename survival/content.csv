@@ -120,3 +120,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 210,Hopper,hopper,hopper,64,0,0
 211,Activator Rail,activator_rail,activator_rail,64,0,0
 408,Minecart with Hopper,,hopper_minecart,1,0,0
+214,Iron Chain,iron_chain,iron_chain,64,0,0
+452,Iron Nugget,,iron_nugget,64,0,0
+600,Hanging Sign,,hanging_sign,16,0,800
+601,Ink Sac,,ink_sac,64,0,0

@@ -55,7 +55,9 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Spider => (52, 16, &[(287, 0, 2), (375, 0, 1)]),
         Creeper => (50, 20, &[(289, 0, 2)]),
         Wolf => (95, 8, &[]),
-        Squid => (94, 10, &[(351, 1, 3)]),
+        // Record black dye separately from raw ink. A measured zero for
+        // the former drop is different from an item we never sampled.
+        Squid => (94, 10, &[(351, 0, 0), (601, 1, 3)]),
         Villager => (120, 20, &[]),
         SnowGolem => (97, 4, &[(332, 0, 15)]),
         Skeleton => (51, 20, &[(262, 0, 2), (352, 0, 2)]),
@@ -362,7 +364,9 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
             assert_eq!(sizes, BTreeSet::from([0]), "{kind:?}");
         }
         assert!(
-            seen.iter().copied().eq(items.iter().map(|entry| entry.0)),
+            seen.iter().copied().eq(items
+                .iter()
+                .filter_map(|&(id, _, max)| (max > 0).then_some(id))),
             "{kind:?}: {seen:?}"
         );
         for &(id, min, max) in items {

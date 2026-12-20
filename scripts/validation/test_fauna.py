@@ -102,3 +102,31 @@ class YieldChecks(TestCase):
         del rows["Mooshroom/3/raw"]
         with self.assertRaisesRegex(ValueError, "coverage"):
             fauna.validate_yields({"farm_yield": rows})
+
+
+class SquidInk(TestCase):
+    def test_both_combat_and_looting_return_unprocessed_ink(self):
+        samples = YieldChecks.fixture()
+        rows = {str(n): dict(entity=94, item=601, samples=65536,
+                            counts=samples[f"Pig/{n}/raw"]["counts"]) for n in range(4)}
+        drop = dict(entity=94, samples=256, items=[601],
+                    bounds={"351": [0, 0], "601": [1, 3]}, offspring=[0, 0])
+        cases = dict(loot=dict(Squid=drop), squid_ink=rows)
+        fauna.validate_squid_ink(cases)
+        for row, field, bad in [
+            (drop, "items", [351]),
+            (drop, "bounds", {"601": [1, 3]}),
+            (drop, "bounds", {"351": [1, 3], "601": [1, 3]}),
+            (drop, "bounds", {"351": [0, 0], "601": [0, 3]}),
+            (rows["0"], "item", 351),
+            (rows["3"], "counts", rows["2"]["counts"]),
+            (rows["1"], "counts", [1, 65535, 0, 0, 0, 0, 0]),
+        ]:
+            old = row[field]
+            row[field] = bad
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                fauna.validate_squid_ink(cases)
+            row[field] = old
+        del rows["3"]
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            fauna.validate_squid_ink(cases)

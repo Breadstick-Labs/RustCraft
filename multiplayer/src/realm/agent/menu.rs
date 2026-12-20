@@ -174,6 +174,14 @@ pub(super) fn click(actor: &Explorer, life: &Life, target: &str) -> Result<Slot>
         .context("Slot is not on the current screen")
 }
 
+// A blank reverse is omitted from the save. The editor still has four empty lines.
+pub(super) fn sign_lines(life: &Life, p: [i32; 3], back: bool) -> [&str; 4] {
+    life.furnishings
+        .signs
+        .face(&p, back)
+        .map_or([""; 4], |lines| lines.each_ref().map(String::as_str))
+}
+
 pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     if palette(actor) {
         let mut result = json!({"screen":"creative","actions":["search","choose","close"]});
@@ -188,7 +196,9 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     let mut result = json!({"cursor":label(actor.pack.cursor)});
     let screen = match actor.station {
         Station::Closed => unreachable!(),
-        Station::Sign(p) => return json!({"screen":"sign","lines":life.furnishings.signs.get(&p)}),
+        Station::Sign(p) => {
+            return json!({"screen":"sign","lines":sign_lines(life, p, actor.editing_back())});
+        }
         Station::Horse(_) => "horse",
         Station::Pack => "inventory",
         Station::Table(_) => "table",

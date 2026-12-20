@@ -58,7 +58,19 @@ impl Desktop {
             return;
         }
         if let Station::Sign(p) = self.explorer.station {
-            if let Some(cmd) = self.inscription.panel(ctx, p, &self.furnishings) {
+            let hanging = self
+                .world
+                .loaded_block(p)
+                .or_else(|| self.world.edited_block(p))
+                .and_then(Block::sign)
+                .is_some_and(|b| b.mount.hanging());
+            if let Some(cmd) = self.inscription.panel(
+                ctx,
+                p,
+                self.explorer.editing_back(),
+                hanging,
+                &self.furnishings,
+            ) {
                 self.input.inventory_action(cmd);
             }
             return;
@@ -69,10 +81,17 @@ impl Desktop {
         let block = target.map_or(Block::Air, |[x, y, z]| self.world.get(x, y, z));
         let mut clue = None;
         if let Some(cell) = &target
-            && let Some(lines) = self.furnishings.signs.get(cell)
+            && let Some(sign) = block.sign()
+            && let Some((lines, dye)) = {
+                let signs = &self.furnishings.signs;
+                let back = sign.back_from(*cell, self.player.feet);
+                signs
+                    .face(cell, back)
+                    .map(|text| (text, signs.dye(cell, back)))
+            }
             && lines.iter().any(|s| !s.is_empty())
         {
-            crate::field_art::read_sign(ctx, lines);
+            crate::field_art::read_sign(ctx, lines, dye);
         } else if matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
             && !self.explorer.pack.items.belt[self.player.slot]

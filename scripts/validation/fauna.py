@@ -86,3 +86,15 @@ def validate_yields(cases):
         if form == "cooked":
             ordinary = rows[f"{kind}/{i}/raw"]
             expect(row, label, counts=ordinary.get("counts"), extra=ordinary.get("extra"))
+
+
+def validate_squid_ink(cases):
+    # Ordinary combat must award the same raw material as the seeded trials.
+    expect(cases.get("loot", {}).get("Squid", {}), "loot/Squid", entity=94, samples=256,
+           items=[601], bounds={"351": [0, 0], "601": [1, 3]}, offspring=[0, 0])
+    rows = cases.get("squid_ink", {})
+    require("squid_ink", rows.keys(), map(str, range(4)))
+    for key, row in rows.items():
+        label = f"squid_ink/{key}"
+        expect(row, label, entity=94, samples=SAMPLES, item=601)
+        _quantity(label, row.get("counts"), (1, 2, 3), BONUS[int(key)])

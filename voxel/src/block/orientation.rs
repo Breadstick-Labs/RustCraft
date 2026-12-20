@@ -219,6 +219,15 @@ impl Block {
         self
     }
     pub fn attached(self, offset: [i32; 3]) -> Option<Self> {
+        if self.chain_axis().is_some() {
+            let axis = match offset {
+                [-1 | 1, 0, 0] => 0,
+                [0, -1 | 1, 0] => 1,
+                [0, 0, -1 | 1] => 2,
+                _ => return None,
+            };
+            return Some(Self::chain(axis, self.is_waterlogged()));
+        }
         if let Some(axis) = offset.iter().position(|&d| d != 0)
             && self.root_axis().is_some()
         {

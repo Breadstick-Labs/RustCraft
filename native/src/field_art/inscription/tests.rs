@@ -6,7 +6,7 @@ const SIGN: Cell = [2, 114, 1];
 fn inscription_keeps_conflicting_drafts_and_times_out_without_repeated_writes() {
     let mut editor = Inscription::default();
     let mut board: [String; 4] = Default::default();
-    editor.sync(SIGN, &board, 0.);
+    editor.sync(SIGN, false, &board, 0.);
     for invalid in ["water\t".to_owned(), "水".repeat(16)] {
         editor.draft[0].clone_from(&invalid);
         assert!(editor.next(&board, 0., true).is_none());
@@ -23,18 +23,18 @@ fn inscription_keeps_conflicting_drafts_and_times_out_without_repeated_writes() 
     };
     assert_eq!(chars, ['水'; 15]);
     assert_eq!(expected, ['\0'; 15]);
-    editor.sync(SIGN, &board, 3.1);
+    editor.sync(SIGN, false, &board, 3.1);
     assert!(editor.retry);
     assert!(editor.next(&board, 3.1, false).is_none());
     board[0] = "New".into();
     board[1] = "New row".into();
-    editor.sync(SIGN, &board, 4.);
+    editor.sync(SIGN, false, &board, 4.);
     editor.finishing = true;
     assert!(editor.next(&board, 4., true).is_none());
     assert_eq!(editor.draft[0], "水".repeat(15));
     assert_eq!(editor.draft[1], board[1]);
     editor.reset();
-    editor.sync(SIGN, &board, 5.);
+    editor.sync(SIGN, false, &board, 5.);
     assert_eq!(editor.draft, board);
     assert!(editor.next(&board, 5., false).is_none());
 }
@@ -57,7 +57,7 @@ fn inscription_done_waits_for_both_lines_before_close() {
                 ..Default::default()
             },
             |ctx| {
-                cmd = cmd.or_else(|| editor.panel(ctx, SIGN, marks));
+                cmd = cmd.or_else(|| editor.panel(ctx, SIGN, false, false, marks));
             },
         );
         for shape in output.shapes {
@@ -146,7 +146,7 @@ fn inscription_escape_keeps_unsaved_text_and_enter_only_commits_one_line() {
                 ..Default::default()
             },
             |ctx| {
-                cmd = cmd.or_else(|| editor.panel(ctx, SIGN, marks));
+                cmd = cmd.or_else(|| editor.panel(ctx, SIGN, false, false, marks));
             },
         );
         cmd
@@ -171,4 +171,124 @@ fn inscription_escape_keeps_unsaved_text_and_enter_only_commits_one_line() {
         frame(&mut editor, &marks, vec![key(Key::Escape)]),
         Some(Command::Close)
     ));
+}
+
+#[test]
+fn reopening_on_the_other_face_has_no_stale_draft_or_pending_write() {
+    let mut editor = Inscription::default();
+    let mut front: [String; 4] = Default::default();
+    front[1] = "Front".into();
+    let mut rear: [String; 4] = Default::default();
+    rear[1] = "Reverse".into();
+    editor.sync(SIGN, false, &front, 0.);
+    editor.draft[0] = "West".into();
+    assert!(matches!(
+        editor.next(&front, 0., true),
+        Some(Command::EditSign { .. })
+    ));
+    editor.sync(SIGN, true, &rear, 0.2);
+    assert_eq!(editor.draft, rear);
+    assert_eq!(editor.original, rear);
+    assert!(editor.pending.is_none());
+    assert!(editor.next(&rear, 4., true).is_none());
+    editor.sync(SIGN, false, &front, 5.);
+    assert_eq!(editor.draft, front);
+}
+
+#[test]
+fn compact_editor_keeps_both_faces_and_narrow_width_feedback_visible() {
+    for size in [egui::vec2(320., 480.), egui::vec2(420., 320.)] {
+        for back in [false, true] {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let ctx = egui::Context::default();
+            let mut editor = Inscription::default();
+            let marks = Furnishings {
+                signs: serde_json::from_value(serde_json::json!([[SIGN,{
+                    "front":["Front", "Needles","!.,:!.,:!.,:!!!","Harbor"],
+                    "back":["Back", "Heading","!.,:!.,:!.,:!!!","Return"],
+                    "dyes":[4,15]
+                }]]))
+                .unwrap(),
+                ..Furnishings::default()
+            };
+            let frame = |editor: &mut Inscription| {
+                let mut readable = std::collections::HashSet::new();
+                for _ in 0..4 {
+                    readable.clear();
+                    let output = ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            ..Default::default()
+                        },
+                        |ctx| {
+                            assert!(editor.panel(ctx, SIGN, back, true, &marks).is_none());
+                        },
+                    );
+                    for shape in output.shapes {
+                        if let egui::Shape::Text(text) = shape.shape {
+                            let rect = text.visual_bounding_rect();
+                            if screen.contains_rect(rect)
+                                && shape.clip_rect.expand(1.).contains_rect(rect)
+                            {
+                                readable.insert(text.galley.text().to_owned());
+                            }
+                        }
+                    }
+                }
+                readable
+            };
+            let shown = frame(&mut editor);
+            for key in [
+                "Line 1",
+                "Line 4",
+                "Save line",
+                "Done",
+                if back {
+                    "Back of hanging sign"
+                } else {
+                    "Edit hanging sign"
+                },
+            ] {
+                assert!(shown.contains(key), "{size:?} {key} {shown:?}");
+            }
+            if size.y > 400. {
+                for key in [
+                    if back { "Back" } else { "Front" },
+                    "!.,:!.,:!.,:!!!",
+                    if back { "Return" } else { "Harbor" },
+                ] {
+                    assert!(shown.contains(key), "{size:?} {key} {shown:?}");
+                }
+            }
+            editor.draft[0] = "ABCDEFGH..!水".to_owned();
+            let shown = frame(&mut editor);
+            assert!(
+                shown.contains("Shorten this line to fit the hanging sign."),
+                "{size:?} {shown:?}"
+            );
+            let lines = marks.signs.face(&SIGN, back).unwrap();
+            assert!(editor.next(lines, 4., true).is_none());
+            assert_eq!(editor.draft[0], "ABCDEFGH..!水");
+            editor.draft[0] = "ABCDEFGH..!!".to_owned();
+            let Some(Command::EditSign {
+                row: 0,
+                text,
+                expected,
+            }) = editor.next(lines, 5., true)
+            else {
+                panic!()
+            };
+            assert!(
+                text.into_iter()
+                    .take_while(|c| *c != '\0')
+                    .eq(editor.draft[0].chars())
+            );
+            assert!(
+                expected
+                    .into_iter()
+                    .take_while(|c| *c != '\0')
+                    .eq(lines[0].chars())
+            );
+        }
+    }
 }

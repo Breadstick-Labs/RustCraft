@@ -7,6 +7,19 @@ import mining
 
 
 class BreakTimes(unittest.TestCase):
+    def test_picking_the_chain_requires_a_pickaxe_but_boards_are_hand_harvestable(self):
+        for item in (63, 68, 212, 213):
+            self.assertEqual(mining.fixture_timing(item, "hand"), (1, 1, True))
+            self.assertEqual(mining.fixture_timing(item, "diamond_axe"), (1, 8, True))
+            self.assertEqual(mining.fixture_timing(item, "diamond_pick"), (1, 1, True))
+        self.assertEqual(mining.fixture_timing(214, "gold_axe"), (5, 1, False))
+        self.assertEqual(mining.fixture_timing(214, "wood_pick"), (5, 2, True))
+        for item in (72, 206):
+            self.assertEqual(mining.fixture_timing(item, "gold_axe"), (0.5, 12, True))
+        for item in (207, 208):
+            self.assertEqual(mining.fixture_timing(item, "hand"), (0.5, 1, True))
+            self.assertEqual(mining.fixture_timing(item, "gold_pick"), (0.5, 12, True))
+
     def test_shoot_does_not_receive_the_stalk_axe_bonus(self):
         tools = {"203": {"ticks": {"gold_axe": 3}}}
         state = dict(material=203, variant=0, name="Bamboo")

@@ -73,7 +73,9 @@ macro_rules! materials {
     };
 }
 
-materials! {
+include!(concat!(env!("OUT_DIR"), "/boards.rs"));
+
+with_boards! {{
     Air = 0,
     Stone = 1,
     Dirt = 3,
@@ -1363,6 +1365,8 @@ materials! {
         WetActiveActivatorRailUpNorth
     ];
 }
+// Future registry entries follow the generated boards here.
+}
 
 mod activator;
 mod bamboo;
@@ -1374,6 +1378,7 @@ mod joinery;
 mod mangrove;
 mod orientation;
 mod quarry;
+pub mod signs;
 mod slabs;
 mod stairs;
 mod switches;
@@ -1601,7 +1606,13 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
-        if matches!(id, 64 | 72 | 85 | 96 | 107 | 206 | 324) {
+        if id == 214 {
+            return (metadata == 0).then_some(Self::IronChain);
+        }
+        if matches!(
+            id,
+            63 | 64 | 68 | 72 | 85 | 96 | 107 | 206 | 212 | 213 | 323 | 324 | 600
+        ) {
             return wood::get(metadata)?.fixture(id);
         }
         let palette = Self::palette(id);
@@ -1629,6 +1640,12 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if let Some(sign) = self.sign() {
+            return sign.kind;
+        }
+        if self.launch_id() == 214 {
+            return 0;
+        }
         if let Some(kind) = self.fixture_kind() {
             return kind;
         }
@@ -1840,7 +1857,7 @@ impl Block {
         !self.is_fluid()
             && !matches!(
                 self.launch_id(),
-                6 | 50 | 59 | 65 | 72 | 158 | 178 | 179 | 180 | 206..=208 | 211
+                6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206..=208 | 211 | 212
             )
             && self != Self::BambooShoot
             && !self.is_open_door()
@@ -1869,8 +1886,6 @@ impl Block {
                     | Self::PumpkinStem
                     | Self::MelonStem
                     | Self::NetherWart
-                    | Self::StandingSign
-                    | Self::WallSign
                     | Self::Lever
                     | Self::StoneButton
                     | Self::SugarCane

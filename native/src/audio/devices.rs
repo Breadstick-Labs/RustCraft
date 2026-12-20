@@ -88,6 +88,13 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
             Sound::Bamboo => (287., -81., 114, 0.45),
             Sound::Nether => (118., -28., 145, 0.55),
         },
+        ChainFall => (817., -111., 163, 0.21),
+        BeamFall(kind) => match kind {
+            Sound::Wood => (194., -65., 161, 0.36),
+            Sound::Cherry => (248., -68., 157, 0.30),
+            Sound::Bamboo => (318., -84., 153, 0.37),
+            Sound::Nether => (135., -35., 179, 0.43),
+        },
         SpeciesDoor(group, open) | SpeciesHatch(group, open) | SpeciesGate(group, open) => {
             // Pair resonance and scrape duration with the panel material.
             let (hz, grain) = match group {
@@ -213,6 +220,11 @@ mod tests {
             WoodFall(Sound::Cherry),
             WoodFall(Sound::Bamboo),
             WoodFall(Sound::Nether),
+            ChainFall,
+            BeamFall(Sound::Wood),
+            BeamFall(Sound::Cherry),
+            BeamFall(Sound::Bamboo),
+            BeamFall(Sound::Nether),
             SpeciesDoor(Sound::Cherry, true),
             SpeciesDoor(Sound::Cherry, false),
             SpeciesGate(Sound::Cherry, true),

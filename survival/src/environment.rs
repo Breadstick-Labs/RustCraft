@@ -315,7 +315,9 @@ impl Environment {
                 }
             }
             // An intact but narrower replacement can lose the mounting face.
-            if old.is_solid() && (!b.is_solid() || old.mining_state() != b.mining_state()) {
+            if (old.is_solid() || old.is_sign() || old.is_open_trapdoor() || old.is_open_door())
+                && (!b.is_solid() || old.mining_state() != b.mining_state())
+            {
                 self.lost_supports.push(p);
             }
             if (b.is_water() && washable(old))
@@ -720,23 +722,25 @@ impl Environment {
             }
             return;
         }
-        if block.launch_id() == 171 || block.stalk().is_some() {
-            // Only recheck hot rugs and stalks beside lava.
-            let top = add(p, [0, 1, 0]);
-            if get(w, top) == Block::Air
-                && SIDES
-                    .into_iter()
-                    .chain([[0, -1, 0]])
-                    .any(|d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
-            {
-                let r = Self::fire_roll(w, t, p);
-                if r % 12 < 2
-                    && self.weather.precipitation_from(w, top) != Some(Precipitation::Rain)
-                {
-                    self.set(w, t, top, Block::Fire);
-                } else {
-                    self.pending.schedule(t + 30 + r % 10, p);
-                }
+        // Sign wood can expose nearby air to a spark without becoming
+        // fire fuel. A hanging sign's ceiling can occupy the cell above it.
+        let sign = block.is_sign() && !block.nether_wood() && !block.is_waterlogged();
+        if (sign || block.launch_id() == 171 || block.stalk().is_some())
+            && SIDES
+                .into_iter()
+                .chain([[0, -1, 0]])
+                .any(|d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+            && let Some(site) = std::iter::once([0, 1, 0])
+                .chain(SIDES.into_iter().filter(|_| sign))
+                .map(|d| add(p, d))
+                .find(|&q| matches!(get(w, q), Block::Air | Block::Fire))
+            && get(w, site) == Block::Air
+        {
+            let r = Self::fire_roll(w, t, p);
+            if r % 12 < 2 && self.weather.precipitation_from(w, site) != Some(Precipitation::Rain) {
+                self.set(w, t, site, Block::Fire);
+            } else {
+                self.pending.schedule(t + 30 + r % 10, p);
             }
         }
         if !plant_supported(w, p, block) {
@@ -762,6 +766,43 @@ pub(crate) fn mix(mut x: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hot_signs_can_start_a_flame_but_never_feed_one() {
+        let mut w = World::new(65);
+        let p = [15, 116, 0];
+        let top = add(p, [0, 1, 0]);
+        let side = add(p, [1, 0, 0]);
+        let roll = (1..1000)
+            .find(|t| Environment::fire_roll(&w, *t, p) % 12 < 2)
+            .unwrap();
+        for &b in Block::ALL.iter().filter(|b| b.is_sign()) {
+            let mut env = Environment::default();
+            let board = b.sign().unwrap();
+            let ceiling = board.mount.hanging() && !board.mount.side();
+            let site = if ceiling { side } else { top };
+            w.set(15, 116, 0, b);
+            w.set(15, 117, 0, if ceiling { Block::Stone } else { Block::Air });
+            w.set(16, 116, 0, Block::Air);
+            w.set(14, 116, 0, Block::Air);
+            env.update(&mut w, roll, p, FarmOccupants::default());
+            assert_eq!(get(&mut w, site), Block::Air);
+            for lava in [Block::Lava, Block::FlowingLava] {
+                w.set(14, 116, 0, lava);
+                env.update(&mut w, roll, p, FarmOccupants::default());
+                let hot = !board.wet && !matches!(board.kind, 10 | 11);
+                assert_eq!(get(&mut w, site) == Block::Fire, hot, "{b:?}");
+                assert_eq!(get(&mut w, p), b);
+                w.set(site[0], site[1], site[2], Block::Air);
+            }
+            w.set(16, 115, 0, Block::Netherrack);
+            w.set(16, 116, 0, Block::Fire);
+            for t in 0..18 {
+                env.burn(&mut w, t, side);
+            }
+            assert_eq!(get(&mut w, p), b);
+        }
+    }
+
     #[test]
     fn only_dry_wood_and_wool_shapes_feed_a_neighboring_flame() {
         let mut w = World::new(65);

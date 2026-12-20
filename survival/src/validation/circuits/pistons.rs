@@ -69,7 +69,9 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 117
             | 119
             | 120
-            | 210 => ("stop", b, Air, b),
+            | 210
+            | 212
+            | 213 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
             _ if b.is_waterlogged() => {
                 let dry = b.with_waterlogged(false);
@@ -84,7 +86,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             "{b:?} push"
         );
         let effects = m.take_effects();
-        if response == "displace" || b.is_waterlogged() {
+        if response == "displace" || b.is_waterlogged() && response == "move" {
             assert_eq!(
                 effects,
                 [Effect::PistonDisplaced {

@@ -159,6 +159,7 @@ pub enum ItemSet {
     Stillroom,
     Switches,
     Garden,
+    Hoppers,
     #[default]
     Current,
 }
@@ -168,6 +169,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
@@ -183,17 +185,17 @@ impl ItemSet {
     }
 
     pub fn supports_gardens(self) -> bool {
-        matches!(self, Self::Current | Self::Garden)
+        matches!(self, Self::Current | Self::Hoppers | Self::Garden)
     }
 
     pub fn supports_hoppers(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Hoppers)
     }
 
     pub fn supports_stands(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Garden | Self::Switches | Self::Stillroom
+            Self::Current | Self::Hoppers | Self::Garden | Self::Switches | Self::Stillroom
         )
     }
 
@@ -201,6 +203,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
@@ -213,6 +216,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
@@ -228,6 +232,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Hoppers
                 | Self::Garden
                 | Self::Switches
                 | Self::Stillroom
@@ -241,18 +246,32 @@ impl ItemSet {
     pub fn supports_joinery(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Garden | Self::Switches | Self::Stillroom | Self::Joinery
+            Self::Current
+                | Self::Hoppers
+                | Self::Garden
+                | Self::Switches
+                | Self::Stillroom
+                | Self::Joinery
         )
     }
 
     pub fn supports_switches(self) -> bool {
-        matches!(self, Self::Current | Self::Garden | Self::Switches)
+        matches!(
+            self,
+            Self::Current | Self::Hoppers | Self::Garden | Self::Switches
+        )
     }
 
-    /// Earlier visitors can move individual oak doors in old worlds.
+    pub fn supports_inscriptions(self) -> bool {
+        matches!(self, Self::Current)
+    }
+
+    /// Earlier visitors can move single oak doors and signs in old worlds.
     /// Bound the host's merge, pickup and palette paths to the same count.
     pub fn limit(self, def: &crate::ItemDef) -> u8 {
-        if def.id == 324 && !self.supports_joinery() {
+        if (def.id == 324 && !self.supports_joinery())
+            || (def.id == 323 && !self.supports_inscriptions())
+        {
             1
         } else {
             def.limit
@@ -260,7 +279,9 @@ impl ItemSet {
     }
     pub fn palette(self, index: usize) -> Option<Stack> {
         let mut stack = crate::creative::stack(index)?;
-        if stack.id == 324 && !self.supports_joinery() {
+        if (stack.id == 324 && !self.supports_joinery())
+            || (stack.id == 323 && !self.supports_inscriptions())
+        {
             stack.count = 1;
         }
         self.allows(stack).then_some(stack)
@@ -268,6 +289,8 @@ impl ItemSet {
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.is_inscription_addition() => false,
+            Self::Hoppers => true,
             _ if stack.is_hopper_item() => false,
             Self::Garden => true,
             _ if stack.is_garden() => false,
@@ -311,6 +334,13 @@ impl Stack {
         } else {
             meta
         }
+    }
+
+    /// A lone blank oak sign can still pass through an old inventory.
+    /// Even an oak stack needs a guard once it contains multiple signs.
+    pub const fn is_inscription_addition(self) -> bool {
+        matches!(self.id, 214 | 452 | 600 | 601)
+            || self.id == 323 && (self.meta != 0 || self.count > 1)
     }
 
     /// Preserve the historic oak pressure plate and guard later controls.
@@ -371,7 +401,11 @@ impl Stack {
     // Cart cargo started carrying an identity list with joinery.
     // Keep earlier cart formats intact while sharing the newer guards.
     pub(crate) const fn guarded_cart_item(self) -> bool {
-        self.is_joinery() || self.is_switch_addition() || self.is_garden() || self.is_hopper_item()
+        self.is_joinery()
+            || self.is_switch_addition()
+            || self.is_garden()
+            || self.is_hopper_item()
+            || self.is_inscription_addition()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -432,10 +466,12 @@ impl Stack {
         match (self.id, self.meta) {
             (44, 2) => 150,
             // Species can disallow burning. Each item definition supplies the duration.
-            (5 | 17 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=206 | 324, _)
-                if !rustcraft_voxel::Block::from_item(self.id, self.meta)
-                    .and_then(|b| b.wood_kind())
-                    .is_some_and(|k| k.burns()) =>
+            (
+                5 | 17 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=206 | 323 | 324 | 600,
+                _,
+            ) if !rustcraft_voxel::Block::from_item(self.id, self.meta)
+                .and_then(|b| b.wood_kind())
+                .is_some_and(|k| k.burns()) =>
             {
                 0
             }
@@ -465,13 +501,14 @@ impl Stack {
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (!matches!(
                 self.id,
-                64 | 210 | 211 | 388 | 408 | 560 | crate::fish::REEF..=crate::fish::PUFFER
+                63 | 64 | 68 | 210 | 211 | 388 | 408 | 452 | 560 | 601 | crate::fish::REEF
+                    ..=crate::fish::PUFFER
             ) || self.meta == 0)
             && (!matches!(
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 324)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214 | 323 | 324 | 600)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

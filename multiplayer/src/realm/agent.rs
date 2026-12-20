@@ -17,7 +17,12 @@ fn playing(actor: &Explorer) -> bool {
         && matches!(actor.station, Station::Closed)
 }
 
-fn command(a: &Action, actor: &Explorer, life: &Life) -> Result<Option<Command>> {
+fn command(
+    a: &Action,
+    actor: &Explorer,
+    life: &Life,
+    world: &super::World,
+) -> Result<Option<Command>> {
     use Verb::*;
     let creative = actor.mode == Mode::Creative;
     let index = a.index.unwrap_or_default();
@@ -104,10 +109,21 @@ fn command(a: &Action, actor: &Explorer, life: &Life) -> Result<Option<Command>>
                     .enchant_command(index as u8 - 1, actor.pack.cursor),
             )
         }
-        Write if matches!(actor.station, Station::Sign(_)) => {
+        Write => {
+            let Station::Sign(p) = actor.station else {
+                anyhow::bail!("Open a sign first")
+            };
             ensure!(
                 (1..=4).contains(&index) && a.text.chars().count() <= 15,
                 "Choose sign line 1..4, at most 15 characters"
+            );
+            let board = world
+                .loaded_block(p)
+                .and_then(|b| b.sign())
+                .context("This sign is no longer available")?;
+            ensure!(
+                rustcraft_survival::furnishings::Signs::fits(&a.text, board.mount.hanging()),
+                "This line is too wide for the sign. Use fewer or narrower letters."
             );
             let mut line = ['\0'; 15];
             for (out, c) in line.iter_mut().zip(a.text.chars()) {
@@ -132,7 +148,7 @@ impl Realm {
         let mut player = p.player;
         let mut cmd = None;
         if n == 0 {
-            cmd = command(a, actor, &layer.life)?;
+            cmd = command(a, actor, &layer.life, &layer.world)?;
             player.yaw = (player.yaw + a.turn.to_radians()).rem_euclid(std::f32::consts::TAU);
             player.pitch = (player.pitch + a.tilt.to_radians()).clamp(-1.54, 1.54);
             if let Some(slot) = a.slot {

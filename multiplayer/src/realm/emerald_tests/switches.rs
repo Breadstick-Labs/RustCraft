@@ -62,7 +62,7 @@ async fn old_peers_see_read_only_controls_on_both_transports() -> Result<()> {
     let check = |frame: &Frame, expected: ItemSet| {
         assert_eq!(frame.explorer.item_set, expected);
         for (i, b) in cells.into_iter().enumerate() {
-            let seen = if matches!(expected, ItemSet::Current | ItemSet::Switches) {
+            let seen = if expected.supports_switches() {
                 b
             } else {
                 b.old_switch(true).unwrap_or(b)

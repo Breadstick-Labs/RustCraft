@@ -2,6 +2,7 @@
 use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
+    write_boards();
     println!("cargo:rerun-if-changed=garden.csv");
     let data = fs::read_to_string("garden.csv").expect("read garden materials");
     let mut lines = data.lines();
@@ -41,4 +42,73 @@ fn main() {
         ),
     )
     .expect("write garden materials");
+}
+
+// One slot per saved pose. These lists are a file format: never reorder,
+// and put later materials after the entire group in block.rs.
+
+const WOODS: [&str; 13] = [
+    "Oak", "Spruce", "Birch", "Jungle", "Acacia", "DarkOak", "Mangrove", "Cherry", "PaleOak",
+    "Poplar", "Crimson", "Warped", "Bamboo",
+];
+const TURNS: [&str; 16] = [
+    "S", "Ssw", "Sw", "Wsw", "W", "Wnw", "Nw", "Nnw", "N", "Nne", "Ne", "Ene", "E", "Ese", "Se",
+    "Sse",
+];
+const WALL: [&str; 4] = ["N", "E", "S", "W"];
+
+// The first dry block is also the canonical material. The oak post and
+// oak wall board already have IDs, so only emit their other poses here.
+fn append(out: &mut String, name: &str, id: Option<u16>, mounts: &[&str], directions: &[&str]) {
+    let mut names = Vec::new();
+    for kind in WOODS {
+        for mount in mounts {
+            for (i, turn) in directions.iter().enumerate() {
+                let angle = if i == 0 { "" } else { turn };
+                let pose = format!("{kind}{mount}{angle}");
+                names.push(pose.clone());
+                names.push(format!("Wet{pose}"));
+            }
+        }
+    }
+    if let Some(id) = id {
+        assert_eq!(names[0], name);
+        writeln!(out, "{name} = {id} => [];").unwrap();
+    }
+    write!(out, "{} = {name} => [{}]", names[1], names[2..].join(",")).unwrap();
+}
+
+fn write_boards() {
+    println!("cargo:rerun-if-changed=build.rs");
+    let mut out = String::from(
+        "macro_rules! with_boards {
+            ({ $($prior:tt)* } $($later:tt)*) => { materials! { $($prior)*
+              IronChain = 214 => [];
+              WetIronChain = IronChain => [IronChainX, WetIronChainX, IronChainZ, WetIronChainZ];",
+    );
+    append(
+        &mut out,
+        "OakHangingSign",
+        Some(212),
+        &["HangingSign", "TiedHangingSign"],
+        &TURNS,
+    );
+    out.push(';');
+    append(
+        &mut out,
+        "OakWallHangingSign",
+        Some(213),
+        &["WallHangingSign"],
+        &WALL,
+    );
+    out.push(',');
+    append(&mut out, "StandingSign", None, &["Sign"], &TURNS);
+    out.push(',');
+    append(&mut out, "WallSign", None, &["WallSign"], &WALL);
+    out.push_str("; $($later)* } }; }");
+    fs::write(
+        std::path::Path::new(&env::var_os("OUT_DIR").unwrap()).join("boards.rs"),
+        out,
+    )
+    .unwrap();
 }

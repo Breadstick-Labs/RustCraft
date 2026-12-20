@@ -302,6 +302,15 @@ fn detail(
             if let Some(stack) = diagram(ui, plan, page.uses) {
                 link = Some(stack);
             }
+            if !page.uses {
+                let tip=match plan.output.id {
+                    323 => Some("Place on top for a post or on a side for a wall sign. Use the face you want to edit. Done saves all lines. Use a dye on the writing to color that face."),
+                    600 => Some("Strip the wood with an axe. Hang the sign under a block or on a wall. Sneak while placing under a ceiling to tie the chains together. Use either face to edit. Dye colors one side at a time."),
+                    351 if plan.output.meta == 0 => Some("Squid drop ink sacs. Craft a sac into black dye, then use the dye to turn colored writing black."),
+                    _=>None,
+                };
+                if let Some(tip)=tip { ui.colored_label(crate::game_app::HINT, tip); }
+            }
             ui.add_space(4.);
             for (ingredient, count) in plan.ingredients() {
                 let pack = &actor.pack;
