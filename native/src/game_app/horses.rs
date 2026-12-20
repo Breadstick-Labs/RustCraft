@@ -36,7 +36,7 @@ fn prompt(
         "Wild horse"
     };
     let line = match stack.map(|s| s.id) {
-        Some(260 | 296 | 322 | 353) => format!("{use_item} to feed"),
+        Some(id) if Creature::Horse.accepts_food(id) => format!("{use_item} to feed"),
         Some(383) if stack.is_some_and(|s| s.meta == 100) => format!("{use_item} for a foal"),
         _ if young => "Feed to help it grow".to_owned(),
         _ if h.rider.is_some() => "Occupied".to_owned(),
@@ -100,6 +100,8 @@ impl Desktop {
 
 #[test]
 fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
+    use rustcraft_survival::alchemy::{CARROT, GOLDEN_CARROT};
+
     let mut h = Appearance {
         id: 3,
         tack: Default::default(),
@@ -112,11 +114,14 @@ fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
     };
     assert!(prompt(&h, 21, false, None, false).0.contains("taming"));
     assert!(prompt(&h, 21, true, None, false).0.contains("Foal"));
-    assert!(
-        prompt(&h, 21, false, Some(Stack::one(260)), true)
-            .0
-            .contains("Tap Use")
-    );
+    for id in [CARROT, GOLDEN_CARROT, 260, 296, 322, 353] {
+        for young in [false, true] {
+            for (touch, action) in [(false, "Right-click to feed"), (true, "Tap Use to feed")] {
+                let (label, _) = prompt(&h, 21, young, Some(Stack::one(id)), touch);
+                assert!(label.contains(action), "{id} {label}");
+            }
+        }
+    }
     h.rider = Some(0);
     assert!(prompt(&h, 25, false, None, false).0.contains("Stay aboard"));
     h.tame = true;

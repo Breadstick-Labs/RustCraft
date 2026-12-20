@@ -30,16 +30,18 @@ Combine leather horse armor with dyes in a crafting grid. Each occupied dye slot
 
 ## Food and foals
 
-Aim at the horse and use sugar, wheat, an apple or a golden apple. Food can heal the horse and shorten a foal’s growing time. A horse that needs none of these benefits may leave the food in your hand.
+Aim at the horse and use one of the foods below. Food can heal the horse and shorten a foal’s growing time. A horse that needs none of these benefits may leave the food in your hand.
 
 | Food | Health restored | Time saved as a foal |
 | --- | ---: | ---: |
 | Sugar | 1 | 30 seconds |
 | Wheat | 2 | 20 seconds |
 | Apple | 3 | 1 minute |
+| Carrot | 3 | 1 minute |
+| Golden carrot | 4 | 1 minute |
 | Golden apple | 10 | 4 minutes |
 
-Give one golden apple each to two nearby, unoccupied tame adults. Leave room beside the pair for the foal. The parents need five minutes before breeding again. A foal takes 20 minutes of simulation time to grow without extra food. Leave room for its wider adult body. Wait until it grows up before taming, riding or fitting gear.
+Give each of two nearby, unoccupied tame adults a golden apple or a golden carrot. Leave room beside the pair for the foal. The parents need five minutes before breeding again. A foal takes 20 minutes of simulation time to grow without extra food. Leave room for its wider adult body. Wait until it grows up before taming, riding or fitting gear.
 
 In Creative, **Horse Spawn Egg** places a wild adult on open ground. Use it on an existing horse to add a foal. Use it on a spawner to assign horses to the cage. Give the cage light, grass and plenty of space.
 
