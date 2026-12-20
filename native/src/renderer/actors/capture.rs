@@ -130,6 +130,9 @@ impl Actors {
         for (_, model) in spawners::nearby(&frame) {
             self.herd(device, model);
         }
+        // A returning tropical pattern must rejoin the draw order on the
+        // same frame as in uninterrupted playback.
+        self.retain_models();
     }
 
     // Sample movement exactly once. A pack wipe can draw this pose twice.

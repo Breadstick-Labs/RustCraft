@@ -721,7 +721,7 @@ impl Actors {
         instance.previous
     }
 
-    fn upload_instances(&mut self, queue: &wgpu::Queue) {
+    fn retain_models(&mut self) {
         // Retain custom colors and tropical patterns only while visible.
         // Loading another reef must not keep the last school on the GPU.
         self.creature_models.retain(|key, herd| {
@@ -731,6 +731,10 @@ impl Actors {
         if let Some(order) = &mut self.capture_order {
             order.retain(|key| self.creature_models.contains_key(key));
         }
+    }
+
+    fn upload_instances(&mut self, queue: &wgpu::Queue) {
+        self.retain_models();
         self.staging.clear();
         for herd in self.creature_models.values_mut() {
             let first = self.staging.len() as u32;

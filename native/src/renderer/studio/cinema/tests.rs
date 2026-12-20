@@ -1039,6 +1039,53 @@ fn studio_does_not_lose_a_cage_to_nearer_models_outside_the_view() -> Result<()>
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn seeking_past_a_hidden_fish_matches_playback_when_it_returns() -> Result<()> {
+    let mut source = String::from(
+        "film 1
+size 320 180
+shot Reef 4
+world 73 8 95 8 1
+stage meadow 6 6
+camera 1.3,1,0 | 0,1,0 | 28
+mob red TropicalFish pattern Blockfish base 14 accent 14
+pose red 0,0.8,0
+at 1 show red off
+at 2 show red on
+",
+    );
+    // IDs 1 and 21 have the same swimming phase. Their surfaces coincide,
+    // so a change in draw order would change the visible color.
+    for n in 2..=20 {
+        source += &format!("mob gap{n} Cow\npose gap{n} 0,0,0\nshow gap{n} off\n");
+    }
+    source += "mob blue TropicalFish pattern Blockfish base 11 accent 11
+pose blue 0,0.8,0
+show blue off
+at 1 show blue on
+";
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let art = Art::default();
+    for cue in ["", "pack storybook", "at 1 pack storybook left 2"] {
+        let film = Script::compile(&format!("{source}{cue}"), art.look, &Library::default())?;
+        let mut reader = worker::Reader::new(state.clone(), film.size, &art)?;
+        let mut seek = |n| reader.seek_checked(&film, n, &mut || Ok(()));
+        let red = seek(0)?;
+        let blue = seek(1)?;
+        ensure!(red.image != blue.image, "fish colors must be visible");
+        let linear = seek(2)?;
+        // Seeking to an earlier output restarts the shot at frame zero.
+        let direct = seek(2)?;
+        assert_eq!(linear.digest, direct.digest);
+        ensure!(
+            linear.image == direct.image,
+            "fish order changed on seek with {cue:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn pack_changes_match_two_full_renders_playback_and_backward_seeks() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let base = "film 1
