@@ -7,7 +7,7 @@ struct View {
     light: vec4<f32>,      // source center, presence
     realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
     range_data: vec4<f32>, // view distance, actor interpolation, camera medium, cloud and night vision flags
-    box_min: vec4<f32>,    // picking bounds in world space
+    box_min: vec4<f32>,    // world bounds, or local XZ for a sign
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
 };
@@ -722,12 +722,24 @@ fn edge_corner(axis: u32, corner: vec3<f32>) -> vec3<f32> {
     return corner;
 }
 
+// Only signs have local XZ bounds. Rotate around the center
+// of the cell with the same right vector as the writing surface.
+fn outline_point(p: vec3<f32>) -> vec3<f32> {
+    if camera.box_min.w < 1. || camera.box_max.w < 1. {
+        let normal = vec2(camera.box_min.w, camera.box_max.w);
+        let right = vec2(normal.y, -normal.x);
+        let xz = camera.selection.xz + 0.5 + right * p.x + normal * p.z;
+        return vec3(xz.x, p.y, xz.y);
+    }
+    return p;
+}
+
 // Depth-tested strips. Offset after projection so the line keeps
 // its width at arm's length and across the room, including around cutouts.
 @vertex
 fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
     let edge = vertex / 6u;
-    let axis = edge / 4u;
+    let axis = (edge % 12u) / 4u;
     let sides = vec2(f32(edge & 1u), f32((edge >> 1u) & 1u));
     var start = edge_corner(axis, vec3(0., sides));
     var finish = edge_corner(axis, vec3(1., sides));
@@ -744,10 +756,18 @@ fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4
         start = edge_corner(direction, point * 0.5);
         finish = edge_corner(direction, (point + vec3(1., 0., 0.)) * 0.5);
     }
-    let low = camera.box_min.xyz - 0.002;
-    let high = camera.box_max.xyz + 0.002;
-    var a = project_world(mix(low, high, start));
-    var b = project_world(mix(low, high, finish));
+    var low = camera.box_min.xyz;
+    var high = camera.box_max.xyz;
+    if edge >= 12u && camera.box_min.w <= 1. {
+        // Only bracket signs draw a second box. The beam spans the cell
+        // and is four sixteenths deep, independent of the writing surface.
+        low = vec3(-0.5, high.y, -0.125);
+        high = vec3(0.5, camera.selection.y + 1., 0.125);
+    }
+    low -= 0.002;
+    high += 0.002;
+    var a = project_world(outline_point(mix(low, high, start)));
+    var b = project_world(outline_point(mix(low, high, finish)));
     // Clip segments that straddle the eye before taking the perspective divide.
     if a.w < 0.05 && b.w < 0.05 {
         return vec4(0., 0., -1., 1.);

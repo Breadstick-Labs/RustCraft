@@ -590,14 +590,16 @@ impl Desktop {
                         return Some(Selection::stairs(at, mask));
                     }
                 }
-                if let Some(stair) = self.world.get(cell[0], cell[1], cell[2]).stair() {
+                let block = self.world.get(cell[0], cell[1], cell[2]);
+                if let Some(stair) = block.stair() {
                     let neighbors = rustcraft_voxel::shape::horizontal(cell, |[x, y, z]| {
                         self.world.get(x, y, z)
                     });
                     return Some(Selection::stairs(cell, stair.octants(neighbors)));
                 }
-                rustcraft_voxel::player::selection_bounds(&mut self.world, cell)
-                    .map(|bounds| Selection::single(cell, bounds))
+                rustcraft_voxel::player::selection_bounds(&mut self.world, cell).map(|bounds| {
+                    Selection::for_block(cell, bounds, self.furnishings.board(cell, block))
+                })
             }),
         };
         ctx.layer_painter(egui::LayerId::background())

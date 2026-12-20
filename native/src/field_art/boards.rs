@@ -8,6 +8,17 @@ use rustcraft_voxel::{
     wood,
 };
 
+pub(crate) const WALL_INSET: f32 = 0.44;
+
+/// Horizontal half extents used by both the board rim and the focus box.
+pub(crate) fn board_trim(mount: Mount) -> [f32; 2] {
+    if mount.hanging() {
+        [0.434, 0.055]
+    } else {
+        [0.46, 0.043]
+    }
+}
+
 /// Keep the board's pale center readable on dark timber. Match the
 /// standing and wall oak trim on historical builds.
 pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board: Board) {
@@ -31,11 +42,12 @@ pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board
         face.map(|v| 0.16 + 0.84 * v)
     };
     let joint = shade([0.57, 0.37, 0.21], 0.86);
+    let [width, depth] = board_trim(board.mount);
     if board.mount.hanging() {
         for (at, half, color) in [
             ([0., 0.31, 0.], [0.428, 0.272, 0.052], face),
-            ([0., 0.04, 0.], [0.434, 0.022, 0.055], trim),
-            ([0., 0.58, 0.], [0.434, 0.022, 0.055], rim),
+            ([0., 0.04, 0.], [width, 0.022, depth], trim),
+            ([0., 0.58, 0.], [width, 0.022, depth], rim),
             ([0., 0.31, 0.], [0.43, 0.008, 0.055], joint),
         ] {
             cuboid(vertices, base.to_array(), yaw, at, half, color);
@@ -66,8 +78,8 @@ pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board
     // Tuck the pale writing surface inside the trim so their end faces
     // never coincide. The joint between lines two and three ends at the pegs.
     part([0., 0.65, 0.], [0.457, 0.218, 0.041], face);
-    part([0., 0.44, 0.], [0.46, 0.02, 0.043], trim);
-    part([0., 0.859, 0.], [0.46, 0.021, 0.043], rim);
+    part([0., 0.44, 0.], [width, 0.02, depth], trim);
+    part([0., 0.859, 0.], [width, 0.021, depth], rim);
     part([0., 0.645, 0.], [0.437, 0.008, 0.043], joint);
     for x in [-0.437, 0.437] {
         part([x, 0.645, 0.], [0.016, 0.018, 0.045], [0.25, 0.23, 0.22]);
@@ -156,7 +168,12 @@ pub(super) fn append(
         let normal = Vec3::from(board.normal());
         let wall = board.mount == Mount::Wall;
         let foot = Vec3::from(p.map(|v| v as f32)) + Vec3::new(0.5, 0., 0.5);
-        let base = foot - if wall { normal * 0.44 } else { Vec3::ZERO };
+        let base = foot
+            - if wall {
+                normal * WALL_INSET
+            } else {
+                Vec3::ZERO
+            };
         let start = vertices.len();
         sign_board(vertices, base, (-normal.x).atan2(normal.z), board);
         let back = board.back_from(*p, viewer);

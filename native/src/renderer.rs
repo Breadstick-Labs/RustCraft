@@ -223,6 +223,7 @@ pub struct Selection {
     cell: [i32; 3],
     bounds: rustcraft_voxel::shape::Bounds,
     octants: u8,
+    board: Option<rustcraft_voxel::signs::Board>,
 }
 
 impl Selection {
@@ -231,6 +232,34 @@ impl Selection {
             cell,
             bounds,
             octants: 0,
+            board: None,
+        }
+    }
+
+    /// A world-aligned box around a diagonal sign can put its nearest
+    /// edge across the writing. Keep the picking shape in the voxel layer.
+    pub fn for_block(
+        cell: [i32; 3],
+        bounds: rustcraft_voxel::shape::Bounds,
+        board: Option<rustcraft_voxel::signs::Board>,
+    ) -> Self {
+        Self {
+            board,
+            ..Self::single(cell, bounds)
+        }
+    }
+
+    fn edge_count(self) -> u32 {
+        if self.octants != 0 {
+            54
+        } else if self
+            .board
+            .is_some_and(|b| b.mount == rustcraft_voxel::signs::Mount::Bracket)
+        {
+            // The thick wooden beam above the thin board has its own box.
+            24
+        } else {
+            12
         }
     }
 
@@ -242,6 +271,7 @@ impl Selection {
                 max: [16; 3],
             },
             octants,
+            board: None,
         }
     }
 }
@@ -378,7 +408,7 @@ impl Landscape {
         gpu.actors.draw_contours(pass, &gpu.pipelines);
         if let Some(selection) = self.target {
             pass.set_pipeline(&gpu.pipelines.outline);
-            let edges = if selection.octants == 0 { 12 } else { 54 };
+            let edges = selection.edge_count();
             pass.draw(0..edges * 6, 0..1);
         }
         self.draw_hand(gpu, pass);

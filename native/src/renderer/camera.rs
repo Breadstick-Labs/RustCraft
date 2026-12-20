@@ -11,6 +11,7 @@ pub(super) struct CameraUniform {
     eye: [f32; 4],
     // The W lanes of selection, box_min, box_max are zero for no
     // target, one for an ordinary box, or the X/Y/Z stair edge masks.
+    // Signs have (1, normal.x, normal.z) with unit normal.
     selection: [f32; 4],
     light: [f32; 4],
     realm: [f32; 4],
@@ -53,6 +54,7 @@ impl CameraUniform {
                 cell,
                 bounds,
                 octants,
+                board,
             } = target;
             let origin = glam::Vec3::from(cell.map(|v| v as f32));
             let point = |p: [u8; 3]| {
@@ -67,7 +69,25 @@ impl CameraUniform {
             ];
             // These three fields are presence flags on ordinary boxes.
             // Each 18-bit edge mask fits exactly in a positive f32.
-            if octants != 0 {
+            if let Some(board) = board {
+                // Keep height in world space. Rotate the local horizontal
+                // bounds in the outline shader using the writing normal.
+                let [x, _, z] = board.normal();
+                let [half, depth] = crate::field_art::board_trim(board.mount);
+                use rustcraft_voxel::signs::Mount;
+                let offset = if board.mount == Mount::Wall {
+                    -crate::field_art::WALL_INSET
+                } else {
+                    0.
+                };
+                let top = if board.mount == Mount::Bracket {
+                    origin.y + 0.875
+                } else {
+                    result[2][1]
+                };
+                result[1] = [-half, result[1][1], offset - depth, x];
+                result[2] = [half, top, offset + depth, z];
+            } else if octants != 0 {
                 for (lane, bits) in result.iter_mut().zip(stair_edges(octants)) {
                     debug_assert!(bits > 1);
                     lane[3] = bits as f32;
@@ -252,6 +272,51 @@ mod tests {
             stair_edges(0x7f).map(|v| v as f32)
         );
         assert_eq!(stairs.realm[3], scene.damage);
+        use rustcraft_voxel::signs::Mount;
+        let mut checked = 0;
+        let mut furnishings = rustcraft_survival::furnishings::Furnishings::default();
+        let cell = [5, -2, -1];
+        let bounds = rustcraft_voxel::shape::Bounds {
+            min: [0; 3],
+            max: [16; 3],
+        };
+        for &block in rustcraft_voxel::Block::ALL {
+            let Some(board) = block.sign() else {
+                continue;
+            };
+            let target =
+                crate::renderer::Selection::for_block(cell, bounds, furnishings.board(cell, block));
+            scene.target = Some(target);
+            let view = CameraUniform::new(&scene, 1.);
+            assert_eq!(view.selection, [5., -2., -1., 1.]);
+            let [x, _, z] = board.normal();
+            let [half, depth] = if board.mount.hanging() {
+                [0.434, 0.055]
+            } else {
+                [0.46, 0.043]
+            };
+            let offset = if board.mount == Mount::Wall {
+                -0.44
+            } else {
+                0.
+            };
+            let bracket = board.mount == Mount::Bracket;
+            let top = if bracket { -1.125 } else { -1. };
+            assert!(x < 1. || z < 1.);
+            assert_eq!(target.edge_count(), if bracket { 24 } else { 12 });
+            assert_eq!(view.box_min, [-half, -2., offset - depth, x]);
+            assert_eq!(view.box_max, [half, top, offset + depth, z]);
+            checked += 1;
+        }
+        assert_eq!(checked, rustcraft_voxel::wood::ALL.len() * 56 * 2);
+
+        // Original oak wall signs store their support outside the terrain.
+        furnishings.attachments.insert(cell, [4, -2, -1]);
+        let east = furnishings.board(cell, rustcraft_voxel::Block::WallSign);
+        scene.target = Some(crate::renderer::Selection::for_block(cell, bounds, east));
+        let view = CameraUniform::new(&scene, 1.);
+        assert_eq!(view.box_min, [-0.46, -2., -0.44 - 0.043, 1.]);
+        assert_eq!(view.box_max, [0.46, -1., -0.44 + 0.043, 0.]);
         scene.target = None;
         let camera = CameraUniform::new(&scene, 1.);
         assert_eq!(camera.selection, [0.; 4]);

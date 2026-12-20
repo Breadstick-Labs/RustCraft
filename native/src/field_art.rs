@@ -4,7 +4,7 @@ use glam::Vec3;
 use rustcraft_survival::furnishings::Furnishings;
 
 mod boards;
-pub(crate) use boards::sign_board;
+pub(crate) use boards::{WALL_INSET, board_trim, sign_board};
 mod inscription;
 pub use inscription::Inscription;
 
