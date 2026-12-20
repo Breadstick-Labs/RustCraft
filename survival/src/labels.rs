@@ -1,24 +1,9 @@
 //! Item names shared by the graphical and text inventories.
 use crate::{Stack, item};
 
-/// The catalog stores the last *surviving* damage value. Show wear points,
-/// since a single action may spend more than one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Durability {
-    pub remaining: u16,
-    pub total: u16,
-}
-
+pub use crate::Durability;
 pub fn durability(stack: Stack) -> Option<Durability> {
-    let wear = item(stack.id)?.wear;
-    if wear == 0 {
-        return None;
-    }
-    let total = wear + 1;
-    Some(Durability {
-        remaining: total.saturating_sub(stack.damage()),
-        total,
-    })
+    stack.durability()
 }
 
 impl std::fmt::Display for Durability {
@@ -266,7 +251,7 @@ fn displayed_points_follow_actual_wear_through_the_last_use() {
             assert_eq!(durability(slot.unwrap()), None);
             continue;
         }
-        let total = def.wear + 1;
+        let total = def.wear;
         for remaining in (1..=total).rev() {
             let display = durability(slot.unwrap()).unwrap();
             assert_eq!(display, Durability { remaining, total });

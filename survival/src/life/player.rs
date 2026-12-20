@@ -161,14 +161,21 @@ impl Life {
         });
     }
 
-    pub fn hit_player(&mut self, actor: &mut Explorer, feet: Point, damage: u8, projectile: bool) {
-        if actor.mode == crate::progress::Mode::Creative || actor.vitals.health == 0 {
-            return;
+    /// True when the hit got past immunity, even if armor absorbed it.
+    pub fn hit_player(
+        &mut self,
+        actor: &mut Explorer,
+        feet: Point,
+        damage: u8,
+        projectile: bool,
+    ) -> bool {
+        if !actor.apply_hit(damage, if projectile { 4 } else { 0 }, true) {
+            return false;
         }
-        actor.hurt(damage, if projectile { 4 } else { 0 }, true);
         if actor.vitals.health == 0 {
             self.drop_on_death(actor, feet);
         }
+        true
     }
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {

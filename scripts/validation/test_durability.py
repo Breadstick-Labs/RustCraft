@@ -1,0 +1,42 @@
+from unittest import TestCase
+
+import durability
+import reference
+
+
+class Durability(TestCase):
+    def setUp(self):
+        self.cases = {"item": {}, "wear": {}}
+        for key, points in durability.budgets().items():
+            self.cases["item"][key] = dict(durability=points, limit=1)
+            self.cases["wear"][key] = dict(points_to_break=points, layouts=72,
+                                           personal=12, repaired_damage=points - 3 - points // 20)
+
+    def test_catches_an_extra_point_even_if_catalog_and_simulation_agree(self):
+        durability.validate(self.cases)
+        self.cases["item"]["278"]["durability"] = 1562
+        self.cases["wear"]["278"]["points_to_break"] = 1562
+        with self.assertRaisesRegex(ValueError, "item/278"):
+            durability.validate(self.cases)
+
+    def test_budget_cannot_disappear_from_both_tables(self):
+        for table in self.cases.values():
+            del table["257"]
+        with self.assertRaisesRegex(ValueError, "257"):
+            durability.validate(self.cases)
+
+    def test_repair_has_an_independent_check(self):
+        self.cases["wear"]["270"]["repaired_damage"] = 51
+        with self.assertRaisesRegex(ValueError, "repaired_damage"):
+            durability.validate(self.cases)
+
+    def test_only_the_known_stone_sword_conflict_keeps_its_raw_measurement(self):
+        url = "https://minecraft.wiki/w/Stone_Sword?oldid=3773826"
+        row = reference.measurement("wear", "272", "points_to_break", 131, 130, url)
+        durability.check_sources([row])
+        self.assertEqual((row["status"], row["expected"]), ("different", 130))
+        self.assertIn("Sword", row["reason"])
+        for change in (dict(case="274"), dict(url=url + "1"), dict(expected=132),
+                       dict(observed=132), dict(status="unknown")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "durability"):
+                durability.check_sources([row | change])

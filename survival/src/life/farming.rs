@@ -105,24 +105,25 @@ impl Life {
         out: &mut Outcome,
     ) -> bool {
         let soil = at(w, h);
-        if id == 359
+        let kind = crate::equipment(id).kind;
+        if kind == crate::EquipmentKind::Shears
             && matches!(soil.vine_age(), Some(0..=24))
             && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
         {
             if a.mode != crate::progress::Mode::Creative {
-                wear_tool(&mut a.pack.items.belt[aim.slot], 1)
+                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time)
             }
             a.journal.use_item(id);
             out.changed = Some(h);
             return true;
         }
         if a.item_set.supports_timber()
-            && crate::mining::axe(id)
+            && kind == crate::EquipmentKind::Axe
             && let Some(bare) = soil.stripped()
             && self.change(w, h, bare)
         {
             if a.mode != crate::progress::Mode::Creative {
-                wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
             }
             a.journal.use_item(id);
             out.field_action = Some(FieldAction::Strip);
@@ -130,7 +131,7 @@ impl Life {
             return true;
         }
         let above = [h[0], h[1] + 1, h[2]];
-        if (290..=294).contains(&id)
+        if kind == crate::EquipmentKind::Hoe
             && matches!(soil, Block::Grass | Block::Dirt)
             && p[1] >= h[1]
             && above[1] < HEIGHT as i32
@@ -138,7 +139,7 @@ impl Life {
             && self.change(w, h, Block::Farmland)
         {
             out.field_action = Some(FieldAction::Till);
-            wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+            crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
             a.journal.use_item(id);
             out.changed = Some(h);
             return true;
@@ -571,7 +572,7 @@ impl Life {
                 };
                 self.drop_stack(at, harvest);
                 if !creative {
-                    wear_tool(&mut a.pack.items.belt[slot], 1);
+                    crate::use_tool(&mut a.pack.items.belt[slot], self.time);
                 }
             }
             _ => return false,

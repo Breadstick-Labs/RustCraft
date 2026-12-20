@@ -1284,7 +1284,7 @@ mod tests {
                 assert_eq!(sample.meta, stack.meta);
                 continue;
             }
-            let total = def.wear + 1;
+            let total = def.wear;
             assert_eq!(
                 durability_value(stack),
                 format!("{total} points"),

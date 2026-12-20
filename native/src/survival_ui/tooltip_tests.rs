@@ -211,6 +211,6 @@ fn slot_tooltips_wrap_when_the_viewport_really_is_narrow() {
     let mut cell = Cell::new(vec2(120., 240.), pos);
     cell.value = Some(Stack::one(278));
     let (text, rows) = cell.hover(pos).unwrap();
-    assert_eq!(text, "Diamond Pickaxe\nDurability 1562/1562 (100%)");
+    assert_eq!(text, "Diamond Pickaxe\nDurability 1561/1561 (100%)");
     assert!(rows > text.lines().count());
 }

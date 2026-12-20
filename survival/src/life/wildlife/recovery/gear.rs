@@ -10,11 +10,8 @@ pub(super) struct Worn {
 }
 
 pub(super) fn slot(id: u16) -> Option<usize> {
-    match id {
-        298..=317 => Some(1 + usize::from((id - 298) % 4)),
-        _ if crate::item(id).is_some() => Some(0),
-        _ => None,
-    }
+    let profile = crate::item(id)?.equipment;
+    Some(profile.armor_slot().map_or(0, |i| 1 + usize::from(i)))
 }
 
 fn weapon(id: u16) -> u8 {
@@ -275,8 +272,8 @@ impl Life {
                 if !death.is_some_and(|looting| drops(draw, looting)) {
                     continue;
                 }
-                if let Some(def) = crate::item(item.id) {
-                    item.meta = (item.meta & !8191) | ((draw >> 16) % (1 + u64::from(def.wear)));
+                if let Some(points) = item.durability() {
+                    item.meta = (item.meta & !8191) | ((draw >> 16) % u64::from(points.total));
                 }
             }
             self.drop_stack(e.at, item);

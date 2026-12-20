@@ -35,8 +35,18 @@ fn each_item_stacks_to_its_limit_and_returns_excess_without_loss() {
         assert_eq!(pack, before);
         let bytes = serde_json::to_vec(&pack).unwrap();
         assert_eq!(serde_json::from_slice::<Inventory>(&bytes).unwrap(), pack);
-        let mut report =
-            json!({"name":def.name,"limit":def.limit,"durability":def.wear,"fuel":def.fuel});
+        let mut report = json!({
+            "name":def.name, "limit":def.limit, "durability":def.wear, "fuel":def.fuel,
+            "block_key":def.block_key, "item_key":def.item_key
+        });
+        if def.wear != 0 {
+            let gear = def.equipment;
+            report["equipment"] = json!({
+                "kind":format!("{:?}",gear.kind), "tier":gear.tier, "speed":gear.speed,
+                "block_cost":gear.block_cost, "hit_cost":gear.hit_cost,
+                "use_cost":gear.use_cost, "armor":gear.armor
+            });
+        }
         if def.id == 383 {
             let codes: Vec<_> = crate::eggs::EGGS.iter().map(|egg| egg.meta).collect();
             for &code in &codes {
@@ -466,9 +476,8 @@ fn a_shared_cake_needs_a_floor_and_never_drops_extra_servings() {
     assert!(life.entities.is_empty());
 }
 
-// Wear in the catalog is the highest damage value an item can hold.
-// Measure the final use separately so current and historical references can
-// distinguish that value from how many points actually break the stack.
+// Count successful spends through breakage, including a save and reload
+// immediately before the final point.
 #[test]
 fn durable_items_reach_the_last_point_and_repair_in_both_grids() {
     for def in ITEMS.iter().filter(|def| def.wear > 0) {
@@ -479,20 +488,20 @@ fn durable_items_reach_the_last_point_and_repair_in_both_grids() {
         while let Some(stack) = slot {
             assert_eq!(stack.id, def.id);
             assert_eq!(stack.damage(), points, "{}", def.name);
-            assert!(points <= def.wear, "{}", def.name);
-            if points == def.wear {
+            assert!(points < def.wear, "{}", def.name);
+            if points == def.wear - 1 {
                 slot = serde_json::from_slice(&serde_json::to_vec(&slot).unwrap()).unwrap();
             }
             crate::wear_tool(&mut slot, 1);
             points += 1;
         }
-        assert_eq!(points, def.wear + 1);
+        assert_eq!(points, def.wear);
 
         // Two different wear values make the order of the slots observable.
         let mut a = Some(fresh);
         let mut b = Some(fresh);
-        crate::wear_tool(&mut a, def.wear);
-        crate::wear_tool(&mut b, def.wear - 1);
+        crate::wear_tool(&mut a, def.wear - 1);
+        crate::wear_tool(&mut b, def.wear - 2);
         let mut grid = CraftGrid::default();
         let mut layouts = 0;
         let mut personal = 0;
@@ -506,7 +515,7 @@ fn durable_items_reach_the_last_point_and_repair_in_both_grids() {
                 let repaired = grid.result(true).expect("valid pair");
                 assert_eq!(repaired.id, def.id);
                 assert_eq!(repaired.count, 1);
-                assert_eq!(repaired.meta, u64::from(def.wear - 1 - def.wear / 10));
+                assert_eq!(repaired.meta, u64::from(def.wear - 3 - def.wear / 20));
                 assert_eq!(grid.result(false), portable.then_some(repaired));
                 let mut pack = Inventory {
                     belt: [Some(fresh); 9],

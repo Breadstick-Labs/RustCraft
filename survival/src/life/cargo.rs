@@ -1,7 +1,7 @@
 //! Magazines store raw voxel tuples. Save guarded identities separately
 //! so even a single unfamiliar variant in mixed cargo stops an older reader.
 use crate::Stack;
-use rustcraft_voxel::machines::Machines;
+use rustcraft_voxel::{machines::Machines, vehicles::Fleet};
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
     de::{Error, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer},
@@ -34,19 +34,28 @@ pub(super) fn serialize<S: Serializer>(m: &Machines, serializer: S) -> Result<S:
     m.serialize(serializer)
 }
 
+pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Fleet, D::Error> {
+    let mut fleet = Fleet::deserialize(de)?;
+    fleet.migrate_item_metadata(Stack::restore_wear);
+    Ok(fleet)
+}
+
 pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, D::Error> {
     struct Read;
     impl<'de> Visitor<'de> for Read {
-        type Value = Machines;
+        type Value = (Machines, bool);
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
             f.write_str("machines or tagged cargo with material identities")
         }
         // Forward maps without buffering the entire circuit or converting
         // JSON object keys to strings (the due queue has numeric keys).
-        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Machines, A::Error> {
-            Machines::deserialize(MapAccessDeserializer::new(map))
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            Ok((
+                Machines::deserialize(MapAccessDeserializer::new(map))?,
+                false,
+            ))
         }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Machines, A::Error> {
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
             if seq.next_element::<String>()?.as_deref() != Some(TAG) {
                 return Err(A::Error::custom("unknown cargo tag"));
             }
@@ -59,20 +68,24 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, 
             if seq.next_element::<serde::de::IgnoredAny>()?.is_some()
                 || ids.is_empty()
                 || ids != identities(&m)
-                || m.stored_stacks()
-                    .any(|(id, meta, count)| !Stack { id, meta, count }.valid())
             {
                 return Err(A::Error::custom("invalid tagged machines"));
             }
-            Ok(m)
+            Ok((m, true))
         }
     }
-    let m = if de.is_human_readable() {
+    let (mut m, tagged) = if de.is_human_readable() {
         de.deserialize_any(Read)?
     } else {
-        Machines::deserialize(de)?
+        (Machines::deserialize(de)?, false)
     };
-    if guarded(&m).any(|s| !s.valid()) {
+    // Verify tag identities against the original cargo, but check wear
+    // against the migrated values in both magazines and pending spills.
+    m.migrate_item_metadata(Stack::restore_wear);
+    if m.stored_stacks().any(|(id, meta, count)| {
+        let stack = Stack { id, meta, count };
+        (tagged || stack.guarded_item()) && !stack.valid()
+    }) {
         return Err(D::Error::custom("invalid dispenser cargo"));
     }
     Ok(m)
@@ -93,6 +106,61 @@ mod tests {
         w.set(AT[0], AT[1], AT[2], Block::Dispenser);
         assert!(l.machines.load_dispenser(&mut w, AT, id, meta, 1));
         l
+    }
+
+    #[test]
+    fn legacy_last_point_survives_plain_and_tagged_dispenser_storage_and_spills() {
+        let spells = 1_u64 << 52;
+        for tagged in [true, false] {
+            let mut w = World::new(222);
+            w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+            let mut life = loaded(257, spells | 250);
+            if tagged {
+                assert!(life.machines.load_dispenser(&mut w, AT, 149, 0, 64));
+            }
+            for spilling in [false, true] {
+                if spilling {
+                    life.machines.reconcile_storage(AT, Block::Air);
+                }
+                let saved = to_value(&life).unwrap();
+                assert_eq!(saved["machines"].is_array(), tagged);
+                let mut loaded = from_value::<Life>(saved).unwrap();
+                let expected = (257, spells | 249, 1);
+                assert_eq!(loaded.machines.stored_stacks().next(), Some(expected));
+                loaded = from_value(to_value(&loaded).unwrap()).unwrap();
+                loaded.machines.reconcile_storage(AT, Block::Air);
+                let spills = loaded.machines.take_spills();
+                assert_eq!(spills.len(), if tagged { 2 } else { 1 });
+                assert_eq!(spills[0], (AT, 257, spells | 249, 1));
+                if tagged {
+                    assert_eq!(spills[1], (AT, 149, 0, 1));
+                }
+                assert!(loaded.machines.take_spills().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_last_point_survives_unloading_or_breaking_a_chest_cart() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        let mut w = World::new(222);
+        let mut life = Life::default();
+        w.set(8, 115, 8, Block::Stone);
+        w.set(8, 116, 8, Block::Rail);
+        let cart = life
+            .fleet
+            .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+            .unwrap();
+        let spells = 1_u64 << 52;
+        for damage in [248, 249, 250] {
+            assert!(life.fleet.store(cart, 257, spells | damage, 1));
+        }
+        let mut loaded = from_value::<Life>(to_value(&life).unwrap()).unwrap();
+        assert_eq!(loaded.fleet.unload(cart), Some((257, spells | 249, 1)));
+        let cargo = loaded.fleet.break_vehicle(cart);
+        assert_eq!(cargo.len(), 3);
+        assert_eq!(cargo[0], (257, spells | 248, 1));
+        assert_eq!(cargo[1], (257, spells | 249, 1));
     }
 
     #[test]

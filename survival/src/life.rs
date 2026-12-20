@@ -327,7 +327,7 @@ pub struct Life {
     pub environment: crate::environment::Environment,
     #[serde(default, with = "cargo")]
     pub machines: rustcraft_voxel::machines::Machines,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "cargo::deserialize_fleet")]
     pub fleet: rustcraft_voxel::vehicles::Fleet,
     #[serde(default)]
     atlas: rustcraft_voxel::maps::Atlas,
@@ -1004,7 +1004,7 @@ impl Life {
         }
         a.moving = moving;
         a.weapon_pose = a.weapon.map(|held| {
-            if held.item == 261 {
+            if crate::equipment(held.item).kind == crate::EquipmentKind::Bow {
                 1 + self.time.saturating_sub(held.since).min(20) as u8
             } else {
                 0
@@ -1593,10 +1593,7 @@ impl Life {
                     && self.attack(w, aim, id, a, target)
                     && a.mode != crate::progress::Mode::Creative
                 {
-                    wear_tool(
-                        &mut a.pack.items.belt[aim.slot],
-                        crate::contact_wear(id, false),
-                    );
+                    crate::wear_on_hit(&mut a.pack.items.belt[aim.slot], self.time);
                     a.vitals.exhaust(0.1);
                 }
                 return out;

@@ -99,16 +99,11 @@ pub(super) fn melee(
             damage = damage.saturating_sub(2);
         }
         damage = attacker.melee_damage(damage);
-        if attacker.mode != rustcraft_survival::progress::Mode::Creative {
-            rustcraft_survival::wear_tool(
-                &mut attacker.pack.items.belt[slot],
-                held.map_or(0, |s| rustcraft_survival::contact_wear(s.id, false)),
-            );
-            attacker.vitals.exhaust(0.1);
-        }
         let defender = actors.get_mut(&target).unwrap();
         let health = defender.vitals.health;
-        layer.life.hit_player(defender, feet, damage, false);
+        if !layer.life.hit_player(defender, feet, damage, false) {
+            continue;
+        }
         if defender.vitals.health < health {
             let knock = 0.4 + f32::from(held.map_or(0, |s| s.spells().level(19)));
             online
@@ -116,6 +111,11 @@ pub(super) fn melee(
                 .unwrap()
                 .player
                 .knockback(&mut layer.world, dir * knock);
+        }
+        let attacker = actors.get_mut(&source).unwrap();
+        if attacker.mode != rustcraft_survival::progress::Mode::Creative {
+            rustcraft_survival::wear_on_hit(&mut attacker.pack.items.belt[slot], layer.life.time);
+            attacker.vitals.exhaust(0.1);
         }
     }
 }
@@ -211,6 +211,88 @@ mod tests {
             reopened.layers[&overworld].life.rules.difficulty,
             rustcraft_survival::Difficulty::Peaceful
         );
+        Ok(())
+    }
+
+    #[test]
+    fn refused_melee_does_not_spend_the_last_use_but_armor_can_absorb_a_real_hit()
+    -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, progress::Mode};
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "Wear", None)?;
+        let a = [1; 32];
+        let b = [2; 32];
+        realm.join(a, "First".into(), 2)?;
+        realm.join(b, "Second".into(), 2)?;
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        for x in 0..=4 {
+            for y in 109..=114 {
+                layer
+                    .world
+                    .set(x, y, 0, if y == 109 { Block::Stone } else { Block::Air });
+            }
+        }
+        realm
+            .online
+            .get_mut(&a)
+            .unwrap()
+            .player
+            .relocate([0.5, 110., 0.5]);
+        let members = BTreeSet::from([a, b]);
+        // Test the host's contact pass directly so movement and natural healing
+        // cannot obscure which of two successive swings landed.
+        let swing = |realm: &mut Realm| {
+            let source = realm.online.get_mut(&a).unwrap();
+            source.input.command = Some(Command::Attack);
+            source.player.yaw = std::f32::consts::FRAC_PI_2;
+            source.player.pitch = 0.;
+            source.player.slot = 0;
+            realm
+                .online
+                .get_mut(&b)
+                .unwrap()
+                .player
+                .relocate([3.5, 110., 0.5]);
+            melee(
+                &mut realm.online,
+                &mut realm.explorers,
+                &members,
+                realm.layers.get_mut(&Dimension::Overworld).unwrap(),
+            );
+            assert!(realm.online[&a].input.command.is_none());
+        };
+        let last = Stack {
+            meta: 249,
+            ..Stack::one(292)
+        };
+        let two = Stack { meta: 248, ..last };
+        realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(two);
+        realm.explorers.get_mut(&b).unwrap().gear.armor[0] = Some(Stack::one(310));
+        swing(&mut realm);
+        // Armor absorbed the health loss. Both tools paid for the hit.
+        assert_eq!(realm.explorers[&b].vitals.health, 20);
+        assert_eq!(realm.explorers[&b].gear.armor[0].unwrap().damage(), 1);
+        assert_eq!(realm.explorers[&a].pack.items.belt[0], Some(last));
+        swing(&mut realm);
+        assert_eq!(realm.explorers[&b].gear.armor[0].unwrap().damage(), 1);
+        assert_eq!(
+            realm.explorers[&a].pack.items.belt[0],
+            Some(last),
+            "recovery rejected the hit"
+        );
+        let defender = realm.explorers.get_mut(&b).unwrap();
+        defender.vitals = Default::default();
+        defender.mode = Mode::Creative;
+        swing(&mut realm);
+        assert_eq!(
+            realm.explorers[&a].pack.items.belt[0],
+            Some(last),
+            "Creative target"
+        );
+        realm.explorers.get_mut(&b).unwrap().mode = Mode::Survival;
+        swing(&mut realm);
+        assert_eq!(realm.explorers[&b].gear.armor[0].unwrap().damage(), 2);
+        assert!(realm.explorers[&a].pack.items.belt[0].is_none());
         Ok(())
     }
 }

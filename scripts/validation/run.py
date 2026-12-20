@@ -12,6 +12,7 @@ import sys
 from collections import Counter, defaultdict
 
 import climates
+import durability
 import dynamics
 import fauna
 import interactions
@@ -609,12 +610,8 @@ def validate(cases):
             row["fuel_ticks"] = "100"
     require("items", cases["item"].keys(), (row["id"] for row in items))
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
-    damaged = [r for r in items if int(r["max_damage_value"]) > 0]
-    require("wear", cases["wear"].keys(), (r["id"] for r in damaged))
-    for row in damaged:
-        key = row["id"]
-        expect(cases["wear"][key], f"wear/{key}", points_to_break=int(row["max_damage_value"])+1,
-               layouts=perm(9, 2), personal=perm(4, 2))
+    durability.validate(cases)
+    durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + [int(row["id"]) for row in items if row["block_key"]])
     require("tools", cases["tools"].keys(), (row["id"] for row in items if row["block_key"]))
@@ -732,6 +729,7 @@ def main():
         if args.graph:
             stage = "Reference comparison"
             data["reference"], data["checks"] = reference.compare(cases, args.graph, args.reviews)
+            durability.check_sources(data["checks"])
         stage = "Checkout"
         if git("rev-parse", "HEAD") != data["commit"]:
             raise ValueError("Checkout revision changed during validation")

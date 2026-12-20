@@ -295,6 +295,19 @@ impl Machines {
             )
     }
 
+    /// Apply the survival layer's save migration without pulsing a device
+    /// or consuming a pending spill. Preserve slot order and counts.
+    pub fn migrate_item_metadata(&mut self, migrate: impl Fn(u16, u64, u8) -> u64) {
+        for node in self.nodes.values_mut() {
+            for (id, meta, count) in &mut node.magazine {
+                *meta = migrate(*id, *meta, *count);
+            }
+        }
+        for (_, id, meta, count) in &mut self.spills {
+            *meta = migrate(*id, *meta, *count);
+        }
+    }
+
     /// Does not advance the circuit or consume unrelated pending effects.
     pub fn take_spills(&mut self) -> Vec<(Cell, u16, u64, u8)> {
         std::mem::take(&mut self.spills)

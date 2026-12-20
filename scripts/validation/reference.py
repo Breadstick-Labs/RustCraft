@@ -300,8 +300,7 @@ def properties(cases, links, db=None):
             text = java_value(page["attrs"].get("Durability", ""))
             limit = int(text) if re.fullmatch(r"[1-9][0-9]{0,4}", text) else None
             yield measurement("wear", key, "points_to_break", sample["points_to_break"], limit, page["url"],
-                              reason="Single points of wear from fresh to broken. The current Java table "
-                                     "counts uses. RustCraft retains the older last use at maximum damage.")
+                              reason="Count one point per use through the action that breaks the item.")
 
     for key, sample in cases.get("enchantment", {}).items():
         page = links.get(f"enchantment:{key}")

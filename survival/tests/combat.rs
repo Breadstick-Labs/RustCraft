@@ -24,7 +24,7 @@ fn armor_absorbs_contact_accumulates_fractional_damage_and_breaks() {
     }
     assert_eq!(miner.vitals.health, 19);
     let helm = miner.gear.armor[0].as_mut().unwrap();
-    helm.meta = u64::from(rustcraft_survival::item(helm.id).unwrap().wear);
+    helm.meta = u64::from(rustcraft_survival::item(helm.id).unwrap().wear - 1);
     miner.hurt(8, 0, true);
     assert!(miner.gear.armor[0].is_none());
     assert_eq!(miner.gear.armor[1].unwrap().damage(), 7);

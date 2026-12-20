@@ -1,9 +1,8 @@
 //! Server and solo mining share progress, tool wear and drop rules.
 use super::{Aim, Block, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
 use crate::{
-    contact_wear,
-    mining::{HarvestRoll, digging_state},
-    wear_tool,
+    equipment::spend_tool_points,
+    mining::{HarvestRoll, digging_with},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -120,15 +119,15 @@ impl Life {
             p.eye().to_array()
         });
         let affinity = actor.gear.armor[0].is_some_and(|s| {
-            matches!(s.id, 298 | 302 | 306 | 310 | 314) && s.spells().level(6) != 0
+            crate::equipment(s.id).armor_slot() == Some(0) && s.spells().level(6) != 0
         });
         let underwater = !affinity && world.medium(eye).is_water();
-        let wear = contact_wear(tool_id, true);
+        let profile = crate::equipment(tool_id);
+        let wear = profile.block_cost;
         let spells = held
             .filter(|_| wear != 0)
             .map_or(Default::default(), Stack::spells);
-        let Some(rate) =
-            digging_state(mined_block, tool_id, spells.level(32), underwater, grounded)
+        let Some(rate) = digging_with(mined_block, profile, spells.level(32), underwater, grounded)
         else {
             actor.reset_mining();
             return;
@@ -224,17 +223,10 @@ impl Life {
             );
         }
         // Shears spend one use even on an instant cut, except to put out fire.
-        if wear > 0 && (rate.required > 0 || tool_id == 359 && block != 51) {
-            let divisor = 1 + u64::from(spells.level(34));
-            let mut damage = 0;
-            for point in 0..wear {
-                if crate::environment::mix(self.time.wrapping_add(u64::from(point)))
-                    .is_multiple_of(divisor)
-                {
-                    damage += 1;
-                }
-            }
-            wear_tool(&mut actor.pack.items.belt[aim.slot], damage);
+        if wear > 0
+            && (rate.required > 0 || profile.kind == crate::EquipmentKind::Shears && block != 51)
+        {
+            spend_tool_points(&mut actor.pack.items.belt[aim.slot], wear, self.time);
         }
         actor.vitals.exhaust(0.005);
     }

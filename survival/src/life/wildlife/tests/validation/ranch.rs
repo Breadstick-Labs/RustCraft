@@ -71,7 +71,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             }
             l = reload(&l);
             a.pack.items.belt[0] = Some(Stack {
-                meta: 237,
+                meta: 236,
                 ..Stack::one(359)
             });
             press(&mut l, &mut w, &mut a, &p, Use);
@@ -79,7 +79,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             l = reload(&l);
             press(&mut l, &mut w, &mut a, &p, Use);
             let tool = a.pack.items.belt[0].unwrap();
-            assert_eq!(tool.damage(), if mode == Survival { 238 } else { 237 });
+            assert_eq!(tool.damage(), if mode == Survival { 237 } else { 236 });
             a.pack.items.belt[0] = Some(Stack {
                 meta: 15 - meta,
                 ..dye
@@ -112,7 +112,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
                 format!("{mode:?}/{meta}"),
                 json!({
                     "item":351,"dye":meta,"fleece":mob(&l,sheep).fleece,"wool":wool[0],
-                    "tool":tool.id,"damage":tool.damage(),"wear":tool.damage()-237,
+                    "tool":tool.id,"damage":tool.damage(),"wear":tool.damage()-236,
                     "dye_uses":a.journal.used[&351],"shear_uses":a.journal.used[&359]
                 }),
             );
@@ -235,7 +235,7 @@ fn conversion_keeps_the_injured_animal_but_cancels_its_courtship_cue() {
     l.environment.love.insert(id, 600);
     assert_eq!(l.courting_animals(&l.visible(p.feet)), [id]);
     a.pack.items.belt[0] = Some(Stack {
-        meta: 238,
+        meta: 237,
         ..Stack::one(359)
     });
     press(&mut l, &mut w, &mut a, &p, Use);
@@ -352,7 +352,7 @@ fn either_saved_shorn_marker_blocks_new_wool_until_a_complete_graze() {
             let (mut a, p) = farmer(Survival);
             assert_eq!(l.visible(p.feet)[0].fleece, 30);
             let last = Some(Stack {
-                meta: 238,
+                meta: 237,
                 ..Stack::one(359)
             });
             a.pack.items.belt[0] = last;

@@ -101,7 +101,7 @@ impl Life {
                         if !free {
                             let xp = 1 + ((roll >> 32) % 6) as u32;
                             self.encounter.drop_experience(xp, aim.feet, self.time);
-                            wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                            crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                         }
                     }
                 } else {

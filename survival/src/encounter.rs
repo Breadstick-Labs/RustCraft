@@ -319,7 +319,9 @@ impl Life {
                         break;
                     }
                     if dragon.hit_at(w.seed(), p, damage) {
-                        crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
+                        if actor.mode != crate::progress::Mode::Creative {
+                            crate::wear_on_hit(&mut actor.pack.items.belt[aim.slot], self.time);
+                        }
                         return true;
                     }
                 }

@@ -357,6 +357,15 @@ impl Fleet {
         v.cargo.push((item, meta, 1));
         true
     }
+    /// Cargo is stored outside the survival inventory. Apply its save
+    /// migration in place without unloading the cart.
+    pub fn migrate_item_metadata(&mut self, migrate: impl Fn(u16, u64, u8) -> u64) {
+        for vehicle in &mut self.crafts {
+            for (id, meta, count) in &mut vehicle.cargo {
+                *meta = migrate(*id, *meta, *count);
+            }
+        }
+    }
     pub fn unload(&mut self, id: u64) -> Option<(u16, u64, u8)> {
         self.crafts
             .iter_mut()

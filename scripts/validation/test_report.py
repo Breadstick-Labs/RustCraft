@@ -56,3 +56,22 @@ class ReportLinks(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), [
             ["2×", "Yes", "23", "113", "113", "563", "28", "1"],
             ["2×", "Yes", "1.15", "5.65", "5.65", "28.15", "1.40", "1"]])
+
+    def test_wear_panel_distinguishes_the_budget_from_observations(self):
+        html = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
+        script = html[html.index("function wearRows"):html.index("function wearPanel")] + """
+            const equipment={tier:4,speed:8,block_cost:1,hit_cost:2,use_cost:0,armor:0};
+            const item={durability:1561,equipment};
+            const sample={points_to_break:1562,repaired_damage:1480,layouts:72};
+            console.log(JSON.stringify(Object.fromEntries(wearRows(item,sample))));
+        """
+        result = subprocess.run(["node", "-e", script], text=True, encoding="utf-8",
+                                capture_output=True, check=True, timeout=15)
+        values = json.loads(result.stdout)
+        self.assertEqual(values["Points when new"], 1561)
+        self.assertEqual(values["Measured points to break"], 1562)
+        self.assertEqual(values["Points after repairing 1 + 2"], 81)
+        self.assertEqual(values["Melee hit cost"], 2)
+        self.assertEqual(values["Block break cost"], 1)
+        self.assertEqual(values["Special use cost"], 0)
+        self.assertEqual(values["Base tool speed"], "8×")

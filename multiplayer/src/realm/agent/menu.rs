@@ -237,10 +237,11 @@ fn damaged_labels_keep_the_final_point_visible() {
     let mut pick = Stack::one(278);
     assert_eq!(label(Some(Stack::one(4))), Some("Cobblestone".into()));
     for (damage, expected) in [
-        (0, "1562/1562 (100%)"),
-        (1, "1561/1562 (99%)"),
-        (781, "781/1562 (50%)"),
-        (1561, "1/1562 (<1%)"),
+        (0, "1561/1561 (100%)"),
+        (1, "1560/1561 (99%)"),
+        (780, "781/1561 (50%)"),
+        (781, "780/1561 (49%)"),
+        (1560, "1/1561 (<1%)"),
     ] {
         pick.meta = damage;
         assert_eq!(

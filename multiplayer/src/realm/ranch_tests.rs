@@ -165,7 +165,7 @@ fn two_shear_attempts_share_one_harvest_and_never_reach_the_block_behind() -> Re
                     }
                 }
                 let last = Stack {
-                    meta: 238,
+                    meta: 237,
                     ..Stack::one(359)
                 };
                 compete(&mut game, last)?;

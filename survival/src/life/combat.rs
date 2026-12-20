@@ -9,7 +9,10 @@ pub(super) struct WeaponUse {
 }
 
 pub fn holdable(item: u16) -> bool {
-    matches!(item, 261 | 267 | 268 | 272 | 276 | 283)
+    matches!(
+        crate::equipment(item).kind,
+        crate::EquipmentKind::Bow | crate::EquipmentKind::Sword
+    )
 }
 
 impl Explorer {
@@ -25,7 +28,8 @@ impl Explorer {
     }
 
     pub fn blocking(&self) -> bool {
-        self.weapon.is_some_and(|held| held.item != 261)
+        self.weapon
+            .is_some_and(|held| crate::equipment(held.item).kind == crate::EquipmentKind::Sword)
     }
 
     pub fn melee_damage(&self, base: u8) -> u8 {
@@ -53,7 +57,10 @@ impl Life {
                 let Some(held) = actor.weapon.take() else {
                     return true;
                 };
-                if held.item != 261 || item != held.item || self.entities.len() >= 256 {
+                if crate::equipment(held.item).kind != crate::EquipmentKind::Bow
+                    || item != held.item
+                    || self.entities.len() >= 256
+                {
                     return true;
                 }
                 let ticks = self.time.saturating_sub(held.since).min(20) as f32 / 20.;
@@ -74,7 +81,7 @@ impl Life {
                         return true;
                     };
                     crate::inventory::take_one(ammo);
-                    crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
+                    crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
                 }
                 let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
                 let id = self.launch_projectile(

@@ -106,7 +106,7 @@ pub(super) fn on_palette(cmd: Command) -> bool {
 
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
-        Slot::Armor(i) => (298..318).contains(&stack.id) && (stack.id - 298) % 4 == u16::from(i),
+        Slot::Armor(i) => crate::equipment(stack.id).armor_slot() == Some(i),
         Slot::Brew(0..=2) => crate::alchemy::bottle_meta(stack).is_some(),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
         Slot::Brew(_) => false,
@@ -373,16 +373,16 @@ impl Life {
             }
         } else {
             let mut targets = Vec::new();
+            let armor_slot = crate::equipment(stack.id)
+                .armor_slot()
+                .filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
             match actor.station {
                 Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
                     targets.push(crate::stonecutting::INPUT)
                 }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
-                Station::Pack
-                    if (298..318).contains(&stack.id)
-                        && actor.gear.armor[((stack.id - 298) % 4) as usize].is_none() =>
-                {
-                    targets.push(Slot::Armor(((stack.id - 298) % 4) as u8))
+                Station::Pack if armor_slot.is_some() => {
+                    targets.extend(armor_slot.map(Slot::Armor));
                 }
                 Station::Furnace(_) if crate::Furnace::result_for(stack).is_some() => {
                     targets.push(Slot::SmeltInput)

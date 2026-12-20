@@ -220,18 +220,16 @@ impl CraftGrid {
             && a.id == b.id
             && a.count == 1
             && b.count == 1
+            && let (Some(first), Some(second)) = (a.durability(), b.durability())
+            && first.remaining != 0
+            && second.remaining != 0
         {
-            let limit = item(a.id)?.wear;
-            if limit > 0 && item(a.id)?.limit == 1 {
-                let remaining = limit.saturating_sub(a.damage())
-                    + limit.saturating_sub(b.damage())
-                    + limit / 10;
-                return Some(Stack {
-                    id: a.id,
-                    meta: u64::from(limit.saturating_sub(remaining)),
-                    count: 1,
-                });
-            }
+            let remaining = first.remaining + second.remaining + first.total / 20;
+            return Some(Stack {
+                id: a.id,
+                meta: u64::from(first.total.saturating_sub(remaining)),
+                count: 1,
+            });
         }
         RECIPES
             .iter()

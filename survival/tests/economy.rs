@@ -79,11 +79,11 @@ fn personal_grid_and_full_inventory_do_not_consume_ingredients() {
 }
 
 #[test]
-fn repair_uses_ten_percent_launch_bonus_and_block_crafting_consumes_one_per_slot() {
+fn repair_uses_five_percent_bonus_and_block_crafting_consumes_one_per_slot() {
     let mut grid = CraftGrid::default();
     grid.slots[0] = Some(stack(257, 200, 1));
     grid.slots[1] = Some(stack(257, 220, 1));
-    assert_eq!(grid.result(false), Some(stack(257, 145, 1)));
+    assert_eq!(grid.result(false), Some(stack(257, 158, 1)));
     grid.slots = [Some(Stack::one(265)); 9];
     assert_eq!(
         grid.collect(true, &mut Inventory::default()),

@@ -233,7 +233,7 @@ impl Life {
                 self.leads[i].last = position;
                 self.unclip(i, !creative);
                 if held == SHEARS && !creative {
-                    wear_tool(hand, 1);
+                    crate::use_tool(hand, self.time);
                 }
                 return true;
             }
@@ -265,7 +265,7 @@ impl Life {
         if loop_hit.is_some() && (attack || held == SHEARS) {
             self.release_at(post, !creative);
             if !attack && !creative {
-                wear_tool(hand, 1);
+                crate::use_tool(hand, self.time);
             }
         } else if !attack && carrying {
             self.hand_off(owner, post);

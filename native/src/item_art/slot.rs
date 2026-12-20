@@ -15,9 +15,9 @@ fn wear_width(track: f32, remaining: f32) -> f32 {
 fn first_and_last_points_are_visible_even_on_compact_slots() {
     for track in [15., 19., 34.] {
         assert_eq!(wear_width(track, 1.), track);
-        assert!(wear_width(track, 1561. / 1562.) < track);
+        assert!(wear_width(track, 1560. / 1561.) < track);
         assert_eq!(wear_width(track, 0.5), track / 2.);
-        assert_eq!(wear_width(track, 1. / 1562.), 2.);
+        assert_eq!(wear_width(track, 1. / 1561.), 2.);
         assert_eq!(wear_width(track, 0.), 0.);
     }
 }

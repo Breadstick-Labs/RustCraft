@@ -54,6 +54,11 @@ summary b,.row b {flex:0 0 36%;overflow-wrap:anywhere}
 pre {background:#f4f6f3;border-radius:6px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:350px;overflow:auto}
 a {color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
 .detail p {margin-bottom:10px;overflow-wrap:anywhere}
+.wear {margin:12px 0;padding:14px;border:1px solid var(--border);border-radius:8px}
+.wear h3 {margin:0 0 8px}
+.wear dl {display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:8px 0}
+.wear dd {margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.wear p {font-size:14px}
 .mining {grid-column:1/-1;min-width:0}
 .mining+div {grid-column:1/-1}
 .mining .hint {display:none;font-size:13px}
@@ -369,12 +374,47 @@ function yieldPanel(row) {
   }
   return panel;
 }
+function wearRows(item,sample) {
+  const p=item.equipment;
+  const rows=[
+    ["Points when new",item.durability],
+    ["Measured points to break",sample.points_to_break],
+    ["Points after repairing 1 + 2",item.durability-sample.repaired_damage],
+    ["Crafting layouts tested",sample.layouts],
+  ];
+  if (p.armor) rows.push(["Armor points",p.armor]);
+  else {
+    rows.push(["Block break cost",p.block_cost],["Melee hit cost",p.hit_cost],
+      ["Special use cost",p.use_cost]);
+    if (p.tier) rows.push(["Harvest tier",p.tier],["Base tool speed",p.speed+"×"]);
+  }
+  return rows;
+}
+function wearPanel(row) {
+  const item=cases.item[row.key], sample=cases.wear[row.key];
+  const panel=node("div",undefined,"wear");
+  panel.append(node("h3",item.name+" · "+item.equipment.kind));
+  const facts=node("dl");
+  for (const [label,value] of wearRows(item,sample)) {
+    facts.append(node("dt",label),node("dd",value));
+  }
+  panel.append(facts);
+  if (!item.equipment.armor) panel.append(node("p","Base costs apply to successful actions. Instant breaks, enchantments and Creative mode can change the cost."));
+  const other=row.group==="item"?"wear":"item";
+  const jump=node("a",other==="wear"?"Compare the measured break point":"Inspect the compiled item");
+  jump.href="#"+new URLSearchParams({group:other,case:row.key});
+  panel.append(jump);
+  return panel;
+}
 function detail(row) {
   const box=node("div",undefined,"detail");
   const left=node("div"), right=node("div");
   const permalink=node("a","Link to this case");
   permalink.href="#"+new URLSearchParams({group:row.group,case:row.key});
   left.append(node("h2","Simulation"),permalink);
+  if (["item","wear"].includes(row.group) && cases.item?.[row.key]?.equipment && cases.wear?.[row.key]) {
+    left.append(wearPanel(row));
+  }
   if (row.group==="farm_yield") left.append(yieldPanel(row));
   else if (row.group!=="mining_state") left.append(node("pre",JSON.stringify(row.facts,null,2)));
   if (["state","harvest"].includes(row.group) && cases.mining_state?.[row.key]) {

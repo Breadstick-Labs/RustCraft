@@ -95,7 +95,7 @@ impl<'de> Deserialize<'de> for Stack {
         let stack = Self {
             id,
             meta: match &meta {
-                Data::Value(n) => *n,
+                Data::Value(n) => Self::restore_wear(id, *n, count),
                 Data::Horse(d) => d.horse_item,
                 Data::Material(d) => d.material,
                 Data::Fish(d) => d.aquatic_item,
@@ -172,6 +172,21 @@ impl ItemSet {
 }
 
 impl Stack {
+    // Legacy numeric stacks allowed damage == the entire budget. Retain
+    // their last usable point, including when stored as raw voxel cargo.
+    pub(crate) fn restore_wear(id: u16, meta: u64, count: u8) -> u64 {
+        if count == 1
+            && meta != 0
+            && let Some(def) = item(id)
+            && def.wear > 0
+            && (Stack { id, meta, count }).damage() == def.wear
+        {
+            meta - 1
+        } else {
+            meta
+        }
+    }
+
     pub fn fish_item(self) -> bool {
         matches!(self.id, crate::fish::REEF..=crate::fish::PUFFER_BUCKET)
             || self.id == 383 && matches!(self.meta, 121..=124)
@@ -249,9 +264,10 @@ impl Stack {
     }
 
     pub fn valid(self) -> bool {
-        item(self.id).is_some_and(|d| self.count > 0 && self.count <= d.limit)
-            && (Armor::from_item(self.id).is_none()
-                || TackSlot::accepts(self) == Some(TackSlot::Armor))
+        item(self.id).is_some_and(|d| {
+            self.count > 0 && self.count <= d.limit && (d.wear == 0 || self.damage() < d.wear)
+        }) && (Armor::from_item(self.id).is_none()
+            || TackSlot::accepts(self) == Some(TackSlot::Armor))
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (!matches!(self.id, 388 | crate::fish::REEF..=crate::fish::PUFFER) || self.meta == 0)
             && (!matches!(

@@ -301,7 +301,7 @@ fn shearing_preserves_variant_and_spends_the_last_use_only_on_success() {
     let mut life = Life::default();
     let mut a = Explorer::default();
     a.pack.items.belt[0] = Some(Stack {
-        meta: 238,
+        meta: 237,
         ..Stack::one(359)
     });
     for b in [Block::Bedrock, Block::Fire, Block::Fern] {
@@ -407,4 +407,65 @@ fn ore_lights_on_use_or_contact_without_blocking_placement_or_powering_a_wire() 
     life.tick_players(&mut w, [(&a, &player)]);
     assert_eq!(w.get(0, 114, -2), Block::GlowingOre);
     assert_eq!(life.machines.signal(STONE), 0);
+}
+
+#[test]
+fn successful_melee_spends_only_the_appropriate_cost_and_ignores_repeat_contact() {
+    for (id, cost) in [(292, 1), (258, 2), (267, 1), (359, 0), (261, 0)] {
+        for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            let mut world = World::new(7);
+            world.set(0, 114, -2, Block::Stone);
+            life.entity([0.5, 113., -0.35], Body::Creature(Creature::Zombie), 20);
+            actor.pack.items.belt[0] = Some(Stack::one(id));
+            life.act(&mut world, &mut actor, aim(), false, Some(Command::Attack));
+            let health = life.entities[0].health;
+            assert!(health < 20);
+            let expected = if mode == Mode::Creative { 0 } else { cost };
+            assert_eq!(
+                actor.pack.items.belt[0].unwrap().damage(),
+                expected,
+                "{id} {mode:?}"
+            );
+            life.act(&mut world, &mut actor, aim(), false, Some(Command::Attack));
+            assert_eq!(life.entities[0].health, health);
+            assert_eq!(
+                actor.pack.items.belt[0].unwrap().damage(),
+                expected,
+                "{id} {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unbreaking_checks_each_point_on_both_stripping_and_melee() {
+    use rustcraft_survival::life::FieldAction;
+    let tool = with_rank(258, 34, 3);
+    let mut world = World::new(7);
+    let mut hit_costs = [0; 3];
+    let mut strip_costs = [0; 2];
+    for time in 0..128 {
+        let mut life = Life::default();
+        life.time = time;
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(tool);
+        world.set(0, 114, -2, Block::Log);
+        let change = life.act(&mut world, &mut actor, aim(), false, Some(Command::Use));
+        assert_eq!(change.field_action, Some(FieldAction::Strip));
+        let after = actor.pack.items.belt[0].unwrap();
+        assert_eq!(after.spells(), tool.spells());
+        strip_costs[usize::from(after.damage())] += 1;
+        life.entity([0.5, 113., -0.35], Body::Creature(Creature::Zombie), 20);
+        actor.pack.items.belt[0] = Some(tool);
+        life.act(&mut world, &mut actor, aim(), false, Some(Command::Attack));
+        assert!(life.entities[0].health < 20);
+        let hit = actor.pack.items.belt[0].unwrap();
+        assert_eq!(hit.spells(), tool.spells());
+        hit_costs[usize::from(hit.damage())] += 1;
+    }
+    assert!(strip_costs.iter().all(|&n| n > 0), "{strip_costs:?}");
+    assert!(hit_costs.iter().all(|&n| n > 0), "{hit_costs:?}");
 }

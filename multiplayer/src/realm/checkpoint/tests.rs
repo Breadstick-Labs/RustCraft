@@ -160,3 +160,23 @@ fn corrupt_or_unrecognized_checkpoints_do_not_open() {
         assert!(Checkpoint::decode(bytes).is_err());
     }
 }
+
+#[test]
+fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<()> {
+    use rustcraft_survival::{Stack, wear_tool};
+    // The original wire format was the item id, metadata and stack count.
+    let spells = 0x3333_u64 << 13;
+    for (damage, expected) in [(0, 0), (249, 249), (250, 249)] {
+        let bytes = postcard::to_allocvec(&(257u16, spells | damage, 1u8))?;
+        let stack: Stack = postcard::from_bytes(&bytes)?;
+        assert_eq!(stack.meta, spells | expected);
+        assert_eq!(
+            postcard::to_allocvec(&stack)?,
+            postcard::to_allocvec(&(257u16, spells | expected, 1u8))?
+        );
+        let mut slot = Some(stack);
+        wear_tool(&mut slot, (250 - expected) as u16);
+        assert!(slot.is_none());
+    }
+    Ok(())
+}

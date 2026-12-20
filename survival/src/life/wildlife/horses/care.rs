@@ -4,7 +4,7 @@ use crate::life::{
     dist,
     wildlife::terrain::{above, clear_line},
 };
-use crate::{Stack, progress::Mode, wear_tool};
+use crate::{Stack, progress::Mode, use_tool};
 use rustcraft_voxel::{World, player::Player};
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
@@ -98,7 +98,7 @@ impl Life {
                 && let Some(piece) = horse.shear()
             {
                 if a.mode != Mode::Creative {
-                    wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                    use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                 }
                 a.interaction.tell(Feedback::Sheared, self.time);
                 self.drop_stack(e.at, piece);

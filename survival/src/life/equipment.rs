@@ -105,18 +105,10 @@ impl Gear {
             .sum()
     }
     pub fn armor_points(&self) -> u8 {
-        const POINTS: [[u8; 4]; 5] = [
-            [1, 3, 2, 1],
-            [2, 5, 4, 1],
-            [2, 6, 5, 2],
-            [3, 8, 6, 3],
-            [2, 5, 3, 1],
-        ];
         self.armor
             .iter()
             .flatten()
-            .filter(|s| (298..318).contains(&s.id))
-            .map(|s| POINTS[usize::from((s.id - 298) / 4)][usize::from((s.id - 298) % 4)])
+            .map(|s| crate::equipment(s.id).armor)
             .sum::<u8>()
             .min(20)
     }
@@ -180,8 +172,13 @@ impl Explorer {
     /// A repeated contact during hurt recovery can only apply damage in excess
     /// of the previous hit. Durability is taken from each equipped piece once.
     pub fn hurt(&mut self, damage: u8, protection: u8, physical: bool) {
+        self.apply_hit(damage, protection, physical);
+    }
+
+    // A blow can land while armor absorbs its entire cost in health.
+    pub(super) fn apply_hit(&mut self, damage: u8, protection: u8, physical: bool) -> bool {
         if self.mode == crate::progress::Mode::Creative {
-            return;
+            return false;
         }
         let damage = if physical && self.blocking() {
             damage.div_ceil(2)
@@ -191,6 +188,7 @@ impl Explorer {
         let accepted = self.vitals.accept_hit(damage, physical);
         let damage = self.gear.reduce_damage(accepted, protection, physical);
         self.vitals.lose_health(damage);
+        accepted > 0
     }
     pub fn reset_fall(&mut self) {
         self.last_height = None;
@@ -415,7 +413,7 @@ impl Life {
                     && stack.valid()
                     && stack.count == 1
                     && stack.spells().0 == 0
-                    && crate::item(stack.id).is_some_and(|item| stack.damage() <= item.wear)
+                    && stack.durability().is_some()
                     && let Some(&cost) = a.gear.offers.get(usize::from(index))
                     && a.gear.levels >= u32::from(cost)
                     && let Some(ench) = enchant::roll(stack.id, cost, nonce ^ u64::from(index))
@@ -508,7 +506,7 @@ impl Life {
                 // adjacent face, even if that space is occupied.
                 (Some(259), Block::Tnt) => {
                     if self.machines.prime(w, h, self.time) {
-                        wear_tool(&mut a.pack.items.belt[slot], 1);
+                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
                         a.journal.use_item(259);
                         out.changed = Some(h);
                     }
@@ -528,14 +526,14 @@ impl Life {
                                 self.environment.wake(self.time, cell);
                             }
                         }
-                        wear_tool(&mut a.pack.items.belt[slot], 1);
+                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
                         a.journal.use_item(259);
                         out.changed = Some(origin);
                     } else if aim.can_place
                         && at(w, p) == Block::Air
                         && self.change(w, p, Block::Fire)
                     {
-                        wear_tool(&mut a.pack.items.belt[slot], 1);
+                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
                         a.journal.use_item(259);
                         out.changed = Some(p);
                     }
