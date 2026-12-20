@@ -18,6 +18,7 @@ pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
     match (block.launch_id(), part.min[1], part.max[1]) {
         (26, 9, _) => Block::Wool,
         (26, _, 3) => Block::Planks,
+        (117, _, _) if !super::brewing::bottle(part) => Block::BrewingStand,
         _ => block,
     }
 }
@@ -171,6 +172,12 @@ pub(super) fn append(
         shape = walls.shape_at(p, block, read);
         visual_parts(block, &shape)
     };
+    if block.launch_id() == 117
+        && p[1] + 1 < HEIGHT as i32
+        && read([p[0], p[1] + 1, p[2]]) == Block::Air
+    {
+        super::brewing::plume(mesh, base, field.sample(p));
+    }
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {

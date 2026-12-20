@@ -209,7 +209,7 @@ pub(super) fn panel(
     let mut actions = sweep::Grid::default();
     let title = match actor.station {
         Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",
-        Station::Brew(_) => "Brewing stand",
+        Station::Brew(_) => "Brewing Stand",
         Station::Enchant(_) => "Enchanting table",
         Station::Chest(_) => "Chest",
         Station::Pack => "Inventory",
@@ -249,6 +249,15 @@ pub(super) fn panel(
                             ui.label(
                                 egui::RichText::new(if pack { "Pack" } else { "Table" }).size(18.),
                             );
+                        } else if matches!(actor.station, Station::Brew(_))
+                            && ui.available_width() < 250.
+                        {
+                            ui.label(
+                                egui::RichText::new(title)
+                                    .size(18.)
+                                    .strong()
+                                    .color(Color32::from_rgb(255, 229, 179)),
+                            );
                         } else {
                             crate::game_app::heading(ui, title);
                         }
@@ -276,9 +285,31 @@ pub(super) fn panel(
                         panel.cutter.show(ui, actor, &mut actions);
                     } else if matches!(actor.station, Station::Brew(_)) {
                         if let Some(b) = &actor.gear.stand {
+                            let uses_fuel = actor.item_set.supports_stands();
+                            // Reserve all three wells even on a short landscape
+                            // screen. Headings share the slot row's fixed width.
+                            let narrow = ui.available_width() < 260.;
+                            let heading = |text| {
+                                egui::RichText::new(text).size(if narrow { 13. } else { 15. })
+                            };
+                            let gap = if narrow { 7. } else { 14. };
                             ui.horizontal(|ui| {
+                                if uses_fuel {
+                                    ui.vertical(|ui| {
+                                        ui.label(heading(format!("Fuel {}/20", b.fuel.charges)))
+                                            .on_hover_text("Each blaze powder powers 20 batches");
+                                        grid_button(
+                                            ui,
+                                            b.fuel.powder,
+                                            Slot::Brew(4),
+                                            false,
+                                            &mut actions,
+                                        );
+                                    });
+                                    ui.add_space(gap);
+                                }
                                 ui.vertical(|ui| {
-                                    ui.label("Ingredient");
+                                    ui.label(heading("Ingredient".to_owned()));
                                     grid_button(
                                         ui,
                                         b.ingredient,
@@ -287,9 +318,9 @@ pub(super) fn panel(
                                         &mut actions,
                                     );
                                 });
-                                ui.add_space(10.);
+                                ui.add_space(gap);
                                 ui.vertical(|ui| {
-                                    ui.label("Bottles");
+                                    ui.label(heading("Bottles".to_owned()));
                                     ui.horizontal(|ui| {
                                         for (i, bottle) in b.bottles.iter().enumerate() {
                                             grid_button(
@@ -303,7 +334,7 @@ pub(super) fn panel(
                                     });
                                 });
                             });
-                            station::brewing(ui, b);
+                            station::brewing(ui, b, uses_fuel);
                         }
                     } else if matches!(actor.station, Station::Enchant(_)) {
                         ui.label("Pick up equipment, then choose an enchantment cost.");

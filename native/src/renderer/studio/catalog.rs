@@ -61,6 +61,7 @@ impl Tiles {
                 .map(terrain::masonry_surface)
                 .filter(|&b| {
                     crate::machine_art::special(b)
+                        || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
@@ -70,6 +71,7 @@ impl Tiles {
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
+                    b if b.launch_id() == 117 => "terrain::brewing",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
@@ -281,7 +283,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     .expect("each state has a material stack");
                 let separator = if block.slab().is_some()
                     || block.stair().is_some()
-                    || matches!(block.launch_id(), 64 | 96 | 107 | 178 | 179)
+                    || matches!(block.launch_id(), 64 | 96 | 107 | 117 | 178 | 179)
                 {
                     " "
                 } else {
@@ -333,6 +335,20 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     search.push_str(" closed");
                 }
                 caption.push_str(&format!(" {state}{pose} {}", &side[..1]));
+            } else if let Some(mask) = block.brewing_wells() {
+                caption.push_str(&format!("  {}/3", mask.count_ones()));
+                search.push_str(" bottle wells");
+                if mask == 0 {
+                    search.push_str(" empty");
+                }
+                for (i, labels) in [" left", " middle center", " right"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if mask & (1 << i) != 0 {
+                        search.push_str(labels);
+                    }
+                }
             } else if matches!(block.launch_id(), 178 | 179) {
                 if let Some(turn) = block.button_turn() {
                     let side = ["North", "East", "South", "West"][turn];
@@ -618,6 +634,28 @@ mod tests {
     }
 
     #[test]
+    fn bottle_states_keep_the_placed_key_and_filter_by_every_filled_well() {
+        let entries = items();
+        let states = states(&entries);
+        let stands: Vec<_> = states
+            .iter()
+            .filter(|s| s.matches("brewing stand bottle", &entries))
+            .collect();
+        assert_eq!(stands.len(), 8);
+        for (mask, state) in stands.into_iter().enumerate() {
+            assert_eq!(state.block.brewing_wells(), Some(mask as u8));
+            assert!(state.matches("117:0", &entries));
+            assert!(state.matches("terrain:351", &entries));
+            assert!(state.matches(&format!("#{}", state.block.state_id()), &entries));
+            assert_eq!(state.matches("empty", &entries), mask == 0);
+            for (i, word) in ["left", "middle", "right"].into_iter().enumerate() {
+                assert_eq!(state.matches(word, &entries), mask & (1 << i) != 0);
+            }
+            assert!(state.caption.ends_with(&format!("{}/3", mask.count_ones())));
+        }
+    }
+
+    #[test]
     fn assigned_faces_are_distinct_from_model_colors() {
         for &block in Block::ALL {
             let tiles = Tiles::new(None, Some(block));
@@ -644,6 +682,10 @@ mod tests {
             } else if block.is_quarry() {
                 assert_eq!(tiles.procedural, Some("textures::quarry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if let Some(mask) = block.brewing_wells() {
+                assert_eq!(tiles.procedural, (mask != 0).then_some("terrain::brewing"));
+                assert_eq!(tiles.terrain, Some([351, 352, 353]));
+                assert_eq!(tiles.roles, Some(["Side", "Arms", "Stone"]));
             } else if block.launch_id() == 149 {
                 assert_eq!(tiles.procedural, Some("terrain::stonecutter"));
                 assert_eq!(tiles.terrain, Some([126, 3, 15]));

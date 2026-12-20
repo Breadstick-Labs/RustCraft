@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 mod activity;
 mod arrows;
+mod brewing;
+pub use brewing::{BrewingView, StandSound};
 mod cargo;
 mod collection;
 pub use collection::{Collected, Collection};
@@ -380,8 +382,10 @@ pub struct Life {
     burning: std::collections::BTreeMap<u64, u64>,
     #[serde(default, with = "splash::save")]
     alchemy: splash::Alchemy,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "brewing::restore")]
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
+    #[serde(skip)]
+    bubbles: std::collections::VecDeque<(u64, Cell, StandSound)>,
     // Private to the simulation. The shared furnace view and old positional
     // records keep their original fields.
     #[serde(
@@ -888,13 +892,7 @@ impl Life {
                 .get(id)
                 .is_some_and(|line| line.cast == *cast)
         });
-        for i in 0..self.brewing.len() {
-            let (pos, stand) = &mut self.brewing[i];
-            if let Some(empty) = stand.step() {
-                let at = center(*pos);
-                self.drop_stack(at, empty);
-            }
-        }
+        self.tick_stands(w);
         if self.rules.allows_monsters() {
             self.nether_spawn(w, players);
         }
@@ -1327,7 +1325,26 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        let old_signal = if cmd.is_some() {
+            a.gear
+                .stand
+                .as_ref()
+                .map(crate::alchemy::BrewingStand::signal)
+        } else {
+            None
+        };
         let mut result = self.resolve_action(w, a, aim, mining, cmd, player);
+        if cmd.is_some()
+            && let Station::Brew(pos) = a.station
+            && let Some(stand) = &a.gear.stand
+        {
+            self.refresh_stand(
+                w,
+                pos,
+                stand.occupancy(),
+                old_signal.is_some_and(|s| s != stand.signal()),
+            );
+        }
         // A slot transfer or a rejected use may have returned early. A
         // horse can still be falling or under tension from a lead.
         if result.teleport.is_none()

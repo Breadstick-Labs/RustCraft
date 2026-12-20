@@ -263,6 +263,14 @@ impl Realm {
         if layer.life.recover_player(&mut layer.world, &mut player) {
             actor.reset_fall();
         }
+        // A restored menu can straddle a column boundary. Reattach the
+        // nearby stand before the first world step so a paid batch or its
+        // cancellation advances on exactly the same step as a live session.
+        if matches!(actor.station, Station::Brew(_)) {
+            layer
+                .life
+                .validate_station(&mut layer.world, actor, player.feet);
+        }
 
         self.online.insert(
             id,
@@ -677,6 +685,7 @@ impl Realm {
         elixirs.launch = p.player.launch_velocity();
         Ok(Frame {
             elixirs,
+            brewing: layer.life.brewing_view(&explorer, p.player.feet),
             fish: layer.life.fish_view(p.player.feet, &entities),
             horses: layer.life.horse_view(
                 p.player.feet,

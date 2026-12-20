@@ -50,17 +50,12 @@ impl Life {
                 self.drop_stack(center(p), stack);
             }
         }
-        if block != Block::BrewingStand
+        if block.launch_id() != 117
             && let Some(i) = self.brewing.iter().position(|v| v.0 == p)
         {
             self.windows.ids.remove(&p);
             let stand = self.brewing.swap_remove(i).1;
-            for stack in stand
-                .bottles
-                .into_iter()
-                .chain([stand.ingredient])
-                .flatten()
-            {
+            for stack in stand.contents() {
                 self.drop_stack(center(p), stack);
             }
         }
@@ -121,7 +116,7 @@ impl Life {
         }
         for (p, _) in &self.brewing {
             let b = w.edited_block(*p).unwrap_or(Block::Air);
-            if b != Block::BrewingStand {
+            if b.launch_id() != 117 {
                 stale.push((*p, b));
             }
         }

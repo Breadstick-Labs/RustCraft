@@ -9,6 +9,8 @@ use rustcraft_survival::{
 use rustcraft_voxel::Block;
 use std::path::Path;
 
+mod fuel;
+
 const A: Id = [1; 32];
 const B: Id = [2; 32];
 const SITE: [i32; 3] = [0, 116, -2];
@@ -112,10 +114,12 @@ fn prepare(path: &Path, mode: Mode, held: Option<Stack>) -> Result<Realm> {
     }
     let dust = Some(Stack::one(348));
     r.explorers.get_mut(&A).unwrap().pack.items.belt[2] = dust;
+    r.explorers.get_mut(&A).unwrap().pack.items.belt[3] = Some(Stack::one(377));
+    send(&mut r, A, Command::QuickMove(Slot::Belt(3)))?;
     send(&mut r, A, Command::QuickMove(Slot::Belt(1)))?;
     send(&mut r, A, Command::QuickMove(Slot::Belt(2)))?;
     send(&mut r, B, Command::Click(Slot::Belt(1), false))?;
-    for _ in 0..3 {
+    for _ in 0..4 {
         r.step();
     }
     check(&mut r, 0, [bottle(8194), None, None], dust)?;

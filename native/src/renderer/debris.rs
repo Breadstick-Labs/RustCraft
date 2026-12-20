@@ -94,10 +94,17 @@ impl Burst {
         light: u32,
         neighbors: [Block; 4],
     ) -> Self {
+        // A stand breaking throws red glass particles even with no
+        // bottles installed. Mining chips still use the touched frame.
+        let shards = if impact.is_none() && block.launch_id() == 117 {
+            Block::BrewLeft
+        } else {
+            block
+        };
         let mut burst = Self {
             tick,
             shards: Vec::with_capacity(if impact.is_some() { 3 } else { 64 }),
-            material: face_tile(block, 0) | MINIATURE | (light << 9),
+            material: face_tile(shards, 0) | MINIATURE | (light << 9),
             tint: color(block, 0, true),
         };
         burst.scatter(origin, block, impact, neighbors);
@@ -204,6 +211,22 @@ mod tests {
 
     fn burst(block: Block, hit: Option<[f32; 3]>) -> Burst {
         Burst::lit(Vec3::ZERO, block, 9, hit, 0xae, [Block::Air; 4])
+    }
+
+    #[test]
+    fn breaking_a_stand_uses_glass_fragments_even_when_empty() {
+        for mask in 0..8 {
+            let block = Block::brewing_stand(mask).unwrap();
+            let mut shards = Vec::new();
+            burst(block, None).append(&mut shards, 9);
+            assert!(!shards.is_empty());
+            for chip in shards {
+                assert_eq!(crate::terrain::tile_index(chip.material), 1344);
+                assert_eq!((chip.material >> 9) & 511, 0xae);
+            }
+        }
+        let mining = burst(Block::BrewingStand, Some([0.5; 3]));
+        assert_eq!(crate::terrain::tile_index(mining.material), 351);
     }
 
     #[test]

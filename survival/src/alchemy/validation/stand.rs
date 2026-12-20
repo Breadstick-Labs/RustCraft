@@ -10,6 +10,8 @@ use crate::{
 use rustcraft_voxel::{Block, World};
 use serde_json::json;
 
+mod fuel;
+
 const STAND: [i32; 3] = [1, 112, 1];
 const AIM: Aim = Aim {
     feet: [1.5, 112., 3.5],
@@ -52,6 +54,7 @@ fn sync(l: &mut Life, w: &mut World, players: &mut [Explorer; 2]) {
         assert!(l.validate_station(w, a, AIM.feet));
         let view = a.gear.stand.as_ref().unwrap();
         let real = &l.brewing[0].1;
+        assert_eq!(view.fuel, real.fuel);
         assert_eq!(view.bottles, real.bottles);
         assert_eq!(view.ingredient, real.ingredient);
         assert_eq!(view.remaining, real.remaining);
@@ -69,6 +72,7 @@ fn late_compatible_swaps_share_a_batch_but_a_real_gap_cancels_it() {
         let mut base = Life::default();
         let mut viewers = viewers(&mut base, &mut w);
         let stand = &mut base.brewing[0].1;
+        stand.fuel.powder = Some(Stack::one(377));
         stand.bottles[0] = bottle(input);
         stand.ingredient = Some(Stack::one(reagent));
         for _ in 0..400 {
@@ -249,6 +253,9 @@ fn only_a_real_withdrawal_of_an_active_dose_counts_for_the_potion_goal() {
             let awarded = owner.journal.has(Goal::Potion);
             assert_eq!(awarded, took && active, "{stack:?}");
             assert!(!observer.journal.has(Goal::Potion));
+            let brewery = owner.journal.has(Goal::LocalBrewery);
+            assert_eq!(brewery, took);
+            assert!(!observer.journal.has(Goal::LocalBrewery));
             record(
                 if stack.id == LINGERING {
                     "mist_pickup"
@@ -258,6 +265,7 @@ fn only_a_real_withdrawal_of_an_active_dose_counts_for_the_potion_goal() {
                 format!("{meta}/{gesture}"),
                 json!({
                     "owned":owned,"awarded":awarded,"observer":observer.journal.has(Goal::Potion),
+                    "local_brewery":brewery,"bystander":observer.journal.has(Goal::LocalBrewery),
                 }),
             );
         }
@@ -270,7 +278,13 @@ fn invalid_stacks_neither_enter_the_stand_nor_alias_another_recipe_after_reload(
     let mut l = Life::default();
     let [mut a, _] = viewers(&mut l, &mut w);
     for (dest, stack) in [
-        (REAGENT, Stack::one(374)),
+        (
+            REAGENT,
+            Stack {
+                meta: 1,
+                ..Stack::one(374)
+            },
+        ),
         // Stone brews Infestation. Cobblestone remains invalid.
         (REAGENT, Stack::one(4)),
         (
@@ -280,7 +294,13 @@ fn invalid_stacks_neither_enter_the_stand_nor_alias_another_recipe_after_reload(
                 ..Stack::one(348)
             },
         ),
-        (MAIN, Stack::one(374)),
+        (
+            MAIN,
+            Stack {
+                meta: 1,
+                ..Stack::one(374)
+            },
+        ),
         (MAIN, bottle(123).unwrap()),
         (
             MAIN,
@@ -340,6 +360,7 @@ fn splitting_the_reagent_preserves_progress_but_a_distinct_recipe_needs_a_fresh_
         ..Stack::one(348)
     });
     let s = &mut l.brewing[0].1;
+    s.fuel.powder = Some(Stack::one(377));
     s.bottles[0] = bottle(8194);
     s.ingredient = two;
     for _ in 0..400 {

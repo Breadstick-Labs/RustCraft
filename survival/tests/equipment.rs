@@ -43,8 +43,9 @@ fn stations_spend_levels_and_preserve_bottles_and_armor() {
     world.set(p[0], p[1], p[2], Block::BrewingStand);
     actor.pack.items.belt[0] = Some(Stack::one(373));
     actor.pack.items.belt[1] = Some(Stack::one(372));
+    actor.pack.items.belt[2] = Some(Stack::one(377));
     cmd(&mut life, &mut world, &mut actor, Command::Use);
-    for (from, to) in [(0, 0), (1, 3)] {
+    for (from, to) in [(0, 0), (1, 3), (2, 4)] {
         cmd(
             &mut life,
             &mut world,

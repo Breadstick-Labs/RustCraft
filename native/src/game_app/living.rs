@@ -311,6 +311,13 @@ impl Desktop {
         );
         self.action_sounds(previous, &[], true);
         if self.gameplay_audio() {
+            self.audio.brewing(
+                &self.life.brewing_view(&self.explorer, self.player.feet),
+                previous,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
             self.audio.devices(
                 self.life
                     .machines

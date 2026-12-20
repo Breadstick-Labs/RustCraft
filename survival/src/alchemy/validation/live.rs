@@ -95,6 +95,10 @@ fn the_live_stand_brews_every_reachable_variant_and_resumes_each_recipe() {
         for def in ITEMS {
             let ingredient = Stack::one(def.id);
             let mut stand = BrewingStand {
+                fuel: crate::alchemy::BrewFuel {
+                    powder: Some(Stack::one(377)),
+                    charges: 0,
+                },
                 bottles: [Some(stack), None, Some(stack)],
                 ingredient: Some(ingredient),
                 ..Default::default()
@@ -123,6 +127,8 @@ fn the_live_stand_brews_every_reachable_variant_and_resumes_each_recipe() {
                 assert_eq!(stand.remaining, 400 - tick);
             }
             assert_eq!(stand.bottles, [result, None, result]);
+            assert_eq!(stand.fuel.charges, 19);
+            assert_eq!(stand.fuel.powder, None);
             assert_eq!(
                 stand.ingredient,
                 (def.id == BREATH).then_some(Stack::one(374))
@@ -132,7 +138,7 @@ fn the_live_stand_brews_every_reachable_variant_and_resumes_each_recipe() {
             record(
                 "elixir_brew",
                 format!("{}/{}/{}", stack.id, stack.meta, def.id),
-                json!({"result":key(product),"returned":stand.ingredient.map(key),"ticks":400}),
+                json!({"result":key(product),"returned":stand.ingredient.map(key),"ticks":400,"charges":stand.fuel.charges}),
             );
         }
     }
@@ -179,12 +185,17 @@ fn supplied_luck_cannot_change_containers_or_spend_a_reagent() {
         for reagent in [289, BREATH, 331, 348] {
             assert_eq!(brew(stack, reagent), None);
             let mut stand = BrewingStand {
+                fuel: crate::alchemy::BrewFuel {
+                    powder: Some(Stack::one(377)),
+                    charges: 0,
+                },
                 bottles: [Some(stack), None, None],
                 ingredient: Some(Stack::one(reagent)),
                 ..Default::default()
             };
             stand.tick();
             assert_eq!(stand.remaining, 0);
+            assert_eq!(stand.fuel.powder, Some(Stack::one(377)));
             assert_eq!(stand.bottles[0], Some(stack));
             assert_eq!(stand.ingredient, Some(Stack::one(reagent)));
         }
@@ -194,6 +205,10 @@ fn supplied_luck_cannot_change_containers_or_spend_a_reagent() {
 #[test]
 fn stacked_breath_releases_one_bottle_for_the_entire_batch() {
     let mut stand = BrewingStand {
+        fuel: crate::alchemy::BrewFuel {
+            powder: Some(Stack::one(377)),
+            charges: 0,
+        },
         bottles: [bottle(16384), bottle(8193), bottle(16385)],
         ingredient: Some(Stack {
             count: 2,

@@ -483,6 +483,7 @@ def validate_samples(cases):
     workshops.validate_craft_gestures(cases)
     workshops.validate_generated_chests(cases)
     workshops.validate_wharf(cases)
+    workshops.validate_stand(cases)
     workshops.validate_brewing_visits(cases)
     workshops.validate_bottle_use(cases)
     workshops.validate_furnace_credit(cases)
@@ -671,6 +672,8 @@ def validate(cases):
     validate_content(cases, items, recipes)
     validate_layouts(cases["craft"])
     goals = list(rows(CATALOG / "achievements.csv"))
+    # Keep the 27 recorded launch goals separate from current additions.
+    goals.append(dict(goal_key="localBrewery", prerequisite_key="", map_column=4, map_row=8))
     require("goal", cases["goal"].keys(), (row["goal_key"] for row in goals))
     for row in goals:
         key = row["goal_key"]

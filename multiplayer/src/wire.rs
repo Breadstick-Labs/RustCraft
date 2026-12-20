@@ -55,12 +55,16 @@ pub const ELIXIR_PROTOCOL: u32 = QUARRY_PROTOCOL | (1 << 19);
 /// device sounds and supported terrain. The snapshot tail is unchanged.
 pub const JOINERY_PROTOCOL: u32 = ELIXIR_PROTOCOL | (1 << 17);
 
+/// Adds an owner's stand fuel and nearby brewing completions.
+pub const STAND_PROTOCOL: u32 = JOINERY_PROTOCOL | (1 << 16);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        JOINERY_PROTOCOL => ItemSet::Current,
+        STAND_PROTOCOL => ItemSet::Current,
+        JOINERY_PROTOCOL => ItemSet::Joinery,
         ELIXIR_PROTOCOL => ItemSet::Elixirs,
         QUARRY_PROTOCOL => ItemSet::Quarry,
         TIMBER_PROTOCOL => ItemSet::Timber,
@@ -75,14 +79,14 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 }
 
 pub fn supports_elixirs(protocol: u32) -> bool {
-    matches!(protocol, ELIXIR_PROTOCOL | JOINERY_PROTOCOL)
+    matches!(
+        protocol,
+        ELIXIR_PROTOCOL | JOINERY_PROTOCOL | STAND_PROTOCOL
+    )
 }
 
 pub fn supports_quarry(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        QUARRY_PROTOCOL | ELIXIR_PROTOCOL | JOINERY_PROTOCOL
-    )
+    protocol == QUARRY_PROTOCOL || supports_elixirs(protocol)
 }
 
 pub fn supports_horses(protocol: u32) -> bool {
@@ -96,6 +100,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | QUARRY_PROTOCOL
             | ELIXIR_PROTOCOL
             | JOINERY_PROTOCOL
+            | STAND_PROTOCOL
     )
 }
 
@@ -112,11 +117,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | QUARRY_PROTOCOL
             | ELIXIR_PROTOCOL
             | JOINERY_PROTOCOL
+            | STAND_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        STAND_PROTOCOL => Some(JOINERY_PROTOCOL),
         JOINERY_PROTOCOL => Some(ELIXIR_PROTOCOL),
         ELIXIR_PROTOCOL => Some(QUARRY_PROTOCOL),
         QUARRY_PROTOCOL => Some(TIMBER_PROTOCOL),
@@ -299,6 +306,8 @@ pub struct Frame {
     pub fish: rustcraft_survival::life::schools::FishView,
     #[serde(skip)]
     pub elixirs: rustcraft_survival::life::ElixirView,
+    #[serde(skip)]
+    pub brewing: rustcraft_survival::life::BrewingView,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -346,6 +355,8 @@ type QuarrySnapshot = (
     Vec<rustcraft_survival::life::villagers::MasonOrders>,
 );
 
+type ElixirSnapshot = (QuarrySnapshot, rustcraft_survival::life::ElixirView);
+
 impl Frame {
     /// The item set belongs to this connection. It is omitted from the
     /// serialized Explorer and must be restored after every packet.
@@ -354,9 +365,22 @@ impl Frame {
         self
     }
 
-    pub fn with_elixirs(
-        (snapshot, elixirs): (QuarrySnapshot, rustcraft_survival::life::ElixirView),
+    pub fn with_stand(
+        (snapshot, brewing): (ElixirSnapshot, rustcraft_survival::life::BrewingView),
     ) -> Option<Self> {
+        let mut frame = Self::with_elixirs(snapshot)?;
+        if !brewing.apply(
+            &mut frame.explorer,
+            frame.player.feet,
+            frame.simulation_clock,
+        ) {
+            return None;
+        }
+        frame.brewing = brewing;
+        Some(frame)
+    }
+
+    pub fn with_elixirs((snapshot, elixirs): ElixirSnapshot) -> Option<Self> {
         let mut frame = Self::with_quarry(snapshot)?;
         if !elixirs.valid(&frame.entities, frame.peers.len(), frame.simulation_clock) {
             return None;

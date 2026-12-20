@@ -199,6 +199,7 @@ fn untreated_splash_expiry_occlusion_and_competing_rescues_use_one_plain_apple()
 #[test]
 fn brewed_weakness_projectile_works_in_creative_and_does_not_kill_the_patient() {
     let mut stand = BrewingStand::default();
+    stand.fuel.powder = Some(Stack::one(377));
     stand.bottles[0] = Some(Stack::one(373));
     for ingredient in [376, 289] {
         stand.ingredient = Some(Stack::one(ingredient));

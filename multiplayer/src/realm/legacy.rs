@@ -25,9 +25,11 @@ fn smelting(f: &Furnace, items: ItemSet) -> bool {
 }
 
 fn locked_stand(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
-    life.brewing
-        .iter()
-        .any(|(at, stand)| *at == cell && !stand.accessible(items))
+    life.brewing.iter().any(|(at, stand)| {
+        *at == cell
+            && (!stand.accessible(items)
+                || (!items.supports_stands() && stand.fuel != Default::default()))
+    })
 }
 
 fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
@@ -41,6 +43,9 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// The earliest protocol 24 readers only know dry, lower stairs and slabs.
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    if !items.supports_stands() && block.brewing_wells().is_some_and(|mask| mask != 0) {
+        return Some(Block::BrewingStand);
+    }
     // Old worlds can acquire new species through placement, growth or
     // feeding netherrack. Only the recipient's exported patch is projected.
     if !items.supports_timber()
@@ -192,10 +197,17 @@ impl Realm {
     }
 
     pub(crate) fn set_item_set(&mut self, id: Id, items: ItemSet) {
-        self.explorers
-            .get_mut(&id)
-            .expect("admitted explorer")
-            .item_set = items;
+        let actor = self.explorers.get_mut(&id).expect("admitted explorer");
+        actor.item_set = items;
+        // A hot checkpoint can still contain an open window from a newer
+        // session. Return its cursor before handing controls to an old peer.
+        if !items.supports_stands() && matches!(actor.station, Station::Brew(_)) {
+            let layer = self
+                .layers
+                .get_mut(&actor.journey.dimension)
+                .expect("loaded dimension");
+            layer.life.close(actor, self.online[&id].player.feet);
+        }
     }
 }
 
@@ -223,7 +235,7 @@ pub(super) fn action(
         && aim.hit.is_some_and(|(cell, _)| {
             world.loaded_block(cell).is_some_and(|block| {
                 unavailable(cell, block)
-                    || (block == Block::BrewingStand && locked_stand(life, cell, items))
+                    || (block.launch_id() == 117 && locked_stand(life, cell, items))
                     || (block == Block::Chest && locked_chest(life, cell, items))
                     || (block.is_furnace()
                         && life.furnace_at(cell).is_some_and(|f| smelting(f, items)))
@@ -239,13 +251,15 @@ pub(super) fn action(
         // cannot drain a waterlogged shape or act through a substituted bed.
         Use | RepeatUse | Attack if items != ItemSet::Current => {
             !aim.hit.is_some_and(|(cell, adjacent)| {
-                world
-                    .loaded_block(cell)
-                    .is_some_and(|b| unavailable(cell, b))
-                    || (aim.can_place
-                        && world
-                            .loaded_block(adjacent)
-                            .is_some_and(|b| b.is_joinery() && !items.supports_joinery()))
+                world.loaded_block(cell).is_some_and(|b| {
+                    unavailable(cell, b)
+                        || (!items.supports_stands()
+                            && b.launch_id() == 117
+                            && !matches!(action, Attack))
+                }) || (aim.can_place
+                    && world
+                        .loaded_block(adjacent)
+                        .is_some_and(|b| b.is_joinery() && !items.supports_joinery()))
             })
         }
         CreativeSlot(i)
@@ -254,7 +268,7 @@ pub(super) fn action(
         | CatalogSlot { index: Some(i), .. } => items.palette(usize::from(i)).is_some(),
         Click(..) | QuickMove(_) | MoveStack(..) | SwapBelt(..) | TakeOutput(_) | Spread(_) => {
             match a.station {
-                Station::Brew(p) => !locked_stand(life, p, items),
+                Station::Brew(p) => items.supports_stands() && !locked_stand(life, p, items),
                 Station::Chest(p) => !locked_chest(life, p, items),
                 Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
                 Station::Pack | Station::Table(_)
@@ -284,6 +298,14 @@ impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
         use rustcraft_survival::life::Creature;
         let mut affected = false;
+        if !items.supports_stands() {
+            self.brewing = Default::default();
+            if matches!(self.explorer.station, Station::Brew(_)) {
+                self.explorer.station = Station::Closed;
+                self.explorer.gear.stand = None;
+                affected = true;
+            }
+        }
         if !items.supports_elixirs() {
             use rustcraft_survival::alchemy::Effect;
             self.elixirs = Default::default();

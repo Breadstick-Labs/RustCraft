@@ -155,6 +155,7 @@ pub enum ItemSet {
     Timber,
     Quarry,
     Elixirs,
+    Joinery,
     #[default]
     Current,
 }
@@ -164,6 +165,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::Joinery
                 | Self::Elixirs
                 | Self::Quarry
                 | Self::Timber
@@ -174,26 +176,35 @@ impl ItemSet {
         )
     }
 
+    pub fn supports_stands(self) -> bool {
+        matches!(self, Self::Current)
+    }
+
     pub fn supports_elixirs(self) -> bool {
-        matches!(self, Self::Current | Self::Elixirs)
+        matches!(self, Self::Current | Self::Joinery | Self::Elixirs)
     }
 
     pub fn supports_fish(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Elixirs | Self::Quarry | Self::Timber | Self::Fish
+            Self::Current
+                | Self::Joinery
+                | Self::Elixirs
+                | Self::Quarry
+                | Self::Timber
+                | Self::Fish
         )
     }
 
     pub fn supports_timber(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Elixirs | Self::Quarry | Self::Timber
+            Self::Current | Self::Joinery | Self::Elixirs | Self::Quarry | Self::Timber
         )
     }
 
     pub fn supports_joinery(self) -> bool {
-        matches!(self, Self::Current)
+        matches!(self, Self::Current | Self::Joinery)
     }
 
     /// Earlier visitors can move individual oak doors in old worlds.
@@ -214,7 +225,7 @@ impl ItemSet {
     }
     pub fn allows(self, stack: Stack) -> bool {
         match self {
-            Self::Current => true,
+            Self::Current | Self::Joinery => true,
             _ if stack.is_joinery() => false,
             Self::Elixirs => true,
             _ if stack.elixir_item() => false,

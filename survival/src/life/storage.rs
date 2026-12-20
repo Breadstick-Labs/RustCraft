@@ -275,7 +275,7 @@ impl Life {
                 // A later player may have edited the stand after this
                 // viewer ticked. Refresh again before sending their frame.
                 if near(p)
-                    && at(w, p) == Block::BrewingStand
+                    && at(w, p).launch_id() == 117
                     && let Some((_, stand)) = self.brewing.iter().find(|v| v.0 == p)
                 {
                     actor.gear.stand = Some(stand.clone());

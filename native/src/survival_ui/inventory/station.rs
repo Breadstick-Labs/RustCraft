@@ -1,34 +1,47 @@
 //! Describe the current local or host snapshot. Reopening a menu isn't a completion event.
 use super::*;
-use rustcraft_survival::alchemy::BrewingStand;
+use rustcraft_survival::alchemy::{BREW_TICKS, BrewingStand, flask};
 
-fn brew_status(b: &BrewingStand) -> String {
+fn brew_status(b: &BrewingStand, uses_fuel: bool) -> String {
     let filled = b.bottles.iter().flatten().count();
     let eligible = b.brewable_bottles();
     if filled == 0 {
         "Add a bottle".into()
+    } else if !b.bottles.iter().flatten().any(|&s| flask(s)) {
+        "Add water or a potion".into()
     } else if b.ingredient.is_none() {
         "Add an ingredient".into()
     } else if eligible == 0 {
         "No match • Change ingredient".into()
+    } else if b.remaining == 0 && uses_fuel && !b.fuel.ready() {
+        "Add blaze powder to Fuel".into()
     } else {
         let state = if b.remaining > 0 { "Brewing" } else { "Ready" };
-        if eligible == filled {
-            state.into()
+        let mut label = if eligible == filled {
+            state.to_owned()
         } else {
             format!("{state} {eligible} of {filled}")
+        };
+        if b.remaining > 0 {
+            label.push_str(&format!(" • {}s", b.remaining.div_ceil(20)));
         }
+        label
     }
 }
 
-pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand) {
+pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand, uses_fuel: bool) {
     // Reserve the same row while idle so that finishing a batch never shifts the bag.
     let progress = if b.remaining == 0 {
         0.
     } else {
-        1. - f32::from(b.remaining) / 400.
+        1. - f32::from(b.remaining) / f32::from(BREW_TICKS)
     };
-    ui.add(meter(progress).text(egui::RichText::new(brew_status(b)).size(15.)));
+    let font = if ui.available_width() < 240. {
+        13.
+    } else {
+        15.
+    };
+    ui.add(meter(progress).text(egui::RichText::new(brew_status(b, uses_fuel)).size(font)));
 }
 
 // egui paints a round cap even at 0%. Keep an idle track empty.
@@ -164,9 +177,9 @@ mod tests {
         assert_eq!(furnace_status(&f), "Take result");
 
         let mut b = BrewingStand::default();
-        assert_eq!(brew_status(&b), "Add a bottle");
+        assert_eq!(brew_status(&b, true), "Add a bottle");
         b.bottles[0] = Some(Stack::one(373));
-        assert_eq!(brew_status(&b), "Add an ingredient");
+        assert_eq!(brew_status(&b, true), "Add an ingredient");
         b.bottles[1] = Some(Stack {
             meta: 16,
             ..Stack::one(373)
@@ -175,13 +188,16 @@ mod tests {
             count: 2,
             ..Stack::one(372)
         });
-        assert_eq!(brew_status(&b), "Ready 1 of 2");
+        assert_eq!(brew_status(&b, true), "Add blaze powder to Fuel");
+        assert_eq!(brew_status(&b, false), "Ready 1 of 2");
+        b.fuel.powder = Some(Stack::one(377));
+        assert_eq!(brew_status(&b, true), "Ready 1 of 2");
         b.tick();
-        assert_eq!(brew_status(&b), "Brewing 1 of 2");
+        assert_eq!(brew_status(&b, true), "Brewing 1 of 2 • 20s");
         for _ in 0..400 {
             b.tick();
         }
-        assert_eq!(brew_status(&b), "No match • Change ingredient");
+        assert_eq!(brew_status(&b, true), "No match • Change ingredient");
     }
 
     fn check_frame(
@@ -202,7 +218,12 @@ mod tests {
                         "{} clipped at {screen:?}",
                         t.galley.text()
                     );
-                    assert_eq!(t.galley.rows.len(), 1);
+                    assert_eq!(
+                        t.galley.rows.len(),
+                        1,
+                        "{} wrapped at {screen:?}",
+                        t.galley.text()
+                    );
                     found.push(t.galley.text().to_owned());
                 }
                 egui::Shape::Rect(r)
@@ -301,6 +322,177 @@ mod tests {
     }
 
     #[test]
+    fn stand_slots_dispatch_pointer_key_and_touch_commands_across_wire_versions() {
+        use egui::{Event, Modifiers, PointerButton, Pos2, Rect};
+        use rustcraft_survival::ItemSet;
+        for (size, touch) in [
+            (egui::vec2(810., 304.), false),
+            (egui::vec2(320., 568.), true),
+            (egui::vec2(480., 340.), true),
+            (egui::vec2(960., 720.), false),
+        ] {
+            for items in [ItemSet::Current, ItemSet::Joinery, ItemSet::Elixirs] {
+                let ctx = egui::Context::default();
+                crate::item_art::install(&ctx, &crate::textures::original());
+                let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+                let mut actor = Explorer::default();
+                actor.station = Station::Brew([-12, 114, 4]);
+                actor.item_set = items;
+                let b = actor.gear.stand.get_or_insert_default();
+                b.bottles = [Some(Stack::one(373)); 3];
+                b.ingredient = Some(Stack::one(372));
+                if items.supports_stands() {
+                    b.fuel.powder = Some(Stack::one(377));
+                }
+                let mut state = Panel {
+                    touch,
+                    ..Default::default()
+                };
+                let screen = Rect::from_min_size(Pos2::ZERO, size);
+                let mut frame = |events: Vec<Event>, modifiers| {
+                    let mut command = None;
+                    let output = ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            events,
+                            modifiers,
+                            ..Default::default()
+                        },
+                        |ctx| {
+                            command = panel(ctx, &actor, &wardrobe, 0, None, None, &mut state);
+                        },
+                    );
+                    (command, output)
+                };
+                for _ in 0..3 {
+                    frame(vec![], Modifiers::NONE);
+                }
+                let (_, settled) = frame(vec![], Modifiers::NONE);
+                let mut slots = vec![];
+                let mut quick = None;
+                let mut split = None;
+                for s in settled.shapes {
+                    match s.shape {
+                        egui::Shape::Rect(r)
+                            if r.rect.size() == egui::Vec2::splat(side(&ctx))
+                                && r.stroke.width > 0.
+                                && s.clip_rect.contains_rect(r.rect)
+                                && screen.contains_rect(r.rect) =>
+                        {
+                            slots.push(r.rect.center())
+                        }
+                        egui::Shape::Text(t) if t.galley.text() == "Split" => {
+                            split = Some(t.pos + t.galley.size() * 0.5);
+                        }
+                        egui::Shape::Text(t) if t.galley.text() == "Quick" => {
+                            quick = Some(t.pos + t.galley.size() * 0.5);
+                        }
+                        _ => {}
+                    }
+                }
+                let indices: &[u8] = if items.supports_stands() {
+                    &[4, 3, 0, 1, 2]
+                } else {
+                    &[3, 0, 1, 2]
+                };
+                assert_eq!(slots.len(), indices.len() + 36, "{items:?} {size:?}");
+                let mut click = |pos, button, modifiers| {
+                    let events = |pressed| {
+                        let mut events = vec![
+                            Event::PointerMoved(pos),
+                            Event::PointerButton {
+                                pos,
+                                button,
+                                pressed,
+                                modifiers,
+                            },
+                        ];
+                        if touch {
+                            events.push(Event::Touch {
+                                device_id: egui::TouchDeviceId(1),
+                                id: egui::TouchId(1),
+                                phase: if pressed {
+                                    egui::TouchPhase::Start
+                                } else {
+                                    egui::TouchPhase::End
+                                },
+                                pos,
+                                force: None,
+                            });
+                        }
+                        events
+                    };
+                    assert!(frame(events(true), modifiers).0.is_none());
+                    frame(events(false), modifiers).0
+                };
+                for (&pos, &i) in slots.iter().zip(indices) {
+                    assert!(
+                        matches!(click(pos, PointerButton::Primary, Modifiers::NONE),
+                        Some(Command::Click(Slot::Brew(k),false)) if k==i)
+                    );
+                }
+                let secondary = if touch {
+                    assert!(
+                        click(split.unwrap(), PointerButton::Primary, Modifiers::NONE).is_none()
+                    );
+                    PointerButton::Primary
+                } else {
+                    PointerButton::Secondary
+                };
+                for (&pos, &i) in slots.iter().zip(indices) {
+                    assert!(matches!(click(pos, secondary, Modifiers::NONE),
+                        Some(Command::Click(Slot::Brew(k), true)) if k == i
+                    ));
+                }
+                let mods = if touch {
+                    assert!(
+                        click(quick.unwrap(), PointerButton::Primary, Modifiers::NONE).is_none()
+                    );
+                    Modifiers::NONE
+                } else {
+                    Modifiers::SHIFT
+                };
+                for (&pos, &i) in slots.iter().zip(indices) {
+                    assert!(
+                        matches!(click(pos, PointerButton::Primary, mods),Some(Command::QuickMove(Slot::Brew(k))) if k==i)
+                    );
+                }
+                if !touch {
+                    for (&pos, &i) in slots.iter().zip(indices) {
+                        use egui::Key;
+                        let keys = [
+                            Key::Num1,
+                            Key::Num2,
+                            Key::Num3,
+                            Key::Num4,
+                            Key::Num5,
+                            Key::Num6,
+                            Key::Num7,
+                            Key::Num8,
+                            Key::Num9,
+                        ];
+                        for (belt, number) in (0..9).zip(keys) {
+                            let key = |pressed| Event::Key {
+                                key: number,
+                                physical_key: None,
+                                pressed,
+                                repeat: false,
+                                modifiers: Modifiers::NONE,
+                            };
+                            let (cmd, _) =
+                                frame(vec![Event::PointerMoved(pos), key(true)], Modifiers::NONE);
+                            assert!(
+                                matches!(cmd, Some(Command::SwapBelt(Slot::Brew(k), dst)) if k == i && dst == belt)
+                            );
+                            assert!(frame(vec![key(false)], Modifiers::NONE).0.is_none());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn progress_and_prompts_fit_without_shifting_slots() {
         let ctx = egui::Context::default();
         crate::item_art::install(&ctx, &crate::textures::original());
@@ -326,6 +518,7 @@ mod tests {
                 let mut actor = Explorer::default();
                 actor.station = Station::Brew([0; 3]);
                 let b = actor.gear.stand.get_or_insert_default();
+                b.fuel.powder = Some(Stack::one(377));
                 b.bottles[0] = Some(Stack::one(373));
                 b.ingredient = Some(Stack {
                     count: 2,
@@ -341,9 +534,9 @@ mod tests {
                     &ctx,
                     screen,
                     frame(&actor, None),
-                    &["Ingredient", "Bottles", "Brewing"],
+                    &["Fuel 19/20", "Ingredient", "Bottles", "Brewing • 20s"],
                 );
-                assert!(before.len() >= 4);
+                assert!(before.len() >= 5);
                 for _ in 0..400 {
                     actor.gear.stand.as_mut().unwrap().tick();
                 }
@@ -353,7 +546,12 @@ mod tests {
                             &ctx,
                             screen,
                             frame(&actor, None),
-                            &["Ingredient", "Bottles", "No match • Change ingredient"]
+                            &[
+                                "Fuel 19/20",
+                                "Ingredient",
+                                "Bottles",
+                                "No match • Change ingredient"
+                            ]
                         ),
                         before
                     );

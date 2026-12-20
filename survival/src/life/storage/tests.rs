@@ -377,6 +377,7 @@ fn stock(l: &mut Life, w: &mut World, p: Cell, b: Block) -> Vec<Stack> {
         }
         Block::BrewingStand => {
             let stand = l.stand(p);
+            stand.fuel.powder = Some(Stack::one(377));
             stand.ingredient = Some(Stack::one(372));
             stand.bottles[0] = Some(Stack::one(373));
             stand.tick();

@@ -442,3 +442,47 @@ fn villager_migrating_a_roaming_legacy_resident_checks_local_work_before_walking
         Profession::Mason
     );
 }
+
+#[test]
+fn clerics_keep_the_claim_through_every_bottle_mask_and_sound_only_when_working() {
+    use crate::life::StandSound;
+    let (mut l, mut w) = arena();
+    let listener = point(0, 2);
+    let viewer = Explorer::default();
+    l.set_world_time(2500);
+    let id = add(&mut l, Creature::Villager, 0, 0);
+    site(&mut w, 1, 0, Profession::Cleric);
+    l.tick(&mut w, &[listener]);
+    assert_eq!(
+        mob(&l, id).villager().unwrap().profession,
+        Profession::Cleric
+    );
+    let heard = |l: &Life| {
+        l.brewing_view(&viewer, listener)
+            .gain(StandSound::Cleric, l.time - 1, l.time, listener)
+    };
+    assert!(heard(&l) > 0.);
+    let competitor = add(&mut l, Creature::Villager, 2, 0);
+    for mask in 0..8 {
+        w.set(1, Y + 1, 0, Block::brewing_stand(mask).unwrap());
+        ticks(&mut l, &mut w, listener, 20);
+        assert_eq!(
+            mob(&l, id).villager().unwrap().profession,
+            Profession::Cleric
+        );
+        assert_eq!(
+            mob(&l, competitor).villager().unwrap().profession,
+            Profession::Unemployed
+        );
+        assert_eq!(l.careers.len(), 1);
+        assert_eq!(heard(&l), 0.);
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    }
+    w.set(1, Y + 1, 0, Block::Air);
+    ticks(&mut l, &mut w, listener, 20);
+    assert!(l.careers.is_empty());
+    assert_eq!(
+        mob(&l, id).villager().unwrap().profession,
+        Profession::Unemployed
+    );
+}

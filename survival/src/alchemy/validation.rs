@@ -14,6 +14,10 @@ fn bottle(meta: u16) -> Option<Stack> {
 fn every_registered_conversion_survives_a_restart_and_spends_one_ingredient() {
     for &(input, reagent, output) in launch::BREWS.iter().chain(AQUATIC) {
         let mut stand = BrewingStand {
+            fuel: crate::alchemy::BrewFuel {
+                powder: Some(Stack::one(377)),
+                charges: 0,
+            },
             bottles: [bottle(input), None, bottle(input)],
             ingredient: Some(Stack {
                 count: 2,
@@ -75,6 +79,10 @@ fn each_bottle_accepts_exactly_its_registered_ingredients() {
             let product = mix(meta, def.id);
             assert_eq!(product, transitions.get(&(meta, def.id)).copied());
             let mut stand = BrewingStand {
+                fuel: crate::alchemy::BrewFuel {
+                    powder: Some(Stack::one(377)),
+                    charges: 0,
+                },
                 bottles: [None, bottle(meta), None],
                 ingredient: Some(Stack::one(def.id)),
                 ..Default::default()
@@ -186,6 +194,10 @@ fn creative_and_survival_see_the_same_stand_without_clicking() {
         life.brewing.push((
             pos,
             BrewingStand {
+                fuel: crate::alchemy::BrewFuel {
+                    powder: Some(Stack::one(377)),
+                    charges: 0,
+                },
                 bottles: [bottle(input), None, None],
                 ingredient: Some(Stack::one(reagent)),
                 ..Default::default()

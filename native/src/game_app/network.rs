@@ -377,6 +377,13 @@ impl Desktop {
         self.collections(since, &frame.collections);
         self.action_sounds(since, &frame.peers, newest);
         if self.gameplay_audio() {
+            self.audio.brewing(
+                &frame.brewing,
+                since,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
             self.audio.devices(
                 frame.devices.into_iter(),
                 since,

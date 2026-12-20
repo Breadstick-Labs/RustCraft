@@ -1293,8 +1293,8 @@ for (const station of ['furnace', 'stand']) {
       info.player.pitch = -0.62
       info.player.yaw = Math.atan(0.5)
       Object.assign(info.explorer.vitals, { health: 20, food: 7, saturation: 0, exhaustion: 0 })
-      const ids = cooking ? [61, 365, 263] : [379, 373, 372]
-      info.explorer.pack.items.belt.splice(0, 3, ...ids.map(id => ({ id, count: 1, meta: 0 })))
+      const ids = cooking ? [61, 365, 263] : [379, 373, 372, 377]
+      info.explorer.pack.items.belt.splice(0, ids.length, ...ids.map(id => ({ id, count: 1, meta: 0 })))
     })
     const shot = label => page.screenshot({
       path: test.info().outputPath(station + '-' + label + '.png'),
@@ -1315,6 +1315,25 @@ for (const station of ['furnace', 'stand']) {
     await move(511, belt)
     await shot('waiting')
     await move(554, belt)
+    if (!cooking) {
+      // A valid recipe waits for fuel. Reload that idle stand before paying.
+      await shot('needs-powder')
+      await page.keyboard.press('e')
+      await screen(page, 'solo')
+      await saveAndLeave(page)
+      const { info } = await savedWorld(page)
+      expect(info.life.brewing[0][1]).toEqual({
+        bottles: [{ id: 373, count: 1, meta: 0 }, null, null],
+        ingredient: { id: 372, count: 1, meta: 0 },
+        active_ingredient: null, remaining: 0,
+      })
+      expect(info.explorer.pack.items.belt[3]).toEqual({ id: 377, count: 1, meta: 0 })
+      await reopenWorld(page)
+      await page.mouse.click(640, 360, { button: 'right' })
+      await screen(page, 'inventory')
+      await move(597, belt)
+      await frames(page, 12)
+    }
     await shot('active')
     if (cooking) {
       // Finish a real 200-tick batch and eat the result while facing the furnace.
@@ -1344,12 +1363,25 @@ for (const station of ['furnace', 'stand']) {
       expect(info.explorer.vitals.food).toBe(13)
       expect(info.explorer.journal.used['366']).toBe(1)
     } else {
-      const stand = info.life.brewing[0][1]
+      const { brewing_stand: stand, fuel } = info.life.brewing[0][1]
+      expect(fuel).toEqual({ powder: null, charges: 19 })
+      expect(info.explorer.pack.items.belt[3]).toBeNull()
       expect(stand.bottles).toEqual([{ id: 373, count: 1, meta: 0 }, null, null])
       expect(stand.ingredient).toEqual({ id: 372, count: 1, meta: 0 })
       expect(stand.active_ingredient).toBe(372)
       expect(stand.remaining).toBeGreaterThan(0)
       expect(stand.remaining).toBeLessThan(400)
+
+      // A paid batch finishes after reload with no viewer and no second charge.
+      await reopenWorld(page)
+      await Promise.all([frames(page, 256), page.waitForTimeout(21000)])
+      await saveAndLeave(page)
+      const finished = (await savedWorld(page)).info.life.brewing[0][1]
+      expect(finished.fuel).toEqual(fuel)
+      expect(finished.brewing_stand).toEqual({
+        bottles: [{ id: 373, count: 1, meta: 16 }, null, null],
+        ingredient: null, active_ingredient: null, remaining: 0,
+      })
     }
   })
 }

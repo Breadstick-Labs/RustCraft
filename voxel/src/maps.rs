@@ -119,6 +119,7 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         12 | 24 | 121 => [217, 199, 140],
         45 => [153, 51, 51],
         112 | 113 => [112, 2, 0],
+        117 => [167, 167, 167],
         17 | 18 => [49, 96, 53],
         78..=80 => [220, 232, 233],
         1 | 4 | 48 | 98 => [124, 128, 126],
@@ -181,6 +182,7 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
+                    117 => 117,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 64 | 85 | 96 | 107 | 204 | 205 => b.wood_kind().unwrap().ink,
@@ -276,6 +278,28 @@ impl Atlas {
         sheet.visit(w, p);
         sheet.view(p)
     }
+}
+
+#[test]
+fn surveying_a_stand_refreshes_only_loaded_cells_in_the_original_low_palette() {
+    let mut world = World::new(64);
+    let pos = [-12, 4];
+    let mut sheet = MapSheet::new(pos);
+    let [x, z] = sheet.coord(pos[0], pos[1]);
+    let i = (z * SIZE + x) as usize;
+    // Existing maps used the generic ground fallback. Leave a distant
+    // sample and an unsurveyed edge unchanged when updating this one.
+    sheet.pixels[i] = 2;
+    sheet.pixels[i + 4] = 2;
+    assert_eq!(ink(2), Some([115, 148, 78]));
+    for mask in 0..8 {
+        world.set(pos[0], 118, pos[1], Block::brewing_stand(mask).unwrap());
+        sheet.visit(&world, pos);
+        assert_eq!(sheet.pixels[i], 117);
+        assert_eq!(ink(sheet.pixels[i]), Some([167; 3]));
+        assert_eq!(&sheet.pixels[i + 4..=i + 5], &[2, 0]);
+    }
+    assert_eq!(ink(0), None);
 }
 
 #[test]

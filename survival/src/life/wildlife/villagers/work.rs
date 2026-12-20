@@ -286,6 +286,7 @@ impl Life {
                     look.profession = job;
                 }
             }
+            let mut cleric = None;
             if let Some(period) = shift(now)
                 && career.last_supply != Some(period)
                 && let Some(site) = career.site
@@ -294,8 +295,12 @@ impl Life {
                 career.used = 0;
                 career.filled = [0; 4];
                 career.last_supply = Some(period);
+                cleric = (look.profession == Profession::Cleric).then_some(site);
             }
             e.fleece = look.code() | if career.used >= STOCK { EXHAUSTED } else { 0 };
+            if let Some(site) = cleric {
+                self.stand_sound(site, crate::life::StandSound::Cleric);
+            }
             if career.site.is_some() || career.traded {
                 self.careers.insert(m.id, career);
             }

@@ -238,10 +238,24 @@ fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
     let action = Action::default();
     let view = menu::panel(&actor, &life, &action);
     assert!(view.get("brewing_percent").is_none());
+    assert_eq!(view["fuel_charges"], 0);
+    assert_eq!(view["bottle_mask"], 0);
+    assert_eq!(view["comparator_signal"], 0);
+    assert_eq!(
+        menu::click(&actor, &life, "fuel").unwrap(),
+        rustcraft_survival::Slot::Brew(4)
+    );
+    let stand = actor.gear.stand.as_mut().unwrap();
+    stand.fuel.charges = 13;
+    stand.bottles[1] = Some(Stack::one(373));
     for (remaining, percent) in [(400, 0), (200, 50), (1, 99)] {
         actor.gear.stand.as_mut().unwrap().remaining = remaining;
         let view = menu::panel(&actor, &life, &action);
         assert_eq!(view["brewing_percent"], percent);
+        assert_eq!(view["brew_ticks"], remaining);
+        assert_eq!(view["fuel_charges"], 13);
+        assert_eq!(view["bottle_mask"], 2);
+        assert_eq!(view["comparator_signal"], 3);
     }
 }
 

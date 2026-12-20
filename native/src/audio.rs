@@ -2,6 +2,7 @@
 //! run off the render thread. A missing output device leaves the game playable.
 #[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
+mod brewing;
 mod collections;
 mod devices;
 mod footsteps;
@@ -28,6 +29,7 @@ enum Cue {
     Blast,
     Button,
     Saw(stonecutter::Saw),
+    Brewing(rustcraft_survival::life::StandSound),
     Hurt,
     Music,
     Title,
@@ -67,6 +69,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),
         Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
+        Cue::Brewing(cue) => return brewing::render(cue, t.gain, t.variant),
         Cue::Button => (392., 0.13, 0.035),
         Cue::Hurt => (99., 0.27, 0.098),
         Cue::Action(sound) => return interaction::render(t, sound),

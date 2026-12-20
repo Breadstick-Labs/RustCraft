@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
     ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, JOINERY_PROTOCOL, QUARRY_PROTOCOL,
-    Request, TIMBER_PROTOCOL, Welcome, backup_world,
+    Request, STAND_PROTOCOL, TIMBER_PROTOCOL, Welcome, backup_world,
     client::{Client, Target},
     host::{Config, RuleOptions, RunningHost},
     identity::private_join_code,

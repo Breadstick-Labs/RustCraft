@@ -36,12 +36,15 @@ async fn joinery_admission_and_snapshot_agree_across_both_transports() -> Result
         assert!(matches!(ok,Welcome::Ready(arrival) if arrival.generator==g));
         let (mut native, _) =
             Client::connect(Target::direct(host.address, String::new()), "Board", root).await?;
-        for frame in [
-            native.exchange(Input::default()).await?,
-            reply(&mut web, JOINERY_PROTOCOL, Input::default()).await?,
+        for (frame, items) in [
+            (native.exchange(Input::default()).await?, ItemSet::Current),
+            (
+                reply(&mut web, JOINERY_PROTOCOL, Input::default()).await?,
+                ItemSet::Joinery,
+            ),
         ] {
             assert_eq!(frame.generator, g);
-            assert_eq!(frame.explorer.item_set, ItemSet::Current);
+            assert_eq!(frame.explorer.item_set, items);
         }
         drop((native, web));
         host.shutdown().await?;

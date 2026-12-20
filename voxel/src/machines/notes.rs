@@ -180,6 +180,10 @@ mod tests {
             assert_eq!(Instrument::above(base), Instrument::Drum);
         }
         assert_eq!(Instrument::above(Air), Instrument::Harp);
+        for mask in 0..8 {
+            let stand = Block::brewing_stand(mask).unwrap();
+            assert_eq!(Instrument::above(stand), Instrument::Harp);
+        }
         assert_eq!(Instrument::above(GlassPane), Instrument::Hat);
         assert_eq!(Instrument::above(Gravel), Instrument::Snare);
     }

@@ -51,6 +51,7 @@ goals! {
     Table,"enchantments","Craft an enchanting table",Some(Self::Diamonds),(-4,4);
     HeavyHit,"overkill","Deal nine hearts in one hit",Some(Self::Table),(-4,1);
     Library,"bookcase","Craft a bookshelf",Some(Self::Table),(-3,6);
+    LocalBrewery,"localBrewery","Local Brewery",None,(4,8);
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -148,7 +149,10 @@ mod tests {
         let rows = include_str!("../../docs/v1/reference/achievements.csv")
             .lines()
             .skip(1);
-        assert_eq!(rows.clone().count(), GOALS.len());
+        let n = rows.clone().count();
+        assert_eq!(n, 27);
+        assert_eq!(&GOALS[n..], &[Goal::LocalBrewery]);
+        assert_eq!(Goal::LocalBrewery as usize, n);
         for (row, goal) in rows.zip(GOALS) {
             let c = row.split(',').collect::<Vec<_>>();
             assert_eq!(goal.key(), c[0]);

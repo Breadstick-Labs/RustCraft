@@ -29,6 +29,7 @@ impl Spread {
             .chain((0..4).map(Slot::Armor))
             .chain((0..4).map(Slot::Brew))
             .chain([Slot::SmeltInput, Slot::Fuel])
+            .chain([Slot::Brew(4)]) // append after the two original furnace bits
             .enumerate()
             .map(|(i, slot)| (1 << i, slot))
     }
@@ -41,7 +42,7 @@ impl Spread {
         held.valid()
             && accepts(slot, held)
             && dest.is_none_or(|s| {
-                s.matches(held) && item(s.id).is_some_and(|def| s.count < def.limit)
+                s.matches(held) && capacity(slot, held).is_some_and(|limit| s.count < limit)
             })
     }
 
@@ -51,7 +52,7 @@ impl Spread {
         if !Self::fits(slot, held, dest) {
             return None;
         }
-        let limit = item(held.id)?.limit;
+        let limit = capacity(slot, held)?;
         let amount = match Self(self.0 & Self::STYLE) {
             Self::CREATIVE_EVEN => (held.count / self.count().max(1)).max(1),
             Self::CREATIVE_FILL => limit,
@@ -76,6 +77,36 @@ impl Spread {
         }
         false
     }
+}
+
+fn well(slot: Slot) -> bool {
+    matches!(slot, Slot::Brew(0..=2))
+}
+
+fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
+    Some(if well(slot) { 1 } else { item(stack.id)?.limit })
+}
+
+/// A stack of empty bottles can supply more than one holder, but an
+/// occupied well cannot be topped up or swapped for the entire stack.
+pub(super) fn deposit(
+    items: crate::ItemSet,
+    slot: Slot,
+    source: &mut Option<Stack>,
+    target: &mut Option<Stack>,
+    secondary: bool,
+) -> bool {
+    if well(slot)
+        && let Some(hand) = source
+    {
+        if target.is_some_and(|other| hand.matches(other) || hand.count > 1) {
+            return false;
+        }
+        if hand.count > 1 {
+            return Pack::transfer_for(items, source, target, true);
+        }
+    }
+    Pack::transfer_for(items, source, target, secondary)
 }
 
 fn shared(slot: Slot) -> bool {
@@ -107,8 +138,9 @@ pub(super) fn on_palette(cmd: Command) -> bool {
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
         Slot::Armor(i) => crate::equipment(stack.id).armor_slot() == Some(i),
-        Slot::Brew(0..=2) => crate::alchemy::flask(stack),
+        Slot::Brew(0..=2) => crate::alchemy::holder(stack),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
+        Slot::Brew(4) => crate::alchemy::powder(stack),
         Slot::Brew(_) => false,
         Slot::Fuel => stack.fuel_ticks() > 0,
         Slot::CraftResult | Slot::SmeltResult => false,
@@ -247,8 +279,7 @@ impl Life {
             (Station::Chest(p), Slot::Chest(i)) => self.storage_slot(*p, i),
             (Station::Furnace(p), Slot::Fuel) => Some(&mut self.forge(*p).fuel),
             (Station::Furnace(p), Slot::SmeltInput) => Some(&mut self.forge(*p).input),
-            (Station::Brew(p), Slot::Brew(3)) => Some(&mut self.stand(*p).ingredient),
-            (Station::Brew(p), Slot::Brew(i)) => self.stand(*p).bottles.get_mut(i as usize),
+            (Station::Brew(p), Slot::Brew(i)) => self.stand(*p).slot(i),
             _ => None,
         }
     }
@@ -271,11 +302,21 @@ impl Life {
         if source.is_some_and(|s| !accepts(to, s)) || target.is_some_and(|s| !accepts(from, s)) {
             return;
         }
+        // Either end can be a well. Reject reverse swaps of bulk glass
+        // while permitting a single bottle to join an existing pack stack.
+        if swap && well(to) && source.is_some_and(|s| s.count > 1)
+            || well(from)
+                && target.is_some_and(|s| {
+                    s.count > 1 && (swap || source.is_none_or(|held| !held.matches(s)))
+                })
+        {
+            return;
+        }
         let original = (source, *target);
         if swap {
             std::mem::swap(&mut source, target);
         } else if source.is_some() {
-            Pack::transfer_for(items, &mut source, target, false);
+            deposit(items, to, &mut source, target, false);
         }
         let destination = *target;
         // Either direction can withdraw during a swap. Moving between
@@ -406,6 +447,7 @@ impl Life {
                 Station::Brew(_) if accepts(Slot::Brew(0), stack) => {
                     targets.extend((0..3).map(Slot::Brew))
                 }
+                Station::Brew(_) if accepts(Slot::Brew(4), stack) => targets.push(Slot::Brew(4)),
                 Station::Brew(_) if accepts(Slot::Brew(3), stack) => targets.push(Slot::Brew(3)),
                 Station::Brew(_) => return,
                 _ if matches!(from, Slot::Bag(_)) => targets.extend((0..9).map(Slot::Belt)),
@@ -422,7 +464,7 @@ impl Life {
                         && target.is_none() == empty
                         && target.is_none_or(|s| s.matches(stack))
                     {
-                        Pack::transfer_for(items, &mut carried, target, false);
+                        deposit(items, to, &mut carried, target, false);
                     }
                 }
             }

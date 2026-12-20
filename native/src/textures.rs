@@ -293,7 +293,7 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
         size: extent(
-            HEIGHT + 64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16 + joinery::HEIGHT,
+            HEIGHT + 64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 32 + joinery::HEIGHT,
         ),
         mip_level_count: 1,
         sample_count: 1,
@@ -338,6 +338,10 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         (
             64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16,
             joinery::sheet(pixels),
+        ),
+        (
+            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16 + joinery::HEIGHT,
+            crate::terrain::brewing::row(pixels),
         ),
     ] {
         let mut destination = texture.as_image_copy();

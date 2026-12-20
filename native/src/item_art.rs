@@ -222,6 +222,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let timber = crate::textures::timber::sheet(pixels, &variants);
     let canopy = crate::textures::canopy::sheet(pixels);
     let garden = crate::textures::garden::row(pixels);
+    let brewing = crate::terrain::brewing::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
@@ -250,6 +251,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
                 (&glaze, tile)
+            } else if let Some(index) = crate::terrain::brewing::index(tile) {
+                (&brewing, index)
             } else if let Some(index) = crate::textures::garden::index(tile) {
                 (&garden, index)
             } else if let Some(index) = crate::textures::masonry::index(tile) {

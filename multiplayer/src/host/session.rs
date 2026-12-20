@@ -256,7 +256,11 @@ async fn play(
                 if wire::supports_quarry(protocol) {
                     let scene = ((terrain, &frame.horses), &frame.fish);
                     let quarry = (scene, &frame.village.orders);
-                    if wire::supports_elixirs(protocol) {
+                    if protocol == wire::STAND_PROTOCOL {
+                        let elixirs = (quarry, &frame.elixirs);
+                        time::timeout(WRITE_TIMEOUT, link.send(&(elixirs, &frame.brewing)))
+                            .await??;
+                    } else if wire::supports_elixirs(protocol) {
                         time::timeout(WRITE_TIMEOUT, link.send(&(quarry, &frame.elixirs)))
                             .await??;
                     } else {

@@ -177,6 +177,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::garden::selector(block, face) {
         return pack_tile(tile);
     }
+    if face < 3 && block.brewing_wells().is_some_and(|wells| wells != 0) {
+        return pack_tile(brewing::selector(face));
+    }
     if block.launch_id() == 149 {
         return pack_tile(stonecutter::selector(block, face));
     }
@@ -556,6 +559,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 203
         )
 }
+pub(crate) mod brewing;
 mod details;
 mod models;
 mod stairs;

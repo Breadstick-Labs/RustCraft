@@ -153,6 +153,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
                     slots.push((format!("bottle{}", i + 1), Slot::Brew(i as u8), *item));
                 }
                 slots.push(("ingredient".into(), Slot::Brew(3), b.ingredient));
+                slots.push(("fuel".into(), Slot::Brew(4), b.fuel.powder));
             }
         }
         _ => {}
@@ -199,10 +200,15 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
         }
         Station::Chest(_) => "chest",
         Station::Brew(_) => {
-            if let Some(b) = &actor.gear.stand
-                && b.remaining > 0
-            {
-                result["brewing_percent"] = json!(100u16.saturating_sub(b.remaining.div_ceil(4)));
+            if let Some(b) = &actor.gear.stand {
+                result["fuel_charges"] = json!(b.fuel.charges);
+                result["bottle_mask"] = json!(b.occupancy());
+                result["comparator_signal"] = json!(b.signal());
+                result["brew_ticks"] = json!(b.remaining);
+                if b.remaining > 0 {
+                    result["brewing_percent"] =
+                        json!(100u16.saturating_sub(b.remaining.div_ceil(4)));
+                }
             }
             "brew"
         }

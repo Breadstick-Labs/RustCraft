@@ -1246,7 +1246,9 @@ materials! {
     PoplarTrapdoorNorth = Trapdoor => [OpenPoplarTrapdoorNorth, PoplarTrapdoorEast, OpenPoplarTrapdoorEast, PoplarTrapdoorSouth, OpenPoplarTrapdoorSouth, PoplarTrapdoorWest, OpenPoplarTrapdoorWest, UpperPoplarTrapdoorNorth, UpperOpenPoplarTrapdoorNorth, UpperPoplarTrapdoorEast, UpperOpenPoplarTrapdoorEast, UpperPoplarTrapdoorSouth, UpperOpenPoplarTrapdoorSouth, UpperPoplarTrapdoorWest, UpperOpenPoplarTrapdoorWest, WetPoplarTrapdoorNorth, WetOpenPoplarTrapdoorNorth, WetPoplarTrapdoorEast, WetOpenPoplarTrapdoorEast, WetPoplarTrapdoorSouth, WetOpenPoplarTrapdoorSouth, WetPoplarTrapdoorWest, WetOpenPoplarTrapdoorWest, WetUpperPoplarTrapdoorNorth, WetUpperOpenPoplarTrapdoorNorth, WetUpperPoplarTrapdoorEast, WetUpperOpenPoplarTrapdoorEast, WetUpperPoplarTrapdoorSouth, WetUpperOpenPoplarTrapdoorSouth, WetUpperPoplarTrapdoorWest, WetUpperOpenPoplarTrapdoorWest],
     CrimsonTrapdoorNorth = Trapdoor => [OpenCrimsonTrapdoorNorth, CrimsonTrapdoorEast, OpenCrimsonTrapdoorEast, CrimsonTrapdoorSouth, OpenCrimsonTrapdoorSouth, CrimsonTrapdoorWest, OpenCrimsonTrapdoorWest, UpperCrimsonTrapdoorNorth, UpperOpenCrimsonTrapdoorNorth, UpperCrimsonTrapdoorEast, UpperOpenCrimsonTrapdoorEast, UpperCrimsonTrapdoorSouth, UpperOpenCrimsonTrapdoorSouth, UpperCrimsonTrapdoorWest, UpperOpenCrimsonTrapdoorWest, WetCrimsonTrapdoorNorth, WetOpenCrimsonTrapdoorNorth, WetCrimsonTrapdoorEast, WetOpenCrimsonTrapdoorEast, WetCrimsonTrapdoorSouth, WetOpenCrimsonTrapdoorSouth, WetCrimsonTrapdoorWest, WetOpenCrimsonTrapdoorWest, WetUpperCrimsonTrapdoorNorth, WetUpperOpenCrimsonTrapdoorNorth, WetUpperCrimsonTrapdoorEast, WetUpperOpenCrimsonTrapdoorEast, WetUpperCrimsonTrapdoorSouth, WetUpperOpenCrimsonTrapdoorSouth, WetUpperCrimsonTrapdoorWest, WetUpperOpenCrimsonTrapdoorWest],
     WarpedTrapdoorNorth = Trapdoor => [OpenWarpedTrapdoorNorth, WarpedTrapdoorEast, OpenWarpedTrapdoorEast, WarpedTrapdoorSouth, OpenWarpedTrapdoorSouth, WarpedTrapdoorWest, OpenWarpedTrapdoorWest, UpperWarpedTrapdoorNorth, UpperOpenWarpedTrapdoorNorth, UpperWarpedTrapdoorEast, UpperOpenWarpedTrapdoorEast, UpperWarpedTrapdoorSouth, UpperOpenWarpedTrapdoorSouth, UpperWarpedTrapdoorWest, UpperOpenWarpedTrapdoorWest, WetWarpedTrapdoorNorth, WetOpenWarpedTrapdoorNorth, WetWarpedTrapdoorEast, WetOpenWarpedTrapdoorEast, WetWarpedTrapdoorSouth, WetOpenWarpedTrapdoorSouth, WetWarpedTrapdoorWest, WetOpenWarpedTrapdoorWest, WetUpperWarpedTrapdoorNorth, WetUpperOpenWarpedTrapdoorNorth, WetUpperWarpedTrapdoorEast, WetUpperOpenWarpedTrapdoorEast, WetUpperWarpedTrapdoorSouth, WetUpperOpenWarpedTrapdoorSouth, WetUpperWarpedTrapdoorWest, WetUpperOpenWarpedTrapdoorWest],
-    BambooTrapdoorNorth = Trapdoor => [OpenBambooTrapdoorNorth, BambooTrapdoorEast, OpenBambooTrapdoorEast, BambooTrapdoorSouth, OpenBambooTrapdoorSouth, BambooTrapdoorWest, OpenBambooTrapdoorWest, UpperBambooTrapdoorNorth, UpperOpenBambooTrapdoorNorth, UpperBambooTrapdoorEast, UpperOpenBambooTrapdoorEast, UpperBambooTrapdoorSouth, UpperOpenBambooTrapdoorSouth, UpperBambooTrapdoorWest, UpperOpenBambooTrapdoorWest, WetBambooTrapdoorNorth, WetOpenBambooTrapdoorNorth, WetBambooTrapdoorEast, WetOpenBambooTrapdoorEast, WetBambooTrapdoorSouth, WetOpenBambooTrapdoorSouth, WetBambooTrapdoorWest, WetOpenBambooTrapdoorWest, WetUpperBambooTrapdoorNorth, WetUpperOpenBambooTrapdoorNorth, WetUpperBambooTrapdoorEast, WetUpperOpenBambooTrapdoorEast, WetUpperBambooTrapdoorSouth, WetUpperOpenBambooTrapdoorSouth, WetUpperBambooTrapdoorWest, WetUpperOpenBambooTrapdoorWest];
+    BambooTrapdoorNorth = Trapdoor => [OpenBambooTrapdoorNorth, BambooTrapdoorEast, OpenBambooTrapdoorEast, BambooTrapdoorSouth, OpenBambooTrapdoorSouth, BambooTrapdoorWest, OpenBambooTrapdoorWest, UpperBambooTrapdoorNorth, UpperOpenBambooTrapdoorNorth, UpperBambooTrapdoorEast, UpperOpenBambooTrapdoorEast, UpperBambooTrapdoorSouth, UpperOpenBambooTrapdoorSouth, UpperBambooTrapdoorWest, UpperOpenBambooTrapdoorWest, WetBambooTrapdoorNorth, WetOpenBambooTrapdoorNorth, WetBambooTrapdoorEast, WetOpenBambooTrapdoorEast, WetBambooTrapdoorSouth, WetOpenBambooTrapdoorSouth, WetBambooTrapdoorWest, WetOpenBambooTrapdoorWest, WetUpperBambooTrapdoorNorth, WetUpperOpenBambooTrapdoorNorth, WetUpperBambooTrapdoorEast, WetUpperOpenBambooTrapdoorEast, WetUpperBambooTrapdoorSouth, WetUpperOpenBambooTrapdoorSouth, WetUpperBambooTrapdoorWest, WetUpperOpenBambooTrapdoorWest],
+    // The empty stand keeps 117. Bit order is left, middle, right.
+    BrewLeft = BrewingStand => [BrewMiddle, BrewLeftMiddle, BrewRight, BrewLeftRight, BrewMiddleRight, BrewFull];
 }
 
 mod bamboo;
@@ -1626,6 +1628,28 @@ impl Block {
             _ => None,
         }
     }
+    pub const fn brewing_stand(wells: u8) -> Option<Self> {
+        match wells {
+            0 => Some(Self::BrewingStand),
+            1 => Some(Self::BrewLeft),
+            2 => Some(Self::BrewMiddle),
+            3 => Some(Self::BrewLeftMiddle),
+            4 => Some(Self::BrewRight),
+            5 => Some(Self::BrewLeftRight),
+            6 => Some(Self::BrewMiddleRight),
+            7 => Some(Self::BrewFull),
+            _ => None,
+        }
+    }
+
+    pub const fn brewing_wells(self) -> Option<u8> {
+        match self {
+            Self::BrewingStand => Some(0),
+            b if b.launch_id() == 117 => Some((b.state_id() - Self::BrewLeft.state_id() + 1) as u8),
+            _ => None,
+        }
+    }
+
     pub const fn carrots(age: u8) -> Self {
         [
             Self::Carrots,
@@ -1750,7 +1774,8 @@ impl Block {
             Self::NetherPortal => 11,
             Self::GlowingOre | Self::PoweredRepeater => 9,
             Self::RedstoneTorch => 7,
-            Self::BrownMushroom | Self::BrewingStand | Self::EndPortalFrame | Self::DragonEgg => 1,
+            Self::BrownMushroom | Self::EndPortalFrame | Self::DragonEgg => 1,
+            b if b.launch_id() == 117 => 1,
             _ => 0,
         }
     }

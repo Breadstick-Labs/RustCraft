@@ -14,7 +14,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             [12, 4, _] => &WALL_TORCHES[3],
             _ => &STANDING_TORCH,
         },
-        117 => &STAND,
+        117 => super::brewing::parts(block),
         122 => &EGG,
         149 => super::stonecutter::parts(block),
         65 => {
@@ -85,23 +85,6 @@ const EGG: [Bounds; 39] = {
     }
     result
 };
-
-const STAND: [Bounds; 14] = [
-    piece([1, 0, 1], [15, 2, 15]), // stone plinth
-    piece([1, 2, 6], [5, 3, 10]),
-    piece([11, 2, 6], [15, 3, 10]),
-    piece([6, 2, 11], [10, 3, 15]),
-    piece([6, 2, 6], [10, 4, 10]), // foot
-    piece([7, 4, 7], [9, 12, 9]),  // mast
-    piece([1, 10, 7], [7, 12, 9]), // three arms above the empty wells
-    piece([1, 8, 7], [3, 10, 9]),
-    piece([9, 10, 7], [15, 12, 9]),
-    piece([13, 8, 7], [15, 10, 9]),
-    piece([7, 10, 9], [9, 12, 15]),
-    piece([7, 8, 13], [9, 10, 15]),
-    piece([6, 12, 6], [10, 13, 10]),
-    piece([7, 13, 7], [9, 14, 9]),
-];
 
 // A recessed wooden shaft, brass binding, amber crown and hot center.
 // Wall torches use the same dimensions at each anchor.
@@ -176,7 +159,11 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
             7 | 11 => 2,
             _ => 1,
         },
-        117 if axis == 1 && part.min[1] == 0 => 2,
+        117 if (axis == 1 && matches!(part.min[1], 0 | 2 | 3 | 6))
+            || matches!(part.min[1], 9 | 10) =>
+        {
+            2
+        }
         64 | 71 if span == 3 || axis == 1 => 2,
         96 if block.is_open_trapdoor() => {
             if span == 3 || axis == 1 {
@@ -233,8 +220,11 @@ mod tests {
                     assert!(filled.iter().all(|row| row[8][8]));
                 }
                 117 => {
-                    assert!(filled[11][2][8] && filled[11][13][8] && filled[11][8][13]);
-                    assert!(!filled[6][2][8]);
+                    let mask = block.brewing_wells().unwrap();
+                    for (slot, (x, z)) in [(8, 13), (13, 8), (8, 3)].into_iter().enumerate() {
+                        assert!(filled[11][x][z]);
+                        assert_eq!(filled[4][x][z], mask & (1 << slot) != 0);
+                    }
                 }
                 _ => {
                     let envelope = shape.parts()[0];

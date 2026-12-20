@@ -161,15 +161,17 @@ impl Explorer {
         let copies = |b: &BrewingStand, stack: Stack| {
             b.bottles.iter().filter(|s| **s == Some(stack)).count()
         };
-        if let Some(before) = &self.gear.stand
-            && before.bottles.iter().flatten().any(|&s| {
-                crate::alchemy::flask(s)
-                    && Formula::read(s)
+        if let Some(before) = &self.gear.stand {
+            for &s in before.bottles.iter().flatten() {
+                if crate::alchemy::flask(s) && copies(before, s) > copies(stand, s) {
+                    self.journal.award(crate::progress::Goal::LocalBrewery);
+                    if Formula::read(s)
                         .is_some_and(|(formula, form)| formula.doses(form).next().is_some())
-                    && copies(before, s) > copies(stand, s)
-            })
-        {
-            self.journal.award(crate::progress::Goal::Potion);
+                    {
+                        self.journal.award(crate::progress::Goal::Potion);
+                    }
+                }
+            }
         }
         self.gear.stand = Some(stand.clone());
     }
@@ -404,12 +406,15 @@ impl Life {
                     {
                         return true;
                     }
-                    let target = match index {
-                        0..=2 => &mut b.bottles[usize::from(index)],
-                        3 => &mut b.ingredient,
-                        _ => return true,
-                    };
-                    if Pack::transfer_for(a.item_set, &mut a.pack.cursor, target, right) {
+                    if let Some(target) = b.slot(index)
+                        && super::transfers::deposit(
+                            a.item_set,
+                            s,
+                            &mut a.pack.cursor,
+                            target,
+                            right,
+                        )
+                    {
                         a.brew_edited(b);
                     }
                 } else if matches!(s, Slot::Bag(_) | Slot::Belt(_)) {
@@ -517,7 +522,7 @@ impl Life {
                 }
                 return true;
             }
-            if block == Block::BrewingStand {
+            if block.launch_id() == 117 {
                 if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
                     self.stand(h);
                     a.station = Station::Brew(h);

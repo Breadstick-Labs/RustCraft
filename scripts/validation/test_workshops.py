@@ -176,6 +176,54 @@ class Workshops(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "table/drag/short"):
             workshops.validate_craft_gestures(cases)
 
+    def test_stand_rejects_missing_mixed_bases_extra_gestures_and_charging_per_bottle(self):
+        from itertools import product
+        bases = {4: 0, 167: 1, 174: 3}
+        cases = {
+            "stand_recipe": {"-".join(map(str, ids)): dict(
+                materials=[[i, bases[i]] for i in ids], collected=dict(id=379, meta=0, count=1),
+                remaining=0) for ids in product(bases, repeat=3)},
+            "stand_wells": {str(mask): dict(id=117, light=1, mask=mask, pick=379, saved=True,
+                signal=value, viewers=2, advanced=True) for mask, value in enumerate([0, 3, 3, 6, 3, 6, 6, 9])},
+            "stand_glass": {g: dict(slots=[[373, 1], [374, 1], [374, 1]],
+                left=13 if g == "creative" else 10, awarded=False)
+                for g in "primary secondary move sweep quick creative".split()},
+            "stand_charge": {f"{n}/{batch}": dict(charges=20 - batch, left=21 - batch,
+                output=[16 if i < n else None for i in range(3)], remaining=0, powder=None)
+                for n in (1, 2, 3) for batch in range(1, 21)},
+            "stand_map": {f"{x}/{z}/{m}": dict(id=1, ink=117, rgb=[167] * 3, saved=True)
+                          for (x, z), m in product([(-12, 4), (4, -12)], range(8))},
+            "stand_signal": {},
+        }
+        for units in range(321):
+            level = 0 if not units else int(1 + units / 320 * 14)
+            potions = min(3, units // 64)
+            reagent = min(64, units - 64 * potions)
+            cases["stand_signal"][str(units)] = dict(clear=level, stored=level, saved=level,
+                potions=potions, reagent=reagent, fuel=units - 64 * potions - reagent)
+        workshops.validate_stand(cases)
+        for group, key, field, wrong in [
+            ("stand_recipe", "4-167-174", "materials", [[4, 0], [167, 1], [174, 0]]),
+            ("stand_wells", "6", "advanced", False),
+            ("stand_wells", "3", "pick", 117),
+            ("stand_wells", "7", "signal", 15),
+            ("stand_glass", "move", "awarded", True),
+            ("stand_charge", "3/1", "charges", 17),
+            ("stand_charge", "1/20", "left", 0),
+            ("stand_map", "-12/4/1", "rgb", [115, 148, 78]),
+            ("stand_map", "4/-12/7", "saved", False),
+            ("stand_signal", "0", "stored", 1),
+            ("stand_signal", "320", "saved", 14),
+            ("stand_signal", "22", "clear", True),
+        ]:
+            with patch.dict(cases[group][key], {field: wrong}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_stand(cases)
+        with patch.dict(cases["stand_recipe"]), self.assertRaisesRegex(ValueError, "coverage"):
+            del cases["stand_recipe"]["4-167-174"]
+            workshops.validate_stand(cases)
+        with patch.dict(cases["stand_glass"], {"bonus": {}}), self.assertRaisesRegex(ValueError, "coverage"):
+            workshops.validate_stand(cases)
+
     def test_stand_same_tick_interruption_and_one_recipient(self):
         cases = {"brew_edit": {}, "brew_pickup": {},
                  "bottle": {"0": {"dose": None}, "8194": {"dose": {"ticks": 3600}}},
@@ -192,11 +240,16 @@ class Workshops(unittest.TestCase):
             for op in ("click", "quick", "forward", "reverse", "number", "internal", "full"):
                 owned = op not in ("internal", "full")
                 cases["brew_pickup"][f"{meta}/{op}"] = dict(
-                    owned=int(owned), awarded=owned and meta == "8194", observer=False)
+                    owned=int(owned), awarded=owned and meta == "8194", observer=False,
+                    local_brewery=owned, bystander=False)
         cases["elixir"] = {"580/0": {"live": []}, "580/14": {"live": [{"ticks": 900}]}}
         cases["mist_pickup"] = {k.replace("8194/", "14/"): v.copy() for k, v in cases["brew_pickup"].items()}
         workshops.validate_brewing_visits(cases)
         for group, key, field, wrong in [
+            ("brew_pickup", "0/forward", "local_brewery", False),
+            ("brew_pickup", "0/internal", "local_brewery", True),
+            ("mist_pickup", "0/full", "local_brewery", True),
+            ("mist_pickup", "14/reverse", "bystander", True),
             ("mist_pickup", "14/forward", "observer", True),
             ("mist_pickup", "0/number", "awarded", True),
             ("mist_pickup", "14/internal", "awarded", True),

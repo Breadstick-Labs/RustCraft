@@ -105,6 +105,20 @@ fn interact(
             ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize].to_owned()
         }
         (None, Slot::CraftResult) => "Crafted item".to_owned(),
+        (value, Slot::Brew(i @ 0..=4)) => {
+            let slot = [
+                "Left bottle",
+                "Middle bottle",
+                "Right bottle",
+                "Ingredient",
+                "Blaze powder fuel",
+            ][usize::from(i)];
+            if value.is_some() {
+                format!("{slot} · {}", name(value))
+            } else {
+                slot.to_owned()
+            }
+        }
         _ => name(value),
     };
     response.widget_info(|| {
@@ -138,6 +152,8 @@ fn interact(
                 source: DragSource::Slot(index),
             });
         }
+    } else if matches!(index, Slot::Brew(_)) {
+        tooltip::show(&response, || label);
     }
     if let Some(payload) = response.dnd_release_payload::<DragStack>() {
         *cmd = match (payload.source, index) {

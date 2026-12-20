@@ -1,4 +1,6 @@
 """Independent checks for shared station inputs, contents and rewards."""
+from itertools import product
+
 from checks import expect, require
 
 
@@ -54,6 +56,52 @@ def flask_doses(cases, item):
     return flasks
 
 
+def validate_stand(cases):
+    """Check five physical slots, mixed-stone crafts and the paid batch boundary."""
+    def trials(group, keys):
+        rows = cases.get(group, {})
+        require(group, rows.keys(), keys)
+        return rows.items()
+
+    bases = {4: 0, 167: 1, 174: 3}
+    combinations = ("-".join(map(str, ids)) for ids in product(bases, repeat=3))
+    for key, row in trials("stand_recipe", combinations):
+        ids = map(int, key.split("-"))
+        expect(row, f"stand_recipe/{key}", materials=[[i, bases[i]] for i in ids],
+               collected=dict(id=379, meta=0, count=1), remaining=0)
+
+    for key, row in trials("stand_wells", map(str, range(8))):
+        mask = int(key)
+        signal = (0, 3, 6, 9)[mask.bit_count()]
+        expect(row, f"stand_wells/{key}", id=117, light=1, mask=mask, signal=signal,
+               pick=379, saved=True, viewers=2, advanced=True)
+
+    positions = (f"{x}/{z}/{mask}" for x, z in [(-12, 4), (4, -12)] for mask in range(8))
+    for key, row in trials("stand_map", positions):
+        expect(row, f"stand_map/{key}", id=1, ink=117, rgb=[167, 167, 167], saved=True)
+
+    gestures = "primary secondary move sweep quick creative".split()
+    for key, row in trials("stand_glass", gestures):
+        expect(row, f"stand_glass/{key}", slots=[[373, 1], [374, 1], [374, 1]],
+               left=13 if key == "creative" else 10, awarded=False)
+
+    batches = (f"{n}/{i}" for n in range(1, 4) for i in range(1, 21))
+    for key, row in trials("stand_charge", batches):
+        wells, batch = map(int, key.split("/"))
+        expect(row, f"stand_charge/{key}", charges=20 - batch, left=21 - batch,
+               output=[16] * wells + [None] * (3 - wells), remaining=0, powder=None)
+
+    # Comparator fullness is the sum of each item's fraction of its own
+    # maximum stack, averaged over five physical slots. Paid charges do
+    # not occupy a slot. Exercise all representable totals and both limits.
+    for key, row in trials("stand_signal", map(str, range(321))):
+        units = int(key)
+        signal = 0 if units == 0 else 1 + (units * 14) // 320
+        expect(row, f"stand_signal/{key}", clear=signal, stored=signal, saved=signal,
+               potions=min(3, units // 64), reagent=units % 64 if units < 256 else 64,
+               fuel=max(0, units - 256))
+
+
 def validate_brewing_visits(cases):
     edits = "extra swap remove reagent restore_bottle restore_reagent".split()
     require("brew_edit", cases.get("brew_edit", {}).keys(),
@@ -69,7 +117,7 @@ def validate_brewing_visits(cases):
             owned = op not in ("internal", "full")
             has_effect = flasks[meta] is not None
             expect(row, f"{group}/{key}", owned=int(owned), awarded=owned and has_effect,
-                   observer=False)
+                   observer=False, local_brewery=owned, bystander=False)
 
     # A last-tick atomic exchange can continue. An empty slot followed by
     # refilling it is two gestures and interrupts the timer.

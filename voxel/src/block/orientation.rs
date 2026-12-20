@@ -329,6 +329,7 @@ impl Block {
             28 => Self::DetectorRail,
             55 => Self::RedstoneWire,
             62 => self.furnace_state(false),
+            117 => Self::BrewingStand,
             69 => Self::Lever,
             70 => Self::StonePlate,
             72 => Self::WoodPlate,

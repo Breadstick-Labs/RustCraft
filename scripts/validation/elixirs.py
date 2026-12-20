@@ -156,7 +156,7 @@ def validate_formulas(cases):
     if len(transitions) != 384 or transitions["373/8192/289"] != [373, 16384]:
         raise ValueError("historical stand transitions changed")
     for name, row in coverage(cases, "elixir_brew", transitions.keys()).items():
-        expect(row, "elixir_brew/" + name, result=transitions[name], ticks=400,
+        expect(row, "elixir_brew/" + name, result=transitions[name], ticks=400, charges=19,
                returned=[374, 0] if name.endswith("/583") else None)
 
 

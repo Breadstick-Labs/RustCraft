@@ -3,8 +3,11 @@
 mod formula;
 mod launch;
 mod recipes;
+mod stand;
 pub use formula::*;
 pub use recipes::brew;
+pub use stand::{BREW_TICKS, BREWS_PER_POWDER, BrewFuel, BrewingStand};
+pub(crate) use stand::{holder, powder};
 #[cfg(test)]
 mod validation;
 use crate::Stack;
@@ -219,104 +222,16 @@ pub(crate) fn ingredient(s: Stack) -> bool {
         )
 }
 
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
-pub struct BrewingStand {
-    pub bottles: [Option<Stack>; 3],
-    pub ingredient: Option<Stack>,
-    pub remaining: u16,
-    active_ingredient: Option<u16>,
-}
-
-impl BrewingStand {
-    pub fn accessible(&self, items: crate::ItemSet) -> bool {
-        self.bottles
-            .iter()
-            .chain([&self.ingredient])
-            .flatten()
-            .all(|&s| items.allows(s))
-            && self
-                .products()
-                .1
-                .into_iter()
-                .flatten()
-                .all(|s| items.allows(s))
-    }
-
-    fn products(&self) -> (Option<u16>, [Option<Stack>; 3]) {
-        let reagent = self.ingredient.filter(|s| ingredient(*s)).map(|s| s.id);
-        let products = self.bottles.map(|stack| brew(stack?, reagent?));
-        (reagent, products)
-    }
-
-    /// Number of bottles that would change with the current ingredient.
-    pub fn brewable_bottles(&self) -> usize {
-        self.products().1.iter().flatten().count()
-    }
-
-    /// An atomic compatible swap keeps the batch. Two separate gestures
-    /// cannot carry work across a missing reagent or an empty stand, even
-    /// when both arrive in one host tick.
-    pub(crate) fn contents_changed(&mut self) {
-        if self.remaining > 0 {
-            let (reagent, products) = self.products();
-            if self.active_ingredient != reagent || products.iter().all(Option::is_none) {
-                self.remaining = 0;
-            }
-        }
-    }
-
-    pub fn tick(&mut self) {
-        self.step();
-    }
-
-    /// When a stack of dragon's breath is still in the ingredient slot,
-    /// return its empty glass bottle to be dropped at the stand.
-    pub(crate) fn step(&mut self) -> Option<Stack> {
-        // An interrupted batch retains its ingredient identity until the
-        // cancellation tick. A replacement can start on the following step.
-        if self.remaining == 0 && self.active_ingredient.take().is_some() {
-            return None;
-        }
-        let (reagent, products) = self.products();
-        if products.iter().all(Option::is_none)
-            || (self.remaining > 0 && self.active_ingredient != reagent)
-        {
-            self.remaining = 0;
-            self.active_ingredient = None;
-            return None;
-        }
-        if self.remaining == 0 {
-            self.active_ingredient = reagent;
-            self.remaining = 400;
-            return None;
-        }
-        self.remaining -= 1;
-        if self.remaining == 0 {
-            for (slot, result) in self.bottles.iter_mut().zip(products) {
-                if result.is_some() {
-                    *slot = result;
-                }
-            }
-            crate::inventory::take_one(&mut self.ingredient);
-            self.active_ingredient = None;
-            if reagent == Some(BREATH) {
-                let bottle = Stack::one(374);
-                if self.ingredient.is_some() {
-                    return Some(bottle);
-                }
-                self.ingredient = Some(bottle);
-            }
-        }
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn brew_awkward_then_healing_then_splash() {
         let mut b = BrewingStand {
+            fuel: crate::alchemy::BrewFuel {
+                powder: Some(Stack::one(377)),
+                charges: 0,
+            },
             bottles: [Some(Stack::one(373)), Some(Stack::one(373)), None],
             ..Default::default()
         };

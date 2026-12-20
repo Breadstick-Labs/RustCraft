@@ -144,6 +144,24 @@ mod tests {
         (world, m)
     }
     #[test]
+    fn every_brewing_stand_blocks_direct_and_adhesive_strokes_but_detaches_on_the_side() {
+        for mask in 0..8 {
+            let stand = Block::brewing_stand(mask).unwrap();
+            for x in [15, 16] {
+                let (mut w, mut m) = setup();
+                w.set(x, 112, 0, stand);
+                assert!(!m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+                assert_eq!(w.get(x, 112, 0), stand);
+                assert_eq!(w.get(14, 112, 0), Block::StickyPistonEast);
+            }
+            let (mut w, mut m) = setup();
+            w.set(15, 112, 1, stand);
+            assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert_eq!(w.get(15, 112, 1), stand);
+            assert_eq!(w.get(16, 112, 0), Block::SlimeBlock);
+        }
+    }
+    #[test]
     fn adjacent_obstructions_are_ignored_until_a_move_is_blocked() {
         let (mut w, mut m) = setup();
         w.set(15, 112, -1, Block::Obsidian);
