@@ -162,6 +162,15 @@ fn slab_surface(block: Block) -> Block {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    // Selectors depend only on the material state and face. Packs and looks
+    // replace pixels in those slots. Rotated beams and glaze use slot three.
+    use std::sync::OnceLock;
+    static TILES: [[OnceLock<u32>; 4]; Block::ALL.len()] =
+        [const { [const { OnceLock::new() }; 4] }; Block::ALL.len()];
+    *TILES[block as usize][face as usize].get_or_init(|| select_tile(block, face))
+}
+
+fn select_tile(block: Block, face: u32) -> u32 {
     if block.is_quarry() {
         return pack_tile(crate::textures::quarry::selector(block, face));
     }
@@ -1271,6 +1280,27 @@ mod tests {
                 assert!(tag < 0.);
                 assert_eq!(&((-tag - 1.) as u32).to_le_bytes()[..3], &rgb);
                 assert_eq!(vertex.tile, MINIATURE | 12 | (0xae << 9));
+            }
+        }
+    }
+
+    #[test]
+    fn cached_selectors_match_each_material_and_rotation() {
+        for &block in Block::ALL {
+            let check = |face| {
+                assert_eq!(
+                    face_tile(block, face),
+                    select_tile(block, face),
+                    "{block:?} {face}"
+                );
+            };
+            // Icons use direct slots. World and held models use oriented faces.
+            for face in 0..if block.glaze_turn().is_some() { 4 } else { 3 } {
+                check(face);
+            }
+            for axis in 0..3 {
+                check(face_index(block, axis, false));
+                check(face_index(block, axis, true));
             }
         }
     }

@@ -314,14 +314,14 @@ fn miniature_block(
             if inward {
                 face.reverse();
             }
+            let tile = crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
             for v in face {
                 if crop {
                     v.project_face(i / 2);
                     v.pos =
                         (Vec3::from(at) + turn * (Vec3::from(v.pos) - center) * scale).to_array();
                 }
-                v.tile =
-                    crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
+                v.tile = tile;
             }
         }
     }
