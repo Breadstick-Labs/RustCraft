@@ -164,6 +164,24 @@ pub(crate) fn digging_with(
         58 => (250, Tool::Axe, 0, 58),
         61 | 62 => (350, Tool::Pick, 1, 61),
         149 => (350, Tool::Pick, 1, 149),
+        _ if material.is_garden() => {
+            use rustcraft_voxel::{GardenDrop, GardenTool};
+            let profile = material.garden()?;
+            let tool = match profile.tool {
+                GardenTool::Shovel => Tool::Shovel,
+                GardenTool::Hoe => Tool::Hoe,
+                GardenTool::Axe => Tool::Axe,
+                GardenTool::None => Tool::None,
+            };
+            let drop = match profile.drop {
+                GardenDrop::Soil => Block::Dirt.launch_id(),
+                GardenDrop::Clip | GardenDrop::ClipOrSilk if !shears => 0,
+                GardenDrop::Berries if !material.berries() => 0,
+                _ if material == Block::PaleMossFringe => 0,
+                _ => block,
+            };
+            (profile.hardness, tool, 0, drop)
+        }
         _ if material.is_quarry() => {
             let (hardness, _) = material.quarry_strength()?;
             let tool = if material == Block::RedSand {
@@ -264,9 +282,9 @@ pub(crate) fn digging_with(
     // tool may still be too low a grade to collect the material.
     let mut speed = match (class, block) {
         (Tool::Shears, 35 | 147 | 148) => 10,
-        (Tool::Shears, 18) => 30,
+        (Tool::Shears, 18 | 193 | 194) => 30,
         (_, 30) if blade => 30,
-        (_, 18 | 106) if blade => 3,
+        (_, 18 | 106 | 193 | 194) if blade => 3,
         _ if class == preferred => 2 * u32::from(speed),
         _ => 2,
     };
@@ -306,6 +324,7 @@ pub(crate) fn digging_with(
                 21 | 73 | 74 | 80 | 82 => 4,
                 47 | 103 => 3,
                 89 => 2,
+                198 => material.litter_count()?,
                 _ if material.is_double_slab() => 2,
                 _ => 1,
             },

@@ -24,12 +24,14 @@ pub enum Generator {
     NetherQuarry = 19,
     Bamboo = 20,
     BambooWilderness = 21,
+    LushCaves = 22,
+    LushCavesWilderness = 23,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::Bamboo;
-    pub const WILDERNESS: Self = Self::BambooWilderness;
+    pub const CURRENT: Self = Self::LushCaves;
+    pub const WILDERNESS: Self = Self::LushCavesWilderness;
     pub const fn is_nether(self) -> bool {
         matches!(self, Self::Nether | Self::NetherGroves | Self::NetherQuarry)
     }
@@ -47,8 +49,11 @@ impl Generator {
             Self::Nether
         }
     }
+    pub const fn has_gardens(self) -> bool {
+        matches!(self, Self::LushCaves | Self::LushCavesWilderness)
+    }
     pub const fn has_bamboo(self) -> bool {
-        matches!(self, Self::Bamboo | Self::BambooWilderness)
+        self.has_gardens() || matches!(self, Self::Bamboo | Self::BambooWilderness)
     }
     pub const fn has_woodlands(self) -> bool {
         matches!(
@@ -59,6 +64,8 @@ impl Generator {
                 | Self::QuarryWilderness
                 | Self::Bamboo
                 | Self::BambooWilderness
+                | Self::LushCaves
+                | Self::LushCavesWilderness
         )
     }
     pub const fn has_quarry(self) -> bool {
@@ -68,13 +75,15 @@ impl Generator {
                 | Self::QuarryWilderness
                 | Self::Bamboo
                 | Self::BambooWilderness
+                | Self::LushCaves
+                | Self::LushCavesWilderness
                 | Self::NetherQuarry
         )
     }
     pub const fn has_mason_houses(self) -> bool {
         matches!(
             self,
-            Self::MasonVillages | Self::Woodlands | Self::Quarry | Self::Bamboo
+            Self::MasonVillages | Self::Woodlands | Self::Quarry | Self::Bamboo | Self::LushCaves
         )
     }
     pub const fn has_emeralds(self) -> bool {
@@ -89,6 +98,8 @@ impl Generator {
                 | Self::QuarryWilderness
                 | Self::Bamboo
                 | Self::BambooWilderness
+                | Self::LushCaves
+                | Self::LushCavesWilderness
         )
     }
     pub const fn has_millwater(self) -> bool {
@@ -102,6 +113,7 @@ impl Generator {
                 | Self::Woodlands
                 | Self::Quarry
                 | Self::Bamboo
+                | Self::LushCaves
         )
     }
     pub(crate) const fn uplands(self) -> bool {
@@ -148,6 +160,8 @@ impl Generator {
             19 => Some(Self::NetherQuarry),
             20 => Some(Self::Bamboo),
             21 => Some(Self::BambooWilderness),
+            22 => Some(Self::LushCaves),
+            23 => Some(Self::LushCavesWilderness),
             _ => None,
         }
     }
@@ -168,7 +182,9 @@ impl Generator {
             | Self::Quarry
             | Self::QuarryWilderness
             | Self::Bamboo
-            | Self::BambooWilderness => riverbanks(seed, pos, self),
+            | Self::BambooWilderness
+            | Self::LushCaves
+            | Self::LushCavesWilderness => riverbanks(seed, pos, self),
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::NetherGroves => crate::realms::groves(seed, pos),
@@ -203,7 +219,9 @@ impl Generator {
             | Self::Quarry
             | Self::QuarryWilderness
             | Self::Bamboo
-            | Self::BambooWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
+            | Self::BambooWilderness
+            | Self::LushCaves
+            | Self::LushCavesWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }
 }

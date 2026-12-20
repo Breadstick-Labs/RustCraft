@@ -7,6 +7,7 @@ use crate::alchemy::ICE_BALL;
 #[derive(Clone, Copy, Debug)]
 pub(in crate::life) struct Hit {
     pub at: Point,
+    pub support: Option<Cell>,
     pub damage: u8,
     pub push: Point,
     feet: Point,
@@ -62,7 +63,7 @@ impl Shot {
             }
             Some(body)
         });
-        let (at, body) = flight::sweep(
+        let (at, target) = flight::sweep(
             world,
             self.start,
             self.velocity,
@@ -70,11 +71,16 @@ impl Shot {
             people,
             self.owner,
         )?;
+        let (body, support) = match target {
+            flight::Strike::Body(b) => (Some(b), None),
+            flight::Strike::Block(p) => (None, Some(p)),
+        };
         let [x, y, z] = self.velocity;
         let horizontal = x.hypot(z);
         let strength = 0.4 / horizontal.max(0.0001);
         Some(Hit {
             at,
+            support,
             damage: (1.3 * horizontal.hypot(y)).ceil() as u8,
             push: [x * strength, 0., z * strength],
             owner: self.owner,

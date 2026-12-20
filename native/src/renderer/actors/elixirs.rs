@@ -1,6 +1,6 @@
 //! Deterministic, camera-facing motes. Timers and dimensions come from the
 //! visible gameplay samples. No render particle is a gameplay entity.
-use super::{ActorFrame, Vertex};
+use super::{ActorFrame, motes::Dust};
 use crate::item_art::{pigment, solution};
 use glam::Vec3;
 use rustcraft_survival::{
@@ -59,45 +59,7 @@ fn tone(effect: Effect) -> [u8; 3] {
     })
 }
 
-struct Dust<'a> {
-    vertices: &'a mut Vec<Vertex>,
-    eye: Vec3,
-    tick: u64,
-    left: usize,
-}
 impl Dust<'_> {
-    fn mote(&mut self, position: Vec3, size: f32, rgb: [u8; 3], light: f32) {
-        if self.left == 0 {
-            return;
-        }
-        let ray = self.eye - position;
-        let d = ray.length_squared();
-        if !(0.12..64. * 64.).contains(&d) {
-            return;
-        }
-        let right = Vec3::Y.cross(ray).try_normalize().unwrap_or(Vec3::X);
-        let up = ray.cross(right).normalize_or_zero();
-        let hue = rgb.map(|c| f32::from(c) / 255.);
-        let pale = hue.map(|c| c + (1. - c) * light);
-        let right = right * size;
-        let up = up * size * 1.25;
-        for (offset, color) in [
-            (right, hue),
-            (up, pale),
-            (-right, hue),
-            (-right, hue),
-            (-up, hue),
-            (right, hue),
-        ] {
-            self.vertices.push(Vertex {
-                pos: (position + offset).into(),
-                color,
-                tile: 510 | (511 << 9),
-            });
-        }
-        self.left -= 1;
-    }
-
     fn cloud(&mut self, mist: Mist) {
         let Mist { at, radius, source } = mist;
         let center = Vec3::from(at);
@@ -161,14 +123,8 @@ impl Dust<'_> {
     }
 }
 
-pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
+pub(super) fn append(dust: &mut Dust<'_>, frame: &ActorFrame<'_>) {
     let Some(view) = frame.elixirs else { return };
-    let mut dust = Dust {
-        vertices: mesh,
-        eye: Vec3::from(frame.listener) + Vec3::Y * 1.62,
-        tick: frame.tick,
-        left: 4096,
-    };
     for &(time, at, source) in &view.splashes {
         dust.splash(time, at, source);
     }

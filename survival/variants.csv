@@ -1080,6 +1080,26 @@ slot,id,meta,key,variant_name
 1078,72,12,bamboo_pressure_plate,Bamboo Pressure Plate
 1079,207,0,light_weighted_pressure_plate,Light Weighted Pressure Plate
 1080,208,0,heavy_weighted_pressure_plate,Heavy Weighted Pressure Plate
+1081,182,0,rooted_dirt,
+1082,183,0,coarse_dirt,
+1083,184,0,podzol,
+1084,185,0,dirt_path,
+1085,186,0,moss_block,
+1086,187,0,pale_moss_block,
+1087,188,0,moss_carpet,
+1088,189,0,pale_moss_carpet,
+1089,190,0,pale_hanging_moss,
+1090,191,0,azalea,
+1091,192,0,flowering_azalea,
+1092,193,0,azalea_leaves,
+1093,194,0,flowering_azalea_leaves,
+1094,195,0,hanging_roots,
+1095,196,0,spore_blossom,
+1096,197,0,bush,
+1097,198,0,leaf_litter,
+1098,199,0,glow_berries,
+1099,200,0,small_dripleaf,
+1100,201,0,big_dripleaf,
 ,26,0,red_bed_placed,Red Bed (placed)
 ,26,1,orange_bed_placed,Orange Bed (placed)
 ,26,2,magenta_bed_placed,Magenta Bed (placed)

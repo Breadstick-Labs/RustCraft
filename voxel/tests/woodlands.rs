@@ -80,23 +80,40 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::NetherQuarry as u16, 19);
     assert_eq!(Generator::Bamboo as u16, 20);
     assert_eq!(Generator::BambooWilderness as u16, 21);
-    assert_eq!(Generator::CURRENT, Generator::Bamboo);
-    assert_eq!(Generator::WILDERNESS, Generator::BambooWilderness);
+    assert_eq!(Generator::LushCaves as u16, 22);
+    assert_eq!(Generator::LushCavesWilderness as u16, 23);
+    assert_eq!(Generator::CURRENT, Generator::LushCaves);
+    assert_eq!(Generator::WILDERNESS, Generator::LushCavesWilderness);
     for g in [
         Generator::Quarry,
         Generator::QuarryWilderness,
+        Generator::Bamboo,
+        Generator::BambooWilderness,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {
         assert!(g.has_woodlands() && g.has_quarry());
         assert_eq!(
+            g.has_gardens(),
+            matches!(g, Generator::LushCaves | Generator::LushCavesWilderness)
+        );
+        assert_eq!(
             g.has_bamboo(),
-            matches!(g, Generator::Bamboo | Generator::BambooWilderness)
+            matches!(
+                g,
+                Generator::Bamboo
+                    | Generator::BambooWilderness
+                    | Generator::LushCaves
+                    | Generator::LushCavesWilderness
+            )
         );
         assert_eq!(Generator::from_version(g as u16), Some(g));
         assert_eq!(
             g.structures(),
-            matches!(g, Generator::Quarry | Generator::CURRENT)
+            matches!(
+                g,
+                Generator::Quarry | Generator::Bamboo | Generator::CURRENT
+            )
         );
         assert_eq!(g.has_mason_houses(), g.structures());
         assert!(g.has_emeralds());

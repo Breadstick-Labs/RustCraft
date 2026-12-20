@@ -53,6 +53,7 @@ impl Desktop {
         if !playing {
             return;
         }
+        self.audio.canopy(&self.world, feet, previous, now, gain);
         let local = (self.explorer.interaction.gesture(now), 0.);
         let nearby = peers.iter().map(|peer| {
             let distance = glam::Vec3::from(feet).distance(peer.feet.into());

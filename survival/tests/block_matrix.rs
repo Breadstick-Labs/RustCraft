@@ -88,6 +88,9 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             Block::Wheat0 | Block::Carrots | Block::MelonStem | Block::PumpkinStem => {
                 world.set(0, 109, 0, Block::Farmland);
             }
+            Block::SmallDripleaf => {
+                world.set(0, 109, 0, Block::Clay);
+            }
             Block::NetherWart => {
                 world.set(0, 109, 0, Block::SoulSand);
             }
@@ -105,8 +108,16 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             }
             _ => {}
         }
-        let support = if expected == Block::WeepingVines {
-            world.set(0, 111, 0, Block::NetherWartBlock);
+        let ceiling = match expected {
+            Block::WeepingVines => Some(Block::NetherWartBlock),
+            Block::PaleHangingMoss
+            | Block::HangingRoots
+            | Block::SporeBlossom
+            | Block::CaveVines => Some(Block::Stone),
+            _ => None,
+        };
+        let support = if let Some(top) = ceiling {
+            world.set(0, 111, 0, top);
             [0, 111, 0]
         } else if matches!(expected.launch_id(), 65 | 96 | 106) {
             world.set(0, 110, -1, Block::Stone);
@@ -120,8 +131,8 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         actor.mode = Mode::Survival;
         let one = Stack { count: 1, ..stack };
         actor.pack.items.belt[0] = Some(one);
-        if expected == Block::WeepingVines {
-            // A solid floor alone cannot support a downward strand.
+        if let Some(top) = ceiling {
+            // A solid floor alone cannot support a hanging plant.
             world.set(0, 111, 0, Block::Air);
             let out = life.act(
                 &mut world,
@@ -133,7 +144,7 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             assert_eq!(out.changed, None);
             assert_eq!(world.get(0, 110, 0), Block::Air);
             assert_eq!(actor.pack.items.belt[0], Some(one));
-            world.set(0, 111, 0, Block::NetherWartBlock);
+            world.set(0, 111, 0, top);
         }
         for (block, can_place) in [(Block::Stone, true), (Block::Air, false)] {
             world.set(0, 110, 0, block);

@@ -35,7 +35,8 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 78);
+    assert_eq!(result.len(), 79);
+    assert!(result.contains(&Stack::one(199)));
     result
 }
 

@@ -12,9 +12,9 @@ use serde_json::json;
 
 fn tool(id: u16) -> u16 {
     match id {
-        18 | 30..=32 | 35 | 106 | 147 | 148 | 158 => 359,
-        19 => 293,
-        2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 => 277,
+        18 | 30..=32 | 35 | 106 | 147 | 148 | 158 | 190 | 193..=195 | 197 | 200 => 359,
+        19 | 186..=189 => 293,
+        2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 | 182..=185 => 277,
         5
         | 17
         | 25
@@ -36,6 +36,7 @@ fn tool(id: u16) -> u16 {
         | 138
         | 141
         | 151..=154
+        | 201
         | 204
         | 205
         | 206 => 279,
@@ -264,6 +265,15 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     };
                     assert!(range.contains(&drops[0].count));
                 }
+                189 if b == Block::PaleMossFringe => assert!(drops.is_empty()),
+                199 => {
+                    let fruit = if b.berries() {
+                        vec![Stack::one(199)]
+                    } else {
+                        vec![]
+                    };
+                    assert_eq!(drops, fruit, "{b:?}");
+                }
                 174 if b == Block::GildedBlackstone => {
                     assert!(matches!(
                         drops.as_slice(),
@@ -281,7 +291,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 _ => {
                     let item = match id {
                         1 => 4,
-                        2 | 60 | 110 => 3,
+                        2 | 60 | 110 | 184 | 185 => 3,
                         16 => 263,
                         21 => 351,
                         47 => 340,
@@ -316,6 +326,10 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         99 | 100 => 1..=2,
                         103 => 3..=7,
                         104 | 105 => 1..=3,
+                        198 => {
+                            let n = b.litter_count().unwrap();
+                            n..=n
+                        }
                         _ => 1..=1,
                     };
                     assert!(
@@ -461,6 +475,8 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
         Generator::QuarryWilderness,
         Generator::Bamboo,
         Generator::BambooWilderness,
+        Generator::LushCaves,
+        Generator::LushCavesWilderness,
         Generator::Nether,
         Generator::NetherGroves,
         Generator::NetherQuarry,

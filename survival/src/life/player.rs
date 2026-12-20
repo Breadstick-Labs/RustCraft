@@ -162,6 +162,9 @@ impl Life {
             && (!stopped || motion.touchdown.is_some())
         {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
+            // A fraction of the first block beyond the safe distance is
+            // not a full health point. Measure from the actual surface.
+            let damage = (distance - 3. - jump).floor().max(0.) as u8;
             if distance >= 1.
                 && !wet
                 && !motion.interrupted
@@ -172,11 +175,14 @@ impl Life {
                 if surface.tall_barrier() {
                     at[1] -= 1;
                 }
-                self.machines.wood_landing(self.time, at, surface);
+                if let Some(material) = surface.garden() {
+                    if damage > 0 {
+                        self.machines.garden_landing(self.time, at, material.sound);
+                    }
+                } else {
+                    self.machines.wood_landing(self.time, at, surface);
+                }
             }
-            // A fraction of the first block beyond the safe distance is
-            // not a full health point. Measure from the actual surface.
-            let damage = (distance - 3. - jump).floor().max(0.) as u8;
             if actor.interaction.resting() {
                 actor.pending_fall = actor.pending_fall.max(damage);
             } else if damage > 0 {
@@ -336,5 +342,37 @@ fn wood_fall_uses_the_landed_material_once_even_on_a_multitick_descent() {
                 .next()
                 .is_none()
         );
+    }
+}
+
+#[test]
+fn garden_landing_sounds_once_on_a_damaging_drop_onto_the_actual_surface() {
+    use rustcraft_voxel::{Block, GardenSound, machines::DeviceSound, player::Descent};
+    let mut w = World::new(31);
+    for (b, top, sound) in [
+        (Block::RootedDirt, 116., GardenSound::RootedDirt),
+        (Block::MossBlock, 116., GardenSound::Moss),
+        (Block::BigDripleaf, 115.9375, GardenSound::BigDripleaf),
+    ] {
+        let feet = [15.5, top, -0.5];
+        w.set(15, 115, -1, b);
+        w.set(15, 116, -1, Block::Air);
+        w.set(15, 117, -1, Block::Air);
+        for distance in [2., 4.] {
+            let mut life = Life::default();
+            let mut actor = Explorer {
+                last_height: Some(top + distance),
+                ..Default::default()
+            };
+            life.tick_survival(&mut w, &mut actor, feet, Descent::default(), true);
+            life.tick_survival(&mut w, &mut actor, feet, Descent::default(), false);
+            let mut heard = life.machines.audible_devices(life.time, feet);
+            if distance == 4. {
+                let event = heard.next().unwrap();
+                assert_eq!(event.at, [15, 115, -1]);
+                assert_eq!(event.sound, DeviceSound::GardenFall(sound));
+            }
+            assert_eq!(heard.next(), None);
+        }
     }
 }

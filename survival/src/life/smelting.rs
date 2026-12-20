@@ -10,6 +10,7 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
     let rate = match (product.id, product.meta) {
         (1 | 20 | 263, 0) | (235, 0..=15) => 2, // stone, glass, coal, glazed terracotta
         (129 | 131 | 135 | 405, 0) | (98, 2) => 2, // masonry
+        (198, 0) => 2,                          // leaf litter
         (560, 0) => 4,                          // nether quartz
         (162 | 163, 4) | (167, 0 | 5 | 6) | (174, 2 | 7) => 2,
         (371, 0) => 2, // gold nugget reclaimed from horse armor

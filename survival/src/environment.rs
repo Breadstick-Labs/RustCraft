@@ -6,6 +6,7 @@ use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod dripleaf;
 mod fluids;
 mod motion;
 mod plants;
@@ -205,6 +206,8 @@ pub struct Environment {
     pub(crate) owner: BTreeMap<u64, u64>,
     pub(crate) sitting: BTreeSet<u64>,
     pub(crate) angry: BTreeMap<u64, u64>,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    tilts: BTreeMap<Cell, dripleaf::Delay>,
     pending: Updates,
     #[serde(default)]
     water: Updates,
@@ -289,6 +292,9 @@ impl Environment {
             b
         };
         if w.set(p[0], p[1], p[2], b) {
+            if old.launch_id() == 201 && old.tilt() != b.tilt() {
+                self.tilts.remove(&p);
+            }
             self.changed.insert(p);
             self.wake(t, p);
             if (old.launch_id() == 203 || old.bamboo_soil())
@@ -389,8 +395,14 @@ impl Environment {
         if b.launch_id() == 203 && plant_supported(w, p, b) {
             return self.feed_bamboo(w, t, p, occupants);
         }
+        if matches!(b, Block::MossBlock | Block::PaleMossBlock) {
+            return self.spread_moss(w, t, p, b, occupants);
+        }
         if !plant_supported(w, p, b) {
             return false;
+        }
+        if b.is_garden() {
+            return self.feed_garden(w, t, p, b);
         }
         if b.nylium() || b.nether_vine() != 0 || b == Block::Netherrack {
             return self.feed_grove(w, t, p, b);
@@ -605,6 +617,7 @@ impl Environment {
                             | 204
                             | 205
                 ) || b.stalk().is_some()
+                    || b.garden().is_some_and(|m| m.burns)
                     || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
         };
         let nearby = ADJ.map(|d| add(p, d));
@@ -665,7 +678,9 @@ impl Environment {
             }
             return;
         }
-        if block == Block::Farmland && get(w, add(p, [0, 1, 0])).is_solid() {
+        if matches!(block, Block::Farmland | Block::DirtPath)
+            && get(w, add(p, [0, 1, 0])).is_solid()
+        {
             self.compact_plot(w, t, p, occupants);
             return;
         }
@@ -730,6 +745,8 @@ impl Environment {
         }
         if block.nether_vine() != 0 {
             self.repair_vine(w, t, p, block);
+        } else if block.is_garden() {
+            self.repair_garden(w, t, p, block);
         }
         self.schedule_fluid(w, t, p, block);
     }

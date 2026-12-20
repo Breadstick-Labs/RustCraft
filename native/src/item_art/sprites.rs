@@ -12,6 +12,7 @@ mod food;
 mod gear;
 mod harvest;
 mod keepsakes;
+mod lush;
 mod materials;
 mod powders;
 
@@ -39,6 +40,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
         324 if (1..=12).contains(&s.meta) => 576 + s.meta as u32 - 1,
+        190 | 195..=201 => 528 + u32::from(s.id - 190),
         203 => 588,
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
@@ -379,6 +381,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         return;
     }
     match id {
+        190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
         261 => gear::bow(c),
@@ -561,7 +564,10 @@ fn loose_brick_and_emerald_have_no_bottle_or_fallback_alias() {
 fn every_registered_item_has_its_own_slot_and_silhouette() {
     let atlas = sheet();
     let mut seen = std::collections::HashSet::new();
-    for item in rustcraft_survival::ITEMS.iter().filter(|i| i.id >= 256) {
+    for item in rustcraft_survival::ITEMS
+        .iter()
+        .filter(|i| sprite_item(i.id))
+    {
         let [x, y] = origin(Stack::one(item.id));
         assert!(seen.insert((x, y)), "duplicate sprite for {}", item.name);
         let painted = (x..x + 16)
@@ -582,7 +588,10 @@ fn distinct_registered_items_have_distinct_art() {
     let mut seen = std::collections::HashMap::new();
     let atlas = sheet();
     let mut duplicates = Vec::new();
-    for def in rustcraft_survival::ITEMS.iter().filter(|d| d.id >= 256) {
+    for def in rustcraft_survival::ITEMS
+        .iter()
+        .filter(|d| sprite_item(d.id))
+    {
         let [x, y] = origin(Stack::one(def.id));
         let pixels = (0..256)
             .map(|i| atlas[(x + i % 16, y + i / 16)].0)

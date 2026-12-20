@@ -60,13 +60,17 @@ pub const STAND_PROTOCOL: u32 = JOINERY_PROTOCOL | (1 << 16);
 
 /// Switches add saved block poses and species sounds. Keep the brewing snapshot.
 pub const SWITCH_PROTOCOL: u32 = STAND_PROTOCOL | (1 << 15);
+/// Lush terrain, plants, and soil have new state IDs. The frame
+/// continues to end with the current brewing data.
+pub const GARDEN_PROTOCOL: u32 = SWITCH_PROTOCOL | (1 << 18);
 
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        SWITCH_PROTOCOL => ItemSet::Current,
+        GARDEN_PROTOCOL => ItemSet::Current,
+        SWITCH_PROTOCOL => ItemSet::Switches,
         STAND_PROTOCOL => ItemSet::Stillroom,
         JOINERY_PROTOCOL => ItemSet::Joinery,
         ELIXIR_PROTOCOL => ItemSet::Elixirs,
@@ -83,7 +87,7 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 }
 
 pub fn supports_stands(protocol: u32) -> bool {
-    matches!(protocol, STAND_PROTOCOL | SWITCH_PROTOCOL)
+    matches!(protocol, STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL)
 }
 
 pub fn supports_elixirs(protocol: u32) -> bool {
@@ -107,6 +111,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | JOINERY_PROTOCOL
             | STAND_PROTOCOL
             | SWITCH_PROTOCOL
+            | GARDEN_PROTOCOL
     )
 }
 
@@ -125,11 +130,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | JOINERY_PROTOCOL
             | STAND_PROTOCOL
             | SWITCH_PROTOCOL
+            | GARDEN_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        GARDEN_PROTOCOL => Some(SWITCH_PROTOCOL),
         SWITCH_PROTOCOL => Some(STAND_PROTOCOL),
         STAND_PROTOCOL => Some(JOINERY_PROTOCOL),
         JOINERY_PROTOCOL => Some(ELIXIR_PROTOCOL),

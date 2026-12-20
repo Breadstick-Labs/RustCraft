@@ -2,6 +2,7 @@
 //! picking and the mesh builder so partial blocks have a single definition.
 use crate::Block;
 use glam::Vec3;
+mod garden;
 mod walls;
 pub use walls::{WallForm, WallGrowth, wall_stack};
 
@@ -147,7 +148,9 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
     }
 }
 pub fn connected(b: Block) -> bool {
-    b.stair().is_some() || b.is_wall() || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 160)
+    b.stair().is_some()
+        || b.is_wall()
+        || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 160 | 189)
 }
 
 /// West, east, north, south. Stair turns use only the four raw
@@ -317,8 +320,9 @@ pub const fn layer_height(block: Block) -> Option<u8> {
         return Some(8);
     }
     match block.launch_id() {
-        60 => Some(15),
-        78 | 171 => Some(1),
+        60 | 185 => Some(15),
+        78 | 171 | 188 => Some(1),
+        189 if matches!(block, Block::PaleMossCarpet) => Some(1),
         88 | 156 => Some(14),
         116 | 120 => Some(12),
         _ => None,
@@ -438,6 +442,9 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let id = block.launch_id();
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
         return shape;
+    }
+    if block.is_garden() {
+        return garden::shape(block, neighbors, collision);
     }
     if block.propagule() {
         let start = block.hanging_propagule().map_or(0, |age| 12 - 3 * age);

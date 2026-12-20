@@ -132,7 +132,8 @@ def validate_content(cases, items, recipes):
         elif item == 181 or 580 <= item <= 591 or (item == 373 and meta >> 12 in (1, 5)):
             output_meta = {"elixir_item": meta}
         elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
-              or 203 <= item <= 208 or (item in (72, 85, 96, 107, 324) and meta != 0)
+              or 182 <= item <= 201 or 203 <= item <= 208
+              or (item in (72, 85, 96, 107, 324) and meta != 0)
               or (item == 324 and count > 1)
               or (item in (5, 6, 17, 18, 138, 141) and meta >= 3)):
             output_meta = {"material": meta}
@@ -415,7 +416,7 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585",
+        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",

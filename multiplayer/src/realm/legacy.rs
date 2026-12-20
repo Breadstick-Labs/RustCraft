@@ -43,6 +43,23 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// The earliest protocol 24 readers only know dry, lower stairs and slabs.
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    if block.is_garden() && !items.supports_gardens() {
+        // Earlier landscapes may still contain new plantings. Keep the
+        // terrain authoritative and make only the recipient's copy read-only.
+        return Some(match block {
+            Block::DirtPath => Block::Farmland,
+            Block::MossCarpet => Block::GreenCarpet,
+            Block::PaleMossCarpet => Block::LightGrayCarpet,
+            Block::RootedDirt | Block::CoarseDirt | Block::Podzol => Block::Dirt,
+            Block::MossBlock | Block::PaleMossBlock => Block::Grass,
+            _ if block.is_leaves() => Block::Leaves,
+            _ if block.launch_id() == 201 && block.is_solid() => Block::Farmland,
+            _ if block.is_waterlogged() => Block::Water,
+            _ if block.is_solid() => Block::Leaves,
+            _ if matches!(block.launch_id(), 190 | 195 | 196 | 199) => Block::Vines,
+            _ => Block::TallGrass,
+        });
+    }
     if !items.supports_stands() && block.brewing_wells().is_some_and(|mask| mask != 0) {
         return Some(Block::BrewingStand);
     }
@@ -173,6 +190,14 @@ impl Realm {
                     .any(|l| l.world.generator().has_bamboo()),
             "Update RustCraft to join. This world requires bamboo terrain."
         );
+        ensure!(
+            items.supports_gardens()
+                || !self
+                    .layers
+                    .values()
+                    .any(|l| l.world.generator().has_gardens()),
+            "Update RustCraft to join. This world requires lush cave terrain."
+        );
         // Unlike the new ceiling and wall mounts, the original button is
         // always drawn on the floor. All other added shapes have proxies.
         ensure!(
@@ -254,15 +279,26 @@ pub(super) fn action(
         // cannot drain a waterlogged shape or act through a substituted bed.
         Use | RepeatUse | Attack if items != ItemSet::Current => {
             !aim.hit.is_some_and(|(cell, adjacent)| {
-                world.loaded_block(cell).is_some_and(|b| {
+                let face = world.loaded_block(cell);
+                // The bucket can reach a different cell than a placed block.
+                let bucket = if matches!(action, Use)
+                    && let Some(Some(stack)) = a.pack.items.belt.get(aim.slot)
+                    && let Some(block) = face
+                {
+                    rustcraft_survival::placement::bucket_target(stack.id, block, (cell, adjacent))
+                } else {
+                    None
+                };
+                face.is_some_and(|b| {
                     unavailable(cell, b)
                         || (!items.supports_stands()
                             && b.launch_id() == 117
                             && !matches!(action, Attack))
-                }) || (aim.can_place
+                }) || (bucket.map_or(aim.can_place, |at| at == adjacent)
                     && world.loaded_block(adjacent).is_some_and(|b| {
                         (b.is_joinery() && !items.supports_joinery())
                             || (b.is_switch_addition() && !items.supports_switches())
+                            || (b.is_garden() && !items.supports_gardens())
                     }))
             })
         }
@@ -340,6 +376,21 @@ impl Frame {
                 self.explorer.gear.stand = None;
                 affected = true;
             }
+        }
+        if !items.supports_gardens() {
+            use rustcraft_voxel::machines::DeviceSound;
+            self.devices.retain(|e| {
+                !matches!(
+                    e.sound,
+                    DeviceSound::Dripleaf(_) | DeviceSound::GardenFall(_)
+                )
+            });
+            self.field_actions.retain(|(_, a)| {
+                !matches!(
+                    a,
+                    FieldAction::ClipVine | FieldAction::PickBerries | FieldAction::Flatten
+                )
+            });
         }
         if items.supports_joinery() && !items.supports_switches() {
             for event in &mut self.devices {
@@ -567,6 +618,118 @@ fn earlier_clients_cannot_harvest_substituted_crops_or_mine_substituted_slime() 
             }
         }
     }
+}
+
+#[test]
+fn buckets_cannot_overwrite_a_projected_neighbor_occupied_by_a_player() {
+    use rustcraft_survival::placement;
+    let mut player = Player::new(43);
+    player.feet = [0.5, 115., 3.5];
+    player.yaw = 0.;
+    let mut visitor = player;
+    visitor.feet = [0.5, 116.25, 1.5];
+    let wall = [0, 116, 0];
+    let adjacent = [0, 116, 1];
+    for (items, projected, id) in [
+        (ItemSet::Switches, Block::MossCarpet, 326),
+        (ItemSet::Stillroom, Block::BambooButton, 327),
+        (ItemSet::Elixirs, Block::BambooTrapdoorNorth, 326),
+    ] {
+        // The ray clears the plant or fitting. A second player occupies
+        // the pour cell, so the normal block placement check fails.
+        for (face, held, expected) in [
+            (Block::Stone, id, None),
+            (Block::UpperSlab, 326, Some(Block::WetUpperSlab)),
+        ] {
+            let mut world = World::with_generator(43, rustcraft_voxel::Generator::Quarry);
+            world.set(0, 115, 1, Block::Stone);
+            world.set(0, 116, 1, projected);
+            world.set(0, 116, 0, face);
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            actor.item_set = items;
+            actor.pack.items.belt[0] = Some(Stack::one(held));
+            let target = placement::target(&mut world, &player, actor.pack.items.belt[0]).unwrap();
+            assert_eq!(target.hit, (wall, adjacent), "{projected:?}");
+            assert!(target.clear_of(&player));
+            assert!(!target.clear_of(&visitor));
+            let aim = Aim {
+                feet: player.feet,
+                direction: player.forward().to_array(),
+                slot: 0,
+                hit: Some(target.hit),
+                can_place: target.clear_of(&visitor),
+            };
+            let (mine, cmd) = action(&life, &actor, &world, &aim, false, Some(Command::Use));
+            let result = life.act_from(&mut world, &mut actor, aim, mine, cmd, Some(&player));
+            assert_eq!(world.loaded_block(adjacent), Some(projected), "{items:?}");
+            assert_eq!(world.loaded_block(wall), Some(expected.unwrap_or(face)));
+            assert_eq!(result.changed, expected.map(|_| wall));
+            let after = expected.map_or(held, |_| 325);
+            assert_eq!(actor.pack.items.belt[0], Some(Stack::one(after)));
+        }
+    }
+}
+
+#[test]
+fn garden_projections_preserve_items_and_block_edits_on_older_sessions() {
+    let mut world = World::with_generator(43, rustcraft_voxel::Generator::Bamboo);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let hit = [0, 116, 0];
+    let beside = [0, 116, 1];
+    let mut aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((hit, beside)),
+        can_place: true,
+    };
+    let mut poses = 0;
+    world.set(0, 116, 1, Block::Stone);
+    for &plant in Block::ALL.iter().filter(|b| b.is_garden()) {
+        poses += 1;
+        world.set(0, 116, 0, plant);
+        assert_eq!(proxy(plant, ItemSet::Current), None);
+        let pile = Stack::one(plant.launch_id());
+        assert!(ItemSet::Current.allows(pile));
+        for items in [
+            ItemSet::Original,
+            ItemSet::Quarry,
+            ItemSet::Joinery,
+            ItemSet::Stillroom,
+            ItemSet::Switches,
+        ] {
+            actor.item_set = items;
+            let shown = proxy(plant, items).unwrap();
+            assert!(items.allows(Stack::one(shown.launch_id())));
+            assert!(proxy(shown, items).is_none());
+            assert!(!items.allows(pile));
+            assert_eq!(
+                shown.is_solid(),
+                plant.is_solid(),
+                "{plant:?} shown as {shown:?}"
+            );
+            if plant.is_waterlogged() && !plant.is_solid() {
+                assert_eq!(shown, Block::Water);
+            }
+            aim.hit = Some((hit, beside));
+            for cmd in [
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+                Command::PickBlock,
+            ] {
+                let pair = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert!(!pair.0 && pair.1.is_none(), "{plant:?}");
+            }
+            aim.hit = Some((beside, hit));
+            let pair = action(&life, &actor, &world, &aim, false, Some(Command::Use));
+            assert!(pair.1.is_none());
+            assert_eq!(world.loaded_block(hit), Some(plant));
+        }
+    }
+    assert_eq!(poses, 151);
 }
 
 #[test]

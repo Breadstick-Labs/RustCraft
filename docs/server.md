@@ -1,6 +1,6 @@
 # Host a private RustCraft world
 
-Worlds created with jungle bamboo require a client that recognizes that terrain. If someone receives an update prompt, update their game before they rejoin. An older world keeps its original terrain when reopened.
+New worlds require a client that recognizes [lush cave terrain](farming.md#find-a-lush-cave). Worlds created with jungle bamboo still require a client that recognizes that terrain. If someone receives an update prompt, update their game before they rejoin. An older world keeps its original terrain when reopened.
 
 Use the game, server and any agents from the same release. RustCraft 1.5 uses graphical protocol 24. Older clients cannot display partially served cakes. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
 

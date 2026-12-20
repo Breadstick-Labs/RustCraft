@@ -1281,10 +1281,77 @@ materials! {
     LightWeightedPressurePlate1 = LightWeightedPressurePlate => [LightWeightedPressurePlate2, LightWeightedPressurePlate3, LightWeightedPressurePlate4, LightWeightedPressurePlate5, LightWeightedPressurePlate6, LightWeightedPressurePlate7, LightWeightedPressurePlate8, LightWeightedPressurePlate9, LightWeightedPressurePlate10, LightWeightedPressurePlate11, LightWeightedPressurePlate12, LightWeightedPressurePlate13, LightWeightedPressurePlate14, LightWeightedPressurePlate15];
     HeavyWeightedPressurePlate = 208 => [];
     HeavyWeightedPressurePlate1 = HeavyWeightedPressurePlate => [HeavyWeightedPressurePlate2, HeavyWeightedPressurePlate3, HeavyWeightedPressurePlate4, HeavyWeightedPressurePlate5, HeavyWeightedPressurePlate6, HeavyWeightedPressurePlate7, HeavyWeightedPressurePlate8, HeavyWeightedPressurePlate9, HeavyWeightedPressurePlate10, HeavyWeightedPressurePlate11, HeavyWeightedPressurePlate12, HeavyWeightedPressurePlate13, HeavyWeightedPressurePlate14, HeavyWeightedPressurePlate15];
+    // Soil, undergrowth and cave plants.
+    RootedDirt = 182 => [],
+    CoarseDirt = 183 => [],
+    Podzol = 184 => [],
+    DirtPath = 185 => [],
+    MossBlock = 186 => [],
+    PaleMossBlock = 187 => [],
+    MossCarpet = 188 => [],
+    PaleMossCarpet = 189 => [],
+    PaleHangingMoss = 190 => [],
+    Azalea = 191 => [],
+    FloweringAzalea = 192 => [],
+    AzaleaLeaves = 193 => [],
+    FloweringAzaleaLeaves = 194 => [],
+    HangingRoots = 195 => [],
+    SporeBlossom = 196 => [],
+    Bush = 197 => [],
+    LeafLitter = 198 => [],
+    CaveVines = 199 => [],
+    SmallDripleaf = 200 => [],
+    BigDripleaf = 201 => [];
+    PaleMossFringe = PaleMossCarpet => [],
+    PaleHangingMossPlant = PaleHangingMoss => [],
+    PlacedAzaleaLeaves = AzaleaLeaves => [WetAzaleaLeaves, WetPlacedAzaleaLeaves],
+    PlacedFloweringAzaleaLeaves = FloweringAzaleaLeaves => [WetFloweringAzaleaLeaves, WetPlacedFloweringAzaleaLeaves],
+    WetHangingRoots = HangingRoots => [],
+    LeafLitterEast = LeafLitter => [
+        LeafLitterSouth, LeafLitterWest, LeafLitterTwo, LeafLitterTwoEast,
+        LeafLitterTwoSouth, LeafLitterTwoWest, LeafLitterThree, LeafLitterThreeEast,
+        LeafLitterThreeSouth, LeafLitterThreeWest, LeafLitterFour, LeafLitterFourEast,
+        LeafLitterFourSouth, LeafLitterFourWest
+    ],
+    CaveVines1 = CaveVines => [
+        CaveVines2, CaveVines3, CaveVines4, CaveVines5,
+        CaveVines6, CaveVines7, CaveVines8, CaveVines9,
+        CaveVines10, CaveVines11, CaveVines12, CaveVines13,
+        CaveVines14, CaveVines15, CaveVines16, CaveVines17,
+        CaveVines18, CaveVines19, CaveVines20, CaveVines21,
+        CaveVines22, CaveVines23, CaveVines24, CaveVines25,
+        CaveVinesPlant, FruitCaveVines, FruitCaveVines1, FruitCaveVines2,
+        FruitCaveVines3, FruitCaveVines4, FruitCaveVines5, FruitCaveVines6,
+        FruitCaveVines7, FruitCaveVines8, FruitCaveVines9, FruitCaveVines10,
+        FruitCaveVines11, FruitCaveVines12, FruitCaveVines13, FruitCaveVines14,
+        FruitCaveVines15, FruitCaveVines16, FruitCaveVines17, FruitCaveVines18,
+        FruitCaveVines19, FruitCaveVines20, FruitCaveVines21, FruitCaveVines22,
+        FruitCaveVines23, FruitCaveVines24, FruitCaveVines25, FruitCaveVinesPlant
+    ],
+    SmallDripleafEast = SmallDripleaf => [
+        SmallDripleafSouth, SmallDripleafWest, UpperSmallDripleaf, UpperSmallDripleafEast,
+        UpperSmallDripleafSouth, UpperSmallDripleafWest, WetSmallDripleaf, WetSmallDripleafEast,
+        WetSmallDripleafSouth, WetSmallDripleafWest, WetUpperSmallDripleaf, WetUpperSmallDripleafEast,
+        WetUpperSmallDripleafSouth, WetUpperSmallDripleafWest
+    ],
+    BigDripleafEast = BigDripleaf => [
+        BigDripleafSouth, BigDripleafWest, BigDripleafUnstable, BigDripleafUnstableEast,
+        BigDripleafUnstableSouth, BigDripleafUnstableWest, BigDripleafPartial, BigDripleafPartialEast,
+        BigDripleafPartialSouth, BigDripleafPartialWest, BigDripleafFull, BigDripleafFullEast,
+        BigDripleafFullSouth, BigDripleafFullWest, BigDripleafStem, BigDripleafStemEast,
+        BigDripleafStemSouth, BigDripleafStemWest, WetBigDripleaf, WetBigDripleafEast,
+        WetBigDripleafSouth, WetBigDripleafWest, WetBigDripleafUnstable, WetBigDripleafUnstableEast,
+        WetBigDripleafUnstableSouth, WetBigDripleafUnstableWest, WetBigDripleafPartial, WetBigDripleafPartialEast,
+        WetBigDripleafPartialSouth, WetBigDripleafPartialWest, WetBigDripleafFull, WetBigDripleafFullEast,
+        WetBigDripleafFullSouth, WetBigDripleafFullWest, WetBigDripleafStem, WetBigDripleafStemEast,
+        WetBigDripleafStemSouth, WetBigDripleafStemWest
+    ];
 }
 
 mod bamboo;
 mod fungus;
+mod garden;
+pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
 mod joinery;
 mod mangrove;
 mod orientation;
@@ -1547,6 +1614,9 @@ impl Block {
         if let Some(kind) = self.fixture_kind() {
             return kind;
         }
+        if self.is_garden() {
+            return 0;
+        }
         if let Some(upright) = self.along(1)
             && self != upright
         {
@@ -1610,6 +1680,10 @@ impl Block {
     pub const fn placed(self) -> Self {
         match self {
             Self::Leaves => Self::PlacedLeaves,
+            Self::AzaleaLeaves => Self::PlacedAzaleaLeaves,
+            Self::FloweringAzaleaLeaves => Self::PlacedFloweringAzaleaLeaves,
+            Self::WetAzaleaLeaves => Self::WetPlacedAzaleaLeaves,
+            Self::WetFloweringAzaleaLeaves => Self::WetPlacedFloweringAzaleaLeaves,
             Self::SpruceLeaves => Self::PlacedSpruceLeaves,
             Self::BirchLeaves => Self::PlacedBirchLeaves,
             Self::JungleLeaves => Self::PlacedJungleLeaves,
@@ -1639,6 +1713,10 @@ impl Block {
                 | Self::YellowPoplarLeaves
                 | Self::OrangePoplarLeaves
                 | Self::RedPoplarLeaves
+                | Self::AzaleaLeaves
+                | Self::FloweringAzaleaLeaves
+                | Self::WetAzaleaLeaves
+                | Self::WetFloweringAzaleaLeaves
         )
     }
     /// The original wheat state remains ripe, including generated fields.
@@ -1718,6 +1796,7 @@ impl Block {
     pub const fn ticks_as_plant(self) -> bool {
         self.launch_id() == 203
             || self.natural_leaves()
+            || matches!(self.cave_age(), Some(0..=24))
             || self.nylium()
             || matches!(self.vine_age(), Some(0..=24))
             || matches!(
@@ -1730,6 +1809,16 @@ impl Block {
         matches!(self.launch_id(), 8..=11)
     }
     pub fn is_solid(self) -> bool {
+        if self.is_garden() {
+            return match self.launch_id() {
+                201 => matches!(
+                    self.tilt(),
+                    Some(Tilt::Flat | Tilt::Unstable | Tilt::Partial)
+                ),
+                182..=189 | 191..=194 => self != Self::PaleMossFringe,
+                _ => false,
+            };
+        }
         !self.is_fluid()
             && !matches!(
                 self.launch_id(),
@@ -1783,6 +1872,9 @@ impl Block {
             )
     }
     pub const fn emission(self) -> u8 {
+        if self.berries() {
+            return 14;
+        }
         if self.launch_id() == 123 {
             return (self.state_id() - Self::Tideglass.state_id()) as u8;
         }

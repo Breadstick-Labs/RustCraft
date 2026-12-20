@@ -346,12 +346,28 @@ class Probes(unittest.TestCase):
             with patch.dict(wall, bad), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], rows)
 
-    def test_quartz_and_quarry_furnace_outputs_keep_the_material_tag(self):
-        for source, target in [("162:5:1", "560:0:1"), ("174:6:1", "174:7:1")]:
+    def test_garden_recipes_keep_their_material_tag_and_output_count(self):
+        for item, count, ingredients in ((183, 4, [3, 13, 13, 3]), (188, 3, [186, 186]), (189, 3, [187, 187])):
+            height = len(ingredients) // 2
+            inputs = " / ".join(f"{a}:0:1 | {b}:0:1" for a, b in zip(ingredients[::2], ingredients[1::2]))
+            recipe = dict(type="shaped", width="2", height=str(height), input_id_meta_count=inputs,
+                          output_id_meta_count=f"{item}:0:{count}")
+            stack = dict(id=item, meta={"material": 0}, count=count)
+            sample = dict(inputs=[[source, 0] for source in ingredients], width=2, height=height, output=stack)
+            cases = {"craft": {"0": sample}}
+            run.validate_content(cases, [], [recipe])
+            for bad in (dict(meta=0), dict(meta={"material": 1}), dict(count=1)):
+                with patch.dict(stack, bad), self.assertRaisesRegex(ValueError, "output"):
+                    run.validate_content(cases, [], [recipe])
+
+    def test_quartz_quarry_and_leaf_litter_furnace_outputs_keep_the_material_tag(self):
+        for source, target in [("162:5:1", "560:0:1"), ("174:6:1", "174:7:1"),
+                               ("18:-1:1", "198:0:1"), ("193:0:1", "198:0:1"), ("194:0:1", "198:0:1")]:
             rows = [dict(type="furnace", input_id_meta_count=source, output_id_meta_count=target)]
             item, meta, count = map(int, target.split(":"))
             stack = dict(id=item, meta={"material": meta}, count=count)
-            cases = {"smelt": {source.rsplit(":", 1)[0]: dict(output=stack)}}
+            key = "18" if source == "18:-1:1" else source.rsplit(":", 1)[0]
+            cases = {"smelt": {key: dict(output=stack)}}
             run.validate_content(cases, [], rows)
             for bad in (meta, {"material": meta + 1}, {"horse_item": meta}):
                 with patch.dict(stack, meta=bad), self.assertRaisesRegex(ValueError, "output"):

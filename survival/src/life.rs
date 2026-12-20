@@ -446,6 +446,9 @@ pub enum FieldAction {
     Till,
     Grow,
     Strip,
+    PickBerries,
+    ClipVine,
+    Flatten,
 }
 
 #[derive(Default)]
@@ -538,6 +541,28 @@ impl Life {
             && at(w, other) == expected
         {
             self.environment.set(w, self.time, other, Block::Air);
+        }
+        // Replacing either half detaches its matching partner immediately.
+        // Each cell owns its own water, but the plant yields at most one item.
+        if old.launch_id() == 200 && b.launch_id() != 200 {
+            let dy = if old.small_upper() { -1 } else { 1 };
+            let other = [p[0], p[1] + dy, p[2]];
+            let half = at(w, other);
+            if half.launch_id() == 200
+                && half.small_upper() != old.small_upper()
+                && half.plant_turn() == old.plant_turn()
+            {
+                self.environment.set(
+                    w,
+                    self.time,
+                    other,
+                    if half.is_waterlogged() {
+                        Block::Water
+                    } else {
+                        Block::Air
+                    },
+                );
+            }
         }
         if broken {
             self.gates.retain(|&origin| {

@@ -65,6 +65,14 @@ impl HarvestRoll {
                 None
             };
         }
+        if silk
+            && (material == Block::Podzol
+                || material
+                    .garden()
+                    .is_some_and(|m| m.drop == rustcraft_voxel::GardenDrop::ClipOrSilk))
+        {
+            return crate::placement::pick(material);
+        }
         if material.nylium() && silk && base.is_some() {
             return crate::placement::pick(material);
         }

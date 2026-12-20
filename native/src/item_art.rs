@@ -39,7 +39,11 @@ pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
 }
 pub(crate) const fn sprite_item(id: u16) -> bool {
-    id >= 256 || id == 203
+    id >= 256 || sprite_block(id)
+}
+
+pub(crate) const fn sprite_block(id: u16) -> bool {
+    matches!(id, 190 | 195..=201 | 203 | 324)
 }
 
 pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
@@ -223,6 +227,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let canopy = crate::textures::canopy::sheet(pixels);
     let garden = crate::textures::garden::row(pixels);
     let brewing = crate::terrain::brewing::row(pixels);
+    let lush = crate::textures::lush::sheet(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
@@ -253,6 +258,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&glaze, tile)
             } else if let Some(index) = crate::terrain::brewing::index(tile) {
                 (&brewing, index)
+            } else if let Some(index) = crate::textures::lush::index(tile) {
+                (&lush, index)
             } else if let Some(index) = crate::textures::garden::index(tile) {
                 (&garden, index)
             } else if let Some(index) = crate::textures::masonry::index(tile) {

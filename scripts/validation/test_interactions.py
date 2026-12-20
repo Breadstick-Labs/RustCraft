@@ -128,19 +128,22 @@ class TreeGrowth(TestCase):
 
 class DirectMeals(TestCase):
     def test_replay_keeps_tagged_stacks_distinct_from_ordinary_servings(self):
-        servings = {"335:0": [0, 325, 1], "585:0": [3, None, 1], "373:8205": [0, 374, 1],
+        servings = {"199:0": [2, None, 1], "335:0": [0, 325, 1], "585:0": [3, None, 1], "373:8205": [0, 374, 1],
                     "373:4101": [0, 374, 1]}
-        saved = {"335:0": dict(id=335, meta=0, count=1),
+        saved = {"199:0": dict(id=199, meta=dict(material=0), count=1),
+                 "335:0": dict(id=335, meta=0, count=1),
                  "585:0": dict(id=585, meta=dict(elixir_item=0), count=1),
                  "373:8205": dict(id=373, meta=dict(aquatic_item=8205), count=1),
                  "373:4101": dict(id=373, meta=dict(elixir_item=4101), count=1)}
         cases = dict(state={}, body_path={}, serving_stack=saved,
-                     direct_meal={f"body/{k}/equipped": dict(completed=4, cancelled=4, servings=servings)
+                     direct_meal={f"body/{k}/equipped": dict(completed=5, cancelled=5, servings=servings)
                                   for k in ("Sheep", "Pig", "Wolf")},
-                     food={"585": dict(food_gain=3, container=None)}, bottle={"8205": {}},
+                     food={"199": dict(food_gain=2, container=None), "585": dict(food_gain=3, container=None)},
+                     bottle={"8205": {}},
                      elixir={"373/4101": dict(form="Drink")})
         interactions.validate_direct_meals(cases)
-        for key, bad in [("585:0", 0), ("373:4101", dict(aquatic_item=4101)), ("373:8205", 8205)]:
+        for key, bad in [("199:0", 0), ("199:0", dict(elixir_item=0)), ("585:0", 0),
+                         ("373:4101", dict(aquatic_item=4101)), ("373:8205", 8205)]:
             with patch.dict(saved[key], meta=bad), self.assertRaisesRegex(ValueError, "meta"):
                 interactions.validate_direct_meals(cases)
 
@@ -172,7 +175,8 @@ class Returns(TestCase):
                           station_item=264, held=388)
                   for k in ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                             "EmeraldHighlandsWilderness", "MasonVillages",
-                            "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness")}
+                            "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
+                            "LushCaves", "LushCavesWilderness")}
         common = dict(other_owner=8, other_arrival=[8.5, 116, 0.5], egg_owner=7)
         throws = {"same-layer": dict(common, teleport=[8.5, 116, 0.5], health=15, pending=True),
                   "new-visit": dict(common, teleport=None, health=20, pending=False)}
@@ -181,6 +185,8 @@ class Returns(TestCase):
         for row, field, bad in [(spawns["Uplands"], "station_item", None),
                                 (spawns["UplandsWilderness"], "spawn", [0.5, 119, 0.5]),
                                 (spawns["Quarry"], "held", 0),
+                                (spawns["LushCaves"], "station_item", None),
+                                (spawns["LushCavesWilderness"], "held", 0),
                                 (spawns["BambooWilderness"], "held", 0),
                                 (spawns["QuarryWilderness"], "station_item", None),
                                 (throws["same-layer"], "pending", False),

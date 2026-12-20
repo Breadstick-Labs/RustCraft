@@ -60,10 +60,12 @@ test('old and new saves keep the full tagged item shape through cancellation', (
     const [id, meta] = key.split(':').map(Number)
     assert.deepEqual(stack, { id, meta: { aquatic_item: meta }, count: 1 })
   }
+  add('199:0', 2)
   add('584:0', 6)
   add('585:0', 3)
   add('373:4101')
   c.serving_stack = Object.fromEntries(old.map(({ key, stack }) => [key, stack]))
+  c.serving_stack['199:0'] = { id: 199, count: 1, meta: { material: 0 } }
   for (const key of ['584:0', '585:0', '373:4101']) {
     const [id, meta] = key.split(':').map(Number)
     c.serving_stack[key] = { id, meta: { elixir_item: meta }, count: 1 }
@@ -71,7 +73,12 @@ test('old and new saves keep the full tagged item shape through cancellation', (
   c.elixir = Object.fromEntries(Object.keys(c.serving_stack).filter(k => k.startsWith('373:'))
     .map(key => [key.replace(':', '/'), { form: 'Drink' }]))
   c.elixir['580/4'] = { form: 'Lingering' }
-  assert.equal(servingEntries(report).length, old.length + 3)
+  assert.equal(servingEntries(report).length, old.length + 4)
+  for (const bad of [0, { elixir_item: 0 }, { material: 1 }, { material: 0, other: 0 }]) {
+    const changed = structuredClone(report)
+    changed.cases.serving_stack['199:0'].meta = bad
+    assert.throws(() => servingEntries(changed), /199:0/)
+  }
   for (const bad of [4101, { aquatic_item: 4101 }, { elixir_item: 4102 }, { elixir_item: 4101, other: 0 }]) {
     const changed = structuredClone(report)
     changed.cases.serving_stack['373:4101'].meta = bad

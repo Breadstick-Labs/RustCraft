@@ -284,17 +284,13 @@ impl Life {
         &mut self,
         w: &mut World,
         players: &[Point],
-        active: impl Iterator<Item = Point>,
+        active: impl Iterator<Item = Point> + Clone,
         observers: &[wildlife::Observer],
     ) {
+        use rustcraft_voxel::machines::PressureBody;
         if !self.machines.is_empty() {
-            for pos in active {
-                self.machines.press(
-                    w,
-                    pos,
-                    rustcraft_voxel::machines::PressureBody::Player,
-                    self.time,
-                );
+            for pos in active.clone() {
+                self.machines.press(w, pos, PressureBody::Player, self.time);
             }
             for e in self.entities.iter().filter(|e| e.health > 0) {
                 self.machines.press(w, e.at, e.pressure_body(), self.time);
@@ -316,6 +312,23 @@ impl Life {
             players,
             wildlife::piston_contacts(&mut self.entities),
         );
+        // Use this tick's sampled signal, including a lever toggled by hand.
+        self.environment
+            .advance_leaves(w, self.time, &mut self.machines);
+        for pos in active {
+            let pos = w.after_push(pos);
+            self.environment
+                .leaf_contact(w, self.time, &self.machines, pos, PressureBody::Player);
+        }
+        for v in self.fleet.views() {
+            let body = if v.kind == rustcraft_voxel::vehicles::VehicleKind::Boat {
+                PressureBody::Boat
+            } else {
+                PressureBody::Cart
+            };
+            self.environment
+                .leaf_contact(w, self.time, &self.machines, v.at, body);
+        }
         self.notes
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
@@ -696,8 +709,21 @@ impl Life {
                 let lingering = source.id == crate::alchemy::LINGERING && source.meta != 0;
                 splash::flight::contact(w, start, velocity, &bodies, people, shooter, lingering)
             });
-            if let Some(point) = contact {
+            if let Some((point, _)) = contact {
                 dest = point;
+            }
+            // Eggs, snowballs and pearls can cross a thin leaf between
+            // endpoints. Limit this additional sweep to untyped shots.
+            let leaf = if item != 262 && !ice && bottle.is_none() {
+                arrows::contact(w, start, velocity).filter(|h| {
+                    w.loaded_block(h.support)
+                        .is_some_and(|b| b.tilt().is_some())
+                })
+            } else {
+                None
+            };
+            if let Some(hit) = &leaf {
+                dest = hit.at;
             }
             let player_hit = bottle.is_none()
                 && matches!(item, 51 | 377 | 373)
@@ -706,12 +732,23 @@ impl Life {
                     .iter()
                     .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
             let blocked = wall.is_some()
+                || leaf.is_some()
                 || contact.is_some()
                 || ice_hit.is_some_and(|hit| hit.creature().is_none())
                 || !ice
                     && item != 262
                     && bottle.is_none()
                     && (at(w, cell(dest)).is_solid() || player_hit);
+            if let Some(p) = wall
+                .as_ref()
+                .or(leaf.as_ref())
+                .map(|h| h.support)
+                .or_else(|| contact.and_then(|(_, p)| p))
+                .or_else(|| ice_hit.and_then(|h| h.support))
+            {
+                self.environment
+                    .leaf_impact(w, self.time, p, &mut self.machines);
+            }
             let lodged = wall.map(|hit| {
                 let physical = self
                     .drawn_arrows

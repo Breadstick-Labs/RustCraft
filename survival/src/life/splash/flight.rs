@@ -166,6 +166,13 @@ impl Life {
     }
 }
 
+/// Keep the cell that actually stopped the sweep. The visible impact is
+/// just outside the face and can lie in the adjacent cell.
+pub(super) enum Strike {
+    Block(Cell),
+    Body(Bounds),
+}
+
 pub(in crate::life) fn contact(
     world: &mut World,
     start: Point,
@@ -174,7 +181,7 @@ pub(in crate::life) fn contact(
     people: impl Iterator<Item = Point>,
     shooter: Option<u64>,
     lingering: bool,
-) -> Option<Point> {
+) -> Option<(Point, Option<Cell>)> {
     let (at, direct) = sweep(
         world,
         start,
@@ -184,7 +191,10 @@ pub(in crate::life) fn contact(
         shooter,
     )?;
     // A cloud starts at the target's feet even for a head shot.
-    Some(direct.map_or(at, |b| if lingering { b.feet } else { b.surface(at) }))
+    Some(match direct {
+        Strike::Block(p) => (at, Some(p)),
+        Strike::Body(b) => (if lingering { b.feet } else { b.surface(at) }, None),
+    })
 }
 
 pub(super) fn sweep(
@@ -194,22 +204,20 @@ pub(super) fn sweep(
     targets: &[Bounds],
     players: impl Iterator<Item = Bounds>,
     shooter: Option<u64>,
-) -> Option<(Point, Option<Bounds>)> {
-    let mut nearest =
-        arrows::contact(world, start, velocity).map(|hit| (hit.fraction - 0.0001).max(0.));
-    let mut direct = None;
+) -> Option<(Point, Strike)> {
+    let mut nearest = arrows::contact(world, start, velocity)
+        .map(|hit| ((hit.fraction - 0.0001).max(0.), Strike::Block(hit.support)));
     for body in targets.iter().copied().chain(players) {
         if shooter.is_some() && body.rider == shooter {
             continue;
         }
         if let Some(t) = body.contact(start, velocity)
-            && nearest.is_none_or(|best| t < best)
+            && nearest.as_ref().is_none_or(|(best, _)| t < *best)
         {
-            nearest = Some(t);
-            direct = Some(body);
+            nearest = Some((t, Strike::Body(body)));
         }
     }
-    nearest.map(|t| {
+    nearest.map(|(t, direct)| {
         let at = std::array::from_fn(|i| start[i] + t * velocity[i]);
         (at, direct)
     })

@@ -6,6 +6,7 @@ mod collections;
 mod contours;
 mod elixirs;
 mod leads;
+mod motes;
 mod signals;
 mod spawners;
 use web_time::Instant;
@@ -351,7 +352,7 @@ impl Actors {
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
-        elixirs::append(&mut vertices, &frame);
+        motes::append(&mut vertices, &frame);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
         }

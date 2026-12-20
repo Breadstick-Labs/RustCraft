@@ -58,6 +58,12 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
         }
     };
     match sound {
+        Dripleaf(false) => (315., -171., 148, 0.69),
+        Dripleaf(true) => (173., 212., 138, 0.62),
+        GardenFall(sound) => {
+            let (hz, _, _, _, grit) = super::materials::garden::voice(sound);
+            (hz, -hz * 0.27, 147, 0.45 * grit)
+        }
         Lever(on) => spring(on, 363., 84, 0.30),
         Button(on) => spring(on, 578., 60, 0.20),
         // Pitch is applied once by the mixer. A shallow spring taps a
@@ -151,6 +157,7 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
 mod tests {
     use super::*;
     use DeviceSound::*;
+    use rustcraft_voxel::GardenSound;
     use std::sync::mpsc;
 
     fn event(tick: u64, sound: DeviceSound, x: i32) -> DeviceEvent {
@@ -195,6 +202,13 @@ mod tests {
             IronDoor(false),
             Gate(true),
             Gate(false),
+            Dripleaf(true),
+            Dripleaf(false),
+            GardenFall(GardenSound::RootedDirt),
+            GardenFall(GardenSound::MossCarpet),
+            GardenFall(GardenSound::Moss),
+            GardenFall(GardenSound::SmallDripleaf),
+            GardenFall(GardenSound::BigDripleaf),
             WoodFall(Sound::Wood),
             WoodFall(Sound::Cherry),
             WoodFall(Sound::Bamboo),

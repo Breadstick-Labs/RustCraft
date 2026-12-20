@@ -102,3 +102,42 @@ impl Tree {
         }
     }
 }
+
+/// Visit one crooked oak trunk and the two kinds of azalea leaves.
+/// Positions are relative to the sapling. Terrain and bone meal use
+/// the same branches and neither has to allocate a second tree.
+pub fn azalea(seed: u64, mut emit: impl FnMut([i32; 3], Block)) {
+    use Block::*;
+    let [x, z] = [[1, 0], [-1, 0], [0, 1], [0, -1]][(seed >> 16) as usize % 4];
+    for p in [
+        [0, 0, 0],
+        [0, 1, 0],
+        [0, 2, 0],
+        [x, 2, z],
+        [x, 3, z],
+        [x, 4, z],
+        [-x, 4, -z],
+    ] {
+        emit(p, Log);
+    }
+    for y in 3..=5 {
+        let r: i32 = if y == 5 { 1 } else { 2 };
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if dx.abs() + dz.abs() > r + 1
+                    || (y <= 4 && [dx, dz] == [x, z])
+                    || (y == 4 && [dx, dz] == [-x, -z])
+                {
+                    continue;
+                }
+                let fleck = crate::climate::hash(seed ^ 0x5a68, dx.into(), y.into(), dz.into());
+                let leaf = if fleck.is_multiple_of(4) {
+                    FloweringAzaleaLeaves
+                } else {
+                    AzaleaLeaves
+                };
+                emit([dx, y, dz], leaf);
+            }
+        }
+    }
+}

@@ -234,6 +234,15 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        if material == Block::LeafLitter && aim.can_place {
+            for cell in [target, position] {
+                let old = at(world, cell);
+                if let Some(count @ 1..=3) = old.litter_count() {
+                    let pile = Block::litter(old.plant_turn().unwrap(), count + 1);
+                    return self.change(world, cell, pile).then_some(cell);
+                }
+            }
+        }
         if material == Block::LilyPad
             && (!held.valid() || held.meta != 0 || self.fleet.boat_over(target))
         {
@@ -362,6 +371,15 @@ impl Life {
             }
             if let Some((upper, other)) = block.door_partner(position) {
                 self.change(world, upper, other);
+            } else if block.launch_id() == 200 {
+                // Both cells were checked in prepare. Preserve each source independently.
+                let top = [position[0], position[1] + 1, position[2]];
+                let upper = Block::small_leaf(
+                    block.plant_turn().unwrap(),
+                    true,
+                    at(world, top) == Block::Water,
+                );
+                self.change(world, top, upper);
             }
             if block == Block::Pumpkin {
                 self.construct_golem(world, position);

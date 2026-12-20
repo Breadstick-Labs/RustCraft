@@ -395,3 +395,64 @@ fn splash_and_lingering_share_player_motion_and_dispenser_spread() {
         );
     }
 }
+
+#[test]
+fn dripleaf_bends_only_at_the_first_projectile_surface() {
+    use rustcraft_voxel::Tilt;
+    for (item, payload) in [
+        (332, Some(Stack::one(ICE_BALL))),
+        (
+            373,
+            Some(Stack {
+                id: 373,
+                meta: 16384,
+                count: 1,
+            }),
+        ),
+        (373, Some(Stack::one(LINGERING))),
+        (373, Some(Stack::one(BREATH))),
+        (262, None),
+        (332, None),
+        (344, None),
+        (368, None),
+    ] {
+        for wet in [false, true] {
+            for (y, obstacle) in [(112.85, false), (112.85, true), (112.4, false)] {
+                let mut w = arena();
+                let mut life = Life::default();
+                let at = [0.5, y, 0.5];
+                w.set(0, 112, -2, Block::big_leaf(1, Tilt::Flat, wet));
+                if obstacle {
+                    w.set(0, 112, -1, Block::Stone);
+                }
+                let id = life.launch_projectile(at, [0., 0., -3.5], item, Some(71));
+                if let Some(stack) = payload {
+                    life.alchemy.payloads.insert(id, stack);
+                }
+                life.step_machines(&mut w, &[[2.5, 112., 2.5]]);
+                let pose = if obstacle || y < 112.5 {
+                    Tilt::Flat
+                } else {
+                    Tilt::Full
+                };
+                assert_eq!(
+                    w.get(0, 112, -2),
+                    Block::big_leaf(1, pose, wet),
+                    "{item} {payload:?} {y} {obstacle} {wet}"
+                );
+            }
+        }
+        if payload.is_some() || item == 262 {
+            let mut w = arena();
+            let mut life = Life::default();
+            w.set(0, 112, -2, Block::BigDripleaf);
+            life.entity([0.5, 112., -0.55], Body::Creature(Creature::Pig), 10);
+            let id = life.launch_projectile([0.5, 112.8, 0.5], [0., 0., -3.5], item, Some(71));
+            if let Some(stack) = payload {
+                life.alchemy.payloads.insert(id, stack);
+            }
+            life.step_machines(&mut w, &[[2.5, 112., 2.5]]);
+            assert_eq!(w.get(0, 112, -2), Block::BigDripleaf, "{item} {payload:?}");
+        }
+    }
+}

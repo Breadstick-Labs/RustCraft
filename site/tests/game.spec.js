@@ -2149,6 +2149,72 @@ for (const [piece, id, kind, hinge] of [
   })
 }
 
+for (const [food, portions] of [[18, 1], [12, 2]]) {
+  test('lush caves keep each garden stack, litter layers and glow berry meals at hunger ' + food, async ({ page }) => {
+    const stack = (id, count) => ({ id, meta: { material: 0 }, count })
+    const samples = Array.from({ length: 20 }, (_, n) => stack(182 + n, 1))
+    await survivalFixture(page, ({ player, explorer, life }) => {
+      Object.assign(player, { pitch: -0.62, yaw: Math.atan(0.5), slot: 0 })
+      Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+      Object.assign(explorer.vitals, { food, saturation: 0, exhaustion: 0 })
+      const { belt, bag } = explorer.pack.items
+      belt[0] = stack(198, 5)
+      belt[1] = stack(199, 2)
+      bag.splice(0, samples.length, ...samples)
+    })
+    const addPair = async () => {
+      for (let n = 0; n < 2; n++) {
+        await page.mouse.click(640, 360, { button: 'right' })
+        await frames(page, 7)
+      }
+    }
+    const savePile = async (layers, eaten) => {
+      await saveAndLeave(page)
+      const { info: { explorer }, terrain } = await savedWorld(page)
+      const { belt, bag } = explorer.pack.items
+      expect(bag.slice(0, samples.length)).toEqual(samples)
+      expect(belt[0]).toEqual(stack(198, 5 - layers))
+      const used = eaten ? portions : 0
+      expect(belt[1]).toEqual(used === 2 ? null : stack(199, 2 - used))
+      expect(explorer.journal.used[199] ?? 0).toBe(used)
+      expect(explorer.journal.used[198]).toBe(layers)
+      expect(explorer.vitals.food).toBe(food + used * 2)
+      const bytes = Buffer.from(terrain, 'base64')
+      expect(bytes.readUInt16LE(8)).toBe(2)
+      const cells = []
+      for (let i = 28; i < bytes.length - 32; i += 12) {
+        if (bytes.readInt32LE(i) !== 0 || bytes.readInt32LE(i + 4) !== -1) continue
+        const index = bytes.readUInt16LE(i + 8)
+        if (index % 256 === 14 * 16 + 1) cells.push([index, bytes.readUInt16LE(i + 10)])
+      }
+      expect(cells).toHaveLength(1)
+      // The four facings for the second and fourth layers start at states 4093 and 4101.
+      const facing = cells[0][1] - (layers === 2 ? 4093 : 4101)
+      expect(facing).toBeGreaterThanOrEqual(0)
+      expect(facing).toBeLessThan(4)
+      return [cells[0][0], facing]
+    }
+    await addPair()
+    const start = await savePile(2, false)
+    await reopenWorld(page)
+    await frames(page, 5)
+    await addPair()
+    await page.keyboard.press('2')
+    await frames(page, 4)
+    const canvas = page.locator('#world')
+    // A held shortcut repeats until the stack is empty or hunger reaches 20.
+    await page.keyboard.down('f')
+    await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+    await page.keyboard.up('f')
+    expect(await savePile(4, true)).toEqual(start)
+    await reopenWorld(page)
+    await frames(page, 7)
+    await page.screenshot({ path: test.info().outputPath('garden-reloaded.png') })
+    expect(await savePile(4, true)).toEqual(start)
+  })
+}
+
 for (const [piece, id, meta, bodies, strength] of [
   ['cherry button', 206, 7, 0, 15],
   ['bamboo pressure plate', 72, 12, 1, 15],

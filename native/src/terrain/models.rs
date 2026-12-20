@@ -147,6 +147,9 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if block.is_garden() && super::lush::append(mesh, base, block, field.sample(p), p, read) {
+        return;
+    }
     // Bamboo uses world coordinates so a plant imported at a signed
     // chunk edge has the same offset as its ray target and collision.
     let shoot;
@@ -183,6 +186,7 @@ pub(super) fn append(
     let pressed = matches!(block.launch_id(), 72 | 206..=208) && block.mining_state() != block;
     let sunk =
         block == Block::DownPolishedBlackstonePressurePlate || pressed && block.launch_id() != 206;
+    let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {
@@ -253,6 +257,13 @@ pub(super) fn append(
                     // travels half a texel, below the voxel shape grid.
                     if sunk && point[1] == 1 {
                         xyz[1] -= 1. / 32.;
+                    }
+                    // Keep the cutout a single packed height unit inside
+                    // the water. Coplanar sides shimmer as the camera moves.
+                    if submerged_leaves {
+                        for j in 0..3 {
+                            xyz[j] += if point[j] == 0 { 1. / 256. } else { -1. / 256. };
+                        }
                     }
                     mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
                 }

@@ -16,6 +16,11 @@ pub struct Blast {
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
 /// Newer materials use their own resistance values.
 fn resistance(block: Block) -> f32 {
+    if let Some(properties) = block.garden()
+        && !block.is_waterlogged()
+    {
+        return f32::from(properties.hardness) / 100.;
+    }
     if block.launch_id() == 157 {
         return if block.nylium() { 0.4 } else { 1. };
     }

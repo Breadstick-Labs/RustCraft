@@ -27,4 +27,6 @@
 !survival/recipes.csv
 !survival/src/**/*.rs
 !voxel/Cargo.toml
+!voxel/build.rs
+!voxel/garden.csv
 !voxel/src/**/*.rs

@@ -97,3 +97,23 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 206,Wooden Button,wooden_button,wooden_button,64,0,100
 207,Light Weighted Pressure Plate,light_weighted_pressure_plate,light_weighted_pressure_plate,64,0,0
 208,Heavy Weighted Pressure Plate,heavy_weighted_pressure_plate,heavy_weighted_pressure_plate,64,0,0
+182,Rooted Dirt,rooted_dirt,rooted_dirt,64,0,0
+183,Coarse Dirt,coarse_dirt,coarse_dirt,64,0,0
+184,Podzol,podzol,podzol,64,0,0
+185,Dirt Path,dirt_path,dirt_path,64,0,0
+186,Moss Block,moss_block,moss_block,64,0,0
+187,Pale Moss Block,pale_moss_block,pale_moss_block,64,0,0
+188,Moss Carpet,moss_carpet,moss_carpet,64,0,0
+189,Pale Moss Carpet,pale_moss_carpet,pale_moss_carpet,64,0,0
+190,Pale Hanging Moss,pale_hanging_moss,pale_hanging_moss,64,0,0
+191,Azalea,azalea,azalea,64,0,100
+192,Flowering Azalea,flowering_azalea,flowering_azalea,64,0,100
+193,Azalea Leaves,azalea_leaves,azalea_leaves,64,0,0
+194,Flowering Azalea Leaves,flowering_azalea_leaves,flowering_azalea_leaves,64,0,0
+195,Hanging Roots,hanging_roots,hanging_roots,64,0,0
+196,Spore Blossom,spore_blossom,spore_blossom,64,0,0
+197,Bush,bush,bush,64,0,0
+198,Leaf Litter,leaf_litter,leaf_litter,64,0,100
+199,Glow Berries,cave_vines,glow_berries,64,0,0
+200,Small Dripleaf,small_dripleaf,small_dripleaf,64,0,0
+201,Big Dripleaf,big_dripleaf,big_dripleaf,64,0,0

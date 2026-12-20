@@ -95,6 +95,19 @@ fn wood_ink(block: Block) -> u8 {
         }
 }
 
+// A saved ink identifies an RGB swatch, independently of the block ID.
+// Reuse matching dirt, foliage, bark and wood swatches already on the map.
+#[derive(Clone, Copy, Debug)]
+#[repr(u8)]
+pub(crate) enum GardenColor {
+    Dirt = 190,
+    Podzol = WOOD_START + 1,
+    Plant = 193,
+    Brown = WOOD_START + 5,
+    LightGray = WOOD_START + 9,
+    Green = 200,
+}
+
 /// Only these colors, never the underlying block ID, are visible on a held map.
 pub fn ink(id: u8) -> Option<[u8; 3]> {
     Some(match id {
@@ -112,6 +125,7 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         192 => [112, 2, 0],
         193 => [0, 124, 0],
         194 => [127, 178, 56],
+        x if x == GardenColor::Green as u8 => [102, 127, 51],
         208 => [229, 229, 51],
         209 => [0, 124, 0],
         219 => [250, 238, 77],
@@ -214,6 +228,7 @@ impl MapSheet {
                     // The matching launch IDs already mean wood and fungi on saved maps.
                     180 => 193,
                     181 => 194,
+                    _ if b.is_garden() => b.garden().unwrap().map_color as u8,
                     _ if b.is_quarry() => match b.quarry_source().unwrap() {
                         Block::Granite | Block::PolishedGranite => 190,
                         Block::Andesite | Block::PolishedAndesite => 1,
@@ -304,6 +319,27 @@ fn surveying_a_stand_refreshes_only_loaded_cells_in_the_original_low_palette() {
         assert_eq!(&sheet.pixels[i + 4..=i + 5], &[2, 0]);
     }
     assert_eq!(ink(0), None);
+}
+
+#[test]
+fn garden_surveys_keep_the_same_color_across_poses_and_waterlogging() {
+    let mut world = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    for &block in Block::ALL {
+        let rgb = match block.launch_id() {
+            182 | 183 | 185 | 195 => [151, 109, 77],
+            184 => [129, 86, 49],
+            186 | 188 => [102, 127, 51],
+            187 | 189 | 190 => [153, 153, 153],
+            191..=194 | 196 | 197 | 199..=201 => [0, 124, 0],
+            198 => [102, 76, 51],
+            _ => continue,
+        };
+        world.set(4, 117, 4, block);
+        let sample = atlas.survey(&world, &mut id, [4, 4]);
+        assert_eq!(ink(sample[sample.len() / 2]), Some(rgb), "{block:?}");
+    }
 }
 
 #[test]

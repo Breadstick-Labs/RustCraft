@@ -179,6 +179,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_garden() {
+        return pack_tile(crate::textures::lush::selector(block, face));
+    }
     if block.is_quarry() {
         return pack_tile(crate::textures::quarry::selector(block, face));
     }
@@ -217,6 +220,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_garden() {
+        return crate::textures::lush::source(crate::textures::lush::selector(block, face));
+    }
     if block.is_quarry() {
         return crate::textures::quarry::source(block, face);
     }
@@ -330,6 +336,16 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.is_garden() => match b.launch_id() {
+            182..=184 => [0.48, 0.32, 0.21],
+            185 => [0.66, 0.51, 0.26],
+            187 | 189 | 190 => [0.45, 0.49, 0.46],
+            192 | 194 => [0.42, 0.49, 0.22],
+            195 | 198 => [0.52, 0.34, 0.21],
+            196 => [0.84, 0.31, 0.60],
+            200 | 201 => [0.49, 0.64, 0.19],
+            _ => [0.31, 0.43, 0.15],
+        },
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
         b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
@@ -469,7 +485,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199
     )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -564,6 +580,13 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 160
                 | 178
                 | 179
+                | 189
+                | 191
+                | 192
+                | 196
+                | 198
+                | 200
+                | 201
                 | 203
                 | 72
                 | 206..=208
@@ -571,6 +594,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
 }
 pub(crate) mod brewing;
 mod details;
+mod lush;
 mod models;
 mod stairs;
 pub(crate) mod stonecutter;
@@ -731,7 +755,7 @@ pub fn mesh_column(
                         } else {
                             &mut mesh
                         };
-                        if block.propagule() {
+                        if block.propagule() || plant(block) {
                             foliage(out, pos, p, block, field.sample(p));
                         } else {
                             models::append(out, pos, p, block, &read, &field, &mut walls);

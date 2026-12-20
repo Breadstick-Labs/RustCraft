@@ -15,7 +15,7 @@ fn capture(name: &str, image: &RgbaImage) -> Result<()> {
     Ok(())
 }
 
-fn actors(
+pub(super) fn actors(
     stage: &mut Stage,
     life: &Life,
     view: Option<&ElixirView>,

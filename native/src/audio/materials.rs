@@ -1,7 +1,9 @@
 //! Original contact sounds. A soft, short low knock carries the weight.
 //! The surface adds a damped resonance and a handful of filtered grains.
 //! Breaks scatter those grains across the tail. Taps never play the fracture.
-use rustcraft_voxel::Block;
+use rustcraft_voxel::{Block, GardenSound};
+
+pub(super) mod garden;
 use std::f32::consts::TAU;
 
 const RATE: f32 = 24_000.;
@@ -18,6 +20,7 @@ pub(super) enum Impact {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Surface {
+    Garden(GardenSound),
     Stone,
     Deepslate,
     DarkBrick,
@@ -57,6 +60,9 @@ enum Surface {
 impl Surface {
     fn of(block: Block) -> Self {
         use rustcraft_voxel::wood::Sound;
+        if let Some(m) = block.garden() {
+            return Self::Garden(m.sound);
+        }
         if block.launch_id() == 203 {
             return if block == Block::BambooShoot {
                 Self::Shoot
@@ -179,6 +185,7 @@ impl Surface {
     // Pitch (Hz), resonance level and decay (s), grain filter and level.
     fn voice(self) -> (f32, f32, f32, f32, f32) {
         match self {
+            Self::Garden(sound) => garden::voice(sound),
             Self::NetherBrick => (469., 0.49, 0.034, 0.40, 0.86),
             Self::Deepslate => (227., 0.39, 0.026, 0.25, 1.12),
             Self::Nylium => (219., 0.26, 0.021, 0.21, 1.34),
@@ -230,6 +237,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let (pitch, ring, decay, color, grit) = surface.voice();
     let gain = gain
         * match (surface, hit) {
+            (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).0,
             (Surface::NetherBrick, Impact::Place | Impact::Break) => 0.8,
             (Surface::Bamboo, Impact::Place | Impact::Break | Impact::Tap) => 0.9,
             (Surface::DarkBrick, Impact::Place | Impact::Break)
@@ -241,6 +249,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         };
     let pitch = pitch
         * match (surface, hit) {
+            (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
             (Surface::Metal, Impact::Tap) if block.launch_id() == 207 => 0.75,
             (Surface::Metal, Impact::Place | Impact::Break) if block.launch_id() == 207 => 1.2,
             (Surface::Metal, Impact::Step) if block.launch_id() == 207 => 1.5,
@@ -279,7 +288,18 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let ring = ring * if step { 0.55 } else { 1. };
     let mass = if matches!(
         surface,
-        Surface::Leaves | Surface::Sand | Surface::Snow | Surface::Water
+        Surface::Leaves
+            | Surface::Sand
+            | Surface::Snow
+            | Surface::Water
+            | Surface::Garden(
+                GardenSound::AzaleaLeaves
+                    | GardenSound::MossCarpet
+                    | GardenSound::LeafLitter
+                    | GardenSound::SporeBlossom
+                    | GardenSound::CaveVines
+                    | GardenSound::HangingRoots
+            )
     ) {
         0.36
     } else {
@@ -305,8 +325,14 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         let filter = color * (1. + 0.20 * rng.next()) * if step { 0.76 } else { 1. };
         let clink = if wet
             || shards
-            || (fracture && matches!(surface, Surface::Gravel | Surface::Wood | Surface::Bark))
-        {
+            || (fracture
+                && matches!(
+                    surface,
+                    Surface::Gravel
+                        | Surface::Garden(GardenSound::Gravel)
+                        | Surface::Wood
+                        | Surface::Bark
+                )) {
             pitch * (1.51 + 0.59 * rng.next())
         } else {
             0.

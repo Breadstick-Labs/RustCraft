@@ -480,3 +480,39 @@ fn wood_button_icons_show_the_upright_face_in_compact_slots() {
         }
     }
 }
+
+#[test]
+fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
+    for look in crate::textures::Look::ALL {
+        let ctx = egui::Context::default();
+        install(&ctx, &look.terrain());
+        for b in [Block::Azalea, Block::FloweringAzalea] {
+            let stack = Stack::one(b.launch_id());
+            let icon = block_icon(&ctx, b).unwrap();
+            let root = icon.uv(2, 0., 0., 16., 16.);
+            let cap = icon.uv(1, 0., 0., 16., 16.);
+            for size in [16., 24., 42.] {
+                let square = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(size));
+                let vertices = draw(&ctx, square, stack);
+                assert_eq!(vertices.len(), 24);
+                assert!(vertices[..12].iter().all(|v| root.contains(v.uv)));
+                assert!(vertices[20..].iter().all(|v| cap.contains(v.uv)));
+                assert!(vertices.iter().all(|v| square.contains(v.pos)));
+            }
+            let mut drop = Vec::new();
+            crate::avatars::miniature(&mut drop, [1., 2., 3.], 0.8, stack);
+            assert_eq!(drop.len(), 72);
+            let stem = crate::textures::lush::ROOT;
+            assert!(
+                drop[..36]
+                    .iter()
+                    .all(|v| crate::terrain::tile_index(v.tile) == stem)
+            );
+            assert!(
+                drop[36..]
+                    .iter()
+                    .all(|v| crate::terrain::tile_index(v.tile) != stem)
+            );
+        }
+    }
+}

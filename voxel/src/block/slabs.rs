@@ -136,7 +136,10 @@ profiles! {
 impl Block {
     pub const fn can_waterlog(self) -> bool {
         self.is_wall()
-            || matches!(self.launch_id(), 85 | 96 | 154 | 160)
+            || matches!(
+                self.launch_id(),
+                85 | 96 | 154 | 160 | 193..=195 | 200 | 201
+            )
             || self.propagule()
             || self.is_lower_slab()
             || self.is_upper_slab()
@@ -146,6 +149,9 @@ impl Block {
     pub fn with_waterlogged(self, wet: bool) -> Self {
         if matches!(self.launch_id(), 85 | 96) {
             return self.fixture_water(wet);
+        }
+        if self.is_garden() {
+            return self.garden_water(wet);
         }
         if self.is_wall() {
             return self.with_wall_water(wet);

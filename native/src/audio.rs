@@ -3,6 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
 mod brewing;
+mod canopy;
 mod collections;
 mod devices;
 mod footsteps;
@@ -25,6 +26,10 @@ enum Cue {
     Contact(Impact, Block),
     Till,
     Grow,
+    Canopy,
+    PickBerries,
+    ClipVine,
+    Flatten,
     Ignite,
     Blast,
     Button,
@@ -65,7 +70,11 @@ fn render(t: Tone) -> Vec<f32> {
     let (pitch, noise, decay) = match t.cue {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
         Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
+        Cue::Canopy => return canopy::render(t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
+        Cue::PickBerries => (512., 0.41, 0.028),
+        Cue::ClipVine => (1096., 0.73, 0.024),
+        Cue::Flatten => (117., 0.78, 0.069),
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),
         Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
@@ -83,7 +92,12 @@ fn render(t: Tone) -> Vec<f32> {
     let mut low = 0.;
     let mut smooth = 0.;
     let variation = (t.variant.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65535. - 0.5;
-    let pitch = pitch * (1. + variation * 0.10);
+    let pitch = pitch
+        * match t.cue {
+            Cue::PickBerries => 1. + variation * 0.4,
+            Cue::ClipVine | Cue::Flatten => 1.,
+            _ => 1. + variation * 0.10,
+        };
     (0..(RATE * decay * 6.) as usize)
         .map(|i| {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -98,7 +112,7 @@ fn render(t: Tone) -> Vec<f32> {
             low += (n - low) * filter;
             smooth += (low - smooth) * filter;
             let env = (1. - (-time * 720.).exp()) * (-time / decay).exp();
-            let phase = if matches!(t.cue, Cue::Grow) {
+            let phase = if matches!(t.cue, Cue::Grow | Cue::PickBerries) {
                 // A short rising tone over the initial rustle.
                 TAU * pitch * (time + 2. * time * time)
             } else if matches!(t.cue, Cue::Blast) {
@@ -260,6 +274,9 @@ impl Audio {
             FieldAction::BreakIce(_) => self.edit(false, rustcraft_voxel::Block::Ice, gain),
             FieldAction::Strip => self.play(Cue::Contact(Impact::Strip, Block::Log), gain * 0.8),
             FieldAction::Till => self.play(Cue::Till, gain * 0.8),
+            FieldAction::PickBerries => self.play(Cue::PickBerries, gain),
+            FieldAction::ClipVine => self.play(Cue::ClipVine, gain),
+            FieldAction::Flatten => self.play(Cue::Flatten, gain),
             FieldAction::Grow => self.play(Cue::Grow, gain * 0.55),
         }
     }
@@ -499,6 +516,9 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
         FieldAction::Till,
         FieldAction::Strip,
         FieldAction::Grow,
+        FieldAction::PickBerries,
+        FieldAction::ClipVine,
+        FieldAction::Flatten,
     ] {
         audio.field(action, 0.);
         assert!(rx.try_recv().is_err());
@@ -512,6 +532,9 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
             ) | (FieldAction::Till, Cue::Till)
                 | (FieldAction::Strip, Cue::Contact(Impact::Strip, Block::Log))
                 | (FieldAction::Grow, Cue::Grow)
+                | (FieldAction::PickBerries, Cue::PickBerries)
+                | (FieldAction::ClipVine, Cue::ClipVine)
+                | (FieldAction::Flatten, Cue::Flatten)
         ));
         assert!(tone.gain > 0. && tone.gain <= 0.5);
         let samples = render(tone);

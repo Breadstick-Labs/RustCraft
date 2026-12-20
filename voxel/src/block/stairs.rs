@@ -833,7 +833,7 @@ impl Stair {
 
 // Build once, including the five sparse legacy groups. World queries
 // never scan the material list, even in a column full of stairs.
-const STAIRS: [Option<Stair>; Block::ALL.len()] = {
+static STAIRS: [Option<Stair>; Block::ALL.len()] = {
     let mut table = [None; Block::ALL.len()];
     let mut i = 0;
     while i < MATERIALS.len() * 16 {

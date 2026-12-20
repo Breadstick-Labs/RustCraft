@@ -17,6 +17,7 @@ def validate_furnace_credit(cases):
     batches.update({f"159:{meta}": 2 for meta in range(16)})
     batches["162:5"] = 4
     batches.update({key: 2 for key in "162:0 163:0 163:1 167:1 167:3 167:4 174:0 174:6".split()})
+    batches.update(dict.fromkeys(("18", "193:0", "194:0"), 2))
     require("smelt_xp", cases.get("smelt_xp", {}).keys(), batches.keys())
     require("smelting XP products", batches.keys(), cases["smelt"].keys())
     for key, total in batches.items():
@@ -34,12 +35,11 @@ def validate_furnace_credit(cases):
     require("smelt_swap", cases.get("smelt_swap", {}).keys(), "left right drag key quick spread".split())
     for key, row in cases["smelt_swap"].items():
         merge = key in ("quick", "spread", "right")
-        # Four charcoal inputs each accept ten Overworld woods. The armor
-        # piece alone cannot stack. Free swaps also keep progress when we
-        # replace any of ten woods in a charcoal group with the other nine.
-        inputs = len(batches) + 4 * 9
+        # Charcoal accepts ten species in four groups. Twelve ordinary
+        # leaves share one litter recipe. Only armor cannot stack.
+        inputs = len(batches) + 4 * 9 + 11
         pairs = inputs * inputs
-        kept = inputs - 1 if merge else inputs + 4 * 10 * 9
+        kept = inputs - 1 if merge else inputs + 4 * 10 * 9 + 12 * 11
         expect(row, f"smelt_swap/{key}", pairs=pairs, prior_ticks=199,
                rejected=pairs - kept if merge else 0, kept=kept,
                reset=0 if merge else pairs - kept)

@@ -430,7 +430,12 @@ fn giant_trees_reserve_the_whole_square_before_changing_any_sapling() {
         reload(&mut w, &mut env);
         for p in roots {
             assert_eq!(get(&mut w, p), log);
-            assert_eq!(get(&mut w, add(p, DOWN)), Dirt);
+            let soil = if sapling == SpruceSapling {
+                Podzol
+            } else {
+                Dirt
+            };
+            assert_eq!(get(&mut w, add(p, DOWN)), soil);
             assert_eq!(get(&mut w, add(p, [0, clearance - 3, 0])), log);
         }
     }

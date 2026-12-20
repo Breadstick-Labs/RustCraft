@@ -8,6 +8,7 @@ use crate::{
 /// Hunger points and saturation modifier. Wolves share the meat values.
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
+        199 => (2, 0.1),
         260 => (4, 0.3),
         crate::alchemy::CARROT => (3, 0.6),
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),

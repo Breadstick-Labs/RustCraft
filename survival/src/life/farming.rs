@@ -107,14 +107,27 @@ impl Life {
     ) -> bool {
         let soil = at(w, h);
         let kind = crate::equipment(id).kind;
+        let garden = a.item_set.supports_gardens();
+        if garden && soil.berries() && self.change(w, h, Block::cave_vine(soil.cave_age(), false)) {
+            self.drop_stack(center(h), Stack::one(199));
+            out.field_action = Some(FieldAction::PickBerries);
+            out.changed = Some(h);
+            return true;
+        }
         if kind == crate::EquipmentKind::Shears
-            && matches!(soil.vine_age(), Some(0..=24))
-            && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
+            && (matches!(soil.vine_age(), Some(0..=24))
+                && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
+                || garden
+                    && matches!(soil.cave_age(), Some(0..=24))
+                    && self.change(w, h, Block::cave_vine(Some(25), false)))
         {
             if a.mode != crate::progress::Mode::Creative {
                 crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time)
             }
             a.journal.use_item(id);
+            if soil.cave_age().is_some() {
+                out.field_action = Some(FieldAction::ClipVine);
+            }
             out.changed = Some(h);
             return true;
         }
@@ -133,15 +146,44 @@ impl Life {
             return true;
         }
         let above = [h[0], h[1] + 1, h[2]];
-        if kind == crate::EquipmentKind::Hoe
-            && matches!(soil, Block::Grass | Block::Dirt)
-            && p[1] >= h[1]
-            && above[1] < HEIGHT as i32
-            && at(w, above) == Block::Air
-            && self.change(w, h, Block::Farmland)
+        let exposed =
+            |w: &mut World| p[1] >= h[1] && above[1] < HEIGHT as i32 && at(w, above) == Block::Air;
+        let transform = match (kind, soil) {
+            (crate::EquipmentKind::Hoe, Block::Grass | Block::Dirt) if exposed(w) => {
+                Some(Block::Farmland)
+            }
+            (crate::EquipmentKind::Hoe, Block::DirtPath) if garden && exposed(w) => {
+                Some(Block::Farmland)
+            }
+            (crate::EquipmentKind::Hoe, Block::CoarseDirt) if garden && exposed(w) => {
+                Some(Block::Dirt)
+            }
+            (crate::EquipmentKind::Hoe, Block::RootedDirt) if garden => Some(Block::Dirt),
+            (
+                crate::EquipmentKind::Shovel,
+                Block::Grass
+                | Block::Dirt
+                | Block::CoarseDirt
+                | Block::Mycelium
+                | Block::Podzol
+                | Block::RootedDirt,
+            ) if garden && exposed(w) => Some(Block::DirtPath),
+            _ => None,
+        };
+        if let Some(soil_after) = transform
+            && self.change(w, h, soil_after)
         {
-            out.field_action = Some(FieldAction::Till);
-            crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+            if soil == Block::RootedDirt && soil_after == Block::Dirt {
+                self.drop_stack(center(p), Stack::one(195));
+            }
+            out.field_action = Some(if soil_after == Block::DirtPath {
+                FieldAction::Flatten
+            } else {
+                FieldAction::Till
+            });
+            if a.mode != crate::progress::Mode::Creative {
+                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+            }
             a.journal.use_item(id);
             out.changed = Some(h);
             return true;
@@ -152,6 +194,7 @@ impl Life {
             user: Some(aim.feet),
         };
         if id == 351
+            && (!soil.is_garden() || garden)
             && (!soil.is_joinery() || a.item_set.supports_joinery())
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
             && (self.environment.feed_near(w, self.time, h, occupants)
@@ -179,9 +222,7 @@ impl Life {
             }
             return true;
         }
-        let waterlog = id == 326 && soil.can_waterlog() && !soil.is_waterlogged();
-        let bucket_at = if id == 325 || waterlog { h } else { p };
-        if matches!(id, 325..=327)
+        if let Some(bucket_at) = crate::placement::bucket_target(id, soil, (h, p))
             && let Some(result) = self.use_bucket(w, bucket_at, id)
         {
             a.pack.items.belt[aim.slot] = Some(Stack::one(result));

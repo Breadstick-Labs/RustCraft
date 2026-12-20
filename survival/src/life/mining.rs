@@ -197,7 +197,7 @@ impl Life {
         if block == 59 && age == 7 {
             self.drop_stack(center(position), Stack::one(296));
         }
-        if block == 18 && tool_id != 359 && !silk {
+        if mined_block.is_leaves() && tool_id != 359 && !silk {
             for stack in crate::environment::harvest_leaves(
                 world.seed(),
                 self.time,
@@ -239,7 +239,7 @@ impl Life {
             return;
         }
         let dest = rustcraft_voxel::machines::Machines::drop_outlet(w, p, d).unwrap_or(p);
-        if block.launch_id() == 18 {
+        if block.is_leaves() {
             for stack in crate::environment::leaf_drops(w.seed(), self.time, p, block) {
                 self.drop_stack(center(dest), stack);
             }

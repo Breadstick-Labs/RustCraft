@@ -1,7 +1,7 @@
 //! Short-lived, server-confirmed sounds. The device owns the transition,
 //! so a blocked stroke, a failed click or a steady input stays silent.
 use super::{Cell, Machines};
-use crate::{Block, wood::Sound};
+use crate::{Block, GardenSound, wood::Sound};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +25,9 @@ pub enum DeviceSound {
     WoodButton(Sound, bool),
     SpeciesPlate(Sound, bool),
     WeightedPlate(bool),
+    // True is the return to the original horizontal blade.
+    Dripleaf(bool),
+    GardenFall(GardenSound),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +76,7 @@ impl DeviceSound {
             Self::SpeciesDoor(_, v) => Self::WoodDoor(v),
             Self::SpeciesHatch(_, v) => Self::Hatch(v),
             Self::SpeciesGate(_, v) => Self::Gate(v),
-            Self::WoodFall(_) => return None,
+            Self::WoodFall(_) | Self::Dripleaf(_) | Self::GardenFall(_) => return None,
             old => old,
         })
     }
@@ -87,7 +90,10 @@ impl DeviceSound {
             WoodPlate(false) | SpeciesPlate(_, false) => 0.7,
             WeightedPlate(true) => 0.75,
             WeightedPlate(false) => 0.65,
-            WoodFall(_) => 0.75,
+            Dripleaf(_) => 0.8 + 0.4 * mix,
+            GardenFall(GardenSound::SmallDripleaf) => 0.9,
+            GardenFall(GardenSound::MossCarpet) => 0.825,
+            GardenFall(_) | WoodFall(_) => 0.75,
             SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
             WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
             | SpeciesGate(..) => 0.9 + 0.1 * mix,
@@ -106,8 +112,9 @@ impl DeviceSound {
             WoodDoor(_) | IronDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesGate(..) => {
                 0.9
             }
-            Piston(_) | WoodFall(_) => 0.5,
-            Dispense | Empty => 1.,
+            GardenFall(GardenSound::MossCarpet | GardenSound::SmallDripleaf) => 0.45,
+            Piston(_) | WoodFall(_) | GardenFall(_) => 0.5,
+            Dispense | Empty | Dripleaf(_) => 1.,
         }
     }
 }
@@ -150,6 +157,14 @@ impl Machines {
             self.emit(tick, at, DeviceSound::WoodFall(wood.sound));
         }
     }
+    pub fn dripleaf(&mut self, tick: u64, at: Cell, up: bool) {
+        self.emit(tick, at, DeviceSound::Dripleaf(up));
+    }
+
+    pub fn garden_landing(&mut self, tick: u64, at: Cell, sound: GardenSound) {
+        self.emit(tick, at, DeviceSound::GardenFall(sound));
+    }
+
     pub(super) fn emit(&mut self, tick: u64, at: Cell, sound: DeviceSound) {
         if self.sounds.len() >= DeviceEvent::HISTORY {
             self.sounds.pop_front();
@@ -195,5 +210,29 @@ mod tests {
         );
         assert_eq!(m.audible_devices(20, a).count(), 0);
         assert_eq!(m.audible_devices(21, b).count(), 0);
+    }
+}
+
+#[test]
+fn garden_device_levels_and_tuning_are_independent_of_the_listener() {
+    use DeviceSound::*;
+    for up in [true, false] {
+        let bend = Dripleaf(up);
+        assert_eq!(bend.volume(), 1.);
+        assert_eq!(bend.pitch(0), 0.8);
+        assert_eq!(bend.pitch(u32::MAX), 1.2);
+        assert_eq!(bend.legacy(), None);
+    }
+    for (material, volume, pitch) in [
+        (GardenSound::SmallDripleaf, 0.45, 0.9),
+        (GardenSound::MossCarpet, 0.45, 0.825),
+        (GardenSound::BigDripleaf, 0.5, 0.75),
+        (GardenSound::RootedDirt, 0.5, 0.75),
+    ] {
+        let sound = GardenFall(material);
+        assert_eq!(sound.volume(), volume);
+        assert_eq!(sound.pitch(0), pitch);
+        assert_eq!(sound.pitch(u32::MAX), pitch);
+        assert_eq!(sound.legacy(), None);
     }
 }

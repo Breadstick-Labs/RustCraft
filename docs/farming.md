@@ -57,6 +57,16 @@ A loose item sinks in still water. Moving water carries it along the bottom and 
 
 **Cactus.** Put sand level with the channel and plant a cactus. Set a fence on the far side of the cactus, one block above the existing tip and one block sideways. Keep the cell directly above the cactus empty. When a new tip grows beside the fence it breaks off toward the stream. Collect downstream before loose items disappear.
 
+## Find a lush cave
+
+In a new world, look beyond the starting area for a tree with azalea leaves and pink flowers. Follow the rooted dirt below the trunk by digging a staircase beside it. Look for moss on the cave floor and glow berries hanging from the ceiling.
+
+- **Glow berries.** Use a ripe vine to pick its berries. Use a berry on the underside of a solid block to start a vine. Bone meal makes a bare section bear fruit. Clip the growing tip with shears to stop it getting longer. Hold **F** to eat a berry instead of planting it.
+- **Moss.** Apply bone meal to spread moss over nearby exposed ground. Put two matching moss blocks side by side to make three carpets. Look for the pale variety under pale oaks.
+- **Dripleaf.** Put a small dripleaf on clay or moss with two spaces free above it. Use bone meal to grow a large leaf. Stand on the leaf to watch it lower, drop you and spring back. Power the top with redstone to keep it level underfoot.
+- **Leaf litter.** Smelt leaves in a furnace or collect litter under forest trees. Place up to four pieces on the same solid surface. The first piece sets their direction.
+- **Soil.** Alternate two dirt blocks with two gravel blocks in a square to make four coarse dirt. Hoe coarse dirt once for dirt and again for farmland. Hoe rooted dirt to recover hanging roots. Use a shovel on exposed dirt to flatten a path.
+
 ## Grow bamboo and build a gate
 
 Look for green stalks in jungles in newly created worlds. Plant bamboo on grass, dirt, sand or gravel. Give the top open space and light level 9 or higher. Bone meal adds one or two sections if there is room to grow. Cut above the root to harvest the stem and crown together. A flood washes away young shoots but leaves established stems standing.

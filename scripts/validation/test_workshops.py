@@ -49,6 +49,8 @@ class Workshops(unittest.TestCase):
                                 ("167:1", "167:0"), ("167:3", "167:5"), ("167:4", "167:6"),
                                 ("174:0", "174:2"), ("174:6", "174:7")]:
             xp[source] = xp["4"] | {"output": product}
+        for source in ("18", "193:0", "194:0"):
+            xp[source] = xp["4"] | {"output": "198:0"}
         grabs = {}
         for action in ("quick", "take", "drag", "left", "right", "key"):
             for room, left in [(0, 9), (1, 8), (9, 0), (64, 0)]:
@@ -57,12 +59,12 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=7921, prior_ticks=199, rejected=0 if free else 7833,
-                             kept=449 if free else 88, reset=7472 if free else 0)
+            swaps[op] = dict(pairs=10609, prior_ticks=199, rejected=0 if free else 10507,
+                             kept=595 if free else 102, reset=10014 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
-        for row, field in [(xp["365"], "second_xp"), (xp["82:0"], "first_xp"),
+        for row, field in [(xp["18"], "total_xp"), (xp["365"], "second_xp"), (xp["82:0"], "first_xp"),
                            (xp["159:12"], "total_xp"), (xp["162:5"], "first_xp"), (grabs["quick/0"], "taken_xp"),
                            (grabs["drag/1"], "break_xp"), (swaps["key"], "reset"),
                            (swaps["right"], "rejected"), (xp["418:0"], "second_xp"),

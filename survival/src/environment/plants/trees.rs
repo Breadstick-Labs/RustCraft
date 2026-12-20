@@ -67,6 +67,9 @@ impl Environment {
         sapling: Block,
         occupants: FarmOccupants<'_>,
     ) -> bool {
+        if matches!(sapling, Block::Azalea | Block::FloweringAzalea) && get(w, p) == sapling {
+            return self.azalea_tree(w, t, p, occupants);
+        }
         if matches!(sapling, Block::CrimsonFungus | Block::WarpedFungus) {
             return self.grow_fungus(w, t, p, sapling, occupants);
         }
@@ -179,6 +182,9 @@ impl Environment {
         }
         for (q, block) in edits {
             self.set(w, t, q, block);
+        }
+        if square.is_some() && sapling == Block::SpruceSapling {
+            self.podzol(w, t, p);
         }
         true
     }

@@ -1,0 +1,170 @@
+//! Sparse client effects stay with the loaded voxels. Generation, player
+//! edits and snapshot replay all use the same column writes. A clone can
+//! share its sorted positions with a mesh worker until an emitter changes.
+use super::{ChunkPos, HEIGHT, WIDTH};
+use crate::{Block, World};
+use std::sync::Arc;
+
+#[derive(Clone, Default)]
+pub(super) struct Sources(Option<Arc<Vec<u16>>>);
+
+// Local y/z/x occupies 15 bits. Sort each kind by height within one list.
+const BLOSSOM: u16 = 1 << 15;
+const LAYER: usize = WIDTH * WIDTH;
+const _: () = assert!(HEIGHT * LAYER <= BLOSSOM as usize);
+
+fn source(b: Block) -> Option<u16> {
+    match b {
+        Block::SporeBlossom => Some(BLOSSOM),
+        Block::PaleHangingMoss | Block::PaleHangingMossPlant => Some(0),
+        _ => None,
+    }
+}
+
+impl Sources {
+    #[inline]
+    pub(super) fn update(&mut self, x: usize, y: usize, z: usize, old: Block, new: Block) {
+        let from = source(old);
+        let to = source(new);
+        if from == to {
+            return;
+        }
+        let at = (y * LAYER + z * WIDTH + x) as u16;
+        let entries = Arc::make_mut(self.0.get_or_insert_with(Arc::default));
+        if let Some(kind) = from {
+            let i = entries
+                .binary_search(&(kind | at))
+                .expect("indexed garden source");
+            entries.remove(i);
+        }
+        if let Some(kind) = to {
+            let key = kind | at;
+            let i = entries.partition_point(|&v| v < key);
+            entries.insert(i, key);
+        } else if entries.is_empty() {
+            self.0 = None;
+        }
+    }
+
+    fn slice(&self, first: u16, last: u16) -> &[u16] {
+        let Some(list) = &self.0 else { return &[] };
+        let start = list.partition_point(|&v| v < first);
+        let end = list.partition_point(|&v| v <= last);
+        &list[start..end]
+    }
+}
+
+impl World {
+    // A one-column radius covers the 16-block audible range and nearby
+    // blossoms. Include higher ceilings for long falling particles.
+    fn garden_sources(
+        &self,
+        feet: [f32; 3],
+        kind: u16,
+        above: i32,
+    ) -> impl Iterator<Item = [i32; 3]> + '_ {
+        let center = ChunkPos::at(feet[0].floor() as i32, feet[2].floor() as i32);
+        let y = feet[1].floor() as i32;
+        let layer = |offset| y.saturating_add(offset).clamp(0, HEIGHT as i32 - 1) as usize * LAYER;
+        let first = kind | layer(-16) as u16;
+        let last = kind | (layer(above) + LAYER - 1) as u16;
+        (center.x - 1..=center.x + 1).flat_map(move |x| {
+            (center.z - 1..=center.z + 1)
+                .filter_map(move |z| {
+                    let c = self.loaded(ChunkPos { x, z })?;
+                    Some(c.sources.slice(first, last).iter().map(move |&key| {
+                        let i = usize::from(key & !BLOSSOM);
+                        [
+                            x * WIDTH as i32 + (i % WIDTH) as i32,
+                            (i / LAYER) as i32,
+                            z * WIDTH as i32 + (i / WIDTH % WIDTH) as i32,
+                        ]
+                    }))
+                })
+                .flatten()
+        })
+    }
+
+    /// The top of a hanging strand is the only part touching the tree.
+    /// Check its current support so removing a log silences it immediately.
+    pub fn pale_moss_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.garden_sources(feet, 0, 16).filter(|&[x, y, z]| {
+            self.loaded_block([x, y + 1, z]).is_some_and(|b| {
+                matches!(b, Block::PaleOakLeaves | Block::PlacedPaleOakLeaves)
+                    || matches!(b.launch_id(), 17 | 151..=153)
+                        && b.wood_kind().is_some_and(|k| k.origin == Block::PaleOakLog)
+            })
+        })
+    }
+
+    pub fn blossoms_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.garden_sources(feet, BLOSSOM, 86)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Block::*;
+    #[test]
+    fn source_positions_follow_changes_snapshots_and_eviction_without_generating_terrain() {
+        let mut w = World::with_generator(42, crate::Generator::End);
+        let feet = [0.5, 54., -0.5];
+        assert_eq!(w.blossoms_near(feet).next(), None);
+        assert_eq!(w.pale_moss_near(feet).next(), None);
+        assert_eq!(w.loaded_count(), 0);
+        let p = [-1, 56, 0];
+        w.set(-1, 56, 0, PaleHangingMossPlant);
+        w.set(-1, 55, 0, PaleHangingMoss);
+        w.set(-1, 123, 0, SporeBlossom);
+        for &b in Block::ALL {
+            if matches!(b.launch_id(), 17 | 18 | 151..=153 | 5) {
+                w.set(-1, 57, 0, b);
+                let eligible = matches!(
+                    b,
+                    PaleOakLeaves
+                        | PlacedPaleOakLeaves
+                        | PaleOakLog
+                        | PaleOakLogX
+                        | PaleOakLogZ
+                        | PaleOakWood
+                        | PaleOakWoodX
+                        | PaleOakWoodZ
+                        | StrippedPaleOakLog
+                        | StrippedPaleOakLogX
+                        | StrippedPaleOakLogZ
+                        | StrippedPaleOakWood
+                        | StrippedPaleOakWoodX
+                        | StrippedPaleOakWoodZ
+                );
+                assert_eq!(
+                    w.pale_moss_near(feet).collect::<Vec<_>>(),
+                    if eligible { vec![p] } else { vec![] },
+                    "{b:?}"
+                );
+            }
+        }
+        w.set(-1, 57, 0, PaleOakLog);
+        let pos = ChunkPos::at(-1, 0);
+        let saved = w.loaded(pos).unwrap().clone();
+        w.set(-1, 56, 0, SporeBlossom);
+        assert_eq!(w.pale_moss_near(feet).next(), None);
+        assert_eq!(w.blossoms_near(feet).collect::<Vec<_>>(), [p, [-1, 123, 0]]);
+        assert_eq!(saved.get(15, 56, 0), PaleHangingMossPlant);
+        assert_eq!(saved.sources.slice(BLOSSOM, u16::MAX).len(), 1);
+        w.set(-1, 56, 0, PaleHangingMoss);
+        w.set(-1, 55, 0, Air);
+        let mut bytes = Vec::new();
+        w.snapshot().write_to(&mut bytes).unwrap();
+        let mut w = World::from_bytes(&bytes).unwrap();
+        for _ in 0..2 {
+            w.column(pos);
+            assert_eq!(w.pale_moss_near(feet).collect::<Vec<_>>(), [p]);
+            assert_eq!(w.blossoms_near(feet).collect::<Vec<_>>(), [[-1, 123, 0]]);
+            w.unload(pos);
+            assert_eq!(w.pale_moss_near(feet).next(), None);
+            assert_eq!(w.blossoms_near(feet).next(), None);
+            assert_eq!(w.loaded_count(), 0);
+        }
+    }
+}

@@ -5,6 +5,8 @@ use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::VecDeque;
 mod bamboo;
 mod fungi;
+mod garden;
+mod moss;
 
 const UP: Cell = [0, 1, 0];
 const DOWN: Cell = [0, -1, 0];
@@ -16,7 +18,15 @@ fn full_support(b: Block) -> bool {
 fn garden_soil(b: Block) -> bool {
     matches!(
         b,
-        Block::Grass | Block::Dirt | Block::Farmland | Block::Mycelium
+        Block::Grass
+            | Block::Dirt
+            | Block::Farmland
+            | Block::Mycelium
+            | Block::Podzol
+            | Block::RootedDirt
+            | Block::CoarseDirt
+            | Block::MossBlock
+            | Block::PaleMossBlock
     )
 }
 
@@ -27,12 +37,20 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             let ground = get(w, soil);
             ground.bamboo_soil() || ground.launch_id() == 203
         }
+        _ if b.is_garden() => garden::supported(w, p, b),
         Block::SugarCane => {
             let ground = get(w, soil);
             ground == b
                 || (matches!(
                     ground,
-                    Block::Dirt | Block::Grass | Block::Sand | Block::RedSand | Block::Mycelium
+                    Block::Dirt
+                        | Block::Grass
+                        | Block::Sand
+                        | Block::RedSand
+                        | Block::Mycelium
+                        | Block::Podzol
+                        | Block::RootedDirt
+                        | Block::CoarseDirt
                 ) && SIDES
                     .iter()
                     .any(|&d| get(w, add(soil, d)).water_material().is_water()))
@@ -88,7 +106,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 0
             };
             floor.nylium()
-                || floor == Block::Mycelium
+                || matches!(floor, Block::Mycelium | Block::Podzol)
                 || full_support(floor) && w.light_at(p, sky) < 13
         }
         b if matches!(b.launch_id(), 59 | 104 | 105 | 180) => get(w, soil) == Block::Farmland,
@@ -175,7 +193,9 @@ fn supported_leaf(w: &mut World, start: Cell) -> bool {
             let next = add(p, d);
             match get(w, next).launch_id() {
                 17 | 151..=153 => return true,
-                18 if distance < 5 && seen.insert(next) => queue.push_back((next, distance + 1)),
+                18 | 193 | 194 if distance < 5 && seen.insert(next) => {
+                    queue.push_back((next, distance + 1))
+                }
                 _ => {}
             }
         }
@@ -206,6 +226,7 @@ pub(crate) fn harvest_leaves(
 ) -> impl Iterator<Item = Stack> {
     let bits = roll(seed, t, p);
     let kind = leaf.variant();
+    let azalea = matches!(leaf.launch_id(), 193 | 194);
     let rank = usize::from(fortune.min(3));
     let sapling = if kind == 3 {
         [40, 36, 32, 24]
@@ -217,7 +238,7 @@ pub(crate) fn harvest_leaves(
         // and all three autumn shades yield the same poplar sapling.
         (kind != 6 && bits.is_multiple_of(sapling[rank])).then(|| Stack {
             meta: kind.min(9).into(),
-            ..Stack::one(6)
+            ..Stack::one(if azalea { leaf.launch_id() - 2 } else { 6 })
         }),
         (bits >> 24)
             .is_multiple_of([50, 45, 40, 30][rank])
@@ -225,8 +246,10 @@ pub(crate) fn harvest_leaves(
                 count: 1 + (bits >> 63) as u8,
                 ..Stack::one(280)
             }),
-        (matches!(kind, 0 | 5) && (bits >> 40).is_multiple_of([200, 180, 160, 120][rank]))
-            .then(|| Stack::one(260)),
+        (!azalea
+            && matches!(kind, 0 | 5)
+            && (bits >> 40).is_multiple_of([200, 180, 160, 120][rank]))
+        .then(|| Stack::one(260)),
     ]
     .into_iter()
     .flatten()
@@ -383,7 +406,12 @@ impl Environment {
             return;
         }
         if b.natural_leaves() {
-            if !supported_leaf(w, p) && self.set(w, t, p, Block::Air) {
+            let empty = if b.is_waterlogged() {
+                Block::Water
+            } else {
+                Block::Air
+            };
+            if !supported_leaf(w, p) && self.set(w, t, p, empty) {
                 self.detached
                     .extend(leaf_drops(w.seed(), t, p, b).map(|s| (p, s)));
             }
@@ -416,6 +444,8 @@ impl Environment {
             {
                 self.set(w, t, p, Block::Netherrack);
             }
+        } else if b.launch_id() == 199 {
+            self.grow_cave_tip(w, t, p, b, bits);
         } else if b.nether_vine() != 0 {
             if bits.is_multiple_of(10) && matches!(b.vine_age(), Some(0..=24)) {
                 self.extend_vine(w, t, p, 1);

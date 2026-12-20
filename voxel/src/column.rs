@@ -1,3 +1,4 @@
+mod sources;
 use crate::{Block, ChestSource};
 use std::sync::Arc;
 
@@ -62,6 +63,7 @@ pub struct Column {
     // Number of blocks needing random ticks per 16³ section. Keeping
     // this beside the voxels covers generation, replayed edits and machines.
     plants: [u16; HEIGHT / WIDTH],
+    sources: sources::Sources,
     // A single optional pointer per column. Sources are rebuilt by the
     // saved generator, while item stacks live in the simulation save.
     chests: Option<Arc<Vec<(u16, ChestSource)>>>,
@@ -76,6 +78,7 @@ impl Column {
         Self {
             sections: std::array::from_fn(|_| Section::Uniform(Block::Air)),
             plants: [0; HEIGHT / WIDTH],
+            sources: Default::default(),
             chests: None,
         }
     }
@@ -136,6 +139,7 @@ impl Column {
                 let cell = &mut cells[(dy * WIDTH + z) * WIDTH + x];
                 let next = block((y0 + dy) as i32);
                 self.plants[y0 / WIDTH] = self.plants[y0 / WIDTH] - ticks(*cell) + ticks(next);
+                self.sources.update(x, y0 + dy, z, *cell, next);
                 *cell = next;
             }
         }
@@ -171,6 +175,7 @@ impl Column {
             let key = ((y * WIDTH + z) * WIDTH + x) as u16;
             Arc::make_mut(slots).retain(|&(at, _)| at != key);
         }
+        self.sources.update(x, y, z, old, block);
         self.plants[y / WIDTH] = self.plants[y / WIDTH] - ticks(old) + ticks(block);
         if let Section::Compact(ids) = section
             && let Ok(id) = u8::try_from(block.state_id())

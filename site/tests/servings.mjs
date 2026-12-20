@@ -54,7 +54,9 @@ export function servingEntries(report) {
     // Early reports predate serving_stack. Even those saves round-trip
     // aquatic stacks as tagged objects. Keep the replay key numeric.
     let data = meta
-    if ((id >= 515 && id <= 518) || (id === 373 && [8205, 8269].includes(meta))) {
+    if (id === 199) {
+      data = { material: meta }
+    } else if ((id >= 515 && id <= 518) || (id === 373 && [8205, 8269].includes(meta))) {
       data = { aquatic_item: meta }
     } else if ([584, 585].includes(id) || (id === 373 && (meta >> 12) === 1)) {
       data = { elixir_item: meta }

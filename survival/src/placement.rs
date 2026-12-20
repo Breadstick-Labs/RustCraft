@@ -13,6 +13,19 @@ pub(crate) use support::supports;
 
 type Cell = [i32; 3];
 
+/// Resolve direct fills and pours before checking a recipient's view.
+/// An empty bucket draws from the hit cell. Water can also enter a dry
+/// fitting there. Other pours act on the neighboring cell, even when a
+/// player occupies it and ordinary placement is unavailable.
+pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Option<Cell> {
+    match id {
+        325 => Some(hit),
+        326 if face.can_waterlog() && !face.is_waterlogged() => Some(hit),
+        326 | 327 => Some(adjacent),
+        _ => None,
+    }
+}
+
 pub fn replaceable(b: Block) -> bool {
     matches!(b.launch_id(), 0 | 8..=11 | 31 | 32 | 51 | 78 | 106)
 }
@@ -193,7 +206,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let material = w.get(x, y, z);
     if building == Some(Block::LilyPad) && matches!(material, Block::Water | Block::Ice) {
         adjacent = [x, y + 1, z];
-    } else if building.is_some() && replaceable(material) {
+    } else if building.is_some() && replaceable(material)
+        || building == Some(Block::LeafLitter) && matches!(material.litter_count(), Some(1..=3))
+    {
         adjacent = cell;
     }
     let edit = match building {
@@ -215,7 +230,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     };
     let extra = match building {
         _ if boat_top.is_some() => Some([x, y + 1, z]),
-        Some(b) if matches!(b.launch_id(), 64 | 71) => {
+        Some(b) if matches!(b.launch_id(), 64 | 71 | 200) => {
             let [x, y, z] = destination;
             Some([x, y + 1, z])
         }
@@ -251,7 +266,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=179 | 181 | 203..=208 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=179 | 181..=201 | 203..=208 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -304,6 +319,12 @@ pub(crate) fn prepare(
     } else {
         b
     };
+    if b.launch_id() == 200
+        && (at[1] + 1 >= rustcraft_voxel::HEIGHT as i32
+            || !matches!(w.get(at[0], at[1] + 1, at[2]), Block::Air | Block::Water))
+    {
+        return None;
+    }
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }

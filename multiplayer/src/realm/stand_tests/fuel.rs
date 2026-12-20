@@ -131,13 +131,16 @@ async fn exchange(
 #[tokio::test]
 async fn quic_and_web_share_a_paid_batch_while_the_previous_wire_receives_only_117() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let config = Config {
+    // Old clients can brew on bamboo terrain. Lush caves need newer terrain code.
+    let import = root.path().join("workshop.rcvox");
+    World::with_generator(49, rustcraft_voxel::Generator::Bamboo).save(&import)?;
+    let mut config = Config {
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
         seed: "49".into(),
         folder: root.path().join("stills"),
-        import: None,
+        import: Some(import),
         capacity: 4,
         code: String::new(),
         name: "Workshop".into(),
@@ -263,6 +266,7 @@ async fn quic_and_web_share_a_paid_batch_while_the_previous_wire_receives_only_1
     assert!(current.remaining > 0 && current.remaining <= stand.remaining);
     drop((desktop, old, guest, brewer));
     host.shutdown().await?;
+    config.import = None;
     let restored = start(config).await?;
     restored
         .with_realm(|r| {

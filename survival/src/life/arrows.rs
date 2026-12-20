@@ -17,7 +17,7 @@ pub(super) struct Lodged {
 pub(super) struct Contact {
     pub(super) fraction: f32,
     pub(super) at: Point,
-    support: Cell,
+    pub(super) support: Cell,
 }
 
 impl Entity {

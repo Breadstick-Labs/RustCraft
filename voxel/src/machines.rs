@@ -688,7 +688,8 @@ impl Machines {
         }
         best
     }
-    pub(crate) fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
+    /// Strongest incoming signal, including directional and indirect power.
+    pub fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
         NEIGHBORS
             .into_iter()
             .map(|d| self.power(w, offset(p, d, 1), p))

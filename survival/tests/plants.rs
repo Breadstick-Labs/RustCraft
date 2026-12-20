@@ -530,3 +530,6 @@ fn a_living_creative_visitor_blocks_growth_but_a_death_screen_does_not() {
     );
     assert!(actor.pack.items.belt[0].is_none());
 }
+
+#[path = "plants/garden.rs"]
+mod understory;

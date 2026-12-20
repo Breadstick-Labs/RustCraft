@@ -329,7 +329,8 @@ fn miniature_block(
 
 pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_survival::Stack) {
     use rustcraft_voxel::Block;
-    let block = Block::from_item(s.id, s.meta).filter(|_| s.id > 0 && !matches!(s.id, 203 | 324));
+    let block =
+        Block::from_item(s.id, s.meta).filter(|_| s.id > 0 && !crate::item_art::sprite_block(s.id));
     if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
         if crate::machine_art::special(b) {
             let turn = glam::Quat::from_rotation_y(-yaw);

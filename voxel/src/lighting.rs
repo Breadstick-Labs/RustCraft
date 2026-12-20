@@ -20,7 +20,8 @@ pub const fn opacity(b: Block) -> u8 {
         137 | 138 | 140 | 141 | 145..=148 | 164 | 169 | 175 if !b.is_double_slab() => 0,
         8 | 9 | 79 => 3,
         // Cage bars diffuse skylight in every occupied state.
-        18 | 30 | 52 | 154 => 1,
+        18 | 30 | 52 | 154 | 193 | 194 => 1,
+        185 | 188..=192 | 195..=201 => 0,
         0
         | 6
         | 20

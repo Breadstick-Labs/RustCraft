@@ -175,6 +175,13 @@ impl Block {
             .unwrap_or(0)
     }
     pub(super) fn turn_to(self, turn: usize) -> Self {
+        let toward = ((turn + 2) % 4) as u8;
+        match self.launch_id() {
+            198 => return Self::litter(toward, self.litter_count().unwrap()),
+            200 => return Self::small_leaf(toward, self.small_upper(), self.wet_garden()),
+            201 => return Self::big_leaf(toward, self.tilt().unwrap(), self.wet_garden()),
+            _ => {}
+        }
         if matches!(self.launch_id(), 178 | 206) {
             return self.button_at(turn, self.pressed_button());
         }

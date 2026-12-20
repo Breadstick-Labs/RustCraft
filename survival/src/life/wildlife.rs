@@ -502,6 +502,10 @@ impl Life {
                 continue;
             }
             e.age = e.age.saturating_add(1);
+            if !matches!(e.body, Body::Thrown { .. } | Body::Missile { .. }) {
+                self.environment
+                    .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
+            }
             if let Some(mut mob) = Mob::snapshot(e, &self.environment, night, now) {
                 // A pre-treatment host may have re-saved just the public body.
                 if mob.infected {

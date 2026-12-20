@@ -159,6 +159,10 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
             7 | 11 => 2,
             _ => 1,
         },
+        // The azalea stem uses the bark tile on all sides. The canopy
+        // has matching upper and lower leaf faces.
+        191 | 192 if part.min[1] == 0 => 2,
+        191 | 192 => u32::from(axis == 1),
         117 if (axis == 1 && matches!(part.min[1], 0 | 2 | 3 | 6))
             || matches!(part.min[1], 9 | 10) =>
         {

@@ -54,7 +54,7 @@ fn new_cargo(fleet: &Fleet) -> Vec<(u16, u64)> {
     let mut ids: Vec<_> = fleet
         .stored_stacks()
         .map(|(id, meta, count)| Stack { id, meta, count })
-        .filter(|s| s.is_joinery() || s.is_switch_addition())
+        .filter(|s| s.guarded_cart_item())
         .map(|s| (s.id, s.meta))
         .collect();
     ids.sort_unstable();
@@ -543,5 +543,38 @@ mod acceptance {
         assert!(from_value::<Fleet>(data["fleet"].clone()).is_err());
         data["fleet"][1]["crafts"][0]["cargo"][0][2] = serde_json::json!(65);
         assert!(from_value::<Life>(data).is_err());
+    }
+
+    #[test]
+    fn garden_cargo_keeps_its_identity_even_without_a_newer_wood_item() {
+        use super::{Fleet, TAG};
+        use rustcraft_voxel::vehicles::VehicleKind;
+        use serde_json::{from_value, json, to_value};
+        let mut w = World::new(222);
+        w.set(8, 115, 8, Block::Stone);
+        w.set(8, 116, 8, Block::Rail);
+        w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+        for id in 182..=201 {
+            let mut life = Life::default();
+            let cart = life
+                .fleet
+                .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+                .unwrap();
+            assert!(life.fleet.store(cart, id, 0, 64));
+            assert!(life.machines.load_dispenser(&mut w, AT, id, 0, 64));
+            let data = to_value(&life).unwrap();
+            for field in ["fleet", "machines"] {
+                assert_eq!(data[field][0], TAG, "{field} {id}");
+                assert_eq!(data[field][2], json!([[id, 0]]));
+                let mut wrong = data.clone();
+                wrong[field][2][0][0] = json!(id + 1);
+                assert!(from_value::<Life>(wrong).is_err());
+            }
+            assert!(from_value::<Fleet>(data["fleet"].clone()).is_err());
+            assert_eq!(
+                to_value(from_value::<Life>(data.clone()).unwrap()).unwrap(),
+                data
+            );
+        }
     }
 }

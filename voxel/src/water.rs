@@ -22,6 +22,7 @@ impl Block {
             || self.wet_fixture()
             || self.wet_wall()
             || self.wet_root()
+            || self.wet_garden()
             || self.wet_slab()
             || matches!(self.stair(), Some(s) if s.wet)
     }

@@ -84,6 +84,8 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
         (QuarryWilderness, &woods),
         (Bamboo, &woods),
         (BambooWilderness, &woods),
+        (LushCaves, &woods),
+        (LushCavesWilderness, &woods),
     ] {
         let mut w = World::with_generator(SEED, generator);
         for &(biome, x, z, expected) in cases {
@@ -162,6 +164,8 @@ fn only_the_overworld_clock_starts_rain() {
         (Generator::QuarryWilderness, true),
         (Generator::Bamboo, true),
         (Generator::BambooWilderness, true),
+        (Generator::LushCaves, true),
+        (Generator::LushCavesWilderness, true),
         (Generator::NetherGroves, false),
         (Generator::NetherQuarry, false),
         (Generator::Nether, false),

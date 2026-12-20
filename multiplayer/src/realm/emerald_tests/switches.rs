@@ -59,17 +59,10 @@ async fn old_peers_see_read_only_controls_on_both_transports() -> Result<()> {
         world.set(x + dx, y + dy, z + dz, Block::Stone);
         world.set(x, y, z, b);
     }
-    let check = |frame: &Frame, current| {
-        assert_eq!(
-            frame.explorer.item_set,
-            if current {
-                ItemSet::Current
-            } else {
-                ItemSet::Stillroom
-            }
-        );
+    let check = |frame: &Frame, expected: ItemSet| {
+        assert_eq!(frame.explorer.item_set, expected);
         for (i, b) in cells.into_iter().enumerate() {
-            let seen = if current {
+            let seen = if matches!(expected, ItemSet::Current | ItemSet::Switches) {
                 b
             } else {
                 b.old_switch(true).unwrap_or(b)
@@ -105,9 +98,9 @@ async fn old_peers_see_read_only_controls_on_both_transports() -> Result<()> {
     .await;
     check(
         &reply(&mut web, STAND_PROTOCOL, Input::default()).await?,
-        false,
+        ItemSet::Stillroom,
     );
-    check(&native.exchange(Input::default()).await?, true);
+    check(&native.exchange(Input::default()).await?, ItemSet::Current);
     let slot = creative::search("Bamboo Pressure Plate").next().unwrap().0;
     for action in [Command::PickBlock, Command::Use, Command::Attack] {
         let f = reply(
@@ -156,10 +149,10 @@ async fn old_peers_see_read_only_controls_on_both_transports() -> Result<()> {
     assert!(matches!(welcome, Welcome::Ready(_)));
     let (mut web, welcome) = join(&resumed, SWITCH_PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
-    check(&old.exchange(Input::default()).await?, false);
+    check(&old.exchange(Input::default()).await?, ItemSet::Stillroom);
     check(
         &reply(&mut web, SWITCH_PROTOCOL, Input::default()).await?,
-        true,
+        ItemSet::Switches,
     );
     let opened = reply(&mut web, SWITCH_PROTOCOL, command(Command::Inventory)).await?;
     assert_eq!(opened.explorer.station, Station::Pack);

@@ -463,9 +463,28 @@ struct Exhibit {
     placed: Option<(Block, i32, Neighbors)>,
 }
 
+// Only the inspected half carries water. Giving its companion the same
+// state would hide which of the two cells is actually waterlogged.
+fn small_pair(block: Block) -> [Block; 2] {
+    let turn = block.plant_turn().unwrap();
+    [false, true].map(|upper| {
+        Block::small_leaf(
+            turn,
+            upper,
+            block.small_upper() == upper && block.is_waterlogged(),
+        )
+    })
+}
+
 // Hang the specimen from its real support without replacing the floor.
 fn hanging_anchor(block: Block) -> Option<Block> {
-    if block.nether_vine() < 0 {
+    if matches!(block.launch_id(), 190 | 195 | 196 | 199) {
+        Some(match block.launch_id() {
+            190 => Block::PaleMossBlock,
+            195 => Block::RootedDirt,
+            _ => Block::MossBlock,
+        })
+    } else if block.nether_vine() < 0 {
         Some(Block::NetherWartBlock)
     } else if block.hanging_propagule().is_some() {
         Some(Block::MangroveLeaves)
@@ -501,6 +520,7 @@ impl Exhibit {
             81 => Block::Sand,
             111 => Block::Water,
             115 => Block::SoulSand,
+            200 => Block::MossBlock,
             158 if block.nether_vine() < 0 => Block::Grass,
             158 if matches!(block.variant(), 0 | 2) => Block::CrimsonNylium,
             158 => Block::WarpedNylium,
@@ -511,7 +531,14 @@ impl Exhibit {
         if y == Y {
             world.set(8, Y - 1, 8, support);
         }
-        world.set(8, y, 8, block);
+        let small = block.launch_id() == 200;
+        if small {
+            let [lower, upper] = small_pair(block);
+            world.set(8, y, 8, lower);
+            world.set(8, y + 1, 8, upper);
+        } else {
+            world.set(8, y, 8, block);
+        }
         if let Some(anchor) = hanging_anchor(block) {
             world.set(8, y + 1, 8, anchor);
         }
@@ -522,6 +549,9 @@ impl Exhibit {
                 [0., 0., 1.],
                 [0, -1, 0],
             );
+        }
+        if block == Block::PaleMossFringe {
+            world.set(8, y, 7, Block::Stone);
         }
         let bed = block.bed_partner(at);
         if let Some(([x, y, z], other)) = bed {
@@ -563,6 +593,9 @@ impl Exhibit {
         }
         if let Some(([x, y, z], _)) = bed {
             world.set(x, y, z, Block::Air);
+        }
+        if block == Block::PaleMossFringe {
+            world.set(8, y, 7, Block::Air);
         }
         world.set(8, y, 8, Block::Air);
         world.set(8, y + 1, 8, Block::Air);
@@ -834,8 +867,17 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         && let Some(b) = block
     {
         focus.y += (controls.stage_y() - Y) as f32;
+        if b.launch_id() == 200 {
+            focus.y += 0.51;
+            distance = 3.9;
+        }
         if controls.underside {
             pitch = -0.98;
+        } else if hanging_anchor(b).is_some() && b.is_garden() {
+            pitch = 0.12;
+            distance = 3.3;
+        } else if b.launch_id() == 198 {
+            pitch = 0.88;
         } else if b.cauldron_level().is_some() {
             // Clear the front wall even when only one measure remains.
             pitch = 0.94;

@@ -106,7 +106,9 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
+            if item == 199:
+                meta = dict(material=meta)
+            elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)
             elif item in (584, 585) or (item == 373 and meta >> 12 == 1):
                 meta = dict(elixir_item=meta)
@@ -126,7 +128,8 @@ def validate_return(cases):
     rows = cases.get("return_spawn", {})
     require("return_spawn", rows.keys(), ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                                           "EmeraldHighlandsWilderness", "MasonVillages",
-                                          "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness"))
+                                          "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
+                                          "LushCaves", "LushCavesWilderness"))
     for key, row in rows.items():
         expect(row, f"return_spawn/{key}", missing_bed=[6, 119, 0], origin=[0, 119, 0],
                spawn=[-0.5, 119, 0.5], station_item=264, held=388)
