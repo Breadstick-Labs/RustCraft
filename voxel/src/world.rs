@@ -155,11 +155,12 @@ impl World {
         if !column.set(x, y, z, block) {
             return false;
         }
-        if !self.light_cache.is_empty()
-            && (old.emission() != block.emission()
-                || crate::lighting::opacity(old) != crate::lighting::opacity(block))
-        {
-            self.invalidate_lighting(pos);
+        if !self.light_cache.is_empty() {
+            if crate::lighting::opacity(old) != crate::lighting::opacity(block) {
+                self.invalidate_lighting(pos);
+            } else if old.emission() != block.emission() {
+                self.invalidate_emission(pos, x, z, old.emission().max(block.emission()));
+            }
         }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
         let index = ((y * WIDTH + z) * WIDTH + x) as u16;
@@ -168,6 +169,23 @@ impl World {
             self.spawners.set(pos, index, block);
         }
         true
+    }
+
+    // With unchanged opacity only the emitter can affect the light field.
+    // Each step costs at least one, so skip columns where even the stronger
+    // of the old and new levels would already have fallen to zero.
+    fn invalidate_emission(&mut self, pos: ChunkPos, x: usize, z: usize, level: u8) {
+        let distances = |i: usize| [(-1, i + 1), (0, 0), (1, WIDTH - i)];
+        for (dz, rows) in distances(z) {
+            for (dx, cols) in distances(x) {
+                if rows + cols < usize::from(level) {
+                    self.light_cache.remove(&ChunkPos {
+                        x: pos.x + dx,
+                        z: pos.z + dz,
+                    });
+                }
+            }
+        }
     }
 
     fn invalidate_lighting(&mut self, pos: ChunkPos) {
@@ -247,6 +265,38 @@ mod overlay;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_a_torch_preserves_light_fields_outside_its_reach() {
+        let mut w = World::new(9472);
+        w.set(7, 119, 7, Block::UnlitRedstoneTorch);
+        for x in [-16, 0, 16] {
+            for z in [-16, 0, 16] {
+                w.light_at([x, 119, z], 0);
+            }
+        }
+        assert_eq!(w.light_cache.len(), 9);
+        for (torch, light) in [(Block::RedstoneTorch, 7), (Block::UnlitRedstoneTorch, 0)] {
+            w.set(7, 119, 7, torch);
+            assert_eq!(w.light_cache.len(), 8);
+            assert_eq!(w.light_at([7, 119, 7], 0), light);
+        }
+    }
+
+    #[test]
+    fn a_diagonal_torch_reaches_six_steps_across_column_edges() {
+        let mut w = World::new(9472);
+        let p = [0, 119, 0];
+        assert_eq!(w.light_at(p, 0), 0);
+        // The nearest cell of column (0, 0) is seven or six steps away.
+        for (x, light) in [(-6, 0), (-5, 1)] {
+            w.set(x, 119, -1, Block::RedstoneTorch);
+            assert_eq!(w.light_cache.contains_key(&ChunkPos::at(0, 0)), light == 0);
+            assert_eq!(w.light_at(p, 0), light);
+            w.set(x, 119, -1, Block::UnlitRedstoneTorch);
+            assert_eq!(w.light_at(p, 0), 0);
+        }
+    }
 
     #[test]
     fn open_sky_can_skip_a_light_solve_but_shade_and_emitters_still_count() {
