@@ -245,7 +245,7 @@ impl Life {
         &mut self.brewing[index].1
     }
     pub(super) fn nether_spawn(&mut self, w: &mut World, players: &[Point]) {
-        if w.generator() != Generator::Nether
+        if !w.generator().is_nether()
             || players.is_empty()
             || !(self.time == 1 || self.time.is_multiple_of(120))
         {
@@ -334,7 +334,7 @@ impl Life {
         self.alchemy.bottles.insert(id, meta);
     }
     pub(super) fn nether_impacts(&mut self, w: &mut World) {
-        if w.generator() != Generator::Nether {
+        if !w.generator().is_nether() {
             return;
         }
         let blasts: Vec<_> = self
@@ -438,6 +438,20 @@ impl Life {
         }
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
+            if a.item_set.supports_timber()
+                && block == Block::Dirt
+                && p[1] >= h[1]
+                && held.is_some_and(|s| s.id == 373 && matches!(s.meta, 0 | 16384) && s.valid())
+                && self.change(w, h, Block::Mud)
+            {
+                if a.mode != crate::progress::Mode::Creative {
+                    a.pack.items.belt[slot] = Some(Stack::one(374));
+                }
+                a.journal.use_item(373);
+                out.changed = Some(h);
+                a.interaction.tell(Feedback::PouredWater, self.time);
+                return true;
+            }
             if let Some(hand) = held
                 && let Some(action) = cauldron_use(block, hand)
             {
@@ -559,10 +573,7 @@ impl Life {
                     }
                     return true;
                 }
-                (_, bed)
-                    if bed.launch_id() == 26
-                        && matches!(w.generator(), Generator::Nether | Generator::End) =>
-                {
+                (_, bed) if bed.launch_id() == 26 && !w.generator().is_overworld() => {
                     for x in -2..=2 {
                         for y in -2..=2 {
                             for z in -2..=2 {

@@ -17,9 +17,10 @@ fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
 /// Only fragile blocks can be harvested by a flood. Signs, doors, reeds,
 /// rails, ladders and permanent structures still hold back a stream.
 pub(crate) fn washable(b: Block) -> bool {
-    matches!(b.launch_id(),
-        6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 111 | 115 | 171
-    )
+    !b.propagule()
+        && matches!(b.launch_id(),
+            6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 111 | 115 | 158 | 171
+        )
 }
 
 /// Score all four exits together. The first step and four further steps
@@ -131,7 +132,7 @@ impl Environment {
     /// A piston has already replaced this cell. Invalidate its old stage
     /// without running a second edit on the head or newly pushed block.
     pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
-        if b.is_water() {
+        if b.water_material().is_water() {
             self.water_removed(w, t, p);
             self.wake(t, p);
         } else {
@@ -145,7 +146,16 @@ impl Environment {
     pub(crate) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
         if b != Block::Air && get(w, p) == b {
             self.harvest(w.seed(), t, p, b);
-            self.set(w, t, p, Block::Air);
+            self.set(
+                w,
+                t,
+                p,
+                if b.is_waterlogged() {
+                    Block::Water
+                } else {
+                    Block::Air
+                },
+            );
         }
     }
 
@@ -155,7 +165,7 @@ impl Environment {
         if b == Block::Wheat {
             self.detached.push((p, Stack::one(296)));
         }
-        let base = crate::mining::harvest(b.launch_id(), 0, false, true).and_then(|info| info.drop);
+        let base = crate::mining::harvest_state(b, 0, false, true).and_then(|info| info.drop);
         if let Some(stack) = crate::mining::HarvestRoll::new(seed, t, p).product(
             b,
             self.crop_age(p, b),
@@ -171,9 +181,7 @@ impl Environment {
         // of attachment checks, so a busy neighbor can't speed up the flow.
         let (queue, delay) = match Self::source(w, p, block) {
             Some(Block::Water) => (&mut self.water, 5),
-            Some(Block::Lava) if w.generator() == rustcraft_voxel::Generator::Nether => {
-                (&mut self.lava, 10)
-            }
+            Some(Block::Lava) if w.generator().is_nether() => (&mut self.lava, 10),
             Some(Block::Lava) => (&mut self.lava, 30),
             _ => return,
         };
@@ -352,7 +360,7 @@ impl Environment {
                 return Some((Block::Water, None));
             }
             let new = best
-                + if source == Block::Water || w.generator() == rustcraft_voxel::Generator::Nether {
+                + if source == Block::Water || w.generator().is_nether() {
                     1
                 } else {
                     2

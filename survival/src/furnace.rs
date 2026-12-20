@@ -11,8 +11,8 @@ pub struct Furnace {
 }
 
 impl Furnace {
-    /// Resolve the actual stack, including its color. A launch wildcard
-    /// (e.g. any kind of log) still selects the same recipe for every variant.
+    /// Match the whole stack. Nether stems share their item ID with logs
+    /// but do not make charcoal.
     fn recipe(stack: Stack) -> Option<&'static (Ingredient, Stack)> {
         SMELTING.iter().find(|(input, _)| input.accepts(stack))
     }

@@ -723,7 +723,7 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
             vault.push((x, z, b));
         }
     }
-    assert_eq!(vault.len(), 47 * 16);
+    assert_eq!(vault.len(), 56 * 16);
     chamber.save(path)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());

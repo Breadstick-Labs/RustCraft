@@ -46,6 +46,19 @@ class BreakTimes(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     mining.validate_state_times(cases)
 
+    def test_nylium_and_its_canopy_use_different_tools_and_grades(self):
+        tools = {"157": dict(ticks=dict(hand=40, diamond_pick=2, diamond_hoe=40))}
+        for variant in (0, 1):
+            state = dict(material=157, variant=variant)
+            for tool, expected in tools["157"]["ticks"].items():
+                self.assertEqual(mining._ground_ticks(state, tool, tools), expected)
+        for variant in (2, 3, 4):
+            state = dict(material=157, variant=variant)
+            for tool in mining.TOOLS.values():
+                ticks = dict(wood_hoe=15, stone_hoe=8, iron_hoe=5, diamond_hoe=4, gold_hoe=3)
+                with self.subTest(variant=variant, tool=tool):
+                    self.assertEqual(mining._ground_ticks(state, tool, tools), ticks.get(tool, 30))
+
     def test_single_precision_boundaries_keep_the_last_tick(self):
         for h, speed, harvestable, expected in [
             (0, 1, True, 1), (1.4, 6, True, 8), (1.5, 1, False, 150),

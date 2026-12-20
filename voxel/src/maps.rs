@@ -47,6 +47,54 @@ pub const TERRACOTTA: [[u8; 3]; 17] = [
     [155, 98, 72],
 ];
 
+// Keep the original survey bytes stable. New surveys record which
+// face lies on top, even when identical logs lie on different axes.
+const WOOD_START: u8 = 163;
+const WOOD_INKS: [[u8; 3]; 18] = [
+    [143, 119, 72],
+    [129, 86, 49],
+    [247, 233, 163],
+    [151, 109, 77],
+    [216, 127, 51],
+    [102, 76, 51],
+    [153, 51, 51],
+    [209, 177, 161],
+    [255, 252, 245],
+    [153, 153, 153],
+    [148, 63, 97],
+    [58, 142, 140],
+    [112, 112, 112],
+    [76, 76, 76],
+    [57, 41, 35],
+    [160, 77, 78],
+    [92, 25, 29],
+    [86, 44, 62],
+];
+
+fn wood_ink(block: Block) -> u8 {
+    let species = block.variant();
+    let edge = matches!(block.timber_axis(), Some(0 | 2));
+    WOOD_START
+        + match (block.launch_id(), species) {
+            // The bark shows from above on horizontal logs.
+            (17, 0 | 3 | 6 | 9) if edge => 1,
+            (17, 1) if edge => 5,
+            (17, 2) if edge => 8,
+            (17, 4 | 8) if edge => 12,
+            (17, 7) if edge => 14,
+            (151, 7) if edge => 15,
+            // All-bark blocks can differ from both faces of a log.
+            (152, 4) => 13,
+            (152, 7) => 14,
+            (152, 8) => 12,
+            (152, 9) => 1,
+            (153, 7) => 15,
+            (152 | 153, 10) => 16,
+            (152 | 153, 11) => 17,
+            _ => species,
+        }
+}
+
 /// Only these colors, never the underlying block ID, are visible on a held map.
 pub fn ink(id: u8) -> Option<[u8; 3]> {
     Some(match id {
@@ -55,6 +103,10 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         144..=160 => TERRACOTTA[usize::from(id - 144)],
         161 => [73, 73, 82],
         162 => [0, 217, 58],
+        WOOD_START..=180 => WOOD_INKS[usize::from(id - WOOD_START)],
+        181 => [189, 48, 49],
+        182 => [22, 126, 134],
+        183 => [20, 180, 133],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -122,6 +174,24 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
+                    5 | 17 | 151..=153 => wood_ink(b),
+                    154 | 155 => WOOD_START + 1,
+                    156 => 144 + 9,
+                    157 => match b.variant() {
+                        0 => 181,
+                        1 => 182,
+                        3 => 183,
+                        _ => 128 + 14,
+                    },
+                    158 if matches!(b.variant(), 1 | 3 | 4 | 6) => 128 + 9,
+                    158 => 112,
+                    18 if b.variant() >= 7 => match b.variant() {
+                        7 => 128 + 6,
+                        8 => 128 + 8,
+                        9 => 128 + 4,
+                        10 => 128 + 1,
+                        _ => 128 + 14,
+                    },
                     id @ 0..=127 => id as u8,
                     128 | 129 | 142 | 149 => 1,
                     143 => 161,
@@ -214,4 +284,71 @@ fn carpets_wool_and_colored_shapes_record_the_top_color_instead_of_their_support
             assert_eq!(ink(color), Some(CONCRETE[meta as usize]));
         }
     }
+}
+
+#[test]
+fn a_map_distinguishes_end_grain_bark_and_exposed_cherry_wood() {
+    let mut world = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    let mut sample = |b| {
+        world.set(4, 117, 4, b);
+        let view = atlas.survey(&world, &mut id, [4, 4]);
+        ink(view[view.len() / 2]).unwrap()
+    };
+    let wood = [143, 119, 72];
+    let brown = [129, 86, 49];
+    let pink = [160, 77, 78];
+    let ivory = [255, 252, 245];
+    for (material, vertical, side, plain, peeled) in [
+        (0, wood, brown, wood, wood),
+        (1, brown, [102, 76, 51], brown, brown),
+        (2, [247, 233, 163], ivory, [247, 233, 163], [247, 233, 163]),
+        (3, [151, 109, 77], brown, [151, 109, 77], [151, 109, 77]),
+        (
+            4,
+            [216, 127, 51],
+            [112, 112, 112],
+            [76, 76, 76],
+            [216, 127, 51],
+        ),
+        (
+            5,
+            [102, 76, 51],
+            [102, 76, 51],
+            [102, 76, 51],
+            [102, 76, 51],
+        ),
+        (6, [153, 51, 51], brown, [153, 51, 51], [153, 51, 51]),
+        (7, [209, 177, 161], [57, 41, 35], [57, 41, 35], pink),
+        (8, ivory, [112, 112, 112], [112, 112, 112], ivory),
+        (9, [153, 153, 153], brown, brown, [153, 153, 153]),
+        (10, [148, 63, 97], [148, 63, 97], [92, 25, 29], [92, 25, 29]),
+        (
+            11,
+            [58, 142, 140],
+            [58, 142, 140],
+            [86, 44, 62],
+            [86, 44, 62],
+        ),
+    ] {
+        let block = |id| Block::from_item(id, material).unwrap();
+        assert_eq!(sample(block(5)), vertical);
+        for (entry, top, edge) in [
+            (17, vertical, side),
+            (151, vertical, if material == 7 { pink } else { vertical }),
+            (152, plain, plain),
+            (153, peeled, peeled),
+        ] {
+            let upright = block(entry);
+            assert_eq!(sample(upright), top, "{upright:?}");
+            for face in [[-1, 0, 0], [0, 0, 1]] {
+                let horizontal = upright.attached(face).unwrap();
+                assert_eq!(sample(horizontal), edge, "{horizontal:?}");
+            }
+        }
+    }
+    // Old survey pixels remain readable even after adding distinct wood colors.
+    assert_eq!(ink(17), Some([49, 96, 53]));
+    assert_eq!(ink(162), Some([0, 217, 58]));
 }

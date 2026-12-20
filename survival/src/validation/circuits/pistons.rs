@@ -42,7 +42,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 111
             | 115
             | 122
-            | 124 => ("displace", PistonHeadEast, Air, Air),
+            | 124
+            | 158 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -80,7 +81,13 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
                 effects,
                 [Effect::PistonDisplaced {
                     at: head,
-                    block: b.water_material(),
+                    // A fragile wet plant is broken whole. A movable
+                    // solid leaves just its water behind.
+                    block: if response == "displace" {
+                        b
+                    } else {
+                        b.water_material()
+                    },
                     direction: EAST
                 }],
                 "{b:?}"

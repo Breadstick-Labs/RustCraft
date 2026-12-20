@@ -2,6 +2,8 @@
 use crate::climate::{field, hash};
 use crate::{Block, ChunkPos, Column, HEIGHT, WIDTH};
 
+mod groves;
+pub use groves::{HugeFungus, groves};
 pub const END_ARRIVAL: [i32; 3] = [100, 50, 0];
 pub const EXIT: [i32; 3] = [0, 65, 0];
 
@@ -76,11 +78,20 @@ pub fn end_column(seed: u64, pos: ChunkPos) -> Column {
     c
 }
 
-fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
+fn fortress_offset(seed: u64, wx: i64, wz: i64) -> (i64, i64) {
     let (gx, gz) = (wx.div_euclid(240), wz.div_euclid(240));
     let h = hash(seed ^ 890, gx, 0, gz);
     let dx = wx.rem_euclid(240) - 80 - (h % 61) as i64;
     let dz = wz.rem_euclid(240) - 80 - ((h >> 8) % 61) as i64;
+    (dx, dz)
+}
+/// Reserve both bridge axes, rooms, cage and the approach to each.
+pub(crate) fn protected(seed: u64, x: i64, z: i64) -> bool {
+    let (dx, dz) = fortress_offset(seed, x, z);
+    (dx.abs() <= 9 && dz.abs() <= 44) || (dz.abs() <= 9 && dx.abs() <= 44)
+}
+fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
+    let (dx, dz) = fortress_offset(seed, wx, wz);
     let bridge = (dx.abs() < 4 && dz.abs() <= 43) || (dz.abs() < 4 && dx.abs() <= 43);
     let room = dx.abs() <= 8 && dz.abs() <= 8;
     let cage = (dx - 39).abs() <= 5 && dz.abs() <= 5;
@@ -115,6 +126,10 @@ fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
     }
 }
 
+fn nether_floor(seed: u64, wx: i64, wz: i64) -> i32 {
+    37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200
+}
+
 pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
     let mut c = Column::empty();
     let x0 = i64::from(pos.x) * 16;
@@ -123,8 +138,7 @@ pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
         for x in 0..WIDTH {
             let wx = x0 + x as i64;
             let wz = z0 + z as i64;
-            let floor =
-                37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200;
+            let floor = nether_floor(seed, wx, wz);
             let ceiling = 95 + field(seed ^ 164, wx, wz, 65) / 74;
             let column = field(seed ^ 249, wx, wz, 32) > 712;
             let mat = if field(seed ^ 154, wx, wz, 23) > 372 {

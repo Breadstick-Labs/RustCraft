@@ -2,7 +2,7 @@
 //! decoder accepting a prefix would mask an accidental protocol change.
 use super::*;
 use crate::{
-    FISH_PROTOCOL, Request, WALL_PROTOCOL,
+    FISH_PROTOCOL, Request, TIMBER_PROTOCOL, WALL_PROTOCOL,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
@@ -59,7 +59,8 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (FISH_PROTOCOL, ItemSet::Current),
+        (TIMBER_PROTOCOL, ItemSet::Current),
+        (FISH_PROTOCOL, ItemSet::Fish),
         (WALL_PROTOCOL, ItemSet::Walls),
         (CUTTER_PROTOCOL, ItemSet::Cutters),
         (EQUESTRIAN_PROTOCOL, ItemSet::Horses),
@@ -68,7 +69,10 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         assert_eq!(item_set(wire), set);
         assert_eq!(crate::supports_horses(wire), set.supports_horses());
         assert!(crate::supports_emeralds(wire));
-        assert_eq!(set.supports_fish(), wire == FISH_PROTOCOL);
+        assert_eq!(
+            set.supports_fish(),
+            matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL)
+        );
         for meta in 0..=8 {
             let wall = Stack {
                 id: 150,
@@ -78,18 +82,25 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
             assert!(wall.valid());
             assert_eq!(
                 set.allows(wall),
-                matches!(set, ItemSet::Walls | ItemSet::Current)
+                matches!(set, ItemSet::Walls | ItemSet::Fish | ItemSet::Current)
             );
         }
         assert_eq!(
             set.allows(Stack::one(149)),
-            matches!(set, ItemSet::Cutters | ItemSet::Walls | ItemSet::Current)
+            matches!(
+                set,
+                ItemSet::Cutters | ItemSet::Walls | ItemSet::Fish | ItemSet::Current
+            )
         );
         for stack in rustcraft_survival::creative::search("")
             .map(|(_, s, _)| s)
             .filter(|s| s.fish_item())
         {
-            assert_eq!(set.allows(stack), wire == FISH_PROTOCOL, "{stack:?}");
+            assert_eq!(
+                set.allows(stack),
+                matches!(wire, FISH_PROTOCOL | TIMBER_PROTOCOL),
+                "{stack:?}"
+            );
         }
     }
 }
@@ -99,13 +110,15 @@ async fn aquatic_quic_and_web_players_share_a_bucket_without_leaking_appended_en
 {
     assert_eq!(crate::previous_protocol(FISH_PROTOCOL), Some(WALL_PROTOCOL));
     let root = tempfile::tempdir()?;
+    let map = root.path().join("fishing.rcworld");
+    World::with_generator(79, rustcraft_voxel::Generator::MasonVillages).save(&map)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
         seed: "79".into(),
         folder: root.path().join("shoal"),
-        import: None,
+        import: Some(map),
         capacity: 4,
         code: String::new(),
         name: "Shoal".into(),
@@ -188,7 +201,7 @@ async fn aquatic_quic_and_web_players_share_a_bucket_without_leaking_appended_en
     let original = observe(&frame, fish);
     let seen = sample(&mut guest, true).await?;
     let seen = seen.with_protocol(FISH_PROTOCOL);
-    assert_eq!(seen.explorer.item_set, ItemSet::Current);
+    assert_eq!(seen.explorer.item_set, ItemSet::Fish);
     assert_eq!(observe(&seen, fish), original);
     let legacy = sample(&mut old, false).await?.with_protocol(WALL_PROTOCOL);
     assert_eq!(legacy.explorer.item_set, ItemSet::Walls);

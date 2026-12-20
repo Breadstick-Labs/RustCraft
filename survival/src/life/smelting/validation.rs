@@ -73,7 +73,8 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .into_iter()
         .chain([2; 21])
         .chain([20; 2])
-        .chain([2, 7]);
+        .chain([2, 7])
+        .chain([3; 3]);
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
@@ -305,7 +306,11 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         .iter()
         .flat_map(|&(input, product)| {
             let stack = input.stack;
-            let count = if stack.id == 17 { 3 } else { 1 };
+            let count = if matches!(stack.id, 17 | 151..=153) {
+                10
+            } else {
+                1
+            };
             (0..count).map(move |offset| {
                 (
                     Stack {
@@ -317,7 +322,8 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
             })
         })
         .collect();
-    assert_eq!(inputs.len(), 43);
+    // Four charcoal recipes each accept the ten Overworld species.
+    assert_eq!(inputs.len(), 80);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -403,9 +409,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 42, 1807)
+                (0, 79, 6321)
             } else {
-                (1800, 49, 0)
+                (5960, 440, 0)
             }
         );
         record(

@@ -43,9 +43,7 @@ impl Life {
         feet: Point,
         seed: u64,
     ) {
-        if !self.rules.spawn_animals
-            || matches!(w.generator(), Generator::Nether | Generator::End)
-            || self.entities.len() >= 256
+        if !self.rules.spawn_animals || !w.generator().is_overworld() || self.entities.len() >= 256
         {
             return;
         }

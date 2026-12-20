@@ -15,7 +15,7 @@ fn stack(id: u16, meta: u64) -> Stack {
 }
 
 fn slabs() -> impl Iterator<Item = Stack> {
-    [(44, 6), (137, 8), (138, 3), (145, 16), (147, 16)]
+    [(44, 6), (137, 8), (138, 12), (145, 16), (147, 16)]
         .into_iter()
         .flat_map(|(id, n)| (0..n).map(move |meta| stack(id, meta)))
 }
@@ -39,17 +39,17 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 
 #[test]
 fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
-    assert_eq!(Block::ALL.len(), 1635);
+    assert_eq!(Block::ALL.len(), 2080);
     assert_eq!(
         Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
-        245
+        290
     );
     for (id, count) in [
         (43, 6),
         (44, 6),
         (136, 1),
         (137, 8),
-        (138, 3),
+        (138, 12),
         (145, 16),
         (147, 16),
     ] {
@@ -256,7 +256,7 @@ fn each_source_cuts_six_only_at_the_table_and_two_nether_slabs_carve_one_block()
 #[test]
 fn slab_fuel_counts_survive_reloading_a_working_furnace() {
     for s in slabs() {
-        let wooden = s.id == 138 || s == stack(44, 2);
+        let wooden = s.id == 138 && s.meta < 10 || s == stack(44, 2);
         let wool = s.id == 147;
         let count = if wool { 4 } else { 2 };
         assert_eq!(
@@ -285,7 +285,7 @@ fn slab_fuel_counts_survive_reloading_a_working_furnace() {
         }
         assert_eq!(f.output, (wooden || wool).then_some(Stack::one(1)));
     }
-    assert_eq!(stack(138, 3).fuel_ticks(), 0);
+    assert_eq!(stack(138, 12).fuel_ticks(), 0);
 }
 
 #[test]

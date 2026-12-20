@@ -3,6 +3,7 @@
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
 //! Air needs no artwork. Its spare slots 1 and 2 hold the shared concrete masks.
 mod building;
+pub(crate) mod canopy;
 pub(crate) mod concrete;
 mod currents;
 mod devices;
@@ -12,11 +13,13 @@ mod grove;
 mod look;
 pub(crate) mod masonry;
 mod millwater;
+mod nether;
 pub use look::{Art, Look};
 mod panels;
 mod plants;
 mod storybook;
 mod surfaces;
+pub(crate) mod timber;
 pub(crate) mod variants;
 mod workshop;
 use image::{ImageReader, Rgba, RgbaImage};
@@ -98,6 +101,23 @@ impl Tile {
     fn solid(&self, x: u32, y: u32) -> [u8; 3] {
         self.sample(x, y).expect("an opaque base in every cell")
     }
+}
+
+// Match each parent face independently. Reloading a built-in PNG must
+// preserve its details, even when a different face was hand-edited.
+fn builtin(pack: &RgbaImage, id: u32, face: u32) -> Option<Look> {
+    let tile = id * 3 + face;
+    Look::ALL.into_iter().find(|look| {
+        (0..256).all(|i| {
+            let (x, y) = (i % 16, i / 16);
+            let base = pixel(id, face, x, y);
+            let expected = match look {
+                Look::Classic => base,
+                Look::Storybook => storybook::pixel(id, face, x, y, base),
+            };
+            pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0 == expected
+        })
+    })
 }
 
 fn grain(id: u32, x: u32, y: u32) -> u32 {
@@ -269,7 +289,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(HEIGHT + 64),
+        size: extent(HEIGHT + 64 + timber::HEIGHT + canopy::HEIGHT),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -296,11 +316,15 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         },
         extent(HEIGHT),
     );
+    let variants = variants::row(pixels);
+    let logs = timber::sheet(pixels, &variants);
     for (offset, row) in [
-        (0, variants::row(pixels)),
+        (0, variants),
         (16, glaze::row(pixels)),
         (32, masonry::row(pixels)),
         (48, crate::terrain::stonecutter::row(pixels)),
+        (64, logs),
+        (64 + timber::HEIGHT, canopy::sheet(pixels)),
     ] {
         let mut destination = texture.as_image_copy();
         destination.origin.y = HEIGHT + offset;
@@ -312,7 +336,7 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
                 bytes_per_row: Some(WIDTH * 4),
                 rows_per_image: None,
             },
-            extent(16),
+            extent(row.height()),
         );
     }
 }

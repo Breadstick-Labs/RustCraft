@@ -25,6 +25,7 @@ enum Match {
     OtherColor(u64),
     Sandstone { cut: bool },
     MixedPlanks,
+    Charcoal,
 }
 
 impl Ingredient {
@@ -33,6 +34,14 @@ impl Ingredient {
         if meta >= 0 {
             input.stack.meta = meta as u64;
             input.kind = Match::Exact;
+        }
+        input
+    }
+
+    pub(crate) const fn smelting(id: u16, meta: i16) -> Self {
+        let mut input = Self::new(id, meta);
+        if matches!(id, 17 | 151..=153) && meta < 0 {
+            input.kind = Match::Charcoal;
         }
         input
     }
@@ -54,8 +63,10 @@ impl Ingredient {
             && stack.count > 0
             && match self.kind {
                 Match::Exact => stack.meta == self.stack.meta,
+                Match::Any if self.stack.id == 5 => stack.meta < 12,
                 Match::Any => true,
-                Match::MixedPlanks => stack.meta < 3,
+                Match::Charcoal => stack.meta < 10,
+                Match::MixedPlanks => stack.meta < 12,
                 Match::Sandstone { .. } => unreachable!(),
                 Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
             }
@@ -92,6 +103,7 @@ impl Ingredient {
             Match::Sandstone { cut: true } => {
                 "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
             }
+            Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
             Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)

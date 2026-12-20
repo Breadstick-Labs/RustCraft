@@ -233,7 +233,7 @@ pub const fn layer_height(block: Block) -> Option<u8> {
     match block.launch_id() {
         60 => Some(15),
         78 | 171 => Some(1),
-        88 => Some(14),
+        88 | 156 => Some(14),
         116 | 120 => Some(12),
         _ => None,
     }
@@ -292,7 +292,7 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
     base.is_solid()
         && match base.launch_id() {
             18 | 26 | 85 | 101 | 102 | 107 | 113 | 150 | 160 => false,
-            88 => true,
+            88 | 156 => true,
             118 => matches!(part.launch_id(), 27 | 28 | 66),
             _ => full_face(base, [0, -1, 0]),
         }
@@ -350,6 +350,11 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
+        return shape;
+    }
+    if block.propagule() {
+        let start = block.hanging_propagule().map_or(0, |age| 12 - 3 * age);
+        shape.add([7, start, 7], [9, 16, 9]);
         return shape;
     }
     if let Some(stair) = block.stair() {

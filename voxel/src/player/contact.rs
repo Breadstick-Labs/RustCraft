@@ -154,8 +154,9 @@ pub fn body_contact(
                     10 | 11 => result.lava = true,
                     51 => result.fire = true,
                     30 => result.web = true,
-                    65 | 106
-                        if x == p.x.floor() as i32
+                    65 | 106 | 158
+                        if (b.launch_id() != 158 || b.nether_vine() != 0)
+                            && x == p.x.floor() as i32
                             && z == p.z.floor() as i32
                             && y as f32 <= p.y + 0.5 =>
                     {

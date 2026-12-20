@@ -23,8 +23,8 @@ pub use wire::{
 };
 pub use wire::{
     COLLECTION_PROTOCOL, CUTTER_PROTOCOL, EMERALD_PROTOCOL, EQUESTRIAN_PROTOCOL, FISH_PROTOCOL,
-    Hello, MAX_FRAME, Request, SCENE_PROTOCOL, SHAPE_PROTOCOL, VILLAGE_PROTOCOL, WALL_PROTOCOL,
-    Welcome, previous_protocol, supports_emeralds, supports_horses, web_proof,
+    Hello, MAX_FRAME, Request, SCENE_PROTOCOL, SHAPE_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL,
+    WALL_PROTOCOL, Welcome, previous_protocol, supports_emeralds, supports_horses, web_proof,
 };
 
 /// A chat message must fit the host limit before whitespace is trimmed.

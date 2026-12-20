@@ -271,7 +271,7 @@ impl Life {
             return;
         }
         let [px, py, pz] = cell(feet);
-        let nether = w.generator() == Generator::Nether;
+        let nether = w.generator().is_nether();
         let sky = if nether {
             0
         } else {

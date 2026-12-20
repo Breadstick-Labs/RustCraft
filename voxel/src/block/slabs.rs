@@ -64,6 +64,15 @@ profiles! {
     Planks: 0 => [OakSlab, UpperOakSlab, DoubleOakSlab, WetOakSlab, WetUpperOakSlab],
     SprucePlanks: 1 => [SpruceSlab, UpperSpruceSlab, DoubleSpruceSlab, WetSpruceSlab, WetUpperSpruceSlab],
     BirchPlanks: 2 => [BirchSlab, UpperBirchSlab, DoubleBirchSlab, WetBirchSlab, WetUpperBirchSlab],
+    JunglePlanks: 3 => [JungleSlab, UpperJungleSlab, DoubleJungleSlab, WetJungleSlab, WetUpperJungleSlab],
+    AcaciaPlanks: 4 => [AcaciaSlab, UpperAcaciaSlab, DoubleAcaciaSlab, WetAcaciaSlab, WetUpperAcaciaSlab],
+    DarkOakPlanks: 5 => [DarkOakSlab, UpperDarkOakSlab, DoubleDarkOakSlab, WetDarkOakSlab, WetUpperDarkOakSlab],
+    MangrovePlanks: 6 => [MangroveSlab, UpperMangroveSlab, DoubleMangroveSlab, WetMangroveSlab, WetUpperMangroveSlab],
+    CherryPlanks: 7 => [CherrySlab, UpperCherrySlab, DoubleCherrySlab, WetCherrySlab, WetUpperCherrySlab],
+    PaleOakPlanks: 8 => [PaleOakSlab, UpperPaleOakSlab, DoublePaleOakSlab, WetPaleOakSlab, WetUpperPaleOakSlab],
+    PoplarPlanks: 9 => [PoplarSlab, UpperPoplarSlab, DoublePoplarSlab, WetPoplarSlab, WetUpperPoplarSlab],
+    CrimsonPlanks: 10 => [CrimsonSlab, UpperCrimsonSlab, DoubleCrimsonSlab, WetCrimsonSlab, WetUpperCrimsonSlab],
+    WarpedPlanks: 11 => [WarpedSlab, UpperWarpedSlab, DoubleWarpedSlab, WetWarpedSlab, WetUpperWarpedSlab],
     WhiteConcrete: 0 => [WhiteConcreteSlab, UpperWhiteConcreteSlab, DoubleWhiteConcreteSlab, WetWhiteConcreteSlab, WetUpperWhiteConcreteSlab],
     OrangeConcrete: 1 => [OrangeConcreteSlab, UpperOrangeConcreteSlab, DoubleOrangeConcreteSlab, WetOrangeConcreteSlab, WetUpperOrangeConcreteSlab],
     MagentaConcrete: 2 => [MagentaConcreteSlab, UpperMagentaConcreteSlab, DoubleMagentaConcreteSlab, WetMagentaConcreteSlab, WetUpperMagentaConcreteSlab],
@@ -100,7 +109,8 @@ profiles! {
 
 impl Block {
     pub const fn can_waterlog(self) -> bool {
-        matches!(self.launch_id(), 150 | 160)
+        matches!(self.launch_id(), 150 | 154 | 160)
+            || self.propagule()
             || self.is_lower_slab()
             || self.is_upper_slab()
             || self.stair().is_some()
@@ -109,6 +119,23 @@ impl Block {
     pub fn with_waterlogged(self, wet: bool) -> Self {
         if self.is_wall() {
             return self.with_wall_water(wet);
+        }
+        if let Some(age) = self.hanging_propagule() {
+            return Self::sprout(age, wet);
+        }
+        if self.propagule() {
+            return if wet {
+                Self::WetMangrovePropagule
+            } else {
+                Self::MangrovePropagule
+            };
+        }
+        if self.launch_id() == 154 {
+            return if wet {
+                Self::WetMangroveRoots
+            } else {
+                Self::MangroveRoots
+            };
         }
         if let Some(s) = self.stair() {
             return s.block(s.facing, s.upper, wet);

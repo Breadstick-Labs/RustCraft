@@ -105,7 +105,10 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             }
             _ => {}
         }
-        let support = if matches!(expected.launch_id(), 65 | 96 | 106) {
+        let support = if expected == Block::WeepingVines {
+            world.set(0, 111, 0, Block::NetherWartBlock);
+            [0, 111, 0]
+        } else if matches!(expected.launch_id(), 65 | 96 | 106) {
             world.set(0, 110, -1, Block::Stone);
             [0, 110, -1]
         } else {
@@ -117,6 +120,21 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         actor.mode = Mode::Survival;
         let one = Stack { count: 1, ..stack };
         actor.pack.items.belt[0] = Some(one);
+        if expected == Block::WeepingVines {
+            // A solid floor alone cannot support a downward strand.
+            world.set(0, 111, 0, Block::Air);
+            let out = life.act(
+                &mut world,
+                &mut actor,
+                aim([0, 109, 0], p),
+                false,
+                Some(Command::Use),
+            );
+            assert_eq!(out.changed, None);
+            assert_eq!(world.get(0, 110, 0), Block::Air);
+            assert_eq!(actor.pack.items.belt[0], Some(one));
+            world.set(0, 111, 0, Block::NetherWartBlock);
+        }
         for (block, can_place) in [(Block::Stone, true), (Block::Air, false)] {
             world.set(0, 110, 0, block);
             let out = life.act(

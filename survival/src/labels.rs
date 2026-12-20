@@ -33,6 +33,11 @@ impl std::fmt::Display for Durability {
     }
 }
 
+const WOOD: [&str; 12] = [
+    "Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Mangrove", "Cherry", "Pale Oak",
+    "Poplar", "Crimson", "Warped",
+];
+
 pub(crate) fn variant_name(s: Stack) -> String {
     let base = match s.id {
         5 => "Planks",
@@ -51,6 +56,22 @@ pub(crate) fn variant_name(s: Stack) -> String {
         };
     }
     let meta = s.meta as usize & 15;
+    if matches!(s.id, 17 | 151..=153)
+        && let Some(species) = WOOD.get(meta)
+    {
+        let stripped = if matches!(s.id, 151 | 153) {
+            "Stripped "
+        } else {
+            ""
+        };
+        let form = match (matches!(s.id, 17 | 151), matches!(meta, 10 | 11)) {
+            (true, false) => "Log",
+            (true, true) => "Stem",
+            (false, false) => "Wood",
+            (false, true) => "Hyphae",
+        };
+        return format!("{stripped}{species} {form}");
+    }
     let dyes = [
         "White",
         "Orange",
@@ -126,7 +147,39 @@ pub(crate) fn variant_name(s: Stack) -> String {
         .get(meta)
         .copied()
         .unwrap_or(""),
-        5 | 6 | 17 | 18 | 138 | 141 => ["Oak", "Spruce", "Birch"].get(meta).copied().unwrap_or(""),
+        157 => {
+            return [
+                "Crimson Nylium",
+                "Warped Nylium",
+                "Nether Wart Block",
+                "Warped Wart Block",
+                "Shroomlight",
+            ]
+            .get(meta)
+            .copied()
+            .unwrap_or(base)
+            .into();
+        }
+        158 => {
+            return [
+                "Crimson Fungus",
+                "Warped Fungus",
+                "Crimson Roots",
+                "Warped Roots",
+                "Nether Sprouts",
+                "Weeping Vines",
+                "Twisting Vines",
+            ]
+            .get(meta)
+            .copied()
+            .unwrap_or(base)
+            .into();
+        }
+        6 if meta == 6 => return "Mangrove Propagule".into(),
+        18 if meta == 9 => "Yellow Poplar",
+        18 if meta == 10 => "Orange Poplar",
+        18 if meta == 11 => "Red Poplar",
+        5 | 6 | 17 | 18 | 138 | 141 => WOOD.get(meta).copied().unwrap_or(""),
         98 if meta == 1 => "Mossy",
         98 if meta == 2 => "Cracked",
         263 if meta == 1 => return "Charcoal".into(),

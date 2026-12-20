@@ -16,6 +16,12 @@ pub struct Blast {
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
 /// Newer materials use their own resistance values.
 fn resistance(block: Block) -> f32 {
+    if block.launch_id() == 157 {
+        return if block.nylium() { 0.4 } else { 1. };
+    }
+    if block.launch_id() == 158 {
+        return 0.;
+    }
     if block.is_hall_fixture() {
         return 3_600_000.0;
     }
@@ -34,8 +40,7 @@ fn resistance(block: Block) -> f32 {
         return match stair.source() {
             Block::Sandstone => 0.8,
             Block::EndStoneBricks => 9.,
-            Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
-            b if matches!(b.launch_id(), 35 | 251) => resistance(b),
+            b if matches!(b.launch_id(), 5 | 35 | 251) => resistance(b),
             _ => 6.,
         };
     }
@@ -44,8 +49,7 @@ fn resistance(block: Block) -> f32 {
     {
         return match slab.source {
             Block::EndStoneBricks => 9.,
-            Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
-            b if matches!(b.launch_id(), 35 | 251) => resistance(b),
+            b if matches!(b.launch_id(), 5 | 35 | 251) => resistance(b),
             _ => 6.,
         };
     }
@@ -72,7 +76,7 @@ fn resistance(block: Block) -> f32 {
         | 134..=136
         | 144 => 6.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
-        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 252 => 0.5,
+        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 156 | 252 => 0.5,
         159 | 172 => 4.2,
         171 => 0.1,
         235 => 1.4,
@@ -80,12 +84,12 @@ fn resistance(block: Block) -> f32 {
         5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 | 142 | 143 => 3.0,
         7 | 119 | 120 => 3600000.0,
         8 | 9 | 11 => 100.0,
-        17 | 118 => 2.0,
+        17 | 118 | 151..=153 => 2.0,
         18 | 26 | 80 | 99 | 100 | 106 => 0.2,
         20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 => 0.3,
         23 | 61 | 62 | 149 => 3.5,
         24 | 25 | 35 | 130 | 132 => 0.8,
-        27 | 28 | 66 => 0.7,
+        27 | 28 | 66 | 154 | 155 => 0.7,
         30 => 4.0,
         47 => 1.5,
         49 | 116 => 1200.0,
@@ -98,6 +102,26 @@ fn resistance(block: Block) -> f32 {
         121 | 122 | 133 => 9.0,
         _ => 0.,
     }
+}
+
+#[test]
+fn wooden_slab_resistance_tracks_planks_and_water_across_all_species() {
+    let mut count = 0;
+    for &b in Block::ALL {
+        if b.launch_id() != 138 {
+            continue;
+        }
+        let source = b.slab().unwrap().source;
+        assert_eq!(source.launch_id(), 5, "{b:?}");
+        assert_eq!(resistance(source), 3., "{b:?}");
+        assert_eq!(
+            resistance(b),
+            if b.is_waterlogged() { 100. } else { 3. },
+            "{b:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 12 * 5);
 }
 
 #[test]

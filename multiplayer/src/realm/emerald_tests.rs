@@ -1,6 +1,7 @@
 //! Real QUIC, browser and text clients, including a strict base-24 reader.
 mod shapes;
 mod stonecutter;
+mod timber;
 mod walls;
 use super::*;
 use crate::{

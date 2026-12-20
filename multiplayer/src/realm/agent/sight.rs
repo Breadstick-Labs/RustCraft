@@ -153,7 +153,7 @@ pub(super) fn view<'a>(
     // Native terrain retains some ambient light even underground. Reduce
     // recognition distance in dim Overworld scenes without exporting light levels.
     let range = match world.generator() {
-        rustcraft_voxel::Generator::Nether | rustcraft_voxel::Generator::End => RANGE,
+        g if !g.is_overworld() => RANGE,
         _ => match world.light_at(player.eye().floor().as_ivec3().to_array(), sky) {
             0 => 5.,
             1..=7 => 10.,

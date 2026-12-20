@@ -1,0 +1,170 @@
+//! Sample every stand from world coordinates before clipping its canopy.
+//! A chunk must never need to load its neighbor to determine a shared tree.
+use super::{Biome, Block, Column, HEIGHT, SEA_LEVEL, WIDTH, field, hash};
+use crate::{climate::Surface, trees::Tree};
+
+pub(crate) fn surface(seed: u64, x: i64, z: i64) -> Surface {
+    use Biome::*;
+    let mut s = crate::uplands::surface(seed, x, z);
+    // Preserve the entire introductory area and the approach to the wharf.
+    if x.abs().max(z.abs()) < 104 {
+        return s;
+    }
+    let belt = || field(seed ^ 0xb13c, x, z, 77);
+    s.biome = match s.biome {
+        Swamp if belt() > 0 => MangroveSwamp,
+        Plains if s.height > SEA_LEVEL + 1 && belt() >= 335 => Savanna,
+        Forest | BirchGrove if s.height > SEA_LEVEL => {
+            let location = belt();
+            match location {
+                _ if s.height >= 78 && location > 235 => CherryGrove,
+                435.. => Jungle,
+                ..=-625 => PaleGarden,
+                -624..=-350 => DarkForest,
+                145..=285 => DappledForest,
+                _ => s.biome,
+            }
+        }
+        _ => s.biome,
+    };
+    s
+}
+
+/// Opt in only the new stands. Existing biomes keep their original trees.
+pub(super) fn stand(
+    column: &mut Column,
+    seed: u64,
+    [x0, z0]: [i64; 2],
+    [ax, az]: [i64; 2],
+    surface: Surface,
+    h: u64,
+) -> bool {
+    use Biome::*;
+    use Block::*;
+    // A broad oak covers most of its seven-cell planting grid. Place
+    // clustered stands with clearings so crowns can meet without filling
+    // every narrow gap with another dense canopy.
+    let broad_oak = || match field(seed ^ 0x6d19, ax, az, 26) {
+        510.. => 1,
+        -125..=509 => 2,
+        _ => 5,
+    };
+    let (sapling, chance, wide) = match surface.biome {
+        Savanna => (AcaciaSapling, 5, false),
+        DarkForest => (DarkOakSapling, broad_oak(), true),
+        PaleGarden => (PaleOakSapling, broad_oak(), true),
+        CherryGrove => (CherrySapling, 2, false),
+        DappledForest => (PoplarSapling, 2, false),
+        Jungle => (JungleSapling, 1, (h >> 35).is_multiple_of(4)),
+        MangroveSwamp => (MangrovePropagule, 2, false),
+        _ => return false,
+    };
+    let ravine =
+        |x, z| field(seed ^ 171, x, z, 180) > 428 && field(seed ^ 160, x, z, 94).abs() < 65;
+    if !(h >> 24).is_multiple_of(chance) || ravine(ax, az) {
+        return true;
+    }
+    let y = surface.height;
+    // A 2x2 trunk needs soil under every log, even when only the last
+    // corner of its canopy is visible in this column.
+    if wide {
+        for (x, z) in [(ax + 1, az), (ax, az + 1), (ax + 1, az + 1)] {
+            let other = crate::uplands::surface(seed, x, z);
+            if (other.height - y).abs() > 1 || other.height <= SEA_LEVEL || ravine(x, z) {
+                return true;
+            }
+        }
+    }
+    let mangrove = sapling == MangrovePropagule;
+    let stem = if mangrove {
+        y.max(SEA_LEVEL) + 2 + ((h >> 40) % 3) as i32
+    } else {
+        y + 1
+    };
+    let tree = Tree::from_sapling(sapling, wide, h).unwrap();
+    if stem + tree.height >= HEIGHT as i32 {
+        return true;
+    }
+    let local = |dx: i32, dz: i32| {
+        let x = (ax - x0 + i64::from(dx)) as usize;
+        let z = (az - z0 + i64::from(dz)) as usize;
+        (x < WIDTH && z < WIDTH).then_some((x, z))
+    };
+    if mangrove {
+        // Root branches fan out from the first log, carry the water they
+        // pass through, and become muddy as they enter a soft bank.
+        for [dx, dz] in [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]] {
+            let span = if dx == 0 && dz == 0 { 0 } else { 2 };
+            for i in span.min(1)..=span {
+                let Some((x, z)) = local(dx * i, dz * i) else {
+                    continue;
+                };
+                let head = stem - 1;
+                let depth = if i < span { 0 } else { 8 };
+                for level in (head - depth..=head).rev() {
+                    let b = column.get(x, level as usize, z);
+                    let root = if b == Mud {
+                        MuddyMangroveRoots
+                    } else if b.is_solid() {
+                        break;
+                    } else {
+                        MangroveRoots.with_waterlogged(b == Water)
+                    };
+                    column.set(x, level as usize, z, root);
+                }
+            }
+        }
+    }
+    tree.visit(|[dx, dy, dz], b| {
+        let Some((x, z)) = local(dx, dz) else { return };
+        let level = (stem + dy) as usize;
+        let old = column.get(x, level, z);
+        // Soil under the low corner of a broad trunk may be one block
+        // lower than its northwest anchor.
+        if wide && dy == 0 && !column.get(x, level - 1, z).is_solid() {
+            column.set(x, level - 1, z, b);
+        }
+        if old == Air
+            || (!b.natural_leaves() && (old.natural_leaves() || !old.is_solid() || old == Grass))
+        {
+            column.set(x, level, z, b);
+        }
+    });
+    if mangrove || sapling == JungleSapling {
+        for [dx, dz] in [[2, 0], [0, 2], [-2, 0], [0, -2]] {
+            let Some((x, z)) = local(dx, dz) else {
+                continue;
+            };
+            let mix = hash(h, dx.into(), 1, dz.into());
+            let mut level = (stem + tree.height) as usize;
+            while level > stem as usize && !column.get(x, level, z).natural_leaves() {
+                level -= 1;
+            }
+            let leaves = if mangrove {
+                MangroveLeaves
+            } else {
+                JungleLeaves
+            };
+            if column.get(x, level, z) != leaves {
+                continue;
+            }
+            while column.get(x, level - 1, z) == leaves {
+                level -= 1;
+            }
+            let pendant = mangrove && mix.is_multiple_of(2);
+            let length = if pendant {
+                1
+            } else {
+                1 + ((mix >> 3) % 4) as usize
+            };
+            for dy in 1..=length {
+                if column.get(x, level - dy, z) != Air {
+                    break;
+                }
+                let hanging = if pendant { HangingPropagule4 } else { Vines };
+                column.set(x, level - dy, z, hanging);
+            }
+        }
+    }
+    true
+}

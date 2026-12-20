@@ -6,6 +6,7 @@ def validate_furnace_credit(cases):
     # Compare a full batch of twenty against the recipe keys independently.
     batches = dict(zip("4 12 14 15 16 17 21 56 73 81 319 337 349 363 365".split(),
                        (2, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7), strict=True))
+    batches.update(dict.fromkeys(("151", "152", "153"), 3))
     batches["82:0"] = 7
     batches["418:0"] = 2
     batches["516:0"] = 7
@@ -29,10 +30,10 @@ def validate_furnace_credit(cases):
     require("smelt_swap", cases.get("smelt_swap", {}).keys(), "left right drag key quick spread".split())
     for key, row in cases["smelt_swap"].items():
         merge = key in ("quick", "spread", "right")
-        # 43 inputs. One armor piece fills its slot. Three log variants
-        # may replace each other without changing the cooking recipe.
-        expect(row, f"smelt_swap/{key}", pairs=1849, prior_ticks=199, rejected=1807 if merge else 0,
-               kept=42 if merge else 49, reset=0 if merge else 1800)
+        # 80 inputs including one unstackable armor piece. Within each of
+        # four charcoal recipes the ten Overworld woods are interchangeable.
+        expect(row, f"smelt_swap/{key}", pairs=6400, prior_ticks=199, rejected=6321 if merge else 0,
+               kept=79 if merge else 440, reset=0 if merge else 5960)
 
 
 def validate_brewing_visits(cases):
@@ -103,7 +104,7 @@ def validate_bottle_use(cases):
 def validate_generated_chests(cases):
     sources = {"Dungeon": 4, "Mine": 4, "Stronghold": 4}
     require("site_source", cases.get("site_source", {}).keys(),
-            (f"{gen}/{kind}" for gen in "Launch Millwater Riverbanks Uplands EmeraldHighlands MasonVillages".split()
+            (f"{gen}/{kind}" for gen in "Launch Millwater Riverbanks Uplands EmeraldHighlands MasonVillages Woodlands".split()
              for kind in sources))
     for key, row in cases["site_source"].items():
         expect(row, f"site_source/{key}", floors=4, preserved=True, stacks=sources[key.split("/")[1]])

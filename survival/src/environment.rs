@@ -92,7 +92,7 @@ impl Weather {
             return None;
         }
         match world.surface(x, z).biome {
-            Biome::Desert | Biome::SandstoneBluffs => None,
+            Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna => None,
             Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks => {
                 Some(Precipitation::Snow)
             }
@@ -355,9 +355,22 @@ impl Environment {
         true
     }
     pub fn fertilize(&mut self, w: &mut World, p: Cell) -> bool {
+        self.fertilize_at(w, 0, p)
+    }
+    pub(crate) fn fertilize_at(&mut self, w: &mut World, t: u64, p: Cell) -> bool {
         let b = get(w, p);
         if !plant_supported(w, p, b) {
             return false;
+        }
+        if b.nylium() || b.nether_vine() != 0 || b == Block::Netherrack {
+            return self.feed_grove(w, t, p, b);
+        }
+        if let Some(age) = b.hanging_propagule() {
+            return age < 4 && self.set(w, t, p, Block::sprout(age + 1, b.is_waterlogged()));
+        }
+        if matches!(b, Block::MangroveLeaves | Block::PlacedMangroveLeaves) && p[1] > 0 {
+            let below = add(p, [0, -1, 0]);
+            return get(w, below) == Block::Air && self.set(w, t, below, Block::sprout(0, false));
         }
         if matches!(b.wheat_age(), Some(0..=6)) {
             return self.ripen(w, p, 7);
@@ -437,7 +450,7 @@ impl Environment {
                 let z = at[2].floor() as i32 + ((roll >> 40) % 65) as i32 - 32;
                 if !matches!(
                     w.surface(x, z).biome,
-                    Biome::Desert | Biome::SandstoneBluffs
+                    Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna
                 ) {
                     self.strike(w, t, x, z);
                 }
@@ -537,23 +550,24 @@ impl Environment {
         let r = Self::fire_roll(w, t, p);
         let fuel = |b: Block| {
             !b.is_waterlogged()
+                && !b.nether_wood()
                 && (matches!(
                     b.launch_id(),
-                    5 | 17
-                        | 18
-                        | 31
-                        | 35
-                        | 46
-                        | 47
-                        | 53
-                        | 85
-                        | 106
-                        | 107
-                        | 138
-                        | 141
-                        | 147
-                        | 148
-                        | 171
+                    5 | 17 | 18 | 151
+                        ..=154
+                            | 31
+                            | 35
+                            | 46
+                            | 47
+                            | 53
+                            | 85
+                            | 106
+                            | 107
+                            | 138
+                            | 141
+                            | 147
+                            | 148
+                            | 171
                 ) || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
         };
         let nearby = ADJ.map(|d| add(p, d));
@@ -666,6 +680,9 @@ impl Environment {
             self.uproot(w, t, p, block);
             return;
         }
+        if block.nether_vine() != 0 {
+            self.repair_vine(w, t, p, block);
+        }
         self.schedule_fluid(w, t, p, block);
     }
 }
@@ -702,6 +719,7 @@ mod tests {
             assert_eq!(
                 get(&mut w, q) != b,
                 !b.is_waterlogged()
+                    && !b.nether_wood()
                     && (matches!(b.launch_id(), 53 | 138 | 141 | 147 | 148)
                         || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab)),
                 "{b:?}"
@@ -751,7 +769,7 @@ mod tests {
             .find(|&x| {
                 !matches!(
                     w.surface(x, 0).biome,
-                    Biome::Desert | Biome::SandstoneBluffs
+                    Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna
                 )
             })
             .unwrap();

@@ -5,7 +5,7 @@ use crate::{CUTTER_PROTOCOL, WALL_PROTOCOL};
 
 const HERE: [i32; 3] = [0, 116, 1];
 async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    browser::exchange(web, Request { input, chat: None }).await
+    browser::exchange_version(web, Request { input, chat: None }, WALL_PROTOCOL).await
 }
 async fn cutter(web: &mut browser::Browser, input: Input) -> Result<Frame> {
     browser::exchange_version(web, Request { input, chat: None }, CUTTER_PROTOCOL).await

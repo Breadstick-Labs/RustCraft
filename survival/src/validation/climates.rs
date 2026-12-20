@@ -46,6 +46,30 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
         (SandstoneBluffs, 0, -62, None),
         (HighPeaks, -217, 31, Some(Snow)),
     ];
+    let woods = [
+        (BirchGrove, 0, 88, Some(Rain)),
+        (CherryGrove, 16, -112, Some(Rain)),
+        (DappledForest, 0, -112, Some(Rain)),
+        (DarkForest, 0, 104, Some(Rain)),
+        (Desert, -32, 8, None),
+        (ExtremeHills, -48, 48, Some(Rain)),
+        (Forest, -8, 88, Some(Rain)),
+        (FrozenRiver, 144, 320, Some(Snow)),
+        (HighPeaks, -80, 72, Some(Snow)),
+        (IcePlains, 152, -16, Some(Snow)),
+        (Jungle, 72, -104, Some(Rain)),
+        (MangroveSwamp, -104, -232, Some(Rain)),
+        (MushroomIsland, -8, 0, Some(Rain)),
+        (MushroomShore, 352, 0, Some(Rain)),
+        (Ocean, -16, 0, Some(Rain)),
+        (PaleGarden, 0, 128, Some(Rain)),
+        (Plains, 0, 0, Some(Rain)),
+        (River, 40, 32, Some(Rain)),
+        (SandstoneBluffs, -24, 40, None),
+        (Savanna, 40, -112, None),
+        (Swamp, 240, 104, Some(Rain)),
+        (Taiga, 136, -48, Some(Snow)),
+    ];
     for (generator, cases) in [
         (Launch, &launch[..]),
         (LaunchWilderness, &launch),
@@ -54,6 +78,8 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
         (EmeraldHighlands, &uplands),
         (EmeraldHighlandsWilderness, &uplands),
         (MasonVillages, &uplands),
+        (Woodlands, &woods),
+        (WoodlandsWilderness, &woods),
     ] {
         let mut w = World::with_generator(SEED, generator);
         for &(biome, x, z, expected) in cases {
@@ -125,7 +151,10 @@ fn only_the_overworld_clock_starts_rain() {
     for (generator, rains) in [
         (Generator::Uplands, true),
         (Generator::EmeraldHighlands, true),
-        (Generator::CURRENT, true),
+        (Generator::MasonVillages, true),
+        (Generator::Woodlands, true),
+        (Generator::WoodlandsWilderness, true),
+        (Generator::NetherGroves, false),
         (Generator::Nether, false),
         (Generator::End, false),
     ] {

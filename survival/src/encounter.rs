@@ -265,9 +265,7 @@ impl Life {
             return true;
         }
         match cmd {
-            Some(Command::Use)
-                if item == 381 && !matches!(w.generator(), Generator::Nether | Generator::End) =>
-            {
+            Some(Command::Use) if item == 381 && w.generator().is_overworld() => {
                 if let Some((p, _)) = aim.hit
                     && w.get(p[0], p[1], p[2]) == Block::EndPortalFrame
                 {

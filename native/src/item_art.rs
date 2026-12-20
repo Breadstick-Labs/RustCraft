@@ -113,7 +113,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     match id {
         2 | 6 | 18 | 31 | 59 | 81 | 83 | 103..=106 | 111 => [89, 145, 69],
         3 | 17 | 25 | 54 | 58 | 60 | 64 | 72 | 84 | 85 | 96 | 107 => WOOD,
-        5 if matches!(meta, 1 | 2) => {
+        5 if matches!(meta, 1..=11) => {
             let block = rustcraft_voxel::Block::from_item(id, meta).unwrap();
             crate::terrain::color(block, 1, true).map(|v| (255. * v) as u8)
         }
@@ -164,7 +164,10 @@ fn icon_texel(tile: u32, x: u32, y: u32) -> (u32, u32) {
 }
 
 fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
-    if face == 3 && block.launch_id() == 235 {
+    if face == 3 && block.timber_axis() == Some(2) {
+        // The fourth face of a Z beam is the upright block's bark.
+        block.attached([0, 1, 0]).unwrap() as usize * 3
+    } else if face == 3 && block.launch_id() == 235 {
         STATES * 3 + usize::from(block.variant())
     } else {
         block as usize * 3 + face
@@ -194,6 +197,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let mut out = image::RgbaImage::new(ICON_SIZE[0] as u32, ICON_SIZE[1] as u32);
     let mut visible = [false; STATES];
     let variants = crate::textures::variants::row(pixels);
+    let timber = crate::textures::timber::sheet(pixels, &variants);
+    let canopy = crate::textures::canopy::sheet(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let cutter = crate::terrain::stonecutter::row(pixels);
@@ -224,6 +229,10 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&masonry, index)
             } else if let Some(index) = crate::terrain::stonecutter::index(tile) {
                 (&cutter, index)
+            } else if let Some(index) = crate::textures::timber::index(tile) {
+                (&timber, index)
+            } else if let Some(index) = crate::textures::canopy::index(tile) {
+                (&canopy, index)
             } else if tile >= crate::textures::variants::START {
                 (&variants, tile - crate::textures::variants::START)
             } else {
@@ -309,7 +318,11 @@ impl BlockIcon {
         if let Some((_, turn)) = crate::textures::glaze::decode(tile) {
             return turn as usize;
         }
-        (0..3)
+        (0..if self.block.timber_axis() == Some(2) {
+            4
+        } else {
+            3
+        })
             .find(|&i| crate::terrain::tile_index(crate::terrain::face_tile(self.block, i)) == tile)
             .unwrap_or(0) as usize
     }
@@ -1104,5 +1117,97 @@ fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
                 assert_eq!(coverage, [true, true]);
             }
         }
+    }
+}
+
+#[test]
+fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
+    use crate::{
+        terrain::{MINIATURE, face_index, face_tile, source_tile, tile_index},
+        textures::{Look, timber, variants},
+    };
+    use rustcraft_voxel::Block;
+    for (idx, mut pack) in [
+        Look::Classic.terrain(),
+        Look::Storybook.terrain(),
+        Look::Classic.terrain(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if idx == 2 {
+            for n in 0..256 {
+                for face in 0..3 {
+                    pack[((3 + face) * 16 + n % 16, 48 + n / 16)] = image::Rgba([
+                        31 * (face + 1) as u8,
+                        n as u8,
+                        174,
+                        if n == 7 { 0 } else { 203 },
+                    ]);
+                }
+            }
+        }
+        let sheet = timber::sheet(&pack, &variants::row(&pack));
+        let (pixels, visible) = icon_pixels(&pack);
+        let mut counts = [0; 3];
+        for &block in Block::ALL {
+            let Some(direction) = block.timber_axis() else {
+                continue;
+            };
+            counts[direction] += 1;
+            assert!(visible[block as usize]);
+            let icon = BlockIcon {
+                texture: egui::TextureId::default(),
+                block,
+            };
+            let upright = block.attached([0, 1, 0]).unwrap();
+            for axis in 0..3 {
+                for sign in [true, false] {
+                    let face = face_index(block, axis, sign);
+                    let tile = face_tile(block, face);
+                    let source = tile_index(source_tile(block, face));
+                    let cap = axis == direction && matches!(block.launch_id(), 17 | 151);
+                    assert_eq!(
+                        source,
+                        51 + if cap { if sign { 1 } else { 2 } } else { 0 },
+                        "{block:?} face {face}"
+                    );
+                    let Some(index) = timber::index(tile_index(tile)) else {
+                        assert!(direction == 1 && block.launch_id() == 17 && block.variant() < 3);
+                        continue;
+                    };
+                    let icon_face = icon.face(tile | MINIATURE | (255 << 9));
+                    assert_eq!(face_tile(block, icon_face as u32), tile);
+                    let target = icon_tile(block, icon_face) as u32;
+                    let turn =
+                        axis != direction && direction != 1 && !(axis == 1 && direction == 2);
+                    for i in 0..256 {
+                        let (x, y) = (i % 16, i / 16);
+                        let texel = sheet[(index % 16 * 16 + x, index / 16 * 16 + y)];
+                        assert_eq!(
+                            texel,
+                            pixels[icon_texel(target, x, y)],
+                            "{block:?} face {face}"
+                        );
+                        let (u, v) = if turn { (y, x) } else { (x, y) };
+                        let parent = icon_tile(upright, if cap { face as usize } else { 0 }) as u32;
+                        assert_eq!(
+                            texel,
+                            pixels[icon_texel(parent, u, v)],
+                            "{block:?} axis {axis}"
+                        );
+                        if idx == 2 {
+                            assert_eq!(
+                                texel[3],
+                                pack[(source % 16 * 16 + u, source / 16 * 16 + v)][3]
+                            );
+                        } else {
+                            assert_eq!(texel[3], 255);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(counts, [48; 3]);
     }
 }

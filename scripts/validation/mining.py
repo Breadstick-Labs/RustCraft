@@ -46,6 +46,18 @@ def _ticks(hardness, speed, harvestable, penalty=1):
     return max(1, ceil(1 / damage))
 
 
+def _ground_ticks(state, name, tools):
+    material, variant = state["material"], state.get("variant")
+    # ID 157 starts with nylium. The two wart blocks and shroomlight are
+    # hand-harvestable, hardness 1, with a bonus only for hoes. No other
+    # single-material row shares that timing profile.
+    if material == 157 and variant in (2, 3, 4):
+        tier, _, kind = name.partition("_")
+        return _ticks(1, SPEED[tier] if kind == "hoe" else 1, True)
+    timing = _TIMING_BASE.get((material, variant), material)
+    return tools[str(timing)]["ticks"][name]
+
+
 def validate_state_times(cases):
     states = cases["state"]
     samples = cases.get("mining_state", {})
@@ -56,7 +68,6 @@ def validate_state_times(cases):
         label = f"mining_state/{key}"
         sample = samples[key]
         material = state["material"]
-        timing = _TIMING_BASE.get((material, state.get("variant")), material)
         expect(sample, label, name=state["name"], material=material)
         # Hall fixtures share material IDs with breakable building blocks.
         # The state protects the puzzle despite its finite hardness.
@@ -65,7 +76,7 @@ def validate_state_times(cases):
         for tool, name in TOOLS.items():
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
-            dry = cases["tools"][str(timing)]["ticks"][name] if material and not protected else None
+            dry = _ground_ticks(state, name, cases["tools"]) if material and not protected else None
             harvest = cases["harvest"][key]
             if str(harvest["tool"]) == tool:
                 expect(harvest, f"harvest/{key}", ticks=dry)

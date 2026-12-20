@@ -798,6 +798,46 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a WGPU adapter"]
+    fn resting_nether_plants_reach_the_hand_in_every_aspect() {
+        let ctx = egui::Context::default();
+        let state = headless(&WgpuConfiguration::default()).unwrap();
+        let mut stage = Stage::new(&ctx, state, &Art::default());
+        let state = stage.state.clone();
+        let entries = catalog::items();
+        let plants: Vec<_> = entries.iter().filter(|e| e.stack.id == 158).collect();
+        assert_eq!(plants.len(), 7);
+        for (ratio, size) in HAND_FRAMES {
+            let output = Readback::new(&state, size);
+            let mut render = |entry| {
+                output
+                    .scene(&state, |target| {
+                        stage.render(target, entry, View::Hand, Controls::default());
+                    })
+                    .unwrap()
+            };
+            let empty = render(None);
+            for &plant in &plants {
+                let mut held = render(Some(plant));
+                let (visible, gap) = isolate_grip(&mut held, &empty);
+                let [w, h] = size;
+                let mut bounds = [w, h, 0, 0];
+                for (x, y, pixel) in held.enumerate_pixels() {
+                    if pixel[3] > 0 {
+                        bounds[0] = bounds[0].min(x);
+                        bounds[1] = bounds[1].min(y);
+                        bounds[2] = bounds[2].max(x);
+                        bounds[3] = bounds[3].max(y);
+                    }
+                }
+                println!("{} {ratio} {bounds:?} {visible} visible pixels", plant.key);
+                assert!(visible > 0, "{} missing at {ratio}", plant.key);
+                assert_eq!(gap, Some(0), "{} detached at {ratio}", plant.key);
+            }
+        }
+    }
+
+    #[test]
     fn only_visible_hand_changes_affect_coverage() {
         let empty = RgbaImage::new(WIDTH, HEIGHT);
         let mut card = empty.clone();

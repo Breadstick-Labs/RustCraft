@@ -259,15 +259,47 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(entry(50, 0).recipes.len(), 2);
-        for (tree, species) in [(0, "Oak"), (1, "Spruce"), (2, "Birch")] {
+        for (tree, species) in [
+            "Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Mangrove", "Cherry",
+            "Pale Oak", "Poplar", "Crimson", "Warped",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let tree = tree as u64;
             let planks = entry(5, tree);
             assert_eq!(planks.label, format!("{species} Planks"));
-            assert_eq!(planks.recipes.len(), 1);
-            let recipe = planks.recipes[0];
-            let log = book.plans[recipe].cells[0].unwrap();
-            assert_eq!(log.label(), format!("{species} Log"));
-            for other in 0..=2 {
-                assert_eq!(entry(17, other).uses.contains(&recipe), other == tree);
+            assert_eq!(planks.recipes.len(), 4);
+            for (&recipe, id) in planks.recipes.iter().zip([17, 151, 152, 153]) {
+                let log = book.plans[recipe].cells[0].unwrap();
+                let prefix = if matches!(id, 151 | 153) {
+                    "Stripped "
+                } else {
+                    ""
+                };
+                let kind = match (id, tree) {
+                    (17 | 151, 0..=9) => "Log",
+                    (17 | 151, _) => "Stem",
+                    (_, 0..=9) => "Wood",
+                    _ => "Hyphae",
+                };
+                assert_eq!(log.label(), format!("{prefix}{species} {kind}"));
+                for other in 0..12 {
+                    assert_eq!(entry(id, other).uses.contains(&recipe), other == tree);
+                }
+                assert_eq!(
+                    entry(id, tree)
+                        .uses
+                        .iter()
+                        .any(|&i| book.plans[i].station() == "Furnace"
+                            && book.plans[i].output
+                                == Stack {
+                                    id: 263,
+                                    meta: 1,
+                                    count: 1
+                                }),
+                    tree < 10
+                );
             }
             let shared = |entry: &Entry| {
                 entry
@@ -278,7 +310,7 @@ mod tests {
                     .collect::<Vec<_>>()
             };
             assert_eq!(shared(planks), shared(entry(5, 0)));
-            for other in 0..3 {
+            for other in 0..12 {
                 for id in [138, 141] {
                     let shaped = entry(id, other);
                     assert_eq!(shaped.recipes.len(), 1);

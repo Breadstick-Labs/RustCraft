@@ -16,19 +16,44 @@ pub enum Generator {
     EmeraldHighlands = 11,
     EmeraldHighlandsWilderness = 12,
     MasonVillages = 13,
+    Woodlands = 14,
+    WoodlandsWilderness = 15,
+    NetherGroves = 16,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::MasonVillages;
-    pub const WILDERNESS: Self = Self::EmeraldHighlandsWilderness;
+    pub const CURRENT: Self = Self::Woodlands;
+    pub const WILDERNESS: Self = Self::WoodlandsWilderness;
+    pub const fn is_nether(self) -> bool {
+        matches!(self, Self::Nether | Self::NetherGroves)
+    }
+    pub const fn is_overworld(self) -> bool {
+        !self.is_nether() && !matches!(self, Self::End)
+    }
+    /// New realms follow the saved home terrain, even on a first visit
+    /// made many versions after the overworld was created.
+    pub const fn nether(self) -> Self {
+        if self.has_woodlands() {
+            Self::NetherGroves
+        } else {
+            Self::Nether
+        }
+    }
+    pub const fn has_woodlands(self) -> bool {
+        matches!(self, Self::Woodlands | Self::WoodlandsWilderness)
+    }
     pub const fn has_mason_houses(self) -> bool {
-        matches!(self, Self::MasonVillages)
+        matches!(self, Self::MasonVillages | Self::Woodlands)
     }
     pub const fn has_emeralds(self) -> bool {
         matches!(
             self,
-            Self::EmeraldHighlands | Self::EmeraldHighlandsWilderness | Self::MasonVillages
+            Self::EmeraldHighlands
+                | Self::EmeraldHighlandsWilderness
+                | Self::MasonVillages
+                | Self::Woodlands
+                | Self::WoodlandsWilderness
         )
     }
     pub const fn has_millwater(self) -> bool {
@@ -39,13 +64,16 @@ impl Generator {
                 | Self::Uplands
                 | Self::EmeraldHighlands
                 | Self::MasonVillages
+                | Self::Woodlands
         )
     }
     pub(crate) const fn uplands(self) -> bool {
         self.has_emeralds() || matches!(self, Self::Uplands | Self::UplandsWilderness)
     }
     pub(crate) fn base_surface(self, seed: u64, x: i64, z: i64) -> climate::Surface {
-        if self.uplands() {
+        if self.has_woodlands() {
+            crate::launch_terrain::woodlands::surface(seed, x, z)
+        } else if self.uplands() {
             crate::uplands::surface(seed, x, z)
         } else {
             climate::surface(seed, x, z)
@@ -75,6 +103,9 @@ impl Generator {
             11 => Some(Self::EmeraldHighlands),
             12 => Some(Self::EmeraldHighlandsWilderness),
             13 => Some(Self::MasonVillages),
+            14 => Some(Self::Woodlands),
+            15 => Some(Self::WoodlandsWilderness),
+            16 => Some(Self::NetherGroves),
             _ => None,
         }
     }
@@ -89,15 +120,18 @@ impl Generator {
             | Self::UplandsWilderness
             | Self::EmeraldHighlands
             | Self::EmeraldHighlandsWilderness
-            | Self::MasonVillages => riverbanks(seed, pos, self),
+            | Self::MasonVillages
+            | Self::Woodlands
+            | Self::WoodlandsWilderness => riverbanks(seed, pos, self),
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
+            Self::NetherGroves => crate::realms::groves(seed, pos),
             Self::End => crate::realms::end_column(seed, pos),
         }
     }
     pub fn spawn(self, seed: u64) -> [i32; 3] {
         match self {
-            Self::Nether => {
+            Self::Nether | Self::NetherGroves => {
                 let h = climate::hash(seed ^ 890, 0, 0, 0);
                 [80 + (h % 61) as i32, 63, 80 + ((h >> 8) % 61) as i32]
             }
@@ -112,7 +146,9 @@ impl Generator {
             | Self::UplandsWilderness
             | Self::EmeraldHighlands
             | Self::EmeraldHighlandsWilderness
-            | Self::MasonVillages => [0, self.base_surface(seed, 0, 0).height + 1, 0],
+            | Self::MasonVillages
+            | Self::Woodlands
+            | Self::WoodlandsWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }
 }

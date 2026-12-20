@@ -12,7 +12,7 @@ pub enum Dimension {
 impl Dimension {
     pub fn of(w: &World) -> Self {
         match w.generator() {
-            Generator::Nether => Self::Nether,
+            g if g.is_nether() => Self::Nether,
             Generator::End => Self::End,
             _ => Self::Overworld,
         }
@@ -21,6 +21,13 @@ impl Dimension {
         match self {
             Self::Overworld => Generator::CURRENT,
             Self::Nether => Generator::Nether,
+            Self::End => Generator::End,
+        }
+    }
+    pub fn generator_for(self, home: Generator) -> Generator {
+        match self {
+            Self::Overworld => home,
+            Self::Nether => home.nether(),
             Self::End => Generator::End,
         }
     }
@@ -57,7 +64,7 @@ pub struct Travel {
 impl Journey {
     pub fn emerald_market(&self, here: Generator) -> bool {
         match here {
-            Generator::Nether | Generator::End => self.home_emeralds,
+            g if !g.is_overworld() => self.home_emeralds,
             _ => here.has_emeralds(),
         }
     }

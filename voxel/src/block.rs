@@ -63,7 +63,7 @@ macro_rules! materials {
             }
 
             /// New palettes follow the original saved states, in item metadata order.
-            const fn palette(id: u16) -> &'static [Self] {
+            const fn original_palette(id: u16) -> &'static [Self] {
                 match id {
                     $($($key => &[Self::$material, $(Self::$variant,)*],)+)+
                     _ => &[],
@@ -919,11 +919,107 @@ materials! {
     WetRedNetherBrickWall = RedNetherBrickWall => [],
     WetSandstoneWall = SandstoneWall => [],
     WetStoneBrickWall = StoneBrickWall => [];
+
+    StrippedOakLog = 151 => [
+        StrippedSpruceLog, StrippedBirchLog, StrippedJungleLog, StrippedAcaciaLog, StrippedDarkOakLog, StrippedMangroveLog, StrippedCherryLog, StrippedPaleOakLog, StrippedPoplarLog, StrippedCrimsonStem, StrippedWarpedStem
+    ],
+    OakWood = 152 => [
+        SpruceWood, BirchWood, JungleWood, AcaciaWood, DarkOakWood, MangroveWood, CherryWood, PaleOakWood, PoplarWood, CrimsonHyphae, WarpedHyphae
+    ],
+    StrippedOakWood = 153 => [
+        StrippedSpruceWood, StrippedBirchWood, StrippedJungleWood, StrippedAcaciaWood, StrippedDarkOakWood, StrippedMangroveWood, StrippedCherryWood, StrippedPaleOakWood, StrippedPoplarWood, StrippedCrimsonHyphae, StrippedWarpedHyphae
+    ];
+    JungleLog = Log => [AcaciaLog, DarkOakLog, MangroveLog, CherryLog, PaleOakLog, PoplarLog, CrimsonStem, WarpedStem],
+    JunglePlanks = Planks => [AcaciaPlanks, DarkOakPlanks, MangrovePlanks, CherryPlanks, PaleOakPlanks, PoplarPlanks, CrimsonPlanks, WarpedPlanks],
+    LogX = Log => [LogZ],
+    SpruceLogX = SpruceLog => [SpruceLogZ],
+    BirchLogX = BirchLog => [BirchLogZ],
+    JungleLogX = JungleLog => [JungleLogZ],
+    AcaciaLogX = AcaciaLog => [AcaciaLogZ],
+    DarkOakLogX = DarkOakLog => [DarkOakLogZ],
+    MangroveLogX = MangroveLog => [MangroveLogZ],
+    CherryLogX = CherryLog => [CherryLogZ],
+    PaleOakLogX = PaleOakLog => [PaleOakLogZ],
+    PoplarLogX = PoplarLog => [PoplarLogZ],
+    CrimsonStemX = CrimsonStem => [CrimsonStemZ],
+    WarpedStemX = WarpedStem => [WarpedStemZ],
+    StrippedOakLogX = StrippedOakLog => [StrippedOakLogZ],
+    StrippedSpruceLogX = StrippedSpruceLog => [StrippedSpruceLogZ],
+    StrippedBirchLogX = StrippedBirchLog => [StrippedBirchLogZ],
+    StrippedJungleLogX = StrippedJungleLog => [StrippedJungleLogZ],
+    StrippedAcaciaLogX = StrippedAcaciaLog => [StrippedAcaciaLogZ],
+    StrippedDarkOakLogX = StrippedDarkOakLog => [StrippedDarkOakLogZ],
+    StrippedMangroveLogX = StrippedMangroveLog => [StrippedMangroveLogZ],
+    StrippedCherryLogX = StrippedCherryLog => [StrippedCherryLogZ],
+    StrippedPaleOakLogX = StrippedPaleOakLog => [StrippedPaleOakLogZ],
+    StrippedPoplarLogX = StrippedPoplarLog => [StrippedPoplarLogZ],
+    StrippedCrimsonStemX = StrippedCrimsonStem => [StrippedCrimsonStemZ],
+    StrippedWarpedStemX = StrippedWarpedStem => [StrippedWarpedStemZ],
+    OakWoodX = OakWood => [OakWoodZ],
+    SpruceWoodX = SpruceWood => [SpruceWoodZ],
+    BirchWoodX = BirchWood => [BirchWoodZ],
+    JungleWoodX = JungleWood => [JungleWoodZ],
+    AcaciaWoodX = AcaciaWood => [AcaciaWoodZ],
+    DarkOakWoodX = DarkOakWood => [DarkOakWoodZ],
+    MangroveWoodX = MangroveWood => [MangroveWoodZ],
+    CherryWoodX = CherryWood => [CherryWoodZ],
+    PaleOakWoodX = PaleOakWood => [PaleOakWoodZ],
+    PoplarWoodX = PoplarWood => [PoplarWoodZ],
+    CrimsonHyphaeX = CrimsonHyphae => [CrimsonHyphaeZ],
+    WarpedHyphaeX = WarpedHyphae => [WarpedHyphaeZ],
+    StrippedOakWoodX = StrippedOakWood => [StrippedOakWoodZ],
+    StrippedSpruceWoodX = StrippedSpruceWood => [StrippedSpruceWoodZ],
+    StrippedBirchWoodX = StrippedBirchWood => [StrippedBirchWoodZ],
+    StrippedJungleWoodX = StrippedJungleWood => [StrippedJungleWoodZ],
+    StrippedAcaciaWoodX = StrippedAcaciaWood => [StrippedAcaciaWoodZ],
+    StrippedDarkOakWoodX = StrippedDarkOakWood => [StrippedDarkOakWoodZ],
+    StrippedMangroveWoodX = StrippedMangroveWood => [StrippedMangroveWoodZ],
+    StrippedCherryWoodX = StrippedCherryWood => [StrippedCherryWoodZ],
+    StrippedPaleOakWoodX = StrippedPaleOakWood => [StrippedPaleOakWoodZ],
+    StrippedPoplarWoodX = StrippedPoplarWood => [StrippedPoplarWoodZ],
+    StrippedCrimsonHyphaeX = StrippedCrimsonHyphae => [StrippedCrimsonHyphaeZ],
+    StrippedWarpedHyphaeX = StrippedWarpedHyphae => [StrippedWarpedHyphaeZ],
+    JungleSapling = Sapling => [AcaciaSapling, DarkOakSapling, MangrovePropagule, CherrySapling, PaleOakSapling, PoplarSapling],
+    JungleLeaves = Leaves => [AcaciaLeaves, DarkOakLeaves, MangroveLeaves, CherryLeaves, PaleOakLeaves, YellowPoplarLeaves, OrangePoplarLeaves, RedPoplarLeaves],
+    PlacedJungleLeaves = Leaves => [PlacedAcaciaLeaves, PlacedDarkOakLeaves, PlacedMangroveLeaves, PlacedCherryLeaves, PlacedPaleOakLeaves, PlacedYellowPoplarLeaves, PlacedOrangePoplarLeaves, PlacedRedPoplarLeaves];
+    MangroveRoots = 154 => [],
+    MuddyMangroveRoots = 155 => [],
+    Mud = 156 => [];
+    WetMangroveRoots = MangroveRoots => [],
+    MuddyMangroveRootsX = MuddyMangroveRoots => [MuddyMangroveRootsZ],
+    WetMangrovePropagule = MangrovePropagule => [],
+    HangingPropagule0 = MangrovePropagule => [HangingPropagule1, HangingPropagule2, HangingPropagule3, HangingPropagule4],
+    WetHangingPropagule0 = MangrovePropagule => [WetHangingPropagule1, WetHangingPropagule2, WetHangingPropagule3, WetHangingPropagule4];
+    CrimsonNylium = 157 => [WarpedNylium, NetherWartBlock, WarpedWartBlock, Shroomlight],
+    CrimsonFungus = 158 => [WarpedFungus, CrimsonRoots, WarpedRoots, NetherSprouts, WeepingVines, TwistingVines];
+    WeepingVinesPlant = WeepingVines => [WeepingVines1, WeepingVines2, WeepingVines3, WeepingVines4, WeepingVines5, WeepingVines6, WeepingVines7, WeepingVines8, WeepingVines9, WeepingVines10, WeepingVines11, WeepingVines12, WeepingVines13, WeepingVines14, WeepingVines15, WeepingVines16, WeepingVines17, WeepingVines18, WeepingVines19, WeepingVines20, WeepingVines21, WeepingVines22, WeepingVines23, WeepingVines24, WeepingVines25],
+    TwistingVinesPlant = TwistingVines => [TwistingVines1, TwistingVines2, TwistingVines3, TwistingVines4, TwistingVines5, TwistingVines6, TwistingVines7, TwistingVines8, TwistingVines9, TwistingVines10, TwistingVines11, TwistingVines12, TwistingVines13, TwistingVines14, TwistingVines15, TwistingVines16, TwistingVines17, TwistingVines18, TwistingVines19, TwistingVines20, TwistingVines21, TwistingVines22, TwistingVines23, TwistingVines24, TwistingVines25],
+    JungleSlab = OakSlab => [UpperJungleSlab, DoubleJungleSlab, WetJungleSlab, WetUpperJungleSlab],
+    JungleStairs = OakStairs => [JungleStairsNorth, JungleStairsEast, JungleStairsWest, UpperJungleStairs, UpperJungleStairsNorth, UpperJungleStairsEast, UpperJungleStairsWest, WetJungleStairs, WetJungleStairsNorth, WetJungleStairsEast, WetJungleStairsWest, WetUpperJungleStairs, WetUpperJungleStairsNorth, WetUpperJungleStairsEast, WetUpperJungleStairsWest],
+    AcaciaSlab = OakSlab => [UpperAcaciaSlab, DoubleAcaciaSlab, WetAcaciaSlab, WetUpperAcaciaSlab],
+    AcaciaStairs = OakStairs => [AcaciaStairsNorth, AcaciaStairsEast, AcaciaStairsWest, UpperAcaciaStairs, UpperAcaciaStairsNorth, UpperAcaciaStairsEast, UpperAcaciaStairsWest, WetAcaciaStairs, WetAcaciaStairsNorth, WetAcaciaStairsEast, WetAcaciaStairsWest, WetUpperAcaciaStairs, WetUpperAcaciaStairsNorth, WetUpperAcaciaStairsEast, WetUpperAcaciaStairsWest],
+    DarkOakSlab = OakSlab => [UpperDarkOakSlab, DoubleDarkOakSlab, WetDarkOakSlab, WetUpperDarkOakSlab],
+    DarkOakStairs = OakStairs => [DarkOakStairsNorth, DarkOakStairsEast, DarkOakStairsWest, UpperDarkOakStairs, UpperDarkOakStairsNorth, UpperDarkOakStairsEast, UpperDarkOakStairsWest, WetDarkOakStairs, WetDarkOakStairsNorth, WetDarkOakStairsEast, WetDarkOakStairsWest, WetUpperDarkOakStairs, WetUpperDarkOakStairsNorth, WetUpperDarkOakStairsEast, WetUpperDarkOakStairsWest],
+    MangroveSlab = OakSlab => [UpperMangroveSlab, DoubleMangroveSlab, WetMangroveSlab, WetUpperMangroveSlab],
+    MangroveStairs = OakStairs => [MangroveStairsNorth, MangroveStairsEast, MangroveStairsWest, UpperMangroveStairs, UpperMangroveStairsNorth, UpperMangroveStairsEast, UpperMangroveStairsWest, WetMangroveStairs, WetMangroveStairsNorth, WetMangroveStairsEast, WetMangroveStairsWest, WetUpperMangroveStairs, WetUpperMangroveStairsNorth, WetUpperMangroveStairsEast, WetUpperMangroveStairsWest],
+    CherrySlab = OakSlab => [UpperCherrySlab, DoubleCherrySlab, WetCherrySlab, WetUpperCherrySlab],
+    CherryStairs = OakStairs => [CherryStairsNorth, CherryStairsEast, CherryStairsWest, UpperCherryStairs, UpperCherryStairsNorth, UpperCherryStairsEast, UpperCherryStairsWest, WetCherryStairs, WetCherryStairsNorth, WetCherryStairsEast, WetCherryStairsWest, WetUpperCherryStairs, WetUpperCherryStairsNorth, WetUpperCherryStairsEast, WetUpperCherryStairsWest],
+    PaleOakSlab = OakSlab => [UpperPaleOakSlab, DoublePaleOakSlab, WetPaleOakSlab, WetUpperPaleOakSlab],
+    PaleOakStairs = OakStairs => [PaleOakStairsNorth, PaleOakStairsEast, PaleOakStairsWest, UpperPaleOakStairs, UpperPaleOakStairsNorth, UpperPaleOakStairsEast, UpperPaleOakStairsWest, WetPaleOakStairs, WetPaleOakStairsNorth, WetPaleOakStairsEast, WetPaleOakStairsWest, WetUpperPaleOakStairs, WetUpperPaleOakStairsNorth, WetUpperPaleOakStairsEast, WetUpperPaleOakStairsWest],
+    PoplarSlab = OakSlab => [UpperPoplarSlab, DoublePoplarSlab, WetPoplarSlab, WetUpperPoplarSlab],
+    PoplarStairs = OakStairs => [PoplarStairsNorth, PoplarStairsEast, PoplarStairsWest, UpperPoplarStairs, UpperPoplarStairsNorth, UpperPoplarStairsEast, UpperPoplarStairsWest, WetPoplarStairs, WetPoplarStairsNorth, WetPoplarStairsEast, WetPoplarStairsWest, WetUpperPoplarStairs, WetUpperPoplarStairsNorth, WetUpperPoplarStairsEast, WetUpperPoplarStairsWest],
+    CrimsonSlab = OakSlab => [UpperCrimsonSlab, DoubleCrimsonSlab, WetCrimsonSlab, WetUpperCrimsonSlab],
+    CrimsonStairs = OakStairs => [CrimsonStairsNorth, CrimsonStairsEast, CrimsonStairsWest, UpperCrimsonStairs, UpperCrimsonStairsNorth, UpperCrimsonStairsEast, UpperCrimsonStairsWest, WetCrimsonStairs, WetCrimsonStairsNorth, WetCrimsonStairsEast, WetCrimsonStairsWest, WetUpperCrimsonStairs, WetUpperCrimsonStairsNorth, WetUpperCrimsonStairsEast, WetUpperCrimsonStairsWest],
+    WarpedSlab = OakSlab => [UpperWarpedSlab, DoubleWarpedSlab, WetWarpedSlab, WetUpperWarpedSlab],
+    WarpedStairs = OakStairs => [WarpedStairsNorth, WarpedStairsEast, WarpedStairsWest, UpperWarpedStairs, UpperWarpedStairsNorth, UpperWarpedStairsEast, UpperWarpedStairsWest, WetWarpedStairs, WetWarpedStairsNorth, WetWarpedStairsEast, WetWarpedStairsWest, WetUpperWarpedStairs, WetUpperWarpedStairsNorth, WetUpperWarpedStairsEast, WetUpperWarpedStairsWest];
 }
 
+mod fungus;
+mod mangrove;
 mod orientation;
 mod slabs;
 mod stairs;
+mod timber;
 mod walls;
 impl Block {
     /// Stable registry index for saves and network overlays. Item IDs are separate.
@@ -997,6 +1093,42 @@ impl Block {
         }
         self.turn_to(turn)
     }
+    // Slabs and stairs gained species after their first three saved
+    // item forms. Keep all serialized discriminants in their old order.
+    const fn palette(id: u16) -> &'static [Self] {
+        match id {
+            138 => &[
+                Self::OakSlab,
+                Self::SpruceSlab,
+                Self::BirchSlab,
+                Self::JungleSlab,
+                Self::AcaciaSlab,
+                Self::DarkOakSlab,
+                Self::MangroveSlab,
+                Self::CherrySlab,
+                Self::PaleOakSlab,
+                Self::PoplarSlab,
+                Self::CrimsonSlab,
+                Self::WarpedSlab,
+            ],
+            141 => &[
+                Self::OakStairs,
+                Self::SpruceStairs,
+                Self::BirchStairs,
+                Self::JungleStairs,
+                Self::AcaciaStairs,
+                Self::DarkOakStairs,
+                Self::MangroveStairs,
+                Self::CherryStairs,
+                Self::PaleOakStairs,
+                Self::PoplarStairs,
+                Self::CrimsonStairs,
+                Self::WarpedStairs,
+            ],
+            _ => Self::original_palette(id),
+        }
+    }
+
     fn variants(id: u16) -> &'static [Self] {
         match id {
             35 => &[
@@ -1017,10 +1149,60 @@ impl Block {
                 Self::RedWool,
                 Self::BlackWool,
             ],
-            5 => &[Self::Planks, Self::SprucePlanks, Self::BirchPlanks],
-            17 => &[Self::Log, Self::SpruceLog, Self::BirchLog],
-            18 => &[Self::Leaves, Self::SpruceLeaves, Self::BirchLeaves],
-            6 => &[Self::Sapling, Self::SpruceSapling, Self::BirchSapling],
+            5 => &[
+                Self::Planks,
+                Self::SprucePlanks,
+                Self::BirchPlanks,
+                Self::JunglePlanks,
+                Self::AcaciaPlanks,
+                Self::DarkOakPlanks,
+                Self::MangrovePlanks,
+                Self::CherryPlanks,
+                Self::PaleOakPlanks,
+                Self::PoplarPlanks,
+                Self::CrimsonPlanks,
+                Self::WarpedPlanks,
+            ],
+            17 => &[
+                Self::Log,
+                Self::SpruceLog,
+                Self::BirchLog,
+                Self::JungleLog,
+                Self::AcaciaLog,
+                Self::DarkOakLog,
+                Self::MangroveLog,
+                Self::CherryLog,
+                Self::PaleOakLog,
+                Self::PoplarLog,
+                Self::CrimsonStem,
+                Self::WarpedStem,
+            ],
+            18 => &[
+                Self::Leaves,
+                Self::SpruceLeaves,
+                Self::BirchLeaves,
+                Self::JungleLeaves,
+                Self::AcaciaLeaves,
+                Self::DarkOakLeaves,
+                Self::MangroveLeaves,
+                Self::CherryLeaves,
+                Self::PaleOakLeaves,
+                Self::YellowPoplarLeaves,
+                Self::OrangePoplarLeaves,
+                Self::RedPoplarLeaves,
+            ],
+            6 => &[
+                Self::Sapling,
+                Self::SpruceSapling,
+                Self::BirchSapling,
+                Self::JungleSapling,
+                Self::AcaciaSapling,
+                Self::DarkOakSapling,
+                Self::MangrovePropagule,
+                Self::CherrySapling,
+                Self::PaleOakSapling,
+                Self::PoplarSapling,
+            ],
             98 => &[
                 Self::StoneBricks,
                 Self::MossyStoneBricks,
@@ -1079,7 +1261,10 @@ impl Block {
         if id == 26 && metadata != 0 {
             return (metadata < 16).then(|| Self::bed_state(metadata as usize, 0, false));
         }
-        if matches!(id, 43 | 44) && metadata >= 6 {
+        if (matches!(id, 43 | 44) && metadata >= 6)
+            || (matches!(id, 5 | 17 | 18) && metadata >= 12)
+            || (id == 6 && metadata >= 10)
+        {
             return None;
         }
         let variants = Self::variants(id);
@@ -1090,6 +1275,11 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if let Some(upright) = self.along(1)
+            && self != upright
+        {
+            return upright.variant();
+        }
         if self.launch_id() == 26 {
             return (self.bed_offset() / 8) as u8;
         }
@@ -1103,6 +1293,10 @@ impl Block {
             return slab.meta;
         }
         match self {
+            _ if self.nether_vine() < 0 => return 5,
+            _ if self.nether_vine() > 0 => return 6,
+            _ if self.propagule() => return 6,
+            Self::WetMangroveRoots => return 0,
             _ if self.is_waterlogged() => {
                 return (self as usize - Self::WhiteStainedGlassPaneWaterlogged as usize) as u8;
             }
@@ -1111,6 +1305,15 @@ impl Block {
             }
             Self::PlacedSpruceLeaves => return 1,
             Self::PlacedBirchLeaves => return 2,
+            Self::PlacedJungleLeaves => return 3,
+            Self::PlacedAcaciaLeaves => return 4,
+            Self::PlacedDarkOakLeaves => return 5,
+            Self::PlacedMangroveLeaves => return 6,
+            Self::PlacedCherryLeaves => return 7,
+            Self::PlacedPaleOakLeaves => return 8,
+            Self::PlacedYellowPoplarLeaves => return 9,
+            Self::PlacedOrangePoplarLeaves => return 10,
+            Self::PlacedRedPoplarLeaves => return 11,
             _ => {}
         }
         Self::variants(self.launch_id())
@@ -1131,11 +1334,34 @@ impl Block {
             Self::Leaves => Self::PlacedLeaves,
             Self::SpruceLeaves => Self::PlacedSpruceLeaves,
             Self::BirchLeaves => Self::PlacedBirchLeaves,
+            Self::JungleLeaves => Self::PlacedJungleLeaves,
+            Self::AcaciaLeaves => Self::PlacedAcaciaLeaves,
+            Self::DarkOakLeaves => Self::PlacedDarkOakLeaves,
+            Self::MangroveLeaves => Self::PlacedMangroveLeaves,
+            Self::CherryLeaves => Self::PlacedCherryLeaves,
+            Self::PaleOakLeaves => Self::PlacedPaleOakLeaves,
+            Self::YellowPoplarLeaves => Self::PlacedYellowPoplarLeaves,
+            Self::OrangePoplarLeaves => Self::PlacedOrangePoplarLeaves,
+            Self::RedPoplarLeaves => Self::PlacedRedPoplarLeaves,
             b => b,
         }
     }
     pub const fn natural_leaves(self) -> bool {
-        matches!(self, Self::Leaves | Self::SpruceLeaves | Self::BirchLeaves)
+        matches!(
+            self,
+            Self::Leaves
+                | Self::SpruceLeaves
+                | Self::BirchLeaves
+                | Self::JungleLeaves
+                | Self::AcaciaLeaves
+                | Self::DarkOakLeaves
+                | Self::MangroveLeaves
+                | Self::CherryLeaves
+                | Self::PaleOakLeaves
+                | Self::YellowPoplarLeaves
+                | Self::OrangePoplarLeaves
+                | Self::RedPoplarLeaves
+        )
     }
     /// The original wheat state remains ripe, including generated fields.
     pub const fn wheat(age: u8) -> Self {
@@ -1165,6 +1391,8 @@ impl Block {
     }
     pub const fn ticks_as_plant(self) -> bool {
         self.natural_leaves()
+            || self.nylium()
+            || matches!(self.vine_age(), Some(0..=24))
             || matches!(
                 self.launch_id(),
                 6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 115
@@ -1176,7 +1404,7 @@ impl Block {
     }
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
-            && !matches!(self.launch_id(), 50 | 59 | 65)
+            && !matches!(self.launch_id(), 6 | 50 | 59 | 65 | 158)
             && !self.is_open_door()
             && !self.is_open_gate()
             && !self.is_open_trapdoor()
@@ -1184,9 +1412,6 @@ impl Block {
                 self,
                 Self::Air
                     | Self::Fire
-                    | Self::Sapling
-                    | Self::BirchSapling
-                    | Self::SpruceSapling
                     | Self::GrassTuft
                     | Self::Fern
                     | Self::TallGrass
@@ -1238,6 +1463,7 @@ impl Block {
             Self::Fire
             | Self::Lava
             | Self::FlowingLava
+            | Self::Shroomlight
             | Self::Glowstone
             | Self::JackOLantern
             | Self::EndPortal => 15,

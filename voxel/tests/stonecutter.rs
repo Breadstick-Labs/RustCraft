@@ -55,8 +55,8 @@ fn cutter_forms_are_appended_after_the_original_color_banks() {
 fn only_the_new_mason_house_changes_across_village_borders_and_reloads() {
     use Block::*;
     let g = Generator::MasonVillages;
-    assert_eq!(Generator::CURRENT, g);
-    assert_eq!(Generator::WILDERNESS as u16, 12);
+    assert!(Generator::CURRENT.has_mason_houses());
+    assert!(!Generator::WILDERNESS.has_mason_houses());
     assert_eq!(Generator::from_version(13), Some(g));
     assert!(g.has_emeralds() && g.has_millwater() && g.structures());
     for v in 1..=12 {

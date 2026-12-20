@@ -363,6 +363,39 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
+                    item: 351,
+                    meta: 15,
+                    direction,
+                } if direction != [0; 3] => {
+                    let plant = super::at(w, at);
+                    if !self.environment.fertilize_at(w, self.time, at)
+                        && !self.environment.grow_tree(
+                            w,
+                            self.time,
+                            at,
+                            plant,
+                            super::farming::FarmOccupants {
+                                players,
+                                entities: &self.entities,
+                                user: None,
+                            },
+                        )
+                    {
+                        // A failed growth attempt must not destroy the meal.
+                        let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
+                        if !self.machines.load_dispenser(w, dispenser, 351, 15, 64) {
+                            self.drop_stack(
+                                loose_outlet(w, at, direction),
+                                Stack {
+                                    meta: 15,
+                                    ..Stack::one(351)
+                                },
+                            );
+                        }
+                    }
+                }
+                Effect::Dispense {
+                    at,
                     item: 373,
                     meta,
                     direction,
@@ -371,7 +404,15 @@ impl Life {
                         meta,
                         ..Stack::one(373)
                     };
-                    if let Some(kind) = crate::alchemy::splash_meta(bottle) {
+                    if meta == 0
+                        && super::at(w, at) == Block::Dirt
+                        && self.change(w, at, Block::Mud)
+                    {
+                        let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
+                        if !self.machines.load_dispenser(w, dispenser, 374, 0, 64) {
+                            self.drop_stack(loose_outlet(w, at, direction), Stack::one(374));
+                        }
+                    } else if let Some(kind) = crate::alchemy::splash_meta(bottle) {
                         self.throw_bottle(center(at), direction.map(|n| n as f32), kind, None);
                     } else {
                         self.drop_stack(loose_outlet(w, at, direction), bottle);

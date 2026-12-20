@@ -387,5 +387,26 @@ fn stair_views_show_the_expected_join_without_rotating_the_subject() {
             count += 1;
         }
     }
-    assert_eq!(count, 47 * 16 * 4);
+    assert_eq!(count, 56 * 16 * 4);
+}
+
+#[test]
+fn hanging_specimens_have_their_natural_ceiling() {
+    for wet in [false, true] {
+        for age in 0..=4 {
+            assert_eq!(
+                hanging_anchor(Block::sprout(age, wet)),
+                Some(Block::MangroveLeaves)
+            );
+        }
+    }
+    for age in (0..=25).map(Some).chain([None]) {
+        assert_eq!(
+            hanging_anchor(Block::vine_segment(-1, age)),
+            Some(Block::NetherWartBlock)
+        );
+        assert_eq!(hanging_anchor(Block::vine_segment(1, age)), None);
+    }
+    assert_eq!(hanging_anchor(Block::MangrovePropagule), None);
+    assert_eq!(hanging_anchor(Block::WetMangrovePropagule), None);
 }

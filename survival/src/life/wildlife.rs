@@ -3,7 +3,9 @@
 //! projectiles and terrain edits afterwards so iteration order cannot grant a turn.
 use super::*;
 use crate::environment::mix;
-use rustcraft_voxel::{Generator, player::Player};
+#[cfg(test)]
+use rustcraft_voxel::Generator;
+use rustcraft_voxel::player::Player;
 use std::collections::BTreeSet;
 
 mod brain;
@@ -308,7 +310,7 @@ impl Life {
         let night = self.night();
         let sunny = !night
             && self.environment.weather == crate::environment::Weather::Clear
-            && !matches!(w.generator(), Generator::Nether | Generator::End);
+            && w.generator().is_overworld();
         self.burning
             .retain(|id, until| *until > now && !self.alchemy.fireproof(*id));
 

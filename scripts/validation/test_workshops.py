@@ -28,7 +28,7 @@ class Workshops(unittest.TestCase):
 
     def test_furnace_counts_products_and_split_rewards_once(self):
         xp = {}
-        for rate, ids in [(2, [4, 12, 16]), (3, [17]), (4, [21]), (6, [337]),
+        for rate, ids in [(2, [4, 12, 16]), (3, [17, 151, 152, 153]), (4, [21]), (6, [337]),
                           (7, [319, 349, 363, 365]), (14, [15, 73]), (20, [14, 56, 81])]:
             for key in ids:
                 first, _ = divmod(7 * rate, 20)
@@ -52,8 +52,8 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=1849, prior_ticks=199, rejected=0 if free else 1807,
-                             kept=49 if free else 42, reset=1800 if free else 0)
+            swaps[op] = dict(pairs=6400, prior_ticks=199, rejected=0 if free else 6321,
+                             kept=440 if free else 79, reset=5960 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
@@ -101,7 +101,7 @@ class Workshops(unittest.TestCase):
     def test_first_open_and_removal_keep_the_original_loot_once(self):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
         for source, count in [("Dungeon", 4), ("Mine", 4), ("Stronghold", 4)]:
-            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands", "MasonVillages"]:
+            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands"]:
                 cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:

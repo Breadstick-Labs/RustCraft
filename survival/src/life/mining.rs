@@ -172,7 +172,7 @@ impl Life {
         let age = self.environment.crop_age(position, mined_block);
         let replacement = if mined_block == Block::Ice
             && spells.level(33) == 0
-            && world.generator() != rustcraft_voxel::Generator::Nether
+            && !world.generator().is_nether()
             && {
                 let [x, y, z] = position;
                 let below = world.get(x, y - 1, z);

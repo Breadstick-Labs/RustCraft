@@ -12,7 +12,7 @@ use serde_json::json;
 
 fn tool(id: u16) -> u16 {
     match id {
-        18 | 30..=32 | 35 | 106 | 147 | 148 => 359,
+        18 | 30..=32 | 35 | 106 | 147 | 148 | 158 => 359,
         19 => 293,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 => 277,
         5
@@ -34,7 +34,9 @@ fn tool(id: u16) -> u16 {
         | 107
         | 125
         | 138
-        | 141 => 279,
+        | 141
+        | 151..=154 => 279,
+        155 | 156 => 277,
         _ => 278,
     }
 }
@@ -199,6 +201,9 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 assert_eq!(w.get(15, 116, -16), Block::Water);
             }
             match id {
+                6 if matches!(b.hanging_propagule(), Some(0..=3)) => {
+                    assert!(drops.is_empty(), "{b:?}")
+                }
                 20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
@@ -232,6 +237,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         55 | 73 | 74 => 331,
                         56 => 264,
                         142 | 143 => 388,
+                        157 if b.nylium() => 87,
                         78 | 80 => 332,
                         82 => 337,
                         89 => 348,
@@ -366,9 +372,10 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::ALL
             .iter()
             .copied()
-            .filter(|b| matches!(b.launch_id(), 160 | 253)),
+            .filter(|b| matches!(b.launch_id(), 160 | 253) || b.nylium() || b.nether_vine() != 0),
     ) {
-        let id = if b.launch_id() == 18 {
+        // Use an enchantable pick to test Silk Touch independently of shears.
+        let id = if b.launch_id() == 18 || b.nether_vine() != 0 {
             278
         } else {
             tool(b.launch_id())
@@ -396,15 +403,18 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
     for generator in [
         Generator::Uplands,
         Generator::EmeraldHighlands,
-        Generator::CURRENT,
+        Generator::MasonVillages,
+        Generator::Woodlands,
+        Generator::WoodlandsWilderness,
         Generator::Nether,
+        Generator::NetherGroves,
     ] {
         let mut w = World::with_generator(64, generator);
         for support in [Block::Stone, Block::Water, Block::Air] {
             let (_, drops) = break_block(&mut w, Block::Ice, Stack::one(278), 1, support);
             assert!(drops.is_empty());
             let cell = w.get(15, 116, -16);
-            let wet = support != Block::Air && generator != Generator::Nether;
+            let wet = support != Block::Air && !generator.is_nether();
             assert_eq!(
                 cell,
                 if wet { Block::Water } else { Block::Air },
@@ -414,6 +424,41 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
                 "ice",
                 format!("{generator:?}/{support:?}"),
                 json!({"material":79,"water":cell.is_water()}),
+            );
+        }
+    }
+}
+
+#[test]
+fn nylium_needs_a_pick_but_its_canopy_drops_by_hand_and_breaks_fastest_with_a_hoe() {
+    use Block::*;
+    let mut w = World::new(77);
+    for block in [CrimsonNylium, WarpedNylium] {
+        for (held, ticks, expected) in [
+            (None, 40, vec![]),
+            (Some(Stack::one(293)), 40, vec![]),
+            (Some(Stack::one(278)), 2, vec![Stack::one(87)]),
+        ] {
+            let result = break_block(&mut w, block, held, 12, Stone);
+            assert_eq!(result, (Some(ticks), expected), "{block:?} {held:?}");
+        }
+    }
+    for block in [NetherWartBlock, WarpedWartBlock, Shroomlight] {
+        for (tool, ticks) in [
+            (0, 30),
+            (278, 30),
+            (290, 15),
+            (291, 8),
+            (292, 5),
+            (293, 4),
+            (294, 3),
+        ] {
+            let held = (tool != 0).then(|| Stack::one(tool));
+            let result = break_block(&mut w, block, held, 12, Stone);
+            assert_eq!(
+                result,
+                (Some(ticks), vec![placement::pick(block).unwrap()]),
+                "{block:?} {tool}"
             );
         }
     }
@@ -472,7 +517,8 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 128..=137
             | 140
             | 145
-            | 146 => Some(1),
+            | 146
+            | 157 => Some(1),
             15 | 21 | 22 | 42 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 | 142..=144 => Some(3),
             49 => Some(4),

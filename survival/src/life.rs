@@ -420,6 +420,7 @@ pub enum FieldAction {
     BreakIce(Cell),
     Till,
     Grow,
+    Strip,
 }
 
 #[derive(Default)]
@@ -908,10 +909,8 @@ impl Life {
                 }
             }
         }
-        if !matches!(
-            w.generator(),
-            rustcraft_voxel::Generator::End | rustcraft_voxel::Generator::Nether
-        ) && !players.is_empty()
+        if w.generator().is_overworld()
+            && !players.is_empty()
             && (self.time == 1 || self.time.is_multiple_of(160))
         {
             self.spawn_near(w, players);

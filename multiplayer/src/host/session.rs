@@ -253,7 +253,7 @@ async fn play(
             if wire::supports_emeralds(protocol) {
                 let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
                 let terrain = (snapshot, frame.explorer.journey.home_emeralds);
-                if protocol == wire::FISH_PROTOCOL {
+                if items.supports_fish() {
                     let mounts = (terrain, &frame.horses);
                     time::timeout(WRITE_TIMEOUT, link.send(&(mounts, &frame.fish))).await??;
                 } else if wire::supports_horses(protocol) {

@@ -111,7 +111,8 @@ def validate_direct_meals(cases):
 def validate_return(cases):
     rows = cases.get("return_spawn", {})
     require("return_spawn", rows.keys(), ("Uplands", "UplandsWilderness", "EmeraldHighlands",
-                                          "EmeraldHighlandsWilderness", "MasonVillages"))
+                                          "EmeraldHighlandsWilderness", "MasonVillages",
+                                          "Woodlands", "WoodlandsWilderness"))
     for key, row in rows.items():
         expect(row, f"return_spawn/{key}", missing_bed=[6, 119, 0], origin=[0, 119, 0],
                spawn=[-0.5, 119, 0.5], station_item=264, held=388)

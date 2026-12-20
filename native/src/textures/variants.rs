@@ -72,20 +72,7 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
             let slot = index(block, face).unwrap();
             let tile = id * 3 + face;
             let source = |x, y| pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
-            // Identify an unedited face independently. Exporting and
-            // reloading either built-in pack must keep the authored
-            // variants while still honoring a single hand-edited face.
-            let builtin = Look::ALL.into_iter().find(|look| {
-                (0..256).all(|i| {
-                    let (x, y) = (i % 16, i / 16);
-                    let base = pixel(id, face, x, y);
-                    let expected = match look {
-                        Look::Classic => base,
-                        Look::Storybook => storybook::pixel(id, face, x, y, base),
-                    };
-                    source(x, y).0 == expected
-                })
-            });
+            let builtin = super::builtin(pixels, id, face);
             for y in 0..16 {
                 for x in 0..16 {
                     let raw = source(x, y);

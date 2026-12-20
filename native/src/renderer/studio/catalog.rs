@@ -61,10 +61,14 @@ impl Tiles {
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || matches!(b.launch_id(), 149 | 235)
+                        || crate::textures::timber::selector(b, 0).is_some()
+                        || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
                     b if b.launch_id() == 149 => "terrain::stonecutter",
+                    b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
+                    b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
                     b if b.launch_id() == 235 => "textures::glaze",
                     b if crate::textures::masonry::selector(b, 0).is_some() => "textures::masonry",
                     Block::StandingSign | Block::WallSign => "field_art::sign_board",
@@ -490,6 +494,24 @@ mod tests {
                 assert_eq!(tiles.procedural, Some("terrain::stonecutter"));
                 assert_eq!(tiles.terrain, Some([126, 3, 15]));
                 assert_eq!(tiles.roles, Some(["Blade", "Deck", "Wood"]));
+            } else if crate::textures::canopy::selector(block, 0).is_some() {
+                assert_eq!(tiles.procedural, Some("textures::canopy"));
+                assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if block.timber_axis().is_some()
+                && !matches!(
+                    (block.launch_id(), block.variant(), block.timber_axis()),
+                    (17, 0..=2, Some(1))
+                )
+            {
+                assert_eq!(tiles.procedural, Some("textures::timber"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some(if matches!(block.launch_id(), 17 | 151) {
+                        [51, 52, 53]
+                    } else {
+                        [51; 3]
+                    })
+                );
             } else if block.launch_id() == 235 {
                 assert_eq!(tiles.procedural, Some("textures::glaze"));
                 assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));

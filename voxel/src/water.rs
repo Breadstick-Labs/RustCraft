@@ -20,6 +20,7 @@ impl Block {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || (self.is_wall() && self.state_id() >= Self::WetBrickWall.state_id())
+            || self.wet_root()
             || self.wet_slab()
             || matches!(self.stair(), Some(s) if s.wet)
     }
@@ -37,7 +38,7 @@ impl Block {
     /// A bottom slab or stair holds its source above a solid floor. Lava
     /// contact still uses water_material even through that closed face.
     pub const fn downward_fluid(self) -> Self {
-        if self.is_lower_slab() || self.is_lower_stair() {
+        if self.is_lower_slab() || self.is_lower_stair() || self.launch_id() == 154 {
             self
         } else {
             self.water_material()
@@ -71,7 +72,11 @@ impl Block {
 /// A side is sealed when both touching quadrants of the partial
 /// layer are solid. Lava contact still reads water_material directly.
 pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
-    let Some(stair) = w.get(x, y, z).stair() else {
+    let b = w.get(x, y, z);
+    if b.launch_id() == 154 {
+        return false;
+    }
+    let Some(stair) = b.stair() else {
         return true;
     };
     let face = match direction {

@@ -12,6 +12,10 @@ enum Tool {
     Shears,
 }
 
+pub(crate) fn axe(id: u16) -> bool {
+    tool(id).0 == Tool::Axe
+}
+
 fn tool(id: u16) -> (Tool, u8, u16) {
     match id {
         270 => (Tool::Pick, 1, 2),
@@ -116,7 +120,22 @@ pub(crate) fn digging_state(
         14 => (300, Tool::Pick, 3, 14),
         15 => (300, Tool::Pick, 2, 15),
         16 => (300, Tool::Pick, 1, 263),
-        17 => (200, Tool::Axe, 0, 17),
+        17 | 151..=153 => (200, Tool::Axe, 0, block),
+        154 => (70, Tool::Axe, 0, block),
+        155 => (70, Tool::Shovel, 0, block),
+        156 => (50, Tool::Shovel, 0, block),
+        157 if material.nylium() => (40, Tool::Pick, 1, 87),
+        157 => (100, Tool::Hoe, 0, block),
+        158 => (
+            0,
+            Tool::Hand,
+            0,
+            if held != 359 && (material == Block::NetherSprouts || material.nether_vine() != 0) {
+                0
+            } else {
+                block
+            },
+        ),
         18 => (20, Tool::Hoe, 0, if held == 359 { 18 } else { 0 }),
         20 | 102 | 160 | 253 => (30, Tool::Hand, 0, 0),
         21 => (300, Tool::Pick, 2, 351),
@@ -269,23 +288,28 @@ pub(crate) fn digging_state(
     // penalties exact even as the actor changes environment mid-swing.
     let required = hardness as u32 * if can_collect { 15 } else { 50 };
     let per_tick = speed * if underwater { 1 } else { 5 } * if grounded { 5 } else { 1 };
-    let drop = (can_collect && drop != 0).then_some(Stack {
-        id: drop,
-        meta: if block == 21 {
-            4
-        } else if material.is_wall() || material.stair().is_some() || material.slab().is_some() {
-            u64::from(material.variant())
-        } else {
-            0
-        },
-        count: match block {
-            21 | 73 | 74 | 80 | 82 => 4,
-            47 | 103 => 3,
-            89 => 2,
-            _ if material.is_double_slab() => 2,
-            _ => 1,
-        },
-    });
+    let drop = (can_collect && drop != 0 && !matches!(material.hanging_propagule(), Some(0..=3)))
+        .then_some(Stack {
+            id: drop,
+            meta: if block == 21 {
+                4
+            } else if material.is_wall()
+                || material.stair().is_some()
+                || material.slab().is_some()
+                || (drop == block && matches!(block, 6 | 157 | 158))
+            {
+                u64::from(material.variant())
+            } else {
+                0
+            },
+            count: match block {
+                21 | 73 | 74 | 80 | 82 => 4,
+                47 | 103 => 3,
+                89 => 2,
+                _ if material.is_double_slab() => 2,
+                _ => 1,
+            },
+        });
     Some(Digging {
         required,
         per_tick,

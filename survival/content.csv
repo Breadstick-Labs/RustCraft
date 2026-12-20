@@ -52,3 +52,11 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 520,Bucket of Cod,,cod_bucket,1,0,0
 521,Bucket of Salmon,,salmon_bucket,1,0,0
 522,Bucket of Pufferfish,,pufferfish_bucket,1,0,0
+151,Stripped Log,stripped_log,stripped_log,64,0,300
+152,Wood,wood,wood,64,0,300
+153,Stripped Wood,stripped_wood,stripped_wood,64,0,300
+154,Mangrove Roots,mangrove_roots,mangrove_roots,64,0,300
+155,Muddy Mangrove Roots,muddy_mangrove_roots,muddy_mangrove_roots,64,0,0
+156,Mud,mud,mud,64,0,0
+157,Crimson Nylium,crimson_nylium,crimson_nylium,64,0,0
+158,Crimson Fungus,crimson_fungus,crimson_fungus,64,0,0

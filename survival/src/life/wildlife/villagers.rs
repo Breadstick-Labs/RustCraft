@@ -53,8 +53,8 @@ names!(
 );
 
 impl Origin {
-    /// The launch terrain has no separate jungle or savanna biome. Use its
-    /// wet forest and the dry grassland on the edge of a desert respectively.
+    /// Older generators use wet forest and desert-edge grassland as the
+    /// customary substitutes for jungle and savanna.
     /// Surface samples don't generate chunks.
     pub fn at(w: &World, at: Point) -> Self {
         let [x, _, z] = cell(at);
@@ -62,12 +62,15 @@ impl Origin {
             Biome::Desert | Biome::SandstoneBluffs => Self::Desert,
             Biome::Taiga => Self::Taiga,
             Biome::IcePlains | Biome::FrozenRiver | Biome::HighPeaks => Self::Snowy,
-            Biome::Swamp => Self::Swamp,
-            Biome::Forest => Self::Jungle,
+            Biome::Swamp | Biome::MangroveSwamp => Self::Swamp,
+            Biome::Jungle => Self::Jungle,
+            Biome::Savanna => Self::Savanna,
+            Biome::Forest if !w.generator().has_woodlands() => Self::Jungle,
             Biome::Plains
-                if [(48, 0), (-48, 0), (0, 48), (0, -48)]
-                    .into_iter()
-                    .any(|(dx, dz)| w.surface(x + dx, z + dz).biome == Biome::Desert) =>
+                if !w.generator().has_woodlands()
+                    && [(48, 0), (-48, 0), (0, 48), (0, -48)]
+                        .into_iter()
+                        .any(|(dx, dz)| w.surface(x + dx, z + dz).biome == Biome::Desert) =>
             {
                 Self::Savanna
             }

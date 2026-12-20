@@ -306,10 +306,14 @@ impl Slot {
     ) -> [f32; 3] {
         let old = Dimension::of(world);
         actor.journey.home_emeralds = actor.journey.emerald_market(world.generator());
-        let next = self
+        let home = self
             .parked
-            .remove(&travel.dest)
-            .unwrap_or_else(|| World::with_generator(world.seed(), travel.dest.generator()));
+            .get(&Dimension::Overworld)
+            .unwrap_or(world)
+            .generator();
+        let next = self.parked.remove(&travel.dest).unwrap_or_else(|| {
+            World::with_generator(world.seed(), travel.dest.generator_for(home))
+        });
         self.parked.insert(old, std::mem::replace(world, next));
         let next_life = self
             .info
@@ -715,7 +719,7 @@ mod dimension_tests {
         slot.save(&world)?;
         drop(slot);
         let (mut slot, mut world) = Slot::open(path)?;
-        assert_eq!(world.generator(), Generator::Nether);
+        assert_eq!(world.generator(), Generator::CURRENT.nether());
         assert_eq!(world.get(1, 90, 1), Block::Bookshelf);
         let mut actor = slot.info.explorer.clone();
         assert!(actor.journey.emerald_market(world.generator()));

@@ -40,12 +40,17 @@ pub const WALL_PROTOCOL: u32 = CUTTER_PROTOCOL | (1 << 23);
 /// Opt into living fish, their items and the tropical pattern side channel.
 pub const FISH_PROTOCOL: u32 = WALL_PROTOCOL | (1 << 21);
 
+/// Woodlands and Nether groves have distinct terrain and persistent states.
+/// The fish side channel is still the last field of the snapshot.
+pub const TIMBER_PROTOCOL: u32 = FISH_PROTOCOL | (1 << 22);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        FISH_PROTOCOL => ItemSet::Current,
+        TIMBER_PROTOCOL => ItemSet::Current,
+        FISH_PROTOCOL => ItemSet::Fish,
         WALL_PROTOCOL => ItemSet::Walls,
         CUTTER_PROTOCOL => ItemSet::Cutters,
         EQUESTRIAN_PROTOCOL => ItemSet::Horses,
@@ -58,7 +63,7 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
 pub fn supports_horses(protocol: u32) -> bool {
     matches!(
         protocol,
-        EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL | FISH_PROTOCOL
+        EQUESTRIAN_PROTOCOL | CUTTER_PROTOCOL | WALL_PROTOCOL | FISH_PROTOCOL | TIMBER_PROTOCOL
     )
 }
 
@@ -71,11 +76,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | CUTTER_PROTOCOL
             | WALL_PROTOCOL
             | FISH_PROTOCOL
+            | TIMBER_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        TIMBER_PROTOCOL => Some(FISH_PROTOCOL),
         FISH_PROTOCOL => Some(WALL_PROTOCOL),
         WALL_PROTOCOL => Some(CUTTER_PROTOCOL),
         CUTTER_PROTOCOL => Some(EQUESTRIAN_PROTOCOL),

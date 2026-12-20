@@ -11,6 +11,7 @@ pub(super) enum Impact {
     Step,
     Tap,
     Till,
+    Strip,
     Place,
     Break,
 }
@@ -20,6 +21,10 @@ enum Surface {
     Stone,
     Deepslate,
     NetherBrick,
+    Nylium,
+    Wart,
+    Fungus,
+    Tendril,
     Wood,
     Bark,
     Metal,
@@ -99,7 +104,12 @@ impl Surface {
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
-            17 => Self::Bark,
+            17 | 151..=154 => Self::Bark,
+            155 | 156 => Self::Dirt,
+            157 if block.nylium() => Self::Nylium,
+            157 => Self::Wart,
+            158 if block.nether_vine() != 0 => Self::Tendril,
+            158 => Self::Fungus,
             18 | 106 | 111 => Self::Leaves,
             19 | 26 | 30 | 35 | 46 | 92 | 147 | 148 | 171 => Self::Cloth,
             20 | 79 | 89 | 102 | 160 | 253 => Self::Glass,
@@ -115,6 +125,10 @@ impl Surface {
         match self {
             Self::NetherBrick => (469., 0.49, 0.034, 0.40, 0.86),
             Self::Deepslate => (227., 0.39, 0.026, 0.25, 1.12),
+            Self::Nylium => (219., 0.26, 0.021, 0.21, 1.34),
+            Self::Wart => (148., 0.38, 0.041, 0.14, 1.17),
+            Self::Fungus => (288., 0.25, 0.016, 0.32, 1.26),
+            Self::Tendril => (368., 0.2, 0.017, 0.48, 1.18),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
             Self::Bark => (194., 0.57, 0.034, 0.29, 1.12),
@@ -155,6 +169,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         Impact::Tap => (0.086, 158., 0.018, 0.017, 3, 140),
         // Drag the hoe through the soil after the initial impact.
         Impact::Till => (0.155, 131., 0.027, 0.136, 9, 270),
+        Impact::Strip => (0.142, 157., 0.018, 0.080, 4, 300),
         Impact::Place => (0.156, 112., 0.033, 0.033, 4, 220),
         Impact::Break => (0.194, 118., 0.038, 0.110, 8, 350),
     };
@@ -221,6 +236,22 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             *s += strength * env * sound;
         }
     }
+    // The edge catches before it travels down the grain. Successive
+    // fibres lift faster at the end, with less pressure on the blade.
+    if hit == Impact::Strip {
+        let mut fast = 0.;
+        let mut slow = 0.;
+        let pitch = 28. + rng.next() * 3.;
+        for (i, sample) in out.iter_mut().enumerate() {
+            let t = i as f32 / RATE;
+            let u = ((t - 0.024) / 0.232).clamp(0., 1.);
+            let pressure = 4. * u * (1. - u);
+            let fibre = (TAU * pitch * (u + 0.7 * u * u)).sin();
+            fast += (0.29 + 0.16 * u) * (rng.next() - fast);
+            slow += 0.08 * (fast - slow);
+            *sample += (0.89 + 0.42 * fibre) * pressure * (fast - slow);
+        }
+    }
     let volume = level * (1. + 0.075 * rng.next()) * gain;
     let len = out.len();
     for (i, s) in out.iter_mut().enumerate() {
@@ -266,6 +297,21 @@ mod tests {
         for &block in Block::ALL {
             if block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
                 assert!(Surface::of(block) == Wood, "{block:?}");
+            } else if matches!(block.launch_id(), 157 | 158) {
+                let family = match block {
+                    Block::CrimsonNylium | Block::WarpedNylium => Nylium,
+                    Block::NetherWartBlock | Block::WarpedWartBlock | Block::Shroomlight => Wart,
+                    Block::CrimsonRoots
+                    | Block::WarpedRoots
+                    | Block::CrimsonFungus
+                    | Block::WarpedFungus
+                    | Block::NetherSprouts => Fungus,
+                    _ => {
+                        assert_ne!(block.nether_vine(), 0);
+                        Tendril
+                    }
+                };
+                assert!(Surface::of(block) == family, "{block:?}");
             } else if let Some(parent) = block
                 .wall_source()
                 .or_else(|| block.slab().map(|s| s.source))
@@ -276,6 +322,25 @@ mod tests {
                 let base = Block::from_launch_id(block.launch_id()).unwrap();
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
             }
+        }
+    }
+
+    #[test]
+    fn axe_strip_gives_one_sustained_rasp_after_the_bite() {
+        let mut shapes = std::collections::HashSet::new();
+        for n in 0..8 {
+            let x = render(Impact::Strip, Block::Log, 0.8, n);
+            assert_eq!(x.len(), 7200);
+            assert!(x.iter().all(|f| f.is_finite() && f.abs() < 0.35));
+            for hit in [Impact::Tap, Impact::Till, Impact::Place, Impact::Break] {
+                assert_ne!(x[..1600], render(hit, Block::Log, 0.8, n)[..1600]);
+            }
+            for window in x[1200..4800].as_chunks::<600>().0 {
+                assert!(window.iter().any(|s| s.abs() > 0.02));
+            }
+            assert_eq!(x.first(), Some(&0.));
+            assert_eq!(x.last(), Some(&0.));
+            assert!(shapes.insert(x[3000].to_bits()));
         }
     }
 

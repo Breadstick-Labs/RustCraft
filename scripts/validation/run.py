@@ -104,7 +104,7 @@ def validate_content(cases, items, recipes):
         elif (515 <= item <= 522 or (item == 383 and 121 <= meta <= 124)
               or (item == 373 and meta in (8205, 8269, 16397, 16461))):
             output_meta = {"aquatic_item": meta}
-        elif item in (149, 150):
+        elif 149 <= item <= 158 or (item in (5, 6, 17, 18, 138, 141) and meta >= 3):
             output_meta = {"material": meta}
         else:
             output_meta = meta
@@ -404,6 +404,9 @@ def validate_samples(cases):
               "Cyan Purple Blue Brown Green Red Black").split()
     groups["silk"] += "".join(f" {color}{material}" for color in colors
                               for material in ("StainedGlass", "StainedGlassPane", "StainedGlassPaneWaterlogged"))
+    groups["silk"] += " CrimsonNylium WarpedNylium"
+    groups["silk"] += "".join(f" {vine}{suffix}" for vine in ("WeepingVines", "TwistingVines")
+                              for suffix in ("", "Plant", *range(1, 26)))
     for group, keys in groups.items():
         require(group, cases.get(group, {}).keys(), keys.split())
     validate_families(cases.get("family", {}))
@@ -468,7 +471,8 @@ def validate_samples(cases):
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
     require("ice", cases["ice"].keys(),
-            (f"{world}/{floor}" for world in ("Uplands", "EmeraldHighlands", "MasonVillages", "Nether")
+            (f"{world}/{floor}" for world in ("Uplands", "EmeraldHighlands", "MasonVillages",
+                                             "Woodlands", "WoodlandsWilderness", "Nether", "NetherGroves")
              for floor in ("Stone", "Water", "Air")))
 
     parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch"

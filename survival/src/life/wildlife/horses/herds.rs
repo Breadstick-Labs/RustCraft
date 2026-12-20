@@ -65,7 +65,7 @@ impl Life {
         ] {
             let (x, z) = (x + dx, z + dz);
             let column = w.surface(x, z);
-            if column.biome != Biome::Plains {
+            if !matches!(column.biome, Biome::Plains | Biome::Savanna) {
                 continue;
             }
             let Some(floor) = ((column.height - 5).max(1)..=(column.height + 8).min(126))

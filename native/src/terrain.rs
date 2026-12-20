@@ -96,6 +96,19 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some(direction) = block.timber_axis().or_else(|| block.root_axis()) {
+        return match (direction, axis) {
+            (2, 1) => 3, // Z beams keep vertical bark in the XZ plane
+            (a, b) if a == b => {
+                if positive {
+                    1
+                } else {
+                    2
+                }
+            }
+            _ => 0,
+        };
+    }
     if let Some(facing) = block.glaze_turn() {
         return crate::textures::glaze::turn(facing, axis, positive);
     }
@@ -152,6 +165,12 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
         return pack_tile(tile);
     }
     let block = slab_surface(block);
+    if let Some(tile) = crate::textures::canopy::selector(block, face) {
+        return pack_tile(tile);
+    }
+    if let Some(tile) = crate::textures::timber::selector(block, face) {
+        return pack_tile(tile);
+    }
     if block.launch_id() == 235 {
         return crate::textures::glaze::selector(block, face);
     }
@@ -172,6 +191,16 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     match block.launch_id() {
         0 => return 0,
         149 => return [126, 3, 15][face as usize],
+        154..=158 => {
+            return crate::textures::canopy::ground_source(
+                crate::textures::canopy::selector(block, face).unwrap(),
+            );
+        }
+        17 | 151..=153 => {
+            if let Some(tile) = crate::textures::timber::selector(block, face) {
+                return crate::textures::timber::source(tile);
+            }
+        }
         159 | 172 => return VARIANT_TINT | (82 * 3 + face),
         160 => return VARIANT_TINT | (102 * 3 + face),
         253 => return VARIANT_TINT | (20 * 3 + face),
@@ -256,6 +285,7 @@ pub(crate) const FLEECE: [[u8; 3]; 16] = [
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let wall = block.is_wall();
     let block = slab_surface(masonry_surface(block));
+    let variant = block.variant() as usize;
     let mut rgb = match block {
         // A distant or missing face still identifies the wall material.
         Block::Bricks if wall => [0.66, 0.37, 0.28],
@@ -288,6 +318,13 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
                 ]
             }
             4 | 48 => [0.41, 0.45, 0.44],
+            151..=153 => crate::textures::timber::pigment(block),
+            154 | 155 => [0.29, 0.22, 0.14],
+            156 => [0.25, 0.22, 0.24],
+            157 if variant == 4 => [1., 0.71, 0.35],
+            157 if variant == 1 || variant == 3 => [0.06, 0.50, 0.45],
+            158 if matches!(variant, 1 | 3 | 4 | 6) => [0.01, 0.61, 0.56],
+            157 | 158 => [0.55, 0.08, 0.13],
             5 | 53 | 85 => [0.69, 0.50, 0.28],
             58 if axis == 1 => [0.64, 0.43, 0.18],
             58 => [0.45, 0.27, 0.13],
@@ -322,15 +359,16 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             _ => [0.55, 0.54, 0.50],
         },
     };
-    let variant = block.variant() as usize;
     if variant != 0 {
         rgb = match block.launch_id() {
+            5 | 17 if variant >= 3 => crate::textures::timber::pigment(block),
             5 if variant == 1 => [0.45, 0.29, 0.18],
             5 if variant == 2 => [0.86, 0.76, 0.51],
             26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
                 .map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],
+            6 | 18 if variant >= 3 => crate::textures::canopy::pigment(block),
             18 if variant == 2 => [0.50, 0.66, 0.26],
             18 => [0.19, 0.44, 0.32],
             6 if variant == 2 => [0.42, 0.59, 0.27],
@@ -385,7 +423,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158
     )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -610,7 +648,11 @@ pub fn mesh_column(
                         } else {
                             &mut mesh
                         };
-                        models::append(out, pos, p, block, &read, &field, &mut walls);
+                        if block.propagule() {
+                            foliage(out, pos, p, block, field.sample(p));
+                        } else {
+                            models::append(out, pos, p, block, &read, &field, &mut walls);
+                        }
                         let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();
                         if neighbor.is_water() || visibility::solid(neighbor) {
                             continue;

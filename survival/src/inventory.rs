@@ -131,6 +131,7 @@ pub enum ItemSet {
     Horses,
     Cutters,
     Walls,
+    Fish,
     #[default]
     Current,
 }
@@ -139,17 +140,23 @@ impl ItemSet {
     pub fn supports_horses(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Walls | Self::Cutters | Self::Horses
+            Self::Current | Self::Fish | Self::Walls | Self::Cutters | Self::Horses
         )
     }
 
     pub fn supports_fish(self) -> bool {
+        matches!(self, Self::Current | Self::Fish)
+    }
+
+    pub fn supports_timber(self) -> bool {
         matches!(self, Self::Current)
     }
 
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.timber_item() => false,
+            Self::Fish => true,
             _ if stack.fish_item() => false,
             Self::Walls => true,
             _ if stack.id == 150 => false,
@@ -171,9 +178,14 @@ impl Stack {
             || self.id == 373 && crate::alchemy::breathing_bottle(self.meta)
     }
 
-    // Only new material IDs. Do not relabel older stacks on resave.
+    pub fn timber_item(self) -> bool {
+        matches!(self.id, 151..=158)
+            || matches!(self.id, 5 | 6 | 17 | 18 | 138 | 141) && self.meta >= 3
+    }
+
+    // Keep the historical encoding of old species when resaving their stacks.
     fn guarded_material(self) -> bool {
-        matches!(self.id, 149 | 150)
+        matches!(self.id, 149 | 150) || self.timber_item()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -225,7 +237,9 @@ impl Stack {
     pub fn fuel_ticks(self) -> u16 {
         match (self.id, self.meta) {
             (44, 2) => 150,
-            (138 | 141, 3..) | (35 | 147 | 148 | 171, 16..) => 0,
+            // The two Nether species and unsupported metadata never burn.
+            (5 | 17 | 151..=153, 10..) => 0,
+            (138 | 141, 10..) | (35 | 147 | 148 | 171, 16..) => 0,
             _ => item(self.id).map_or(0, |i| i.fuel),
         }
     }
@@ -244,7 +258,7 @@ impl Stack {
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=150)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 136..=138 | 140..=158)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

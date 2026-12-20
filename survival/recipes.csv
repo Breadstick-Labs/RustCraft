@@ -340,3 +340,95 @@ WL07,shaped,3,2,150:6:6,Red Nether Brick Wall,134:0:1 | 134:0:1 | 134:0:1 / 134:
 WL08,shaped,3,2,150:7:6,Sandstone Wall,24:0:1 | 24:0:1 | 24:0:1 / 24:0:1 | 24:0:1 | 24:0:1,Sandstone | Sandstone | Sandstone / Sandstone | Sandstone | Sandstone
 WL09,shaped,3,2,150:8:6,Stone Brick Wall,98:0:1 | 98:0:1 | 98:0:1 / 98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks / Stone Bricks | Stone Bricks | Stone Bricks
 SH01,furnace,,,517:0:1,Cooked Salmon,516:0:1,Raw Salmon
+LG001,shaped,1,1,5:3:4,Jungle Planks,17:3:1,Jungle Log
+LG002,shaped,1,1,5:4:4,Acacia Planks,17:4:1,Acacia Log
+LG003,shaped,1,1,5:5:4,Dark Oak Planks,17:5:1,Dark Oak Log
+LG004,shaped,1,1,5:6:4,Mangrove Planks,17:6:1,Mangrove Log
+LG005,shaped,1,1,5:7:4,Cherry Planks,17:7:1,Cherry Log
+LG006,shaped,1,1,5:8:4,Pale Oak Planks,17:8:1,Pale Oak Log
+LG007,shaped,1,1,5:9:4,Poplar Planks,17:9:1,Poplar Log
+LG008,shaped,1,1,5:10:4,Crimson Planks,17:10:1,Crimson Stem
+LG009,shaped,1,1,5:11:4,Warped Planks,17:11:1,Warped Stem
+LG010,shaped,1,1,5:0:4,Oak Planks,151:0:1,Stripped Oak Log
+LG011,shaped,1,1,5:1:4,Spruce Planks,151:1:1,Stripped Spruce Log
+LG012,shaped,1,1,5:2:4,Birch Planks,151:2:1,Stripped Birch Log
+LG013,shaped,1,1,5:3:4,Jungle Planks,151:3:1,Stripped Jungle Log
+LG014,shaped,1,1,5:4:4,Acacia Planks,151:4:1,Stripped Acacia Log
+LG015,shaped,1,1,5:5:4,Dark Oak Planks,151:5:1,Stripped Dark Oak Log
+LG016,shaped,1,1,5:6:4,Mangrove Planks,151:6:1,Stripped Mangrove Log
+LG017,shaped,1,1,5:7:4,Cherry Planks,151:7:1,Stripped Cherry Log
+LG018,shaped,1,1,5:8:4,Pale Oak Planks,151:8:1,Stripped Pale Oak Log
+LG019,shaped,1,1,5:9:4,Poplar Planks,151:9:1,Stripped Poplar Log
+LG020,shaped,1,1,5:10:4,Crimson Planks,151:10:1,Stripped Crimson Stem
+LG021,shaped,1,1,5:11:4,Warped Planks,151:11:1,Stripped Warped Stem
+LG022,shaped,1,1,5:0:4,Oak Planks,152:0:1,Oak Wood
+LG023,shaped,1,1,5:1:4,Spruce Planks,152:1:1,Spruce Wood
+LG024,shaped,1,1,5:2:4,Birch Planks,152:2:1,Birch Wood
+LG025,shaped,1,1,5:3:4,Jungle Planks,152:3:1,Jungle Wood
+LG026,shaped,1,1,5:4:4,Acacia Planks,152:4:1,Acacia Wood
+LG027,shaped,1,1,5:5:4,Dark Oak Planks,152:5:1,Dark Oak Wood
+LG028,shaped,1,1,5:6:4,Mangrove Planks,152:6:1,Mangrove Wood
+LG029,shaped,1,1,5:7:4,Cherry Planks,152:7:1,Cherry Wood
+LG030,shaped,1,1,5:8:4,Pale Oak Planks,152:8:1,Pale Oak Wood
+LG031,shaped,1,1,5:9:4,Poplar Planks,152:9:1,Poplar Wood
+LG032,shaped,1,1,5:10:4,Crimson Planks,152:10:1,Crimson Hyphae
+LG033,shaped,1,1,5:11:4,Warped Planks,152:11:1,Warped Hyphae
+LG034,shaped,1,1,5:0:4,Oak Planks,153:0:1,Stripped Oak Wood
+LG035,shaped,1,1,5:1:4,Spruce Planks,153:1:1,Stripped Spruce Wood
+LG036,shaped,1,1,5:2:4,Birch Planks,153:2:1,Stripped Birch Wood
+LG037,shaped,1,1,5:3:4,Jungle Planks,153:3:1,Stripped Jungle Wood
+LG038,shaped,1,1,5:4:4,Acacia Planks,153:4:1,Stripped Acacia Wood
+LG039,shaped,1,1,5:5:4,Dark Oak Planks,153:5:1,Stripped Dark Oak Wood
+LG040,shaped,1,1,5:6:4,Mangrove Planks,153:6:1,Stripped Mangrove Wood
+LG041,shaped,1,1,5:7:4,Cherry Planks,153:7:1,Stripped Cherry Wood
+LG042,shaped,1,1,5:8:4,Pale Oak Planks,153:8:1,Stripped Pale Oak Wood
+LG043,shaped,1,1,5:9:4,Poplar Planks,153:9:1,Stripped Poplar Wood
+LG044,shaped,1,1,5:10:4,Crimson Planks,153:10:1,Stripped Crimson Hyphae
+LG045,shaped,1,1,5:11:4,Warped Planks,153:11:1,Stripped Warped Hyphae
+LG046,shaped,2,2,152:0:3,Oak Wood,17:0:1 | 17:0:1 / 17:0:1 | 17:0:1,Oak Log | Oak Log / Oak Log | Oak Log
+LG047,shaped,2,2,152:1:3,Spruce Wood,17:1:1 | 17:1:1 / 17:1:1 | 17:1:1,Spruce Log | Spruce Log / Spruce Log | Spruce Log
+LG048,shaped,2,2,152:2:3,Birch Wood,17:2:1 | 17:2:1 / 17:2:1 | 17:2:1,Birch Log | Birch Log / Birch Log | Birch Log
+LG049,shaped,2,2,152:3:3,Jungle Wood,17:3:1 | 17:3:1 / 17:3:1 | 17:3:1,Jungle Log | Jungle Log / Jungle Log | Jungle Log
+LG050,shaped,2,2,152:4:3,Acacia Wood,17:4:1 | 17:4:1 / 17:4:1 | 17:4:1,Acacia Log | Acacia Log / Acacia Log | Acacia Log
+LG051,shaped,2,2,152:5:3,Dark Oak Wood,17:5:1 | 17:5:1 / 17:5:1 | 17:5:1,Dark Oak Log | Dark Oak Log / Dark Oak Log | Dark Oak Log
+LG052,shaped,2,2,152:6:3,Mangrove Wood,17:6:1 | 17:6:1 / 17:6:1 | 17:6:1,Mangrove Log | Mangrove Log / Mangrove Log | Mangrove Log
+LG053,shaped,2,2,152:7:3,Cherry Wood,17:7:1 | 17:7:1 / 17:7:1 | 17:7:1,Cherry Log | Cherry Log / Cherry Log | Cherry Log
+LG054,shaped,2,2,152:8:3,Pale Oak Wood,17:8:1 | 17:8:1 / 17:8:1 | 17:8:1,Pale Oak Log | Pale Oak Log / Pale Oak Log | Pale Oak Log
+LG055,shaped,2,2,152:9:3,Poplar Wood,17:9:1 | 17:9:1 / 17:9:1 | 17:9:1,Poplar Log | Poplar Log / Poplar Log | Poplar Log
+LG056,shaped,2,2,152:10:3,Crimson Hyphae,17:10:1 | 17:10:1 / 17:10:1 | 17:10:1,Crimson Stem | Crimson Stem / Crimson Stem | Crimson Stem
+LG057,shaped,2,2,152:11:3,Warped Hyphae,17:11:1 | 17:11:1 / 17:11:1 | 17:11:1,Warped Stem | Warped Stem / Warped Stem | Warped Stem
+LG058,shaped,2,2,153:0:3,Stripped Oak Wood,151:0:1 | 151:0:1 / 151:0:1 | 151:0:1,Stripped Oak Log | Stripped Oak Log / Stripped Oak Log | Stripped Oak Log
+LG059,shaped,2,2,153:1:3,Stripped Spruce Wood,151:1:1 | 151:1:1 / 151:1:1 | 151:1:1,Stripped Spruce Log | Stripped Spruce Log / Stripped Spruce Log | Stripped Spruce Log
+LG060,shaped,2,2,153:2:3,Stripped Birch Wood,151:2:1 | 151:2:1 / 151:2:1 | 151:2:1,Stripped Birch Log | Stripped Birch Log / Stripped Birch Log | Stripped Birch Log
+LG061,shaped,2,2,153:3:3,Stripped Jungle Wood,151:3:1 | 151:3:1 / 151:3:1 | 151:3:1,Stripped Jungle Log | Stripped Jungle Log / Stripped Jungle Log | Stripped Jungle Log
+LG062,shaped,2,2,153:4:3,Stripped Acacia Wood,151:4:1 | 151:4:1 / 151:4:1 | 151:4:1,Stripped Acacia Log | Stripped Acacia Log / Stripped Acacia Log | Stripped Acacia Log
+LG063,shaped,2,2,153:5:3,Stripped Dark Oak Wood,151:5:1 | 151:5:1 / 151:5:1 | 151:5:1,Stripped Dark Oak Log | Stripped Dark Oak Log / Stripped Dark Oak Log | Stripped Dark Oak Log
+LG064,shaped,2,2,153:6:3,Stripped Mangrove Wood,151:6:1 | 151:6:1 / 151:6:1 | 151:6:1,Stripped Mangrove Log | Stripped Mangrove Log / Stripped Mangrove Log | Stripped Mangrove Log
+LG065,shaped,2,2,153:7:3,Stripped Cherry Wood,151:7:1 | 151:7:1 / 151:7:1 | 151:7:1,Stripped Cherry Log | Stripped Cherry Log / Stripped Cherry Log | Stripped Cherry Log
+LG066,shaped,2,2,153:8:3,Stripped Pale Oak Wood,151:8:1 | 151:8:1 / 151:8:1 | 151:8:1,Stripped Pale Oak Log | Stripped Pale Oak Log / Stripped Pale Oak Log | Stripped Pale Oak Log
+LG067,shaped,2,2,153:9:3,Stripped Poplar Wood,151:9:1 | 151:9:1 / 151:9:1 | 151:9:1,Stripped Poplar Log | Stripped Poplar Log / Stripped Poplar Log | Stripped Poplar Log
+LG068,shaped,2,2,153:10:3,Stripped Crimson Hyphae,151:10:1 | 151:10:1 / 151:10:1 | 151:10:1,Stripped Crimson Stem | Stripped Crimson Stem / Stripped Crimson Stem | Stripped Crimson Stem
+LG069,shaped,2,2,153:11:3,Stripped Warped Hyphae,151:11:1 | 151:11:1 / 151:11:1 | 151:11:1,Stripped Warped Stem | Stripped Warped Stem / Stripped Warped Stem | Stripped Warped Stem
+LG070,furnace,,,263:1:1,Charcoal,151:-1:1,Stripped Log
+LG071,furnace,,,263:1:1,Charcoal,152:-1:1,Wood
+LG072,furnace,,,263:1:1,Charcoal,153:-1:1,Stripped Wood
+MG001,shapeless,,,155:0:1,Muddy Mangrove Roots,156:0:1 + 154:0:1,Mud + Mangrove Roots
+NW001,shaped,3,3,157:2:1,Nether Wart Block,372:0:1 | 372:0:1 | 372:0:1 / 372:0:1 | 372:0:1 | 372:0:1 / 372:0:1 | 372:0:1 | 372:0:1,Nether Wart | Nether Wart | Nether Wart / Nether Wart | Nether Wart | Nether Wart / Nether Wart | Nether Wart | Nether Wart
+WTS03,shaped,3,1,138:3:6,Jungle Slab,5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | Jungle Planks | Jungle Planks
+WTT03,shaped,3,3,141:3:4,Jungle Stairs,5:3:1 | - | - / 5:3:1 | 5:3:1 | - / 5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | _ | _ / Jungle Planks | Jungle Planks | _ / Jungle Planks | Jungle Planks | Jungle Planks
+WTS04,shaped,3,1,138:4:6,Acacia Slab,5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | Acacia Planks | Acacia Planks
+WTT04,shaped,3,3,141:4:4,Acacia Stairs,5:4:1 | - | - / 5:4:1 | 5:4:1 | - / 5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | _ | _ / Acacia Planks | Acacia Planks | _ / Acacia Planks | Acacia Planks | Acacia Planks
+WTS05,shaped,3,1,138:5:6,Dark Oak Slab,5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+WTT05,shaped,3,3,141:5:4,Dark Oak Stairs,5:5:1 | - | - / 5:5:1 | 5:5:1 | - / 5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | _ | _ / Dark Oak Planks | Dark Oak Planks | _ / Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+WTS06,shaped,3,1,138:6:6,Mangrove Slab,5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | Mangrove Planks | Mangrove Planks
+WTT06,shaped,3,3,141:6:4,Mangrove Stairs,5:6:1 | - | - / 5:6:1 | 5:6:1 | - / 5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | _ | _ / Mangrove Planks | Mangrove Planks | _ / Mangrove Planks | Mangrove Planks | Mangrove Planks
+WTS07,shaped,3,1,138:7:6,Cherry Slab,5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | Cherry Planks | Cherry Planks
+WTT07,shaped,3,3,141:7:4,Cherry Stairs,5:7:1 | - | - / 5:7:1 | 5:7:1 | - / 5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | _ | _ / Cherry Planks | Cherry Planks | _ / Cherry Planks | Cherry Planks | Cherry Planks
+WTS08,shaped,3,1,138:8:6,Pale Oak Slab,5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+WTT08,shaped,3,3,141:8:4,Pale Oak Stairs,5:8:1 | - | - / 5:8:1 | 5:8:1 | - / 5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | _ | _ / Pale Oak Planks | Pale Oak Planks | _ / Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+WTS09,shaped,3,1,138:9:6,Poplar Slab,5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | Poplar Planks | Poplar Planks
+WTT09,shaped,3,3,141:9:4,Poplar Stairs,5:9:1 | - | - / 5:9:1 | 5:9:1 | - / 5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | _ | _ / Poplar Planks | Poplar Planks | _ / Poplar Planks | Poplar Planks | Poplar Planks
+WTS10,shaped,3,1,138:10:6,Crimson Slab,5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | Crimson Planks | Crimson Planks
+WTT10,shaped,3,3,141:10:4,Crimson Stairs,5:10:1 | - | - / 5:10:1 | 5:10:1 | - / 5:10:1 | 5:10:1 | 5:10:1,Crimson Planks | _ | _ / Crimson Planks | Crimson Planks | _ / Crimson Planks | Crimson Planks | Crimson Planks
+WTS11,shaped,3,1,138:11:6,Warped Slab,5:11:1 | 5:11:1 | 5:11:1,Warped Planks | Warped Planks | Warped Planks
+WTT11,shaped,3,3,141:11:4,Warped Stairs,5:11:1 | - | - / 5:11:1 | 5:11:1 | - / 5:11:1 | 5:11:1 | 5:11:1,Warped Planks | _ | _ / Warped Planks | Warped Planks | _ / Warped Planks | Warped Planks | Warped Planks

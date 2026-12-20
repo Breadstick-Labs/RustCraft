@@ -342,3 +342,176 @@ fn swamp_oaks_hang_from_leaves_without_replacing_ground_cover() {
     assert!(env.grow_tree(&mut w, 0, [0, 110, 0], Sapling, Default::default()));
     assert_eq!(w.get(2, 110, 0), Air);
 }
+
+#[test]
+fn jungle_saplings_are_rarer_and_autumn_colors_replant_one_kind() {
+    for rank in 0..=3 {
+        let mut seed_count = [0; 12];
+        let mut apples = [0; 12];
+        for meta in 0..12 {
+            let tree = Block::from_item(18, meta).unwrap();
+            for t in 0..10_000 {
+                for s in harvest_leaves(77, t, ROOT, tree, rank) {
+                    assert!(s.valid());
+                    match s.id {
+                        6 => {
+                            assert_eq!(s.meta, meta.min(9));
+                            seed_count[meta as usize] += 1;
+                        }
+                        260 => apples[meta as usize] += 1,
+                        280 => assert!(s.count <= 2),
+                        _ => panic!("unexpected leaf drop {s:?}"),
+                    }
+                }
+            }
+        }
+        assert!(seed_count[3] > 0 && seed_count[3] < seed_count[0]);
+        assert_eq!(seed_count[6], 0);
+        assert_eq!(&seed_count[9..], &[seed_count[0]; 3]);
+        assert!(apples[0] > 0 && apples[0] == apples[5]);
+        assert!(
+            apples
+                .iter()
+                .enumerate()
+                .all(|(i, n)| matches!(i, 0 | 5) || *n == 0)
+        );
+    }
+}
+
+fn plant_square(w: &mut World, b: Block) -> [Cell; 4] {
+    let roots = [ROOT, [15, 110, 1], [16, 110, 0], [16, 110, 1]];
+    for [x, y, z] in roots {
+        w.set(x, y - 1, z, Grass);
+        w.set(x, y, z, b);
+    }
+    roots
+}
+
+#[test]
+fn giant_trees_reserve_the_whole_square_before_changing_any_sapling() {
+    for (sapling, log, clearance) in [
+        (DarkOakSapling, DarkOakLog, 7),
+        (PaleOakSapling, PaleOakLog, 7),
+        (SpruceSapling, SpruceLog, 14),
+        (JungleSapling, JungleLog, 11),
+    ] {
+        let mut w = World::with_generator(53, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Grass);
+        w.set(15, 110, 0, sapling);
+        if clearance == 7 {
+            assert!(!env.grow_tree(&mut w, 0, ROOT, sapling, Default::default()));
+        }
+        let roots = plant_square(&mut w, sapling);
+        w.set(14, 110 + clearance, -1, Glass);
+        for p in roots {
+            assert!(!env.grow_tree(&mut w, 2, p, sapling, Default::default()));
+        }
+        w.set(14, 110 + clearance, -1, Air);
+        w.set(16, 109, 0, Stone);
+        assert!(!env.grow_tree(&mut w, 3, roots[3], sapling, Default::default()));
+        w.set(16, 109, 0, Grass);
+        if clearance > 7 {
+            w.set(14, 110, -1, Torch);
+            assert!(!env.grow_tree(&mut w, 5, roots[1], sapling, Default::default()));
+            w.set(14, 110, -1, Air);
+        }
+        let visitor = FarmOccupants {
+            user: Some([16.5, 112., 1.5]),
+            ..Default::default()
+        };
+        assert!(!env.grow_tree(&mut w, 4, ROOT, sapling, visitor));
+        assert!(env.take_changes().is_empty());
+        for p in roots {
+            assert_eq!(get(&mut w, p), sapling);
+            assert_eq!(get(&mut w, add(p, DOWN)), Grass);
+        }
+        assert!(env.grow_tree(&mut w, 5, roots[3], sapling, Default::default()));
+        reload(&mut w, &mut env);
+        for p in roots {
+            assert_eq!(get(&mut w, p), log);
+            assert_eq!(get(&mut w, add(p, DOWN)), Dirt);
+            assert_eq!(get(&mut w, add(p, [0, clearance - 3, 0])), log);
+        }
+    }
+}
+
+#[test]
+fn jungle_acacia_cherry_and_autumn_crowns_survive_leaf_decay() {
+    let mut found = BTreeSet::new();
+    for (tree, r, h) in [
+        (JungleSapling, 1, 5),
+        (AcaciaSapling, 2, 6),
+        (CherrySapling, 2, 8),
+        (PoplarSapling, 1, 7),
+    ] {
+        for t in 0..if tree == PoplarSapling { 18 } else { 2 } {
+            let mut w = World::with_generator(90, Generator::End);
+            let mut env = Environment::default();
+            w.set(15, 109, 0, Dirt);
+            w.set(15, 110, 0, tree);
+            w.set(15 - r, 110 + h, -r, Glass);
+            assert!(
+                !env.grow_tree(&mut w, t, ROOT, tree, Default::default()),
+                "{tree:?}"
+            );
+            w.set(15 - r, 110 + h, -r, Air);
+            assert!(env.grow_tree(&mut w, t, ROOT, tree, Default::default()));
+            let mut colors = BTreeSet::new();
+            for q in env.take_changes() {
+                let b = get(&mut w, q);
+                if b.natural_leaves() {
+                    assert!(supported_leaf(&mut w, q), "{b:?} at {q:?}");
+                    colors.insert(b.variant());
+                }
+            }
+            assert_eq!(colors.len(), 1);
+            let shade = *colors.first().unwrap();
+            if tree == PoplarSapling {
+                found.insert(shade);
+            } else {
+                assert_eq!(shade, tree.variant());
+            }
+        }
+    }
+    assert_eq!(found, BTreeSet::from([9, 10, 11]));
+}
+
+#[test]
+fn mangroves_need_a_root_landing_and_hanging_sprouts_mature_before_harvest() {
+    let mut w = World::with_generator(54, Generator::End);
+    let mut env = Environment::default();
+    w.set(15, 109, 0, Clay);
+    w.set(15, 110, 0, MangrovePropagule);
+    assert!(!env.grow_tree(&mut w, 42, ROOT, MangrovePropagule, Default::default()));
+    assert!(env.take_changes().is_empty());
+    assert!(MangrovePropagule.can_waterlog());
+    w.set(16, 109, 0, Dirt);
+    assert!(env.grow_tree(&mut w, 42, ROOT, MangrovePropagule, Default::default()));
+    assert_eq!(get(&mut w, ROOT), MangroveLog);
+    for age in 0..=4 {
+        let p = [24, 110, age * 3];
+        w.set(24, 111, age * 3, PlacedMangroveLeaves);
+        assert!(env.fertilize(&mut w, add(p, UP)));
+        for _ in 0..age {
+            assert!(env.fertilize(&mut w, p));
+        }
+        reload(&mut w, &mut env);
+        let sprout = get(&mut w, p);
+        assert_eq!((sprout.launch_id(), sprout.variant()), (6, 6));
+        assert!(!env.grow_tree(&mut w, 1, p, sprout, Default::default()));
+        w.set(p[0], 111, p[2], Air);
+        assert!(!plant_supported(&mut w, p, sprout));
+        env.uproot(&mut w, 42, p, sprout);
+        assert_eq!(get(&mut w, p), Air);
+        assert_eq!(env.detached.len(), usize::from(age == 4));
+    }
+    assert_eq!(
+        env.detached[0].1,
+        Stack {
+            id: 6,
+            meta: 6,
+            count: 1
+        }
+    );
+}

@@ -196,6 +196,22 @@ impl Block {
         self
     }
     pub fn attached(self, offset: [i32; 3]) -> Option<Self> {
+        if let Some(axis) = offset.iter().position(|&d| d != 0)
+            && self.root_axis().is_some()
+        {
+            return Some(
+                [
+                    Self::MuddyMangroveRootsX,
+                    Self::MuddyMangroveRoots,
+                    Self::MuddyMangroveRootsZ,
+                ][axis],
+            );
+        }
+        if let Some(axis) = offset.iter().position(|&d| d != 0)
+            && let Some(pillar) = self.along(axis)
+        {
+            return Some(pillar);
+        }
         if self.launch_id() == 50 && offset == [0, -1, 0] {
             return Some(Self::Torch);
         }

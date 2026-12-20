@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 462);
+    assert_eq!(RECIPES.len(), 551);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -45,7 +45,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 41);
+    assert_eq!(SMELTING.len(), 44);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),
@@ -142,7 +142,7 @@ fn each_log_makes_four_matching_planks_without_mixing_inventory_stacks() {
     let saved = serde_json::to_vec(&pack).unwrap();
     assert_eq!(serde_json::from_slice::<Inventory>(&saved).unwrap(), pack);
     let mut grid = CraftGrid::default();
-    grid.slots[0] = Some(stack(17, 3, 1));
+    grid.slots[0] = Some(stack(17, 12, 1));
     assert_eq!(grid.result(true), None);
 }
 
@@ -155,8 +155,12 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             continue;
         }
         uses += 1;
-        // Each base-three digit selects the species of one occupied plank cell.
-        for mut species in 0..3u16.pow(boards as u32) {
+        // Exhaust the original three-species combinations and cover every
+        // added species both on its own and mixed with each other species.
+        let original = (0..3u16.pow(boards as u32)).map(|n| (n, None));
+        let added = (3..12).flat_map(|a| (0..12).map(move |b| (0, Some([a, b]))));
+        for (mut species, pair) in original.chain(added) {
+            let mut n = 0;
             let mut grid = CraftGrid::default();
             let width = usize::from(recipe.width);
             for (i, &(id, meta)) in recipe.inputs.iter().enumerate() {
@@ -170,7 +174,8 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                     } else {
                         assert_eq!(meta, -1);
                     }
-                    let tree = species % 3;
+                    let tree = pair.map_or(species % 3, |paired| paired[n % 2]);
+                    n += 1;
                     species /= 3;
                     tree
                 } else {
@@ -203,5 +208,5 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 45);
+    assert_eq!(uses, 63);
 }

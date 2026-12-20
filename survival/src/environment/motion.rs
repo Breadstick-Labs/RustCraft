@@ -79,7 +79,7 @@ impl Environment {
     pub(crate) fn clear_landing(w: &mut World, avatar: &mut player::Player) -> bool {
         use rustcraft_voxel::machines::PressureBody;
         let can_bury = |b: Block| loose(b) || b.launch_id() == 251;
-        let tree = |b: Block| b.launch_id() == 17 || b.natural_leaves();
+        let tree = |b: Block| matches!(b.launch_id(), 17 | 151..=153) || b.natural_leaves();
         let Some((hit, block)) = player::occupied_cells(avatar.feet).find_map(|p| {
             let b = w.edited_block(p)?;
             let dry_plot =

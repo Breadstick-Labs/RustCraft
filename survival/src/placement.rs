@@ -222,7 +222,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=150 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
+        1..=138 | 140..=160 | 171 | 172 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -258,7 +258,7 @@ pub(crate) fn prepare(
         offset
     };
     let b = b.facing(direction).attached(offset)?.placed();
-    let b = if b.launch_id() == 160 {
+    let b = if b.can_waterlog() {
         b.with_waterlogged(w.get(at[0], at[1], at[2]) == Block::Water)
     } else {
         b

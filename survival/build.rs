@@ -84,7 +84,7 @@ fn main() {
         if kind == "furnace" {
             let (id, meta, count) = token(raw_inputs);
             assert_eq!(count, 1, "Furnaces consume one input");
-            writeln!(furnace, "(Ingredient::new({id}, {meta}), {output}),").unwrap();
+            writeln!(furnace, "(Ingredient::smelting({id}, {meta}), {output}),").unwrap();
             continue;
         }
         let (width, height) = match kind {

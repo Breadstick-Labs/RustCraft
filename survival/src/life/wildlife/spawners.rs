@@ -181,7 +181,7 @@ impl Life {
         if b.is_fluid() {
             return false;
         }
-        let sky = if w.generator() == Generator::Nether {
+        let sky = if w.generator().is_nether() {
             0
         } else {
             (self.daylight() * 15.).round() as u8

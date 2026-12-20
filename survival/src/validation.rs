@@ -22,7 +22,7 @@ use std::fmt::Display;
 
 pub(crate) fn smelt_key(input: crate::Ingredient) -> String {
     let stack = input.stack;
-    if input == crate::Ingredient::any(stack.id) {
+    if input == crate::Ingredient::smelting(stack.id, -1) {
         stack.id.to_string()
     } else {
         format!("{}:{}", stack.id, stack.meta)

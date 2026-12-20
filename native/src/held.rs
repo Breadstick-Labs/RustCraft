@@ -452,7 +452,7 @@ mod tests {
             attach(&mut mesh, &peer, Quat::IDENTITY, arm, crouch);
             positions(mesh)
         };
-        for (id, count) in [(137, 8), (138, 3), (145, 16), (147, 16)] {
+        for (id, count) in [(137, 8), (138, 12), (145, 16), (147, 16)] {
             for meta in 0..count {
                 let stack = Some(Stack {
                     meta,
@@ -663,7 +663,7 @@ mod tests {
                 assert!(top.y < 0.865, "{name} at {aspect} too low at {top:?}");
             }
         }
-        assert_eq!(count, 49);
+        assert_eq!(count, 58);
     }
 
     #[test]

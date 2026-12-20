@@ -122,10 +122,8 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
     ]
     .map(|(x, z)| ChunkPos { x, z });
     for seed in [15, 64, 9472, u64::MAX, 0] {
-        for (structures, generator) in [
-            (true, Generator::MasonVillages),
-            (false, Generator::EmeraldHighlandsWilderness),
-        ] {
+        for (structures, generator) in [(true, Generator::CURRENT), (false, Generator::WILDERNESS)]
+        {
             let mut solo = World::with_generator(seed, generator);
             let first: BTreeMap<_, _> = positions
                 .iter()

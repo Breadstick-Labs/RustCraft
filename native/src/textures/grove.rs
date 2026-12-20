@@ -167,7 +167,7 @@ const BARK: Tile = Tile {
 };
 
 const PINE: Tile = Tile {
-    colors: &[0x372722, 0x462f29, 0x573a2e, 0x6a4533, 0x7c533b, 0x8d5e3e],
+    colors: &[0x26190f, 0x362315, 0x402b17, 0x51351d, 0x604024, 0x774e2b],
     rows: &[
         b"3124133112113022",
         b"3123133112212132",
@@ -190,7 +190,7 @@ const PINE: Tile = Tile {
 
 const PAPER: Tile = Tile {
     colors: &[
-        0x372e28, 0x4a3d35, 0x7a6a59, 0xad9d82, 0xc9bd9e, 0xdcd3b9, 0xece3c9,
+        0x292524, 0x383331, 0x69635f, 0x979591, 0xc0bfba, 0xdddcd7, 0xefeee9,
     ],
     rows: &[
         b"5555444555566556",
@@ -239,14 +239,14 @@ const GROWTH: Tile = Tile {
 
 const SPRUCE_CUT: Tile = Tile {
     colors: &[
-        0x382722, 0x54372b, 0x76442d, 0x845132, 0x9f683d, 0xb47b47, 0xce9454,
+        0x271b11, 0x422914, 0x59351b, 0x644625, 0x7c582e, 0x906539, 0xab804f,
     ],
     ..GROWTH
 };
 
 const BIRCH_CUT: Tile = Tile {
     colors: &[
-        0x645648, 0xded5ba, 0xa78353, 0xb98e58, 0xd9b37b, 0xe9cb93, 0xf9dfa5,
+        0x625b54, 0xe2e0da, 0x9f8c61, 0xb4a064, 0xc7b576, 0xd8c988, 0xebdf9d,
     ],
     ..GROWTH
 };

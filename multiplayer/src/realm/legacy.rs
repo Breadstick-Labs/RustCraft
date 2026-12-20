@@ -35,13 +35,40 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// The earliest protocol 24 readers only know dry, lower stairs and slabs.
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    // Old worlds can acquire new species through placement, growth or
+    // feeding netherrack. Only the recipient's exported patch is projected.
+    if !items.supports_timber()
+        && (Block::StrippedOakLog.state_id()..=Block::TwistingVines25.state_id())
+            .contains(&block.state_id())
+    {
+        return Some(match block.launch_id() {
+            5 => Block::Planks,
+            6 if block.is_waterlogged() => Block::Water,
+            6 => Block::Sapling,
+            17 if block.variant() == 1 => Block::SpruceLog,
+            17 if block.variant() == 2 => Block::BirchLog,
+            17 | 151..=153 => Block::Log,
+            18 | 154 => Block::Leaves,
+            155 => Block::Dirt,
+            156 => Block::SoulSand,
+            157 if block == Block::Shroomlight => Block::Glowstone,
+            157 => Block::Netherrack,
+            158 if block.nether_vine() != 0 => Block::Vines,
+            158 => Block::TallGrass,
+            _ => return None,
+        });
+    }
     let old = items == ItemSet::Original;
+    let newer_wood =
+        matches!(block.launch_id(), 138 | 141) && block.variant() >= 3 && !items.supports_timber();
     match block.launch_id() {
         142..=144 if old => Some(Block::Stone),
         // Old readers know the original one-cell bed. It shares the saw's
         // solid 9/16 height. Never run a bed action against this placeholder.
         149 if !items.allows(Stack::one(149)) => Some(Block::Bed),
-        145 | 147 if !items.allows(Stack::one(145)) => {
+        138 | 145 | 147
+            if newer_wood || (block.launch_id() >= 145 && !items.allows(Stack::one(145))) =>
+        {
             let slab = if block.is_double_slab() {
                 Block::DoubleSlab
             } else if block.is_upper_slab() {
@@ -54,7 +81,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             };
             Some(slab.with_waterlogged(!old && block.is_waterlogged()))
         }
-        146 | 148 if !items.allows(Stack::one(146)) => {
+        141 | 146 | 148
+            if newer_wood || (block.launch_id() >= 145 && !items.allows(Stack::one(145))) =>
+        {
             let step = block.stair()?;
             if old && step.upper {
                 return Some(Block::Stone);
@@ -78,6 +107,10 @@ impl Realm {
         ensure!(
             !self.settings().generator.has_mason_houses() || items.allows(Stack::one(149)),
             "Update RustCraft to join. This world requires stonecutter support."
+        );
+        ensure!(
+            items.supports_timber() || !self.settings().generator.has_woodlands(),
+            "Update RustCraft to join. This world requires woodland support."
         );
         // A fence cannot represent a wall's wider center, lowered gates
         // or contained source. Check all dimensions, including unloaded
@@ -140,11 +173,11 @@ pub(super) fn action(
         Dismount | HorseSlot { .. } => items.supports_horses(),
         PickBlock => !protected,
         Cut(cut) => items.allows(Stack::one(149)) && items.allows(cut.result),
-        Use | RepeatUse | Attack if !items.allows(Stack::one(149)) => {
+        Use | RepeatUse | Attack if !items.supports_timber() => {
             !aim.hit.is_some_and(|(cell, _)| {
                 world
                     .loaded_block(cell)
-                    .is_some_and(|b| b.launch_id() == 149)
+                    .is_some_and(|b| proxy(b, items).is_some())
             })
         }
         CreativeSlot(i)
@@ -259,7 +292,9 @@ fn every_colored_shape_projects_to_a_readable_state_without_losing_a_supported_h
 {
     let mut count = 0;
     for &b in Block::ALL {
-        if !(145..=148).contains(&b.launch_id()) {
+        if !(145..=148).contains(&b.launch_id())
+            && !(matches!(b.launch_id(), 138 | 141) && b.variant() >= 3)
+        {
             continue;
         }
         count += 1;
@@ -284,5 +319,19 @@ fn every_colored_shape_projects_to_a_readable_state_without_losing_a_supported_h
             assert_eq!(shown.is_double_slab(), b.is_double_slab());
         }
     }
-    assert_eq!(count, 672);
+    assert_eq!(count, 672 + 9 * 21);
+}
+
+#[test]
+fn every_woodland_edit_has_a_readable_previous_view() {
+    for b in Block::ALL.iter().copied().filter(|b| {
+        (Block::StrippedOakLog.state_id()..=Block::TwistingVines25.state_id())
+            .contains(&b.state_id())
+    }) {
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        let displayed = proxy(b, ItemSet::Fish).unwrap_or_else(|| panic!("{b:?}"));
+        assert!(displayed.state_id() < Block::StrippedOakLog.state_id());
+        assert_eq!(b.is_solid(), displayed.is_solid(), "{b:?}");
+        assert_eq!(proxy(displayed, ItemSet::Fish), None);
+    }
 }

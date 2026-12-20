@@ -3,6 +3,7 @@
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::VecDeque;
+mod fungi;
 
 const UP: Cell = [0, 1, 0];
 const DOWN: Cell = [0, -1, 0];
@@ -39,14 +40,31 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                     !side.is_solid() && !matches!(side, Block::Lava | Block::FlowingLava)
                 })
         }
-        Block::Sapling
-        | Block::BirchSapling
-        | Block::SpruceSapling
-        | Block::Flower
-        | Block::Rose
-        | Block::TallGrass
-        | Block::GrassTuft
-        | Block::Fern => garden_soil(get(w, soil)),
+        b if b.nether_vine() != 0 => {
+            let anchor = get(w, add(p, [0, -b.nether_vine(), 0]));
+            anchor.nether_vine() == b.nether_vine()
+                || (full_support(anchor) && rustcraft_voxel::lighting::opacity(anchor) == 15)
+        }
+        b if b.launch_id() == 158 => {
+            let ground = get(w, soil);
+            ground.nylium()
+                || garden_soil(ground)
+                || ground == Block::Mud
+                || ground.root_axis().is_some()
+        }
+        b if b.hanging_propagule().is_some() => matches!(
+            get(w, add(p, UP)),
+            Block::MangroveLeaves | Block::PlacedMangroveLeaves
+        ),
+        b if b.launch_id() == 6 => {
+            let ground = get(w, soil);
+            garden_soil(ground)
+                || b.propagule()
+                    && (matches!(ground, Block::Clay | Block::Mud) || ground.root_axis().is_some())
+        }
+        Block::Flower | Block::Rose | Block::TallGrass | Block::GrassTuft | Block::Fern => {
+            garden_soil(get(w, soil))
+        }
         Block::DeadBush => get(w, soil) == Block::Sand || garden_soil(get(w, soil)),
         Block::LilyPad => matches!(get(w, soil), Block::Water | Block::Ice),
         Block::Vines => {
@@ -62,7 +80,9 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             } else {
                 0
             };
-            floor == Block::Mycelium || full_support(floor) && w.light_at(p, sky) < 13
+            floor.nylium()
+                || floor == Block::Mycelium
+                || full_support(floor) && w.light_at(p, sky) < 13
         }
         b if matches!(b.launch_id(), 59 | 104 | 105) => get(w, soil) == Block::Farmland,
         Block::NetherWart => get(w, soil) == Block::SoulSand,
@@ -147,7 +167,7 @@ fn supported_leaf(w: &mut World, start: Cell) -> bool {
         for d in ADJ {
             let next = add(p, d);
             match get(w, next).launch_id() {
-                17 => return true,
+                17 | 151..=153 => return true,
                 18 if distance < 5 && seen.insert(next) => queue.push_back((next, distance + 1)),
                 _ => {}
             }
@@ -180,9 +200,16 @@ pub(crate) fn harvest_leaves(
     let bits = roll(seed, t, p);
     let kind = leaf.variant();
     let rank = usize::from(fortune.min(3));
+    let sapling = if kind == 3 {
+        [40, 36, 32, 24]
+    } else {
+        [20, 16, 12, 10]
+    };
     [
-        bits.is_multiple_of([20, 16, 12, 10][rank]).then(|| Stack {
-            meta: kind.into(),
+        // Jungle is rarer, mangroves reproduce via hanging propagules,
+        // and all three autumn shades yield the same poplar sapling.
+        (kind != 6 && bits.is_multiple_of(sapling[rank])).then(|| Stack {
+            meta: kind.min(9).into(),
             ..Stack::one(6)
         }),
         (bits >> 24)
@@ -191,7 +218,7 @@ pub(crate) fn harvest_leaves(
                 count: 1 + (bits >> 63) as u8,
                 ..Stack::one(280)
             }),
-        (kind == 0 && (bits >> 40).is_multiple_of([200, 180, 160, 120][rank]))
+        (matches!(kind, 0 | 5) && (bits >> 40).is_multiple_of([200, 180, 160, 120][rank]))
             .then(|| Stack::one(260)),
     ]
     .into_iter()
@@ -373,7 +400,18 @@ impl Environment {
             self.uproot(w, t, p, b);
             return;
         }
-        if b == Block::NetherWart {
+        if b.nylium() {
+            let roof = get(w, above);
+            if roof == Block::SnowLayer
+                || (!roof.is_fluid() && rustcraft_voxel::lighting::opacity(roof) == 15)
+            {
+                self.set(w, t, p, Block::Netherrack);
+            }
+        } else if b.nether_vine() != 0 {
+            if bits.is_multiple_of(10) && matches!(b.vine_age(), Some(0..=24)) {
+                self.extend_vine(w, t, p, 1);
+            }
+        } else if b == Block::NetherWart {
             if bits.is_multiple_of(10)
                 && let Some(age) = self.crops.get_mut(&p)
                 && *age < 7
@@ -467,7 +505,11 @@ impl Environment {
         } else {
             0
         };
-        if b.launch_id() == 6 {
+        if let Some(age) = b.hanging_propagule() {
+            if age < 4 {
+                self.set(w, t, p, Block::sprout(age + 1, b.is_waterlogged()));
+            }
+        } else if b.launch_id() == 6 {
             if bits.is_multiple_of(7)
                 && w.light_at(add(p, UP), sky) >= 9
                 && self.growth.insert(p, 1).is_some()
@@ -546,100 +588,9 @@ impl Environment {
         }
         false
     }
-
-    pub(crate) fn grow_tree(
-        &mut self,
-        w: &mut World,
-        t: u64,
-        p: Cell,
-        sapling: Block,
-        occupants: FarmOccupants<'_>,
-    ) -> bool {
-        if sapling.launch_id() != 6
-            || !(1..HEIGHT as i32).contains(&p[1])
-            || get(w, p) != sapling
-            || !plant_supported(w, p, sapling)
-        {
-            return false;
-        }
-        let kind = u64::from(sapling.variant());
-        let (trunk, clearance, radius) = match kind {
-            1 => (6, 6, 2),
-            2 => (5, 6, 1),
-            _ => (4, 5, 1),
-        };
-        let height = trunk + (roll(w.seed(), t, p) % 2) as i32;
-        if p[1] + height.max(clearance) >= HEIGHT as i32 {
-            return false;
-        }
-        // Check room around the trunk as well as the crown. No ground
-        // or tree edits until the whole plan, including seams, fits.
-        for dy in 1..=clearance {
-            for dx in -radius..=radius {
-                for dz in -radius..=radius {
-                    let old = get(w, add(p, [dx, dy, dz]));
-                    if old.is_solid() && !old.natural_leaves() {
-                        return false;
-                    }
-                }
-            }
-        }
-        let wood = Block::from_item(17, kind).unwrap();
-        let leaves = Block::from_item(18, kind).unwrap();
-        let mut edits = vec![(add(p, DOWN), Block::Dirt)];
-        for dy in 0..=height {
-            let radius: i32 = match (kind, height - dy) {
-                (_, 0) => 1,
-                (1, 1 | 3) => 1,
-                (1, 2 | 4) | (_, 1..=3) => 2,
-                _ => 0,
-            };
-            for dx in -radius..=radius {
-                for dz in -radius..=radius {
-                    if radius > 0 && dx.abs() + dz.abs() == radius * 2 {
-                        continue;
-                    }
-                    let q = add(p, [dx, dy, dz]);
-                    let old = get(w, q);
-                    if q != p && old != Block::Air && !old.natural_leaves() {
-                        return false;
-                    }
-                    edits.push((
-                        q,
-                        if dx == 0 && dz == 0 && dy < height {
-                            wood
-                        } else {
-                            leaves
-                        },
-                    ));
-                }
-            }
-        }
-        // A grown swamp oak supplies the first vines even in an existing world.
-        // Hang from the lowest leaves, stopping at obstacles below the canopy.
-        if kind == 0
-            && crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld
-            && w.surface(p[0], p[2]).biome == Biome::Swamp
-        {
-            for [dx, _, dz] in SIDES {
-                for dy in (0..=height - 4).rev() {
-                    let q = add(p, [dx * 2, dy, dz * 2]);
-                    if get(w, q) != Block::Air {
-                        break;
-                    }
-                    edits.push((q, Block::Vines));
-                }
-            }
-        }
-        if occupants.blocks_plan(&edits) {
-            return false;
-        }
-        for (q, block) in edits {
-            self.set(w, t, q, block);
-        }
-        true
-    }
 }
+
+mod trees;
 
 #[cfg(test)]
 mod growth;

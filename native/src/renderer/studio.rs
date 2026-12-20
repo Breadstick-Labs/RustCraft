@@ -463,6 +463,17 @@ struct Exhibit {
     placed: Option<(Block, i32, Neighbors)>,
 }
 
+// Hang the specimen from its real support without replacing the floor.
+fn hanging_anchor(block: Block) -> Option<Block> {
+    if block.nether_vine() < 0 {
+        Some(Block::NetherWartBlock)
+    } else if block.hanging_propagule().is_some() {
+        Some(Block::MangroveLeaves)
+    } else {
+        None
+    }
+}
+
 impl Exhibit {
     fn new(state: &RenderState) -> Self {
         Self {
@@ -490,6 +501,9 @@ impl Exhibit {
             81 => Block::Sand,
             111 => Block::Water,
             115 => Block::SoulSand,
+            158 if block.nether_vine() < 0 => Block::Grass,
+            158 if matches!(block.variant(), 0 | 2) => Block::CrimsonNylium,
+            158 => Block::WarpedNylium,
             _ => Block::Grass,
         };
         // In underside mode the air below the block lets the game's
@@ -498,6 +512,9 @@ impl Exhibit {
             world.set(8, Y - 1, 8, support);
         }
         world.set(8, y, 8, block);
+        if let Some(anchor) = hanging_anchor(block) {
+            world.set(8, y + 1, 8, anchor);
+        }
         if matches!(block.launch_id(), 64 | 71) {
             rustcraft_voxel::machines::Machines::default().edit(
                 world,

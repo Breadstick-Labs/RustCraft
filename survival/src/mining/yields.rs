@@ -52,7 +52,21 @@ impl HarvestRoll {
         base: Option<Stack>,
     ) -> Option<Stack> {
         let block = material.launch_id();
+        if matches!(material.hanging_propagule(), Some(0..=3)) {
+            return None;
+        }
         let silk = spells.level(33) > 0;
+        if material.nether_vine() != 0 {
+            let chance = [33, 55, 77, 100][usize::from(spells.level(35).min(3))];
+            return if base.is_some() || silk || self.plant % 100 < chance {
+                crate::placement::pick(material)
+            } else {
+                None
+            };
+        }
+        if material.nylium() && silk && base.is_some() {
+            return crate::placement::pick(material);
+        }
         if silk {
             match block {
                 1
@@ -125,6 +139,56 @@ impl HarvestRoll {
 mod tests {
     use super::*;
     use crate::{environment::harvest_leaves, harvest};
+
+    #[test]
+    fn grove_drops_use_the_actual_segment_and_tool() {
+        use super::super::harvest_state;
+        use Block::*;
+        let base = |b, id| harvest_state(b, id, false, true).unwrap().drop;
+        let enchanted = |id, n| {
+            (0..20)
+                .map(|i| Enchantments(n << (3 * i)))
+                .find(|s| s.level(id) == n as u8)
+                .unwrap()
+        };
+        let silk = enchanted(33, 1);
+        let roll = HarvestRoll::new(0, 25, CELL);
+        for b in [CrimsonNylium, WarpedNylium] {
+            assert!(base(b, 0).is_none());
+            assert_eq!(base(b, 270), Some(Stack::one(87)));
+            assert_eq!(
+                roll.product(b, 0, silk, base(b, 270)),
+                crate::placement::pick(b)
+            );
+        }
+        assert!(
+            roll.product(NetherSprouts, 0, silk, base(NetherSprouts, 278))
+                .is_none()
+        );
+        assert_eq!(
+            base(NetherSprouts, 359),
+            crate::placement::pick(NetherSprouts)
+        );
+        for b in [TwistingVinesPlant, WeepingVines25] {
+            let pick = crate::placement::pick(b);
+            assert_eq!(base(b, 359), pick);
+            assert_eq!(roll.product(b, 0, silk, None), pick);
+            for (rank, percent) in [33, 55, 77, 100].into_iter().enumerate() {
+                let magic = enchanted(35, rank as u64);
+                let count = (0..100)
+                    .filter(|&plant| {
+                        HarvestRoll {
+                            plant,
+                            ordinary: 100,
+                        }
+                        .product(b, 0, magic, None)
+                            == pick
+                    })
+                    .count();
+                assert_eq!(count, percent);
+            }
+        }
+    }
 
     // Sample deterministic edits. Checking just extrema misses a common
     // failure where two rolls give a bias toward the middle of the range.

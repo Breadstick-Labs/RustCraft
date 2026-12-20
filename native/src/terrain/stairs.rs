@@ -201,5 +201,5 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 47 * 16 * 5);
+    assert_eq!(seen, 56 * 16 * 5);
 }

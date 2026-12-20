@@ -16,6 +16,13 @@ pub enum Biome {
     BirchGrove,
     SandstoneBluffs,
     HighPeaks,
+    Jungle,
+    Savanna,
+    DarkForest,
+    MangroveSwamp,
+    CherryGrove,
+    PaleGarden,
+    DappledForest,
 }
 
 #[derive(Clone, Copy)]

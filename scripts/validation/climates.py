@@ -9,9 +9,11 @@ def validate(cases):
     launch = ("Ocean", "Plains", "Desert", "ExtremeHills", "Forest", "Taiga", "Swamp",
               "River", "FrozenRiver", "IcePlains", "MushroomIsland", "MushroomShore")
     uplands = launch + ("HighPeaks", "BirchGrove", "SandstoneBluffs")
-    maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands}
+    woods = uplands + ("Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
+                       "MangroveSwamp", "PaleGarden")
+    maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands, "Woodlands": woods}
     maps.update({f"{gen}Wilderness": names for gen, names in maps.items()})
-    # Structure-free worlds still use EmeraldHighlandsWilderness.
+    # MasonVillages used EmeraldHighlandsWilderness for structure-free worlds.
     maps["MasonVillages"] = uplands
     require("climate", rows.keys(), (f"{gen}/{name}" for gen, names in maps.items() for name in names))
     for key, row in rows.items():
@@ -19,7 +21,7 @@ def validate(cases):
         kind = "Rain"
         if name in ("HighPeaks", "IcePlains", "Taiga", "FrozenRiver"):
             kind = "Snow"
-        if name in ("Desert", "SandstoneBluffs"):
+        if name in ("Desert", "SandstoneBluffs", "Savanna"):
             kind = None
         sky = {s: dict(open=kind if s != "Clear" else None, covered=False)
                for s in ("Clear", "Rain", "Thunder")}
@@ -29,9 +31,11 @@ def validate(cases):
             other = rows[f"{generator.removesuffix('Wilderness')}/{name}"]
             expect(row, f"climate/{key}", x=other["x"], z=other["z"])
     clocks = cases.get("climate_clock", {})
-    require("climate_clock", clocks.keys(), ("Nether", "End", "Uplands", "EmeraldHighlands", "MasonVillages"))
+    require("climate_clock", clocks.keys(), ("Nether", "NetherGroves", "End", "Uplands", "EmeraldHighlands", "MasonVillages",
+                                     "Woodlands", "WoodlandsWilderness"))
     for name, row in clocks.items():
-        rains = name in ("Uplands", "EmeraldHighlands", "MasonVillages")
+        rains = name in ("Uplands", "EmeraldHighlands", "MasonVillages",
+                                     "Woodlands", "WoodlandsWilderness")
         expect(row, f"climate_clock/{name}", seed=79, tick=250000,
                sky="Rain" if rains else "Clear", precipitation="Rain" if rains else None)
     fires = cases.get("climate_fire", {})

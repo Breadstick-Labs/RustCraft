@@ -24,7 +24,12 @@ pub(crate) fn append(
                 // Hold short plants by their stem and support thin fixtures
                 // on the palm. Offsets are in model texels, before posing.
                 let lift = match (stack.id, stack.meta) {
-                    (31, 1) | (39 | 40, _) => 4.,
+                    (31, 1) | (39 | 40, _) | (158, 0) => 4.,
+                    (158, 1) => 3.,
+                    (158, 4) => 5.,
+                    // The hanging bud occupies only the top of its tile.
+                    (158, 5) => -2.5,
+                    (158, 2 | 3 | 6) => 2.5,
                     (31 | 32 | 104 | 105 | 115, _) => 2.5,
                     (27 | 28 | 66 | 70 | 72 | 96 | 111, _) => 3.5,
                     (44 | 137 | 138 | 145 | 147, _) => 2.,
@@ -193,8 +198,13 @@ fn short_plants_keep_painted_texels_inside_the_resting_frame() {
     use glam::Vec2;
     let atlas = crate::textures::original();
     let variants = crate::textures::variants::row(&atlas);
-    for id in [31, 32, 39, 40, 104, 105, 115] {
-        for meta in 0..if id == 31 { 3 } else { 1 } {
+    let plants = crate::textures::canopy::sheet(&atlas);
+    for id in [31, 32, 39, 40, 104, 105, 115, 158] {
+        for meta in 0..match id {
+            31 => 3,
+            158 => 7,
+            _ => 1,
+        } {
             let stack = Stack {
                 meta,
                 ..Stack::one(id)
@@ -204,8 +214,10 @@ fn short_plants_keep_painted_texels_inside_the_resting_frame() {
                 Equip::default()
                     .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
                     .vertices(&mut mesh);
-                let tile = mesh[0].tile & 511;
-                let (image, row) = if tile >= crate::textures::variants::START {
+                let tile = crate::terrain::tile_index(mesh[0].tile);
+                let (image, row) = if let Some(index) = crate::textures::canopy::index(tile) {
+                    (&plants, index / 16)
+                } else if tile >= crate::textures::variants::START {
                     (&variants, 0)
                 } else {
                     (&atlas, tile / 16)

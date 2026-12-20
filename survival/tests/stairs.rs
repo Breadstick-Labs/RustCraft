@@ -27,7 +27,7 @@ fn materials() -> impl Iterator<Item = Stack> {
         (109, 1),
         (114, 1),
         (140, 7),
-        (141, 3),
+        (141, 12),
         (146, 16),
         (148, 16),
     ]
@@ -55,7 +55,7 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 #[test]
 fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks() {
     let mut w = World::new(65);
-    for (id, limit) in [(140, 7), (141, 3), (146, 16), (148, 16)] {
+    for (id, limit) in [(140, 7), (141, 12), (146, 16), (148, 16)] {
         for m in [limit, 15, 16, 255, u64::MAX]
             .into_iter()
             .filter(|&m| m >= limit)
@@ -73,7 +73,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
         assert_eq!(profile.item(), b);
         assert_eq!(
             s.fuel_ticks(),
-            if wooden {
+            if wooden && !b.nether_wood() {
                 300
             } else if s.id == 148 {
                 100
@@ -140,7 +140,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 752);
+    assert_eq!(saved.len(), 56 * 16);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();

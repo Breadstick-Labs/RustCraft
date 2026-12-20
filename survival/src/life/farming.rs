@@ -79,7 +79,7 @@ impl Life {
                 || crate::environment::washable(old)
                 || (old.can_waterlog() && !old.is_waterlogged()) =>
             {
-                if w.generator() == rustcraft_voxel::Generator::Nether {
+                if w.generator().is_nether() {
                     return Some(325);
                 }
                 let filled = if old.can_waterlog() {
@@ -105,6 +105,30 @@ impl Life {
         out: &mut Outcome,
     ) -> bool {
         let soil = at(w, h);
+        if id == 359
+            && matches!(soil.vine_age(), Some(0..=24))
+            && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
+        {
+            if a.mode != crate::progress::Mode::Creative {
+                wear_tool(&mut a.pack.items.belt[aim.slot], 1)
+            }
+            a.journal.use_item(id);
+            out.changed = Some(h);
+            return true;
+        }
+        if a.item_set.supports_timber()
+            && crate::mining::axe(id)
+            && let Some(bare) = soil.stripped()
+            && self.change(w, h, bare)
+        {
+            if a.mode != crate::progress::Mode::Creative {
+                wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+            }
+            a.journal.use_item(id);
+            out.field_action = Some(FieldAction::Strip);
+            out.changed = Some(h);
+            return true;
+        }
         let above = [h[0], h[1] + 1, h[2]];
         if (290..=294).contains(&id)
             && matches!(soil, Block::Grass | Block::Dirt)
@@ -121,7 +145,7 @@ impl Life {
         }
         if id == 351
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
-            && (self.environment.fertilize(w, h)
+            && (self.environment.fertilize_at(w, self.time, h)
                 || self.environment.grow_tree(
                     w,
                     self.time,
@@ -150,7 +174,7 @@ impl Life {
                 a.pack.items.belt[aim.slot] = Some(Stack::one(result));
                 a.journal.use_item(id);
                 out.changed = Some(destination);
-                if w.generator() != rustcraft_voxel::Generator::Nether {
+                if !w.generator().is_nether() {
                     a.interaction.tell(Feedback::PouredWater, self.time);
                 }
             }
@@ -167,8 +191,7 @@ impl Life {
             if result == 326 {
                 a.interaction.tell(Feedback::DrewWater, self.time);
             } else if id == 326
-                && (w.generator() != rustcraft_voxel::Generator::Nether
-                    || a.mode != crate::progress::Mode::Creative)
+                && (!w.generator().is_nether() || a.mode != crate::progress::Mode::Creative)
             {
                 a.interaction.tell(Feedback::PouredWater, self.time);
             }

@@ -624,7 +624,7 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
         realm.step();
     }
     let frame = realm.frame(&first, &mut cursor)?;
-    assert_eq!(frame.generator, Generator::Nether);
+    assert_eq!(frame.generator, Generator::CURRENT.nether());
     assert!(frame.peers.is_empty());
     assert!(realm.frame(&second, &mut other)?.peers.is_empty());
     still_facing(frame.player);
@@ -661,7 +661,7 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     }
     assert_eq!(
         realm.frame(&first, &mut cursor)?.generator,
-        Generator::Nether
+        Generator::CURRENT.nether()
     );
     realm.explorers.get_mut(&first).unwrap().vitals.health = 0;
     realm.input(

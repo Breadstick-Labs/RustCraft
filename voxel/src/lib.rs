@@ -28,6 +28,7 @@ pub mod maps;
 pub mod millwater;
 pub mod player;
 pub mod shape;
+pub mod trees;
 pub mod vehicles;
 pub mod water;
 

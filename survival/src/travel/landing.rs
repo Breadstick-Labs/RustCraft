@@ -21,14 +21,48 @@ fn fits(w: &mut World, origin: Cell, carve: bool, occupied: &BTreeSet<Cell>) -> 
         }
         let old = w.get(p[0], p[1], p[2]);
         old == Air
+            || old.vine_age().is_some() && w.edited_block(p).is_none()
+            || matches!(
+                old,
+                CrimsonRoots | WarpedRoots | CrimsonFungus | WarpedFungus | NetherSprouts
+            ) && w.edited_block(p).is_none()
             || old == Obsidian && new == Obsidian
             || (p[1] == origin[1] - 1 || carve)
                 && w.edited_block(p).is_none()
                 && matches!(
                     old,
-                    Stone | Grass | Dirt | Gravel | Sand | Netherrack | SoulSand | Snow | SnowLayer
+                    Stone
+                        | Grass
+                        | Dirt
+                        | Gravel
+                        | Sand
+                        | Netherrack
+                        | SoulSand
+                        | Snow
+                        | SnowLayer
+                        | CrimsonNylium
+                        | WarpedNylium
                 )
     })
+}
+
+#[test]
+fn a_wild_vine_tip_leaves_room_for_a_gate_but_a_planted_tip_stays_put() {
+    let mut world = World::with_generator(
+        rustcraft_voxel::seed_from_text("paired"),
+        Generator::NetherGroves,
+    );
+    let at = [-2, 40, 1];
+    let tip = [-3, 43, 2];
+    let ignored = BTreeSet::new();
+    assert_eq!(world.get(tip[0], tip[1], tip[2]), WeepingVines4);
+    assert!(fits(&mut world, at, false, &ignored));
+    world.set(tip[0], tip[1], tip[2], WeepingVines5);
+    for carve in [false, true] {
+        assert!(!fits(&mut world, at, carve, &ignored));
+    }
+    assert_ne!(gate_site(&mut world, at, &ignored), Some(at));
+    assert_eq!(world.get(tip[0], tip[1], tip[2]), WeepingVines5);
 }
 
 fn gate_site(w: &mut World, [x, y, z]: Cell, occupied: &BTreeSet<Cell>) -> Option<Cell> {

@@ -255,6 +255,7 @@ impl Audio {
     pub fn field(&mut self, action: FieldAction, gain: f32) {
         match action {
             FieldAction::BreakIce(_) => self.edit(false, rustcraft_voxel::Block::Ice, gain),
+            FieldAction::Strip => self.play(Cue::Contact(Impact::Strip, Block::Log), gain * 0.8),
             FieldAction::Till => self.play(Cue::Till, gain * 0.8),
             FieldAction::Grow => self.play(Cue::Grow, gain * 0.55),
         }
@@ -493,6 +494,7 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
     for action in [
         FieldAction::BreakIce([1, 2, 3]),
         FieldAction::Till,
+        FieldAction::Strip,
         FieldAction::Grow,
     ] {
         audio.field(action, 0.);
@@ -505,6 +507,7 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
                 FieldAction::BreakIce(_),
                 Cue::Contact(Impact::Break, Block::Ice)
             ) | (FieldAction::Till, Cue::Till)
+                | (FieldAction::Strip, Cue::Contact(Impact::Strip, Block::Log))
                 | (FieldAction::Grow, Cue::Grow)
         ));
         assert!(tone.gain > 0. && tone.gain <= 0.5);

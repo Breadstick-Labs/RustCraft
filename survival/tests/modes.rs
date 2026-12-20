@@ -73,7 +73,7 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 577);
+    assert_eq!(creative::PALETTE.len(), 680);
     assert_eq!(creative::PALETTE[540], (383, 121));
     assert_eq!(creative::PALETTE[576], (521, 3));
     for i in 0..9 {
@@ -102,7 +102,12 @@ fn plank_search_keeps_the_legacy_palette_and_saved_state_ids() {
         };
         let mut results = creative::search(&name);
         assert_eq!(results.next(), Some((index, stack, name.clone())));
-        assert_eq!(results.next(), None);
+        let more: Vec<_> = results.map(|(_, _, title)| title).collect();
+        if meta == 0 {
+            assert_eq!(more, ["Dark Oak Planks", "Pale Oak Planks"]);
+        } else {
+            assert!(more.is_empty());
+        }
         assert_eq!(
             Block::from_item(stack.id, stack.meta),
             Block::from_state_id(state)

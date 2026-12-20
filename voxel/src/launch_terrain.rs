@@ -2,6 +2,7 @@ use crate::climate::{Biome, SEA_LEVEL, field, hash};
 use crate::sites;
 
 mod emeralds;
+pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
 fn ground(
@@ -35,7 +36,7 @@ fn ground(
     let scree = modern
         && matches!(s.biome, Biome::ExtremeHills | Biome::HighPeaks)
         && field(seed ^ 0x6a31, x, z, 12) > 790 - (roof - 80) * 40;
-    let marsh = modern && s.biome == Biome::Swamp;
+    let marsh = modern && matches!(s.biome, Biome::Swamp | Biome::MangroveSwamp);
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
         if y == 0 || (y < 4 && (patch >> (y * 2)) & 3 == 0) {
             Bedrock
@@ -61,7 +62,9 @@ fn ground(
                 Stone
             }
         } else if y == roof {
-            if marsh && shore {
+            if s.biome == Biome::MangroveSwamp && !patch.is_multiple_of(7) {
+                Mud
+            } else if marsh && shore {
                 if patch.is_multiple_of(5) { Clay } else { Dirt }
             } else if mushroom {
                 Mycelium
@@ -156,8 +159,11 @@ fn ground(
 
 fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64) {
     use Block::*;
-    for gz in (z0 - 3).div_euclid(7)..=(z0 + 18).div_euclid(7) {
-        for gx in (x0 - 3).div_euclid(7)..=(x0 + 18).div_euclid(7) {
+    // An acacia's bend and the extra row of a 2x2 trunk can take a
+    // crown one cell farther than a launch tree on either axis.
+    let margin = if generator.has_woodlands() { 4 } else { 3 };
+    for gz in (z0 - margin).div_euclid(7)..=(z0 + 15 + margin).div_euclid(7) {
+        for gx in (x0 - margin).div_euclid(7)..=(x0 + 15 + margin).div_euclid(7) {
             let h = hash(seed ^ 27, gx, 0, gz);
             let ax = gx * 7 + (h % 7) as i64;
             let az = gz * 7 + ((h >> 16) % 7) as i64;
@@ -169,6 +175,10 @@ fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64
             }
             let s = generator.base_surface(seed, ax, az);
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
+            if generator.has_woodlands() && woodlands::stand(column, seed, [x0, z0], [ax, az], s, h)
+            {
+                continue;
+            }
             let chance = match s.biome {
                 Biome::BirchGrove => 1,
                 // Cluster trees into stands and leave walkable clearings.

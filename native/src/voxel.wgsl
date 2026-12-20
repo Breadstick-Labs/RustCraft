@@ -358,6 +358,14 @@ fn glazed(tile: u32) -> bool {
     return tile >= 434u && tile < 499u && tile != 480u;
 }
 
+fn canopy(tile: u32) -> bool {
+    return tile >= 624u && tile < 720u;
+}
+
+fn timber(tile: u32) -> bool {
+    return tile >= 528u && tile < 624u;
+}
+
 fn masonry(tile: u32) -> bool {
     return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
 }
@@ -369,7 +377,7 @@ fn stonecutter(tile: u32) -> bool {
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile);
+    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile);
 }
 
 fn block_color(
@@ -381,7 +389,7 @@ fn block_color(
     blend: bool,
 ) -> vec4<f32> {
     let tile = s.tile & TILE_MASK;
-    let id = tile / 3u;
+    let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
     if id == 59u && (s.tile & MINIATURE) == 0u {
@@ -402,6 +410,9 @@ fn block_color(
             case 3u: { pos = vec2<i32>(15 - pos.y, pos.x); }
             default: {}
         }
+    } else if timber(tile) || canopy(tile) {
+        // Six timber and six foliage, root and fungus rows follow the workshop at y=432.
+        origin.y -= 80;
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
@@ -416,14 +427,14 @@ fn block_color(
     let texel = textureLoad(atlas, origin + pos, 0);
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
-    let variant_plant = tile >= 384u && tile < 388u;
+    let variant_plant = (tile >= 384u && tile < 388u) || (tile >= 704u && tile < 713u);
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
     let stained = blend && dyed_glass;
     let opacity = select(1., (87. + 138. * texel.a) / 255., stained);
-    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
