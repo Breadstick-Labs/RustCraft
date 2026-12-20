@@ -1,4 +1,5 @@
 //! Scripted camera route through the normal terrain, upload and presentation paths.
+use crate::renderer::{Draw, DrawReceipt};
 use crate::streaming::{Metrics, VIEW_DISTANCE};
 use serde::Serialize;
 use std::{
@@ -100,6 +101,8 @@ impl Phase {
 
 #[derive(Default)]
 struct Samples {
+    first_framebuffer_pixels: Option<[u32; 2]>,
+    frames_outside_target: usize,
     gpu_wait_max_ms: f32,
     gpu_wait_over_5_ms: usize,
     moving_frames: usize,
@@ -119,6 +122,8 @@ struct Samples {
 
 #[derive(Serialize)]
 struct StageReport {
+    first_framebuffer_pixels: Option<[u32; 2]>,
+    frames_outside_target: usize,
     gpu_wait_max_ms: f32,
     gpu_wait_over_5_ms: usize,
     simulation_max_ms: f32,
@@ -156,6 +161,19 @@ pub fn percentile(samples: &mut [f32], p: usize) -> f32 {
 }
 
 impl Samples {
+    fn observe_draw(&mut self, draw: Draw, target: [u32; 2]) {
+        self.first_framebuffer_pixels
+            .get_or_insert(draw.framebuffer);
+        self.frames_outside_target += usize::from(draw.framebuffer != target);
+        let instances = draw.instances;
+        self.min_creature_instances = Some(
+            self.min_creature_instances
+                .unwrap_or(instances)
+                .min(instances),
+        );
+        self.max_creature_instances = self.max_creature_instances.max(instances);
+    }
+
     fn observe_frame(&mut self, frame: Duration) {
         // Count strict thresholds before rounding the interval for percentiles.
         self.over_33_3_ms += usize::from(frame > Duration::from_micros(33_300));
@@ -173,6 +191,8 @@ impl Samples {
     fn finish(mut self, phase: Phase) -> StageReport {
         let elapsed_ms = self.frames.iter().sum::<f32>();
         StageReport {
+            first_framebuffer_pixels: self.first_framebuffer_pixels,
+            frames_outside_target: self.frames_outside_target,
             gpu_wait_max_ms: self.gpu_wait_max_ms,
             gpu_wait_over_5_ms: self.gpu_wait_over_5_ms,
             simulation_max_ms: self.simulation.iter().copied().fold(0., f32::max),
@@ -211,8 +231,7 @@ pub struct RoutePose {
 
 pub struct Benchmark {
     pub framebuffer: [u32; 2],
-    // Zero means no draw. Store count + 1 to measure actual GPU submissions.
-    pub drawn: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub drawn: std::sync::Arc<DrawReceipt>,
     pub route: Route,
     pub radius: i32,
     pub resolution: u8,
@@ -278,15 +297,9 @@ impl Benchmark {
         metrics: Metrics,
         gpu_wait: Duration,
         simulation: Duration,
-        instances: usize,
+        draw: Draw,
     ) -> io::Result<Option<RoutePose>> {
-        self.samples.min_creature_instances = Some(
-            self.samples
-                .min_creature_instances
-                .unwrap_or(instances)
-                .min(instances),
-        );
-        self.samples.max_creature_instances = self.samples.max_creature_instances.max(instances);
+        self.samples.observe_draw(draw, self.framebuffer);
         let now = Instant::now();
         let frame = now.duration_since(self.last);
         self.last = now;
@@ -333,6 +346,7 @@ impl Benchmark {
                     "timing": "interval after GPU-completed scene draw",
                     "seed": SEED,
                     "view_chunks": self.radius,
+                    "requested_framebuffer_pixels": self.framebuffer,
                     "framebuffer_pixels": size,
                     "world_pixels": crate::resolution::pixels(size, self.resolution),
                     "world_resolution_percent": self.resolution,
@@ -394,6 +408,42 @@ fn warm_flight_is_moving_and_returns_to_the_start() {
     assert_eq!(input.iter().map(|v| v.abs()).sum::<f32>(), 360.);
     assert_eq!(flight_input(Phase::Idle, 1.), 0.);
     assert_eq!(flight_input(Phase::Edits, 1.), 0.);
+}
+
+#[test]
+fn framebuffer_samples_follow_completed_draws_even_during_a_resize() {
+    let receipt = DrawReceipt::default();
+    assert!(receipt.take().is_none());
+    let target = [1920, 1080];
+    let mut stage = Samples::default();
+    for (size, actors) in [([3456, 2160], 0), ([3456, 1930], 12), (target, 512)] {
+        receipt.record(size, actors);
+        stage.observe_draw(receipt.take().unwrap(), target);
+        stage.observe_frame(Duration::from_millis(10));
+        assert!(receipt.take().is_none());
+    }
+    let cold = stage.finish(Phase::Loading);
+    assert_eq!(cold.frames, 3);
+    assert_eq!(cold.first_framebuffer_pixels, Some([3456, 2160]));
+    assert_eq!(cold.frames_outside_target, 2);
+    assert_eq!(
+        (cold.min_creature_instances, cold.max_creature_instances),
+        (0, 512)
+    );
+
+    let mut next = Samples::default();
+    // As with the draw count, sample the latest callback once.
+    receipt.record([2560, 1440], 7);
+    receipt.record(target, 3);
+    next.observe_draw(receipt.take().unwrap(), target);
+    next.observe_frame(Duration::from_millis(10));
+    let warm = next.finish(Phase::Idle);
+    assert_eq!(warm.first_framebuffer_pixels, Some(target));
+    assert_eq!(warm.frames_outside_target, 0);
+    assert_eq!(
+        (warm.min_creature_instances, warm.max_creature_instances),
+        (3, 3)
+    );
 }
 
 #[test]

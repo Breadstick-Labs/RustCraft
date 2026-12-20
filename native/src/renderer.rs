@@ -26,6 +26,7 @@ use glam::{Mat4, Vec3};
 use rustcraft_net::Peer;
 use rustcraft_survival::{encounter::View, furnishings::Furnishings, life::Entity};
 use rustcraft_voxel::{Block, World};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 pub struct ActorFrame<'a> {
     pub peers: &'a [Peer],
@@ -163,6 +164,40 @@ pub struct Vision {
     pub invisible: bool,
 }
 
+pub struct Draw {
+    pub framebuffer: [u32; 2],
+    pub instances: usize,
+}
+
+// The render callback runs between app updates. Publish its dimensions
+// with the draw count before a resize can reach the next update.
+#[derive(Default)]
+pub struct DrawReceipt {
+    width: AtomicU32,
+    height: AtomicU32,
+    count: AtomicUsize,
+}
+
+impl DrawReceipt {
+    pub fn record(&self, [width, height]: [u32; 2], instances: usize) {
+        self.width.store(width, Ordering::Relaxed);
+        self.height.store(height, Ordering::Relaxed);
+        // Zero distinguishes a missing draw from a draw without actors.
+        self.count.store(instances + 1, Ordering::Release);
+    }
+
+    pub fn take(&self) -> Option<Draw> {
+        let instances = self.count.swap(0, Ordering::Acquire).checked_sub(1)?;
+        Some(Draw {
+            framebuffer: [
+                self.width.load(Ordering::Relaxed),
+                self.height.load(Ordering::Relaxed),
+            ],
+            instances,
+        })
+    }
+}
+
 pub struct Landscape {
     pub vision: Vision,
     pub hand: Option<crate::held::Hand>,
@@ -171,7 +206,7 @@ pub struct Landscape {
     pub clouds: bool,
     pub medium: Block,
     pub resolution: u8,
-    pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    pub benchmark_drawn: Option<std::sync::Arc<DrawReceipt>>,
     pub dimension: rustcraft_survival::travel::Dimension,
     pub daylight: f32,
     pub radius: i32,
@@ -233,6 +268,15 @@ impl Landscape {
     }
 }
 
+impl WorldView {
+    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>, framebuffer: [u32; 2]) {
+        let instances = self.scene.draw(gpu, pass);
+        if let Some(drawn) = &self.scene.benchmark_drawn {
+            drawn.record(framebuffer, instances);
+        }
+    }
+}
+
 impl CallbackTrait for WorldView {
     fn prepare(
         &self,
@@ -263,20 +307,20 @@ impl CallbackTrait for WorldView {
             self.paused,
         );
         if let Some(mut world) = gpu.world_pass.begin(encoder) {
-            self.scene.draw(gpu, &mut world);
+            self.draw(gpu, &mut world, screen.size_in_pixels);
         }
         Vec::new()
     }
 
     fn paint(
         &self,
-        _: egui::PaintCallbackInfo,
+        info: egui::PaintCallbackInfo,
         pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
         if !gpu.world_pass.present(pass) {
-            self.scene.draw(gpu, pass);
+            self.draw(gpu, pass, info.screen_size_px);
         }
     }
 }
@@ -319,7 +363,7 @@ impl Landscape {
         queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
     }
 
-    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
+    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) -> usize {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
         pass.set_pipeline(&gpu.pipelines.terrain);
@@ -338,9 +382,7 @@ impl Landscape {
             pass.draw(0..edges * 6, 0..1);
         }
         self.draw_hand(gpu, pass);
-        if let Some(drawn) = &self.benchmark_drawn {
-            drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
-        }
+        instances
     }
 
     fn draw_hand(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {

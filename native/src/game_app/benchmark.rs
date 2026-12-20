@@ -10,7 +10,6 @@ use glam::Vec2;
 use rustcraft_voxel::Block;
 use std::{
     io,
-    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
@@ -24,9 +23,7 @@ impl Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return false;
         }
-        // Draw counts include a sentinel so zero distinguishes a missing callback.
-        let drawn = benchmark.drawn.swap(0, Ordering::Relaxed);
-        if drawn == 0 {
+        let Some(draw) = benchmark.drawn.take() else {
             if benchmark.render_stalled() {
                 self.finish_benchmark(
                     ctx,
@@ -39,7 +36,7 @@ impl Desktop {
                 ctx.request_repaint();
             }
             return false;
-        }
+        };
 
         // Include GPU submission completion in each measured frame interval.
         let wait_start = Instant::now();
@@ -59,7 +56,7 @@ impl Desktop {
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
-        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, drawn - 1) {
+        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
             Ok(Some(pose)) => {
                 self.apply_pose(pose, route);
                 true
