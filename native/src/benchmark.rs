@@ -105,6 +105,8 @@ struct Samples {
     moving_frames: usize,
     previous_eye: Option<glam::Vec3>,
     frames: Vec<f32>,
+    over_33_3_ms: usize,
+    over_50_ms: usize,
     travel_blocks: f32,
     min_creature_instances: Option<usize>,
     max_creature_instances: usize,
@@ -125,6 +127,9 @@ struct StageReport {
     average_fps: f32,
     over_5_ms: usize,
     over_16_67_ms: usize,
+    over_33_3_ms: usize,
+    over_50_ms: usize,
+    simulation_samples: usize,
     frame_max_ms: f32,
     phase: &'static str,
     travel_blocks: f32,
@@ -151,6 +156,13 @@ pub fn percentile(samples: &mut [f32], p: usize) -> f32 {
 }
 
 impl Samples {
+    fn observe_frame(&mut self, frame: Duration) {
+        // Count strict thresholds before rounding the interval for percentiles.
+        self.over_33_3_ms += usize::from(frame > Duration::from_micros(33_300));
+        self.over_50_ms += usize::from(frame > Duration::from_millis(50));
+        self.frames.push(frame.as_secs_f32() * 1000.);
+    }
+
     fn observe_camera(&mut self, eye: glam::Vec3) {
         if let Some(last) = self.previous_eye.replace(eye) {
             self.travel_blocks += eye.distance(last);
@@ -169,6 +181,9 @@ impl Samples {
             average_fps: self.frames.len() as f32 * 1000. / elapsed_ms.max(f32::EPSILON),
             over_5_ms: self.frames.iter().filter(|&&ms| ms > 5.).count(),
             over_16_67_ms: self.frames.iter().filter(|&&ms| ms > 1000. / 60.).count(),
+            over_33_3_ms: self.over_33_3_ms,
+            over_50_ms: self.over_50_ms,
+            simulation_samples: self.simulation.len(),
             frame_max_ms: self.frames.iter().copied().fold(0., f32::max),
             phase: phase.name(),
             travel_blocks: self.travel_blocks,
@@ -275,7 +290,7 @@ impl Benchmark {
         let now = Instant::now();
         let frame = now.duration_since(self.last);
         self.last = now;
-        self.samples.frames.push(frame.as_secs_f32() * 1000.);
+        self.samples.observe_frame(frame);
         let wait_ms = gpu_wait.as_secs_f32() * 1000.;
         self.samples.gpu_wait_max_ms = self.samples.gpu_wait_max_ms.max(wait_ms);
         self.samples.gpu_wait_over_5_ms += usize::from(wait_ms > 5.);
@@ -382,12 +397,30 @@ fn warm_flight_is_moving_and_returns_to_the_start() {
 }
 
 #[test]
+fn long_frame_counts_use_strict_thresholds_and_reset_between_stages() {
+    let mut samples = Samples::default();
+    for ns in [33_299_999, 33_300_000, 33_300_001, 50_000_000, 50_000_001] {
+        samples.observe_frame(Duration::from_nanos(ns));
+    }
+    samples.simulation.extend([0.5, 1.]);
+    let cold = std::mem::take(&mut samples).finish(Phase::Loading);
+    assert_eq!((cold.frames, cold.simulation_samples), (5, 2));
+    assert_eq!((cold.over_33_3_ms, cold.over_50_ms), (3, 1));
+    samples.observe_frame(Duration::from_millis(12));
+    let warm = samples.finish(Phase::Warm);
+    assert_eq!((warm.frames, warm.simulation_samples), (1, 0));
+    assert_eq!((warm.over_33_3_ms, warm.over_50_ms), (0, 0));
+}
+
+#[test]
 fn camera_motion_is_distinct_from_frame_throughput() {
     let mut samples = Samples::default();
     for x in [0., 0., 0.25, 0.5] {
         samples.observe_camera(glam::vec3(x, 80., 0.));
     }
-    samples.frames.extend([1., 5., 6., 20.]);
+    for ms in [1, 5, 6, 20] {
+        samples.observe_frame(Duration::from_millis(ms));
+    }
     let stats = samples.finish(Phase::Warm);
     assert_eq!(stats.frames, 4);
     assert_eq!(stats.average_fps, 125.);
