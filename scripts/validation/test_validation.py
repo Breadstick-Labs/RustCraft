@@ -246,6 +246,35 @@ class Probes(unittest.TestCase):
         for color in range(16):
             self.assertEqual(run.smelt_key(f"159:{color}:1"), f"159:{color}")
 
+    def test_current_items_validate_the_source_and_retain_unrelated_metadata(self):
+        row = dict(id="7", reference_name="Block", max_stack="1", max_damage_value="0",
+                   fuel_ticks="0", block_key="tile.block")
+        added = dict(id="8", name="Added block")
+        rev = dict(id="7", launch_name="Block", name="Updated block", max_stack="64", fuel_ticks="200")
+        self.assertEqual(run.current_items([row], [added], [rev]),
+                         [dict(row, reference_name="Updated block", max_stack="64", fuel_ticks="200"), added])
+        self.assertEqual(row["reference_name"], "Block")
+        self.assertEqual(row["max_stack"], "1")
+        self.assertEqual(row["fuel_ticks"], "0")
+        for changes in ([rev, rev], [dict(rev, id="8")], [dict(rev, id="99")],
+                        [dict(rev, launch_name="Other")], [dict(rev, name="")],
+                        [dict(rev, name=" Block")], [dict(rev, max_stack="0")],
+                        [dict(rev, max_stack="65")], [dict(rev, fuel_ticks="-1")],
+                        [dict(rev, fuel_ticks="65536")]):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                run.current_items([row], [added], changes)
+
+    def test_current_items_preserve_the_known_launch_corrections(self):
+        items = run.current_items(run.rows(run.CATALOG / "content.csv"), (),
+                                  run.rows(run.ROOT / "survival/current.csv"))
+        by_id = {item["id"]: item for item in items}
+        for key, name in [("67", "Cobblestone Stairs"), ("112", "Nether Bricks"),
+                          ("349", "Raw Cod"), ("350", "Cooked Cod")]:
+            self.assertEqual(by_id[key]["reference_name"], name)
+        self.assertEqual(by_id["35"]["fuel_ticks"], "100")
+        self.assertEqual(by_id["324"]["max_stack"], "64")
+        self.assertEqual(by_id["324"]["fuel_ticks"], "200")
+
     def test_content_compares_grid_metadata_quantities_and_fuel(self):
         items = [dict(id="7", reference_name="Tile", max_stack="2", max_damage_value="0", fuel_ticks="10")]
         rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",

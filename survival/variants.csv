@@ -1,0 +1,1078 @@
+slot,id,meta,key,variant_name
+0,4,0,cobblestone,
+1,1,0,stone,
+2,56,0,diamond_ore,
+3,14,0,gold_ore,
+4,15,0,iron_ore,
+5,16,0,coal_ore,
+6,21,0,lapis_lazuli_ore,
+7,73,0,redstone_ore,
+8,98,0,stone_bricks,
+9,98,1,mossy_stone_bricks,Mossy Stone Bricks
+10,98,2,cracked_stone_bricks,Cracked Stone Bricks
+11,82,0,clay,
+12,57,0,block_of_diamond,
+13,41,0,block_of_gold,
+14,42,0,block_of_iron,
+15,7,0,bedrock,
+16,22,0,lapis_lazuli_block,
+17,45,0,bricks,
+18,48,0,moss_stone,
+19,44,0,stone_slab,Stone Slab
+20,44,1,sandstone_slab,Sandstone Slab
+21,44,2,wood_slab,Wood Slab
+22,44,3,cobblestone_slab,Cobblestone Slab
+23,44,4,brick_slab,Brick Slab
+24,44,5,stone_brick_slab,Stone brick Slab
+25,49,0,obsidian,
+26,87,0,netherrack,
+27,88,0,soul_sand,
+28,89,0,glowstone,
+29,17,0,oak_log,Oak Log
+30,17,1,spruce_log,Spruce Log
+31,17,2,birch_log,Birch Log
+32,18,0,oak_leaves,Oak Leaves
+33,18,1,spruce_leaves,Spruce Leaves
+34,18,2,birch_leaves,Birch Leaves
+35,3,0,dirt,
+36,2,0,grass_block,
+37,12,0,sand,
+38,24,0,sandstone,
+39,13,0,gravel,
+40,30,0,cobweb,
+41,5,0,oak_planks,Oak Planks
+42,6,0,oak_sapling,Oak Sapling
+43,6,1,spruce_sapling,Spruce Sapling
+44,6,2,birch_sapling,Birch Sapling
+45,32,0,dead_bush,
+46,19,0,sponge,
+47,79,0,ice,
+48,80,0,snow_block,
+49,37,0,yellow_flower,
+50,38,0,rose,
+51,39,0,brown_mushroom,
+52,40,0,red_mushroom,
+53,81,0,cactus,
+54,103,0,melon,
+55,86,0,pumpkin,
+56,91,0,jack_o_lantern,
+57,106,0,vines,
+58,101,0,iron_bars,
+59,102,0,glass_pane,
+60,112,0,nether_bricks,
+61,113,0,nether_brick_fence,
+62,114,0,nether_brick_stairs,
+63,121,0,end_stone,
+64,110,0,mycelium,
+65,111,0,lily_pad,
+66,31,1,grass_tuft,Grass tuft
+67,31,2,fern,Fern
+68,54,0,chest,
+69,58,0,crafting_table,
+70,20,0,glass,
+71,46,0,tnt,
+72,47,0,bookshelf,
+73,35,0,white_wool,White Wool
+74,35,1,orange_wool,Orange Wool
+75,35,2,magenta_wool,Magenta Wool
+76,35,3,light_blue_wool,Light blue Wool
+77,35,4,yellow_wool,Yellow Wool
+78,35,5,lime_wool,Lime Wool
+79,35,6,pink_wool,Pink Wool
+80,35,7,gray_wool,Gray Wool
+81,35,8,light_gray_wool,Light gray Wool
+82,35,9,cyan_wool,Cyan Wool
+83,35,10,purple_wool,Purple Wool
+84,35,11,blue_wool,Blue Wool
+85,35,12,brown_wool,Brown Wool
+86,35,13,green_wool,Green Wool
+87,35,14,red_wool,Red Wool
+88,35,15,black_wool,Black Wool
+89,23,0,dispenser,
+90,61,0,furnace_unlit,
+91,25,0,note_block,
+92,84,0,jukebox,
+93,29,0,sticky_piston,
+94,33,0,piston,
+95,85,0,oak_fence,Oak Fence
+96,107,0,oak_fence_gate,Oak Fence Gate
+97,65,0,ladder,
+98,66,0,rail,
+99,27,0,powered_rail,
+100,28,0,detector_rail,
+101,50,0,torch,
+102,53,0,wooden_stairs,
+103,67,0,cobblestone_stairs,
+104,108,0,brick_stairs,
+105,109,0,stone_brick_stairs,
+106,69,0,lever,
+107,70,0,stone_pressure_plate,
+108,72,0,wooden_pressure_plate,
+109,76,0,redstone_torch_on,
+110,77,0,stone_button,
+111,96,0,oak_trapdoor,Oak Trapdoor
+112,116,0,enchantment_table,
+113,256,0,iron_shovel,
+114,257,0,iron_pickaxe,
+115,258,0,iron_axe,
+116,259,0,flint_and_steel,
+117,260,0,apple,
+118,261,0,bow,
+119,262,0,arrow,
+120,263,0,coal,
+121,264,0,diamond,
+122,265,0,iron_ingot,
+123,266,0,gold_ingot,
+124,267,0,iron_sword,
+125,268,0,wooden_sword,
+126,269,0,wooden_shovel,
+127,270,0,wooden_pickaxe,
+128,271,0,wooden_axe,
+129,272,0,stone_sword,
+130,273,0,stone_shovel,
+131,274,0,stone_pickaxe,
+132,275,0,stone_axe,
+133,276,0,diamond_sword,
+134,277,0,diamond_shovel,
+135,278,0,diamond_pickaxe,
+136,279,0,diamond_axe,
+137,280,0,stick,
+138,281,0,bowl,
+139,282,0,mushroom_stew,
+140,283,0,golden_sword,
+141,284,0,golden_shovel,
+142,285,0,golden_pickaxe,
+143,286,0,golden_axe,
+144,287,0,string,
+145,288,0,feather,
+146,289,0,gunpowder,
+147,290,0,wooden_hoe,
+148,291,0,stone_hoe,
+149,292,0,iron_hoe,
+150,293,0,diamond_hoe,
+151,294,0,golden_hoe,
+152,295,0,seeds,
+153,296,0,wheat,
+154,297,0,bread,
+155,298,0,leather_cap,
+156,299,0,leather_tunic,
+157,300,0,leather_pants,
+158,301,0,leather_boots,
+159,302,0,chain_helmet,
+160,303,0,chain_chestplate,
+161,304,0,chain_leggings,
+162,305,0,chain_boots,
+163,306,0,iron_helmet,
+164,307,0,iron_chestplate,
+165,308,0,iron_leggings,
+166,309,0,iron_boots,
+167,310,0,diamond_helmet,
+168,311,0,diamond_chestplate,
+169,312,0,diamond_leggings,
+170,313,0,diamond_boots,
+171,314,0,golden_helmet,
+172,315,0,golden_chestplate,
+173,316,0,golden_leggings,
+174,317,0,golden_boots,
+175,318,0,flint,
+176,319,0,raw_porkchop,
+177,320,0,cooked_porkchop,
+178,321,0,painting,
+179,322,0,golden_apple,
+180,323,0,sign,
+181,324,0,oak_door,Oak Door
+182,325,0,bucket,
+183,326,0,water_bucket,
+184,327,0,lava_bucket,
+185,328,0,minecart,
+186,329,0,saddle,
+187,330,0,iron_door,
+188,331,0,redstone,
+189,332,0,snowball,
+190,333,0,boat,
+191,334,0,leather,
+192,335,0,milk,
+193,336,0,brick,
+194,337,0,clay_ball,
+195,338,0,sugar_canes,
+196,339,0,paper,
+197,340,0,book,
+198,341,0,slimeball,
+199,342,0,minecart_with_chest,
+200,343,0,minecart_with_furnace,
+201,344,0,egg,
+202,345,0,compass,
+203,346,0,fishing_rod,
+204,347,0,clock,
+205,348,0,glowstone_dust,
+206,349,0,raw_cod,
+207,350,0,cooked_cod,
+208,351,0,black_dye,Black Dye
+209,352,0,bone,
+210,353,0,sugar,
+211,354,0,cake,
+212,355,0,red_bed,Red Bed
+213,356,0,redstone_repeater,
+214,357,0,cookie,
+215,358,0,map,
+216,359,0,shears,
+217,360,0,melon_slice,
+218,361,0,pumpkin_seeds,
+219,362,0,melon_seeds,
+220,363,0,raw_beef,
+221,364,0,steak,
+222,365,0,raw_chicken,
+223,366,0,cooked_chicken,
+224,367,0,rotten_flesh,
+225,368,0,ender_pearl,
+226,369,0,blaze_rod,
+227,370,0,ghast_tear,
+228,371,0,gold_nugget,
+229,372,0,nether_wart,
+230,374,0,glass_bottle,
+231,375,0,spider_eye,
+232,376,0,fermented_spider_eye,
+233,377,0,blaze_powder,
+234,378,0,magma_cream,
+235,379,0,brewing_stand,
+236,380,0,cauldron,
+237,381,0,eye_of_ender,
+238,382,0,glistering_melon,
+239,2256,0,music_disc_13,
+240,2257,0,music_disc_cat,
+241,2258,0,music_disc_blocks,
+242,2259,0,music_disc_chirp,
+243,2260,0,music_disc_far,
+244,2261,0,music_disc_mall,
+245,2262,0,music_disc_mellohi,
+246,2263,0,music_disc_stal,
+247,2264,0,music_disc_strad,
+248,2265,0,music_disc_ward,
+249,2266,0,music_disc_11,
+250,351,1,red_dye,Red Dye
+251,351,2,green_dye,Green Dye
+252,351,3,brown_dye,Brown Dye
+253,351,4,blue_dye,Blue Dye
+254,351,5,purple_dye,Purple Dye
+255,351,6,cyan_dye,Cyan Dye
+256,351,7,light_gray_dye,Light gray Dye
+257,351,8,gray_dye,Gray Dye
+258,351,9,pink_dye,Pink Dye
+259,351,10,lime_dye,Lime Dye
+260,351,11,yellow_dye,Yellow Dye
+261,351,12,light_blue_dye,Light blue Dye
+262,351,13,magenta_dye,Magenta Dye
+263,351,14,orange_dye,Orange Dye
+264,351,15,white_dye,White Dye
+265,123,0,tideglass,
+266,124,0,sunreed,
+267,125,0,mill_counter,
+268,126,0,waylamp,
+269,127,0,dayglass,
+270,5,1,spruce_planks,Spruce Planks
+271,5,2,birch_planks,Birch Planks
+272,420,0,lead,
+273,355,14,white_bed,White Bed
+274,355,1,orange_bed,Orange Bed
+275,355,2,magenta_bed,Magenta Bed
+276,355,3,light_blue_bed,Light blue Bed
+277,355,4,yellow_bed,Yellow Bed
+278,355,5,lime_bed,Lime Bed
+279,355,6,pink_bed,Pink Bed
+280,355,7,gray_bed,Gray Bed
+281,355,8,light_gray_bed,Light gray Bed
+282,355,9,cyan_bed,Cyan Bed
+283,355,10,purple_bed,Purple Bed
+284,355,11,blue_bed,Blue Bed
+285,355,12,brown_bed,Brown Bed
+286,355,13,green_bed,Green Bed
+287,355,15,black_bed,Black Bed
+288,52,0,monster_spawner,
+289,383,90,pig_spawn_egg,
+290,383,91,sheep_spawn_egg,
+291,383,92,cow_spawn_egg,
+292,383,93,chicken_spawn_egg,
+293,383,96,mooshroom_spawn_egg,
+294,383,95,wolf_spawn_egg,
+295,383,94,squid_spawn_egg,
+296,383,97,snow_golem_spawn_egg,
+297,383,120,villager_spawn_egg,
+298,383,54,zombie_spawn_egg,
+299,383,51,skeleton_spawn_egg,
+300,383,50,creeper_spawn_egg,
+301,383,52,spider_spawn_egg,
+302,383,59,cave_spider_spawn_egg,
+303,383,60,silverfish_spawn_egg,
+304,383,55,slime_spawn_egg,
+305,383,58,enderman_spawn_egg,
+306,383,61,blaze_spawn_egg,
+307,383,56,ghast_spawn_egg,
+308,383,57,zombified_piglin_spawn_egg,
+309,383,62,magma_cube_spawn_egg,
+310,251,0,white_concrete,White Concrete
+311,251,1,orange_concrete,Orange Concrete
+312,251,2,magenta_concrete,Magenta Concrete
+313,251,3,light_blue_concrete,Light blue Concrete
+314,251,4,yellow_concrete,Yellow Concrete
+315,251,5,lime_concrete,Lime Concrete
+316,251,6,pink_concrete,Pink Concrete
+317,251,7,gray_concrete,Gray Concrete
+318,251,8,light_gray_concrete,Light gray Concrete
+319,251,9,cyan_concrete,Cyan Concrete
+320,251,10,purple_concrete,Purple Concrete
+321,251,11,blue_concrete,Blue Concrete
+322,251,12,brown_concrete,Brown Concrete
+323,251,13,green_concrete,Green Concrete
+324,251,14,red_concrete,Red Concrete
+325,251,15,black_concrete,Black Concrete
+326,252,0,white_concrete_powder,White Concrete Powder
+327,252,1,orange_concrete_powder,Orange Concrete Powder
+328,252,2,magenta_concrete_powder,Magenta Concrete Powder
+329,252,3,light_blue_concrete_powder,Light blue Concrete Powder
+330,252,4,yellow_concrete_powder,Yellow Concrete Powder
+331,252,5,lime_concrete_powder,Lime Concrete Powder
+332,252,6,pink_concrete_powder,Pink Concrete Powder
+333,252,7,gray_concrete_powder,Gray Concrete Powder
+334,252,8,light_gray_concrete_powder,Light gray Concrete Powder
+335,252,9,cyan_concrete_powder,Cyan Concrete Powder
+336,252,10,purple_concrete_powder,Purple Concrete Powder
+337,252,11,blue_concrete_powder,Blue Concrete Powder
+338,252,12,brown_concrete_powder,Brown Concrete Powder
+339,252,13,green_concrete_powder,Green Concrete Powder
+340,252,14,red_concrete_powder,Red Concrete Powder
+341,252,15,black_concrete_powder,Black Concrete Powder
+342,172,0,terracotta,
+343,159,0,white_terracotta,White Terracotta
+344,159,1,orange_terracotta,Orange Terracotta
+345,159,2,magenta_terracotta,Magenta Terracotta
+346,159,3,light_blue_terracotta,Light blue Terracotta
+347,159,4,yellow_terracotta,Yellow Terracotta
+348,159,5,lime_terracotta,Lime Terracotta
+349,159,6,pink_terracotta,Pink Terracotta
+350,159,7,gray_terracotta,Gray Terracotta
+351,159,8,light_gray_terracotta,Light gray Terracotta
+352,159,9,cyan_terracotta,Cyan Terracotta
+353,159,10,purple_terracotta,Purple Terracotta
+354,159,11,blue_terracotta,Blue Terracotta
+355,159,12,brown_terracotta,Brown Terracotta
+356,159,13,green_terracotta,Green Terracotta
+357,159,14,red_terracotta,Red Terracotta
+358,159,15,black_terracotta,Black Terracotta
+359,235,0,white_glazed_terracotta,White Glazed Terracotta
+360,235,1,orange_glazed_terracotta,Orange Glazed Terracotta
+361,235,2,magenta_glazed_terracotta,Magenta Glazed Terracotta
+362,235,3,light_blue_glazed_terracotta,Light blue Glazed Terracotta
+363,235,4,yellow_glazed_terracotta,Yellow Glazed Terracotta
+364,235,5,lime_glazed_terracotta,Lime Glazed Terracotta
+365,235,6,pink_glazed_terracotta,Pink Glazed Terracotta
+366,235,7,gray_glazed_terracotta,Gray Glazed Terracotta
+367,235,8,light_gray_glazed_terracotta,Light gray Glazed Terracotta
+368,235,9,cyan_glazed_terracotta,Cyan Glazed Terracotta
+369,235,10,purple_glazed_terracotta,Purple Glazed Terracotta
+370,235,11,blue_glazed_terracotta,Blue Glazed Terracotta
+371,235,12,brown_glazed_terracotta,Brown Glazed Terracotta
+372,235,13,green_glazed_terracotta,Green Glazed Terracotta
+373,235,14,red_glazed_terracotta,Red Glazed Terracotta
+374,235,15,black_glazed_terracotta,Black Glazed Terracotta
+375,253,0,white_stained_glass,White Stained Glass
+376,253,1,orange_stained_glass,Orange Stained Glass
+377,253,2,magenta_stained_glass,Magenta Stained Glass
+378,253,3,light_blue_stained_glass,Light blue Stained Glass
+379,253,4,yellow_stained_glass,Yellow Stained Glass
+380,253,5,lime_stained_glass,Lime Stained Glass
+381,253,6,pink_stained_glass,Pink Stained Glass
+382,253,7,gray_stained_glass,Gray Stained Glass
+383,253,8,light_gray_stained_glass,Light gray Stained Glass
+384,253,9,cyan_stained_glass,Cyan Stained Glass
+385,253,10,purple_stained_glass,Purple Stained Glass
+386,253,11,blue_stained_glass,Blue Stained Glass
+387,253,12,brown_stained_glass,Brown Stained Glass
+388,253,13,green_stained_glass,Green Stained Glass
+389,253,14,red_stained_glass,Red Stained Glass
+390,253,15,black_stained_glass,Black Stained Glass
+391,160,0,white_stained_glass_pane,White Stained Glass Pane
+392,160,1,orange_stained_glass_pane,Orange Stained Glass Pane
+393,160,2,magenta_stained_glass_pane,Magenta Stained Glass Pane
+394,160,3,light_blue_stained_glass_pane,Light blue Stained Glass Pane
+395,160,4,yellow_stained_glass_pane,Yellow Stained Glass Pane
+396,160,5,lime_stained_glass_pane,Lime Stained Glass Pane
+397,160,6,pink_stained_glass_pane,Pink Stained Glass Pane
+398,160,7,gray_stained_glass_pane,Gray Stained Glass Pane
+399,160,8,light_gray_stained_glass_pane,Light gray Stained Glass Pane
+400,160,9,cyan_stained_glass_pane,Cyan Stained Glass Pane
+401,160,10,purple_stained_glass_pane,Purple Stained Glass Pane
+402,160,11,blue_stained_glass_pane,Blue Stained Glass Pane
+403,160,12,brown_stained_glass_pane,Brown Stained Glass Pane
+404,160,13,green_stained_glass_pane,Green Stained Glass Pane
+405,160,14,red_stained_glass_pane,Red Stained Glass Pane
+406,160,15,black_stained_glass_pane,Black Stained Glass Pane
+407,171,0,white_carpet,White Carpet
+408,171,1,orange_carpet,Orange Carpet
+409,171,2,magenta_carpet,Magenta Carpet
+410,171,3,light_blue_carpet,Light blue Carpet
+411,171,4,yellow_carpet,Yellow Carpet
+412,171,5,lime_carpet,Lime Carpet
+413,171,6,pink_carpet,Pink Carpet
+414,171,7,gray_carpet,Gray Carpet
+415,171,8,light_gray_carpet,Light gray Carpet
+416,171,9,cyan_carpet,Cyan Carpet
+417,171,10,purple_carpet,Purple Carpet
+418,171,11,blue_carpet,Blue Carpet
+419,171,12,brown_carpet,Brown Carpet
+420,171,13,green_carpet,Green Carpet
+421,171,14,red_carpet,Red Carpet
+422,171,15,black_carpet,Black Carpet
+423,128,0,chiseled_stone_bricks,
+424,129,0,smooth_stone,
+425,130,0,cut_sandstone,
+426,131,0,smooth_sandstone,
+427,132,0,chiseled_sandstone,
+428,133,0,end_stone_bricks,
+429,134,0,red_nether_bricks,
+430,135,0,cracked_nether_bricks,
+431,405,0,nether_brick,
+432,136,0,chiseled_nether_bricks,
+433,137,0,mossy_cobblestone_slab,Mossy Cobblestone Slab
+434,137,1,mossy_stone_brick_slab,Mossy Stone Brick Slab
+435,137,2,smooth_sandstone_slab,Smooth Sandstone Slab
+436,137,3,end_stone_brick_slab,End Stone Brick Slab
+437,137,4,nether_brick_slab,Nether Brick Slab
+438,137,5,red_nether_brick_slab,Red Nether Brick Slab
+439,137,6,smooth_stone_slab,Smooth Stone Slab
+440,137,7,cut_sandstone_slab,Cut Sandstone Slab
+441,138,0,oak_slab,Oak Slab
+442,138,1,spruce_slab,Spruce Slab
+443,138,2,birch_slab,Birch Slab
+444,383,27,zombie_villager_spawn_egg,
+445,140,0,stone_stairs,Stone Stairs
+446,140,1,mossy_cobblestone_stairs,Mossy Cobblestone Stairs
+447,140,2,mossy_stone_brick_stairs,Mossy Stone Brick Stairs
+448,140,3,sandstone_stairs,Sandstone Stairs
+449,140,4,smooth_sandstone_stairs,Smooth Sandstone Stairs
+450,140,5,end_stone_brick_stairs,End Stone Brick Stairs
+451,140,6,red_nether_brick_stairs,Red Nether Brick Stairs
+452,141,0,oak_stairs,Oak Stairs
+453,141,1,spruce_stairs,Spruce Stairs
+454,141,2,birch_stairs,Birch Stairs
+455,142,0,emerald_ore,
+456,143,0,deepslate_emerald_ore,
+457,144,0,emerald_block,
+458,388,0,emerald,
+459,145,0,white_concrete_slab,White Concrete Slab
+460,145,1,orange_concrete_slab,Orange Concrete Slab
+461,145,2,magenta_concrete_slab,Magenta Concrete Slab
+462,145,3,light_blue_concrete_slab,Light blue Concrete Slab
+463,145,4,yellow_concrete_slab,Yellow Concrete Slab
+464,145,5,lime_concrete_slab,Lime Concrete Slab
+465,145,6,pink_concrete_slab,Pink Concrete Slab
+466,145,7,gray_concrete_slab,Gray Concrete Slab
+467,145,8,light_gray_concrete_slab,Light gray Concrete Slab
+468,145,9,cyan_concrete_slab,Cyan Concrete Slab
+469,145,10,purple_concrete_slab,Purple Concrete Slab
+470,145,11,blue_concrete_slab,Blue Concrete Slab
+471,145,12,brown_concrete_slab,Brown Concrete Slab
+472,145,13,green_concrete_slab,Green Concrete Slab
+473,145,14,red_concrete_slab,Red Concrete Slab
+474,145,15,black_concrete_slab,Black Concrete Slab
+475,146,0,white_concrete_stairs,White Concrete Stairs
+476,146,1,orange_concrete_stairs,Orange Concrete Stairs
+477,146,2,magenta_concrete_stairs,Magenta Concrete Stairs
+478,146,3,light_blue_concrete_stairs,Light blue Concrete Stairs
+479,146,4,yellow_concrete_stairs,Yellow Concrete Stairs
+480,146,5,lime_concrete_stairs,Lime Concrete Stairs
+481,146,6,pink_concrete_stairs,Pink Concrete Stairs
+482,146,7,gray_concrete_stairs,Gray Concrete Stairs
+483,146,8,light_gray_concrete_stairs,Light gray Concrete Stairs
+484,146,9,cyan_concrete_stairs,Cyan Concrete Stairs
+485,146,10,purple_concrete_stairs,Purple Concrete Stairs
+486,146,11,blue_concrete_stairs,Blue Concrete Stairs
+487,146,12,brown_concrete_stairs,Brown Concrete Stairs
+488,146,13,green_concrete_stairs,Green Concrete Stairs
+489,146,14,red_concrete_stairs,Red Concrete Stairs
+490,146,15,black_concrete_stairs,Black Concrete Stairs
+491,147,0,white_wool_slab,White Wool Slab
+492,147,1,orange_wool_slab,Orange Wool Slab
+493,147,2,magenta_wool_slab,Magenta Wool Slab
+494,147,3,light_blue_wool_slab,Light blue Wool Slab
+495,147,4,yellow_wool_slab,Yellow Wool Slab
+496,147,5,lime_wool_slab,Lime Wool Slab
+497,147,6,pink_wool_slab,Pink Wool Slab
+498,147,7,gray_wool_slab,Gray Wool Slab
+499,147,8,light_gray_wool_slab,Light gray Wool Slab
+500,147,9,cyan_wool_slab,Cyan Wool Slab
+501,147,10,purple_wool_slab,Purple Wool Slab
+502,147,11,blue_wool_slab,Blue Wool Slab
+503,147,12,brown_wool_slab,Brown Wool Slab
+504,147,13,green_wool_slab,Green Wool Slab
+505,147,14,red_wool_slab,Red Wool Slab
+506,147,15,black_wool_slab,Black Wool Slab
+507,148,0,white_wool_stairs,White Wool Stairs
+508,148,1,orange_wool_stairs,Orange Wool Stairs
+509,148,2,magenta_wool_stairs,Magenta Wool Stairs
+510,148,3,light_blue_wool_stairs,Light blue Wool Stairs
+511,148,4,yellow_wool_stairs,Yellow Wool Stairs
+512,148,5,lime_wool_stairs,Lime Wool Stairs
+513,148,6,pink_wool_stairs,Pink Wool Stairs
+514,148,7,gray_wool_stairs,Gray Wool Stairs
+515,148,8,light_gray_wool_stairs,Light gray Wool Stairs
+516,148,9,cyan_wool_stairs,Cyan Wool Stairs
+517,148,10,purple_wool_stairs,Purple Wool Stairs
+518,148,11,blue_wool_stairs,Blue Wool Stairs
+519,148,12,brown_wool_stairs,Brown Wool Stairs
+520,148,13,green_wool_stairs,Green Wool Stairs
+521,148,14,red_wool_stairs,Red Wool Stairs
+522,148,15,black_wool_stairs,Black Wool Stairs
+523,383,100,horse_spawn_egg,
+524,512,0,leather_horse_armor,
+525,513,0,copper_horse_armor,
+526,417,0,iron_horse_armor,
+527,418,0,golden_horse_armor,
+528,419,0,diamond_horse_armor,
+529,514,0,netherite_horse_armor,
+530,149,0,stonecutter,
+531,150,0,brick_wall,Brick Wall
+532,150,1,cobblestone_wall,Cobblestone Wall
+533,150,2,end_stone_brick_wall,End Stone Brick Wall
+534,150,3,mossy_cobblestone_wall,Mossy Cobblestone Wall
+535,150,4,mossy_stone_brick_wall,Mossy Stone Brick Wall
+536,150,5,nether_brick_wall,Nether Brick Wall
+537,150,6,red_nether_brick_wall,Red Nether Brick Wall
+538,150,7,sandstone_wall,Sandstone Wall
+539,150,8,stone_brick_wall,Stone Brick Wall
+540,383,121,tropical_fish_spawn_egg,
+541,383,122,cod_spawn_egg,
+542,383,123,salmon_spawn_egg,
+543,383,124,pufferfish_spawn_egg,
+544,515,0,tropical_fish,
+545,516,0,salmon,
+546,517,0,cooked_salmon,
+547,518,0,pufferfish,
+548,519,0,tropical_fish_bucket,
+549,520,0,cod_bucket,
+550,521,0,salmon_bucket,
+551,522,0,pufferfish_bucket,
+552,519,2,clownfish_bucket,
+553,519,264,triggerfish_bucket,
+554,519,15,tomato_clownfish_bucket,
+555,519,2319,red_snapper_bucket,
+556,519,2575,red_cichlid_bucket,
+557,519,2833,ornate_butterflyfish_bucket,
+558,519,1078,queen_angelfish_bucket,
+559,519,1335,cotton_candy_betta_bucket,
+560,519,1601,threadfin_bucket,
+561,519,1345,goatfish_bucket,
+562,519,1605,yellow_tang_bucket,
+563,519,842,yellowtail_parrotfish_bucket,
+564,519,2379,dottyback_bucket,
+565,519,874,parrotfish_bucket,
+566,519,2161,moorish_idol_bucket,
+567,519,2929,butterflyfish_bucket,
+568,519,1906,anemone_bucket,
+569,519,1656,black_tang_bucket,
+570,519,380,cichlid_bucket,
+571,519,1720,blue_tang_bucket,
+572,519,3041,emperor_red_snapper_bucket,
+573,519,744,red_lipped_blenny_bucket,
+574,521,2,bucket_of_small_salmon,
+575,521,1,bucket_of_medium_salmon,
+576,521,3,bucket_of_large_salmon,
+577,17,3,jungle_log,Jungle Log
+578,17,4,acacia_log,Acacia Log
+579,17,5,dark_oak_log,Dark Oak Log
+580,17,6,mangrove_log,Mangrove Log
+581,17,7,cherry_log,Cherry Log
+582,17,8,pale_oak_log,Pale Oak Log
+583,17,9,poplar_log,Poplar Log
+584,17,10,crimson_stem,Crimson Stem
+585,17,11,warped_stem,Warped Stem
+586,151,0,stripped_oak_log,Stripped Oak Log
+587,151,1,stripped_spruce_log,Stripped Spruce Log
+588,151,2,stripped_birch_log,Stripped Birch Log
+589,151,3,stripped_jungle_log,Stripped Jungle Log
+590,151,4,stripped_acacia_log,Stripped Acacia Log
+591,151,5,stripped_dark_oak_log,Stripped Dark Oak Log
+592,151,6,stripped_mangrove_log,Stripped Mangrove Log
+593,151,7,stripped_cherry_log,Stripped Cherry Log
+594,151,8,stripped_pale_oak_log,Stripped Pale Oak Log
+595,151,9,stripped_poplar_log,Stripped Poplar Log
+596,151,10,stripped_crimson_stem,Stripped Crimson Stem
+597,151,11,stripped_warped_stem,Stripped Warped Stem
+598,152,0,oak_wood,Oak Wood
+599,152,1,spruce_wood,Spruce Wood
+600,152,2,birch_wood,Birch Wood
+601,152,3,jungle_wood,Jungle Wood
+602,152,4,acacia_wood,Acacia Wood
+603,152,5,dark_oak_wood,Dark Oak Wood
+604,152,6,mangrove_wood,Mangrove Wood
+605,152,7,cherry_wood,Cherry Wood
+606,152,8,pale_oak_wood,Pale Oak Wood
+607,152,9,poplar_wood,Poplar Wood
+608,152,10,crimson_hyphae,Crimson Hyphae
+609,152,11,warped_hyphae,Warped Hyphae
+610,153,0,stripped_oak_wood,Stripped Oak Wood
+611,153,1,stripped_spruce_wood,Stripped Spruce Wood
+612,153,2,stripped_birch_wood,Stripped Birch Wood
+613,153,3,stripped_jungle_wood,Stripped Jungle Wood
+614,153,4,stripped_acacia_wood,Stripped Acacia Wood
+615,153,5,stripped_dark_oak_wood,Stripped Dark Oak Wood
+616,153,6,stripped_mangrove_wood,Stripped Mangrove Wood
+617,153,7,stripped_cherry_wood,Stripped Cherry Wood
+618,153,8,stripped_pale_oak_wood,Stripped Pale Oak Wood
+619,153,9,stripped_poplar_wood,Stripped Poplar Wood
+620,153,10,stripped_crimson_hyphae,Stripped Crimson Hyphae
+621,153,11,stripped_warped_hyphae,Stripped Warped Hyphae
+622,5,3,jungle_planks,Jungle Planks
+623,5,4,acacia_planks,Acacia Planks
+624,5,5,dark_oak_planks,Dark Oak Planks
+625,5,6,mangrove_planks,Mangrove Planks
+626,5,7,cherry_planks,Cherry Planks
+627,5,8,pale_oak_planks,Pale Oak Planks
+628,5,9,poplar_planks,Poplar Planks
+629,5,10,crimson_planks,Crimson Planks
+630,5,11,warped_planks,Warped Planks
+631,6,3,jungle_sapling,Jungle Sapling
+632,6,4,acacia_sapling,Acacia Sapling
+633,6,5,dark_oak_sapling,Dark Oak Sapling
+634,6,6,mangrove_propagule,Mangrove Propagule
+635,6,7,cherry_sapling,Cherry Sapling
+636,6,8,pale_oak_sapling,Pale Oak Sapling
+637,6,9,poplar_sapling,Poplar Sapling
+638,18,3,jungle_leaves,Jungle Leaves
+639,18,4,acacia_leaves,Acacia Leaves
+640,18,5,dark_oak_leaves,Dark Oak Leaves
+641,18,6,mangrove_leaves,Mangrove Leaves
+642,18,7,cherry_leaves,Cherry Leaves
+643,18,8,pale_oak_leaves,Pale Oak Leaves
+644,18,9,yellow_poplar_leaves,Yellow Poplar Leaves
+645,18,10,orange_poplar_leaves,Orange Poplar Leaves
+646,18,11,red_poplar_leaves,Red Poplar Leaves
+647,154,0,mangrove_roots,
+648,155,0,muddy_mangrove_roots,
+649,156,0,mud,
+650,157,0,crimson_nylium,
+651,157,1,warped_nylium,Warped Nylium
+652,157,2,nether_wart_block,Nether Wart Block
+653,157,3,warped_wart_block,Warped Wart Block
+654,157,4,shroomlight,Shroomlight
+655,158,0,crimson_fungus,
+656,158,1,warped_fungus,Warped Fungus
+657,158,2,crimson_roots,Crimson Roots
+658,158,3,warped_roots,Warped Roots
+659,158,4,nether_sprouts,Nether Sprouts
+660,158,5,weeping_vines,Weeping Vines
+661,158,6,twisting_vines,Twisting Vines
+662,138,3,jungle_slab,Jungle Slab
+663,141,3,jungle_stairs,Jungle Stairs
+664,138,4,acacia_slab,Acacia Slab
+665,141,4,acacia_stairs,Acacia Stairs
+666,138,5,dark_oak_slab,Dark Oak Slab
+667,141,5,dark_oak_stairs,Dark Oak Stairs
+668,138,6,mangrove_slab,Mangrove Slab
+669,141,6,mangrove_stairs,Mangrove Stairs
+670,138,7,cherry_slab,Cherry Slab
+671,141,7,cherry_stairs,Cherry Stairs
+672,138,8,pale_oak_slab,Pale Oak Slab
+673,141,8,pale_oak_stairs,Pale Oak Stairs
+674,138,9,poplar_slab,Poplar Slab
+675,141,9,poplar_stairs,Poplar Stairs
+676,138,10,crimson_slab,Crimson Slab
+677,141,10,crimson_stairs,Crimson Stairs
+678,138,11,warped_slab,Warped Slab
+679,141,11,warped_stairs,Warped Stairs
+680,161,0,granite,
+681,161,1,diorite,Diorite
+682,161,2,andesite,Andesite
+683,161,3,polished_granite,Polished Granite
+684,161,4,polished_diorite,Polished Diorite
+685,161,5,polished_andesite,Polished Andesite
+686,162,0,quartz_block,
+687,162,1,chiseled_quartz_block,Chiseled Quartz Block
+688,162,2,quartz_pillar,Quartz Pillar
+689,162,3,quartz_bricks,Quartz Bricks
+690,162,4,smooth_quartz_block,Smooth Quartz Block
+691,162,5,nether_quartz_ore,Nether Quartz Ore
+692,163,0,red_sand,
+693,163,1,red_sandstone,Red Sandstone
+694,163,2,chiseled_red_sandstone,Chiseled Red Sandstone
+695,163,3,cut_red_sandstone,Cut Red Sandstone
+696,163,4,smooth_red_sandstone,Smooth Red Sandstone
+697,164,0,andesite_slab,
+698,164,1,diorite_slab,Diorite Slab
+699,164,2,granite_slab,Granite Slab
+700,164,3,polished_andesite_slab,Polished Andesite Slab
+701,164,4,polished_diorite_slab,Polished Diorite Slab
+702,164,5,polished_granite_slab,Polished Granite Slab
+703,164,6,quartz_slab,Quartz Slab
+704,164,7,smooth_quartz_slab,Smooth Quartz Slab
+705,164,8,cut_red_sandstone_slab,Cut Red Sandstone Slab
+706,164,9,red_sandstone_slab,Red Sandstone Slab
+707,164,10,smooth_red_sandstone_slab,Smooth Red Sandstone Slab
+708,165,0,andesite_stairs,
+709,165,1,diorite_stairs,Diorite Stairs
+710,165,2,granite_stairs,Granite Stairs
+711,165,3,polished_andesite_stairs,Polished Andesite Stairs
+712,165,4,polished_diorite_stairs,Polished Diorite Stairs
+713,165,5,polished_granite_stairs,Polished Granite Stairs
+714,165,6,quartz_stairs,Quartz Stairs
+715,165,7,smooth_quartz_stairs,Smooth Quartz Stairs
+716,165,8,red_sandstone_stairs,Red Sandstone Stairs
+717,165,9,smooth_red_sandstone_stairs,Smooth Red Sandstone Stairs
+718,166,0,andesite_wall,
+719,166,1,diorite_wall,Diorite Wall
+720,166,2,granite_wall,Granite Wall
+721,166,3,red_sandstone_wall,Red Sandstone Wall
+722,167,0,deepslate,
+723,167,1,cobbled_deepslate,Cobbled Deepslate
+724,167,2,polished_deepslate,Polished Deepslate
+725,167,3,deepslate_bricks,Deepslate Bricks
+726,167,4,deepslate_tiles,Deepslate Tiles
+727,167,5,cracked_deepslate_bricks,Cracked Deepslate Bricks
+728,167,6,cracked_deepslate_tiles,Cracked Deepslate Tiles
+729,167,7,chiseled_deepslate,Chiseled Deepslate
+730,168,0,tuff,
+731,168,1,polished_tuff,Polished Tuff
+732,168,2,tuff_bricks,Tuff Bricks
+733,168,3,chiseled_tuff,Chiseled Tuff
+734,168,4,chiseled_tuff_bricks,Chiseled Tuff Bricks
+735,168,5,calcite,Calcite
+736,168,6,calcite_pillar,Calcite Pillar
+737,168,7,polished_calcite,Polished Calcite
+738,168,8,polished_calcite_bricks,Polished Calcite Bricks
+739,169,0,cobbled_deepslate_slab,
+740,169,1,deepslate_brick_slab,Deepslate Brick Slab
+741,169,2,deepslate_tile_slab,Deepslate Tile Slab
+742,169,3,polished_deepslate_slab,Polished Deepslate Slab
+743,169,4,polished_tuff_slab,Polished Tuff Slab
+744,169,5,tuff_brick_slab,Tuff Brick Slab
+745,169,6,tuff_slab,Tuff Slab
+746,169,7,calcite_slab,Calcite Slab
+747,169,8,polished_calcite_brick_slab,Polished Calcite Brick Slab
+748,169,9,polished_calcite_slab,Polished Calcite Slab
+749,170,0,cobbled_deepslate_stairs,
+750,170,1,deepslate_brick_stairs,Deepslate Brick Stairs
+751,170,2,deepslate_tile_stairs,Deepslate Tile Stairs
+752,170,3,polished_deepslate_stairs,Polished Deepslate Stairs
+753,170,4,polished_tuff_stairs,Polished Tuff Stairs
+754,170,5,tuff_brick_stairs,Tuff Brick Stairs
+755,170,6,tuff_stairs,Tuff Stairs
+756,170,7,calcite_stairs,Calcite Stairs
+757,170,8,polished_calcite_brick_stairs,Polished Calcite Brick Stairs
+758,170,9,polished_calcite_stairs,Polished Calcite Stairs
+759,173,0,cobbled_deepslate_wall,
+760,173,1,deepslate_brick_wall,Deepslate Brick Wall
+761,173,2,deepslate_tile_wall,Deepslate Tile Wall
+762,173,3,polished_deepslate_wall,Polished Deepslate Wall
+763,173,4,polished_tuff_wall,Polished Tuff Wall
+764,173,5,tuff_brick_wall,Tuff Brick Wall
+765,173,6,tuff_wall,Tuff Wall
+766,173,7,calcite_wall,Calcite Wall
+767,173,8,polished_calcite_brick_wall,Polished Calcite Brick Wall
+768,173,9,polished_calcite_wall,Polished Calcite Wall
+769,174,0,basalt,
+770,174,1,polished_basalt,Polished Basalt
+771,174,2,smooth_basalt,Smooth Basalt
+772,174,3,blackstone,Blackstone
+773,174,4,gilded_blackstone,Gilded Blackstone
+774,174,5,polished_blackstone,Polished Blackstone
+775,174,6,polished_blackstone_bricks,Polished Blackstone Bricks
+776,174,7,cracked_polished_blackstone_bricks,Cracked Polished Blackstone Bricks
+777,174,8,chiseled_polished_blackstone,Chiseled Polished Blackstone
+778,175,0,blackstone_slab,
+779,175,1,polished_blackstone_brick_slab,Polished Blackstone Brick Slab
+780,175,2,polished_blackstone_slab,Polished Blackstone Slab
+781,176,0,blackstone_stairs,
+782,176,1,polished_blackstone_brick_stairs,Polished Blackstone Brick Stairs
+783,176,2,polished_blackstone_stairs,Polished Blackstone Stairs
+784,177,0,blackstone_wall,
+785,177,1,polished_blackstone_brick_wall,Polished Blackstone Brick Wall
+786,177,2,polished_blackstone_wall,Polished Blackstone Wall
+787,178,0,polished_blackstone_button,
+788,179,0,polished_blackstone_pressure_plate,
+789,560,0,quartz,
+790,580,0,lingering_potion_water,
+791,580,1,lingering_potion_awkward,
+792,580,2,lingering_potion_mundane,
+793,580,3,lingering_potion_thick,
+794,580,4,lingering_potion_uncraftable,
+795,580,5,lingering_potion_night_vision,
+796,580,6,lingering_potion_long_night_vision,
+797,580,7,lingering_potion_invisibility,
+798,580,8,lingering_potion_long_invisibility,
+799,580,9,lingering_potion_leaping,
+800,580,10,lingering_potion_long_leaping,
+801,580,11,lingering_potion_strong_leaping,
+802,580,12,lingering_potion_fire_resistance,
+803,580,13,lingering_potion_long_fire_resistance,
+804,580,14,lingering_potion_swiftness,
+805,580,15,lingering_potion_long_swiftness,
+806,580,16,lingering_potion_strong_swiftness,
+807,580,17,lingering_potion_slowness,
+808,580,18,lingering_potion_long_slowness,
+809,580,19,lingering_potion_strong_slowness,
+810,580,20,lingering_potion_water_breathing,
+811,580,21,lingering_potion_long_water_breathing,
+812,580,22,lingering_potion_healing,
+813,580,23,lingering_potion_strong_healing,
+814,580,24,lingering_potion_harming,
+815,580,25,lingering_potion_strong_harming,
+816,580,26,lingering_potion_poison,
+817,580,27,lingering_potion_long_poison,
+818,580,28,lingering_potion_strong_poison,
+819,580,29,lingering_potion_regeneration,
+820,580,30,lingering_potion_long_regeneration,
+821,580,31,lingering_potion_strong_regeneration,
+822,580,32,lingering_potion_strength,
+823,580,33,lingering_potion_long_strength,
+824,580,34,lingering_potion_strong_strength,
+825,580,35,lingering_potion_weakness,
+826,580,36,lingering_potion_long_weakness,
+827,580,37,lingering_potion_luck,
+828,580,38,lingering_potion_turtle_master,
+829,580,39,lingering_potion_long_turtle_master,
+830,580,40,lingering_potion_strong_turtle_master,
+831,580,41,lingering_potion_slow_falling,
+832,580,42,lingering_potion_long_slow_falling,
+833,580,43,lingering_potion_infested,
+834,580,44,lingering_potion_oozing,
+835,580,45,lingering_potion_weaving,
+836,580,46,lingering_potion_wind_charged,
+837,580,47,lingering_potion_freezing,
+838,580,48,lingering_potion_long_freezing,
+839,373,0,potion_water,
+840,373,16,potion_awkward,
+841,373,64,potion_mundane,
+842,373,32,potion_thick,
+843,373,4100,potion_uncraftable,
+844,373,4101,potion_night_vision,
+845,373,4102,potion_long_night_vision,
+846,373,4103,potion_invisibility,
+847,373,4104,potion_long_invisibility,
+848,373,4105,potion_leaping,
+849,373,4106,potion_long_leaping,
+850,373,4107,potion_strong_leaping,
+851,373,8195,potion_fire_resistance,
+852,373,8259,potion_long_fire_resistance,
+853,373,8194,potion_swiftness,
+854,373,8258,potion_long_swiftness,
+855,373,8226,potion_strong_swiftness,
+856,373,8202,potion_slowness,
+857,373,8266,potion_long_slowness,
+858,373,4115,potion_strong_slowness,
+859,373,8205,potion_water_breathing,
+860,373,8269,potion_long_water_breathing,
+861,373,8197,potion_healing,
+862,373,8229,potion_strong_healing,
+863,373,8204,potion_harming,
+864,373,8236,potion_strong_harming,
+865,373,8196,potion_poison,
+866,373,8260,potion_long_poison,
+867,373,8228,potion_strong_poison,
+868,373,8193,potion_regeneration,
+869,373,8257,potion_long_regeneration,
+870,373,8225,potion_strong_regeneration,
+871,373,8201,potion_strength,
+872,373,8265,potion_long_strength,
+873,373,8233,potion_strong_strength,
+874,373,8200,potion_weakness,
+875,373,8264,potion_long_weakness,
+876,373,4133,potion_luck,
+877,373,4134,potion_turtle_master,
+878,373,4135,potion_long_turtle_master,
+879,373,4136,potion_strong_turtle_master,
+880,373,4137,potion_slow_falling,
+881,373,4138,potion_long_slow_falling,
+882,373,4139,potion_infested,
+883,373,4140,potion_oozing,
+884,373,4141,potion_weaving,
+885,373,4142,potion_wind_charged,
+886,373,4143,potion_freezing,
+887,373,4144,potion_long_freezing,
+888,373,16384,splash_potion_water,
+889,373,20481,splash_potion_awkward,
+890,373,20482,splash_potion_mundane,
+891,373,20483,splash_potion_thick,
+892,373,20484,splash_potion_uncraftable,
+893,373,20485,splash_potion_night_vision,
+894,373,20486,splash_potion_long_night_vision,
+895,373,20487,splash_potion_invisibility,
+896,373,20488,splash_potion_long_invisibility,
+897,373,20489,splash_potion_leaping,
+898,373,20490,splash_potion_long_leaping,
+899,373,20491,splash_potion_strong_leaping,
+900,373,16387,splash_potion_fire_resistance,
+901,373,16451,splash_potion_long_fire_resistance,
+902,373,16386,splash_potion_swiftness,
+903,373,16450,splash_potion_long_swiftness,
+904,373,16418,splash_potion_strong_swiftness,
+905,373,16394,splash_potion_slowness,
+906,373,16458,splash_potion_long_slowness,
+907,373,20499,splash_potion_strong_slowness,
+908,373,16397,splash_potion_water_breathing,
+909,373,16461,splash_potion_long_water_breathing,
+910,373,16389,splash_potion_healing,
+911,373,16421,splash_potion_strong_healing,
+912,373,16396,splash_potion_harming,
+913,373,16428,splash_potion_strong_harming,
+914,373,16388,splash_potion_poison,
+915,373,16452,splash_potion_long_poison,
+916,373,16420,splash_potion_strong_poison,
+917,373,16385,splash_potion_regeneration,
+918,373,16449,splash_potion_long_regeneration,
+919,373,16417,splash_potion_strong_regeneration,
+920,373,16393,splash_potion_strength,
+921,373,16457,splash_potion_long_strength,
+922,373,16425,splash_potion_strong_strength,
+923,373,16392,splash_potion_weakness,
+924,373,16456,splash_potion_long_weakness,
+925,373,20517,splash_potion_luck,
+926,373,20518,splash_potion_turtle_master,
+927,373,20519,splash_potion_long_turtle_master,
+928,373,20520,splash_potion_strong_turtle_master,
+929,373,20521,splash_potion_slow_falling,
+930,373,20522,splash_potion_long_slow_falling,
+931,373,20523,splash_potion_infested,
+932,373,20524,splash_potion_oozing,
+933,373,20525,splash_potion_weaving,
+934,373,20526,splash_potion_wind_charged,
+935,373,20527,splash_potion_freezing,
+936,373,20528,splash_potion_long_freezing,
+937,581,0,tipped_arrow_water,
+938,581,1,tipped_arrow_awkward,
+939,581,2,tipped_arrow_mundane,
+940,581,3,tipped_arrow_thick,
+941,581,4,tipped_arrow_uncraftable,
+942,581,5,tipped_arrow_night_vision,
+943,581,6,tipped_arrow_long_night_vision,
+944,581,7,tipped_arrow_invisibility,
+945,581,8,tipped_arrow_long_invisibility,
+946,581,9,tipped_arrow_leaping,
+947,581,10,tipped_arrow_long_leaping,
+948,581,11,tipped_arrow_strong_leaping,
+949,581,12,tipped_arrow_fire_resistance,
+950,581,13,tipped_arrow_long_fire_resistance,
+951,581,14,tipped_arrow_swiftness,
+952,581,15,tipped_arrow_long_swiftness,
+953,581,16,tipped_arrow_strong_swiftness,
+954,581,17,tipped_arrow_slowness,
+955,581,18,tipped_arrow_long_slowness,
+956,581,19,tipped_arrow_strong_slowness,
+957,581,20,tipped_arrow_water_breathing,
+958,581,21,tipped_arrow_long_water_breathing,
+959,581,22,tipped_arrow_healing,
+960,581,23,tipped_arrow_strong_healing,
+961,581,24,tipped_arrow_harming,
+962,581,25,tipped_arrow_strong_harming,
+963,581,26,tipped_arrow_poison,
+964,581,27,tipped_arrow_long_poison,
+965,581,28,tipped_arrow_strong_poison,
+966,581,29,tipped_arrow_regeneration,
+967,581,30,tipped_arrow_long_regeneration,
+968,581,31,tipped_arrow_strong_regeneration,
+969,581,32,tipped_arrow_strength,
+970,581,33,tipped_arrow_long_strength,
+971,581,34,tipped_arrow_strong_strength,
+972,581,35,tipped_arrow_weakness,
+973,581,36,tipped_arrow_long_weakness,
+974,581,37,tipped_arrow_luck,
+975,581,38,tipped_arrow_turtle_master,
+976,581,39,tipped_arrow_long_turtle_master,
+977,581,40,tipped_arrow_strong_turtle_master,
+978,581,41,tipped_arrow_slow_falling,
+979,581,42,tipped_arrow_long_slow_falling,
+980,581,43,tipped_arrow_infested,
+981,581,44,tipped_arrow_oozing,
+982,581,45,tipped_arrow_weaving,
+983,581,46,tipped_arrow_wind_charged,
+984,581,47,tipped_arrow_freezing,
+985,581,48,tipped_arrow_long_freezing,
+986,582,0,spectral_arrow,
+987,583,0,dragon_breath,
+988,584,0,golden_carrot,
+989,585,0,carrot,
+990,586,0,rabbit_foot,
+991,587,0,phantom_membrane,
+992,588,0,turtle_helmet,
+993,589,0,turtle_scute,
+994,590,0,ice_ball,
+995,591,0,breeze_rod,
+996,181,0,slime_block,
+997,203,0,bamboo,Bamboo
+998,204,0,bamboo_block,Block of Bamboo
+999,204,1,stripped_bamboo_block,Block of Stripped Bamboo
+1000,5,12,bamboo_planks,Bamboo Planks
+1001,138,12,bamboo_slab,Bamboo Slab
+1002,141,12,bamboo_stairs,Bamboo Stairs
+1003,205,0,bamboo_mosaic,Bamboo Mosaic
+1004,138,13,bamboo_mosaic_slab,Bamboo Mosaic Slab
+1005,141,13,bamboo_mosaic_stairs,Bamboo Mosaic Stairs
+1006,85,1,spruce_fence,Spruce Fence
+1007,85,2,birch_fence,Birch Fence
+1008,85,3,jungle_fence,Jungle Fence
+1009,85,4,acacia_fence,Acacia Fence
+1010,85,5,dark_oak_fence,Dark Oak Fence
+1011,85,6,mangrove_fence,Mangrove Fence
+1012,85,7,cherry_fence,Cherry Fence
+1013,85,8,pale_oak_fence,Pale Oak Fence
+1014,85,9,poplar_fence,Poplar Fence
+1015,85,10,crimson_fence,Crimson Fence
+1016,85,11,warped_fence,Warped Fence
+1017,85,12,bamboo_fence,Bamboo Fence
+1018,107,1,spruce_fence_gate,Spruce Fence Gate
+1019,107,2,birch_fence_gate,Birch Fence Gate
+1020,107,3,jungle_fence_gate,Jungle Fence Gate
+1021,107,4,acacia_fence_gate,Acacia Fence Gate
+1022,107,5,dark_oak_fence_gate,Dark Oak Fence Gate
+1023,107,6,mangrove_fence_gate,Mangrove Fence Gate
+1024,107,7,cherry_fence_gate,Cherry Fence Gate
+1025,107,8,pale_oak_fence_gate,Pale Oak Fence Gate
+1026,107,9,poplar_fence_gate,Poplar Fence Gate
+1027,107,10,crimson_fence_gate,Crimson Fence Gate
+1028,107,11,warped_fence_gate,Warped Fence Gate
+1029,107,12,bamboo_fence_gate,Bamboo Fence Gate
+1030,324,1,spruce_door,Spruce Door
+1031,324,2,birch_door,Birch Door
+1032,324,3,jungle_door,Jungle Door
+1033,324,4,acacia_door,Acacia Door
+1034,324,5,dark_oak_door,Dark Oak Door
+1035,324,6,mangrove_door,Mangrove Door
+1036,324,7,cherry_door,Cherry Door
+1037,324,8,pale_oak_door,Pale Oak Door
+1038,324,9,poplar_door,Poplar Door
+1039,324,10,crimson_door,Crimson Door
+1040,324,11,warped_door,Warped Door
+1041,324,12,bamboo_door,Bamboo Door
+1042,96,1,spruce_trapdoor,Spruce Trapdoor
+1043,96,2,birch_trapdoor,Birch Trapdoor
+1044,96,3,jungle_trapdoor,Jungle Trapdoor
+1045,96,4,acacia_trapdoor,Acacia Trapdoor
+1046,96,5,dark_oak_trapdoor,Dark Oak Trapdoor
+1047,96,6,mangrove_trapdoor,Mangrove Trapdoor
+1048,96,7,cherry_trapdoor,Cherry Trapdoor
+1049,96,8,pale_oak_trapdoor,Pale Oak Trapdoor
+1050,96,9,poplar_trapdoor,Poplar Trapdoor
+1051,96,10,crimson_trapdoor,Crimson Trapdoor
+1052,96,11,warped_trapdoor,Warped Trapdoor
+1053,96,12,bamboo_trapdoor,Bamboo Trapdoor
+,26,0,red_bed_placed,Red Bed (placed)
+,26,1,orange_bed_placed,Orange Bed (placed)
+,26,2,magenta_bed_placed,Magenta Bed (placed)
+,26,3,light_blue_bed_placed,Light blue Bed (placed)
+,26,4,yellow_bed_placed,Yellow Bed (placed)
+,26,5,lime_bed_placed,Lime Bed (placed)
+,26,6,pink_bed_placed,Pink Bed (placed)
+,26,7,gray_bed_placed,Gray Bed (placed)
+,26,8,light_gray_bed_placed,Light gray Bed (placed)
+,26,9,cyan_bed_placed,Cyan Bed (placed)
+,26,10,purple_bed_placed,Purple Bed (placed)
+,26,11,blue_bed_placed,Blue Bed (placed)
+,26,12,brown_bed_placed,Brown Bed (placed)
+,26,13,green_bed_placed,Green Bed (placed)
+,26,14,white_bed_placed,White Bed (placed)
+,26,15,black_bed_placed,Black Bed (placed)
+,43,0,stone_double_slab,Stone Double slab
+,43,1,sandstone_double_slab,Sandstone Double slab
+,43,2,wood_double_slab,Wood Double slab
+,43,3,cobblestone_double_slab,Cobblestone Double slab
+,43,4,brick_double_slab,Brick Double slab
+,43,5,stone_brick_double_slab,Stone brick Double slab
+,263,1,charcoal,Charcoal

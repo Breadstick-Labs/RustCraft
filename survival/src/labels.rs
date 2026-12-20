@@ -71,114 +71,18 @@ pub(crate) fn variant_name(s: Stack) -> String {
     ) {
         return elixir(s);
     }
-    if s.is_quarry() {
-        return match (s.id, s.meta) {
-            (161, 1) => "Diorite",
-            (161, 2) => "Andesite",
-            (161, 3) => "Polished Granite",
-            (161, 4) => "Polished Diorite",
-            (161, 5) => "Polished Andesite",
-            (162, 1) => "Chiseled Quartz Block",
-            (162, 2) => "Quartz Pillar",
-            (162, 3) => "Quartz Bricks",
-            (162, 4) => "Smooth Quartz Block",
-            (162, 5) => "Nether Quartz Ore",
-            (163, 1) => "Red Sandstone",
-            (163, 2) => "Chiseled Red Sandstone",
-            (163, 3) => "Cut Red Sandstone",
-            (163, 4) => "Smooth Red Sandstone",
-            (164, 1) => "Diorite Slab",
-            (164, 2) => "Granite Slab",
-            (164, 3) => "Polished Andesite Slab",
-            (164, 4) => "Polished Diorite Slab",
-            (164, 5) => "Polished Granite Slab",
-            (164, 6) => "Quartz Slab",
-            (164, 7) => "Smooth Quartz Slab",
-            (164, 8) => "Cut Red Sandstone Slab",
-            (164, 9) => "Red Sandstone Slab",
-            (164, 10) => "Smooth Red Sandstone Slab",
-            (165, 1) => "Diorite Stairs",
-            (165, 2) => "Granite Stairs",
-            (165, 3) => "Polished Andesite Stairs",
-            (165, 4) => "Polished Diorite Stairs",
-            (165, 5) => "Polished Granite Stairs",
-            (165, 6) => "Quartz Stairs",
-            (165, 7) => "Smooth Quartz Stairs",
-            (165, 8) => "Red Sandstone Stairs",
-            (165, 9) => "Smooth Red Sandstone Stairs",
-            (166, 1) => "Diorite Wall",
-            (166, 2) => "Granite Wall",
-            (166, 3) => "Red Sandstone Wall",
-            (167, 1) => "Cobbled Deepslate",
-            (167, 2) => "Polished Deepslate",
-            (167, 3) => "Deepslate Bricks",
-            (167, 4) => "Deepslate Tiles",
-            (167, 5) => "Cracked Deepslate Bricks",
-            (167, 6) => "Cracked Deepslate Tiles",
-            (167, 7) => "Chiseled Deepslate",
-            (168, 1) => "Polished Tuff",
-            (168, 2) => "Tuff Bricks",
-            (168, 3) => "Chiseled Tuff",
-            (168, 4) => "Chiseled Tuff Bricks",
-            (168, 5) => "Calcite",
-            (168, 6) => "Calcite Pillar",
-            (168, 7) => "Polished Calcite",
-            (168, 8) => "Polished Calcite Bricks",
-            (169, 1) => "Deepslate Brick Slab",
-            (169, 2) => "Deepslate Tile Slab",
-            (169, 3) => "Polished Deepslate Slab",
-            (169, 4) => "Polished Tuff Slab",
-            (169, 5) => "Tuff Brick Slab",
-            (169, 6) => "Tuff Slab",
-            (169, 7) => "Calcite Slab",
-            (169, 8) => "Polished Calcite Brick Slab",
-            (169, 9) => "Polished Calcite Slab",
-            (170, 1) => "Deepslate Brick Stairs",
-            (170, 2) => "Deepslate Tile Stairs",
-            (170, 3) => "Polished Deepslate Stairs",
-            (170, 4) => "Polished Tuff Stairs",
-            (170, 5) => "Tuff Brick Stairs",
-            (170, 6) => "Tuff Stairs",
-            (170, 7) => "Calcite Stairs",
-            (170, 8) => "Polished Calcite Brick Stairs",
-            (170, 9) => "Polished Calcite Stairs",
-            (173, 1) => "Deepslate Brick Wall",
-            (173, 2) => "Deepslate Tile Wall",
-            (173, 3) => "Polished Deepslate Wall",
-            (173, 4) => "Polished Tuff Wall",
-            (173, 5) => "Tuff Brick Wall",
-            (173, 6) => "Tuff Wall",
-            (173, 7) => "Calcite Wall",
-            (173, 8) => "Polished Calcite Brick Wall",
-            (173, 9) => "Polished Calcite Wall",
-            (174, 1) => "Polished Basalt",
-            (174, 2) => "Smooth Basalt",
-            (174, 3) => "Blackstone",
-            (174, 4) => "Gilded Blackstone",
-            (174, 5) => "Polished Blackstone",
-            (174, 6) => "Polished Blackstone Bricks",
-            (174, 7) => "Cracked Polished Blackstone Bricks",
-            (174, 8) => "Chiseled Polished Blackstone",
-            (175, 1) => "Polished Blackstone Brick Slab",
-            (175, 2) => "Polished Blackstone Slab",
-            (176, 1) => "Polished Blackstone Brick Stairs",
-            (176, 2) => "Polished Blackstone Stairs",
-            (177, 1) => "Polished Blackstone Brick Wall",
-            (177, 2) => "Polished Blackstone Wall",
-            (_, 0) => item(s.id).map_or("?", |it| it.name),
-            _ => "?",
-        }
-        .to_owned();
+    // Studio also renders installed door surfaces separately from the
+    // portable stack. They share the species data, without a player slot.
+    if s.id == 64
+        && s.meta != 0
+        && let Some(kind) = wood::get(s.meta)
+    {
+        return format!("{} Door Block", kind.name);
     }
-    let base = match s.id {
-        5 => "Planks",
-        64 if s.meta != 0 => "Door Block",
-        324 => "Door",
-        204 if s.meta == 1 => return "Block of Stripped Bamboo".into(),
-        137 | 138 => "Slab",
-        140 | 141 => "Stairs",
-        _ => item(s.id).map_or("?", |it| it.name),
-    };
+    if let Some(name) = crate::creative::variant(s.id, s.meta) {
+        return name.to_owned();
+    }
+    let base = item(s.id).map_or("?", |it| it.name);
     if let Some([r, g, b]) = crate::life::horses::Armor::tint(s) {
         return format!("{base} #{r:02X}{g:02X}{b:02X}");
     }
@@ -189,145 +93,15 @@ pub(crate) fn variant_name(s: Stack) -> String {
             format!("{detail} Bucket")
         };
     }
-    let meta = s.meta as usize & 15;
-    if matches!(s.id, 17 | 151..=153)
-        && s.meta < 12
-        && let Some(species) = wood::get(s.meta).map(|k| k.name)
+    if s.id == 383
+        && let Some(egg) = crate::eggs::from_meta(s.meta)
     {
-        let stripped = if matches!(s.id, 151 | 153) {
-            "Stripped "
-        } else {
-            ""
-        };
-        let form = match (matches!(s.id, 17 | 151), matches!(meta, 10 | 11)) {
-            (true, false) => "Log",
-            (true, true) => "Stem",
-            (false, false) => "Wood",
-            (false, true) => "Hyphae",
-        };
-        return format!("{stripped}{species} {form}");
+        return format!("{} {base}", egg.name);
     }
-    let dyes = [
-        "White",
-        "Orange",
-        "Magenta",
-        "Light blue",
-        "Yellow",
-        "Lime",
-        "Pink",
-        "Gray",
-        "Light gray",
-        "Cyan",
-        "Purple",
-        "Blue",
-        "Brown",
-        "Green",
-        "Red",
-        "Black",
-    ];
-    let prefix = match s.id {
-        31 if meta == 1 => return "Grass tuft".into(),
-        31 if meta == 2 => return "Fern".into(),
-        35 | 145..=148 | 159 | 160 | 171 | 235 | 251..=253 => dyes[meta],
-        26 | 355 => dyes[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
-        351 => dyes[15 - meta],
-        383 => crate::eggs::from_meta(s.meta).map_or("", |egg| egg.name),
-        44 | 43 => [
-            "Stone",
-            "Sandstone",
-            "Wood",
-            "Cobblestone",
-            "Brick",
-            "Stone brick",
-        ]
-        .get(meta)
-        .copied()
-        .unwrap_or(""),
-        150 => [
-            "Brick",
-            "Cobblestone",
-            "End Stone Brick",
-            "Mossy Cobblestone",
-            "Mossy Stone Brick",
-            "Nether Brick",
-            "Red Nether Brick",
-            "Sandstone",
-            "Stone Brick",
-        ]
-        .get(meta)
-        .copied()
-        .unwrap_or(""),
-        137 => [
-            "Mossy Cobblestone",
-            "Mossy Stone Brick",
-            "Smooth Sandstone",
-            "End Stone Brick",
-            "Nether Brick",
-            "Red Nether Brick",
-            "Smooth Stone",
-            "Cut Sandstone",
-        ]
-        .get(meta)
-        .copied()
-        .unwrap_or(""),
-        140 => [
-            "Stone",
-            "Mossy Cobblestone",
-            "Mossy Stone Brick",
-            "Sandstone",
-            "Smooth Sandstone",
-            "End Stone Brick",
-            "Red Nether Brick",
-        ]
-        .get(meta)
-        .copied()
-        .unwrap_or(""),
-        157 => {
-            return [
-                "Crimson Nylium",
-                "Warped Nylium",
-                "Nether Wart Block",
-                "Warped Wart Block",
-                "Shroomlight",
-            ]
-            .get(meta)
-            .copied()
-            .unwrap_or(base)
-            .into();
-        }
-        158 => {
-            return [
-                "Crimson Fungus",
-                "Warped Fungus",
-                "Crimson Roots",
-                "Warped Roots",
-                "Nether Sprouts",
-                "Weeping Vines",
-                "Twisting Vines",
-            ]
-            .get(meta)
-            .copied()
-            .unwrap_or(base)
-            .into();
-        }
-        6 if meta == 6 => return "Mangrove Propagule".into(),
-        18 if meta == 9 => "Yellow Poplar",
-        18 if meta == 10 => "Orange Poplar",
-        18 if meta == 11 => "Red Poplar",
-        138 | 141 if s.meta == 13 => "Bamboo Mosaic",
-        64 if s.meta != 0 => wood::get(s.meta).map_or("", |k| k.name),
-        5 | 85 | 96 | 107 | 138 | 141 | 324 => wood::get(s.meta).map_or("", |k| k.name),
-        6 | 17 | 18 if s.meta < 12 => wood::get(s.meta).map_or("", |k| k.name),
-        98 if meta == 1 => "Mossy",
-        98 if meta == 2 => "Cracked",
-        263 if meta == 1 => return "Charcoal".into(),
-        _ => "",
-    };
-    if prefix.is_empty() {
-        base.to_owned()
-    } else {
-        format!("{prefix} {base}")
+    if s.is_quarry() && s.meta != 0 {
+        return "?".into();
     }
+    base.to_owned()
 }
 
 pub fn name(stack: Option<Stack>) -> String {

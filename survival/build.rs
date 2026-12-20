@@ -1,3 +1,5 @@
+mod catalog;
+
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::Path};
 
 fn token(raw: &str) -> (u16, i16, u8) {
@@ -92,6 +94,8 @@ fn main() {
             .all(|rows| id(&rows[0]) < id(&rows[1])),
         "Duplicate item ID"
     );
+    let mut limits = BTreeMap::new();
+    let mut revisions = catalog::revisions(&launch);
     for line in definitions {
         let cols: [&str; 7] = line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let [id, name, block, item, limit, wear, fuel] = cols;
@@ -102,17 +106,23 @@ fn main() {
             "Missing item identity for {id}"
         );
         let wear = wear.parse::<u16>().unwrap();
-        // The launch file records single doors. New worlds craft three
-        // portable wooden doors at once. ID 64 remains the historic block.
-        let limit = if id == "324" {
-            64
+        let numeric = id.parse().unwrap();
+        let update = revisions.remove(&numeric);
+        let (name, limit, fuel) = if let Some(row) = update.as_ref() {
+            assert_eq!(row.launch, name, "Wrong launch name for item {id}");
+            (row.name.as_str(), row.limit, row.fuel)
         } else {
-            limit.parse::<u8>().unwrap()
+            (
+                name,
+                limit.parse::<u8>().unwrap(),
+                fuel.parse::<u16>().unwrap(),
+            )
         };
-        let profile = equipment.remove(&id.parse().unwrap());
+        limits.insert(numeric, limit);
+        let profile = equipment.remove(&numeric);
         // Only surviving damage is stored. The upper bits belong to spells.
         assert!(
-            limit > 0 && wear <= 1 << 13 && (wear == 0 || limit == 1),
+            (1..=64).contains(&limit) && wear <= 1 << 13 && (wear == 0 || limit == 1),
             "Invalid durability or stack limit for {id} ({name})"
         );
         assert_eq!(
@@ -121,28 +131,13 @@ fn main() {
             "Missing or unexpected equipment profile for {id} ({name})"
         );
         let profile = profile.as_deref().unwrap_or("Equipment::NONE");
-        // Two full wool blocks fire one furnace operation. The launch
-        // manifest predates wool fuel and remains a save reference.
-        let fuel = match id {
-            "35" => "100",
-            "324" => "200",
-            _ => fuel,
-        };
-        // Keep the historical rows intact. Journals and text clients read the
-        // base name directly, so distinguish these blocks before formatting.
-        let name = match (id, name) {
-            ("67", "Stone Stairs") => "Cobblestone Stairs",
-            ("112", "Nether Brick") => "Nether Bricks",
-            ("349", "Raw Fish") => "Raw Cod",
-            ("350", "Cooked Fish") => "Cooked Cod",
-            _ => name,
-        };
         writeln!(
             generated,
             "ItemDef {{ id: {id}, name: {name:?}, block_key: {block_key:?}, item_key: {item_key:?}, limit: {limit}, wear: {wear}, equipment: {profile}, fuel: {fuel} }},"
         )
         .unwrap();
     }
+    assert!(revisions.is_empty(), "Unbound item updates");
     assert!(
         equipment.is_empty(),
         "Unknown equipment IDs: {:?}",
@@ -154,6 +149,18 @@ fn main() {
     // C137 now requires oak. Keep the historical CSV and recipe order intact.
     let launch = fs::read_to_string(recipes).unwrap();
     let extra = fs::read_to_string(workshop).unwrap();
+    let header = "reference_row,type,width,height,output_id_meta_count,output_name,input_id_meta_count,input_names";
+    for table in [&launch, &extra] {
+        assert_eq!(table.lines().next(), Some(header));
+        let mut keys = std::collections::BTreeSet::new();
+        for line in table.lines().skip(1) {
+            let (key, _) = line.split_once(',').unwrap();
+            assert!(
+                !key.is_empty() && keys.insert(key),
+                "Duplicate or empty recipe key {key}"
+            );
+        }
+    }
     let mut rows: Vec<_> = launch.lines().skip(1).collect();
     for line in extra.lines().skip(1) {
         let key = line.split_once(',').unwrap().0;
@@ -170,9 +177,20 @@ fn main() {
         let [_, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
             line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let (id, meta, count) = token(raw_output);
+        assert!(
+            meta >= 0
+                && limits
+                    .get(&id)
+                    .is_some_and(|&limit| (1..=limit).contains(&count)),
+            "Unknown or oversized recipe output {raw_output}"
+        );
         let output = format!("Stack {{ id:{id}, meta:{meta}, count:{count} }}");
         if kind == "furnace" {
             let (id, meta, count) = token(raw_inputs);
+            assert!(
+                limits.contains_key(&id) && meta >= -1,
+                "Unknown furnace input {raw_inputs}"
+            );
             assert_eq!(count, 1, "Furnaces consume one input");
             writeln!(furnace, "(Ingredient::smelting({id}, {meta}), {output}),").unwrap();
             continue;
@@ -189,12 +207,30 @@ fn main() {
                 if v == "-" {
                     (0, 0)
                 } else {
-                    let (id, meta, _) = token(v);
+                    let (id, meta, count) = token(v);
+                    assert!(
+                        limits.contains_key(&id) && meta >= -1 && count > 0,
+                        "Invalid ingredient {v}"
+                    );
                     // The launch matcher consumes one item from each occupied grid cell.
                     (id, meta)
                 }
             })
             .collect();
+        assert!(
+            inputs.iter().any(|&(id, _)| id != 0),
+            "Empty recipe for {raw_output}"
+        );
+        if kind == "shaped" {
+            assert!((1..=3).contains(&width) && (1..=3).contains(&height));
+            assert_eq!(
+                inputs.len(),
+                usize::from(width * height),
+                "Wrong recipe size for {raw_output}"
+            );
+        } else {
+            assert!(inputs.len() <= 9, "Too many ingredients for {raw_output}");
+        }
         writeln!(
             generated,
             "Recipe {{ width:{width}, height:{height}, inputs:&{inputs:?}, output:{output} }},"
@@ -204,9 +240,8 @@ fn main() {
     generated.push_str("];\n");
     generated.push_str(&furnace);
     generated.push_str("];\n");
-    fs::write(
-        Path::new(&env::var_os("OUT_DIR").unwrap()).join("launch.rs"),
-        generated,
-    )
-    .unwrap();
+    let output = env::var_os("OUT_DIR").unwrap();
+    let out = Path::new(&output);
+    catalog::compile(out, &limits);
+    fs::write(out.join("launch.rs"), generated).unwrap();
 }

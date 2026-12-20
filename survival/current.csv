@@ -1,0 +1,7 @@
+id,launch_name,name,max_stack,fuel_ticks
+35,Wool,Wool,64,100
+67,Stone Stairs,Cobblestone Stairs,64,0
+112,Nether Brick,Nether Bricks,64,0
+324,Wooden Door,Wooden Door,64,200
+349,Raw Fish,Raw Cod,64,0
+350,Cooked Fish,Cooked Cod,64,0

@@ -80,6 +80,32 @@ def rows(path):
         yield from csv.DictReader(source)
 
 
+def current_items(launch, additions, revisions):
+    """Apply each modern definition once, against its named launch entry."""
+    pending = {}
+    for row in revisions:
+        key = row["id"]
+        if key in pending:
+            raise ValueError(f"duplicate item revision {key}")
+        if not row["name"] or row["name"].strip() != row["name"]:
+            raise ValueError(f"invalid item name {key}")
+        if not 1 <= int(row["max_stack"]) <= 64 or not 0 <= int(row["fuel_ticks"]) <= 65535:
+            raise ValueError(f"invalid item revision {key}")
+        pending[key] = row
+    items = []
+    for row in launch:
+        key = row["id"]
+        if update := pending.pop(key, None):
+            if row["reference_name"] != update["launch_name"]:
+                raise ValueError(f"wrong launch item {key}")
+            row = dict(row, reference_name=update["name"],
+                       max_stack=update["max_stack"], fuel_ticks=update["fuel_ticks"])
+        items.append(row)
+    if pending:
+        raise ValueError(f"unknown launch items {sorted(pending)}")
+    return items + list(additions)
+
+
 def smelt_key(token):
     item, meta, _ = token.split(":")
     return item if meta == "-1" else f"{item}:{meta}"
@@ -89,10 +115,7 @@ def validate_content(cases, items, recipes):
     for row in items:
         key = row["id"]
         name = row.get("reference_name") or row["name"]
-        # Modern block and fish names disambiguate the frozen reference.
-        display = {"67": "Cobblestone Stairs", "112": "Nether Bricks",
-                   "349": "Raw Cod", "350": "Cooked Cod"}.get(key, name)
-        expect(cases["item"][key], f"item/{key}", name=display, limit=int(row["max_stack"]),
+        expect(cases["item"][key], f"item/{key}", name=name, limit=int(row["max_stack"]),
                durability=int(row["max_damage_value"]), fuel=int(row["fuel_ticks"]))
         if int(row["fuel_ticks"]):
             expect(cases["fuel"][key], f"fuel/{key}", burn_ticks=int(row["fuel_ticks"]))
@@ -610,13 +633,8 @@ def validate(cases):
             if any(cases[group][key][k] != state[k] for k in ("name", "material")):
                 raise ValueError(f"{group}/{key} is for a different material")
 
-    items = [*rows(CATALOG / "content.csv"), *rows(ROOT / "survival/content.csv")]
-    # Full wool is a half-smelt fuel in the current ruleset.
-    for row in items:
-        if row["id"] == "35":
-            row["fuel_ticks"] = "100"
-        elif row["id"] == "324":
-            row.update(max_stack="64", fuel_ticks="200")
+    items = current_items(rows(CATALOG / "content.csv"), rows(ROOT / "survival/content.csv"),
+                          rows(ROOT / "survival/current.csv"))
     require("items", cases["item"].keys(), (row["id"] for row in items))
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     durability.validate(cases)

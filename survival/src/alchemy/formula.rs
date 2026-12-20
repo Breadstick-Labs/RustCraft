@@ -125,61 +125,7 @@ impl Kind {
 
 // Persisted in this order. Each row holds the family, grade, normal dose
 // duration in ticks and amplifier. Instant effects keep a one-tick sentinel.
-const TABLE: &[(Kind, Grade, u16, u8)] = {
-    use Grade::*;
-    use Kind::*;
-    &[
-        (Water, Base, 0, 0),
-        (Awkward, Base, 0, 0),
-        (Mundane, Base, 0, 0),
-        (Thick, Base, 0, 0),
-        (Uncraftable, Base, 0, 0),
-        (NightVision, Base, 3600, 0),
-        (NightVision, Long, 9600, 0),
-        (Invisibility, Base, 3600, 0),
-        (Invisibility, Long, 9600, 0),
-        (Leaping, Base, 3600, 0),
-        (Leaping, Long, 9600, 0),
-        (Leaping, Strong, 1800, 1),
-        (FireResistance, Base, 3600, 0),
-        (FireResistance, Long, 9600, 0),
-        (Swiftness, Base, 3600, 0),
-        (Swiftness, Long, 9600, 0),
-        (Swiftness, Strong, 1800, 1),
-        (Slowness, Base, 1800, 0),
-        (Slowness, Long, 4800, 0),
-        (Slowness, Strong, 432, 3),
-        (WaterBreathing, Base, 3600, 0),
-        (WaterBreathing, Long, 9600, 0),
-        (Healing, Base, 1, 0),
-        (Healing, Strong, 1, 1),
-        (Harming, Base, 1, 0),
-        (Harming, Strong, 1, 1),
-        (Poison, Base, 900, 0),
-        (Poison, Long, 1800, 0),
-        (Poison, Strong, 432, 1),
-        (Regeneration, Base, 900, 0),
-        (Regeneration, Long, 1800, 0),
-        (Regeneration, Strong, 450, 1),
-        (Strength, Base, 3600, 0),
-        (Strength, Long, 9600, 0),
-        (Strength, Strong, 1800, 1),
-        (Weakness, Base, 1800, 0),
-        (Weakness, Long, 4800, 0),
-        (Luck, Base, 6000, 0),
-        (TurtleMaster, Base, 400, 3),
-        (TurtleMaster, Long, 800, 3),
-        (TurtleMaster, Strong, 400, 5),
-        (SlowFalling, Base, 1800, 0),
-        (SlowFalling, Long, 4800, 0),
-        (Infestation, Base, 3600, 0),
-        (Oozing, Base, 3600, 0),
-        (Weaving, Base, 3600, 0),
-        (WindCharging, Base, 3600, 0),
-        (Freezing, Base, 900, 0),
-        (Freezing, Long, 1800, 0),
-    ]
-};
+include!(concat!(env!("OUT_DIR"), "/formulas.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Formula(u8);
@@ -234,8 +180,8 @@ impl Formula {
 
     pub fn stack(self, form: Delivery) -> Stack {
         let (id, meta) = match form {
-            Delivery::Drink => (373, self.bottle(false)),
-            Delivery::Splash => (373, self.bottle(true)),
+            Delivery::Drink => (373, BOTTLES[usize::from(self.0)][0]),
+            Delivery::Splash => (373, BOTTLES[usize::from(self.0)][1]),
             Delivery::Lingering => (LINGERING, self.index()),
             Delivery::Tipped => (TIPPED, self.index()),
         };
@@ -248,74 +194,10 @@ impl Formula {
 
     pub fn read(stack: Stack) -> Option<(Self, Delivery)> {
         match stack.id {
-            373 => {
-                let meta = u16::try_from(stack.meta).ok()?;
-                let form = if meta & 0x4000 != 0 {
-                    Delivery::Splash
-                } else {
-                    Delivery::Drink
-                };
-                let splash = form == Delivery::Splash;
-                let primary = canonical(meta);
-                let formula = if matches!(primary >> 12, 1 | 5) {
-                    Self::from_index(u64::from(primary & 0xfff))?
-                } else {
-                    Self::all().find(|f| f.bottle(splash) == primary)?
-                };
-                (formula.bottle(splash) == primary).then_some((formula, form))
-            }
+            373 => bottle(u16::try_from(stack.meta).ok()?),
             LINGERING => Some((Self::from_index(stack.meta)?, Delivery::Lingering)),
             TIPPED => Some((Self::from_index(stack.meta)?, Delivery::Tipped)),
             _ => None,
         }
-    }
-
-    fn bottle(self, splash: bool) -> u16 {
-        use Grade::*;
-        use Kind::*;
-        let flag = if splash { 0x4000 } else { 0x2000 };
-        let code = match (self.kind(), self.grade()) {
-            (Water, _) => return if splash { 16384 } else { 0 },
-            (Awkward, _) if !splash => return 16,
-            (Mundane, _) if !splash => return 64,
-            (Thick, _) if !splash => return 32,
-            (Regeneration, _) => 1,
-            (Swiftness, _) => 2,
-            (FireResistance, _) => 3,
-            (Poison, _) => 4,
-            (Healing, _) => 5,
-            (Weakness, _) => 8,
-            (Strength, _) => 9,
-            (Slowness, Base | Long) => 10,
-            (Harming, _) => 12,
-            (WaterBreathing, _) => 13,
-            _ => return (if splash { 0x5000 } else { 0x1000 }) + self.index(),
-        };
-        flag + code
-            + match self.grade() {
-                Base => 0,
-                Long => 64,
-                Strong => 32,
-            }
-    }
-}
-
-fn canonical(meta: u16) -> u16 {
-    match meta {
-        8192 => 64,
-        8227 => 8195,
-        8232 => 8200,
-        8234 => 8202,
-        8261 => 8197,
-        8268 => 8204,
-        16419 => 16387,
-        16424 | 24584 | 24616 => 16392,
-        16426 | 24586 | 24618 => 16394,
-        16453 => 16389,
-        16460 | 24588 | 24652 => 16396,
-        24620 => 16428,
-        24648 => 16456,
-        24650 => 16458,
-        n => n,
     }
 }
