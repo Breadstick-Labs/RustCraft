@@ -480,7 +480,7 @@ fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
             mesh.push(v);
         }
     });
-    (lid.unwrap(), transform(vec3(8., 14., 1.)))
+    (lid.unwrap(), transform(vec3(8., 8., 1.)))
 }
 
 fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
@@ -526,7 +526,15 @@ mod tests {
                 for (a, b) in open[..split].iter().zip(&closed) {
                     assert_eq!(a.pos, b.pos);
                 }
-                assert!(open[split..].iter().any(|v| v.pos[1] > 1.));
+                let hinge = closed[split..]
+                    .iter()
+                    .zip(&open[split..])
+                    .filter(|(a, b)| {
+                        glam::Vec3::from(a.pos).abs_diff_eq(glam::Vec3::from(b.pos), 1e-5)
+                    })
+                    .count();
+                assert!(hinge >= 2, "the lid must stay attached to the base");
+                assert!(open[split..].iter().any(|v| v.pos[1] > 0.9));
             }
         }
     }
