@@ -13,6 +13,7 @@ name = "rustcraft-agent"
 path = "src/bin/agent.rs"
 
 [dependencies]
+anyhow = "1"
 glam = "0.29"
 rustcraft-survival = {path = "../survival"}
 rustcraft-voxel = {path = "../voxel"}
@@ -21,7 +22,6 @@ serde = {version = "1", features = ["derive"]}
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fs2 = "0.4"
 rustcraft-discovery = {path = "../discovery"}
-anyhow = "1"
 clap = {version = "4", features = ["derive","env"]}
 directories = "6"
 ed25519-dalek = "3"

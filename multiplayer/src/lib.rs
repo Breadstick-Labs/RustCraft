@@ -12,10 +12,13 @@ mod movement;
 pub use movement::TICK_DURATION;
 #[cfg(not(target_arch = "wasm32"))]
 mod operators;
-#[cfg(not(target_arch = "wasm32"))]
 mod realm;
 #[cfg(not(target_arch = "wasm32"))]
 pub use realm::checkpoint::backup::{backup_world, restore_world};
+pub use realm::{
+    Simulation,
+    simulation::{ActionResult, Change, PlayerView, Tick},
+};
 mod wire;
 pub use wire::{
     APIARY_PROTOCOL, COLLECTION_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, CUTTER_PROTOCOL,

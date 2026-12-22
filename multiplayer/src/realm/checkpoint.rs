@@ -26,7 +26,7 @@ mod tests;
 const VERSION: u8 = 3;
 const INDEX: &str = "level.rcnet";
 
-pub(super) struct Storage {
+pub(crate) struct Storage {
     pub(super) resumed: bool,
     folder: PathBuf,
     generation: bool,

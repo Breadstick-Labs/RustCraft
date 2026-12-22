@@ -1,9 +1,12 @@
 //! Build compatibility views on the recipient's private frame, after
 //! replication. Keep the real blocks, stacks and other peers unchanged.
 use super::*;
-use rustcraft_survival::{Furnace, ItemSet, Slot, Stack, life::Body};
-use rustcraft_voxel::{Block, machines::Instrument};
+use rustcraft_survival::{Furnace, ItemSet, Slot, Stack};
+use rustcraft_voxel::Block;
+#[cfg(not(target_arch = "wasm32"))]
+use rustcraft_voxel::machines::Instrument;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn carrying(a: &Explorer, items: ItemSet) -> bool {
     let pack = &a.pack;
     pack.items
@@ -44,6 +47,9 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     if !items.supports_apiary() {
+        if matches!(block.launch_id(), 239..=241) {
+            return Some(Block::Stone);
+        }
         if block == Block::HoneyBlock {
             return Some(Block::Glass);
         }
@@ -212,6 +218,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Realm {
     pub(crate) fn check_legacy(&self, id: &Id, items: ItemSet) -> Result<()> {
         ensure!(
@@ -450,9 +457,11 @@ pub(super) fn action(
     (mine && !protected, cmd)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
-        use rustcraft_survival::life::Creature;
+        use rustcraft_survival::life::{Body, Creature};
+
         let mut affected = false;
         if !items.supports_hoppers() {
             for e in &mut self.entities {
@@ -726,6 +735,20 @@ impl Frame {
             self.chat.push("Update RustCraft to see horses and fish and use newer items. Some blocks appear as stone, cutters as read-only beds, hoppers as read-only cauldrons, notes as harp. Containers with newer items are read-only.".into());
             *warned = true;
         }
+    }
+}
+
+#[test]
+fn pre_apiary_clients_cannot_create_or_edit_new_chest_variants() {
+    for id in [95].into_iter().chain(239..=241).chain(621..=642) {
+        let stack = Stack::one(id);
+        assert!(ItemSet::Current.allows(stack));
+        assert!(!ItemSet::Copper.allows(stack));
+    }
+    for id in 239..=241 {
+        let block = Block::from_item(id, 0).unwrap();
+        assert_eq!(proxy(block, ItemSet::Copper), Some(Block::Stone));
+        assert_eq!(proxy(block, ItemSet::Current), None);
     }
 }
 

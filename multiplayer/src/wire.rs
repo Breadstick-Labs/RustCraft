@@ -253,7 +253,6 @@ pub struct Input {
     pub command: Option<rustcraft_survival::life::Command>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Input {
     /// Release buttons and movement without changing the camera or selected slot.
     pub(crate) fn released(self) -> Self {
