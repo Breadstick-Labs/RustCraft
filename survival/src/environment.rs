@@ -397,7 +397,12 @@ impl Environment {
             }
             if old.water_material().is_water() && !b.water_material().is_water() {
                 self.water_removed(w, t, p);
-            } else if b.is_solid() {
+            } else if b.is_solid()
+                || (rustcraft_voxel::vehicles::rail(b) || b.coral().is_some())
+                    && !b.is_waterlogged()
+            {
+                // Dry tracks and coral hold back an incoming wave. Reopening
+                // that outlet starts a new delay, as it does after a stroke.
                 self.water.cancel(p);
             }
             if b != Block::FlowingLava {

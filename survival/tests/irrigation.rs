@@ -1286,3 +1286,59 @@ fn a_sticky_stroke_rechecks_corner_faces_and_drops_only_the_unseated_button() {
         assert!(life.machines.take_lost_supports().is_empty());
     }
 }
+
+#[test]
+fn placing_a_dry_rail_or_coral_restarts_only_the_blocked_outlet() {
+    use Block::*;
+    let mut arrivals = Vec::new();
+    for block in [Stone, Rail, DeadTubeCoral, DeadBrainCoralFan, Torch] {
+        for reopen in [false, true] {
+            let (mut w, mut life) = channel();
+            let mut builder = Explorer::default();
+            assert!(life.change(&mut w, [15, 110, 0], Water));
+            advance(&mut life, &mut w, 2);
+            // Both outlets have a wave due at 5. Place on the floor across
+            // the chunk edge, leaving the opposite outlet undisturbed.
+            builder.pack.items.belt[0] = Some(rustcraft_survival::placement::pick(block).unwrap());
+            use_at(
+                &mut w,
+                &mut life,
+                &mut builder,
+                [16.5, 111., 1.5],
+                [16.5, 110., 0.5],
+                0,
+            );
+            assert_eq!(builder.pack.items.belt[0], None, "{block:?}");
+            assert_eq!(w.get(16, 110, 0), block);
+            advance(&mut life, &mut w, 1);
+            assert_eq!(w.get(16, 110, 0), block);
+            if reopen {
+                assert!(life.change(&mut w, [16, 110, 0], Air));
+            }
+            // A torch washes away. It never obstructed the first wave.
+            let due = match (block, reopen) {
+                (Torch, _) => Some(5),
+                (_, true) => Some(8),
+                (_, false) => None,
+            };
+            let mut first = None;
+            while life.time < 9 {
+                advance(&mut life, &mut w, 1);
+                assert_eq!(w.get(14, 110, 0).is_water(), life.time >= 5);
+                let outlet = w.get(16, 110, 0);
+                if outlet.is_water() {
+                    first.get_or_insert(life.time);
+                } else {
+                    assert_eq!(outlet, if reopen { Air } else { block });
+                }
+            }
+            if first != due {
+                arrivals.push((block, reopen, first, due));
+            }
+        }
+    }
+    assert!(
+        arrivals.is_empty(),
+        "block, reopen, arrival, due {arrivals:?}"
+    );
+}
