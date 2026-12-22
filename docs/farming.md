@@ -67,6 +67,8 @@ Warm oceans have five kinds of coral: tube, brain, bubble, fire and horn. Use a 
 
 Place a plant on a full top face. A fan can also attach to the side of a block. Place either in a water source to keep the water there. Keep living coral in water or touching water on at least one face. Dry coral dies after a few seconds, even if you save and return. Adding water afterward cannot revive it.
 
+To grow coral in a warm ocean, find a stone block with a water source directly above it or beside it. Use bone meal on the face touching the source. Plants and fans can grow in nearby connected water sources. A fan can grow on the wall you clicked. In Survival, each valid attempt uses one bone meal, even if nothing grows.
+
 ## Fish from the bank
 
 Use a fishing rod to cast into water. When the float dips, use the rod again to reel in. Rain reaching the float shortens the wait. Glass keeps the rain off, and heavy shade slows the catch.
