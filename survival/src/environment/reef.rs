@@ -22,6 +22,10 @@ impl Environment {
         self.pending.schedule(t.saturating_add(1), p);
     }
 
+    pub(crate) fn cancel_coral_visit(&mut self, p: Cell) {
+        self.drying.cancel(p);
+    }
+
     pub(super) fn expose_coral(&mut self, w: &World, t: u64, p: Cell, coral: Coral) {
         // Never generate columns on a write. A cold, unedited neighbor can
         // only add an unnecessary visit. The final check sees actual water.
@@ -240,5 +244,43 @@ mod tests {
         incoming.schedule(93, P);
         assert_eq!(incoming.pop(85), Some(P));
         assert_eq!(incoming.pop(93), None);
+    }
+
+    #[test]
+    fn reef_a_blast_cancels_only_the_destroyed_growths_dry_visits() {
+        use crate::life::Life;
+
+        let mut w = World::new(79);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let plant = add(P, [-1, 0, 0]);
+        let fan = add(P, [1, 0, 0]);
+        let far = add(P, [12, 0, 0]);
+        for p in [plant, fan, far] {
+            assert!(life.change(&mut w, add(p, [0, -1, 0]), Block::Obsidian));
+        }
+        assert!(life.change(&mut w, P, Block::Tnt));
+        assert!(life.machines.prime(&mut w, P, 0));
+        while life.time < 27 {
+            life.tick(&mut w, &[PLAYER]);
+        }
+        // The fuse expires before any of these dry visits can run.
+        assert!(life.change(&mut w, plant, Block::TubeCoral));
+        assert!(life.change(&mut w, fan, Block::TubeCoralFan));
+        assert!(life.change(&mut w, far, Block::BrainCoral));
+        let original = life.environment.drying.scheduled[&far];
+        while life.time < 80 {
+            life.tick(&mut w, &[PLAYER]);
+        }
+        let mut restored: Life =
+            serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        for p in [plant, fan] {
+            assert_eq!(get(&mut w, p), Block::Air);
+            assert!(restored.change(&mut w, p, Block::FireCoral));
+            assert!((140..=179).contains(&restored.environment.drying.scheduled[&p]));
+        }
+        assert_eq!(get(&mut w, far), Block::BrainCoral);
+        assert_eq!(restored.environment.drying.scheduled[&far], original);
     }
 }

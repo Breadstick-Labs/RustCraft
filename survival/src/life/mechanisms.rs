@@ -575,6 +575,11 @@ impl Life {
             if super::storage::has_station_data(block) {
                 self.reconcile_cell(w, p);
             }
+            // Blasts bypass Environment::set and non-solid growth never
+            // triggers support loss. Discard the destroyed coral's deadline.
+            if block.coral().is_some() {
+                self.environment.cancel_coral_visit(p);
+            }
             self.wake(p);
         }
         self.drop_machine_contents();
