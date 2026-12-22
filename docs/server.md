@@ -84,7 +84,7 @@ RUSTCRAFT_PVP=false
 
 | Variable | Setting |
 | --- | --- |
-| `RUSTCRAFT_NAME`, `RUSTCRAFT_CAPACITY` | Display name (1–64 bytes, default `My world`) and player limit (1–32, default `8`). |
+| `RUSTCRAFT_NAME`, `RUSTCRAFT_CAPACITY` | Display name (1–64 bytes, default `My world`) and player limit (1–1,024, default `8`). |
 | `RUSTCRAFT_WORLD` | World folder. Use `/data` or a subfolder such as `/data/coast` for persistence. Adjust the invite and backup paths to match. |
 | `RUSTCRAFT_SEED`, `RUSTCRAFT_CREATIVE`, `RUSTCRAFT_NO_STRUCTURES` | New worlds only. Defaults are `Expedition`, `false` and `false`. Existing worlds keep their seed, mode and generator. |
 | `RUSTCRAFT_IMPORT` | Path to an existing terrain file inside the container. On first creation it supplies the seed and generator. |

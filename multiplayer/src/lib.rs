@@ -38,6 +38,10 @@ pub use wire::{
     SKIN_BYTES,
 };
 
+/// Admission matches the directory. A view's peer budget is independent
+/// of the number of players the world can host.
+pub const MAX_PLAYERS: u32 = 1024;
+
 /// A chat message must fit the host limit before whitespace is trimmed.
 pub const MAX_CHAT_BYTES: usize = 256;
 pub fn valid_chat_line(text: &str) -> bool {

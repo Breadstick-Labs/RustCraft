@@ -4,8 +4,8 @@ param(
     [ValidateSet('All', 'Local', 'Server', 'Dedicated', 'Control', 'Burst', 'Chain', 'Clock', 'Harvest', 'Spawners', 'Mixed')]
     [string]$Scenario = 'All',
     [ValidateRange(1, 4)][int]$Scale = 1,
-    [ValidateRange(2, 32)][int]$Clients = 8,
-    [ValidateRange(0, 32)][int]$WebClients = 0,
+    [ValidateRange(2, 1024)][int]$Clients = 8,
+    [ValidateRange(0, 1024)][int]$WebClients = 0,
     [ValidateRange(1, 100)][int]$Repeat = 1,
     [ValidateRange(1, 72000)][int]$Ticks,
     [ValidateSet('desktop', 'release')][string]$Profile = 'desktop',

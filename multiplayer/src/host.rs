@@ -159,8 +159,9 @@ impl RunningHost {
             "Hardcore worlds are single-player"
         );
         ensure!(
-            (1..=32).contains(&cfg.capacity),
-            "Capacity must be 1 through 32"
+            (1..=crate::MAX_PLAYERS).contains(&cfg.capacity),
+            "Capacity must be 1 through {}",
+            crate::MAX_PLAYERS
         );
         ensure!(
             !cfg.name.trim().is_empty()

@@ -2,6 +2,19 @@
 
 [Source keys and direct links](../roadmap/citations.md)
 
+The configured maximum of 1,024 follows the directory registration limit.
+Each observer receives up to 32 nearby players, chosen by distance with
+stable identity ordering. Every admitted player still runs in the same
+simulation. The harness checks all sessions and reopens the checkpoint
+to verify every player was saved.
+
+Size a host using the actual world, machine, and network. Increase the
+client count in stages. Compare server ticks against 50 ms and check the
+QUIC and WebSocket exchange percentiles separately. A successful join
+alone does not demonstrate that a host can sustain that load. The mixed
+fixture concentrates players near the same machinery. Widely scattered
+players can require more resident terrain and simulation work.
+
 See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
 
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback ports for QUIC and optional WebSockets. It does not accept a remote target or open an existing save.
@@ -12,7 +25,7 @@ From a source checkout, run the full suite with PowerShell 7. It uses temporary 
 
 Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count, transport mix and hardware for comparisons. Run one suite at a time.
 
-This example fills all 32 slots with 16 QUIC and 16 WebSocket sessions. It runs the largest builds and replays their terrain updates through the native client. Allow about six minutes after compilation.
+This example configures 32 slots and fills them with 16 QUIC and 16 WebSocket sessions. It runs the largest builds and replays their terrain updates through the native client. Allow about six minutes after compilation.
 
 ```powershell
 ./scripts/stress-server.ps1 -Scale 4 -Clients 32 -WebClients 16 -Profile release -ReplayTerrain | Format-Table -Property * -AutoSize
@@ -24,7 +37,7 @@ This example fills all 32 slots with 16 QUIC and 16 WebSocket sessions. It runs 
 | `-Scenario Local` or `Server` | Run just the seven local simulations or the seven hosts. Individual build names below select one host. |
 | `-Scenario Dedicated` | Build and launch the actual `rustcraft-server` binary twice with a live TNT cascade between launches. |
 | `-Scale 1` through `4` | Default 1. Multiply TNT and piston counts by the square of the scale. Multiply the seeded crowd by the scale. At scale 4, pistons move payloads up to the edge of an observer's eight-chunk view. |
-| `-Clients 2` through `32` | Default 8, matching the dedicated server default. Each client authenticates with a different player key. |
+| `-Clients 2` through `1024` | Default 8, matching the dedicated server default. Each client authenticates with a different player key. |
 | `-WebClients 4` | Assign this many of the total players to the browser WebSocket protocol. Accepts zero through the value of `-Clients`. Remaining players use QUIC. The default is all QUIC. |
 | `-Ticks 1200` | Extend each selected simulation to at least 1,200 ticks. The normal duration is scenario-specific. Clocks run until the last 64 ticks. The TNT and crop fixtures each run one finite workload. |
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |

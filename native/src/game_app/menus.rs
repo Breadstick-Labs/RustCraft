@@ -341,6 +341,9 @@ impl Desktop {
         });
         #[cfg(not(target_arch = "wasm32"))]
         if !self.online.playing {
+            if self.saves.can_retry() && action(ui, "Retry save") {
+                self.save();
+            }
             self.invitation_menu(ui, ctx);
             ui.columns(2, |columns| {
                 if action(&mut columns[0], "Settings") {

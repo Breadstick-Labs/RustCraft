@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     identity,
-    operators::Id,
+    operators::{Id, Operators},
     realm::{Baseline, Simulation},
     wire::{self, Arrival, Frame, Hello, Welcome},
 };
@@ -30,7 +30,6 @@ use tokio::{
     time::timeout,
 };
 const TIMEOUT: Duration = Duration::from_secs(6);
-const QUEUE: usize = 64;
 
 pub struct Invitation {
     pub address: SocketAddr,
@@ -40,6 +39,7 @@ pub struct Invitation {
 }
 
 struct Seat {
+    removed: bool,
     name: String,
     token: watch::Sender<()>,
     baseline: Baseline,
@@ -71,17 +71,18 @@ pub struct Sharing {
     seats: BTreeMap<Id, Seat>,
     admissions: Admissions,
     owner_view: Baseline,
+    chat: Operators,
     pub(crate) peers: Vec<crate::Peer>,
 }
 
 impl Sharing {
-    pub(crate) fn start(folder: &Path, bind: SocketAddr, capacity: u32) -> Result<Self> {
+    pub(crate) fn start(folder: &Path, bind: SocketAddr, capacity: u32, owner: Id) -> Result<Self> {
         ensure!(
             matches!(bind.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_loopback()),
             "Select a private IPv4 or loopback address"
         );
         ensure!(
-            (2..=crate::MAX_PEERS as u32 + 1).contains(&capacity),
+            (2..=crate::MAX_PLAYERS).contains(&capacity),
             "Invalid player limit"
         );
         tokio::runtime::Handle::try_current()?;
@@ -95,23 +96,30 @@ impl Sharing {
         let generation = Arc::new(AtomicU64::new(1));
         let current = generation.clone();
         let listener = endpoint.clone();
-        let (tx, inbox) = mpsc::channel(QUEUE);
+        // One outstanding request per connection, plus handshakes.
+        let max_tasks = capacity as usize + 20;
+        let (tx, inbox) = mpsc::channel(max_tasks);
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
             let mut monitor = tokio::time::interval(Duration::from_secs(2));
             loop {
                 tokio::select! {
-                    _=monitor.tick()=>{
+                    _ = monitor.tick() => {
                         // Losing a selected interface must never silently move
                         // a world to the wildcard address.
-                        if std::net::UdpSocket::bind((address.ip(),0)).is_err() { break; }
+                        if std::net::UdpSocket::bind((address.ip(), 0)).is_err() {
+                            break;
+                        }
                     }
-                    Some(_)=tasks.join_next(), if !tasks.is_empty()=>{}
-                    incoming=listener.accept()=>{
-                        let Some(incoming)=incoming else {break};
-                        if tasks.len()>=QUEUE {incoming.refuse(); continue}
-                        let generation=current.load(Ordering::Acquire);
-                        tasks.spawn(connect(incoming,tx.clone(),generation));
+                    Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+                    incoming = listener.accept() => {
+                        let Some(incoming) = incoming else { break };
+                        if tasks.len() >= max_tasks {
+                            incoming.refuse();
+                            continue;
+                        }
+                        let generation = current.load(Ordering::Acquire);
+                        tasks.spawn(connect(incoming, tx.clone(), generation));
                     }
                 }
             }
@@ -131,8 +139,23 @@ impl Sharing {
             seats: BTreeMap::new(),
             admissions,
             owner_view: Baseline::default(),
+            chat: Operators::private(owner),
             peers: vec![],
         })
+    }
+
+    pub(crate) fn message(&mut self, id: Id, text: &str, tick: u64) {
+        let reply = self
+            .chat
+            .run(Some(id), text, tick)
+            .map(|(_, line)| line)
+            .unwrap_or_else(|e| e.to_string());
+        if !reply.is_empty() {
+            self.chat.reply(&id, &reply);
+        }
+    }
+    pub(crate) fn messages(&mut self, id: &Id) -> Vec<String> {
+        self.chat.drained(id)
     }
 
     pub fn invitation(&self) -> &Invitation {
@@ -152,7 +175,8 @@ impl Sharing {
         self.generation.fetch_add(1, Ordering::Release);
     }
     pub(crate) fn disconnect(&mut self, id: &Id) -> bool {
-        if let Some(seat) = self.seats.get(id) {
+        if let Some(seat) = self.seats.get_mut(id) {
+            seat.removed = true;
             seat.token.send_replace(());
             true
         } else {
@@ -174,14 +198,15 @@ impl Sharing {
 
     pub(crate) fn prepare(&mut self, sim: &mut Simulation, banned: &BTreeSet<Id>) {
         self.seats.retain(|id, seat| {
-            if seat.token.is_closed() || banned.contains(id) {
+            if seat.removed || seat.token.is_closed() || banned.contains(id) {
                 sim.leave(id);
+                self.chat.left(id);
                 false
             } else {
                 true
             }
         });
-        for _ in 0..QUEUE {
+        for _ in 0..self.inbox.len() {
             let Ok(request) = self.inbox.try_recv() else {
                 break;
             };
@@ -212,9 +237,11 @@ impl Sharing {
                             sim.admit_guest(key, hello.name.clone(), self.invite.capacity)?;
                         sim.set_item_set(key, items);
                         sim.set_skin(key, hello.skin);
+                        self.chat.joined(key, hello.name.clone());
                         self.seats.insert(
                             key,
                             Seat {
+                                removed: false,
                                 name: hello.name,
                                 token,
                                 baseline,
@@ -241,6 +268,9 @@ impl Sharing {
                             let _ = reply.send(Err(err));
                         } else {
                             seat.reply = Some(reply);
+                            if let Some(line) = packet.chat {
+                                self.message(id, &line, sim.tick_number());
+                            }
                         }
                     }
                 }
@@ -251,6 +281,7 @@ impl Sharing {
         for (id, seat) in &mut self.seats {
             if let Some(reply) = seat.reply.take() {
                 let frame = sim.frame(id, &mut seat.baseline).map(|mut f| {
+                    f.chat = self.chat.drained(id);
                     if let Some(material) = sim.take_placement_warning(id) {
                         f.chat.push(format!(
                             "{material} placement paused while an older client is connected."
@@ -329,7 +360,61 @@ async fn connect(
         }
     };
     tokio::select! {
-        _=kicked.changed()=>{conn.close(0u8.into(),b"Removed by owner");Ok(())}
-        result=exchange=>result
+        _ = kicked.changed() => {
+            conn.close(0u8.into(), b"Removed by owner");
+            Ok(())
+        }
+        result = exchange => result
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn closing_drops_a_queued_admission_and_lost_endpoint_stops_listener() -> Result<()> {
+    use crate::client::{Client, Target};
+    let root = tempfile::tempdir()?;
+    let owner = [0; 32];
+    let mut sim = Simulation::new(
+        42,
+        rustcraft_voxel::Generator::CURRENT,
+        rustcraft_survival::progress::Mode::Survival,
+    )?;
+    sim.join(owner, "Owner".into(), crate::MAX_PLAYERS)?;
+    let mut server = Sharing::start(
+        root.path(),
+        "127.0.0.1:0".parse()?,
+        crate::MAX_PLAYERS,
+        owner,
+    )?;
+    let target = Target {
+        address: server.invite.address,
+        fingerprint: Some(server.invite.fingerprint),
+        code: server.invite.code.clone(),
+        ticket: vec![],
+    };
+    let profile = root.path().join("guest");
+    let pending = tokio::spawn(async move { Client::connect(target, "Guest", &profile).await });
+    timeout(TIMEOUT, async {
+        while server.inbox.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
+    server.close(&mut sim);
+    server.close(&mut sim);
+    drop(server);
+    assert!(timeout(TIMEOUT, pending).await??.is_err());
+    assert_eq!(sim.count(), 1);
+
+    let mut next = Sharing::start(root.path(), "127.0.0.1:0".parse()?, 2, owner)?;
+    next.endpoint.close(0u8.into(), b"Lost interface");
+    timeout(TIMEOUT, async {
+        while !next.stopped() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
+    next.close(&mut sim);
+    assert_eq!(sim.count(), 1);
+    Ok(())
 }

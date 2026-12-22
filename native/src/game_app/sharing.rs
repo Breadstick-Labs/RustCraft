@@ -92,6 +92,7 @@ impl Desktop {
                 &mut self.explorer,
             )
             .stop_sharing(driver);
+        self.chat = Default::default();
         self.saves.dirty = true;
     }
 
@@ -105,13 +106,17 @@ impl Desktop {
             self.error = "Sharing stopped because the network interface became unavailable.".into();
             self.save();
         } else if self.menu == Menu::Paused {
-            // pause() released held input. Never sample menu clicks or keys.
-            for _ in 0..super::embedded::ticks(&mut self.elapsed, dt) {
-                self.embedded_tick(ctx);
-            }
-            if self.saves.due() {
-                self.save();
-            }
+            self.neutral_ticks(ctx, dt);
+        }
+    }
+
+    pub(super) fn neutral_ticks(&mut self, ctx: &egui::Context, dt: f32) {
+        // pause() or chat released held input. Never sample UI clicks.
+        for _ in 0..super::embedded::ticks(&mut self.elapsed, dt) {
+            self.embedded_tick(ctx);
+        }
+        if self.saves.due() {
+            self.save();
         }
     }
 
@@ -129,7 +134,7 @@ impl Desktop {
                 ui.label("Players including you");
                 ui.add(
                     egui::DragValue::new(&mut config.capacity)
-                        .range(2..=rustcraft_net::MAX_PEERS as u32 + 1),
+                        .range(2..=rustcraft_net::MAX_PLAYERS),
                 );
             });
             let rules = self.life.rules;
@@ -172,7 +177,11 @@ impl Desktop {
         let driver = self.embedded.as_mut().unwrap();
         let server = driver.sharing().unwrap();
         let invite = server.invitation();
-        ui.strong("Sharing on LAN · World running");
+        ui.strong(format!(
+            "Sharing on LAN · World running · {}/{}",
+            server.guests().count() + 1,
+            invite.capacity
+        ));
         ui.horizontal_wrapped(|ui| {
             ui.monospace(invite.address.to_string());
             if ui.button("Copy address").clicked() {
@@ -192,18 +201,23 @@ impl Desktop {
             }
         });
         let mut remove = None;
-        for (key, name) in server.guests() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("{name} · {}", hex::encode(&key[28..])))
-                    .on_hover_text(hex::encode(key));
-                if ui.button("Kick").clicked() {
-                    remove = Some((key, false));
-                }
-                if ui.button("Ban").clicked() {
-                    remove = Some((key, true));
+        egui::ScrollArea::vertical()
+            .id_salt("guest-roster")
+            .max_height(130.)
+            .show(ui, |ui| {
+                for (key, name) in server.guests() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{name} · {}", hex::encode(&key[28..])))
+                            .on_hover_text(hex::encode(key));
+                        if ui.button("Kick").clicked() {
+                            remove = Some((key, false));
+                        }
+                        if ui.button("Ban").clicked() {
+                            remove = Some((key, true));
+                        }
+                    });
                 }
             });
-        }
         if let Some((key, ban)) = remove {
             driver.remove_guest(key, ban);
         }

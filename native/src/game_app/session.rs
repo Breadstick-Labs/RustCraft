@@ -52,6 +52,10 @@ impl Default for Saves {
 }
 
 impl Saves {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn can_retry(&self) -> bool {
+        self.worker.is_none() && self.write_error.is_some()
+    }
     pub fn due(&self) -> bool {
         self.dirty && self.last_start.elapsed() > Duration::from_secs(5)
     }
@@ -113,7 +117,7 @@ impl Desktop {
         if recovered {
             self.explorer.reset_fall();
         }
-        self.embedded = if super::embedded::enabled() {
+        self.embedded = if super::embedded::enabled(&self.prefs) {
             match slot
                 .state(
                     &mut world,

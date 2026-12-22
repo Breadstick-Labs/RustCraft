@@ -137,7 +137,13 @@ impl Desktop {
                     });
             });
         if submit || close {
-            self.chat.finish(close, |text| self.online.chat(text));
+            self.chat.finish(close, |text| {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(driver) = &mut self.embedded {
+                    return driver.chat(&text);
+                }
+                self.online.chat(text)
+            });
             if self.chat.open {
                 ctx.memory_mut(|m| m.request_focus(Chat::field_id()));
             } else {

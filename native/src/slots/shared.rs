@@ -333,3 +333,129 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[tokio::test]
+async fn mining_while_two_guests_observe_a_background_save_preserves_both_generations()
+-> anyhow::Result<()> {
+    use rustcraft_net::{
+        Edit, Input,
+        client::{Client, Target},
+    };
+    use rustcraft_survival::progress::Mode;
+    use rustcraft_voxel::Block;
+    use std::time::Duration;
+    let root = tempfile::tempdir()?;
+    let seed = 64;
+    let (mut slot, mut world) = Slot::create_with_rules(
+        &save_folder(root.path(), None)?,
+        "LAN".into(),
+        seed,
+        Mode::Creative,
+        true,
+    )?;
+    let y = rustcraft_voxel::spawn(seed)[1];
+    for x in -2..=2 {
+        for z in -1..=1 {
+            world.set(x, y - 1, z, Block::Dirt);
+            for h in y..=y + 3 {
+                world.set(x, h, z, Block::Air);
+            }
+        }
+    }
+    world.set(2, y, 0, Block::Glass);
+    let mut player = Player::at_spawn(&mut world);
+    slot.info.player = player;
+    let mut life = slot.info.life.clone();
+    let mut actor = slot.info.explorer.clone();
+    let mut driver = slot
+        .state(&mut world, &mut life, &mut player, &mut actor)
+        .open()?;
+    slot.upgrade(&world, driver.tick())?;
+    driver.start_sharing(&root.path().join("keys"), "127.0.0.1:0".parse()?, 3, vec![])?;
+    let invite = driver.sharing().unwrap().invitation();
+    let target = Target::direct(invite.address, invite.code.clone());
+    let code = invite.code.clone();
+    let dir = root.path().to_path_buf();
+    let users = tokio::spawn(async move {
+        let (mut a, _) = Client::connect(target.clone(), "Miner", &dir.join("a")).await?;
+        let (mut b, _) = Client::connect(target, "Visitor", &dir.join("b")).await?;
+        let (first, second) =
+            tokio::join!(a.exchange(Input::default()), b.exchange(Input::default()));
+        for view in [first?, second?] {
+            assert_eq!(view.peers.len(), 2);
+            assert!(view.patches.iter().any(|p| {
+                p.x == 0
+                    && p.z == 0
+                    && p.cells
+                        .contains(&((y * 256 + 2) as u16, Block::Glass.state_id()))
+            }));
+        }
+        anyhow::Ok((a, b))
+    });
+    for _ in 0..300 {
+        if users.is_finished() {
+            break;
+        }
+        slot.state(&mut world, &mut life, &mut player, &mut actor)
+            .advance(&mut driver);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (mut a, mut b) = users.await??;
+    let at = driver.tick();
+    let save = slot.live_snapshot(&world, player, &life, &actor, Some(&driver));
+    let writer = std::thread::spawn(move || save.write());
+    let aim = glam::Vec3::new(2.5, y as f32 + 0.5, 0.5) - player.eye();
+    driver.submit(Input {
+        yaw: aim.x.atan2(-aim.z),
+        pitch: aim.y.atan2(aim.x.hypot(aim.z)),
+        edit: Some(Edit::Mine([2, y, 0])),
+        ..Default::default()
+    })?;
+    slot.state(&mut world, &mut life, &mut player, &mut actor)
+        .advance(&mut driver);
+    assert_eq!(world.get(2, y, 0), Block::Air);
+    let views = tokio::spawn(async move {
+        tokio::join!(a.exchange(Input::default()), b.exchange(Input::default()))
+    });
+    for _ in 0..300 {
+        if views.is_finished() {
+            break;
+        }
+        slot.state(&mut world, &mut life, &mut player, &mut actor)
+            .advance(&mut driver);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (a, b) = views.await?;
+    for frame in [a?, b?] {
+        assert!(frame.tick > at);
+        assert!(frame.patches.iter().any(|p| {
+            p.x == 0
+                && p.z == 0
+                && p.cells
+                    .contains(&((y * 256 + 2) as u16, Block::Air.state_id()))
+        }));
+    }
+    writer.join().unwrap()?;
+    let path = slot.path.clone();
+    let index = fs::read(path.join("player.json"))?;
+    assert!(!std::str::from_utf8(&index)?.contains(&code));
+    let first = decode(&index[..])?;
+    assert_eq!(first.sharing.as_ref().unwrap().guests.tick, at);
+    assert_eq!(first.sharing.unwrap().guests.records.len(), 2);
+    assert_eq!(
+        World::load(&path.join(terrain_file(first.checkpoint)))?.get(2, y, 0),
+        Block::Glass
+    );
+    slot.state(&mut world, &mut life, &mut player, &mut actor)
+        .stop_sharing(&mut driver);
+    slot.live_snapshot(&world, player, &life, &actor, Some(&driver))
+        .write()?;
+    drop(slot);
+    let (reopened, mut after) = Slot::open(path)?;
+    assert_eq!(after.get(2, y, 0), Block::Air);
+    let guests = &reopened.info.sharing.unwrap().guests;
+    assert_eq!(guests.tick, driver.tick());
+    assert_eq!(guests.records.len(), 2);
+    Ok(())
+}

@@ -37,6 +37,8 @@ pub struct Preferences {
     pub open_folder: Option<std::path::PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     pub save_folder: Option<std::path::PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub integrated_server: bool,
     #[serde(skip)]
     packs: Vec<String>,
     #[serde(skip)]
@@ -118,6 +120,8 @@ impl Default for Preferences {
             open_folder: None,
             #[cfg(not(target_arch = "wasm32"))]
             save_folder: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            integrated_server: false,
             packs: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
@@ -334,6 +338,9 @@ impl Preferences {
                                     crate::game_app::HINT,
                                     "Changing folders leaves existing worlds where they are.",
                                 );
+                                ui.separator();
+                                ui.checkbox(&mut self.integrated_server, "Integrated server (preview)");
+                                ui.label("Applies to the next world you open. Solo worlds stay private until you choose Invite to LAN in the pause menu.");
                             }
                         });
                     ui.separator();
@@ -737,5 +744,20 @@ fn independent_world_folders_survive_restart_and_restore() -> io::Result<()> {
     let reset = Preferences::load(root.path());
     assert_eq!(reset.open_folder, None);
     assert_eq!(reset.save_folder, None);
+    Ok(())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn legacy_settings_stay_private_and_preview_is_reversible() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut p: Preferences = serde_json::from_str("{}")?;
+    assert!(!p.integrated_server);
+    p.integrated_server = true;
+    p.save(dir.path())?;
+    let mut restored = Preferences::load(dir.path());
+    assert!(restored.integrated_server);
+    restored.restore();
+    assert!(!restored.integrated_server);
     Ok(())
 }

@@ -95,6 +95,7 @@ mod workshop_tests;
 type Id = [u8; 32];
 #[derive(Default)]
 pub struct Baseline {
+    settled: Option<(ChunkPos, u64)>,
     skins: [Option<[u8; 32]>; crate::MAX_PEERS],
     dim: Dimension,
     chunks: HashMap<ChunkPos, replication::SentColumn>,
@@ -159,6 +160,7 @@ impl Connected {
 struct Layer {
     world: World,
     life: Life,
+    patches: replication::Columns,
     revisions: BTreeMap<ChunkPos, u64>,
     revision: u64,
 }
@@ -170,6 +172,7 @@ impl Layer {
             world,
             life,
             revisions,
+            patches: Default::default(),
             revision: 1,
         }
     }
@@ -425,22 +428,43 @@ impl<S> Simulation<S> {
             .collect()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn local_peers(&self, id: &Id, baseline: &mut Baseline) -> Vec<Peer> {
+    // Choose by distance only when crowded. Preserve key order for stable
+    // skin slots, mounts, effects and lids, including ties at spawn.
+    fn visible_peers(&self, id: &Id) -> Vec<(&Id, &Connected)> {
+        let feet = self.online[id].player.feet;
         let c = center(&self.online[id].player);
         let dim = self.explorers[id].journey.dimension;
-        let skins = &mut baseline.skins;
-        let observers = self
+        let mut peers: Vec<_> = self
             .online
             .iter()
             .filter(|(k, v)| {
                 *k != id
-                    && self.explorers[*k].journey.dimension == dim
                     && nearby(center(&v.player), c)
+                    && self.explorers[*k].journey.dimension == dim
             })
-            .take(crate::MAX_PEERS);
+            .collect();
+        if peers.len() > crate::MAX_PEERS {
+            let distance = |other: &Connected| {
+                let [x, y, z] = other.player.feet;
+                (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2)
+            };
+            peers.select_nth_unstable_by(crate::MAX_PEERS, |(a, p), (b, q)| {
+                distance(p).total_cmp(&distance(q)).then_with(|| a.cmp(b))
+            });
+            peers.truncate(crate::MAX_PEERS);
+            peers.sort_unstable_by_key(|&(key, _)| key);
+        }
+        peers
+    }
 
-        self.peer_views(observers, self.layers[&dim].life.time, skins)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn local_peers(&self, id: &Id, baseline: &mut Baseline) -> Vec<Peer> {
+        let dim = self.explorers[id].journey.dimension;
+        self.peer_views(
+            self.visible_peers(id).into_iter(),
+            self.layers[&dim].life.time,
+            &mut baseline.skins,
+        )
     }
 
     pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
@@ -450,15 +474,8 @@ impl<S> Simulation<S> {
         let c = center(&p.player);
         let patches = baseline.patches(layer, dim, c);
         let skins = &mut baseline.skins;
-        let observers = self
-            .online
-            .iter()
-            .filter(|(k, v)| {
-                *k != id
-                    && self.explorers[*k].journey.dimension == dim
-                    && nearby(center(&v.player), c)
-            })
-            .take(crate::MAX_PEERS);
+        let visible = self.visible_peers(id);
+        let observers = visible.iter().copied();
         let peers = self.peer_views(observers.clone(), layer.life.time, skins);
         let explorer = self
             .explorers

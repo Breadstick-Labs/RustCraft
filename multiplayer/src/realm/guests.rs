@@ -59,7 +59,7 @@ impl Embedded {
             "Hardcore worlds cannot be shared"
         );
         self.sharing = Some(crate::host::sharing::Sharing::start(
-            folder, bind, capacity,
+            folder, bind, capacity, OWNER,
         )?);
         self.local.simulation.set_skin(OWNER, skin);
         Ok(())
@@ -67,6 +67,21 @@ impl Embedded {
 
     pub fn sharing(&self) -> Option<&crate::host::sharing::Sharing> {
         self.sharing.as_ref()
+    }
+    pub fn chat(&mut self, text: &str) -> bool {
+        let tick = self.tick();
+        if let Some(s) = &mut self.sharing {
+            s.message(OWNER, text, tick);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn messages(&mut self) -> Vec<String> {
+        self.sharing
+            .as_mut()
+            .map(|s| s.messages(&OWNER))
+            .unwrap_or_default()
     }
     pub fn rotate_invite(&mut self) {
         if let Some(s) = &mut self.sharing {
@@ -134,6 +149,10 @@ impl Embedded {
 }
 
 impl Simulation {
+    pub(crate) fn tick_number(&self) -> u64 {
+        self.tick
+    }
+
     pub(crate) fn admit_guest(
         &mut self,
         key: Id,
@@ -297,6 +316,20 @@ mod tests {
             .await
             .is_err()
         );
+        assert!(driver.chat("hello"));
+        let reply = drive(
+            &mut slot,
+            &mut driver,
+            first.exchange_chat(Input::default(), Some("/stop".into())),
+        )
+        .await?;
+        assert!(reply.chat.iter().any(|line| line == "<Owner> hello"));
+        assert!(
+            reply
+                .chat
+                .iter()
+                .any(|line| line.contains("Operator permission required"))
+        );
         driver.rotate_invite();
         let later = drive(&mut slot, &mut driver, first.exchange(Input::default())).await?;
         assert!(later.tick > one.tick);
@@ -360,4 +393,41 @@ mod tests {
         assert!(slot.open()?.start_sharing(&host, bind, 3, vec![]).is_err());
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn large_world_admission_is_independent_of_the_visible_roster() -> Result<()> {
+    let mut sim = Simulation::new(91, rustcraft_voxel::Generator::CURRENT, Mode::Creative)?;
+    let (_, mut baseline) = sim.join(OWNER, "Owner".into(), crate::MAX_PLAYERS)?;
+    let spawn = sim.online[&OWNER].player.feet;
+    for i in 1..crate::MAX_PLAYERS {
+        let mut key = [1; 32];
+        key[..4].copy_from_slice(&i.to_be_bytes());
+        sim.admit_guest(key, format!("Guest{i}"), crate::MAX_PLAYERS)?;
+        let player = &mut sim.online.get_mut(&key).unwrap().player;
+        player.feet = spawn;
+        player.feet[0] += if i == crate::MAX_PLAYERS - 1 { 1. } else { 10. };
+    }
+    assert_eq!(sim.count(), crate::MAX_PLAYERS);
+    assert!(
+        sim.admit_guest([2; 32], "Overflow".into(), crate::MAX_PLAYERS)
+            .is_err()
+    );
+    let remote = sim.frame(&OWNER, &mut baseline)?;
+    let local = sim.local_peers(&OWNER, &mut baseline);
+    assert_eq!(remote.peers.len(), crate::MAX_PEERS);
+    assert_eq!(remote.peers[0].name, "Guest1");
+    assert_eq!(
+        remote.peers.last().unwrap().name,
+        format!("Guest{}", crate::MAX_PLAYERS - 1)
+    );
+    assert!(
+        remote
+            .peers
+            .iter()
+            .map(|p| &p.name)
+            .eq(local.iter().map(|p| &p.name))
+    );
+    Ok(())
 }

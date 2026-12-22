@@ -239,6 +239,7 @@ pub fn previous_protocol(current: u32) -> Option<u32> {
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
 pub const SKIN_BYTES: usize = 64 * 64 * 4;
+/// Per-view budget shared with older clients and their GPU skin arrays.
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;

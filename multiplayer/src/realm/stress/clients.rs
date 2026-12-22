@@ -15,7 +15,11 @@ struct Players {
 
 impl Players {
     fn settings() -> Self {
-        let total = setting("RUSTCRAFT_STRESS_CLIENTS", 8, 2..=32);
+        let total = setting(
+            "RUSTCRAFT_STRESS_CLIENTS",
+            8,
+            2..=crate::MAX_PLAYERS as usize,
+        );
         let web = setting("RUSTCRAFT_STRESS_WEB_CLIENTS", 0, 0..=total);
         Self { total, web }
     }
@@ -151,7 +155,7 @@ impl Observer {
             );
             ensure!(frame.player.yaw == input.yaw, "unacknowledged input");
             ensure!(
-                frame.peers.len() + 1 == count
+                frame.peers.len() == (count - 1).min(crate::MAX_PEERS)
                     && frame
                         .peers
                         .iter()

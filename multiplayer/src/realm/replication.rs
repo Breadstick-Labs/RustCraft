@@ -2,6 +2,59 @@
 //! changes since their own last frame, even when several world ticks elapsed.
 use super::{Baseline, ChunkPos, Dimension, Layer, PATCHES_PER_FRAME, VIEW, nearby};
 use crate::wire::Patch;
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
+
+type Cells = Arc<[(u16, u16)]>;
+
+/// All recipients of one revision can share its immutable full overlay.
+/// The cursor, previous revision, patch order, and eviction stay per client.
+/// Bound the index as well as the cells, even in widely scattered worlds.
+#[derive(Default)]
+pub(super) struct Columns(RwLock<Index>);
+
+#[derive(Default)]
+struct Index {
+    cells: usize,
+    map: HashMap<ChunkPos, (u64, Cells)>,
+}
+
+impl Layer {
+    fn overlay(&self, pos: ChunkPos, rev: u64) -> Cells {
+        let cached = |index: &Index| {
+            index
+                .map
+                .get(&pos)
+                .filter(|(version, _)| *version == rev)
+                .map(|(_, cells)| cells.clone())
+        };
+        if let Some(cells) = cached(&self.patches.0.read().unwrap()) {
+            return cells;
+        }
+        // Do the potentially expensive conversion without a writer lock.
+        let cells: Cells = self
+            .world
+            .column_edits(pos)
+            .map(|(i, b)| (i, b.state_id()))
+            .collect();
+        let mut index = self.patches.0.write().unwrap();
+        if let Some(shared) = cached(&index) {
+            return shared;
+        }
+        if let Some((_, old)) = index.map.remove(&pos) {
+            index.cells -= old.len();
+        }
+        if index.cells + cells.len() > 8 * CACHE_CELLS || index.map.len() >= 4096 {
+            index.map.clear();
+            index.cells = 0;
+        }
+        index.cells += cells.len();
+        index.map.insert(pos, (rev, cells.clone()));
+        cells
+    }
+}
 
 // At most 512 KiB of edit payload per connection. If a build exceeds this
 // cache, it still replicates using complete column overlays.
@@ -16,15 +69,15 @@ const EXTRA_COLUMN_CUTOFF: usize = 4096;
 #[derive(Default)]
 pub(super) struct SentColumn {
     revision: u64,
-    cells: Box<[(u16, u16)]>,
+    cells: Cells,
 }
 
 impl SentColumn {
-    fn update(&mut self, current: Vec<(u16, u16)>, remaining: &mut usize) -> Vec<(u16, u16)> {
+    fn update(&mut self, current: Cells, remaining: &mut usize) -> Vec<(u16, u16)> {
         *remaining += self.cells.len();
         if current.len() > *remaining {
-            self.cells = Box::default();
-            return current;
+            self.cells = Cells::default();
+            return current.to_vec();
         }
         *remaining -= current.len();
         // Column edits are in index order. Changed blocks remain present
@@ -35,7 +88,7 @@ impl SentColumn {
             .copied()
             .filter(|&(index, block)| old.next_if(|entry| entry.0 == index) != Some((index, block)))
             .collect();
-        self.cells = current.into_boxed_slice();
+        self.cells = current;
         changed
     }
 }
@@ -45,7 +98,14 @@ impl Baseline {
         if self.dim != dim {
             self.dim = dim;
             self.chunks.clear();
+            self.settled = None;
         }
+        // A stationary recipient with no backlog need not rescan every
+        // visible column. Never shortcut a budget-limited partial baseline.
+        if self.settled == Some((c, layer.revision)) {
+            return Vec::new();
+        }
+        self.settled = None;
         let mut remaining = CACHE_CELLS;
         self.chunks.retain(|pos, sent| {
             let keep = nearby(*pos, c);
@@ -73,20 +133,18 @@ impl Baseline {
             // nearby clocks can't starve the rest of a build indefinitely.
             dirty[1..].sort_by_key(|&(_, _, sent)| sent);
         }
+        let mut outstanding = dirty.len();
         let mut patches = Vec::new();
         let mut scanned = 0;
         for (i, (pos, rev, _)) in dirty.into_iter().take(PATCHES_PER_FRAME).enumerate() {
             if i >= FULL_COLUMNS && scanned >= EXTRA_COLUMN_CUTOFF {
                 break;
             }
-            let edits: Vec<_> = layer
-                .world
-                .column_edits(pos)
-                .map(|(i, b)| (i, b.state_id()))
-                .collect();
+            let edits = layer.overlay(pos, rev);
             scanned += edits.len();
             let sent = self.chunks.entry(pos).or_default();
             sent.revision = rev;
+            outstanding -= 1;
             let cells = sent.update(edits, &mut remaining);
             if !cells.is_empty() {
                 patches.push(Patch {
@@ -95,6 +153,9 @@ impl Baseline {
                     cells,
                 });
             }
+        }
+        if outstanding == 0 {
+            self.settled = Some((c, layer.revision));
         }
         patches
     }
@@ -116,10 +177,14 @@ mod tests {
         let mut b = Baseline::default();
         let dim = Dimension::Overworld;
         assert_eq!(a.patches(&layer, dim, pos)[0].cells.len(), 2);
+        assert_eq!(a.settled, Some((pos, layer.revision)));
+        assert!(a.patches(&layer, dim, pos).is_empty());
         layer.world.set(2, 119, 0, Block::Air);
-        layer.revisions.insert(pos, 2);
+        layer.revision = 2;
+        layer.revisions.insert(pos, layer.revision);
         layer.world.set(0, 119, 0, Block::Stone);
-        layer.revisions.insert(pos, 3);
+        layer.revision = 3;
+        layer.revisions.insert(pos, layer.revision);
         assert_eq!(
             a.patches(&layer, dim, pos)[0].cells,
             [
@@ -128,7 +193,9 @@ mod tests {
             ]
         );
         assert_eq!(b.patches(&layer, dim, pos)[0].cells.len(), 3);
-        layer.revisions.insert(pos, 4);
+        assert!(Arc::ptr_eq(&a.chunks[&pos].cells, &b.chunks[&pos].cells));
+        layer.revision = 4;
+        layer.revisions.insert(pos, layer.revision);
         assert!(a.patches(&layer, dim, pos).is_empty());
         assert!(a.patches(&layer, dim, ChunkPos { x: 9, z: 0 }).is_empty());
         assert_eq!(a.patches(&layer, dim, pos)[0].cells.len(), 3);
@@ -139,11 +206,11 @@ mod tests {
     fn cache_pressure_falls_back_to_full_delivery() {
         let mut sent = SentColumn::default();
         let mut room = 1;
-        assert_eq!(sent.update(vec![(1, 2)], &mut room), [(1, 2)]);
+        assert_eq!(sent.update(Arc::from([(1, 2)]), &mut room), [(1, 2)]);
         assert_eq!(room, 0);
         for _ in 0..2 {
             assert_eq!(
-                sent.update(vec![(1, 2), (2, 3)], &mut room),
+                sent.update(Arc::from([(1, 2), (2, 3)]), &mut room),
                 [(1, 2), (2, 3)]
             );
             assert_eq!(room, 1);
