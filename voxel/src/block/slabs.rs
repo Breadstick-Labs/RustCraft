@@ -138,7 +138,7 @@ impl Block {
         self.is_wall()
             || matches!(
                 self.launch_id(),
-                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=214
+                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217
             )
             || self.propagule()
             || self.is_lower_slab()
@@ -147,6 +147,9 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if let Some(coral) = self.coral() {
+            return coral.watered(wet);
+        }
         if self.launch_id() == 211 {
             return self.activator_state(self.activator_powered(), wet);
         }

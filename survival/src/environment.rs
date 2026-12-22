@@ -10,6 +10,8 @@ mod dripleaf;
 mod fluids;
 mod motion;
 mod plants;
+mod reef;
+mod reef_meal;
 pub(crate) use fluids::{admits_lava, washable};
 pub(crate) use plants::plant_supported;
 pub(crate) use plants::{harvest_leaves, leaf_drops};
@@ -145,6 +147,10 @@ struct Updates {
 }
 
 impl Updates {
+    fn is_empty(&self) -> bool {
+        self.due.is_empty()
+    }
+
     fn cancel(&mut self, p: Cell) {
         if let Some(time) = self.scheduled.remove(&p) {
             self.due.remove(&(time, p));
@@ -209,6 +215,8 @@ pub struct Environment {
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     tilts: BTreeMap<Cell, dripleaf::Delay>,
     pending: Updates,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    drying: Updates,
     #[serde(default)]
     water: Updates,
     #[serde(default)]
@@ -274,7 +282,14 @@ impl Environment {
     pub fn mark(&mut self, p: Cell) {
         self.changed.insert(p);
     }
-    pub(crate) fn machine_opened(&mut self, time: u64, p: Cell) {
+    pub(crate) fn machine_support_changed(&mut self, time: u64, p: Cell, block: Block) {
+        // A piston can refill the gap with another live coral in the same
+        // stroke. Discard the old occupant's deadline before checking the arrival.
+        self.drying.cancel(p);
+        // A stair can still be present with a new corner and new openings.
+        if block.is_solid() && block.stair().is_none() {
+            return;
+        }
         // A head may have blocked an empty outlet before its incoming
         // wave arrived. Reopening it starts a fresh water delay.
         self.water.cancel(p);
@@ -292,6 +307,12 @@ impl Environment {
             b
         };
         if w.set(p[0], p[1], p[2], b) {
+            if old.coral().is_some() {
+                self.drying.cancel(p);
+            }
+            if let Some(coral) = b.coral() {
+                self.expose_coral(w, t, p, coral);
+            }
             if old.launch_id() == 201 && old.tilt() != b.tilt() {
                 self.tilts.remove(&p);
             }
@@ -488,6 +509,7 @@ impl Environment {
         }
         self.tick_gravity(w, t, players);
         self.tick_fluids(w, t, players);
+        self.tick_corals(w, t, players);
         self.tick_field(w, t, hour, players, occupants);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
@@ -706,7 +728,23 @@ impl Environment {
             }
             return;
         }
-        if let Some(offset) = block.support()
+        if let Some(coral) = block.coral() {
+            if let Some(offset) = coral.support()
+                && !crate::placement::supports(w, add(p, offset), block, offset)
+            {
+                // Unsupported growth breaks without a tool. A trapped source remains.
+                let remaining = if coral.wet() {
+                    Block::Water
+                } else {
+                    Block::Air
+                };
+                self.set(w, t, p, remaining);
+                return;
+            }
+            // A neighboring source vanished on the previous step. A machine
+            // may also have moved the block without going through set().
+            self.expose_coral(w, t.saturating_sub(1), p, coral);
+        } else if let Some(offset) = block.support()
             && !crate::placement::supports(w, add(p, offset), block, offset)
             && self.set(w, t, p, Block::Air)
         {
@@ -1025,3 +1063,6 @@ mod tests {
         assert_eq!(get(&mut w, p), Block::Water);
     }
 }
+
+#[cfg(test)]
+mod reef_tests;

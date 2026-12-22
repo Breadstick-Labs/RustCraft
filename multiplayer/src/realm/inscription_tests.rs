@@ -109,6 +109,7 @@ fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_sid
     assert!(!current.furnishings.signs.glowing(&p, true));
     assert!(!crate::supports_glow_ink(INSCRIPTION_PROTOCOL));
     assert!(crate::supports_glow_ink(crate::GLOW_SQUID_PROTOCOL));
+    assert!(crate::supports_glow_ink(crate::CORAL_PROTOCOL));
     let boards = (scene, f.furnishings.signs.inscriptions(&f.explorer));
     let lit = postcard::to_allocvec(&(&boards, f.furnishings.signs.glowing_faces()))?;
     assert!(lit.starts_with(&bytes));
@@ -142,7 +143,8 @@ fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_sid
 #[test]
 fn old_visitors_cannot_load_a_saved_beam_or_a_stack_of_signs() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let mut r = Realm::open(root.path(), "111", None)?;
+    let previous = super::coral_tests::previous_landscape(root.path(), 111)?;
+    let mut r = Realm::open(root.path(), "111", Some(&previous))?;
     let id = [68; 32];
     r.join(id, "Reader".into(), 1)?;
     let stack = Stack::one(323);
@@ -278,7 +280,7 @@ async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Re
         directory: None,
         seed: "49".into(),
         folder: dir.path().join("road"),
-        import: None,
+        import: Some(super::coral_tests::previous_landscape(dir.path(), 49)?),
         capacity: 4,
         code: String::new(),
         name: "Crossroads".into(),
@@ -414,6 +416,7 @@ fn old_pours_cannot_upgrade_an_oak_sign_behind_a_clicked_face() {
                 ItemSet::Garden,
                 ItemSet::Hoppers,
                 ItemSet::Inscriptions,
+                ItemSet::GlowSquid,
                 ItemSet::Current,
             ] {
                 let mut life = Life::default();
@@ -423,7 +426,10 @@ fn old_pours_cannot_upgrade_an_oak_sign_behind_a_clicked_face() {
                 actor.item_set = tier;
                 actor.pack.items.belt[0] = Some(held);
                 let (_, cmd) = legacy::action(&life, &actor, &w, &aim, false, Some(Command::Use));
-                let expected = matches!(tier, ItemSet::Inscriptions | ItemSet::Current);
+                let expected = matches!(
+                    tier,
+                    ItemSet::Inscriptions | ItemSet::GlowSquid | ItemSet::Current
+                );
                 assert_eq!(cmd.is_some(), expected);
                 let result = life.act(&mut w, &mut actor, aim, false, cmd);
                 assert_eq!(result.changed, expected.then_some(SITE));

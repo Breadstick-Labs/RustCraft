@@ -452,6 +452,20 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     if block.is_garden() {
         return garden::shape(block, neighbors, collision);
     }
+    if let Some(coral) = block.coral()
+        && let Some(anchor) = coral.support()
+    {
+        // Selection only. The support offset fixes the back of a wall fan.
+        match anchor {
+            [0, 0, 1] => shape.add([0, 4, 5], [16, 12, 16]),
+            [-1, 0, 0] => shape.add([0, 4, 0], [11, 12, 16]),
+            [0, 0, -1] => shape.add([0, 4, 0], [16, 12, 11]),
+            [1, 0, 0] => shape.add([5, 4, 0], [16, 12, 16]),
+            _ if id == 215 => shape.add([2, 0, 2], [14, 15, 14]),
+            _ => shape.add([2, 0, 2], [14, 4, 14]),
+        }
+        return shape;
+    }
     if let Some(sign) = block.sign() {
         return signs::board(sign, collision);
     }

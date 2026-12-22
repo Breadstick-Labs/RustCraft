@@ -350,6 +350,7 @@ impl Life {
         for event in self.machines.take_effects() {
             match event {
                 Effect::SignSupportMoved { at } => self.release_signs(w, at, true),
+                Effect::RecheckCoral(at) => self.environment.recheck_coral(self.time, at),
                 Effect::Unmounted { at, block } => {
                     self.release_signs(w, at, true);
                     // The machine has already removed the old node. Editing
@@ -482,7 +483,8 @@ impl Life {
                         entities: &self.entities,
                         user: None,
                     };
-                    if !self.environment.feed_near(w, self.time, at, occupants)
+                    if !self.environment.feed_water(w, self.time, at, None)
+                        && !self.environment.feed_near(w, self.time, at, occupants)
                         && !self
                             .environment
                             .grow_tree(w, self.time, at, plant, occupants)

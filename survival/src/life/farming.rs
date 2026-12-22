@@ -198,7 +198,9 @@ impl Life {
             && (!soil.is_joinery() || a.item_set.supports_joinery())
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
             && (self.environment.feed_near(w, self.time, h, occupants)
-                || self.environment.grow_tree(w, self.time, h, soil, occupants))
+                || self.environment.grow_tree(w, self.time, h, soil, occupants)
+                || (a.item_set.supports_corals()
+                    && self.environment.feed_water(w, self.time, p, Some(h))))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
             a.journal.use_item(id);
@@ -638,4 +640,31 @@ fn turned_part(eye: Point, dir: Point, base: Point, radius: f32, height: f32) ->
     }
     let enter = t + outside / (approach + discriminant.sqrt());
     (enter <= 4. && (0. ..=height).contains(&(eye[1] - base[1] + enter * dir[1]))).then_some(enter)
+}
+
+#[test]
+fn reef_buckets_preserve_the_mount_and_portable_identity_without_harvesting() {
+    let mut w = World::new(23);
+    let p = [-18, 120, 1];
+    for b in Block::ALL
+        .iter()
+        .copied()
+        .filter(|b| b.coral().is_some() && !b.is_waterlogged())
+    {
+        let mut life = Life::default();
+        w.set(p[0], p[1], p[2], b);
+        assert_eq!(life.use_bucket(&mut w, p, 327), None);
+        assert_eq!(life.use_bucket(&mut w, p, 325), None);
+        if b.can_waterlog() {
+            assert_eq!(life.use_bucket(&mut w, p, 326), Some(325));
+            assert_eq!(at(&mut w, p), b.with_waterlogged(true));
+            assert_eq!(life.use_bucket(&mut w, p, 326), None);
+            assert_eq!(life.use_bucket(&mut w, p, 327), None);
+            assert_eq!(life.use_bucket(&mut w, p, 325), Some(326));
+        } else {
+            assert_eq!(life.use_bucket(&mut w, p, 326), None);
+        }
+        assert_eq!(at(&mut w, p), b);
+        assert!(life.entities.is_empty());
+    }
 }

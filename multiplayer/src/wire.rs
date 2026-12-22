@@ -77,12 +77,17 @@ pub const INSCRIPTION_PROTOCOL: u32 = HOPPER_PROTOCOL | (1 << 13);
 /// The new scene ends with the sparse list of glowing sign faces.
 pub const GLOW_SQUID_PROTOCOL: u32 = INSCRIPTION_PROTOCOL | (1 << 12);
 
+/// Reef walls and floor fans share a stack. Their terrain state is
+/// recipient-specific, while the existing inscription snapshot is unchanged.
+pub const CORAL_PROTOCOL: u32 = GLOW_SQUID_PROTOCOL | (1 << 11);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        GLOW_SQUID_PROTOCOL => ItemSet::Current,
+        CORAL_PROTOCOL => ItemSet::Current,
+        GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
         INSCRIPTION_PROTOCOL => ItemSet::Inscriptions,
         HOPPER_PROTOCOL => ItemSet::Hoppers,
         GARDEN_PROTOCOL => ItemSet::Garden,
@@ -107,7 +112,10 @@ pub fn supports_glow_ink(protocol: u32) -> bool {
 }
 
 pub fn supports_inscriptions(protocol: u32) -> bool {
-    matches!(protocol, INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL)
+    matches!(
+        protocol,
+        INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL
+    )
 }
 
 pub fn supports_stands(protocol: u32) -> bool {
@@ -119,6 +127,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | HOPPER_PROTOCOL
             | INSCRIPTION_PROTOCOL
             | GLOW_SQUID_PROTOCOL
+            | CORAL_PROTOCOL
     )
 }
 
@@ -147,6 +156,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | HOPPER_PROTOCOL
             | INSCRIPTION_PROTOCOL
             | GLOW_SQUID_PROTOCOL
+            | CORAL_PROTOCOL
     )
 }
 
@@ -169,11 +179,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | HOPPER_PROTOCOL
             | INSCRIPTION_PROTOCOL
             | GLOW_SQUID_PROTOCOL
+            | CORAL_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        CORAL_PROTOCOL => Some(GLOW_SQUID_PROTOCOL),
         GLOW_SQUID_PROTOCOL => Some(INSCRIPTION_PROTOCOL),
         INSCRIPTION_PROTOCOL => Some(HOPPER_PROTOCOL),
         HOPPER_PROTOCOL => Some(GARDEN_PROTOCOL),

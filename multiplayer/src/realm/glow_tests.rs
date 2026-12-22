@@ -70,15 +70,9 @@ fn harbor(r: &mut Realm) {
     }
 }
 
-fn check_view(f: &Frame, current: bool) {
-    assert_eq!(
-        f.explorer.item_set,
-        if current {
-            ItemSet::Current
-        } else {
-            ItemSet::Inscriptions
-        }
-    );
+fn check_view(f: &Frame, tier: ItemSet) {
+    assert_eq!(f.explorer.item_set, tier);
+    let current = tier.supports_glow_squid();
     assert!(f.fish.valid(&f.entities));
     let mut adult = 0;
     let mut young = 0;
@@ -116,7 +110,8 @@ fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden
     assert_eq!(postcard::to_allocvec(&Creature::Pufferfish)?, [25]);
     let id = [71; 32];
     let root = tempfile::tempdir()?;
-    let mut r = Realm::open(root.path(), "49", None)?;
+    let previous = super::coral_tests::previous_landscape(root.path(), 49)?;
+    let mut r = Realm::open(root.path(), "49", Some(&previous))?;
     r.join(id, "Player".into(), 2)?;
     harbor(&mut r);
     let old = crate::wire::item_set(INSCRIPTION_PROTOCOL);
@@ -146,7 +141,7 @@ fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden
     let mut warned = false;
     old_frame.legacy_view(old, &mut warned);
     assert!(warned);
-    check_view(&old_frame, false);
+    check_view(&old_frame, ItemSet::Inscriptions);
     for stack in [Stack::one(602), egg()] {
         r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(stack);
         assert!(r.check_legacy(&id, old).is_err());
@@ -162,7 +157,7 @@ fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden
     let layer = &r.layers[&Dimension::Overworld];
     assert!(layer.life.valid_fish());
     let mut f = r.frame(&id, &mut Baseline::default())?;
-    check_view(&f, true);
+    check_view(&f, ItemSet::Current);
     assert_eq!(f.explorer.pack.items.belt[0], Some(egg()));
     f.fish.cages.push((CAGE, 125));
     assert!(!f.fish.valid(&f.entities));
@@ -185,7 +180,7 @@ async fn current_and_earlier_quic_and_browser_peers_share_one_glow_squid_world()
         directory: None,
         seed: "49".into(),
         folder: root.path().join("harbor"),
-        import: None,
+        import: Some(super::coral_tests::previous_landscape(root.path(), 49)?),
         capacity: 4,
         code: String::new(),
         name: "Harbor".into(),
@@ -219,15 +214,18 @@ async fn current_and_earlier_quic_and_browser_peers_share_one_glow_squid_world()
         chat: None,
     };
     for _ in 0..2 {
-        check_view(&quic.exchange(Input::default()).await?, true);
+        check_view(&quic.exchange(Input::default()).await?, ItemSet::Current);
         check_view(
             &browser::exchange_version(&mut web, request(), GLOW_SQUID_PROTOCOL).await?,
-            true,
+            ItemSet::GlowSquid,
         );
-        check_view(&old_quic.exchange(Input::default()).await?, false);
+        check_view(
+            &old_quic.exchange(Input::default()).await?,
+            ItemSet::Inscriptions,
+        );
         check_view(
             &browser::exchange_version(&mut old_web, request(), INSCRIPTION_PROTOCOL).await?,
-            false,
+            ItemSet::Inscriptions,
         );
     }
     drop((web, old_web, quic, old_quic));

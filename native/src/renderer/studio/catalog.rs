@@ -69,6 +69,7 @@ impl Tiles {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
+                        || b.coral().is_some()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
                         || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235)
@@ -79,6 +80,7 @@ impl Tiles {
                 .map(|b| match b {
                     b if b.launch_id() == 117 => "terrain::brewing",
                     b if b.launch_id() == 210 => "textures::hopper",
+                    b if b.coral().is_some() => "textures::reef",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
@@ -252,7 +254,7 @@ impl State {
             || self.block.chain_axis().is_some()
             || matches!(
                 self.block.launch_id(),
-                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211
+                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -300,7 +302,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     || block.chain_axis().is_some()
                     || matches!(
                         block.launch_id(),
-                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211
+                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217
                     ) {
                     " "
                 } else {
@@ -368,6 +370,28 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 caption.push_str(&format!(" {axis} {power}"));
                 search.push_str(&format!(" {label} {state}"));
+            } else if let Some(coral) = block.coral() {
+                if block.launch_id() == 217 {
+                    let (label, words) = match coral.support().unwrap() {
+                        [0, -1, 0] => ("Floor", "floor fan"),
+                        [0, 0, 1] => ("N", "wall fan north"),
+                        [-1, 0, 0] => ("E", "wall fan east"),
+                        [0, 0, -1] => ("S", "wall fan south"),
+                        _ => ("W", "wall fan west"),
+                    };
+                    caption.push_str(&format!(" {label}"));
+                    search.push_str(&format!(" {words}"));
+                    // Wall fans have a separate block name but no distinct item.
+                    if label != "Floor" {
+                        let key = items[item.unwrap()].name.to_lowercase().replace(' ', "_");
+                        search.push(' ');
+                        search.push_str(&key.replace("_fan", "_wall_fan"));
+                    }
+                }
+                search.push_str(if coral.alive() { " live" } else { " dead" });
+                if !coral.wet() && block.can_waterlog() {
+                    search.push_str(" dry");
+                }
             } else if let Some(face) = block.outlet() {
                 let (short, label) = match face {
                     [0, -1, 0] => ("D", "down"),
@@ -468,7 +492,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
                     caption.push_str(
-                        if matches!(block.launch_id(), 96 | 211)
+                        if matches!(block.launch_id(), 96 | 211 | 215 | 217)
                             || block.is_sign()
                             || block.chain_axis().is_some()
                         {
@@ -543,13 +567,17 @@ pub(super) fn items() -> Vec<Entry> {
             let key = format!("{id}:{meta}");
             let name = labels::name(Some(stack));
             let compact = formula_name(stack);
-            let search = format!(
+            let mut search = format!(
                 "{name} {} {} {}",
                 compact.as_deref().unwrap_or_default(),
                 def.name,
                 block.map_or(String::new(), |b| format!("{b:?}"))
             )
             .to_lowercase();
+            if stack.is_coral() {
+                search.push(' ');
+                search.push_str(&name.to_lowercase().replace(' ', "_"));
+            }
             Entry {
                 stack,
                 key,
@@ -717,6 +745,60 @@ mod tests {
     }
 
     #[test]
+    fn reef_shapes_share_items_without_hiding_the_wall_direction_or_wet_state() {
+        let entries = items();
+        let cases = states(&entries);
+        let mut captions = std::collections::BTreeSet::new();
+        let mut keys = std::collections::BTreeSet::new();
+        let mut stacks = std::collections::BTreeSet::new();
+        let mut walls = 0;
+        for row in cases.iter().filter(|s| s.block.coral().is_some()) {
+            let b = row.block;
+            let item = &entries[row.item.unwrap()];
+            assert_eq!(Some(item.stack), rustcraft_survival::placement::pick(b));
+            assert_eq!(row.tiles.procedural, Some("textures::reef"));
+            assert!(row.matches("coral", &entries));
+            let item_key = item.name.to_lowercase().replace(' ', "_");
+            assert!(row.matches(&item_key, &entries));
+            if b.launch_id() == 217 {
+                assert_eq!(
+                    row.matches(&item_key.replace("_fan", "_wall_fan"), &entries),
+                    b.support() != Some([0, -1, 0])
+                );
+            }
+            assert_eq!(row.list_name(&entries), &item.name);
+            assert!(row.matches(&format!("#{}", b.state_id()), &entries));
+            assert!(row.matches(&item.key, &entries));
+            assert_eq!(row.matches("waterlogged", &entries), b.is_waterlogged());
+            assert_eq!(row.matches("dead", &entries), b.variant() >= 5);
+            let expected = match b.launch_id() {
+                215 => Some(752 + u32::from(b.variant())),
+                217 => Some(772 + u32::from(b.variant())),
+                _ => None,
+            };
+            assert_eq!(item.tiles.sprite, expected);
+            assert!(captions.insert(row.caption.as_str()));
+            keys.insert(&row.name);
+            stacks.insert(&item.key);
+            if row.matches("wall fan", &entries) {
+                let direction = match b.support().unwrap() {
+                    [0, 0, 1] => "north",
+                    [-1, 0, 0] => "east",
+                    [0, 0, -1] => "south",
+                    [1, 0, 0] => "west",
+                    _ => panic!(),
+                };
+                assert!(row.matches(direction, &entries));
+                walls += 1;
+            }
+        }
+        assert_eq!(
+            (captions.len(), keys.len(), stacks.len(), walls),
+            (130, 130, 30, 80)
+        );
+    }
+
+    #[test]
     fn every_outlet_and_power_state_has_a_distinct_caption_and_search_identity() {
         let entries = items();
         let cases = states(&entries);
@@ -803,6 +885,17 @@ mod tests {
                 assert_eq!(tiles.procedural, (mask != 0).then_some("terrain::brewing"));
                 assert_eq!(tiles.terrain, Some([351, 352, 353]));
                 assert_eq!(tiles.roles, Some(["Side", "Arms", "Stone"]));
+            } else if block.coral().is_some() {
+                let source = match (block.launch_id(), block.variant()) {
+                    (215, 0..=4) => 114,
+                    (216, 0..=4) => 3,
+                    (216, 5..=9) => 12,
+                    (217, 0..=4) => 93,
+                    (215 | 217, 5..=9) => 96,
+                    _ => panic!("{block:?}"),
+                };
+                assert_eq!(tiles.procedural, Some("textures::reef"));
+                assert_eq!(tiles.terrain, Some([source; 3]), "{block:?}");
             } else if block.launch_id() == 210 {
                 assert_eq!(tiles.procedural, Some("textures::hopper"));
                 assert_eq!(tiles.terrain, Some([126, 127, 128]));

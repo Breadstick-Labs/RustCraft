@@ -21,6 +21,7 @@ impl Block {
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || self.wet_activator()
             || self.wet_board_or_chain()
+            || self.wet_coral()
             || self.wet_fixture()
             || self.wet_wall()
             || self.wet_root()

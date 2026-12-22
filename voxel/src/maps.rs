@@ -132,6 +132,9 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         208 => [229, 229, 51],
         209 => [0, 124, 0],
         219 => [250, 238, 77],
+        220 => [51, 76, 178],
+        221 => [242, 127, 165],
+        222 => [127, 63, 178],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -211,6 +214,16 @@ impl MapSheet {
                     35 => 128 + b.variant(),
                     117 => 117,
                     210 => STONE_INK,
+                    // The red and yellow pigments and the gray of dead coral
+                    // already have exact swatches on older maps.
+                    215..=217 => match b.variant() {
+                        0 => 220,
+                        1 => 221,
+                        2 => 222,
+                        3 => 45,
+                        4 => 208,
+                        _ => WOOD_START + 13,
+                    },
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {

@@ -1133,6 +1133,36 @@ slot,id,meta,key,variant_name
 1131,601,0,ink_sac,
 1132,602,0,glow_ink_sac,
 1133,383,125,glow_squid_spawn_egg,
+1134,215,0,tube_coral,Tube Coral
+1135,215,1,brain_coral,Brain Coral
+1136,215,2,bubble_coral,Bubble Coral
+1137,215,3,fire_coral,Fire Coral
+1138,215,4,horn_coral,Horn Coral
+1139,215,5,dead_tube_coral,Dead Tube Coral
+1140,215,6,dead_brain_coral,Dead Brain Coral
+1141,215,7,dead_bubble_coral,Dead Bubble Coral
+1142,215,8,dead_fire_coral,Dead Fire Coral
+1143,215,9,dead_horn_coral,Dead Horn Coral
+1144,216,0,tube_coral_block,Tube Coral Block
+1145,216,1,brain_coral_block,Brain Coral Block
+1146,216,2,bubble_coral_block,Bubble Coral Block
+1147,216,3,fire_coral_block,Fire Coral Block
+1148,216,4,horn_coral_block,Horn Coral Block
+1149,216,5,dead_tube_coral_block,Dead Tube Coral Block
+1150,216,6,dead_brain_coral_block,Dead Brain Coral Block
+1151,216,7,dead_bubble_coral_block,Dead Bubble Coral Block
+1152,216,8,dead_fire_coral_block,Dead Fire Coral Block
+1153,216,9,dead_horn_coral_block,Dead Horn Coral Block
+1154,217,0,tube_coral_fan,Tube Coral Fan
+1155,217,1,brain_coral_fan,Brain Coral Fan
+1156,217,2,bubble_coral_fan,Bubble Coral Fan
+1157,217,3,fire_coral_fan,Fire Coral Fan
+1158,217,4,horn_coral_fan,Horn Coral Fan
+1159,217,5,dead_tube_coral_fan,Dead Tube Coral Fan
+1160,217,6,dead_brain_coral_fan,Dead Brain Coral Fan
+1161,217,7,dead_bubble_coral_fan,Dead Bubble Coral Fan
+1162,217,8,dead_fire_coral_fan,Dead Fire Coral Fan
+1163,217,9,dead_horn_coral_fan,Dead Horn Coral Fan
 ,26,0,red_bed_placed,Red Bed (placed)
 ,26,1,orange_bed_placed,Orange Bed (placed)
 ,26,2,magenta_bed_placed,Magenta Bed (placed)

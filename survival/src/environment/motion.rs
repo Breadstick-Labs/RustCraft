@@ -113,6 +113,7 @@ impl Environment {
             // machine changes. Store the check in the saved update queue.
             if loose(block)
                 || rustcraft_voxel::vehicles::rail(block)
+                || block.coral().is_some()
                 || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
             {
                 self.pending.schedule(t + 1, p);

@@ -57,6 +57,16 @@ impl HarvestRoll {
             return None;
         }
         let silk = spells.level(33) > 0;
+        // The mining rate already requires a pick for dead growth and cubes.
+        if material.coral().is_some() {
+            // A normal cube's portable form is already dead. Do not let
+            // the generic same-ID rule restore the original living metadata.
+            return if silk {
+                crate::placement::pick(material)
+            } else {
+                base
+            };
+        }
         if material.nether_vine() != 0 {
             let chance = [33, 55, 77, 100][usize::from(spells.level(35).min(3))];
             return if base.is_some() || silk || self.plant % 100 < chance {

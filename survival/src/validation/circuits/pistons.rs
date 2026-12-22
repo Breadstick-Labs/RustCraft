@@ -18,6 +18,9 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
         m.tick(&mut w, 0);
         let (response, front, far, restored) = match b.launch_id() {
             0 => ("empty", PistonHeadEast, Air, Air),
+            // Living growth breaks. A dead specimen moves dry, preserving
+            // its facing. Its support is checked by the environment later.
+            215 | 217 if b.variant() < 5 => ("displace", PistonHeadEast, Air, Air),
             6
             | 8..=11
             | 18

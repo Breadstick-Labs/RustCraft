@@ -70,6 +70,8 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
         (Swamp, 240, 104, Some(Rain)),
         (Taiga, 136, -48, Some(Snow)),
     ];
+    let mut reefs = woods.to_vec();
+    reefs.push((WarmOcean, 152, 8, Some(Rain)));
     for (generator, cases) in [
         (Launch, &launch[..]),
         (LaunchWilderness, &launch),
@@ -86,6 +88,8 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
         (BambooWilderness, &woods),
         (LushCaves, &woods),
         (LushCavesWilderness, &woods),
+        (Reefs, &reefs),
+        (ReefsWilderness, &reefs),
     ] {
         let mut w = World::with_generator(SEED, generator);
         for &(biome, x, z, expected) in cases {
@@ -166,6 +170,8 @@ fn only_the_overworld_clock_starts_rain() {
         (Generator::BambooWilderness, true),
         (Generator::LushCaves, true),
         (Generator::LushCavesWilderness, true),
+        (Generator::Reefs, true),
+        (Generator::ReefsWilderness, true),
         (Generator::NetherGroves, false),
         (Generator::NetherQuarry, false),
         (Generator::Nether, false),

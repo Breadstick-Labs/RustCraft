@@ -23,6 +23,7 @@ pub enum Biome {
     CherryGrove,
     PaleGarden,
     DappledForest,
+    WarmOcean,
 }
 
 #[derive(Clone, Copy)]
@@ -34,10 +35,21 @@ pub struct Surface {
 pub(crate) const SEA_LEVEL: i32 = 62;
 
 pub(crate) fn hash(seed: u64, x: i64, y: i64, z: i64) -> u64 {
-    let mut v = seed
+    let v = seed
         ^ (x as u64).wrapping_mul(0x9e3779b97f4a7c15)
         ^ (y as u64).wrapping_mul(0xbf58476d1ce4e5b9)
         ^ (z as u64).wrapping_mul(0x94d049bb133111eb);
+    mix(v)
+}
+
+/// The four original school habitats, in signed 96-cell regions. Zone
+/// three hosts tropical fish and puffers but no cod or salmon.
+pub fn ocean_zone(seed: u64, x: i64, z: i64) -> u8 {
+    let region = (x.div_euclid(96) as u64).rotate_left(32) ^ u64::from(z.div_euclid(96) as u32);
+    (mix(seed ^ region) % 4) as u8
+}
+
+fn mix(mut v: u64) -> u64 {
     v = (v ^ (v >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     v = (v ^ (v >> 27)).wrapping_mul(0x94d049bb133111eb);
     v ^ (v >> 31)

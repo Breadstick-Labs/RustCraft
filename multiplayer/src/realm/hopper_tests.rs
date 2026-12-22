@@ -271,7 +271,7 @@ async fn paired_viewers(rolling: bool) -> Result<()> {
         directory: None,
         seed: "49".into(),
         folder: dir.path().join("hopper"),
-        import: None,
+        import: Some(super::coral_tests::previous_landscape(dir.path(), 49)?),
         capacity: 4,
         code: String::new(),
         name: "Freight".into(),
@@ -501,7 +501,7 @@ fn a_projected_activator_does_not_hide_the_clicked_face_or_swallow_unrelated_use
     assert_eq!(world.loaded_block(SITE), Some(Block::ActivatorRail));
 }
 
-fn hidden_cargo() -> [(ItemSet, Stack); 5] {
+fn hidden_cargo() -> [(ItemSet, Stack); 8] {
     let ink = Stack::one(602);
     let egg = Stack {
         meta: 125,
@@ -513,6 +513,21 @@ fn hidden_cargo() -> [(ItemSet, Stack); 5] {
         (ItemSet::Hoppers, egg),
         (ItemSet::Inscriptions, ink),
         (ItemSet::Inscriptions, egg),
+        (ItemSet::GlowSquid, Stack::one(215)),
+        (
+            ItemSet::GlowSquid,
+            Stack {
+                meta: 6,
+                ..Stack::one(216)
+            },
+        ),
+        (
+            ItemSet::GlowSquid,
+            Stack {
+                meta: 9,
+                ..Stack::one(217)
+            },
+        ),
     ]
 }
 
@@ -569,7 +584,9 @@ fn check_window(items: ItemSet, hidden: Stack) -> Result<()> {
         frame.legacy_view(items, &mut warned);
         assert!(warned);
         assert_eq!(frame.explorer.item_set, items);
-        let packet = if items.supports_inscriptions() {
+        let packet = if items.supports_glow_squid() {
+            crate::GLOW_SQUID_PROTOCOL
+        } else if items.supports_inscriptions() {
             crate::INSCRIPTION_PROTOCOL
         } else {
             HOPPER_PROTOCOL

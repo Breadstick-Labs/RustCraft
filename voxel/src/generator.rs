@@ -26,12 +26,14 @@ pub enum Generator {
     BambooWilderness = 21,
     LushCaves = 22,
     LushCavesWilderness = 23,
+    Reefs = 24,
+    ReefsWilderness = 25,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::LushCaves;
-    pub const WILDERNESS: Self = Self::LushCavesWilderness;
+    pub const CURRENT: Self = Self::Reefs;
+    pub const WILDERNESS: Self = Self::ReefsWilderness;
     pub const fn is_nether(self) -> bool {
         matches!(self, Self::Nether | Self::NetherGroves | Self::NetherQuarry)
     }
@@ -49,8 +51,11 @@ impl Generator {
             Self::Nether
         }
     }
+    pub const fn has_reefs(self) -> bool {
+        matches!(self, Self::Reefs | Self::ReefsWilderness)
+    }
     pub const fn has_gardens(self) -> bool {
-        matches!(self, Self::LushCaves | Self::LushCavesWilderness)
+        self.has_reefs() || matches!(self, Self::LushCaves | Self::LushCavesWilderness)
     }
     pub const fn has_bamboo(self) -> bool {
         self.has_gardens() || matches!(self, Self::Bamboo | Self::BambooWilderness)
@@ -66,6 +71,8 @@ impl Generator {
                 | Self::BambooWilderness
                 | Self::LushCaves
                 | Self::LushCavesWilderness
+                | Self::Reefs
+                | Self::ReefsWilderness
         )
     }
     pub const fn has_quarry(self) -> bool {
@@ -77,13 +84,20 @@ impl Generator {
                 | Self::BambooWilderness
                 | Self::LushCaves
                 | Self::LushCavesWilderness
+                | Self::Reefs
+                | Self::ReefsWilderness
                 | Self::NetherQuarry
         )
     }
     pub const fn has_mason_houses(self) -> bool {
         matches!(
             self,
-            Self::MasonVillages | Self::Woodlands | Self::Quarry | Self::Bamboo | Self::LushCaves
+            Self::MasonVillages
+                | Self::Woodlands
+                | Self::Quarry
+                | Self::Bamboo
+                | Self::LushCaves
+                | Self::Reefs
         )
     }
     pub const fn has_emeralds(self) -> bool {
@@ -100,6 +114,8 @@ impl Generator {
                 | Self::BambooWilderness
                 | Self::LushCaves
                 | Self::LushCavesWilderness
+                | Self::Reefs
+                | Self::ReefsWilderness
         )
     }
     pub const fn has_millwater(self) -> bool {
@@ -114,6 +130,7 @@ impl Generator {
                 | Self::Quarry
                 | Self::Bamboo
                 | Self::LushCaves
+                | Self::Reefs
         )
     }
     pub(crate) const fn uplands(self) -> bool {
@@ -121,7 +138,16 @@ impl Generator {
     }
     pub(crate) fn base_surface(self, seed: u64, x: i64, z: i64) -> climate::Surface {
         if self.has_woodlands() {
-            crate::launch_terrain::woodlands::surface(seed, x, z)
+            let mut base = crate::launch_terrain::woodlands::surface(seed, x, z);
+            // Keep the protected landing and wharf exactly as they were.
+            if self.has_reefs()
+                && base.biome == climate::Biome::Ocean
+                && x.abs().max(z.abs()) >= 104
+                && climate::ocean_zone(seed, x, z) == 3
+            {
+                base.biome = climate::Biome::WarmOcean;
+            }
+            base
         } else if self.uplands() {
             crate::uplands::surface(seed, x, z)
         } else {
@@ -162,6 +188,8 @@ impl Generator {
             21 => Some(Self::BambooWilderness),
             22 => Some(Self::LushCaves),
             23 => Some(Self::LushCavesWilderness),
+            24 => Some(Self::Reefs),
+            25 => Some(Self::ReefsWilderness),
             _ => None,
         }
     }
@@ -184,7 +212,9 @@ impl Generator {
             | Self::Bamboo
             | Self::BambooWilderness
             | Self::LushCaves
-            | Self::LushCavesWilderness => riverbanks(seed, pos, self),
+            | Self::LushCavesWilderness
+            | Self::Reefs
+            | Self::ReefsWilderness => riverbanks(seed, pos, self),
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::NetherGroves => crate::realms::groves(seed, pos),
@@ -221,7 +251,9 @@ impl Generator {
             | Self::Bamboo
             | Self::BambooWilderness
             | Self::LushCaves
-            | Self::LushCavesWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
+            | Self::LushCavesWilderness
+            | Self::Reefs
+            | Self::ReefsWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }
 }
@@ -277,6 +309,32 @@ fn riverbanks(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
         }
     }
     column
+}
+
+impl crate::World {
+    /// A saved ocean can support new underwater planting without ever
+    /// regenerating its floor. Require both its original tropical habitat
+    /// and the corresponding modern terrain, including the spawn reserve.
+    pub fn warm_ocean(&self, x: i32, z: i32) -> bool {
+        let home = self.generator();
+        if !home.is_overworld() {
+            return false;
+        }
+        match self.surface(x, z).biome {
+            climate::Biome::WarmOcean => true,
+            climate::Biome::Ocean if !home.has_reefs() => {
+                let (x, z) = (i64::from(x), i64::from(z));
+                let current = if home.structures() {
+                    Generator::Reefs
+                } else {
+                    Generator::ReefsWilderness
+                };
+                climate::ocean_zone(self.seed(), x, z) == 3
+                    && current.base_surface(self.seed(), x, z).biome == climate::Biome::WarmOcean
+            }
+            _ => false,
+        }
+    }
 }
 
 pub fn spawn(seed: u64) -> [i32; 3] {

@@ -43,6 +43,17 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// The earliest protocol 24 readers only know dry, lower stairs and slabs.
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    if let Some(coral) = block.coral()
+        && !items.supports_corals()
+    {
+        return Some(if coral.wet() {
+            Block::Water
+        } else if block.is_solid() {
+            Block::Stone
+        } else {
+            Block::TallGrass
+        });
+    }
     if block.is_garden() && !items.supports_gardens() {
         // Earlier landscapes may still contain new plantings. Keep the
         // terrain authoritative and make only the recipient's copy read-only.
@@ -214,6 +225,14 @@ impl Realm {
                     .any(|l| l.world.generator().has_gardens()),
             "Update RustCraft to join. This world requires lush cave terrain."
         );
+        ensure!(
+            items.supports_corals()
+                || !self
+                    .layers
+                    .values()
+                    .any(|l| l.world.generator().has_reefs()),
+            "Update RustCraft to join. This world requires reef terrain."
+        );
         // Unlike the new ceiling and wall mounts, the original button is
         // always drawn on the floor. All other added shapes have proxies.
         ensure!(
@@ -340,6 +359,7 @@ pub(super) fn action(
                             || (b.is_switch_addition() && !items.supports_switches())
                             || (b.is_inscription_addition() && !items.supports_inscriptions())
                             || (b.is_garden() && !items.supports_gardens())
+                            || (b.coral().is_some() && !items.supports_corals())
                             // Indirect pours can also upgrade raw oak into a wet pose.
                             || (b.is_sign() && !items.supports_inscriptions() && matches!(held,Some(326|fish::REEF_BUCKET..=fish::PUFFER_BUCKET)))
                             // A filled fish bucket can also waterlog a track.
@@ -476,6 +496,11 @@ impl Frame {
                     FieldAction::ClipVine | FieldAction::PickBerries | FieldAction::Flatten
                 )
             });
+        }
+        if !items.supports_corals() {
+            use rustcraft_voxel::machines::DeviceSound::CoralFall;
+            self.devices
+                .retain(|event| !matches!(event.sound, CoralFall(_)));
         }
         if !items.supports_inscriptions() {
             use rustcraft_voxel::machines::DeviceSound::{BeamFall, ChainFall};
@@ -739,6 +764,8 @@ fn buckets_cannot_overwrite_a_projected_neighbor_occupied_by_a_player() {
     let wall = [0, 116, 0];
     let adjacent = [0, 116, 1];
     for (items, projected, id) in [
+        (ItemSet::GlowSquid, Block::BrainCoralFan, 326),
+        (ItemSet::GlowSquid, Block::DeadFireCoralFan, 327),
         (ItemSet::Switches, Block::MossCarpet, 326),
         (ItemSet::Stillroom, Block::BambooButton, 327),
         (ItemSet::Elixirs, Block::BambooTrapdoorNorth, 326),

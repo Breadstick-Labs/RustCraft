@@ -1,17 +1,15 @@
 use super::*;
 use rustcraft_voxel::climate::Biome;
 
-/// RustCraft has a single ocean biome. Divide it into stable water
-/// temperatures without changing world generation or old terrain.
+/// Earlier ocean saves and newly classified warm oceans keep the
+/// same four regional catchments, including at negative coordinates.
 fn habitat(w: &World, x: i32, z: i32, roll: u64) -> Option<Creature> {
     use Creature::*;
     match w.surface(x, z).biome {
         Biome::River | Biome::FrozenRiver => Some(Salmon),
-        Biome::Ocean => {
-            let zone = mix(w.seed()
-                ^ (x.div_euclid(96) as u64).rotate_left(32)
-                ^ u64::from(z.div_euclid(96) as u32));
-            Some(match zone % 4 {
+        Biome::Ocean | Biome::WarmOcean => {
+            let zone = rustcraft_voxel::climate::ocean_zone(w.seed(), x.into(), z.into());
+            Some(match zone {
                 0 if roll & 1 == 0 => Salmon,
                 0 | 1 => Cod,
                 2 => match roll % 45 {
@@ -127,5 +125,57 @@ impl Life {
             }
             break;
         }
+    }
+}
+
+#[test]
+fn reef_zone_retains_every_signed_school_boundary_and_all_prior_weights() {
+    use crate::environment::mix;
+    use rustcraft_voxel::{Generator, climate::ocean_zone};
+    let points = [
+        i32::MIN,
+        -193,
+        -192,
+        -191,
+        -98,
+        -97,
+        -96,
+        -95,
+        -1,
+        0,
+        1,
+        95,
+        96,
+        97,
+        191,
+        192,
+        i32::MAX,
+    ];
+    for seed in [0, 17, 79, u64::MAX] {
+        for x in points {
+            for z in points {
+                let zone = mix(seed
+                    ^ (x.div_euclid(96) as u64).rotate_left(32)
+                    ^ u64::from(z.div_euclid(96) as u32))
+                    % 4;
+                assert_eq!(
+                    u64::from(ocean_zone(seed, x.into(), z.into())),
+                    zone,
+                    "{x} {z}"
+                );
+            }
+        }
+    }
+    let old = World::with_generator(79, Generator::LushCaves);
+    let fresh = World::with_generator(79, Generator::Reefs);
+    assert_eq!(old.surface(152, 8).biome, Biome::Ocean);
+    assert_eq!(fresh.surface(152, 8).biome, Biome::WarmOcean);
+    for roll in 0..360 {
+        let a = habitat(&old, 152, 8, roll);
+        assert_eq!(habitat(&fresh, 152, 8, roll), a);
+        assert!(matches!(
+            a,
+            Some(Creature::TropicalFish | Creature::Pufferfish)
+        ));
     }
 }

@@ -89,6 +89,8 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
             Sound::Nether => (118., -28., 145, 0.55),
         },
         ChainFall => (817., -111., 163, 0.21),
+        CoralFall(true) => (520., -152., 148, 0.51),
+        CoralFall(false) => (336., -72., 117, 0.39),
         BeamFall(kind) => match kind {
             Sound::Wood => (194., -65., 161, 0.36),
             Sound::Cherry => (248., -68., 157, 0.30),
@@ -221,6 +223,8 @@ mod tests {
             WoodFall(Sound::Bamboo),
             WoodFall(Sound::Nether),
             ChainFall,
+            CoralFall(true),
+            CoralFall(false),
             BeamFall(Sound::Wood),
             BeamFall(Sound::Cherry),
             BeamFall(Sound::Bamboo),

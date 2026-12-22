@@ -219,6 +219,9 @@ impl Block {
         self
     }
     pub fn attached(self, offset: [i32; 3]) -> Option<Self> {
+        if let Some(coral) = self.coral() {
+            return coral.attached(offset);
+        }
         if self.chain_axis().is_some() {
             let axis = match offset {
                 [-1 | 1, 0, 0] => 0,
@@ -273,6 +276,9 @@ impl Block {
         SIDES.iter().position(|&d| d == offset).map(|i| row[i])
     }
     pub fn support(self) -> Option<[i32; 3]> {
+        if let Some(coral) = self.coral() {
+            return coral.support();
+        }
         match self.launch_id() {
             50 if self == Self::Torch => Some([0, -1, 0]),
             64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),

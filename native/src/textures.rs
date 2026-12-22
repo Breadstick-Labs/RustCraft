@@ -18,6 +18,7 @@ pub(crate) mod lush;
 pub(crate) mod masonry;
 mod millwater;
 mod nether;
+pub(crate) mod reef;
 pub use look::{Art, Look};
 mod panels;
 mod plants;
@@ -303,7 +304,8 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
                 + 32
                 + joinery::HEIGHT
                 + lush::HEIGHT
-                + 16,
+                + 16
+                + reef::HEIGHT,
         ),
         mip_level_count: 1,
         sample_count: 1,
@@ -365,6 +367,15 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
                 + joinery::HEIGHT
                 + lush::HEIGHT,
             hopper::row(pixels),
+        ),
+        (
+            64 + timber::HEIGHT
+                + canopy::HEIGHT
+                + quarry::HEIGHT
+                + 48
+                + joinery::HEIGHT
+                + lush::HEIGHT,
+            reef::sheet(pixels),
         ),
     ] {
         let mut destination = texture.as_image_copy();

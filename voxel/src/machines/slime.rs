@@ -96,7 +96,10 @@ impl Machines {
         };
         let stroke = Stroke::assembly(extend.then_some(head), delta, &plan.moving);
         if plan.broken.iter().any(|&(p, b)| {
-            !b.is_fluid() && !matches!(b, Block::Fire | Block::Vines) && !stroke.has_outlet(w, p)
+            !b.is_fluid()
+                && b.coral().is_none()
+                && !matches!(b, Block::Fire | Block::Vines)
+                && !stroke.has_outlet(w, p)
         }) || !push(w, stroke)
         {
             if extend {
@@ -143,6 +146,48 @@ mod tests {
         assert_eq!(m.nodes[&BASE].facing, [1, 0, 0]);
         (world, m)
     }
+    #[test]
+    fn reef_growth_moves_only_when_dead_and_direct_and_slime_strokes_agree() {
+        let (mut w, _) = setup();
+        for b in Block::ALL.iter().copied().filter(|b| b.coral().is_some()) {
+            let breaks = b.launch_id() != 216 && b.variant() < 5;
+            assert_eq!(Machines::displaced(b), breaks);
+            for adhesive in [false, true] {
+                let mut machines = Machines::default();
+                machines
+                    .nodes
+                    .insert(BASE, Node::new(Block::StickyPistonEast));
+                for x in 14..=19 {
+                    w.set(x, 112, 0, Block::Air);
+                }
+                w.set(14, 112, 0, Block::StickyPistonEast);
+                if adhesive {
+                    w.set(15, 112, 0, Block::SlimeBlock);
+                }
+                let x = if adhesive { 16 } else { 15 };
+                w.set(x, 112, 0, b);
+                assert!(
+                    machines.piston(&mut w, BASE, true, 1, &mut |_, _| true),
+                    "{b:?}"
+                );
+                assert_eq!(
+                    w.get(x + 1, 112, 0),
+                    if breaks {
+                        Block::Air
+                    } else {
+                        b.with_waterlogged(false)
+                    }
+                );
+                let displaced = machines
+                    .take_effects()
+                    .into_iter()
+                    .filter(|e| matches!(e,Effect::PistonDisplaced{block,..} if *block==b))
+                    .count();
+                assert_eq!(displaced, usize::from(breaks));
+            }
+        }
+    }
+
     #[test]
     fn every_brewing_stand_blocks_direct_and_adhesive_strokes_but_detaches_on_the_side() {
         for mask in 0..8 {

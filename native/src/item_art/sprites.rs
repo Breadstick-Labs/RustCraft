@@ -46,6 +46,8 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         190 | 195..=201 => 528 + u32::from(s.id - 190),
         203 => 588,
         210 => 680,
+        215 if s.meta < 10 => 752 + s.meta as u32,
+        217 if s.meta < 10 => 772 + s.meta as u32,
         408 => 681,
         323 if (1..=12).contains(&s.meta) => 704 + s.meta as u32 - 1,
         600 if s.meta < 13 => 716 + s.meta as u32,
@@ -78,6 +80,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
             };
             match def.id {
                 351 | 355 => (0..16).for_each(paint),
+                215 | 217 => (0..10).for_each(paint),
                 323 | 324 | 600 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
                 373 => {
                     use rustcraft_survival::alchemy::{Delivery, Formula};
@@ -450,6 +453,12 @@ fn draw(c: &mut Sprite, s: Stack) {
         601 => inscriptions::ink(c),
         203 => fittings::bamboo(c),
         210 => hopper::draw(c),
+        215 | 217 if s.meta < 10 => {
+            let meta = s.meta as u8;
+            let rows = crate::textures::reef::shape(meta, id == 217);
+            let palette = crate::textures::reef::palette(meta);
+            c.stamp([1, 15 - rows.len()], rows, &palette);
+        }
         408 => hopper::cart(c),
         324 => fittings::wood_door(
             c,

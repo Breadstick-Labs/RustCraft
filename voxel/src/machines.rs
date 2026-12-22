@@ -197,6 +197,8 @@ pub enum Effect {
         pitch: u8,
     },
     Blast(Blast),
+    /// A moved face may carry a fan, or be replaced in the same stroke.
+    RecheckCoral(Cell),
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Machines {

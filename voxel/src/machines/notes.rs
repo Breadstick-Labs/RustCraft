@@ -85,8 +85,10 @@ impl Instrument {
             | 146
             | 159
             | 172
+            | 216
             | 235
             | 251 => Self::Drum,
+            217 if block.variant() >= 5 => Self::Drum,
             _ => Self::Harp,
         }
     }
@@ -220,6 +222,22 @@ mod tests {
                 .iter()
                 .copied()
                 .eq(bank[129..257].iter().rev().copied())
+        );
+    }
+}
+
+#[test]
+fn reef_note_instruments_follow_the_java_material_groups() {
+    for &block in Block::ALL.iter().filter(|b| b.coral().is_some()) {
+        let drum = block.launch_id() == 216 || block.launch_id() == 217 && block.variant() >= 5;
+        assert_eq!(
+            Instrument::above(block),
+            if drum {
+                Instrument::Drum
+            } else {
+                Instrument::Harp
+            },
+            "{block:?}"
         );
     }
 }

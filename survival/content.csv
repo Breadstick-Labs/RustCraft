@@ -125,3 +125,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 600,Hanging Sign,,hanging_sign,16,0,800
 601,Ink Sac,,ink_sac,64,0,0
 602,Glow Ink Sac,,glow_ink_sac,64,0,0
+215,Tube Coral,tube_coral,tube_coral,64,0,0
+216,Tube Coral Block,tube_coral_block,tube_coral_block,64,0,0
+217,Tube Coral Fan,tube_coral_fan,tube_coral_fan,64,0,0

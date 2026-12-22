@@ -150,7 +150,7 @@ fn natural_ocean_schools_obey_depth_local_cap_and_animal_rule() {
     let mut sampled = 0;
     for panel in 0..96 {
         let (x, z) = ((panel % 12 - 6) * 96 + 48, (panel / 12 - 4) * 96 + 48);
-        if world.surface(x, z).biome != Biome::Ocean {
+        if !matches!(world.surface(x, z).biome, Biome::Ocean | Biome::WarmOcean) {
             continue;
         }
         let feet = [x as f32 + 0.5, 64., z as f32 + 0.5];

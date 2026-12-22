@@ -9,27 +9,29 @@ class LocalWeather(TestCase):
     def test_rain_shelter_and_global_rest_are_separate(self):
         sites, clocks, fires = {}, {}, {}
         for kind, names in [(None, "Desert SandstoneBluffs Savanna"), ("Snow", "FrozenRiver IcePlains Taiga HighPeaks"),
-                            ("Rain", "Ocean Plains ExtremeHills Forest Swamp River MushroomIsland MushroomShore BirchGrove "
+                            ("Rain", "Ocean WarmOcean Plains ExtremeHills Forest Swamp River MushroomIsland MushroomShore BirchGrove "
                              "CherryGrove Jungle DarkForest DappledForest MangroveSwamp PaleGarden")]:
             for name in names.split():
                 for gen in ("Uplands", "UplandsWilderness", "Launch", "LaunchWilderness",
                             "EmeraldHighlands", "EmeraldHighlandsWilderness", "MasonVillages",
                             "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                            "LushCaves", "LushCavesWilderness"):
-                    if not gen.startswith(("Woodlands", "Quarry", "Bamboo", "LushCaves")) and name in (
+                            "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness"):
+                    if name == "WarmOcean" and not gen.startswith("Reefs"):
+                        continue
+                    if not gen.startswith(("Woodlands", "Quarry", "Bamboo", "LushCaves", "Reefs")) and name in (
                             "Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
                             "MangroveSwamp", "PaleGarden"):
                         continue
                     if gen.startswith("Launch") and name in ("HighPeaks", "SandstoneBluffs", "BirchGrove"):
                         continue
                     sites[f"{gen}/{name}"] = dict(
-                        x=20, z=40, seed=79, rest={"Thunder/6000": True, "Rain/6000": False,
+                        x=152 if name == "WarmOcean" else 20, z=8 if name == "WarmOcean" else 40, seed=79, rest={"Thunder/6000": True, "Rain/6000": False,
                                                   "Clear/12002": False, "Rain/12002": True},
                         sky=dict(Clear=dict(open=None, covered=False), Rain=dict(open=kind, covered=False),
                                  Thunder=dict(open=kind, covered=False)))
         for name in ("End", "Nether", "NetherGroves", "NetherQuarry", "Uplands", "EmeraldHighlands",
                      "MasonVillages", "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                     "LushCaves", "LushCavesWilderness"):
+                     "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness"):
             rains = name not in ("End", "Nether", "NetherGroves", "NetherQuarry")
             clocks[name] = dict(seed=79, tick=250000, sky="Rain" if rains else "Clear",
                                 precipitation="Rain" if rains else None)
@@ -57,6 +59,9 @@ class LocalWeather(TestCase):
             (sites, "LushCaves/Jungle", "sky", {}),
             (sites, "LushCavesWilderness/PaleGarden", "x", 0),
             (clocks, "LushCavesWilderness", "sky", "Clear"),
+            (sites, "Reefs/WarmOcean", "sky", {}),
+            (sites, "ReefsWilderness/WarmOcean", "x", 0),
+            (clocks, "Reefs", "sky", "Clear"),
             (sites, "Bamboo/Jungle", "sky", {}),
             (sites, "BambooWilderness/PaleGarden", "x", 0),
             (sites, "QuarryWilderness/PaleGarden", "x", 0),
@@ -79,7 +84,7 @@ class LocalWeather(TestCase):
         rows = {}
         for gen in ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
                     "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                    "LushCaves", "LushCavesWilderness", "Nether", "NetherGroves", "NetherQuarry"):
+                    "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Nether", "NetherGroves", "NetherQuarry"):
             for floor in ("Stone", "Water", "Air"):
                 rows[f"{gen}/{floor}"] = dict(material=79, water=floor != "Air" and not gen.startswith("Nether"))
         cases = dict(ice=rows)
@@ -87,6 +92,8 @@ class LocalWeather(TestCase):
         for key, field, bad in [("Quarry/Stone", "water", False),
                                 ("LushCaves/Stone", "water", False),
                                 ("LushCavesWilderness/Air", "water", True),
+                                ("ReefsWilderness/Air", "water", True),
+                                ("Reefs/Stone", "water", False),
                                 ("Bamboo/Stone", "water", False),
                                 ("BambooWilderness/Air", "water", True),
                                 ("QuarryWilderness/Water", "material", 1),

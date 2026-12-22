@@ -4,6 +4,7 @@ use crate::sites;
 mod bamboo;
 mod emeralds;
 mod garden;
+mod reefs;
 pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
@@ -339,6 +340,9 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     }
     if generator.has_gardens() {
         garden::place(generator, seed, &mut column, [x0, z0], &surfaces);
+    }
+    if generator.has_reefs() {
+        reefs::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     column.compact();
     column

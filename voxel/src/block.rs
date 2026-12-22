@@ -1365,11 +1365,77 @@ with_boards! {{
         WetActiveActivatorRailUpNorth
     ];
 }
-// Future registry entries follow the generated boards here.
+    TubeCoral = 215 => [
+        BrainCoral, BubbleCoral, FireCoral,
+        HornCoral, DeadTubeCoral, DeadBrainCoral,
+        DeadBubbleCoral, DeadFireCoral, DeadHornCoral
+    ],
+    TubeCoralBlock = 216 => [
+        BrainCoralBlock, BubbleCoralBlock, FireCoralBlock,
+        HornCoralBlock, DeadTubeCoralBlock, DeadBrainCoralBlock,
+        DeadBubbleCoralBlock, DeadFireCoralBlock, DeadHornCoralBlock
+    ],
+    TubeCoralFan = 217 => [
+        BrainCoralFan, BubbleCoralFan, FireCoralFan,
+        HornCoralFan, DeadTubeCoralFan, DeadBrainCoralFan,
+        DeadBubbleCoralFan, DeadFireCoralFan, DeadHornCoralFan
+    ];
+    WetTubeCoral = TubeCoral => [
+        WetBrainCoral, WetBubbleCoral, WetFireCoral,
+        WetHornCoral, WetDeadTubeCoral, WetDeadBrainCoral,
+        WetDeadBubbleCoral, WetDeadFireCoral, WetDeadHornCoral
+    ],
+    WetTubeCoralFan = TubeCoralFan => [
+        WetBrainCoralFan, WetBubbleCoralFan, WetFireCoralFan,
+        WetHornCoralFan, WetDeadTubeCoralFan, WetDeadBrainCoralFan,
+        WetDeadBubbleCoralFan, WetDeadFireCoralFan, WetDeadHornCoralFan
+    ],
+    TubeCoralWallFanNorth = TubeCoralFan => [
+        BrainCoralWallFanNorth, BubbleCoralWallFanNorth, FireCoralWallFanNorth,
+        HornCoralWallFanNorth, DeadTubeCoralWallFanNorth, DeadBrainCoralWallFanNorth,
+        DeadBubbleCoralWallFanNorth, DeadFireCoralWallFanNorth, DeadHornCoralWallFanNorth
+    ],
+    TubeCoralWallFanEast = TubeCoralFan => [
+        BrainCoralWallFanEast, BubbleCoralWallFanEast, FireCoralWallFanEast,
+        HornCoralWallFanEast, DeadTubeCoralWallFanEast, DeadBrainCoralWallFanEast,
+        DeadBubbleCoralWallFanEast, DeadFireCoralWallFanEast, DeadHornCoralWallFanEast
+    ],
+    TubeCoralWallFanSouth = TubeCoralFan => [
+        BrainCoralWallFanSouth, BubbleCoralWallFanSouth, FireCoralWallFanSouth,
+        HornCoralWallFanSouth, DeadTubeCoralWallFanSouth, DeadBrainCoralWallFanSouth,
+        DeadBubbleCoralWallFanSouth, DeadFireCoralWallFanSouth, DeadHornCoralWallFanSouth
+    ],
+    TubeCoralWallFanWest = TubeCoralFan => [
+        BrainCoralWallFanWest, BubbleCoralWallFanWest, FireCoralWallFanWest,
+        HornCoralWallFanWest, DeadTubeCoralWallFanWest, DeadBrainCoralWallFanWest,
+        DeadBubbleCoralWallFanWest, DeadFireCoralWallFanWest, DeadHornCoralWallFanWest
+    ],
+    WetTubeCoralWallFanNorth = TubeCoralFan => [
+        WetBrainCoralWallFanNorth, WetBubbleCoralWallFanNorth, WetFireCoralWallFanNorth,
+        WetHornCoralWallFanNorth, WetDeadTubeCoralWallFanNorth, WetDeadBrainCoralWallFanNorth,
+        WetDeadBubbleCoralWallFanNorth, WetDeadFireCoralWallFanNorth, WetDeadHornCoralWallFanNorth
+    ],
+    WetTubeCoralWallFanEast = TubeCoralFan => [
+        WetBrainCoralWallFanEast, WetBubbleCoralWallFanEast, WetFireCoralWallFanEast,
+        WetHornCoralWallFanEast, WetDeadTubeCoralWallFanEast, WetDeadBrainCoralWallFanEast,
+        WetDeadBubbleCoralWallFanEast, WetDeadFireCoralWallFanEast, WetDeadHornCoralWallFanEast
+    ],
+    WetTubeCoralWallFanSouth = TubeCoralFan => [
+        WetBrainCoralWallFanSouth, WetBubbleCoralWallFanSouth, WetFireCoralWallFanSouth,
+        WetHornCoralWallFanSouth, WetDeadTubeCoralWallFanSouth, WetDeadBrainCoralWallFanSouth,
+        WetDeadBubbleCoralWallFanSouth, WetDeadFireCoralWallFanSouth, WetDeadHornCoralWallFanSouth
+    ],
+    WetTubeCoralWallFanWest = TubeCoralFan => [
+        WetBrainCoralWallFanWest, WetBubbleCoralWallFanWest, WetFireCoralWallFanWest,
+        WetHornCoralWallFanWest, WetDeadTubeCoralWallFanWest, WetDeadBrainCoralWallFanWest,
+        WetDeadBubbleCoralWallFanWest, WetDeadFireCoralWallFanWest, WetDeadHornCoralWallFanWest
+    ];
 }
 
 mod activator;
 mod bamboo;
+mod coral;
+pub use coral::{Coral, CoralForm};
 mod fungus;
 mod garden;
 pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
@@ -1640,6 +1706,9 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if let Some(coral) = self.coral() {
+            return coral.variant();
+        }
         if let Some(sign) = self.sign() {
             return sign.kind;
         }
@@ -1857,7 +1926,8 @@ impl Block {
         !self.is_fluid()
             && !matches!(
                 self.launch_id(),
-                6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206..=208 | 211 | 212
+                6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206
+                    ..=208 | 211 | 212 | 215 | 217
             )
             && self != Self::BambooShoot
             && !self.is_open_door()

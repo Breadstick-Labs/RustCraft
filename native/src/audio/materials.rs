@@ -22,6 +22,8 @@ pub(super) enum Impact {
 enum Surface {
     Garden(GardenSound),
     Stone,
+    WetGrass,
+    Reef,
     Deepslate,
     DarkBrick,
     DarkTile,
@@ -61,6 +63,15 @@ enum Surface {
 impl Surface {
     fn of(block: Block) -> Self {
         use rustcraft_voxel::wood::Sound;
+        if let Some(coral) = block.coral() {
+            return if !coral.alive() {
+                Self::Stone
+            } else if coral.form() == rustcraft_voxel::CoralForm::Cube {
+                Self::Reef
+            } else {
+                Self::WetGrass
+            };
+        }
         if let Some(m) = block.garden() {
             return Self::Garden(m.sound);
         }
@@ -206,6 +217,8 @@ impl Surface {
             Self::Gilded => (414., 0.43, 0.037, 0.48, 0.94),
             Self::NetherOre => (372., 0.34, 0.021, 0.37, 1.30),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
+            Self::WetGrass => (225., 0.11, 0.014, 0.17, 1.31),
+            Self::Reef => (526., 0.45, 0.024, 0.47, 1.17),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
             Self::Cherry => (323., 0.64, 0.045, 0.29, 0.74),
             Self::NetherWood => (192., 0.43, 0.052, 0.17, 0.95),
@@ -245,6 +258,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).0,
             (Surface::Chain, Impact::Place | Impact::Break) => 0.5,
             (Surface::Chain, Impact::Tap) => 0.8,
+            (Surface::WetGrass, Impact::Place | Impact::Break) => 0.8,
             (Surface::Bamboo, Impact::Place | Impact::Break) if hanging => 0.8,
             (Surface::Bamboo, Impact::Tap) if hanging => 0.7,
             (Surface::NetherWood, Impact::Tap) if hanging => 0.8,
@@ -265,6 +279,9 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Metal, Impact::Step) if block.launch_id() == 207 => 1.5,
             (Surface::Metal, Impact::Tap) if block.launch_id() == 208 => 0.5,
             (Surface::Metal, Impact::Place | Impact::Break) if block.launch_id() == 208 => 0.8,
+            (Surface::Reef, Impact::Step) => 1.5,
+            (_, Impact::Tap) if block.coral().is_some() => 0.5,
+            (_, Impact::Place | Impact::Break) if block.coral().is_some() => 0.8,
             (Surface::Bamboo, Impact::Tap) if hanging => 0.55,
             (_, Impact::Tap) if hanging || surface == Surface::Chain => 0.5,
             (_, Impact::Place | Impact::Break) if hanging || surface == Surface::Chain => 0.8,
@@ -302,6 +319,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let mass = if matches!(
         surface,
         Surface::Leaves
+            | Surface::WetGrass
             | Surface::Sand
             | Surface::Snow
             | Surface::Water
@@ -403,6 +421,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reef_materials_distinguish_living_colonies_from_the_stony_skeleton() {
+        use Surface::*;
+        let mut count = [0; 3];
+        for &block in Block::ALL.iter().filter(|b| b.coral().is_some()) {
+            let index = if block.variant() >= 5 {
+                0
+            } else if block.launch_id() == 216 {
+                1
+            } else {
+                2
+            };
+            assert!(
+                Surface::of(block) == [Stone, Reef, WetGrass][index],
+                "{block:?}"
+            );
+            count[index] += 1;
+        }
+        assert_eq!(count, [65, 5, 60]);
+        for hit in [Impact::Step, Impact::Tap, Impact::Place, Impact::Break] {
+            let samples = [
+                Block::TubeCoral,
+                Block::TubeCoralBlock,
+                Block::DeadTubeCoralBlock,
+            ]
+            .map(|b| render(hit, b, 1., 32));
+            for wave in &samples {
+                assert!(wave.iter().all(|x| x.is_finite() && x.abs() < 1.));
+                assert!(wave.iter().any(|x| x.abs() > 0.001));
+            }
+            assert_ne!(samples[0], samples[1]);
+            assert_ne!(samples[1], samples[2]);
+            assert_ne!(samples[0], samples[2]);
+        }
+    }
+
+    #[test]
     fn surfaces_follow_variants_and_shared_slab_ids() {
         use Surface::*;
         for (block, family) in [
@@ -484,6 +538,15 @@ mod tests {
                     }
                 };
                 assert!(Surface::of(block) == family, "{block:?}");
+            } else if let Some(coral) = block.coral() {
+                // Only living variants share their family's first voice.
+                // Dead plants, fans and blocks all use the stone surface.
+                let base = if coral.alive() {
+                    Block::from_launch_id(block.launch_id()).unwrap()
+                } else {
+                    Block::Stone
+                };
+                assert!(Surface::of(block) == Surface::of(base), "{block:?}");
             } else if let Some(parent) = block
                 .wall_source()
                 .or_else(|| block.slab().map(|s| s.source))

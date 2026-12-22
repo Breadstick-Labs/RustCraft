@@ -16,7 +16,9 @@ mod generation;
 mod save;
 mod world;
 
-pub use block::{Block, GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt, signs, wood};
+pub use block::{
+    Block, Coral, CoralForm, GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt, signs, wood,
+};
 pub use column::{ChunkPos, Column, HEIGHT, WIDTH};
 pub use generation::seed_from_text;
 mod generator;

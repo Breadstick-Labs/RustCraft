@@ -1056,13 +1056,8 @@ impl Life {
     }
     fn release_mounts(&mut self, w: &mut World) {
         for p in self.machines.take_lost_supports() {
-            // A piston can already have filled the gap in the same stroke.
-            // Its original attachments were handled by the move itself.
-            // A stair can still be present with a new corner and new openings.
-            let b = at(w, p);
-            if !b.is_solid() || b.stair().is_some() {
-                self.environment.machine_opened(self.time, p);
-            }
+            self.environment
+                .machine_support_changed(self.time, p, at(w, p));
         }
         // A post can itself hold another sign. Process the next row
         // iteratively, so removing a long run never recurses.

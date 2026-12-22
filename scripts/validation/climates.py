@@ -9,7 +9,7 @@ def validate_ice(cases):
     nether = ("Nether", "NetherGroves", "NetherQuarry")
     worlds = ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
               "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-              "LushCaves", "LushCavesWilderness", *nether)
+              "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", *nether)
     require("ice", rows.keys(), (f"{world}/{floor}" for world in worlds for floor in ("Stone", "Water", "Air")))
     for key, row in rows.items():
         world, floor = key.split("/")
@@ -24,7 +24,8 @@ def validate(cases):
     woods = uplands + ("Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
                        "MangroveSwamp", "PaleGarden")
     maps = {"Launch": launch, "Uplands": uplands, "EmeraldHighlands": uplands,
-            "Woodlands": woods, "Quarry": woods, "Bamboo": woods, "LushCaves": woods}
+            "Woodlands": woods, "Quarry": woods, "Bamboo": woods, "LushCaves": woods,
+            "Reefs": woods + ("WarmOcean",)}
     maps.update({f"{gen}Wilderness": names for gen, names in maps.items()})
     # MasonVillages used EmeraldHighlandsWilderness for structure-free worlds.
     maps["MasonVillages"] = uplands
@@ -40,13 +41,15 @@ def validate(cases):
                for s in ("Clear", "Rain", "Thunder")}
         rest = {"Clear/12002": False, "Rain/12002": True, "Rain/6000": False, "Thunder/6000": True}
         expect(row, f"climate/{key}", seed=79, sky=sky, rest=rest)
+        if name == "WarmOcean":
+            expect(row, f"climate/{key}", x=152, z=8)
         if generator.endswith("Wilderness"):
             other = rows[f"{generator.removesuffix('Wilderness')}/{name}"]
             expect(row, f"climate/{key}", x=other["x"], z=other["z"])
     clocks = cases.get("climate_clock", {})
     rain_clocks = ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
                    "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                   "LushCaves", "LushCavesWilderness")
+                   "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness")
     require("climate_clock", clocks.keys(), ("Nether", "NetherGroves", "NetherQuarry", "End", *rain_clocks))
     for name, row in clocks.items():
         rains = name in rain_clocks

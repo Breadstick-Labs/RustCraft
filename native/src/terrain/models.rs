@@ -147,6 +147,10 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if block.launch_id() == 217 {
+        super::reef::fan(mesh, base, block, field.sample(p));
+        return;
+    }
     if block.is_garden() && super::lush::append(mesh, base, block, field.sample(p), p, read) {
         return;
     }

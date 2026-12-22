@@ -190,6 +190,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(coral) = block.coral() {
+        return pack_tile(crate::textures::reef::selector(coral));
+    }
     if block.is_garden() {
         return pack_tile(crate::textures::lush::selector(block, face));
     }
@@ -234,6 +237,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if let Some(coral) = block.coral() {
+        return crate::textures::reef::source(crate::textures::reef::selector(coral));
+    }
     if block.is_garden() {
         return crate::textures::lush::source(crate::textures::lush::selector(block, face));
     }
@@ -388,6 +394,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             _ => [0.31, 0.43, 0.15],
         },
         b if b.launch_id() == 210 => [0.245, 0.249, 0.265],
+        b if b.coral().is_some() => {
+            crate::textures::reef::palette(b.variant())[3].map(|v| f32::from(v) / 255.)
+        }
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
         b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
@@ -528,7 +537,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215
     )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -632,13 +641,14 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208 | 210 | 214
+                | 206..=208 | 210 | 214 | 217
         )
 }
 pub(crate) mod brewing;
 mod details;
 mod lush;
 mod models;
+mod reef;
 mod stairs;
 pub(crate) mod stonecutter;
 pub(crate) use details::{mesh_parts, part_face, visual_parts};

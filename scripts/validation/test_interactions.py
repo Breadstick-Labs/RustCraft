@@ -181,7 +181,7 @@ class Returns(TestCase):
                   for k in ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                             "EmeraldHighlandsWilderness", "MasonVillages",
                             "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                            "LushCaves", "LushCavesWilderness")}
+                            "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness")}
         common = dict(other_owner=8, other_arrival=[8.5, 116, 0.5], egg_owner=7)
         throws = {"same-layer": dict(common, teleport=[8.5, 116, 0.5], health=15, pending=True),
                   "new-visit": dict(common, teleport=None, health=20, pending=False)}
@@ -192,6 +192,8 @@ class Returns(TestCase):
                                 (spawns["Quarry"], "held", 0),
                                 (spawns["LushCaves"], "station_item", None),
                                 (spawns["LushCavesWilderness"], "held", 0),
+                                (spawns["Reefs"], "station_item", None),
+                                (spawns["ReefsWilderness"], "held", 0),
                                 (spawns["BambooWilderness"], "held", 0),
                                 (spawns["QuarryWilderness"], "station_item", None),
                                 (throws["same-layer"], "pending", False),

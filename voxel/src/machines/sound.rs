@@ -30,6 +30,8 @@ pub enum DeviceSound {
     GardenFall(GardenSound),
     BeamFall(Sound),
     ChainFall,
+    // A living colony rings differently from a dead skeleton.
+    CoralFall(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,7 +84,8 @@ impl DeviceSound {
             | Self::Dripleaf(_)
             | Self::GardenFall(_)
             | Self::BeamFall(_)
-            | Self::ChainFall => return None,
+            | Self::ChainFall
+            | Self::CoralFall(_) => return None,
             old => old,
         })
     }
@@ -99,7 +102,7 @@ impl DeviceSound {
             Dripleaf(_) => 0.8 + 0.4 * mix,
             GardenFall(GardenSound::SmallDripleaf) => 0.9,
             GardenFall(GardenSound::MossCarpet) => 0.825,
-            GardenFall(_) | WoodFall(_) | BeamFall(_) | ChainFall => 0.75,
+            GardenFall(_) | WoodFall(_) | BeamFall(_) | ChainFall | CoralFall(_) => 0.75,
             SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
             WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
             | SpeciesGate(..) => 0.9 + 0.1 * mix,
@@ -119,7 +122,7 @@ impl DeviceSound {
                 0.9
             }
             GardenFall(GardenSound::MossCarpet | GardenSound::SmallDripleaf) => 0.45,
-            Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall => 0.5,
+            Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall | CoralFall(_) => 0.5,
             Dispense | Empty | Dripleaf(_) => 1.,
         }
     }
@@ -156,6 +159,7 @@ impl Machines {
     pub fn landing(&mut self, tick: u64, at: Cell, material: Block) {
         let sound = match material.launch_id() {
             214 => DeviceSound::ChainFall,
+            216 => DeviceSound::CoralFall(material.variant() < 5),
             213 => DeviceSound::BeamFall(material.wood_kind().unwrap().sound),
             5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205 => {
                 let Some(wood) = material.wood_kind() else {

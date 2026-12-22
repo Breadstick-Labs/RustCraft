@@ -136,6 +136,7 @@ impl Machines {
 
     fn displaced(b: Block) -> bool {
         b.is_fluid()
+            || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
                 | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 186..=201 | 203)
@@ -190,6 +191,17 @@ impl Machines {
                 }
                 let block = read(w, at);
                 beside_sign |= block.is_sign();
+                // The anchor and a dead fan can both move, or a second
+                // support can refill this cell. Check after the whole stroke.
+                if let Some(coral) = block.coral() {
+                    if coral
+                        .support()
+                        .is_some_and(|face| offset(at, face, 1) == from)
+                    {
+                        self.effects.push(Effect::RecheckCoral(at));
+                    }
+                    continue;
+                }
                 let face = block.support().or_else(|| self.control_face(at, block));
                 if face.is_some_and(|face| offset(at, face, 1) == from) {
                     self.release_pair(w, at, block);
@@ -262,6 +274,7 @@ impl Machines {
             };
             let sealed = displaced.is_some_and(|(at, block)| {
                 !block.is_fluid()
+                    && block.coral().is_none()
                     && !matches!(block, Block::Fire | Block::Vines)
                     && Self::drop_outlet(w, at, d).is_none()
             });

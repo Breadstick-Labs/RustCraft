@@ -85,7 +85,9 @@ fn resistance(block: Block) -> f32 {
         | 131
         | 134..=136
         | 144
-        | 214 => 6.0,
+        | 214
+        | 216 => 6.0,
+        215 | 217 => 0.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
         3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 156 | 206..=208 | 252 => {
             0.5
@@ -424,5 +426,19 @@ impl Machines {
             broken,
             site_chests,
         }
+    }
+}
+
+#[test]
+fn reef_growth_has_no_dry_resistance_and_cubes_match_stone() {
+    for &block in Block::ALL.iter().filter(|b| b.coral().is_some()) {
+        let expected = if block.is_waterlogged() {
+            resistance(Block::Water)
+        } else if block.launch_id() == 216 {
+            6.
+        } else {
+            0.
+        };
+        assert_eq!(resistance(block), expected, "{block:?}");
     }
 }

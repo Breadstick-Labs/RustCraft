@@ -166,6 +166,12 @@ fn break_block(
         .collect();
     assert!(drops.iter().copied().all(Stack::valid), "{b:?}: {drops:?}");
     drops.sort_by_key(|s| s.id);
+    if matches!(b.launch_id(), 215 | 217) && held.is_some_and(|s| matches!(s.id, 278 | 279)) {
+        assert_eq!(
+            player.pack.items.belt[0], held,
+            "{b:?} instant cut should preserve the tool"
+        );
+    }
     if elapsed.is_none() {
         assert_eq!(w.get(hit[0], hit[1], hit[2]), b);
         assert!(drops.is_empty());
@@ -177,12 +183,16 @@ fn break_block(
 #[test]
 fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
     let mut w = World::new(64);
+    let silk_pick = enchanted(278, 33, 1);
+    let silk_axe = enchanted(279, 33, 1);
     for &b in Block::ALL {
         let id = b.launch_id();
         let held = tool(id);
         let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
         let protected = b.is_hall_fixture() || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120);
         assert_eq!(ticks.is_none(), protected, "{b:?}");
+        let mut observations =
+            json!({"material":id,"name":format!("{b:?}"),"tool":held,"ticks":ticks,"drops":drops});
         if !protected {
             assert_eq!(
                 ticks.unwrap(),
@@ -221,6 +231,42 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 assert_eq!(w.get(15, 116, -16), Block::Water);
             }
             match id {
+                215..=217 => {
+                    let variant = u64::from(b.variant());
+                    let portable = Stack {
+                        id,
+                        meta: variant,
+                        count: 1,
+                    };
+                    let expected = if id == 216 {
+                        vec![Stack {
+                            meta: 5 + variant % 5,
+                            ..portable
+                        }]
+                    } else {
+                        vec![]
+                    };
+                    assert_eq!(drops, expected, "{b:?}");
+                    let ticks_for_diamond = Some(if id == 216 { 6 } else { 1 });
+                    assert_eq!(ticks, ticks_for_diamond, "{b:?}");
+                    // A rolled enchantment can also include Efficiency. Compare
+                    // the actual products independently from basic pick timing.
+                    let (elapsed, pick) = break_block(&mut w, b, silk_pick, 5, Block::Air);
+                    assert!(elapsed.is_some());
+                    assert_eq!(pick, [portable], "{b:?} with Silk Touch pick");
+                    assert_eq!(w.get(15, 116, -16), removed, "{b:?} with Silk Touch pick");
+                    let (elapsed, axe) = break_block(&mut w, b, silk_axe, 5, Block::Air);
+                    assert!(elapsed.is_some());
+                    let cut = if id != 216 && variant < 5 {
+                        vec![portable]
+                    } else {
+                        vec![]
+                    };
+                    assert_eq!(axe, cut, "{b:?} with Silk Touch axe");
+                    assert_eq!(w.get(15, 116, -16), removed, "{b:?} with Silk Touch axe");
+                    observations["silk_pick"] = json!(pick);
+                    observations["silk_axe"] = json!(axe);
+                }
                 6 if matches!(b.hanging_propagule(), Some(0..=3)) => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
@@ -341,11 +387,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 }
             }
         }
-        record(
-            "harvest",
-            b.state_id(),
-            json!({"material":id,"name":format!("{b:?}"),"tool":held,"ticks":ticks,"drops":drops}),
-        );
+        record("harvest", b.state_id(), observations);
     }
 }
 
@@ -479,6 +521,8 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
         Generator::BambooWilderness,
         Generator::LushCaves,
         Generator::LushCavesWilderness,
+        Generator::Reefs,
+        Generator::ReefsWilderness,
         Generator::Nether,
         Generator::NetherGroves,
         Generator::NetherQuarry,

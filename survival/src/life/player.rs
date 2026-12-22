@@ -382,12 +382,9 @@ fn landing_sounds_belong_to_the_chain_or_the_beam_and_never_the_writing_surface(
     use rustcraft_voxel::{
         Block,
         machines::DeviceSound,
-        player::Descent,
         signs::{Board, Mount},
         wood,
     };
-    let mut w = World::new(31);
-    let mut life = Life::default();
     let mut surfaces = Vec::new();
     for k in wood::ALL {
         for mount in [
@@ -413,6 +410,32 @@ fn landing_sounds_belong_to_the_chain_or_the_beam_and_never_the_writing_surface(
         let y = if b == Block::IronChain { 116. } else { 115.625 };
         surfaces.push((b, y, Some(DeviceSound::ChainFall)));
     }
+    check_landings(surfaces);
+}
+
+#[test]
+fn reef_only_solid_corals_make_a_landing_sound() {
+    use rustcraft_voxel::{Block, machines::DeviceSound};
+    let poses = Block::ALL.iter().copied().filter(|b| b.coral().is_some());
+    check_landings(poses.map(|b| {
+        let cue = (b.launch_id() == 216).then_some(DeviceSound::CoralFall(b.variant() < 5));
+        (b, 116., cue)
+    }));
+}
+
+#[cfg(test)]
+fn check_landings(
+    surfaces: impl IntoIterator<
+        Item = (
+            rustcraft_voxel::Block,
+            f32,
+            Option<rustcraft_voxel::machines::DeviceSound>,
+        ),
+    >,
+) {
+    use rustcraft_voxel::{Block, player::Descent};
+    let mut w = World::new(31);
+    let mut life = Life::default();
     for (i, (b, y, expected)) in surfaces.into_iter().enumerate() {
         let feet = [15.5, y, -0.5];
         let mut actor = Explorer::default();

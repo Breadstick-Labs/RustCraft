@@ -341,6 +341,8 @@ fn a_missing_bed_returns_to_safe_ground_without_emptying_a_station() {
         Generator::BambooWilderness,
         Generator::LushCaves,
         Generator::LushCavesWilderness,
+        Generator::Reefs,
+        Generator::ReefsWilderness,
     ] {
         let mut w = World::with_generator(77, generator);
         let mut life = Life::default();

@@ -250,6 +250,9 @@ pub(crate) fn digging_with(
         63 | 68 => (100, Tool::Axe, 0, 323),
         212 | 213 => (100, Tool::Axe, 0, 600),
         214 => (500, Tool::Pick, 1, 214),
+        215 | 217 if material.variant() >= 5 => (0, Tool::Pick, 1, 0),
+        215 | 217 => (0, Tool::None, 0, 0),
+        216 => (150, Tool::Pick, 1, 216),
         65 => (40, Tool::Axe, 0, 65),
         78 => (10, Tool::Shovel, 1, 332),
         89 => (30, Tool::None, 0, 348),
@@ -306,7 +309,10 @@ pub(crate) fn digging_with(
     let drop = (can_collect && drop != 0 && !matches!(material.hanging_propagule(), Some(0..=3)))
         .then_some(Stack {
             id: drop,
-            meta: if block == 21 {
+            meta: if block == 216 {
+                // An ordinary pick yields the dead form of the same species.
+                u64::from(material.coral()?.dead().variant())
+            } else if block == 21 {
                 4
             } else if material
                 .stone_pillar()

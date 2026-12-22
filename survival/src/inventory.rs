@@ -161,6 +161,7 @@ pub enum ItemSet {
     Garden,
     Hoppers,
     Inscriptions,
+    GlowSquid,
     #[default]
     Current,
 }
@@ -170,6 +171,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::GlowSquid
                 | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
@@ -189,18 +191,22 @@ impl ItemSet {
     pub fn supports_gardens(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Inscriptions | Self::Hoppers | Self::Garden
+            Self::Current | Self::GlowSquid | Self::Inscriptions | Self::Hoppers | Self::Garden
         )
     }
 
     pub fn supports_hoppers(self) -> bool {
-        matches!(self, Self::Current | Self::Inscriptions | Self::Hoppers)
+        matches!(
+            self,
+            Self::Current | Self::GlowSquid | Self::Inscriptions | Self::Hoppers
+        )
     }
 
     pub fn supports_stands(self) -> bool {
         matches!(
             self,
             Self::Current
+                | Self::GlowSquid
                 | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
@@ -213,6 +219,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::GlowSquid
                 | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
@@ -227,6 +234,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::GlowSquid
                 | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
@@ -244,6 +252,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::GlowSquid
                 | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
@@ -260,6 +269,7 @@ impl ItemSet {
         matches!(
             self,
             Self::Current
+                | Self::GlowSquid
                 | Self::Inscriptions
                 | Self::Hoppers
                 | Self::Garden
@@ -270,18 +280,27 @@ impl ItemSet {
     }
 
     pub fn supports_glow_squid(self) -> bool {
+        matches!(self, Self::Current | Self::GlowSquid)
+    }
+
+    pub fn supports_corals(self) -> bool {
         self == Self::Current
     }
 
     pub fn supports_switches(self) -> bool {
         matches!(
             self,
-            Self::Current | Self::Inscriptions | Self::Hoppers | Self::Garden | Self::Switches
+            Self::Current
+                | Self::GlowSquid
+                | Self::Inscriptions
+                | Self::Hoppers
+                | Self::Garden
+                | Self::Switches
         )
     }
 
     pub fn supports_inscriptions(self) -> bool {
-        matches!(self, Self::Current | Self::Inscriptions)
+        matches!(self, Self::Current | Self::GlowSquid | Self::Inscriptions)
     }
 
     /// Earlier visitors can move single oak doors and signs in old worlds.
@@ -307,6 +326,8 @@ impl ItemSet {
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
+            _ if stack.is_coral() => false,
+            Self::GlowSquid => true,
             _ if stack.glow_squid_item() => false,
             Self::Inscriptions => true,
             _ if stack.is_inscription_addition() => false,
@@ -366,6 +387,10 @@ impl Stack {
     /// Preserve the historic oak pressure plate and guard later controls.
     pub const fn is_switch_addition(self) -> bool {
         matches!(self.id, 206..=208) || self.id == 72 && self.meta != 0
+    }
+
+    pub const fn is_coral(self) -> bool {
+        matches!(self.id, 215..=217)
     }
 
     pub const fn is_hopper_item(self) -> bool {
@@ -431,6 +456,7 @@ impl Stack {
             || self.is_hopper_item()
             || self.is_inscription_addition()
             || self.glow_squid_item()
+            || self.is_coral()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -533,7 +559,7 @@ impl Stack {
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214 | 323 | 324 | 600)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=217 | 323 | 324 | 600)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

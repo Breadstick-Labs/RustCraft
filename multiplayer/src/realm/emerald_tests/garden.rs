@@ -8,6 +8,35 @@ async fn reply(web: &mut browser::Browser, protocol: u32, input: Input) -> Resul
 }
 
 #[tokio::test]
+async fn reef_terrain_admission_agrees_on_quic_and_websocket() -> Result<()> {
+    use crate::{CORAL_PROTOCOL, GLOW_SQUID_PROTOCOL};
+    for home in [Generator::Reefs, Generator::ReefsWilderness] {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let host = start(root, Some(World::with_generator(79, home)), Mode::Survival).await?;
+        let (_, refused) = join(&host, GLOW_SQUID_PROTOCOL).await?;
+        assert!(matches!(refused,Welcome::Rejected(reason) if reason.contains("reef terrain")));
+        let target = || Target::direct(host.address, String::new());
+        let (_, refused) =
+            Client::connect_version(target(), &root.join("old"), GLOW_SQUID_PROTOCOL).await?;
+        assert!(matches!(refused,Welcome::Rejected(reason) if reason.contains("reef terrain")));
+        let (mut web, ok) = join(&host, CORAL_PROTOCOL).await?;
+        assert!(matches!(ok,Welcome::Ready(arrival) if arrival.generator==home));
+        let (mut quic, _) = Client::connect(target(), "Diver", root).await?;
+        for frame in [
+            quic.exchange(Input::default()).await?,
+            reply(&mut web, CORAL_PROTOCOL, Input::default()).await?,
+        ] {
+            assert_eq!(frame.generator, home);
+            assert!(frame.explorer.item_set.supports_corals());
+        }
+        drop((quic, web));
+        host.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn garden_admission_and_snapshot_agree_across_both_transports() -> Result<()> {
     assert_eq!(GARDEN_PROTOCOL, SWITCH_PROTOCOL | (1 << 18));
     assert_eq!(

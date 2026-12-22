@@ -531,9 +531,13 @@ fn stonecutter(tile: u32) -> bool {
 
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
+fn reef(tile: u32) -> bool {
+    return tile >= 1440u && tile < 1480u;
+}
+
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
-        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u);
+        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile);
 }
 
 fn block_color(
@@ -548,6 +552,20 @@ fn block_color(
     let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
+    if tile >= 1460u && tile < 1480u && (s.tile & MINIATURE) == 0u {
+        // The broad fan rises toward its tip. The slope, including on the
+        // underside, identifies which way its attachment points.
+        let along_x = abs(normal.x) > abs(normal.z);
+        let across = select(s.pos.xz, s.pos.zx, along_x);
+        let slope = select(normal.z, normal.x, along_x) * normal.y;
+        // Map the whole drawing onto the selection footprint. Each
+        // floor blade spans six sixteenths from its center to the tip.
+        let wall = tile >= 1470u;
+        let local = fract(across) - vec2(0.5);
+        let width = local.x * select(16. / 12., 1., wall) + 0.5;
+        let reach = select(abs(local.y) * (16. / 6.), (0.5 - sign(slope) * local.y) * (16. / 11.), wall);
+        uv = clamp(vec2(width, 1. - reach), vec2(0.001), vec2(0.999));
+    }
     let shoots = garden(tile) && tile <= 867u;
     let slime = garden(tile) && tile >= 868u;
     if (id == 59u || shoots) && (s.tile & MINIATURE) == 0u {
@@ -589,6 +607,9 @@ fn block_color(
         origin = vec2<i32>(i32(index % 16u) * 16, 1136 + i32(index / 16u) * 16);
     } else if tile >= 1408u && tile <= 1410u {
         origin = vec2<i32>(i32(tile - 1408u) * 16, 1200);
+    } else if reef(tile) {
+        let index = tile - 1440u;
+        origin = vec2<i32>(i32(index % 16u) * 16, 1216 + i32(index / 16u) * 16);
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
@@ -620,7 +641,7 @@ fn block_color(
     let stained = blend && dyed_glass;
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && slime);
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 

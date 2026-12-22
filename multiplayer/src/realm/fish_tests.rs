@@ -2,9 +2,9 @@
 //! decoder accepting a prefix would mask an accidental protocol change.
 use super::*;
 use crate::{
-    ELIXIR_PROTOCOL, FISH_PROTOCOL, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL,
-    INSCRIPTION_PROTOCOL, JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL,
-    SWITCH_PROTOCOL, TIMBER_PROTOCOL, WALL_PROTOCOL,
+    CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL,
+    HOPPER_PROTOCOL, INSCRIPTION_PROTOCOL, JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request,
+    STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, WALL_PROTOCOL,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
@@ -61,7 +61,8 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (GLOW_SQUID_PROTOCOL, ItemSet::Current),
+        (CORAL_PROTOCOL, ItemSet::Current),
+        (GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
         (INSCRIPTION_PROTOCOL, ItemSet::Inscriptions),
         (HOPPER_PROTOCOL, ItemSet::Hoppers),
         (GARDEN_PROTOCOL, ItemSet::Garden),
@@ -80,7 +81,10 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         assert_eq!(item_set(wire), set);
         assert_eq!(
             set.supports_inscriptions(),
-            matches!(wire, INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL)
+            matches!(
+                wire,
+                INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL
+            )
         );
         assert_eq!(
             set.supports_inscriptions(),
@@ -100,6 +104,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         assert_eq!(set.supports_elixirs(), crate::supports_elixirs(wire));
@@ -114,6 +119,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         assert_eq!(
@@ -126,6 +132,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         assert_eq!(set.supports_stands(), crate::supports_stands(wire));
@@ -138,23 +145,32 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         assert_eq!(
             set.supports_gardens(),
             matches!(
                 wire,
-                GARDEN_PROTOCOL | HOPPER_PROTOCOL | INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL
+                GARDEN_PROTOCOL
+                    | HOPPER_PROTOCOL
+                    | INSCRIPTION_PROTOCOL
+                    | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         assert_eq!(
             set.supports_hoppers(),
             matches!(
                 wire,
-                HOPPER_PROTOCOL | INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL
+                HOPPER_PROTOCOL | INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL
             )
         );
-        assert_eq!(set.supports_glow_squid(), wire == GLOW_SQUID_PROTOCOL);
+        assert_eq!(
+            set.supports_glow_squid(),
+            matches!(wire, GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL)
+        );
+        assert_eq!(set.supports_corals(), wire == CORAL_PROTOCOL);
         assert_eq!(
             crate::supports_quarry(wire),
             matches!(
@@ -168,6 +184,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         assert_eq!(
@@ -184,12 +201,14 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         for stack in rustcraft_survival::creative::search("")
             .map(|(_, s, _)| s)
             .filter(|s| {
-                s.glow_squid_item()
+                s.is_coral()
+                    || s.glow_squid_item()
                     || s.is_inscription_addition()
                     || s.is_switch_addition()
                     || s.is_garden()
@@ -202,7 +221,9 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
         {
             assert_eq!(
                 set.allows(stack),
-                if stack.glow_squid_item() {
+                if stack.is_coral() {
+                    set.supports_corals()
+                } else if stack.glow_squid_item() {
                     set.supports_glow_squid()
                 } else if stack.is_inscription_addition() {
                     set.supports_inscriptions()
@@ -239,6 +260,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | HOPPER_PROTOCOL
                     | INSCRIPTION_PROTOCOL
                     | GLOW_SQUID_PROTOCOL
+                    | CORAL_PROTOCOL
             )
         );
         for meta in 0..=8 {
@@ -263,6 +285,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                         | ItemSet::Garden
                         | ItemSet::Hoppers
                         | ItemSet::Inscriptions
+                        | ItemSet::GlowSquid
                         | ItemSet::Current
                 )
             );
@@ -283,6 +306,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | ItemSet::Garden
                     | ItemSet::Hoppers
                     | ItemSet::Inscriptions
+                    | ItemSet::GlowSquid
                     | ItemSet::Current
             )
         );
@@ -305,6 +329,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                         | HOPPER_PROTOCOL
                         | INSCRIPTION_PROTOCOL
                         | GLOW_SQUID_PROTOCOL
+                        | CORAL_PROTOCOL
                 ),
                 "{stack:?}"
             );

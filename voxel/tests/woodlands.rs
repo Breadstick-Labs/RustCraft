@@ -82,20 +82,34 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::BambooWilderness as u16, 21);
     assert_eq!(Generator::LushCaves as u16, 22);
     assert_eq!(Generator::LushCavesWilderness as u16, 23);
-    assert_eq!(Generator::CURRENT, Generator::LushCaves);
-    assert_eq!(Generator::WILDERNESS, Generator::LushCavesWilderness);
+    assert_eq!(Generator::Reefs as u16, 24);
+    assert_eq!(Generator::ReefsWilderness as u16, 25);
+    assert_eq!(Generator::CURRENT, Generator::Reefs);
+    assert_eq!(Generator::WILDERNESS, Generator::ReefsWilderness);
     for g in [
         Generator::Quarry,
         Generator::QuarryWilderness,
         Generator::Bamboo,
         Generator::BambooWilderness,
+        Generator::LushCaves,
+        Generator::LushCavesWilderness,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {
         assert!(g.has_woodlands() && g.has_quarry());
         assert_eq!(
+            g.has_reefs(),
+            matches!(g, Generator::Reefs | Generator::ReefsWilderness)
+        );
+        assert_eq!(
             g.has_gardens(),
-            matches!(g, Generator::LushCaves | Generator::LushCavesWilderness)
+            matches!(
+                g,
+                Generator::LushCaves
+                    | Generator::LushCavesWilderness
+                    | Generator::Reefs
+                    | Generator::ReefsWilderness
+            )
         );
         assert_eq!(
             g.has_bamboo(),
@@ -105,6 +119,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::BambooWilderness
                     | Generator::LushCaves
                     | Generator::LushCavesWilderness
+                    | Generator::Reefs
+                    | Generator::ReefsWilderness
             )
         );
         assert_eq!(Generator::from_version(g as u16), Some(g));
@@ -112,7 +128,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
             g.structures(),
             matches!(
                 g,
-                Generator::Quarry | Generator::Bamboo | Generator::CURRENT
+                Generator::Quarry | Generator::Bamboo | Generator::LushCaves | Generator::CURRENT
             )
         );
         assert_eq!(g.has_mason_houses(), g.structures());

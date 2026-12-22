@@ -139,6 +139,9 @@ impl Environment {
     /// A piston has already replaced this cell. Invalidate its old stage
     /// without running a second edit on the head or newly pushed block.
     pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
+        if b.coral().is_some() {
+            self.drying.cancel(p);
+        }
         if b.water_material().is_water() {
             self.water_removed(w, t, p);
             self.wake(t, p);

@@ -13,6 +13,8 @@ mod bench_tests;
 mod browser;
 pub(crate) mod checkpoint;
 #[cfg(test)]
+mod coral_tests;
+#[cfg(test)]
 mod craft_tests;
 #[cfg(test)]
 mod descent_tests;
