@@ -20,6 +20,8 @@ mod network;
 mod play;
 mod previews;
 mod session;
+#[cfg(not(target_arch = "wasm32"))]
+mod sharing;
 mod shortcuts;
 mod theme;
 pub(crate) mod tooltip;
@@ -88,6 +90,8 @@ pub struct Desktop {
     world: World,
     slot: Option<Slot>,
     embedded: Option<Box<rustcraft_net::Embedded>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    invite: Option<sharing::Invite>,
     saves: session::Saves,
     player: Player,
     life: Life,
@@ -209,6 +213,8 @@ impl Desktop {
             world,
             slot: None,
             embedded: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            invite: None,
             saves: Default::default(),
             player,
             life: Default::default(),
@@ -329,6 +335,8 @@ impl eframe::App for Desktop {
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
         self.poll_save(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sharing_frame(ctx, dt);
         #[cfg(target_arch = "wasm32")]
         if crate::web::take_suspension() && self.menu == Menu::Play && self.embedded.is_some() {
             self.pause(ctx);
@@ -398,6 +406,8 @@ impl eframe::App for Desktop {
     }
 
     fn on_exit(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.detach_guests();
         self.finish_save();
         self.save();
         if !self.finish_save() {

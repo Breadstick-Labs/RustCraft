@@ -3,10 +3,11 @@ use super::{Desktop, Menu, input};
 use eframe::egui;
 use rustcraft_voxel::Block;
 
-pub(super) fn enabled() -> bool {
+pub(super) fn enabled(_prefs: &crate::preferences::Preferences) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::var_os("RUSTCRAFT_INTEGRATED_SERVER").is_some_and(|s| s == "1")
+        std::env::var_os("RUSTCRAFT_INTEGRATED_SERVER")
+            .map_or(_prefs.integrated_server, |s| s == "1")
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -14,7 +15,7 @@ pub(super) fn enabled() -> bool {
     }
 }
 
-fn ticks(elapsed: &mut f32, dt: f32) -> u32 {
+pub(super) fn ticks(elapsed: &mut f32, dt: f32) -> u32 {
     let step = rustcraft_net::TICK_DURATION.as_secs_f32();
     *elapsed += dt.clamp(0., 0.1);
     let count = ((*elapsed + 1e-7) / step).floor() as u32;
@@ -48,7 +49,7 @@ impl Desktop {
         }
     }
 
-    fn embedded_tick(&mut self, ctx: &egui::Context) {
+    pub(super) fn embedded_tick(&mut self, ctx: &egui::Context) {
         let start = self.player.feet;
         let dim = self.explorer.journey.dimension;
         let before = input::locked(&self.explorer);
@@ -69,6 +70,11 @@ impl Desktop {
                 &mut self.explorer,
             )
             .advance(self.embedded.as_mut().unwrap());
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sharing() {
+            self.chat
+                .receive(&self.embedded.as_mut().unwrap().messages());
+        }
         self.tick = self.tick.wrapping_add(super::play::STEPS_PER_TICK);
         self.previous_feet = Some(start);
         if dim != self.explorer.journey.dimension {

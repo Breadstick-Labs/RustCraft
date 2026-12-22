@@ -21,9 +21,14 @@ use tempfile::NamedTempFile;
 mod browser;
 #[cfg(target_arch = "wasm32")]
 pub use browser::list;
+#[cfg(not(target_arch = "wasm32"))]
+mod shared;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub(crate) sharing: Option<Box<shared::Sharing>>,
     #[serde(default)]
     checkpoint: Option<bool>,
     #[serde(default = "rustcraft_survival::life::Life::legacy")]
@@ -37,10 +42,17 @@ pub struct Info {
 }
 impl Info {
     fn check_apiaries(&self) -> io::Result<()> {
+        let players = std::iter::once(&self.explorer);
+        #[cfg(not(target_arch = "wasm32"))]
+        let players = players.chain(
+            self.sharing
+                .iter()
+                .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
+        );
         if !rustcraft_survival::life::Life::valid_apiaries(
             std::iter::once((self.explorer.journey.dimension, &self.life))
                 .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
-            [&self.explorer],
+            players,
         ) {
             return Err(io::Error::other("Invalid bee home custody"));
         }
@@ -109,7 +121,7 @@ pub fn list_folder(folder: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
         let path = entry.path();
         if path.join("player.json").is_file()
             && let Ok(f) = File::open(path.join("player.json"))
-            && let Ok(info) = serde_json::from_reader::<_, Info>(io::BufReader::new(&f))
+            && let Ok(info) = shared::decode(&f)
         {
             entries.push((
                 path,
@@ -172,13 +184,7 @@ impl Slot {
             return Err(io::Error::other("Enter a world name."));
         }
         let _lock = Self::lock(path)?;
-        let file = path.join("player.json");
-        let mut info: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
-        if !info["name"].is_string() {
-            return Err(io::Error::other("Invalid world metadata"));
-        }
-        info["name"] = name.into();
-        write_metadata(path, &info)
+        shared::rename(path, name)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -235,6 +241,8 @@ impl Slot {
             #[cfg(not(target_arch = "wasm32"))]
             _lock,
             info: Info {
+                #[cfg(not(target_arch = "wasm32"))]
+                sharing: None,
                 checkpoint: None,
                 other_life: Default::default(),
                 life: Default::default(),
@@ -294,9 +302,7 @@ impl Slot {
     pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
         #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
-        let mut info: Info =
-            serde_json::from_reader(io::BufReader::new(File::open(path.join("player.json"))?))
-                .map_err(io::Error::other)?;
+        let mut info = shared::decode(File::open(path.join("player.json"))?)?;
         if info.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
             && path.join("fallen").try_exists()?
         {
@@ -313,6 +319,17 @@ impl Slot {
                 *dim,
                 World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
             );
+        }
+        if info.sharing.is_some()
+            && (Dimension::of(&world) != info.explorer.journey.dimension
+                || parked.contains_key(&info.explorer.journey.dimension)
+                || parked.iter().any(|(dim, other)| {
+                    other.seed() != world.seed() || Dimension::of(other) != *dim
+                }))
+        {
+            return Err(io::Error::other(
+                "Incomplete shared checkpoint. Open the separate backup to recover.",
+            ));
         }
         Self::resume_market(&mut info, &world, &parked);
         Ok((
@@ -359,9 +376,53 @@ impl Slot {
         self.snapshot(world).write()
     }
     pub fn snapshot(&self, world: &World) -> Save {
+        self.capture(world, self.info.clone())
+    }
+
+    // Copy live state into the writer once. The loaded slot keeps the
+    // parked layers and never needs its own second copy of the current tick.
+    pub(crate) fn live_snapshot(
+        &self,
+        world: &World,
+        player: Player,
+        life: &rustcraft_survival::life::Life,
+        explorer: &rustcraft_survival::life::Explorer,
+        driver: Option<&rustcraft_net::Embedded>,
+    ) -> Save {
+        #[cfg(target_arch = "wasm32")]
+        let _ = driver;
+        #[cfg(not(target_arch = "wasm32"))]
+        let sharing = self.info.sharing.as_ref().map(|previous| {
+            let mut guests = Default::default();
+            if let Some(driver) = driver {
+                driver.checkpoint_guests(&mut guests);
+            } else {
+                guests = previous.guests.clone();
+            }
+            Box::new(shared::Sharing {
+                host_id: previous.host_id.clone(),
+                guests,
+            })
+        });
+        self.capture(
+            world,
+            Info {
+                player,
+                life: life.clone(),
+                explorer: explorer.clone(),
+                other_life: self.info.other_life.clone(),
+                checkpoint: self.info.checkpoint,
+                name: self.info.name.clone(),
+                #[cfg(not(target_arch = "wasm32"))]
+                sharing,
+            },
+        )
+    }
+
+    fn capture(&self, world: &World, info: Info) -> Save {
         Save {
             path: self.path.clone(),
-            info: self.info.clone(),
+            info,
             terrain: world.snapshot(),
             others: self
                 .parked
@@ -615,12 +676,6 @@ mod modes {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Deserialize)]
-struct Pointer {
-    #[serde(default)]
-    checkpoint: Option<bool>,
-}
 pub struct Save {
     path: PathBuf,
     info: Info,
@@ -629,26 +684,51 @@ pub struct Save {
 }
 impl Save {
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn write(&self) -> io::Result<()> {
+    pub fn write(mut self) -> io::Result<()> {
+        self.commit()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn commit(&mut self) -> io::Result<()> {
+        self.commit_with(|| Ok(()))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn commit_with(&mut self, mut before_write: impl FnMut() -> io::Result<()>) -> io::Result<()> {
         self.info.check_apiaries()?;
         let index = self.path.join("player.json");
-        let old = match File::open(&index) {
-            Ok(f) => {
-                serde_json::from_reader::<_, Pointer>(io::BufReader::new(f))
-                    .map_err(io::Error::other)?
-                    .checkpoint
-            }
+        let old = match fs::read(&index) {
+            Ok(bytes) => shared::previous(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         };
-        let mut info = self.info.clone();
+        let info = &mut self.info;
         info.checkpoint = Some(!old.unwrap_or(true));
+        before_write()?;
         self.terrain
             .save(&self.path.join(terrain_file(info.checkpoint)))?;
         for (dim, terrain) in &self.others {
+            before_write()?;
             terrain.save(&self.path.join(extra_file(info.checkpoint, *dim)))?;
         }
-        write_metadata(&self.path, &info)
+        if info.sharing.is_some() {
+            // Read the staged checksummed generation before moving the commit pointer.
+            let active = World::load(&self.path.join(terrain_file(info.checkpoint)))?;
+            if Dimension::of(&active) != info.explorer.journey.dimension
+                || info.other_life.len() != self.others.len()
+            {
+                return Err(io::Error::other("Incomplete shared world checkpoint"));
+            }
+            for (dim, _) in &self.others {
+                let layer = World::load(&self.path.join(extra_file(info.checkpoint, *dim)))?;
+                if !info.other_life.contains_key(dim)
+                    || layer.seed() != active.seed()
+                    || Dimension::of(&layer) != *dim
+                {
+                    return Err(io::Error::other("Inconsistent shared dimension"));
+                }
+            }
+        }
+        before_write()?;
+        shared::publish(&self.path, info)
     }
 }
 

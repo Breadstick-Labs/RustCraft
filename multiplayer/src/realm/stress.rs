@@ -147,7 +147,7 @@ pub(super) struct Trial {
 }
 
 impl Realm {
-    fn install(&mut self, (layer, build): (Layer, Build)) -> u64 {
+    fn install(&mut self, (mut layer, build): (Layer, Build)) -> u64 {
         assert_eq!(
             self.layers[&Dimension::Overworld].world.seed(),
             layer.world.seed()
@@ -159,6 +159,13 @@ impl Realm {
         );
         for c in self.online.values_mut() {
             c.player.relocate([0.5, (build.floor() + 1) as f32, 0.5]);
+        }
+        // Warm-up clients may already have a settled empty baseline.
+        // Publish all fixture columns under a fresh revision.
+        self.locations.take();
+        layer.revision = self.layers[&Dimension::Overworld].revision + 1;
+        for revision in layer.revisions.values_mut() {
+            *revision = layer.revision;
         }
         self.layers.insert(Dimension::Overworld, layer);
         self.trial = Some(Trial {

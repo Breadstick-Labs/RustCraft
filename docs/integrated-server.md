@@ -1,13 +1,27 @@
 # Invite someone into a running solo world
 
-**Design proposal for desktop.** A player opens a save, builds a shelter and chooses
-**Pause → Invite to LAN**. They confirm a network interface and a guest limit,
-resume at the same spot and share a private code. A friend joins the world as
-it is now. **Stop sharing** returns control of pause to the owner. Neither
-transition reloads terrain, changes the owner's identity or starts a second
-simulation. Until this ships, use [Host Game or a dedicated server](server.md).
+**Desktop preview.** Under **Settings → Folders**, select **Integrated
+server (preview)** and choose **Done** before opening or creating a world.
+The desktop environment variable `RUSTCRAFT_INTEGRATED_SERVER=1` also
+enables the preview, and `0` overrides the preference. The browser reads
+this variable at build time and cannot host.
 
-## What runs today
+1. Open the world and play privately. No listener is active.
+2. Choose **Pause → Invite to LAN**, enter this computer’s private IPv4
+   address, and confirm the UDP port and player limit including yourself.
+   Choose **Start sharing**. Hardcore worlds stay private.
+3. Send your friend the address, code and fingerprint privately. They
+   can use **Join game**. Time keeps advancing while menus are open.
+4. Choose **Stop sharing** to disconnect guests and return to private
+   pause. Resume in the same world. Each invitation uses a fresh code.
+
+The first invitation creates a verified **before sharing** copy in the
+same folder. Keep it if you need to use an older build. The original
+world now uses a guest-aware save even when closed to visitors. It
+always reopens privately. `RUSTCRAFT_DISABLE_SHARE_UPGRADES=1` prevents
+new upgrades while keeping upgraded worlds readable.
+
+## Original paths and rollback behavior
 
 | Entry | Who advances the world | Who saves it |
 | --- | --- | --- |
@@ -15,7 +29,7 @@ simulation. Until this ships, use [Host Game or a dedicated server](server.md).
 | Desktop Host Game | [Route::Host](../native/src/online.rs) starts a RunningHost, grants the local key operator privileges and connects an ordinary QUIC client. Leaving shuts down the host. | A separate [realm checkpoint](../multiplayer/src/realm/checkpoint.rs) stores players by identity and the world layers together. The optional browser listener is loopback. |
 | Dedicated | [rustcraft-server](../multiplayer/src/bin/server.rs) configures access, rules, optional web transport and console. The same [RunningHost](../multiplayer/src/host.rs) drives [Realm::step](../multiplayer/src/realm.rs) every 50 ms. It can outlive every client. | The realm writes an inactive terrain generation, then publishes `level.rcnet`. The host requests a save every 100 ticks, on command and at shutdown. |
 
-Today both paths call survival code. The order of input, movement, actions,
+Both original paths call survival code. The order of input, movement, actions,
 travel and feedback still lives in two places. For example, a tap can span
 one of the solo physics steps while the host applies [one sampled input to
 three steps](../multiplayer/src/movement.rs). Starting Host Game with a terrain

@@ -55,6 +55,12 @@ impl Desktop {
             self.demo_frame(ctx);
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sharing() && self.chat_controls(ctx) {
+            self.embedded.as_mut().unwrap().suspend();
+            self.neutral_ticks(ctx, dt);
+            return;
+        }
         if self.online.playing && self.chat_controls(ctx) {
             self.send_network_input(FrameInput::default());
             return;

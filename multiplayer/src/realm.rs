@@ -41,6 +41,8 @@ mod glow_tests;
 mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod guests;
 #[cfg(test)]
 mod hopper_tests;
 #[cfg(test)]
@@ -93,9 +95,20 @@ mod workshop_tests;
 type Id = [u8; 32];
 #[derive(Default)]
 pub struct Baseline {
+    settled: Option<(ChunkPos, u64)>,
     skins: [Option<[u8; 32]>; crate::MAX_PEERS],
     dim: Dimension,
     chunks: HashMap<ChunkPos, replication::SentColumn>,
+}
+
+// A compact snapshot for crowded servers. Build it at most once across
+// all concurrent readers of a tick. Invalidate on membership changes
+// and console teleports, which can also occur between steps.
+struct Location {
+    id: Id,
+    dim: Dimension,
+    chunk: ChunkPos,
+    feet: [f32; 3],
 }
 
 struct Connected {
@@ -157,6 +170,7 @@ impl Connected {
 struct Layer {
     world: World,
     life: Life,
+    patches: replication::Columns,
     revisions: BTreeMap<ChunkPos, u64>,
     revision: u64,
 }
@@ -168,6 +182,7 @@ impl Layer {
             world,
             life,
             revisions,
+            patches: Default::default(),
             revision: 1,
         }
     }
@@ -185,6 +200,7 @@ pub struct Simulation<S = ()> {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     storage: S,
     online: BTreeMap<Id, Connected>,
+    locations: std::sync::OnceLock<Vec<Location>>,
     offline: BTreeMap<Id, Player>,
     #[cfg(test)]
     trial: Option<stress::Trial>,
@@ -270,6 +286,7 @@ impl<S> Simulation<S> {
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.relocate(destination);
+        self.locations.take();
         Ok(())
     }
     pub fn configure(&mut self, patch: session::RuleOptions) {
@@ -327,6 +344,7 @@ impl<S> Simulation<S> {
                 .validate_station(&mut layer.world, actor, player.feet);
         }
 
+        self.locations.take();
         self.online
             .insert(id, Connected::new(name, player, self.tick));
         Ok((
@@ -342,6 +360,7 @@ impl<S> Simulation<S> {
     }
     pub fn leave(&mut self, id: &Id) {
         if let Some(mut p) = self.online.remove(id) {
+            self.locations.take();
             p.player.reconcile_launch(None);
             let actor = self.explorers.entry(*id).or_default();
             let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
@@ -390,27 +409,16 @@ impl<S> Simulation<S> {
                 (rgba.len() == crate::SKIN_BYTES).then(|| (Sha256::digest(&rgba).into(), rgba));
         }
     }
-    pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
-        let p = self.online.get(id).context("Unknown player")?;
-        let dim = self.explorers[id].journey.dimension;
-        let layer = &self.layers[&dim];
-        let c = center(&p.player);
-        let patches = baseline.patches(layer, dim, c);
-        let skins = &mut baseline.skins;
-        let observers = self
-            .online
-            .iter()
-            .filter(|(k, v)| {
-                *k != id
-                    && self.explorers[*k].journey.dimension == dim
-                    && nearby(center(&v.player), c)
-            })
-            .take(crate::MAX_PEERS);
-        let peers = observers
-            .clone()
+    fn peer_views<'a>(
+        &self,
+        observers: impl Iterator<Item = (&'a Id, &'a Connected)>,
+        time: u64,
+        skins: &mut [Option<[u8; 32]>; crate::MAX_PEERS],
+    ) -> Vec<Peer> {
+        observers
             .enumerate()
             .map(|(i, (key, v))| Peer {
-                gesture: self.explorers[key].interaction.gesture(layer.life.time),
+                gesture: self.explorers[key].interaction.gesture(time),
                 armor: self.explorers[key]
                     .gear
                     .armor
@@ -431,7 +439,81 @@ impl<S> Simulation<S> {
                 feet: v.player.feet,
                 yaw: v.player.yaw,
             })
-            .collect();
+            .collect()
+    }
+
+    // Choose by distance only when crowded. Preserve key order for stable
+    // skin slots, mounts, effects and lids, including ties at spawn.
+    fn visible_peers(&self, id: &Id) -> Vec<(&Id, &Connected)> {
+        let feet = self.online[id].player.feet;
+        let c = center(&self.online[id].player);
+        let dim = self.explorers[id].journey.dimension;
+        if self.online.len() <= crate::MAX_PEERS + 1 {
+            return self
+                .online
+                .iter()
+                .filter(|(k, v)| {
+                    *k != id
+                        && nearby(center(&v.player), c)
+                        && self.explorers[*k].journey.dimension == dim
+                })
+                .collect();
+        }
+        let locations = self.locations.get_or_init(|| {
+            self.online
+                .iter()
+                .map(|(&id, v)| Location {
+                    id,
+                    dim: self.explorers[&id].journey.dimension,
+                    chunk: center(&v.player),
+                    feet: v.player.feet,
+                })
+                .collect()
+        });
+        // Score each candidate once, without walking the full explorer
+        // tree for every observer. Ties and final slot order use stable IDs.
+        let mut nearest = Vec::with_capacity(locations.len());
+        for other in locations {
+            if other.dim == dim && other.id != *id && nearby(other.chunk, c) {
+                let [x, y, z] = other.feet;
+                let distance =
+                    (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2);
+                nearest.push((distance, &other.id));
+            }
+        }
+        if nearest.len() > crate::MAX_PEERS {
+            nearest.select_nth_unstable_by(crate::MAX_PEERS, |a, b| {
+                a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1))
+            });
+            nearest.truncate(crate::MAX_PEERS);
+            nearest.sort_unstable_by_key(|&(_, key)| key);
+        }
+        nearest
+            .into_iter()
+            .map(|(_, key)| (key, &self.online[key]))
+            .collect()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn local_peers(&self, id: &Id, baseline: &mut Baseline) -> Vec<Peer> {
+        let dim = self.explorers[id].journey.dimension;
+        self.peer_views(
+            self.visible_peers(id).into_iter(),
+            self.layers[&dim].life.time,
+            &mut baseline.skins,
+        )
+    }
+
+    pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
+        let p = self.online.get(id).context("Unknown player")?;
+        let dim = self.explorers[id].journey.dimension;
+        let layer = &self.layers[&dim];
+        let c = center(&p.player);
+        let patches = baseline.patches(layer, dim, c);
+        let skins = &mut baseline.skins;
+        let visible = self.visible_peers(id);
+        let observers = visible.iter().copied();
+        let peers = self.peer_views(observers.clone(), layer.life.time, skins);
         let explorer = self
             .explorers
             .get(id)

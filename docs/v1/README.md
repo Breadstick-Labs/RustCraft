@@ -11,7 +11,7 @@ The reference is the public desktop release of **Java Edition 1.0.0**, launched 
 | [Held items and block feedback](creative-visuals.md) | How do I check the grip, swing, block selection, break effects and pickup lighting? |
 | [Moving blocks and inventory](moving-blocks.md) | Which timing, save, placement and transfer checks run for the browser and host? |
 | [Behavior validation](../validation.md) | How do I run all registered block, creature, circuit and recipe probes, investigate differences and replay a shared workshop? |
-| [Simulation and multiplayer stress tests](simulation-stress.md) | How do I load-test TNT, moving redstone machines, farms and a dedicated server with up to 32 players? |
+| [Simulation and multiplayer stress tests](simulation-stress.md) | How do I load-test TNT, moving redstone machines, farms and a dedicated server at different player counts? |
 | [Native preview playtest record](native-candidate.md) | What can I play in RustCraft 1.0.0-preview.1, what does seed 64 demonstrate, and where does launch fidelity remain open? |
 | [Launch catalog](launch-catalog.md) | Which modes, materials, world rules, creatures, machines, interfaces and multiplayer behaviors could a player encounter? |
 | [Content and recipe census](reference/README.md) | Which numeric records, ingredient grids, stack limits, fuel times, achievement prerequisites, furnace conversions, biomes and enchantment levels did this exact client register? |

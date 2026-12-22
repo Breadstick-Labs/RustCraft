@@ -22,7 +22,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{
-    sync::{Mutex, watch},
+    sync::{RwLock, watch},
     time,
 };
 
@@ -48,7 +48,17 @@ impl Admissions {
         }
     }
 
-    fn authorize(&mut self, addr: IpAddr, hello: &Hello) -> Result<()> {
+    pub(super) fn private(capacity: u32, code: String) -> Self {
+        Self {
+            capacity,
+            code,
+            ticket_key: None,
+            tickets: Tickets::default(),
+            failures: HashMap::new(),
+        }
+    }
+
+    pub(super) fn authorize(&mut self, addr: IpAddr, hello: &Hello) -> Result<()> {
         if !hello.ticket.is_empty() {
             let secret = self.ticket_key.context("Directory admission is disabled")?;
             return self
@@ -74,7 +84,7 @@ impl Admissions {
     }
 }
 
-fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
+pub(super) fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     ensure!(
         h.skin.is_empty() || h.skin.len() == wire::SKIN_BYTES,
         "Invalid skin size"
@@ -148,7 +158,7 @@ impl GameHost {
 
 pub(super) async fn serve(
     conn: quinn::Connection,
-    state: Arc<Mutex<GameHost>>,
+    state: Arc<RwLock<GameHost>>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -174,7 +184,7 @@ pub(super) async fn serve(
 pub(super) async fn web(
     stream: tokio::net::TcpStream,
     browser: BrowserConfig,
-    state: Arc<Mutex<GameHost>>,
+    state: Arc<RwLock<GameHost>>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -189,7 +199,7 @@ async fn play(
     mut link: Link,
     addr: IpAddr,
     proof: &[u8],
-    state: Arc<Mutex<GameHost>>,
+    state: Arc<RwLock<GameHost>>,
     occ: Arc<AtomicU32>,
     mut tick: watch::Receiver<u64>,
 ) -> Result<()> {
@@ -201,7 +211,7 @@ async fn play(
     let admit = match verify_identity(proof, &h, matches!(link, Link::Native(..))) {
         Err(error) => Err(error),
         Ok(()) => {
-            let mut state = state.lock().await;
+            let mut state = state.write().await;
             let result = state.admit(addr, &session, h);
             occ.store(state.realm.count(), Ordering::Relaxed);
             result
@@ -230,7 +240,7 @@ async fn play(
             let packet: wire::Request =
                 time::timeout(Duration::from_secs(10), link.read(1024)).await??;
             {
-                let mut state = state.lock().await;
+                let mut state = state.write().await;
                 ensure!(state.active(&id, &session), "Session ended");
                 let now = *tick.borrow_and_update();
                 if let Some(chat) = packet.chat {
@@ -239,85 +249,29 @@ async fn play(
                 state.realm.input(&id, packet.input)?;
             }
             tick.changed().await.context("World stopped")?;
-            let mut frame = {
-                let mut state = state.lock().await;
+            // Each peer owns its cursor. Building and filtering views can
+            // proceed concurrently, with no guard held during network I/O.
+            let (mut frame, has_chat) = {
+                let state = state.read().await;
                 ensure!(state.active(&id, &session), "Session ended");
-                let mut frame = state.realm.frame(&id, &mut baseline)?;
-                frame.chat = state.take_chat(&id);
-                frame
+                (
+                    state.realm.frame(&id, &mut baseline)?,
+                    state.operators.pending(&id) || state.realm.placement_warning(&id),
+                )
             };
-            let items = wire::item_set(protocol);
-            if items != rustcraft_survival::ItemSet::Current {
-                frame.legacy_view(items, &mut warned);
+            if has_chat {
+                let mut state = state.write().await;
+                ensure!(state.active(&id, &session), "Session ended");
+                frame.chat = state.take_chat(&id);
             }
-            if wire::supports_emeralds(protocol) {
-                let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
-                let terrain = (snapshot, frame.explorer.journey.home_emeralds);
-                if wire::supports_quarry(protocol) {
-                    let scene = ((terrain, &frame.horses), &frame.fish);
-                    let quarry = (scene, &frame.village.orders);
-                    if items.supports_stands() {
-                        let elixirs = (quarry, &frame.elixirs);
-                        let stand = (elixirs, &frame.brewing);
-                        if wire::supports_inscriptions(protocol) {
-                            let signs = frame.furnishings.signs.inscriptions(&frame.explorer);
-                            let boards = (stand, signs);
-                            if items.supports_glow_squid() {
-                                let glow = frame.furnishings.signs.glowing_faces();
-                                let scene = (boards, glow);
-                                if protocol == wire::CHEST_PROTOCOL {
-                                    time::timeout(
-                                        WRITE_TIMEOUT,
-                                        link.send(&(scene, &frame.open_chests)),
-                                    )
-                                    .await??;
-                                } else {
-                                    time::timeout(WRITE_TIMEOUT, link.send(&scene)).await??;
-                                }
-                            } else {
-                                time::timeout(WRITE_TIMEOUT, link.send(&boards)).await??;
-                            }
-                        } else {
-                            time::timeout(WRITE_TIMEOUT, link.send(&stand)).await??;
-                        }
-                    } else if wire::supports_elixirs(protocol) {
-                        time::timeout(WRITE_TIMEOUT, link.send(&(quarry, &frame.elixirs)))
-                            .await??;
-                    } else {
-                        time::timeout(WRITE_TIMEOUT, link.send(&quarry)).await??;
-                    }
-                } else if items.supports_fish() {
-                    let mounts = (terrain, &frame.horses);
-                    time::timeout(WRITE_TIMEOUT, link.send(&(mounts, &frame.fish))).await??;
-                } else if wire::supports_horses(protocol) {
-                    time::timeout(WRITE_TIMEOUT, link.send(&(terrain, &frame.horses))).await??;
-                } else {
-                    time::timeout(WRITE_TIMEOUT, link.send(&terrain)).await??;
-                }
-            } else if protocol == wire::VILLAGE_PROTOCOL {
-                time::timeout(
-                    WRITE_TIMEOUT,
-                    link.send(&(&frame, &frame.collections, &frame.leads, &frame.village)),
-                )
-                .await??;
-            } else if protocol == wire::SCENE_PROTOCOL {
-                time::timeout(
-                    WRITE_TIMEOUT,
-                    link.send(&(&frame, &frame.collections, &frame.leads)),
-                )
-                .await??;
-            } else if protocol == wire::COLLECTION_PROTOCOL {
-                time::timeout(WRITE_TIMEOUT, link.send(&(&frame, &frame.collections))).await??;
-            } else {
-                time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
-            }
+            send_frame(&mut link, frame, protocol, &mut warned).await?;
         }
     };
     let result = tokio::select! {
         _ = kicked.changed() => Ok(()),
         result = exchange => result,
     };
-    let mut state = state.lock().await;
+    let mut state = state.write().await;
     if state.active(&id, &session) {
         state.connections.remove(&id);
         state.operators.left(&id);
@@ -325,4 +279,74 @@ async fn play(
     }
     occ.store(state.realm.count(), Ordering::Relaxed);
     result
+}
+
+pub(super) async fn send_frame(
+    link: &mut Link,
+    mut frame: wire::Frame,
+    protocol: u32,
+    warned: &mut bool,
+) -> Result<()> {
+    let items = wire::item_set(protocol);
+    if items != rustcraft_survival::ItemSet::Current {
+        frame.legacy_view(items, warned);
+    }
+    if wire::supports_emeralds(protocol) {
+        let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
+        let terrain = (snapshot, frame.explorer.journey.home_emeralds);
+        if wire::supports_quarry(protocol) {
+            let scene = ((terrain, &frame.horses), &frame.fish);
+            let quarry = (scene, &frame.village.orders);
+            if items.supports_stands() {
+                let elixirs = (quarry, &frame.elixirs);
+                let stand = (elixirs, &frame.brewing);
+                if wire::supports_inscriptions(protocol) {
+                    let signs = frame.furnishings.signs.inscriptions(&frame.explorer);
+                    let boards = (stand, signs);
+                    if items.supports_glow_squid() {
+                        let glow = frame.furnishings.signs.glowing_faces();
+                        let scene = (boards, glow);
+                        if protocol == wire::CHEST_PROTOCOL {
+                            time::timeout(WRITE_TIMEOUT, link.send(&(scene, &frame.open_chests)))
+                                .await??;
+                        } else {
+                            time::timeout(WRITE_TIMEOUT, link.send(&scene)).await??;
+                        }
+                    } else {
+                        time::timeout(WRITE_TIMEOUT, link.send(&boards)).await??;
+                    }
+                } else {
+                    time::timeout(WRITE_TIMEOUT, link.send(&stand)).await??;
+                }
+            } else if wire::supports_elixirs(protocol) {
+                time::timeout(WRITE_TIMEOUT, link.send(&(quarry, &frame.elixirs))).await??;
+            } else {
+                time::timeout(WRITE_TIMEOUT, link.send(&quarry)).await??;
+            }
+        } else if items.supports_fish() {
+            let mounts = (terrain, &frame.horses);
+            time::timeout(WRITE_TIMEOUT, link.send(&(mounts, &frame.fish))).await??;
+        } else if wire::supports_horses(protocol) {
+            time::timeout(WRITE_TIMEOUT, link.send(&(terrain, &frame.horses))).await??;
+        } else {
+            time::timeout(WRITE_TIMEOUT, link.send(&terrain)).await??;
+        }
+    } else if protocol == wire::VILLAGE_PROTOCOL {
+        time::timeout(
+            WRITE_TIMEOUT,
+            link.send(&(&frame, &frame.collections, &frame.leads, &frame.village)),
+        )
+        .await??;
+    } else if protocol == wire::SCENE_PROTOCOL {
+        time::timeout(
+            WRITE_TIMEOUT,
+            link.send(&(&frame, &frame.collections, &frame.leads)),
+        )
+        .await??;
+    } else if protocol == wire::COLLECTION_PROTOCOL {
+        time::timeout(WRITE_TIMEOUT, link.send(&(&frame, &frame.collections))).await??;
+    } else {
+        time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
+    }
+    Ok(())
 }

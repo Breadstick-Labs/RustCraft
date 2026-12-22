@@ -219,6 +219,9 @@ pub struct Online {
     notice: String,
 }
 impl Online {
+    pub(crate) fn runtime(&self) -> &Runtime {
+        &self.rt
+    }
     pub fn new(folder: &Path) -> Self {
         let base = folder;
         Self {
@@ -486,7 +489,7 @@ impl Online {
                             ui.small("Remote browsers need a secure WebSocket proxy. See the server guide.");
                         }
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
-                        ui.add(egui::Slider::new(&mut self.capacity, 1..=32).text("Player limit"));
+                        ui.add(egui::DragValue::new(&mut self.capacity).range(1..=rustcraft_net::MAX_PLAYERS).prefix("Player limit "));
                         ui.checkbox(&mut self.listed, "Register with directory");
                         if self.listed {
                             field(ui, "Directory URL", &mut self.directory);

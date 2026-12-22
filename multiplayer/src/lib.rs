@@ -15,6 +15,8 @@ mod operators;
 mod realm;
 #[cfg(not(target_arch = "wasm32"))]
 pub use realm::checkpoint::backup::{backup_world, restore_world};
+#[cfg(not(target_arch = "wasm32"))]
+pub use realm::guests::{Guest, Guests};
 pub use realm::{
     Simulation,
     embedded::{Embedded, SlotState},
@@ -35,6 +37,10 @@ pub use wire::{
     Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,
     SKIN_BYTES,
 };
+
+/// Admission matches the directory. A view's peer budget is independent
+/// of the number of players the world can host.
+pub const MAX_PLAYERS: u32 = 1024;
 
 /// A chat message must fit the host limit before whitespace is trimmed.
 pub const MAX_CHAT_BYTES: usize = 256;

@@ -15,12 +15,17 @@ struct Players {
 
 impl Players {
     fn settings() -> Self {
-        let total = setting("RUSTCRAFT_STRESS_CLIENTS", 8, 2..=32);
+        let total = setting(
+            "RUSTCRAFT_STRESS_CLIENTS",
+            8,
+            2..=crate::MAX_PLAYERS as usize,
+        );
         let web = setting("RUSTCRAFT_STRESS_WEB_CLIENTS", 0, 0..=total);
         Self { total, web }
     }
 }
 
+#[derive(Clone, Copy)]
 struct Listeners {
     address: SocketAddr,
     fingerprint: [u8; 32],
@@ -151,7 +156,7 @@ impl Observer {
             );
             ensure!(frame.player.yaw == input.yaw, "unacknowledged input");
             ensure!(
-                frame.peers.len() + 1 == count
+                frame.peers.len() == (count - 1).min(crate::MAX_PEERS)
                     && frame
                         .peers
                         .iter()
@@ -244,34 +249,69 @@ async fn connect(
     players: Players,
     listeners: Listeners,
 ) -> Result<Vec<(Connection, Arrival)>> {
-    let mut clients = Vec::new();
+    // A sequential ramp to 1024 can exceed the first player's normal
+    // idle deadline. Model small waves of joins without relaxing timeouts.
+    let (ready, _) = tokio::sync::watch::channel(());
+    let mut waiting = JoinSet::new();
+    let mut park = |(i, (mut client, arrival)): (usize, (Connection, Arrival))| {
+        let mut signal = ready.subscribe();
+        waiting.spawn(async move {
+            // Established clients keep playing while the last clients
+            // connect. Finish an exchange before installing the fixture.
+            loop {
+                tokio::select! {
+                    _ = signal.changed() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
+                client.exchange(Input::default()).await?;
+            }
+            Ok::<_, anyhow::Error>((i, (client, arrival)))
+        });
+    };
+    let mut joins = JoinSet::new();
     for i in 0..players.total {
-        let name = format!("Builder{i}");
         let profile = root.join(i.to_string());
-        let session = if i < players.web {
-            let address = listeners.web.context("missing browser listener")?;
-            let key = crate::identity::player_key(&profile)?;
-            let (socket, welcome) = timeout(
-                Duration::from_secs(8),
-                browser::join(&format!("ws://{address}"), &key, &name, ""),
-            )
-            .await??;
-            let Welcome::Ready(arrival) = welcome else {
-                anyhow::bail!("web client {name} was not admitted")
+        joins.spawn(async move {
+            let name = format!("Builder{i}");
+
+            let session = if i < players.web {
+                let address = listeners.web.context("missing browser listener")?;
+                let key = crate::identity::player_key(&profile)?;
+                let (socket, welcome) = timeout(
+                    Duration::from_secs(8),
+                    browser::join(&format!("ws://{address}"), &key, &name, ""),
+                )
+                .await??;
+                let Welcome::Ready(arrival) = welcome else {
+                    anyhow::bail!("web client {name} was not admitted")
+                };
+                (Connection::Web(Box::new(socket)), arrival)
+            } else {
+                let target = Target {
+                    address: listeners.address,
+                    fingerprint: Some(listeners.fingerprint),
+                    ticket: vec![],
+                    code: String::new(),
+                };
+                let (client, arrival) = Client::connect(target, &name, &profile).await?;
+                (Connection::Native(Box::new(client)), arrival)
             };
-            (Connection::Web(Box::new(socket)), arrival)
-        } else {
-            let target = Target {
-                address: listeners.address,
-                fingerprint: Some(listeners.fingerprint),
-                ticket: vec![],
-                code: String::new(),
-            };
-            let (client, arrival) = Client::connect(target, &name, &profile).await?;
-            (Connection::Native(Box::new(client)), arrival)
-        };
-        clients.push(session);
+            Ok::<_, anyhow::Error>((i, session))
+        });
+        if joins.len() == 16 {
+            park(joins.join_next().await.unwrap()??);
+        }
     }
+    while let Some(join) = joins.join_next().await {
+        park(join??);
+    }
+    ready.send_replace(());
+    let mut clients = Vec::with_capacity(players.total);
+    while let Some(join) = waiting.join_next().await {
+        clients.push(join??);
+    }
+    clients.sort_unstable_by_key(|(i, _)| *i);
+    let clients = clients.into_iter().map(|(_, session)| session).collect();
     Ok(clients)
 }
 

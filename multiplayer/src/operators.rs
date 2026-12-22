@@ -45,13 +45,25 @@ struct Session {
 }
 
 pub(crate) struct Operators {
-    path: PathBuf,
+    path: Option<PathBuf>,
     permissions: Permissions,
     startup: StartupPermissions,
     sessions: BTreeMap<Id, Session>,
 }
 
 impl Operators {
+    pub(crate) fn private(owner: Id) -> Self {
+        // No console or operator grants on a slot. Reuse bounded chat and
+        // non-privileged commands. Bans are part of the slot checkpoint.
+        let mut chat = Self {
+            path: None,
+            permissions: Default::default(),
+            startup: Default::default(),
+            sessions: BTreeMap::new(),
+        };
+        chat.joined(owner, "Owner".into());
+        chat
+    }
     pub fn open(folder: &Path, startup: StartupPermissions) -> Result<Self> {
         let path = folder.join("operators.rcnet");
         let permissions = if path.try_exists()? {
@@ -60,7 +72,7 @@ impl Operators {
             Permissions::default()
         };
         Ok(Self {
-            path,
+            path: Some(path),
             permissions,
             startup,
             sessions: BTreeMap::new(),
@@ -108,9 +120,18 @@ impl Operators {
     fn update(&mut self, change: impl FnOnce(&mut Permissions)) -> Result<()> {
         let mut next = self.permissions.clone();
         change(&mut next);
-        atomic(&self.path, &postcard::to_allocvec(&next)?, true)?;
+        atomic(
+            self.path.as_deref().context("No server permissions file")?,
+            &postcard::to_allocvec(&next)?,
+            true,
+        )?;
         self.permissions = next;
         Ok(())
+    }
+    pub fn pending(&self, id: &Id) -> bool {
+        self.sessions
+            .get(id)
+            .is_some_and(|session| !session.messages.is_empty())
     }
     pub fn drained(&mut self, id: &Id) -> Vec<String> {
         self.sessions

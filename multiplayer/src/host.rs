@@ -1,5 +1,6 @@
 mod link;
 mod session;
+pub mod sharing;
 
 pub use crate::operators::StartupPermissions;
 pub use link::BrowserConfig;
@@ -25,7 +26,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{Mutex, watch},
+    sync::{RwLock, watch},
     task::{JoinHandle, JoinSet},
     time::{self, MissedTickBehavior},
 };
@@ -73,10 +74,10 @@ impl GameHost {
     }
 }
 #[derive(Clone)]
-pub struct HostConsole(Arc<Mutex<GameHost>>);
+pub struct HostConsole(Arc<RwLock<GameHost>>);
 impl HostConsole {
     pub async fn command(&self, command: &str) -> Result<String> {
-        self.0.lock().await.command(None, command, 0)
+        self.0.write().await.command(None, command, 0)
     }
 }
 pub use crate::RuleOptions;
@@ -91,7 +92,7 @@ pub struct WorldSettings {
 }
 
 pub struct RunningHost {
-    state: Arc<Mutex<GameHost>>,
+    state: Arc<RwLock<GameHost>>,
     pub address: SocketAddr,
     pub web_address: Option<SocketAddr>,
     pub fingerprint: [u8; 32],
@@ -158,8 +159,9 @@ impl RunningHost {
             "Hardcore worlds are single-player"
         );
         ensure!(
-            (1..=32).contains(&cfg.capacity),
-            "Capacity must be 1 through 32"
+            (1..=crate::MAX_PLAYERS).contains(&cfg.capacity),
+            "Capacity must be 1 through {}",
+            crate::MAX_PLAYERS
         );
         ensure!(
             !cfg.name.trim().is_empty()
@@ -198,24 +200,10 @@ impl RunningHost {
             .as_deref()
             .map(|url| rustcraft_discovery::registration_secret(&keys.secret, url, &cfg.code));
         let fingerprint = Sha256::digest(&keys.cert).into();
-        let mut server = quinn::ServerConfig::with_single_cert(
-            vec![CertificateDer::from(keys.cert.clone())],
-            PrivatePkcs8KeyDer::from(keys.key).into(),
-        )?;
-        let mut transport = quinn::TransportConfig::default();
-        transport
-            .max_concurrent_bidi_streams(1u8.into())
-            .max_concurrent_uni_streams(0u8.into())
-            // A skin-bearing hello fits in 18 KiB. Later input frames fit in 1 KiB.
-            .stream_receive_window((32 * 1024u32).into())
-            .receive_window((32 * 1024u32).into())
-            .datagram_receive_buffer_size(None)
-            .max_idle_timeout(Some(Duration::from_secs(12).try_into()?));
-        server.transport_config(Arc::new(transport));
-        let endpoint = quinn::Endpoint::server(server, cfg.bind)?;
+        let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key)?;
         let address = endpoint.local_addr()?;
         let (stop, mut stopping) = watch::channel(false);
-        let state = Arc::new(Mutex::new(GameHost {
+        let state = Arc::new(RwLock::new(GameHost {
             operators: Operators::open(&cfg.folder, permissions)?,
             connections: Default::default(),
             save_requested: false,
@@ -256,7 +244,7 @@ impl RunningHost {
                     _ = timer.tick() => {
                         #[cfg(test)]
                         let started = std::time::Instant::now();
-                        let mut state = state.lock().await;
+                        let mut state = state.write().await;
                         if state.stop_requested {
                             break;
                         }
@@ -318,9 +306,9 @@ impl RunningHost {
             if let Some(job) = saving
                 && job.await?.is_ok()
             {
-                state.lock().await.realm.committed();
+                state.write().await.realm.committed();
             }
-            let checkpoint = state.lock().await.realm.checkpoint();
+            let checkpoint = state.read().await.realm.checkpoint();
             tokio::task::spawn_blocking(move || checkpoint.write()).await??;
             Ok(())
         });
@@ -339,10 +327,10 @@ impl RunningHost {
     }
     #[cfg(test)]
     pub(crate) async fn with_realm<T>(&self, f: impl FnOnce(&mut Realm) -> T) -> T {
-        f(&mut self.state.lock().await.realm)
+        f(&mut self.state.write().await.realm)
     }
     pub async fn player_names(&self) -> Vec<String> {
-        self.state.lock().await.operators.player_names()
+        self.state.read().await.operators.player_names()
     }
     pub async fn console(&self, command: &str) -> Result<String> {
         self.console_handle().command(command).await
@@ -397,4 +385,22 @@ async fn register(cfg: Config, cert: Vec<u8>, secret: [u8; 32], occupancy: Arc<A
         }
         time::sleep(Duration::from_secs(10)).await;
     }
+}
+
+fn endpoint(bind: SocketAddr, cert: Vec<u8>, key: Vec<u8>) -> Result<quinn::Endpoint> {
+    let mut server = quinn::ServerConfig::with_single_cert(
+        vec![CertificateDer::from(cert)],
+        PrivatePkcs8KeyDer::from(key).into(),
+    )?;
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .max_concurrent_bidi_streams(1u8.into())
+        .max_concurrent_uni_streams(0u8.into())
+        // A skin-bearing hello fits in 18 KiB. Later input frames fit in 1 KiB.
+        .stream_receive_window((32 * 1024u32).into())
+        .receive_window((32 * 1024u32).into())
+        .datagram_receive_buffer_size(None)
+        .max_idle_timeout(Some(Duration::from_secs(12).try_into()?));
+    server.transport_config(Arc::new(transport));
+    Ok(quinn::Endpoint::server(server, bind)?)
 }

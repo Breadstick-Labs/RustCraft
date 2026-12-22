@@ -61,6 +61,11 @@ impl Desktop {
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
             #[cfg(not(target_arch = "wasm32"))]
+            if self.invite.take().is_some() {
+                self.error.clear();
+                return;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             if self.save_as.is_some() {
                 self.cancel_copy();
                 return;
@@ -285,11 +290,19 @@ impl Desktop {
             self.save_as_menu(ui);
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.invite.is_some() {
+            self.invitation_menu(ui, ctx);
+            return;
+        }
+        let multiplayer = self.online.playing;
+        #[cfg(not(target_arch = "wasm32"))]
+        let multiplayer = multiplayer || self.sharing();
         ui.spacing_mut().item_spacing.y = 4.;
         ui.vertical_centered(|ui| {
             crate::game_app::heading(
                 ui,
-                if self.online.playing {
+                if multiplayer {
                     "Multiplayer menu"
                 } else {
                     "Game paused"
@@ -328,11 +341,15 @@ impl Desktop {
         });
         #[cfg(not(target_arch = "wasm32"))]
         if !self.online.playing {
+            if self.saves.can_retry() && action(ui, "Retry save") {
+                self.save();
+            }
+            self.invitation_menu(ui, ctx);
             ui.columns(2, |columns| {
                 if action(&mut columns[0], "Settings") {
                     self.settings_open = true;
                 }
-                if action(&mut columns[1], "Save As…") {
+                if !self.sharing() && action(&mut columns[1], "Save As…") {
                     self.begin_save_as();
                 }
             });
@@ -349,6 +366,8 @@ impl Desktop {
             }
         } else {
             if action(ui, "Save and return to title") {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.detach_guests();
                 self.saves.leaving = true;
                 self.save();
             }
