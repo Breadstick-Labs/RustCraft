@@ -15,8 +15,9 @@ fn chest_lids_rotate_in_the_world_pass() -> anyhow::Result<()> {
     ] {
         let controls = Controls {
             state: Some(block),
-            pitch: 0.42,
-            yaw: 0.4,
+            pitch: 0.08,
+            yaw: -0.19,
+            zoom: -0.34,
             ..Default::default()
         };
         let mut previous = None;

@@ -674,6 +674,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         )
 }
 pub(crate) mod brewing;
+pub(crate) mod chests;
 mod details;
 mod lush;
 mod models;

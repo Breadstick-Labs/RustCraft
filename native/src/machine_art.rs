@@ -449,7 +449,7 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
 // Build both pieces in texel space, then stretch to the cargo box. The
 // model-local hinge follows the hull during turns, even on curved rails.
 fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
-    use crate::terrain::{MINIATURE, face_index, pack_tile};
+    use crate::terrain::{MINIATURE, chests};
     use glam::{Vec3, vec3};
     let (_, size) = cargo(kind).unwrap();
     let scale = Vec3::from(size) / 14.;
@@ -459,37 +459,28 @@ fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
         Vec3::Y * 0.36
     };
     let transform = |v| center + (v - vec3(8., 7., 8.)) * scale;
-    let mut lid = mesh.len();
-    for (y, height) in [(4., 4.), (11., 3.)] {
-        let start = mesh.len();
-        if y > 8. {
-            lid = start;
+    let mut lid = None;
+    chests::panels(Block::Chest, |panel| {
+        if panel.lid {
+            lid.get_or_insert(mesh.len());
         }
-        cuboid(
-            mesh,
-            [0.; 3],
-            0.,
-            [8., y, 8.],
-            [7., height, 7.],
-            [0.64, 0.42, 0.19],
-        );
-        for (i, v) in mesh[start..].iter_mut().enumerate() {
-            let axis = i / 12;
-            let face = face_index(Block::Chest, axis, (i / 6) % 2 == 1);
-            if axis == 1 && v.pos[1] == 8. {
-                v.color = [0.13, 0.08, 0.055];
-            } else {
-                v.project_face(axis);
-                let tile = crate::textures::chests::tile(
-                    Block::Chest,
-                    if y < 8. && face == 0 { 2 } else { face },
-                );
-                v.tile = pack_tile(tile) | MINIATURE | (511 << 9);
+        for i in [0, 1, 2, 0, 2, 3] {
+            let mut v = Vertex {
+                pos: panel.points[i].map(f32::from),
+                color: panel
+                    .color
+                    .map(|c| c * (1. - 0.115 * f32::from(panel.shade))),
+                tile: u32::MAX,
+            };
+            if panel.tile != 511 {
+                v.project_face(panel.axis);
+                v.tile = panel.tile | MINIATURE | (511 << 9);
             }
             v.pos = transform(Vec3::from(v.pos)).to_array();
+            mesh.push(v);
         }
-    }
-    (lid, transform(vec3(8., 14., 1.)))
+    });
+    (lid.unwrap(), transform(vec3(8., 14., 1.)))
 }
 
 fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {

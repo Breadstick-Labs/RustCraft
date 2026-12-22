@@ -446,11 +446,17 @@ impl<S> Simulation<S> {
             observers.clone().map(|(key, _)| &self.explorers[key]),
         );
         elixirs.launch = p.player.launch_velocity();
+        let mut open_chests = Vec::new();
+        for chest in std::iter::once(&explorer)
+            .chain(observers.clone().map(|(key, _)| &self.explorers[key]))
+            .filter_map(|actor| layer.life.open_chest(actor))
+        {
+            if !open_chests.contains(&chest) {
+                open_chests.push(chest);
+            }
+        }
         Ok(Frame {
-            open_chests: std::iter::once(&explorer)
-                .chain(observers.clone().map(|(key, _)| &self.explorers[key]))
-                .filter_map(|actor| layer.life.open_chest(actor))
-                .collect(),
+            open_chests,
             elixirs,
             brewing: layer.life.brewing_view(&explorer, p.player.feet),
             fish: layer.life.fish_view(p.player.feet, &entities),
