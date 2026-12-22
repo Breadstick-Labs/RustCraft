@@ -51,7 +51,7 @@ Top view, water travels to the right
 
 Keep wire and torches outside the flood. A sign can stop the water. For a longer run, **lower the floor under the last flowing block**. The water falls one block and can spread another seven. If the stream turns early, look for a nearer hole in the floor. Equal routes can split the flow.
 
-A loose item sinks in still water. Moving water carries it along the bottom and can push it over the shallow lip onto dry ground. Placed walls stay put. Unsupported sand and gravel fall to the bottom.
+A loose item floats in still water, resting just below the waterline with its top above the surface. Moving water carries it along the bottom and can push it over the shallow lip onto dry ground. Placed walls stay put. Unsupported sand and gravel fall to the bottom.
 
 ## Harvest stalks with a stream
 

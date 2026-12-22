@@ -7,6 +7,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const DROP_DELAY: u32 = 10;
 const TOSS_DELAY: u32 = 40;
+// Still-water flotation: a drop floats with its bottom center a draft
+// below the waterline; LIFT nudges it back inside the rest band.
+const BUOY_LIFT: f32 = 0.02;
+const BUOY_DRAFT: f32 = 0.15;
+const BUOY_BAND: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 struct Motion {
@@ -65,14 +70,42 @@ impl Motions {
         let mut motion = self.0.get(&item.id).copied().unwrap_or_default();
         let descending = motion.velocity[1] < 0.;
         let v = &mut motion.velocity;
-        // Loose stacks sink in still water. A running stream accelerates
-        // them even along the floor, including the last shallow cell.
+        // Loose stacks float up through still water; a running stream
+        // accelerates them even along the floor, including the last
+        // shallow cell.
         let current = w.water_current(item.at, 0.25);
         if let Some(flow) = current {
             for axis in 0..3 {
                 v[axis] += flow[axis] * 0.014;
             }
-            v[1] = (v[1] - 0.02).max(-0.9);
+            if flow == [0.; 3] {
+                let at = item.at;
+                let [x, y, z] = at.map(|c| c.floor() as i32);
+                let above = w.get(x, y + 1, z);
+                if above == Block::Water {
+                    // A full source overhead keeps the waterline well above
+                    // the rest band, so deep still water always lifts.
+                    v[1] += BUOY_LIFT;
+                } else {
+                    // Sample the waterline from the cell above when it holds
+                    // water, otherwise from the drop's own cell.
+                    let surface = if above.water_level().is_some() {
+                        w.water_surface([at[0], (y + 1) as f32, at[2]])
+                    } else {
+                        w.water_surface([at[0], y as f32, at[2]])
+                    };
+                    let dy = surface - BUOY_DRAFT - at[1];
+                    if dy > BUOY_BAND {
+                        v[1] += BUOY_LIFT;
+                    } else if dy < -BUOY_BAND {
+                        v[1] = (v[1] - 0.02).max(-0.9);
+                    } else {
+                        v[1] = 0.;
+                    }
+                }
+            } else {
+                v[1] = (v[1] - 0.02).max(-0.9);
+            }
         } else {
             v[1] = (v[1] - 0.04).max(-0.9);
         }
@@ -346,5 +379,101 @@ mod tests {
                 )
             );
         }
+    }
+
+    fn pool() -> (World, Life) {
+        let mut w = World::new(64);
+        // The same clean box the irrigation channel carves, filled with a
+        // two-deep still pool under the 112 bank.
+        for x in 10..=21 {
+            for z in -1..=1 {
+                for y in 109..=113 {
+                    let wall = y == 109 || (y == 110 && (z != 0 || x == 11 || x == 20));
+                    w.set(x, y, z, if wall { Block::Stone } else { Block::Air });
+                }
+            }
+        }
+        for x in 12..=19 {
+            w.set(x, 110, 0, Block::Water);
+            w.set(x, 111, 0, Block::Water);
+        }
+        (w, Life::default())
+    }
+
+    fn advance_ticks(life: &mut Life, w: &mut World, index: usize, ticks: usize) {
+        let drop = &mut life.entities[index];
+        for _ in 0..ticks {
+            drop.age += 1;
+            life.pickups.advance(w, drop);
+        }
+    }
+
+    #[test]
+    fn still_water_lifts_a_drop_gradually_and_rests_it_at_the_draft() {
+        let (mut w, mut life) = pool();
+        life.drop_stack([15.5, 110., 0.5], Stack::one(4));
+        let start = life.entities[0].at[1];
+        advance_ticks(&mut life, &mut w, 0, 1);
+        // One tick of lift from rest is a gradual nudge, never a teleport.
+        let rise = life.entities[0].at[1] - start;
+        assert!(rise > 0. && rise < 0.1);
+        advance_ticks(&mut life, &mut w, 0, 199);
+        // The waterline of the two-deep pool sits at 111 + 228/256 and the
+        // resting bottom center drafts below it, inside the acceptance band.
+        let at = life.entities[0].at[1];
+        assert!(at > start);
+        assert!((111.6..=112.1).contains(&at));
+        // A resting stack keeps no motion record at all.
+        assert!(life.pickups.0.is_empty());
+        // At rest the coordinates stay bit-identical and no motion lingers.
+        let rest = life.entities[0].at;
+        advance_ticks(&mut life, &mut w, 0, 100);
+        assert_eq!(life.entities[0].at, rest);
+        assert!(life.pickups.0.is_empty());
+    }
+
+    #[test]
+    fn a_drop_entering_from_air_rises_back_to_the_surface() {
+        let (mut w, mut life) = pool();
+        for y in 114..=120 {
+            w.set(15, y, 0, Block::Air);
+        }
+        life.drop_stack([15.5, 118., 0.5], Stack::one(4));
+        // Track the lowest point over the same 200 ticks: the drop sinks
+        // past its resting draft before buoyancy lifts it back.
+        let mut lowest = f32::INFINITY;
+        for _ in 0..200 {
+            advance_ticks(&mut life, &mut w, 0, 1);
+            lowest = lowest.min(life.entities[0].at[1]);
+        }
+        let at = life.entities[0].at[1];
+        // It sank below the draft and rose back into the acceptance band.
+        assert!(lowest < at);
+        assert!((111.6..=112.1).contains(&at));
+        assert!(life.pickups.0.is_empty());
+        let rest = life.entities[0].at;
+        advance_ticks(&mut life, &mut w, 0, 100);
+        assert_eq!(life.entities[0].at, rest);
+        assert!(life.pickups.0.is_empty());
+    }
+
+    #[test]
+    fn a_submerged_obstruction_holds_the_box_against_its_underside() {
+        let (mut w, mut life) = pool();
+        // A submerged waterlogged upper slab: its solid underside at 110.5
+        // stops the lifting box.
+        w.set(15, 110, 0, Block::WetUpperSlab);
+        life.drop_stack([15.5, 110., 0.5], Stack::one(4));
+        for _ in 0..200 {
+            advance_ticks(&mut life, &mut w, 0, 1);
+            // The quarter-block box never enters the submerged slab.
+            assert!(life.entities[0].at[1] + 0.25 <= 110.5 + 1e-3);
+        }
+        let at = life.entities[0].at[1];
+        // The stack rose off the floor and still touches the underside.
+        assert!(at > 110.1);
+        assert!(at + 0.25 >= 110.5 - 1e-3);
+        // It stays wet below the slab, so buoyancy keeps holding it up.
+        assert!(w.medium([15.5, at, 0.5]).is_water());
     }
 }

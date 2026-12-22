@@ -497,7 +497,7 @@ fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
 }
 
 #[test]
-fn a_loose_stack_sinks_in_a_pool_and_a_falling_block_settles_at_the_bottom() {
+fn a_loose_stack_floats_in_a_still_pool_and_a_falling_block_settles_at_the_bottom() {
     let (mut w, mut life) = channel();
     for x in 12..=19 {
         for y in 110..=111 {
@@ -513,7 +513,12 @@ fn a_loose_stack_sinks_in_a_pool_and_a_falling_block_settles_at_the_bottom() {
     life.drop_stack([15.5, 112., 0.5], Stack::one(4));
     life.change(&mut w, [17, 112, 0], Block::Gravel);
     advance(&mut life, &mut w, 60);
-    assert_eq!(drops(&life, 4), [[15.5, 110., 0.5]]);
+    let stacks = drops(&life, 4);
+    assert_eq!(stacks.len(), 1);
+    let [x, y, z] = stacks[0];
+    assert_eq!((x, z), (15.5, 0.5));
+    // Still water floats the stack near the waterline, not on the floor.
+    assert!((111.6..=112.1).contains(&y));
     assert_eq!(w.get(17, 110, 0), Block::Gravel);
     assert!(drops(&life, 13).is_empty());
 }
