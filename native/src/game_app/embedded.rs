@@ -44,6 +44,13 @@ impl Desktop {
                 break;
             }
         }
+        self.preview_feet = if self.menu == Menu::Play && self.elapsed > 1e-7 {
+            self.embedded.as_ref().and_then(|driver| {
+                driver.preview_feet(&mut self.world, self.player, &self.explorer)
+            })
+        } else {
+            None
+        };
         if self.saves.due() {
             self.save();
         }
@@ -244,6 +251,9 @@ fn compare_local_ticks() -> anyhow::Result<()> {
                     for _ in 0..ticks(&mut elapsed, 1. / fps as f32) {
                         slot.state(&mut world, &mut life, &mut player, &mut actor)
                             .advance(driver);
+                    }
+                    if elapsed > 1e-7 {
+                        std::hint::black_box(driver.preview_feet(&mut world, player, &actor));
                     }
                 } else {
                     elapsed += 1. / fps as f32;

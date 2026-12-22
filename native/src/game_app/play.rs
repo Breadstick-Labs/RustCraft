@@ -157,6 +157,7 @@ impl Desktop {
         }
         self.menu = Menu::Paused;
         self.previous_feet = None;
+        self.preview_feet = None;
         self.palette.cancel_drag();
         self.input.cancel_use();
         self.capture(ctx, false);

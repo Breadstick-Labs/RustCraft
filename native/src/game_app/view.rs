@@ -98,6 +98,16 @@ fn camera_offset(previous: [f32; 3], current: [f32; 3], elapsed: f32) -> glam::V
     step * ((elapsed * PHYSICS_HZ).clamp(0., 1.) - 1.)
 }
 
+// The owner has already run every complete tick. Show the fraction
+// of the next stride on the same clock, without changing gameplay.
+fn preview_offset(current: [f32; 3], next: [f32; 3], elapsed: f32) -> glam::Vec3 {
+    let step = glam::Vec3::from(next) - glam::Vec3::from(current);
+    if step.length_squared() >= 1. {
+        return glam::Vec3::ZERO;
+    }
+    step * (elapsed / rustcraft_net::TICK_DURATION.as_secs_f32()).clamp(0., 1.)
+}
+
 // The actor mesh is uploaded on a world tick. The solo player can take
 // several physics steps between uploads. Apply only the displacement since
 // that mesh, plus the render adjustment shared with the eye.
@@ -127,6 +137,61 @@ fn the_camera_and_local_mesh_share_each_physics_sample_and_host_correction() {
             prediction
         );
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn the_first_walk_frame_moves_the_view_at_every_tick_phase() -> anyhow::Result<()> {
+    use crate::slots::Slot;
+    use glam::Vec3;
+    use rustcraft_net::Input;
+    use rustcraft_voxel::Block;
+    let root = tempfile::tempdir()?;
+    let (mut slot, mut world) = Slot::create(root.path(), "Preview".into(), 77)?;
+    let mut actor = slot.info.explorer.clone();
+    let mut life = slot.info.life.clone();
+    let mut player = slot.info.player;
+    player.feet = [0.5, 117., 0.5];
+    for x in -1..=1 {
+        for z in -1..=1 {
+            world.set(x, 116, z, Block::Stone);
+            for y in 117..=120 {
+                world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    let mut driver = slot.attach(&mut world, &mut life, &mut player, &mut actor)?;
+    let start = player;
+    for fps in [30, 60, 144] {
+        let mut elapsed = 0.;
+        for _ in 0..fps {
+            // Try the first press at each possible alignment with a 20 Hz tick.
+            player = start;
+            driver.suspend();
+            driver.submit(Input {
+                movement: [0, 1],
+                ..Input::default()
+            })?;
+            let next = driver.preview_feet(&mut world, player, &actor).unwrap();
+            let steps = super::embedded::ticks(&mut elapsed, 1. / fps as f32);
+            let eye = if steps == 0 {
+                let offset = preview_offset(player.feet, next, elapsed);
+                assert_eq!(player.feet, start.feet);
+                Vec3::from(player.feet) + offset
+            } else {
+                slot.state(&mut world, &mut life, &mut player, &mut actor)
+                    .advance(&mut driver);
+                assert_eq!(player.feet, next);
+                Vec3::from(player.feet)
+            };
+            assert!(
+                eye.x != start.feet[0] || eye.z != start.feet[2],
+                "no motion at {fps} Hz"
+            );
+        }
+    }
+    assert_eq!(preview_offset(start.feet, [0.; 3], 0.025), Vec3::ZERO);
+    Ok(())
 }
 
 #[test]
@@ -219,6 +284,7 @@ impl Desktop {
         self.lids = Default::default();
         self.audio.reset_masons();
         self.previous_feet = None;
+        self.preview_feet = None;
         self.remote = Default::default();
         self.stride = Default::default();
         self.equip = Default::default();
@@ -369,6 +435,13 @@ impl Desktop {
         }
         let offset = if self.online.playing {
             self.remote.offset
+        } else if self.menu == Menu::Play
+            && self.embedded.is_some()
+            && self.explorer.mount.is_none()
+        {
+            self.preview_feet.map_or(glam::Vec3::ZERO, |next| {
+                preview_offset(self.player.feet, next, self.elapsed)
+            })
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
         {
