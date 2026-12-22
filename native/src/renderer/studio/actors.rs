@@ -1,13 +1,17 @@
 //! Model catalog shared by the interactive bench, batch previews and shot scripts.
 //! Render snapshot bodies and the End encounter through their in-world paths.
 //! Inventory art can look different from the in-world model.
+#[cfg(not(target_arch = "wasm32"))]
 mod bench;
+#[cfg(not(target_arch = "wasm32"))]
 mod display;
 mod fish;
 mod horse;
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) use bench::Workbench;
+#[cfg(not(target_arch = "wasm32"))]
 use display::Display;
 use rustcraft_survival::{
     dragon::Dragon,
@@ -558,6 +562,7 @@ impl Actor {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn listing() -> serde_json::Value {
     use serde_json::json;
     let mut mobs = Vec::new();
@@ -611,6 +616,7 @@ pub(super) fn listing() -> serde_json::Value {
     json!({"format":1,"size":display::SIZE,"frames":display::FRAMES,"fps":20,"mobs":mobs,"projectiles":projectiles})
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn save(stage: &mut Stage, display: Display, path: &Path) -> Result<()> {
     ensure!(
         path.extension()
@@ -625,6 +631,7 @@ fn save(stage: &mut Stage, display: Display, path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn preview(
     config: &WgpuConfiguration,
     art: &Art,

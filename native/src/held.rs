@@ -3,7 +3,7 @@
 mod model;
 #[cfg(test)]
 mod stonecutter;
-#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+#[cfg(feature = "item-studio")]
 pub(crate) use model::append as inspect_model;
 
 use crate::terrain::Vertex;

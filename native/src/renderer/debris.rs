@@ -166,7 +166,7 @@ impl Burst {
         }
     }
 
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     pub(super) fn capture_bytes(&self) -> (u64, u64) {
         // All live fragments can be visible together immediately after a break.
         let retained =

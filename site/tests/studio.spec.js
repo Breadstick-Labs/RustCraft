@@ -1,0 +1,260 @@
+import { test, expect } from '@playwright/test'
+import { existsSync, readFileSync } from 'node:fs'
+import sharp from 'sharp'
+
+const live = process.env.RUSTCRAFT_TEST_URL
+const bundled = live || existsSync('dist/studio/engine/studio_bg.wasm')
+const tiny = readFileSync('../scripts/check-studio.ps1', 'utf8').match(/film 1\r?\nfps 24\r?\nsize 320 180\r?\nstart 2[\s\S]*?at 3 break 0 0 0 Log/)[0]
+test.use({ launchOptions: { args: [
+  '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
+  ...(process.platform === 'linux' ? ['--use-angle=swiftshader', '--enable-features=Vulkan,SkiaGraphite',
+    '--enable-skia-graphite', '--skia-graphite-backend=dawn-vulkan'] : []),
+] } })
+test.beforeEach(async ({ page }) => {
+  test.setTimeout(180000)
+  page.on('pageerror', e => console.error(e.message))
+})
+
+test('Studio is optional and isolated from the player', async ({ page }) => {
+  const requests = []
+  page.on('request', r => { if (new URL(r.url()).pathname.startsWith('/studio/')) requests.push(r.url()) })
+  await page.goto('/')
+  await expect(page.locator('#studio a[href="/studio/"]')).toHaveCount(bundled ? 1 : 0)
+  if (live || existsSync('dist/play/index.html')) await page.goto('/play/')
+  expect(requests).toEqual([])
+  if (!live) expect(existsSync('dist/play/engine/studio')).toBe(false)
+})
+
+test.describe('Browser Studio', () => {
+  test.skip(!bundled, 'No Studio bundle in a site-only build')
+  const ready = page => expect(page.locator('#png')).toBeEnabled({ timeout: 90000 })
+  const pixels = page => page.locator('canvas').evaluate(c => c.toDataURL())
+  async function seek(page, n) {
+    await page.locator('#seek').evaluate((el, frame) => {
+      el.value = frame
+      el.dispatchEvent(new Event('input'))
+    }, n)
+    await ready(page)
+  }
+  async function open(page, source = tiny) {
+    await page.locator('#file').setInputFiles({ name: 'test.shot', mimeType: 'text/plain', buffer: Buffer.from(source) })
+    await expect(page.locator('#source')).toHaveValue(source.replaceAll('\r', ''))
+    await ready(page)
+  }
+  async function download(page, button) {
+    const event = page.waitForEvent('download', { timeout: 90000 })
+    await page.locator(button).click()
+    const file = await event
+    return readFileSync(await file.path())
+  }
+
+  test('change the Bench camera, reset, preserve invalid drafts and retry WebGPU', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true }))
+    await page.goto('/studio/')
+    await expect(page.locator('#status')).toContainText('WebGPU', { timeout: 30000 })
+    const editor = page.locator('#source')
+    const bench = await editor.inputValue()
+    expect(bench).toContain('smooth 2,2,4')
+    expect((await download(page, '#save')).toString()).toBe(bench)
+    await page.evaluate(() => { delete navigator.gpu })
+    await page.locator('#retry').click()
+    await ready(page)
+    await seek(page, 48)
+    const original = await pixels(page)
+    await editor.fill(bench.replace('smooth 2,2,4', 'smooth 4,2,4'))
+    await expect(page.locator('#png')).toBeDisabled()
+    await editor.press('Control+Enter')
+    await ready(page)
+    expect(await pixels(page) !== original).toBe(true)
+    page.once('dialog', dialog => dialog.accept())
+    await page.locator('#reset').click()
+    await ready(page)
+    expect(await pixels(page) === original).toBe(true)
+    for (const line of ['bad_command', 'at 18 pack autumn instant']) {
+      const draft = bench + line
+      await editor.fill(draft)
+      await page.locator('#apply').click()
+      await expect(page.locator('#status')).toContainText(line.includes('autumn') ? /line 10.*autumn.*desktop/ : /line 10/)
+      page.once('dialog', dialog => dialog.dismiss())
+      await page.selectOption('#examples', { label: 'Gallery' })
+      await expect(editor).toHaveValue(draft)
+      expect((await download(page, '#save')).toString()).toBe(draft)
+    }
+    await page.setViewportSize({ width: 375, height: 780 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+    expect((await page.locator('#seek').boundingBox()).width).toBeGreaterThan(280)
+  })
+
+  test('rotate, prepare, step, loop and download a timed video matching the PNGs', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await open(page)
+    const references = []
+    for (let i = 0; i < 6; i++) {
+      await seek(page, i)
+      references.push((await download(page, '#png')).toString('base64'))
+    }
+    await page.locator('#next').click()
+    await ready(page)
+    await expect(page.locator('#seek')).toHaveValue('0')
+    await page.locator('#prepare').click()
+    await expect(page.locator('#mode')).toHaveText('Prepared', { timeout: 90000 })
+    await page.locator('#prev').click()
+    await ready(page)
+    await expect(page.locator('#seek')).toHaveValue('5')
+    await page.locator('#play').click()
+    await expect(page.locator('#seek')).not.toHaveValue('5')
+    await page.locator('#play').click()
+    await seek(page, 1)
+    expect((await download(page, '#png')).toString('base64') === references[1]).toBe(true)
+    const video = await download(page, '#video')
+    const decoded = await page.evaluate(async ({ data, references }) => {
+      const { Input, ALL_FORMATS, BufferSource, VideoSampleSink } = await import('/studio/mediabunny.mjs')
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(bytes) })
+      const track = await input.getPrimaryVideoTrack()
+      const sink = new VideoSampleSink(track)
+      const ctx = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true })
+      const pixels = () => ctx.getImageData(0, 0, 320, 180).data
+      const errors = []
+      for await (const sample of sink.samples()) {
+        sample.draw(ctx, 0, 0)
+        sample.close()
+        const actual = pixels()
+        const png = Uint8Array.from(atob(references[errors.length]), c => c.charCodeAt(0))
+        const image = await createImageBitmap(new Blob([png], { type: 'image/png' }))
+        ctx.drawImage(image, 0, 0)
+        image.close()
+        errors.push(pixels().reduce((sum, n, i) => sum + Math.abs(n - actual[i]), 0) / actual.length)
+      }
+      return { duration: await input.computeDuration(), errors }
+    }, { data: video.toString('base64'), references })
+    expect(decoded.duration).toBeCloseTo(.25, 2)
+    expect(decoded.errors).toHaveLength(6)
+    expect(Math.max(...decoded.errors)).toBeLessThan(8)
+    await open(page, tiny.replace('320 180', '1920 1080'))
+    await expect(page.locator('#mode')).toHaveText('On demand')
+    expect((await download(page, '#save')).toString()).toContain('size 1920 1080')
+    expect(await sharp(await download(page, '#png')).metadata()).toMatchObject({ width: 640, height: 360 })
+    const webm = await download(page, '#video')
+    expect(await page.evaluate(async data => {
+      const v = document.createElement('video')
+      v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: 'video/webm' }))
+      await new Promise((ok, fail) => { v.onloadedmetadata = ok; v.onerror = fail })
+      return [v.videoWidth, v.videoHeight]
+    }, webm.toString('base64'))).toEqual([640, 360])
+  })
+
+  test('jump across a rotated cut, scrub quickly and handle the cache limit', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    const film = tiny + `
+shot Meadow 2
+world 73 8 95 8 1
+stage meadow 6 6
+camera 0,2,4 | 0,1,0 | 60`
+    await open(page, film)
+    const shots = page.locator('#shots')
+    await shots.selectOption({ label: 'Meadow' })
+    await ready(page)
+    await expect(page.locator('#seek')).toHaveValue('4')
+    const meadow = await pixels(page)
+    await shots.selectOption({ label: 'Timber' })
+    await ready(page)
+    await expect(page.locator('#seek')).toHaveValue('6')
+    expect(await pixels(page) !== meadow).toBe(true)
+    await page.locator('#seek').evaluate(el => {
+      for (const index of [1, 0, 5, 4]) {
+        el.value = index
+        el.dispatchEvent(new Event('input'))
+      }
+    })
+    await ready(page)
+    expect(await pixels(page) === meadow).toBe(true)
+    await page.evaluate(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob
+      HTMLCanvasElement.prototype.toBlob = function (done) {
+        toBlob.call(this, blob => done(Object.defineProperty(blob, 'size', { value: 70 * 1024 * 1024 })))
+      }
+    })
+    await page.locator('#prepare').click()
+    await expect(page.locator('#status')).toContainText('128 MiB', { timeout: 60000 })
+    await expect(page.locator('#mode')).toHaveText('On demand')
+    await expect.poll(() => page.evaluate(async () => (await indexedDB.databases())
+      .some(db => db.name.startsWith('rustcraft-studio-preview-')))).toBe(false)
+    await seek(page, 6)
+    await expect(shots).toHaveValue('6')
+    await expect(page.locator('#examples')).toHaveValue('')
+    await page.locator('#file').setInputFiles({ name: 'invalid.shot', mimeType: 'text/plain', buffer: Buffer.from([255]) })
+    await expect(page.locator('#status')).toContainText('Could not open script')
+    await expect(page.locator('#source')).toHaveValue(film.replaceAll('\r', ''))
+  })
+
+  test('cancel and recover from storage and encoder failures without losing the draft', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    const bench = await page.locator('#source').inputValue()
+    for (const action of ['prepare', 'video']) {
+      await page.locator('#' + action).click()
+      await page.locator('#cancel').click()
+      await expect(page.locator('#status')).toHaveText('Cancelled')
+      await ready(page)
+    }
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.add = () => { throw new DOMException('Storage full', 'QuotaExceededError') }
+      VideoEncoder.prototype.configure = () => { throw Error('Encoder unavailable') }
+    })
+    await page.locator('#prepare').click()
+    await expect(page.locator('#status')).toContainText('Storage full', { timeout: 60000 })
+    await page.locator('#video').click()
+    await expect(page.locator('#status')).toContainText('Encoder unavailable')
+    await page.evaluate(() => { window.VideoEncoder = undefined })
+    await page.locator('#apply').click()
+    await ready(page)
+    await expect(page.locator('#codec')).toContainText('unavailable')
+    await expect(page.locator('#video')).toBeDisabled()
+    expect((await download(page, '#save')).toString()).toBe(bench)
+    await page.locator('#next').click()
+    await ready(page)
+  })
+
+  test('two tabs keep independent prepared frames and leave game saves alone', async ({ page, context }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await page.evaluate(async () => {
+      const request = indexedDB.open('rustcraft')
+      request.onupgradeneeded = () => request.result.createObjectStore('test')
+      await new Promise((ok, fail) => {
+        request.onsuccess = () => {
+          const tx = request.result.transaction('test', 'readwrite')
+          tx.objectStore('test').put('untouched', 1)
+          tx.oncomplete = ok
+          tx.onabort = fail
+        }
+      })
+    })
+    for (const tab of [page, await context.newPage()]) {
+      if (tab !== page) await tab.goto('/studio/')
+      await ready(tab)
+      await open(tab)
+      await tab.locator('#prepare').click()
+      await expect(tab.locator('#mode')).toHaveText('Prepared', { timeout: 90000 })
+    }
+    const names = () => page.evaluate(async () => (await indexedDB.databases())
+      .map(d => d.name).filter(n => n.startsWith('rustcraft-studio-preview-')))
+    expect(await names()).toHaveLength(2)
+    await page.locator('#source').fill(tiny + '\n// draft')
+    await expect.poll(names).toHaveLength(1)
+    await expect(page.locator('#mode')).toHaveText('On demand')
+    const other = context.pages()[1]
+    await seek(other, 4)
+    await expect(other.locator('#mode')).toHaveText('Prepared')
+    expect(await page.evaluate(() => new Promise(resolve => {
+      const db = indexedDB.open('rustcraft')
+      db.onsuccess = () => {
+        const read = db.result.transaction('test').objectStore('test').get(1)
+        read.onsuccess = () => resolve(read.result)
+      }
+    }))).toBe('untouched')
+  })
+})

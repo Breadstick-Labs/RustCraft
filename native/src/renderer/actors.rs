@@ -1,7 +1,7 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
 mod bees;
-#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+#[cfg(feature = "item-studio")]
 mod capture;
 mod collections;
 mod contours;
@@ -247,9 +247,9 @@ pub(super) struct Actors {
     horse_blend: f32,
     // A staged shoot advances exactly once per output frame. Keep model
     // submission in first-appearance order for coincident surfaces.
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     capture_order: Option<Vec<CreatureModel>>,
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     capture: capture::Cast,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
@@ -321,9 +321,9 @@ impl Actors {
             gait: std::array::from_fn(|_| Gait::default()),
             sampled: Instant::now(),
             horse_blend: 1.,
-            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            #[cfg(feature = "item-studio")]
             capture_order: None,
-            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            #[cfg(feature = "item-studio")]
             capture: Default::default(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
@@ -348,13 +348,13 @@ impl Actors {
         self.gait[MAX_PEERS].feet
     }
 
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     pub(super) fn begin_capture(&mut self) {
         self.capture_order = Some(Vec::new());
     }
 
     pub fn interpolation(&self) -> f32 {
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         if self.capture_order.is_some() {
             return 1.;
         }
@@ -467,9 +467,9 @@ impl Actors {
         frame: &ActorFrame<'_>,
     ) {
         let blend = self.interpolation();
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         let staged = self.capture_order.is_some();
-        #[cfg(not(all(feature = "item-studio", not(target_arch = "wasm32"))))]
+        #[cfg(not(feature = "item-studio"))]
         let staged = false;
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
             let local = peer.name.is_empty();
@@ -663,7 +663,7 @@ impl Actors {
     }
 
     fn herd(&mut self, device: &wgpu::Device, key: CreatureModel) -> &mut Herd {
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         if let Some(order) = &mut self.capture_order
             && !self.creature_models.contains_key(&key)
         {
@@ -807,7 +807,7 @@ impl Actors {
         self.creature_models.retain(|key, herd| {
             !key.custom_dye() || !herd.instances.is_empty() || self.contours.needs(key)
         });
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         if let Some(order) = &mut self.capture_order {
             order.retain(|key| self.creature_models.contains_key(key));
         }
@@ -834,7 +834,7 @@ impl Actors {
         pass.set_pipeline(&pipelines.creatures);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
         self.draw_herds(pass);
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         if self.capture_order.is_some() {
             self.capture.draw(pass, pipelines);
         }
@@ -880,9 +880,9 @@ impl Actors {
                 draw(herd);
             }
         };
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         let order = self.capture_order.as_deref();
-        #[cfg(not(all(feature = "item-studio", not(target_arch = "wasm32"))))]
+        #[cfg(not(feature = "item-studio"))]
         let order: Option<&[CreatureModel]> = None;
         if let Some(keys) = order {
             for key in keys {
@@ -918,7 +918,7 @@ impl Actors {
             self.boards.invalidate();
             self.contours = Default::default();
             self.creature_models.clear();
-            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            #[cfg(feature = "item-studio")]
             if let Some(order) = &mut self.capture_order {
                 order.clear();
             }
@@ -926,7 +926,7 @@ impl Actors {
     }
 
     pub fn clear(&mut self) {
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        #[cfg(feature = "item-studio")]
         if let Some(order) = &mut self.capture_order {
             order.clear();
             self.capture = Default::default();

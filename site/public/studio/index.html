@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1421">
+  <title>Studio · RustCraft</title>
+  <link rel="icon" href="/studio.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="./studio.css">
+  <script type="module" src="./studio.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell row">
+      <a href="/" class="brand row" aria-label="RustCraft home">
+        <img src="/icon.png" width="42" height="42" alt="">
+        <img src="/wordmark.svg" width="148" height="26" alt="RustCraft">
+      </a>
+      <h1 class="eyebrow">Studio</h1>
+      <nav class="row"><a href="{{scriptGuide}}" target="_blank" rel="noopener">Script guide ↗</a><a href="/#studio">Desktop Studio</a></nav>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="row tools">
+      <label for="examples" class="eyebrow">Examples</label>
+      <select id="examples" disabled><option>Loading…</option></select>
+      <button id="reset" disabled>Reset</button>
+      <span class="spacer"></span>
+      <input id="file" type="file" accept=".shot" hidden>
+      <button id="open">Open .shot</button>
+      <button id="save">Download .shot</button>
+    </div>
+    <div class="workspace">
+      <section class="panel editor" aria-label="Editor">
+        <div class="row bar">
+          <label for="source" class="eyebrow">Script</label>
+          <span id="name"></span>
+          <button class="button primary" id="apply" title="Ctrl or ⌘ + Enter">Apply</button>
+        </div>
+        <textarea id="source" aria-describedby="hint" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+        <p id="hint">Change <code>smooth 2,2,4</code> to <code>smooth 4,2,4</code> in Bench. Apply with Ctrl or ⌘ + Enter and scrub toward the end.</p>
+      </section>
+      <section class="panel monitor" aria-label="Preview">
+        <div class="row bar"><h2 class="eyebrow">Preview</h2><span id="spec"></span></div>
+        <div class="screen">
+          <canvas hidden aria-label="Rendered shot"></canvas>
+          <p id="empty">Loading Studio…</p>
+        </div>
+        <div class="row bar">
+          <span id="mode">On demand</span>
+          <span class="spacer"></span>
+          <button id="png" disabled>Save PNG</button>
+          <button id="video" disabled>Save WebM</button>
+        </div>
+      </section>
+    </div>
+    <section class="panel studio-timeline" aria-label="Timeline">
+      <div class="row">
+        <button id="prev" aria-label="Previous frame" disabled>|◀︎</button>
+        <button id="play" class="button primary" disabled>Play</button>
+        <button id="next" aria-label="Next frame" disabled>▶︎|</button>
+        <select id="shots" aria-label="Jump to shot" disabled></select>
+        <output id="position" for="seek"></output>
+        <span class="spacer"></span>
+        <button id="prepare" disabled>Prepare playback</button>
+        <button id="cancel" hidden>Cancel</button>
+      </div>
+      <input type="range" min="0" max="0" value="0" id="seek" aria-label="Output frame" disabled>
+      <div class="row">
+        <progress hidden></progress>
+        <span id="status" role="status">Starting the renderer…</span>
+        <button id="retry" hidden>Retry</button>
+      </div>
+    </section>
+    <p class="note">Preview exports keep the longer side at 640 pixels or less. Video is silent. <span id="codec"></span>
+      Download your script before leaving. Drafts stay in this tab.</p>
+    <noscript>Enable JavaScript to run Studio.</noscript>
+  </main>
+</body>
+</html>

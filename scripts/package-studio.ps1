@@ -32,7 +32,7 @@ try {
     $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery', 'flight',
         'breakwater', 'lantern-loom', 'swatches') | ForEach-Object { "examples/shots/$_.shot" }
     $guides = @('docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
-        'docs/studio-agents.md', 'docs/studio-roadmap.md')
+        'docs/studio-agents.md', 'docs/studio-roadmap.md', 'docs/browser-studio.md')
     # Include the actor and farming guides linked by this workbench version.
     $workbench = Get-Content -Raw -LiteralPath 'docs/item-studio.md'
     foreach ($article in 'villagers.md', 'horse-care.md', 'farming.md') {
@@ -60,6 +60,7 @@ try {
     # creator guides, actor notes and editable examples available offline.
     $revision = if ($env:RUSTCRAFT_BUILD_SHA) { $env:RUSTCRAFT_BUILD_SHA } else { "v$version" }
     $online = @{
+        'docs/browser-studio.md' = @('delivery.md')
         'docs/studio-video.md' = @('../native/src/renderer/studio/cinema/circuits.rs',
             '../native/src/renderer/studio/cinema/circuits/tests.rs')
         'docs/villagers.md' = @('millwater.md')

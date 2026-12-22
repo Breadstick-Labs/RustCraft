@@ -103,7 +103,7 @@ impl Renderer {
         }
     }
 
-    pub fn image(
+    pub async fn image(
         &mut self,
         scene: &Scene,
         film: &Script,
@@ -114,16 +114,20 @@ impl Renderer {
         let blend = shot
             .packs
             .resolve(frame.local, &self.current, &film.palettes)?;
-        let mut pixels = self.expose(scene, shot, frame, blend.first, true, check)?;
+        let mut pixels = self
+            .expose(scene, shot, frame, blend.first, true, check)
+            .await?;
         if let Some((next, wipe)) = blend.next {
             let rebuild = self.active.look != next.look;
-            let target = self.expose(scene, shot, frame, next, rebuild, check)?;
+            let target = self
+                .expose(scene, shot, frame, next, rebuild, check)
+                .await?;
             wipe.apply(&mut pixels, &target);
         }
         Ok(pixels)
     }
 
-    fn expose(
+    async fn expose(
         &mut self,
         scene: &Scene,
         shot: &Shot,
@@ -155,13 +159,13 @@ impl Renderer {
         // Each sample contributes at most 4 × 255. Keep the common case
         // small, then widen before the sum (including rounding) can overflow.
         if frame.cameras.len() <= 64 {
-            self.resolve::<u16>(scene, shot, frame, check)
+            self.resolve::<u16>(scene, shot, frame, check).await
         } else {
-            self.resolve::<u64>(scene, shot, frame, check)
+            self.resolve::<u64>(scene, shot, frame, check).await
         }
     }
 
-    fn resolve<T>(
+    async fn resolve<T>(
         &mut self,
         scene: &Scene,
         shot: &Shot,
@@ -176,7 +180,7 @@ impl Renderer {
         let mut sum = vec![T::from(0); (w * h * 4) as usize];
         for &camera in &frame.cameras {
             check()?;
-            self.draw(scene, shot, camera)?;
+            self.draw(scene, shot, camera).await?;
             self.film.expose(&mut sum);
         }
         let samples = frame.cameras.len() as u64;
@@ -187,7 +191,7 @@ impl Renderer {
         image::RgbaImage::from_raw(w, h, bytes).context("invalid readback size")
     }
 
-    fn draw(&mut self, take: &Scene, shot: &Shot, camera: Camera) -> Result<()> {
+    async fn draw(&mut self, take: &Scene, shot: &Shot, camera: Camera) -> Result<()> {
         let film = &self.film;
         let Camera {
             eye,
@@ -272,14 +276,15 @@ impl Renderer {
             film.color.size(),
         );
         queue.submit([encoder.finish()]);
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = futures_channel::oneshot::channel();
         film.buffer
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |r| {
                 let _ = tx.send(r);
             });
+        #[cfg(not(target_arch = "wasm32"))]
         device.poll(wgpu::Maintain::Wait);
-        rx.recv()??;
+        rx.await??;
         Ok(())
     }
 }

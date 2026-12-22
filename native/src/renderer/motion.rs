@@ -171,7 +171,7 @@ impl Motion {
 
     const HORSE_PHASE: f32 = 4.8;
 
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     pub fn horse_walk_step() -> f32 {
         let phase = std::f32::consts::TAU / 20.;
         phase / (Self::HORSE_PHASE * (1. - phase))

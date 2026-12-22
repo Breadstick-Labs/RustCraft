@@ -158,7 +158,7 @@ impl Contacts {
     pub fn add_viewer(&mut self, world: &World, at: [f32; 3]) {
         project(&mut self.patches, world, at, at, 0.44, true);
     }
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     pub(crate) fn buffer_size(&self) -> u64 {
         match std::mem::size_of_val(self.patches.as_slice()) as u64 {
             0 => 0,

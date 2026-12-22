@@ -2,10 +2,31 @@
 use super::{Desktop, Menu, theme::panel, view::ViewMode};
 use eframe::egui::{self, Color32};
 use rustcraft_survival::{
-    Stack, labels,
+    Stack,
+    dragon::{Dragon, Phase},
+    labels,
     life::{Command, Station},
 };
 use rustcraft_voxel::Block;
+
+fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
+    let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
+        return;
+    };
+    let top = 18.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, None);
+    egui::Area::new("end-dragon-health".into())
+        .anchor(egui::Align2::CENTER_TOP, [0., top])
+        .show(ctx, |ui| {
+            ui.set_width(280.);
+            ui.add(
+                egui::ProgressBar::new(f32::from(d.health) / 200.)
+                    .fill(egui::Color32::from_rgb(123, 86, 167))
+                    .text("Ender Dragon"),
+            );
+        });
+}
 
 #[derive(Default)]
 pub(super) struct FrameStats {
@@ -50,7 +71,7 @@ impl Desktop {
         if self.sleep_hud(ctx) {
             return;
         }
-        crate::ending::boss_bar(ctx, self.encounter.dragon.as_ref());
+        boss_bar(ctx, self.encounter.dragon.as_ref());
         if self.hide_hud
             && matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0

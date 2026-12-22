@@ -8,7 +8,7 @@ mod columns;
 mod debris;
 mod motion;
 mod pipeline;
-#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+#[cfg(feature = "item-studio")]
 pub(crate) mod studio;
 
 use crate::textures::{Art, Look};
@@ -356,7 +356,7 @@ impl CallbackTrait for WorldView {
 }
 
 impl Landscape {
-    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    #[cfg(feature = "item-studio")]
     fn upload_view(
         &self,
         gpu: &mut TerrainGpu,

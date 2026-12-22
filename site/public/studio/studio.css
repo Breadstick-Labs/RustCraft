@@ -1,0 +1,59 @@
+.shell { width: min(94%, 1340px); margin: auto }
+.row { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap }
+.spacer { flex: 1 }
+header .shell { height: 100%; gap: 1.5rem }
+header h1 { margin: 0; border-left: 1px solid var(--color-line); padding-left: 1.5rem; font-size: 1.15rem }
+header nav { margin-left: auto; gap: 1.5rem }
+.tools { padding: 1.3rem 0 }
+.tools label { margin-right: .25rem }
+button:not(.button), select {
+  border: 1px solid #51677d; background: var(--color-night);
+  padding: .5rem .8rem; font-size: .94rem; font-weight: 600; min-height: 40px;
+}
+button:not(.button):enabled:hover, select:enabled:hover { border-color: var(--color-copper); color: var(--color-copper) }
+button:disabled, select:disabled { opacity: .5; cursor: default }
+button.button { min-height: 40px; width: auto; padding-inline: 1.35rem; font-size: 1rem }
+select { max-width: 100%; text-overflow: ellipsis }
+.workspace { display: grid; gap: 1rem; grid-template-columns: 4fr 6fr }
+.panel { background: var(--color-ridge); border: 1px solid var(--color-line); min-width: 0 }
+.bar { min-height: 3.9rem; padding: .65rem 1rem }
+.bar span, #position, #mode { font: .82rem var(--font-mono); color: var(--color-mist) }
+#name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1 }
+#spec { margin-left: auto }
+.editor, .monitor { display: flex; flex-direction: column }
+textarea {
+  width: 100%; flex: 1; min-height: 17rem; resize: vertical; padding: 1rem;
+  font: .9rem/1.75 var(--font-mono); tab-size: 2; background: #080f19; color: #e3eef7;
+  border-block: 1px solid var(--color-line); outline-offset: -3px; caret-color: var(--color-copper);
+}
+#hint, .note, #status { font-size: .93rem; color: var(--color-mist); overflow-wrap: anywhere }
+#hint, .note { padding: .9rem 1rem }
+code, #status.error { color: var(--color-copper) }
+.screen { flex: 1; display: grid; place-items: center; background: #050b12; aspect-ratio: 16/9; min-height: 0; position: relative }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+#empty { color: var(--color-mist); padding: 1rem; text-align: center }
+.studio-timeline { margin-top: 1rem; padding: 1rem }
+#seek { display: block; width: 100%; margin: .7rem 0; height: 24px; cursor: pointer }
+input, progress { accent-color: var(--color-copper) }
+#shots { max-width: min(14rem,100%) }
+#play { min-width: 6rem }
+#position { color: var(--color-parchment) }
+#status { flex: 1 }
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: 1fr }
+  .tools .spacer { display: none }
+  .editor textarea { min-height: 14rem }
+  header .shell { gap: .8rem }
+  header nav { display: flex; gap: .75rem }
+}
+@media (max-width: 640px) {
+  header { height: auto; padding-block: .8rem }
+  header nav { width: 100%; justify-content: space-between }
+  .bar, .studio-timeline { padding: .75rem }
+  .row { gap: .45rem }
+  .brand img:first-child { width: 34px; height: 34px }
+  .tools label { width: 100% }
+  .tools { padding: .9rem 0 }
+  .studio-timeline .spacer { display: none }
+  #mode { width: 100% }
+}

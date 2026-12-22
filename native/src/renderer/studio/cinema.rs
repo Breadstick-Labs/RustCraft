@@ -1,37 +1,52 @@
-//! Offline shot scripting for the native Studio app. No save, network or game loop.
+//! Shared Studio shot scripting. No save, network or game loop.
 mod capacity;
 mod circuits;
 mod direction;
+#[cfg(not(target_arch = "wasm32"))]
 mod editor;
 mod expr;
+#[cfg(not(target_arch = "wasm32"))]
 mod frames;
+#[cfg(not(target_arch = "wasm32"))]
 mod manifest;
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) mod mcp;
+#[cfg(not(target_arch = "wasm32"))]
 mod movie;
 mod packs;
 pub(super) use packs::Library;
+#[cfg(target_arch = "wasm32")]
+mod browser;
+mod reader;
 mod render;
 mod script;
 mod sets;
 #[cfg(test)]
 mod tests;
+#[cfg(not(target_arch = "wasm32"))]
 mod worker;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) use editor::Editor;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) use movie::recover as recover_movies;
 
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 use direction::{Camera, Frame, Scene};
+#[cfg(not(target_arch = "wasm32"))]
 use frames::Rows;
 use glam::{IVec3, vec3};
+#[cfg(not(target_arch = "wasm32"))]
 use manifest::{Exposure, Manifest};
 use render::Renderer;
 use rustcraft_voxel::Generator;
 use script::{Cue, Script, Set, Shot};
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write};
+use std::fs;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
 
 const USAGE: &str = "Use rustcraft-studio check SCRIPT, compare BASE TAKE [--art], movie SCRIPT FILE.webm|FILE.mp4 [--preview], or film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N]";
 const STARTER: &str = "film 1
@@ -109,6 +124,7 @@ fn frame_count(n: u32) -> String {
     format!("{n} frame{}", if n == 1 { "" } else { "s" })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn rehearse(
     film: &Script,
     mut progress: impl FnMut(u32, u32) -> Result<()>,
@@ -129,6 +145,7 @@ fn rehearse(
     Ok(digests)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn check(film: &Script, progress: impl FnMut(u32, u32) -> Result<()>) -> Result<()> {
     for (shot, last) in film.shots.iter().zip(rehearse(film, progress)?) {
         println!("{} · {} · {last}", shot.name, frame_count(shot.length));
@@ -149,6 +166,7 @@ fn check(film: &Script, progress: impl FnMut(u32, u32) -> Result<()>) -> Result<
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn smoke_test() -> Result<()> {
     for &(_, _, source) in EXAMPLES {
         check(
@@ -171,6 +189,7 @@ struct Selection {
 }
 
 impl Selection {
+    #[cfg(not(target_arch = "wasm32"))]
     fn parse(mut args: &[OsString]) -> Result<Self> {
         let n = |s: &OsString| -> Result<u32> { Ok(s.to_str().context(USAGE)?.parse()?) };
         let mut selection = Self::default();
@@ -203,6 +222,7 @@ impl Selection {
         Ok(selection)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn movie(self) -> Option<movie::Format> {
         if self.webm {
             Some(movie::Format::WebM)
@@ -213,6 +233,7 @@ impl Selection {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn frames(self, film: &Script) -> Result<impl Fn(u32) -> bool> {
         ensure!(!(self.webm && self.mp4), "choose either WebM or MP4");
         if let Some(format) = self.movie() {
@@ -279,6 +300,7 @@ impl Selection {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn run(
     config: WgpuConfiguration,
     art: &Art,
@@ -334,6 +356,7 @@ pub(super) fn run(
 
 // Export and playback preparation advance exactly the same film, in
 // production order. The output number also handles a loop crossing a cut.
+#[cfg(not(target_arch = "wasm32"))]
 fn shoot(
     state: RenderState,
     art: &Art,
@@ -371,7 +394,7 @@ fn shoot(
             if !expose {
                 continue;
             }
-            let rgb = renderer.image(&scene, film, shot, &frame, &mut stop)?;
+            let rgb = pollster::block_on(renderer.image(&scene, film, shot, &frame, &mut stop))?;
             let png = save(number, &rgb)?;
             frames.push(
                 selection.ordinal(number),
@@ -392,6 +415,7 @@ fn shoot(
     Ok(frames)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn record(
     state: RenderState,
     art: &Art,

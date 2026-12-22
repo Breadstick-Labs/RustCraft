@@ -336,7 +336,7 @@ impl BoardView {
 }
 
 // Studio supplies its camera directly and needs no live crossing history.
-#[cfg(any(test, all(feature = "item-studio", not(target_arch = "wasm32"))))]
+#[cfg(any(test, feature = "item-studio"))]
 pub fn mesh(
     vertices: &mut Vec<Vertex>,
     view: &Furnishings,

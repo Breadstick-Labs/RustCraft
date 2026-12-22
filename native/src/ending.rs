@@ -141,25 +141,6 @@ pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool
     }
 }
 
-pub fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
-    let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
-        return;
-    };
-    let top = 18.;
-    #[cfg(target_arch = "wasm32")]
-    let top = crate::web::hud_top(ctx, top, None);
-    egui::Area::new("end-dragon-health".into())
-        .anchor(egui::Align2::CENTER_TOP, [0., top])
-        .show(ctx, |ui| {
-            ui.set_width(280.);
-            ui.add(
-                egui::ProgressBar::new(f32::from(d.health) / 200.)
-                    .fill(egui::Color32::from_rgb(123, 86, 167))
-                    .text("Ender Dragon"),
-            );
-        });
-}
-
 pub fn credits(ctx: &egui::Context) -> bool {
     let mut close =
         ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));

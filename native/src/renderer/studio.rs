@@ -3,10 +3,13 @@
 mod actors;
 mod catalog;
 mod cinema;
+#[cfg(not(target_arch = "wasm32"))]
 mod export;
+#[cfg(not(target_arch = "wasm32"))]
 mod pack;
 #[cfg(test)]
 mod tests;
+#[cfg(not(target_arch = "wasm32"))]
 mod ui;
 
 use super::{ActorFrame, Columns, Landscape, TerrainGpu, upload_mesh};
@@ -24,8 +27,9 @@ use rustcraft_survival::{
     life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable_stack, meal_ticks},
 };
 use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, vehicles::VehicleKind};
+#[cfg(not(target_arch = "wasm32"))]
+use std::error::Error;
 use std::{
-    error::Error,
     ffi::OsString,
     path::{Path, PathBuf},
 };
@@ -41,11 +45,13 @@ const HAND_FRAMES: [(&str, [u32; 2]); 4] = [
     ("21:9", [448, 192]),
 ];
 
+#[cfg(not(target_arch = "wasm32"))]
 fn studio_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../../assets/studio.png"))
         .expect("valid embedded Studio icon")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if matches!(args, [opt] if opt == "--smoke-test") {
         return cinema::smoke_test().map_err(Into::into);

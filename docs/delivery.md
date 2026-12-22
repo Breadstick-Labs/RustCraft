@@ -4,9 +4,9 @@ On `main`, the [RustCraft workflow](../.github/workflows/ci.yml) publishes a sta
 
 ## Development preview
 
-Every push to `issue/validation-1.5.0`, including a documentation change, rebuilds the browser game and website at the pushed commit. The `preview` job uploads `preview-site` for one day. The `deploy-preview` job uses the `rustcraft-preview` environment to replace the [preview site](https://rustcraft-preview.breadsticklabs.com/) and its [browser game](https://rustcraft-preview.breadsticklabs.com/play/). This leaves the stable site, GitHub releases and server images unchanged.
+Every push to `issue/validation-1.5.0`, including a documentation change, rebuilds the browser game, Studio and website at the pushed commit. The `preview` job uploads `preview-site` for one day. The `deploy-preview` job uses the `rustcraft-preview` environment to replace the [preview site](https://rustcraft-preview.breadsticklabs.com/), [browser game](https://rustcraft-preview.breadsticklabs.com/play/) and [Studio](https://rustcraft-preview.breadsticklabs.com/studio/). This leaves the stable site, GitHub releases and server images unchanged.
 
-Check both jobs on the **push** run for the intended commit. Pull request checks run separately. To verify the deployment, compare `/`, `/play/` and `/play/engine/rustcraft_bg.wasm` with the corresponding files in that run’s artifact. Browser saves belong to the site where you played. A world saved on the preview stays in that browser profile on the preview domain.
+Check both jobs on the **push** run for the intended commit. Pull request checks run separately. To verify the deployment, compare `/`, `/play/`, `/play/engine/rustcraft_bg.wasm`, `/studio/` and `/studio/engine/studio_bg.wasm` with the corresponding files in that run’s artifact. Browser saves belong to the site where you played. A world saved on the preview stays in that browser profile on the preview domain.
 
 For a manual preview, choose a non-main branch in **Actions → RustCraft → Run workflow**, or specify the source branch in `preview_branch`. Running on `main` with that field empty selects the production workflow.
 
@@ -144,7 +144,7 @@ npm run test:browser
 npm run dev
 ```
 
-Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Cargo.toml). The site uses the workspace version and includes **Play in browser** when `target/web` exists. A site-only checkout can build the landing page without the engine. CI checks `RUSTCRAFT_TAG` against the workspace version and sets `RUSTCRAFT_PRIVATE` from the repository visibility. See [artwork and audio](../site/ARTWORK.md) for asset sources.
+Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Cargo.toml). The site uses the workspace version and includes **Play in browser** when `target/web` exists. The separate [Studio workspace](browser-studio.md) is included when the Studio bindings and Wasm are present in `target/web/studio/`. A site-only checkout can build the landing page without either engine. CI checks `RUSTCRAFT_TAG` against the workspace version and sets `RUSTCRAFT_PRIVATE` from the repository visibility. See [artwork and audio](../site/ARTWORK.md) for asset sources.
 
 ## Verify and recover
 

@@ -5,11 +5,10 @@
     reason = "The player target checks game-only paths in these shared modules."
 )]
 
-// The workspace also checks all features for the browser player.
+// Browser Studio is driven by the module worker through wasm-bindgen.
 #[cfg(target_arch = "wasm32")]
 fn main() {}
 
-#[cfg(not(target_arch = "wasm32"))]
 include!("studio_engine.rs");
 
 #[cfg(not(target_arch = "wasm32"))]

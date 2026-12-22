@@ -50,10 +50,14 @@ impl Script {
                     "classic" => Art::builtin(Look::Classic),
                     "storybook" => Art::builtin(Look::Storybook),
                     _ => {
-                        let (_, pixels) = library.files.get(name).with_context(|| format!(
-                            "line {} ({}): missing texture pack '{name}'. Bind a PNG in Pack changes or use --texture {name} FILE.png",
-                            change.line, shot.name
-                        ))?;
+                        let (_, pixels) = library.files.get(name).with_context(|| {
+                            let hint = if cfg!(target_arch = "wasm32") {
+                                "Use current, classic or storybook here, or bind this pack in desktop Studio".to_string()
+                            } else {
+                                format!("Bind a PNG in Pack changes or use --texture {name} FILE.png")
+                            };
+                            format!("line {} ({}): missing texture pack '{name}'. {hint}", change.line, shot.name)
+                        })?;
                         Art {
                             look,
                             terrain: pixels.clone(),
