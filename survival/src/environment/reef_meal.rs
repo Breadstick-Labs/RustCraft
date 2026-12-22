@@ -12,27 +12,13 @@ const HEIGHT_REACH: i32 = 2;
 const EDGE: usize = (2 * REACH + 1) as usize;
 const LEVELS: usize = (2 * HEIGHT_REACH + 1) as usize;
 
-fn soil(b: Block) -> bool {
-    matches!(
-        b,
-        Block::Dirt
-            | Block::CoarseDirt
-            | Block::Sand
-            | Block::RedSand
-            | Block::Gravel
-            | Block::Clay
-    )
-}
 fn terrain(w: &World, p: Cell) -> bool {
     w.warm_ocean(p[0], p[2])
 }
 fn supports(w: &mut World, p: Cell, d: Cell) -> bool {
-    let anchor = add(p, d);
-    if d == FLOOR {
-        soil(get(w, anchor))
-    } else {
-        d[1] == 0 && placement::supports(w, anchor, Block::TubeCoralFan, d)
-    }
+    // Both forms need the same full support face as hand placement.
+    // Fans can attach to a wall or a floor, never an underside.
+    (d == FLOOR || d[1] == 0) && placement::supports(w, add(p, d), Block::TubeCoralFan, d)
 }
 
 fn growth(w: &mut World, p: Cell, preferred: Option<Cell>, bits: u64) -> Option<Block> {
@@ -133,7 +119,7 @@ mod tests {
     use super::*;
     use crate::{
         ItemSet, Stack,
-        life::{Aim, Command, Explorer, Life},
+        life::{Aim, Command, Explorer, FieldAction, Life, Outcome},
         progress::Mode,
     };
     use rustcraft_voxel::{Generator, climate::Biome};
@@ -164,43 +150,58 @@ mod tests {
             Block::RedSand,
             Block::Gravel,
             Block::Clay,
+            Block::Stone,
+            Block::TubeCoralBlock,
+            Block::SoulSand,
+            Block::Glass,
+            Block::UpperSlab,
+            Block::WetUpperSlab,
+            Block::DoubleSlab,
+            Block::WetUpperWoodStairs,
         ] {
+            let mut forms = std::collections::BTreeSet::new();
             put(&mut w, BELOW, substrate);
-            for block in [
-                Block::Air,
-                Block::Lava,
-                Block::FallingWater,
-                Block::FlowingWater,
-                Block::WetSlab,
-            ] {
+            for block in [Block::Air, Block::Lava, Block::FlowingLava, Block::WetSlab]
+                .into_iter()
+                .chain((1..=8).map(Block::water))
+            {
                 put(&mut w, SOURCE, block);
                 assert!(!env.feed_water(&mut w, 0, SOURCE, Some(BELOW)));
                 assert_eq!(get(&mut w, SOURCE), block);
             }
             for t in 0..512 {
                 put(&mut w, SOURCE, Block::Water);
-                assert!(env.feed_water(&mut w, t, SOURCE, Some(BELOW)));
+                assert!(
+                    env.feed_water(&mut w, t, SOURCE, Some(BELOW)),
+                    "{substrate:?}"
+                );
                 let b = get(&mut w, SOURCE);
                 assert_eq!(get(&mut w, BELOW), substrate);
                 if b != Block::Water {
                     assert!(b.is_waterlogged() && b.variant() < 5);
                     assert_eq!(b.support(), Some(FLOOR));
                     assert!(!env.feed_water(&mut w, t + 1, SOURCE, Some(BELOW)));
-                    seen.insert(b.state_id());
+                    assert!(matches!(b.launch_id(), 215 | 217));
+                    forms.insert(b.state_id());
                 }
             }
+            assert_eq!(forms.len(), 10, "{substrate:?}");
+            seen.extend(forms);
         }
         assert_eq!(seen.len(), 10);
         for b in [
-            Block::Stone,
             Block::Air,
             Block::Fence,
-            Block::TubeCoralBlock,
-            Block::SoulSand,
+            Block::Slab,
+            Block::WetSlab,
+            Block::WoodStairsNorth,
+            Block::Hopper,
         ] {
             put(&mut w, BELOW, b);
             put(&mut w, SOURCE, Block::Water);
-            assert!(!env.feed_water(&mut w, 8, SOURCE, Some(BELOW)));
+            assert!(!env.feed_water(&mut w, 8, SOURCE, Some(BELOW)), "{b:?}");
+            assert_eq!(get(&mut w, BELOW), b);
+            assert_eq!(get(&mut w, SOURCE), Block::Water);
         }
         for d in SIDES {
             let wall = add(SOURCE, d);
@@ -258,9 +259,52 @@ mod tests {
                 assert_eq!(get(&mut w, add(SOURCE, [x, 0, 0])), Block::Water);
             }
             assert_eq!(get(&mut w, add(SOURCE, [-1, 0, 0])), Block::FlowingWater);
-            far |= get(&mut w, add(SOURCE, [5, 0, 0])).is_waterlogged();
+            let edge = get(&mut w, add(SOURCE, [5, 0, 0]));
+            far |= edge.is_waterlogged();
+            // Both forms can occupy the fringe on this seed.
+            if matches!(t, 19 | 135) {
+                let expected = if t == 19 {
+                    Block::FireCoral
+                } else {
+                    Block::HornCoralFan
+                };
+                assert_eq!(edge, expected.with_waterlogged(true), "tick {t}");
+            }
         }
         assert!(far);
+    }
+
+    #[test]
+    fn reef_meal_reaches_two_levels_each_way_along_a_submerged_wall() {
+        let mut w = World::new(79);
+        let mut env = Environment::default();
+        let west = [-1, 0, 0];
+        let mut reached = [
+            std::collections::BTreeSet::new(),
+            std::collections::BTreeSet::new(),
+        ];
+        for y in -3..=3 {
+            put(&mut w, add(SOURCE, [-1, y, 0]), Block::Stone);
+        }
+        for t in 0..256 {
+            for y in -3..=3 {
+                put(&mut w, add(SOURCE, [0, y, 0]), Block::Water);
+            }
+            assert!(env.feed_water(&mut w, t, SOURCE, Some(add(SOURCE, west))));
+            for (forms, y) in reached.iter_mut().zip([-2, 2]) {
+                let b = get(&mut w, add(SOURCE, [0, y, 0]));
+                if b != Block::Water {
+                    assert_eq!(b.launch_id(), 217);
+                    assert!(b.is_waterlogged() && b.variant() < 5);
+                    assert_eq!(b.support(), Some(west));
+                    forms.insert(b.variant());
+                }
+            }
+            for y in [-3, 3] {
+                assert_eq!(get(&mut w, add(SOURCE, [0, y, 0])), Block::Water);
+            }
+        }
+        assert_eq!(reached.map(|forms| forms.len()), [5, 5]);
     }
 
     #[test]
@@ -335,32 +379,107 @@ mod tests {
         }
     }
 
+    fn use_meal(
+        w: &mut World,
+        face: Cell,
+        time: u64,
+        mode: Mode,
+        items: ItemSet,
+    ) -> (Outcome, Option<Stack>) {
+        let mut life = Life::default();
+        life.time = time;
+        let mut a = Explorer::default();
+        a.item_set = items;
+        a.mode = mode;
+        a.pack.items.belt[0] = Some(meal());
+        let aim = Aim {
+            feet: [152.5, 109., 8.5],
+            direction: face.map(|v| v as f32),
+            slot: 0,
+            hit: Some((add(SOURCE, face), SOURCE)),
+            can_place: true,
+        };
+        let out = life.act(w, &mut a, aim, false, Some(Command::Use));
+        (out, a.pack.items.belt[0])
+    }
+
     #[test]
     fn reef_grow_action_charges_survival_once_and_respects_the_negotiated_tier() {
-        for (mode, items, remaining) in [
-            (Mode::Survival, ItemSet::Current, 1),
-            (Mode::Creative, ItemSet::Current, 2),
-            (Mode::Survival, ItemSet::GlowSquid, 2),
-        ] {
-            let mut life = Life::default();
-            let mut a = Explorer::default();
-            a.item_set = items;
-            a.mode = mode;
-            a.pack.items.belt[0] = Some(meal());
-            let mut w = World::new(79);
+        let mut w = World::new(79);
+        for (face, base) in [(FLOOR, Block::Sand), (FLOOR, Block::Stone)]
+            .into_iter()
+            .chain(SIDES.map(|d| (d, Block::Stone)))
+        {
+            // A wall hit must win even if a floor is also available.
             put(&mut w, BELOW, Block::Sand);
-            put(&mut w, SOURCE, Block::Water);
-            let aim = Aim {
-                feet: [152.5, 109., 8.5],
-                direction: [0., -1., 0.],
-                slot: 0,
-                hit: Some((BELOW, SOURCE)),
-                can_place: true,
-            };
-            let out = life.act(&mut w, &mut a, aim, false, Some(Command::Use));
-            assert_eq!(out.changed.is_some(), items.supports_corals());
-            assert_eq!(a.pack.items.belt[0].unwrap().count, remaining);
-            assert_eq!(get(&mut w, BELOW), Block::Sand);
+            let hit = add(SOURCE, face);
+            put(&mut w, hit, base);
+            for (mode, items, remaining) in [
+                (Mode::Survival, ItemSet::Current, 1),
+                (Mode::Creative, ItemSet::Current, 2),
+                (Mode::Survival, ItemSet::GlowSquid, 2),
+            ] {
+                for t in [0, 10] {
+                    put(&mut w, SOURCE, Block::Water);
+                    let (out, kept) = use_meal(&mut w, face, t, mode, items);
+                    let accepted = items.supports_corals();
+                    assert_eq!(out.changed, accepted.then_some(hit), "{face:?} {base:?}");
+                    assert_eq!(out.field_action, accepted.then_some(FieldAction::Grow));
+                    assert_eq!(
+                        kept,
+                        Some(Stack {
+                            count: remaining,
+                            ..meal()
+                        })
+                    );
+                    assert_eq!(get(&mut w, hit), base);
+                    let expected = if !accepted || t == 0 {
+                        Block::Water
+                    } else if face == FLOOR {
+                        Block::BubbleCoral.with_waterlogged(true)
+                    } else {
+                        Block::BubbleCoralFan
+                            .attached(face)
+                            .unwrap()
+                            .with_waterlogged(true)
+                    };
+                    assert_eq!(get(&mut w, SOURCE), expected);
+                }
+            }
+            put(&mut w, hit, Block::Air);
+        }
+    }
+
+    #[test]
+    fn reef_meal_rejected_actions_preserve_the_stack_support_and_target() {
+        let mut w = World::new(79);
+        let mut rejected = |face: Cell, base, target| {
+            let hit = add(SOURCE, face);
+            put(&mut w, hit, base);
+            put(&mut w, SOURCE, target);
+            let (out, kept) = use_meal(&mut w, face, 10, Mode::Survival, ItemSet::Current);
+            assert_eq!(out.changed, None, "{face:?} {base:?} {target:?}");
+            assert_eq!(out.field_action, None);
+            assert_eq!(kept, Some(meal()));
+            assert_eq!(get(&mut w, hit), base);
+            assert_eq!(get(&mut w, SOURCE), target);
+            put(&mut w, hit, Block::Air);
+        };
+        rejected([0, 1, 0], Block::Stone, Block::Water);
+        rejected([1, 0, 1], Block::Stone, Block::Water);
+        rejected([2, 0, 0], Block::Stone, Block::Water);
+        rejected(FLOOR, Block::Slab, Block::Water);
+        for face in SIDES {
+            rejected(face, Block::UpperSlab, Block::Water);
+            rejected(face, Block::Fence, Block::Water);
+        }
+        for level in 1..=8 {
+            rejected(FLOOR, Block::Sand, Block::water(level));
+        }
+        for &b in Block::ALL {
+            if matches!(b.launch_id(), 215 | 217) {
+                rejected(b.support().unwrap(), Block::Stone, b);
+            }
         }
     }
 

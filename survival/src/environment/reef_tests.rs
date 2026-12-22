@@ -288,64 +288,67 @@ fn reef_only_source_placement_retains_water_even_over_a_flow_lava_or_empty_site(
 #[test]
 fn reef_arriving_current_hydrates_without_replacing_a_plant_or_turning_it_into_a_source() {
     let mut w = World::new(44);
-    let side = [1, 0, 0];
-    for b in [
-        Block::BrainCoral,
-        Block::DeadBrainCoral,
-        Block::BubbleCoralFan,
-        Block::DeadBubbleCoralFan,
-    ] {
-        for wet in [false, true] {
-            let b = b.with_waterlogged(wet);
-            let mut env = Environment::default();
-            for dx in -2..=3 {
-                for z in -1..=1 {
-                    for y in -1..=1 {
-                        put(&mut w, add(P, [dx, y, z]), Block::Stone);
-                    }
+    for b in poses().filter(|b| b.support().is_some()) {
+        let anchor = b.support().unwrap();
+        let side = if anchor == [1, 0, 0] {
+            [-1, 0, 0]
+        } else {
+            [1, 0, 0]
+        };
+        let mut env = Environment::default();
+        for dx in -3..=3 {
+            for z in -1..=1 {
+                for y in -1..=1 {
+                    put(&mut w, add(P, [dx, y, z]), Block::Stone);
                 }
             }
-            put(&mut w, add(P, side), Block::Air);
-            assert!(env.set(&mut w, 0, P, b));
-            assert!(env.set(&mut w, 1, add(P, [2, 0, 0]), Block::Water));
-            for t in 1..=110 {
-                env.tick(&mut w, t, &[OBSERVER]);
-            }
-            let arrived = get(&mut w, add(P, side));
-            assert!(arrived.is_water());
-            if !wet {
-                assert!(matches!(arrived.water_level(), Some(1..=7)));
-            }
-            assert_eq!(get(&mut w, P), b);
-            assert!(env.detached.is_empty());
         }
+        let inlet = add(P, side);
+        put(&mut w, inlet, Block::Air);
+        assert!(env.set(&mut w, 0, P, b));
+        assert!(env.set(&mut w, 1, add(inlet, side), Block::Water));
+        for t in 1..=110 {
+            env.tick(&mut w, t, &[OBSERVER]);
+        }
+        let arrived = get(&mut w, inlet);
+        assert!(arrived.is_water(), "{b:?}");
+        if !b.is_waterlogged() {
+            assert!(matches!(arrived.water_level(), Some(1..=7)));
+        }
+        assert_eq!(get(&mut w, P), b);
+        assert_eq!(get(&mut w, add(P, anchor)), Block::Stone);
+        assert!(env.detached.is_empty());
     }
 }
 
 #[test]
 fn reef_lava_cannot_hydrate_or_replace_growth_and_water_never_revives_it() {
     let mut w = World::new(52);
-    for b in [Block::FireCoral, Block::HornCoralFan, Block::TubeCoralBlock] {
+    for b in poses().filter(|b| !b.is_waterlogged() && b.variant() < 5) {
         let mut env = Environment::default();
         for d in ADJ {
             put(&mut w, add(P, d), Block::Stone);
         }
         put(&mut w, P, Block::Air);
         let side = add(P, [0, 1, 0]);
+        for d in SIDES {
+            put(&mut w, add(side, d), Block::Stone);
+        }
         put(&mut w, side, Block::Lava);
-        env.set(&mut w, 1, P, b);
+        assert!(env.set(&mut w, 1, P, b));
         for t in 2..=100 {
             env.tick(&mut w, t, &[OBSERVER]);
         }
         let dead = b.coral().unwrap().dead();
         assert_eq!(get(&mut w, P), dead);
-        env.set(&mut w, 101, side, Block::Water);
+        assert!(env.set(&mut w, 101, side, Block::Water));
         for t in 102..=202 {
             env.tick(&mut w, t, &[OBSERVER]);
         }
         assert_eq!(get(&mut w, P), dead);
         assert!(!env.fertilize(&mut w, P));
         assert_eq!(get(&mut w, P), dead);
+        assert!(env.detached.is_empty());
     }
 }
 
