@@ -276,7 +276,7 @@ Use integer offsets for cells. For `BLOCK`, use an engine name like `Log` or a s
 
 Cell commands for the same frame run in source order before the camera samples. A hand motion and its effect are separate. For example, `swing` moves an arm, while `break` changes a cell. Scripted poses and actions are for directing a scene. The actors follow their tracks. Studio does not simulate player input, mob decisions, inventory rules or a live multiplayer session.
 
-A lid takes 0.28 seconds to travel between closed and fully open. It holds its position until the next cue. Reversing it partway continues from the current angle. For a large chest, place both matching states and direct either half. Up to 32 lids can be open or moving at once. Sound previews are available in **Items**. Scripted films remain silent.
+A lid takes 0.28 seconds to travel between closed and fully open. It holds its position until the next cue. Reversing it partway continues from the current angle. For a large chest, place both matching states and direct either half. Up to 32 lids can be open or moving at once. Studio previews and scripted films are silent.
 
 ```text
 place 0 0 0 Chest

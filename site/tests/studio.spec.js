@@ -321,14 +321,11 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(page.locator('#png')).toBeDisabled()
   })
 
-  test('preview chest sizes, scrub silently and play lid sounds on demand', async ({ page }) => {
+  test('preview chest sizes and lid motion without audio', async ({ page }) => {
     await page.addInitScript(() => {
-      window.chestCues = []
-      const start = AudioBufferSourceNode.prototype.start
-      AudioBufferSourceNode.prototype.start = function (...args) {
-        const samples = this.buffer.getChannelData(0)
-        window.chestCues.push([this.buffer.sampleRate, samples.findIndex(v => Math.abs(v) > .05)])
-        return start.apply(this, args)
+      window.audioRequested = false
+      window.AudioContext = class {
+        constructor() { window.audioRequested = true }
       }
     })
     await page.goto('/studio/')
@@ -357,15 +354,10 @@ camera 0,2,4 | 0,1,0 | 60`
     const closed = await snapshot()
     await angle.fill('45')
     const half = await snapshot()
-    expect(await page.evaluate(() => window.chestCues)).toEqual([])
     const opened = await play(true)
     expect(new Set([single, closed, half, opened]).size).toBe(4)
     expect(await play(false) === closed).toBe(true)
-    await items.getByLabel('Mute').check()
-    await play(true)
-    const cues = await page.evaluate(() => window.chestCues)
-    expect(cues.map(([rate]) => rate)).toEqual([24000, 24000])
-    expect(cues[0][1]).not.toBe(cues[1][1])
+    await expect(items.getByLabel('Mute')).toHaveCount(0)
     for (const key of ['240:0', '342:0', '621:0']) {
       await select(key)
       await expect(large).toHaveCount(0)
@@ -374,6 +366,7 @@ camera 0,2,4 | 0,1,0 | 60`
     }
     await select('1:0')
     await expect(angle).toHaveCount(0)
+    expect(await page.evaluate(() => window.audioRequested)).toBe(false)
   })
 
   test('seek through a scripted chest opening and closing', async ({ page }) => {
