@@ -53,6 +53,87 @@ fn drops(l: &Life) -> Vec<Stack> {
         })
         .collect()
 }
+
+fn check_legacy_sign_block(held: Stack, tier: ItemSet, mode: Mode) {
+    let mut w = World::new(902);
+    for (support, base, site) in [
+        (DOWN, Block::Stone, Block::Air),
+        (NORTH, Block::Stone, Block::Water),
+        (UP, Block::Stone, Block::Air),
+        (DOWN, Block::Hopper, Block::Water),
+    ] {
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.mode = mode;
+        a.item_set = tier;
+        a.pack.items.belt[0] = Some(held);
+        if held.valid() {
+            a.pack.items =
+                serde_json::from_slice(&serde_json::to_vec(&a.pack.items).unwrap()).unwrap();
+        }
+        set(&mut w, P, site);
+        set(&mut w, support, base);
+        let aim = look(support, P, 0);
+        assert_eq!(
+            press(&mut l, &mut w, &mut a, aim, base == Block::Hopper),
+            None
+        );
+        let repeat = l.act(&mut w, &mut a, aim, false, Some(Command::RepeatUse));
+        assert_eq!(repeat.changed, None);
+        assert_eq!(a.station, Station::Closed);
+        assert_eq!(a.pack.items.belt[0], Some(held));
+        assert!(a.journal.used.is_empty());
+        assert_eq!(read(&mut w, P), site);
+        assert!(l.furnishings.signs.is_empty());
+        assert!(l.furnishings.attachments.is_empty());
+        assert!(l.change(&mut w, support, Block::Air));
+        assert!(drops(&l).is_empty());
+    }
+}
+
+#[test]
+fn legacy_sign_blocks_cannot_place_unattached_boards() {
+    for id in [63, 68] {
+        let full = Stack {
+            count: 64,
+            ..Stack::one(id)
+        };
+        assert!(full.valid());
+        assert_eq!(full.fuel_ticks(), 300);
+        assert!(placement::block(full).unwrap().is_sign());
+        for (meta, count) in [(0, 1), (0, 64), (0, 0), (0, 65), (1, 1)] {
+            let held = Stack { id, meta, count };
+            assert_eq!(held.valid(), meta == 0 && (1..=64).contains(&count));
+            for tier in [ItemSet::Hoppers, ItemSet::Current] {
+                for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
+                    check_legacy_sign_block(held, tier, mode);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn holding_a_legacy_sign_block_still_allows_normal_station_use() {
+    let mut w = World::new(19);
+    for (base, station) in [
+        (Block::Chest, Station::Chest(DOWN)),
+        (Block::Hopper, Station::Hopper(DOWN)),
+    ] {
+        for id in [63, 68] {
+            let mut l = Life::default();
+            let mut a = Explorer::default();
+            let held = Some(Stack::one(id));
+            a.pack.items.belt[0] = held;
+            set(&mut w, DOWN, base);
+            set(&mut w, P, Block::Air);
+            assert_eq!(press(&mut l, &mut w, &mut a, look(DOWN, P, 0), false), None);
+            assert_eq!(a.station, station);
+            assert_eq!(a.pack.items.belt[0], held);
+        }
+    }
+}
+
 #[test]
 fn every_species_and_mount_keeps_its_face_anchor_and_item() {
     let mut w = World::new(902);

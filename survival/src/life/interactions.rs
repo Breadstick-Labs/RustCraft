@@ -205,6 +205,11 @@ impl Life {
         let Some(stack) = held.filter(|&s| crate::placement::block(s).is_some()) else {
             return false;
         };
+        // Old saves can hold the standing and wall block IDs directly.
+        // Only portable signs go through place_sign and register a support.
+        if matches!(stack.id, 63 | 68) {
+            return false;
+        }
         // A press into air still expresses placement intent. Keep it armed
         // while the crosshair moves onto a surface or clears the player.
         actor.placing = Some((aim.slot, stack.id, stack.meta));
