@@ -1377,6 +1377,9 @@ test('a five-slot hopper merges glow berries and keeps the remainder across relo
 for (const station of ['furnace', 'stand']) {
   test('Shift-click starts a batch in the ' + station, async ({ page }) => {
     const cooking = station === 'furnace'
+    // Two reloads and a 400-tick brew can exceed two minutes on
+    // software WebGPU. Keep the full frame count and real-time wait.
+    if (!cooking) test.setTimeout(240000)
     await survivalFixture(page, info => {
       info.player.pitch = -0.62
       info.player.yaw = Math.atan(0.5)
@@ -1695,7 +1698,7 @@ for (const [name, id] of [['water', 373], ['milk', 335]]) {
   })
 }
 
-test('till and grow a crop once, then reload with the remaining fertilizer', async ({ page }) => {
+test('till and grow a crop to maturity, then reload with the remaining fertilizer', async ({ page }) => {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start
     window.farmSounds = []
@@ -1714,7 +1717,7 @@ test('till and grow a crop once, then reload with the remaining fertilizer', asy
     info.explorer.pack.items.belt.splice(0, 3,
       { id: 290, meta: 0, count: 1 },
       { id: 295, meta: 0, count: 1 },
-      { id: 351, meta: 15, count: 2 })
+      { id: 351, meta: 15, count: 5 })
   })
   const use = async key => {
     await page.keyboard.press(key)
@@ -1727,15 +1730,39 @@ test('till and grow a crop once, then reload with the remaining fertilizer', asy
   await expect.poll(heard).toEqual([6480])
   await use('Digit1')
   await use('Digit2')
+  // The format-2 terrain records ripe wheat as state 59. Compare its
+  // position across saves independently of the sound and item counters.
+  const ripeWheat = terrain => {
+    const bytes = Buffer.from(terrain, 'base64')
+    expect(bytes.readUInt16LE(8)).toBe(2)
+    const cells = []
+    for (let i = 28; i < bytes.length - 32; i += 12) {
+      if (bytes.readUInt16LE(i + 10) === 59) {
+        cells.push([bytes.readInt32LE(i), bytes.readInt32LE(i + 4), bytes.readUInt16LE(i + 8)])
+      }
+    }
+    expect(cells).toHaveLength(1)
+    return cells[0]
+  }
+  // Wheat grows two to five stages at a time. Even the slowest rolls
+  // reach stage seven in four uses. A fifth use must do nothing.
   await use('Digit3')
   await expect.poll(heard).toEqual([6480, 7056])
+  for (let i = 1; i < 4; i++) await use('Digit3')
+  const before = await heard()
   await use('Digit3')
   await page.screenshot({ path: test.info().outputPath('ripe-wheat.png') })
   await saveAndLeave(page)
-  expect(await heard()).toEqual([6480, 7056])
-  const { info } = await savedWorld(page)
+  const { info, terrain } = await savedWorld(page)
+  const crop = ripeWheat(terrain)
+  const used = info.explorer.journal.used[351]
+  expect(used).toBeGreaterThanOrEqual(2)
+  expect(used).toBeLessThanOrEqual(4)
+  expect(before).toEqual([6480, ...Array(used).fill(7056)])
+  expect(await heard()).toEqual(before)
+  const remaining = { id: 351, meta: 15, count: 5 - used }
   expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([
-    { id: 290, meta: 1, count: 1 }, null, { id: 351, meta: 15, count: 1 },
+    { id: 290, meta: 1, count: 1 }, null, remaining,
   ])
   expect(info.explorer.vitals.food).toBe(7)
   expect(info.explorer.vitals.exhaustion).toBeCloseTo(3.99)
@@ -1748,7 +1775,11 @@ test('till and grow a crop once, then reload with the remaining fertilizer', asy
   await use('Digit3')
   expect(await heard()).toEqual([])
   await saveAndLeave(page)
-  expect((await savedWorld(page)).info.explorer.pack.items.belt[2]).toEqual({ id: 351, meta: 15, count: 1 })
+  const saved = await savedWorld(page)
+  expect(ripeWheat(saved.terrain)).toEqual(crop)
+  const reloaded = saved.info.explorer
+  expect(reloaded.pack.items.belt[2]).toEqual(remaining)
+  expect(reloaded.journal.used[351]).toBe(used)
 })
 
 test('a door sounds once on opening and closing, and stays silent on reload', async ({ page }) => {
