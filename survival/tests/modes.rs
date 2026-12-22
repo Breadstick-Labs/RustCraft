@@ -73,7 +73,21 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 1258);
+    let chests = [(239, 0), (240, 0)]
+        .into_iter()
+        .chain((0..8).map(|age| (241, age)))
+        .chain([(95, 0)])
+        .chain((621..=642).map(|id| (id, 0)));
+    assert!(creative::PALETTE[1258..].iter().copied().eq(chests));
+    for index in 1258..creative::PALETTE.len() {
+        let stack = creative::stack(index).unwrap();
+        assert!(stack.valid());
+        assert_eq!(
+            rustcraft_survival::ItemSet::Current.palette(index),
+            Some(stack)
+        );
+        assert_eq!(rustcraft_survival::ItemSet::Copper.palette(index), None);
+    }
     assert_eq!(
         &creative::PALETTE[1253..1258],
         &[(236, 0), (237, 0), (383, 127), (238, 0), (620, 0)]
