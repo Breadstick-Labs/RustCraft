@@ -65,6 +65,7 @@ pub(super) enum Cue {
     Paint(IVec3, IVec3, Block),
     Break(IVec3, Block),
     Use(IVec3),
+    Lid(IVec3, bool),
     Expect(IVec3, Block),
 }
 
@@ -644,7 +645,9 @@ impl Shot {
             "pose" | "show" | "hearts" | "hold" | "meal" | "crouch" | "swing" | "sleep"
             | "wake" => self.actor_cue(line, frame, cmd, args, vars)?,
             "build" => self.build(line, frame, args)?,
-            "place" | "break" | "expect" | "use" | "fill" => self.edit(line, frame, cmd, args)?,
+            "place" | "break" | "expect" | "use" | "lid" | "fill" => {
+                self.edit(line, frame, cmd, args)?
+            }
             _ => bail!("unknown command '{cmd}'"),
         }
         Ok(())
@@ -759,6 +762,13 @@ impl Shot {
                     "fill needs minimum then maximum coordinates"
                 );
                 Cue::Paint(lo, hi, block(kind)?)
+            }
+            "lid" => {
+                let [x, y, z, action] = fields(args)?;
+                let p = point(x, y, z)?;
+                self.check(p)?;
+                ensure!(matches!(action, "open" | "close"), "lid X Y Z open|close");
+                Cue::Lid(p, action == "open")
             }
             "use" => {
                 let [x, y, z] = fields(args)?;

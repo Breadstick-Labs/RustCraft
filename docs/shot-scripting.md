@@ -267,13 +267,22 @@ Stage presets build in the order written, before any timed commands. `stage mead
 | `fill X Y Z X2 Y2 Z2 BLOCK` | Fill a box including both corners. Give minimum coordinates first. |
 | `break X Y Z BLOCK` | Check the expected non-air state, remove the block and create debris. |
 | `expect X Y Z BLOCK` | Check the exact state at that point in the script. Live circuits check after the frame’s inputs and simulation. A mismatch stops the take. |
-| `use X Y Z` | Toggle a wooden door, trapdoor or gate using the game’s interaction logic. |
+| `lid X Y Z open` or `lid X Y Z close` | Move a placed chest lid toward the requested position. |
+| `use X Y Z` | Toggle a chest lid, wooden door, trapdoor or gate. |
 | `build cottage FRAMES` | Assemble the cottage over the given span. Start on `stage lot` and leave enough frames in the shot. |
 | `remesh N` | Set the shot’s geometry refresh interval in whole frames, at least 1. Default 1. Edits still run on time. Geometry refreshes on multiples of N and on the last frame. |
 
 Use integer offsets for cells. For `BLOCK`, use an engine name like `Log` or a state number like `#7`. The **Items → Placed states** catalog lets you copy a state number. A stack is an inventory item with an ID and optional metadata, like `17` or `35:9`. Omitting metadata means zero. Use stacks with `hold`, `drop` and `meal`.
 
 Cell commands for the same frame run in source order before the camera samples. A hand motion and its effect are separate. For example, `swing` moves an arm, while `break` changes a cell. Scripted poses and actions are for directing a scene. The actors follow their tracks. Studio does not simulate player input, mob decisions, inventory rules or a live multiplayer session.
+
+A lid takes 0.28 seconds to travel between closed and fully open. It holds its position until the next cue. Reversing it partway continues from the current angle. For a large chest, place both matching states and direct either half. Up to 32 lids can be open or moving at once. Sound previews are available in **Items**. Scripted films remain silent.
+
+```text
+place 0 0 0 Chest
+at 5 lid 0 0 0 open
+at 30 lid 0 0 0 close
+```
 
 ### Film a live circuit
 

@@ -47,7 +47,86 @@ impl Tab {
     }
 }
 
+#[derive(Default)]
+struct LidPreview {
+    motion: Option<(bool, f32, web_time::Instant)>,
+    muted: bool,
+    stream: Option<rodio::OutputStream>,
+    voice: Option<rodio::Sink>,
+}
+
+impl LidPreview {
+    fn stop(&mut self) {
+        self.motion = None;
+        self.voice = None;
+    }
+
+    fn start(&mut self, block: Block, opening: bool, degrees: f32) {
+        self.stop();
+        if !self.muted {
+            if self.stream.is_none() {
+                self.stream = rodio::OutputStreamBuilder::open_default_stream().ok();
+            }
+            if let Some(output) = &self.stream {
+                let sink = rodio::Sink::connect_new(output.mixer());
+                sink.append(rodio::buffer::SamplesBuffer::new(
+                    1,
+                    chest::SAMPLE_RATE,
+                    chest::render(block, opening, 1., 4),
+                ));
+                self.voice = Some(sink);
+            }
+        }
+        let phase = 1. - (1. - degrees / 90.).cbrt();
+        self.motion = Some((opening, phase, web_time::Instant::now()));
+    }
+
+    fn show(&mut self, ui: &mut Ui, block: Block, controls: &mut Controls) -> bool {
+        heading(ui, "CHEST");
+        let mut focus = false;
+        if let Some((opening, phase, start)) = self.motion {
+            let delta = start.elapsed().as_secs_f32() / chest::DURATION;
+            let t = (phase + if opening { delta } else { -delta }).clamp(0., 1.);
+            controls.lid = chest::angle(t).to_degrees();
+            if t == if opening { 1. } else { 0. } {
+                self.motion = None;
+            }
+            ui.ctx().request_repaint();
+        }
+        if ui
+            .add(
+                egui::Slider::new(&mut controls.lid, 0.0..=90.0)
+                    .suffix("°")
+                    .text("Lid"),
+            )
+            .changed()
+        {
+            self.stop();
+            focus = true;
+        }
+        ui.horizontal(|ui| {
+            for (label, opening) in [("Open", true), ("Close", false)] {
+                let enabled = if opening {
+                    controls.lid < 90.
+                } else {
+                    controls.lid > 0.
+                };
+                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                    self.start(block, opening, controls.lid);
+                    focus = true;
+                    ui.ctx().request_repaint();
+                }
+            }
+            if ui.checkbox(&mut self.muted, "Mute").changed() && self.muted {
+                self.voice = None;
+            }
+        });
+        focus
+    }
+}
+
 pub(super) struct Studio {
+    lid: LidPreview,
     stage: Stage,
     art: Art,
     editor: Option<cinema::Editor>,
@@ -101,6 +180,7 @@ impl Studio {
         });
         let items = catalog::items();
         Self {
+            lid: LidPreview::default(),
             stage,
             art: art.clone(),
             editor: None,
@@ -155,6 +235,7 @@ impl Studio {
             self.controls.armor_set = false;
             self.controls.pin = None;
         }
+        self.controls.large = None;
         self.controls.state = Some(state);
         self.controls.grip = false;
         if !self.controls.neighbors.supports(state) {
@@ -289,6 +370,9 @@ impl Studio {
 
     fn select(&mut self, index: usize) {
         if self.current != index {
+            self.lid.stop();
+            self.controls.lid = 0.;
+            self.controls.large = None;
             let previous = self.items[self.current].stack;
             self.current = index;
             self.controls.pose = None;
@@ -695,6 +779,7 @@ impl Studio {
                         }
                     });
                 if old != self.controls.state {
+                    self.controls.large = None;
                     self.selected = View::Model;
                     self.controls.grip = false;
                 }
@@ -752,6 +837,23 @@ impl Studio {
             .state
             .or_else(|| entry.placed())
             .filter(|&b| b != Block::Air);
+        if !self.controls.grip
+            && let Some(b) = preview_chest(block, Some(stack))
+        {
+            let mut focus = self.lid.show(ui, b, &mut self.controls);
+            if block.is_some() && b.launch_id() != 240 {
+                let mut large = self.controls.large.unwrap_or(b.chest_side() != 0);
+                if ui.checkbox(&mut large, "Large chest").changed() {
+                    self.controls.large = Some(large);
+                    focus = true;
+                }
+            }
+            if focus {
+                self.selected = View::Model;
+            }
+        } else {
+            self.lid.stop();
+        }
         if let Some(pinned) = self.controls.pin {
             heading(ui, "FIRST PERSON");
             ui.label(format!("#{} {pinned:?}", pinned.state_id()));
@@ -1014,6 +1116,7 @@ impl Studio {
     }
 
     fn reset(&mut self) {
+        self.lid.stop();
         self.playing = false;
         self.controls = Controls {
             state: self
@@ -1029,6 +1132,7 @@ impl Studio {
         if self.tab == tab {
             return;
         }
+        self.lid.stop();
         match tab {
             Tab::Items => {
                 if let Some(bench) = &mut self.bench {

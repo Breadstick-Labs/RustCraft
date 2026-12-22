@@ -6,6 +6,7 @@
 mod audio;
 mod avatars;
 mod benchmark;
+mod chest;
 mod chime;
 mod connection;
 mod contact;

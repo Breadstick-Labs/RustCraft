@@ -23,7 +23,6 @@ use std::f32::consts::TAU;
 use std::sync::mpsc::{self, SyncSender};
 use web_time::{Duration, Instant};
 
-mod chests;
 mod ink;
 
 enum Cue {
@@ -81,7 +80,9 @@ fn render(t: Tone) -> Vec<f32> {
     let (pitch, noise, decay) = match t.cue {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
         Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
-        Cue::Chest(block, opening) => return chests::render(block, opening, t.gain, t.variant),
+        Cue::Chest(block, opening) => {
+            return crate::chest::render(block, opening, t.gain, t.variant);
+        }
         Cue::Canopy => return canopy::render(t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
         Cue::PickBerries => (512., 0.41, 0.028),

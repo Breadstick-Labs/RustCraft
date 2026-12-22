@@ -1,5 +1,6 @@
 // The standalone app only needs these parts of the native engine.
 mod avatars;
+mod chest;
 // Shared prediction bound used in contact shadows.
 mod connection;
 mod contact;

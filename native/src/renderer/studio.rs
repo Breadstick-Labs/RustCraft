@@ -14,6 +14,7 @@ mod tests;
 mod ui;
 
 use super::{ActorFrame, Columns, Landscape, TerrainGpu, upload_mesh};
+use crate::chest;
 use crate::textures::{Art, Look};
 use crate::{held, item_art, skin, terrain, textures};
 use catalog::Entry;
@@ -420,6 +421,8 @@ struct Controls {
     tick: u64,
     night: bool,
     swing: f32,
+    lid: f32,
+    large: Option<bool>,
     meal: Option<f32>,
     armor_set: bool,
     pose: Option<u8>,
@@ -430,7 +433,31 @@ struct Controls {
     neighbors: Neighbors,
 }
 
+// A vehicle carries a single wooden chest regardless of the hull material.
+fn preview_chest(block: Option<Block>, stack: Option<Stack>) -> Option<Block> {
+    if let Some(b) = block {
+        return b.is_chest().then_some(b);
+    }
+    match VehicleKind::from_item(stack?.id)? {
+        VehicleKind::ChestBoat(_) | VehicleKind::ChestCart => Some(Block::Chest),
+        _ => None,
+    }
+}
+
 impl Controls {
+    fn chest_size(self, b: Block) -> Block {
+        if b.is_chest()
+            && b.launch_id() != 240
+            && let Some(large) = self.large
+        {
+            return b.chest_pose(
+                b.chest_turn(),
+                if large { b.chest_side().max(1) } else { 0 },
+            );
+        }
+        b
+    }
+
     fn stage_y(self) -> i32 {
         if self.underside
             || self
@@ -585,8 +612,8 @@ impl Exhibit {
         if block == Block::PaleMossFringe {
             world.set(8, y, 7, Block::Stone);
         }
-        let bed = block.bed_partner(at);
-        if let Some(([x, y, z], other)) = bed {
+        let partner = block.bed_partner(at).or_else(|| block.chest_partner(at));
+        if let Some(([x, y, z], other)) = partner {
             world.set(x, y, z, other);
         }
         // The elevated neighbor needs a real riser. The underside camera
@@ -623,7 +650,7 @@ impl Exhibit {
                 world.set(8 - x, y - 1, 8 - z, Block::Air);
             }
         }
-        if let Some(([x, y, z], _)) = bed {
+        if let Some(([x, y, z], _)) = partner {
             world.set(x, y, z, Block::Air);
         }
         if block == Block::PaleMossFringe {
@@ -670,9 +697,17 @@ impl Stage {
         let block = if hand {
             controls.pin
         } else {
-            controls.state.or_else(|| entry?.placed())
+            controls
+                .state
+                .or_else(|| entry?.placed())
+                .map(|b| controls.chest_size(b))
         };
         let y = if hand { Y } else { controls.stage_y() };
+        gpu.lids = Default::default();
+        let angle = controls.lid.clamp(0., 90.).to_radians();
+        if showcase && let Some(b) = block.filter(|b| b.is_chest()) {
+            gpu.lids[0] = chest::transform(b, chest::center([8, y, 8], b), angle);
+        }
         let mut exhibit = None;
         if let Some(b) = block.filter(|_| showcase || hand) {
             let (display, neighbors) = if hand {
@@ -727,6 +762,13 @@ impl Stage {
                     .picture([8, Y, 8], [0, 1], self.world.seed());
             }
         }
+        gpu.vehicle_lids(life.entities.iter().filter_map(|entity| {
+            matches!(
+                entity.body,
+                Body::Vehicle(VehicleKind::ChestBoat(_) | VehicleKind::ChestCart, _)
+            )
+            .then_some((entity.id, angle))
+        }));
         let isolated = view == View::Model
             && !placed
             && life.entities.is_empty()
@@ -907,6 +949,10 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         && let Some(b) = block
     {
         focus.y += (controls.stage_y() - Y) as f32;
+        if b.is_chest() {
+            focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
+            distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
+        }
         if b.launch_id() == 200 {
             focus.y += 0.51;
             distance = 3.9;
