@@ -156,7 +156,7 @@ pub(crate) fn digging_with(
         93 | 94 => (0, Tool::None, 0, 356),
         46 => (0, Tool::None, 0, 46),
         49 => (5000, Tool::Pick, 4, 49),
-        50 => (0, Tool::None, 0, 50),
+        50 | 223 => (0, Tool::None, 0, block),
         54 => (250, Tool::Axe, 0, 54),
         56 => (300, Tool::Pick, 3, 264),
         142 => (300, Tool::Pick, 3, 388),
@@ -253,6 +253,16 @@ pub(crate) fn digging_with(
         215 | 217 if material.variant() >= 5 => (0, Tool::Pick, 1, 0),
         215 | 217 => (0, Tool::None, 0, 0),
         216 => (150, Tool::Pick, 1, 216),
+        222 => (60, Tool::None, 0, block),
+        218..=221 | 224..=229 => {
+            let c = material.copper()?;
+            (
+                c.hardness,
+                Tool::Pick,
+                c.pick_level,
+                if c.ore { 604 } else { block },
+            )
+        }
         65 => (40, Tool::Axe, 0, 65),
         78 => (10, Tool::Shovel, 1, 332),
         89 => (30, Tool::None, 0, 348),
@@ -326,7 +336,9 @@ pub(crate) fn digging_with(
                 )
                 || material.stair().is_some()
                 || material.slab().is_some()
-                || (drop == block && (material.is_quarry() || matches!(block, 6 | 157 | 158)))
+                || (drop == block
+                    && (material.is_quarry()
+                        || matches!(block, 6 | 157 | 158 | 218..=221 | 226..=229)))
             {
                 u64::from(material.variant())
             } else {
@@ -336,6 +348,7 @@ pub(crate) fn digging_with(
                 21 | 73 | 74 | 80 | 82 => 4,
                 47 | 103 => 3,
                 89 => 2,
+                218 if drop == 604 => 2,
                 198 => material.litter_count()?,
                 _ if material.is_double_slab() => 2,
                 _ => 1,

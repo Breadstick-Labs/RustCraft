@@ -54,6 +54,33 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             Block::TallGrass
         });
     }
+    // Preserve the existing shape projection below for slabs and stairs.
+    if !items.supports_copper()
+        && block.is_copper_addition()
+        && !matches!(block.launch_id(), 224 | 225)
+    {
+        return Some(match block.launch_id() {
+            218 if matches!(block, Block::CopperOre | Block::DeepslateCopperOre) => Block::IronOre,
+            221 if items.supports_inscriptions() => {
+                let axis = block.rod_facing()?.iter().position(|&x| x != 0)?;
+                Block::chain(axis, block.is_waterlogged())
+            }
+            222 => Block::Stone,
+            223 => Block::Torch.attached(block.support()?)?,
+            // The existing pane and clear solid remain read-only proxies.
+            226 => Block::IronBars,
+            227 => Block::Glass,
+            228 | 229 => {
+                let panel = block.copper_as_oak()?;
+                if items.supports_joinery() {
+                    panel
+                } else {
+                    panel.old_fixture()?
+                }
+            }
+            _ => Block::IronBlock,
+        });
+    }
     if block.is_garden() && !items.supports_gardens() {
         // Earlier landscapes may still contain new plantings. Keep the
         // terrain authoritative and make only the recipient's copy read-only.
@@ -135,7 +162,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         // Old readers know the original one-cell bed. It shares the saw's
         // solid 9/16 height. Never run a bed action against this placeholder.
         149 if !items.allows(Stack::one(149)) => Some(Block::Bed),
-        138 | 145 | 147 | 164 | 169 | 175
+        138 | 145 | 147 | 164 | 169 | 175 | 224
             if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let slab = if block.is_double_slab() {
@@ -150,7 +177,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             };
             Some(slab.with_waterlogged(!old && block.is_waterlogged()))
         }
-        141 | 146 | 148 | 165 | 170 | 176
+        141 | 146 | 148 | 165 | 170 | 176 | 225
             if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let step = block.stair()?;
@@ -360,6 +387,7 @@ pub(super) fn action(
                             || (b.is_inscription_addition() && !items.supports_inscriptions())
                             || (b.is_garden() && !items.supports_gardens())
                             || (b.coral().is_some() && !items.supports_corals())
+                            || (!items.supports_copper() && b.is_copper_addition())
                             // Indirect pours can also upgrade raw oak into a wet pose.
                             || (b.is_sign() && !items.supports_inscriptions() && matches!(held,Some(326|fish::REEF_BUCKET..=fish::PUFFER_BUCKET)))
                             // A filled fish bucket can also waterlog a track.
@@ -520,6 +548,27 @@ impl Frame {
                 true
             });
         }
+        if !items.supports_copper() {
+            self.devices.retain(|e| {
+                !matches!(
+                    e.sound,
+                    rustcraft_voxel::machines::DeviceSound::CopperFall(_)
+                        | rustcraft_voxel::machines::DeviceSound::CopperHinge { .. }
+                )
+            });
+            self.field_actions.retain(|(_, a)| {
+                !matches!(
+                    a,
+                    FieldAction::Scrape | FieldAction::RemoveWax | FieldAction::Wax
+                )
+            });
+            if self.placement.is_some_and(|(_, id)| {
+                Block::from_state_id(id).is_some_and(Block::is_copper_addition)
+            }) {
+                self.placement = None;
+                affected = true;
+            }
+        }
         if !items.supports_glow_squid() {
             if matches!(
                 self.interaction.notice,
@@ -585,7 +634,8 @@ impl Frame {
             }
         }
         for note in &mut self.notes {
-            if (note.instrument == Instrument::Guitar && !items.allows(Stack::one(145)))
+            if (!items.supports_copper() && note.instrument.trumpet().is_some())
+                || (note.instrument == Instrument::Guitar && !items.allows(Stack::one(145)))
                 || (note.instrument == Instrument::Bit && items == ItemSet::Original)
             {
                 note.instrument = Instrument::Harp;
@@ -1053,4 +1103,220 @@ fn inscription_proxies_protect_every_new_pose_and_leave_plain_oak_alone() {
     for b in [Block::StandingSign, Block::WallSign] {
         assert_eq!(proxy(b, ItemSet::Original), None);
     }
+}
+
+#[test]
+fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result<()> {
+    use crate::{COPPER_PROTOCOL, CORAL_PROTOCOL, Patch};
+    use rustcraft_voxel::{
+        CopperSound,
+        machines::{DeviceEvent, DeviceSound, Note},
+    };
+    assert_eq!(COPPER_PROTOCOL, CORAL_PROTOCOL | (1 << 10));
+    assert_eq!(
+        crate::previous_protocol(COPPER_PROTOCOL),
+        Some(CORAL_PROTOCOL)
+    );
+    let old = crate::wire::item_set(CORAL_PROTOCOL);
+    assert_eq!(old, ItemSet::Coral);
+    assert_eq!(crate::wire::item_set(COPPER_PROTOCOL), ItemSet::Current);
+    assert!(old.allows(Stack::one(602)) && old.allows(Stack::one(513)));
+    for id in [
+        218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 603, 604, 605, 606,
+    ] {
+        let s = Stack::one(id);
+        assert!(!old.allows(s) && ItemSet::Current.allows(s));
+    }
+    let root = tempfile::tempdir()?;
+    let mut r = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    r.join(id, "Player".into(), 2)?;
+    let at = [0, 110, 0];
+    let face = [0, 110, 1];
+    let aim = Aim {
+        feet: [0.5, 109., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((at, face)),
+        can_place: true,
+    };
+    let mut world = World::new(49);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let mut count = 0;
+    // Sealing a sign updates its text lock without changing the block.
+    for (protocol, tier) in [
+        (crate::GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
+        (CORAL_PROTOCOL, old),
+        (COPPER_PROTOCOL, ItemSet::Current),
+    ] {
+        let mut f = r
+            .frame(&id, &mut Baseline::default())?
+            .with_protocol(protocol);
+        f.patches.clear();
+        f.placement = None;
+        f.field_actions = vec![(7, FieldAction::Wax)];
+        let mut warned = false;
+        f.legacy_view(tier, &mut warned);
+        assert_eq!(
+            f.field_actions,
+            if tier == ItemSet::Current {
+                vec![(7, FieldAction::Wax)]
+            } else {
+                Vec::new()
+            }
+        );
+    }
+    for &b in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
+        count += 1;
+        let expected = match b {
+            Block::CopperOre | Block::DeepslateCopperOre => Block::IronOre,
+            Block::HoneycombBlock => Block::Stone,
+            _ if b.launch_id() == 226 => Block::IronBars,
+            _ if b.launch_id() == 227 => Block::Glass,
+            _ if b.copper_fixture().is_some() => {
+                let panel = b.copper_as_oak().unwrap();
+                assert_eq!(proxy(b, ItemSet::Original), panel.old_fixture());
+                assert!(!panel.old_fixture().unwrap().is_joinery());
+                panel
+            }
+            _ if b.launch_id() == 223 => Block::Torch.attached(b.support().unwrap()).unwrap(),
+            _ if b.launch_id() == 224 => {
+                let half = if b.is_double_slab() {
+                    Block::DoubleSlab
+                } else if b.is_upper_slab() {
+                    Block::UpperSlab
+                } else {
+                    Block::Slab
+                };
+                assert_eq!(
+                    proxy(b, ItemSet::Original),
+                    Some(if b.is_upper_slab() {
+                        Block::Stone
+                    } else {
+                        half
+                    })
+                );
+                half.with_waterlogged(b.is_waterlogged())
+            }
+            _ if b.launch_id() == 225 => {
+                let s = b.stair().unwrap();
+                let profile = Block::CobbleStairs.stair().unwrap();
+                assert_eq!(
+                    proxy(b, ItemSet::Original),
+                    Some(if s.upper {
+                        Block::Stone
+                    } else {
+                        profile.block(s.facing, false, false)
+                    })
+                );
+                profile.block(s.facing, s.upper, s.wet)
+            }
+            _ if b.launch_id() == 221 => {
+                let [x, y, _] = b.rod_facing().unwrap();
+                Block::chain(
+                    if x != 0 {
+                        0
+                    } else if y != 0 {
+                        1
+                    } else {
+                        2
+                    },
+                    b.is_waterlogged(),
+                )
+            }
+            _ => Block::IronBlock,
+        };
+        world.set(0, 110, 0, b);
+        for (protocol, tier) in [
+            (crate::GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
+            (CORAL_PROTOCOL, old),
+            (COPPER_PROTOCOL, ItemSet::Current),
+        ] {
+            actor.item_set = tier;
+            let current = tier == ItemSet::Current;
+            assert_eq!(proxy(b, tier), (!current).then_some(expected));
+            for cmd in [
+                Command::PickBlock,
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+            ] {
+                let (mine, cmd) = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert_eq!((mine, cmd.is_some()), (current, current));
+            }
+            let reversed = Aim {
+                hit: Some((face, at)),
+                ..aim
+            };
+            assert_eq!(
+                action(&life, &actor, &world, &reversed, false, Some(Command::Use))
+                    .1
+                    .is_some(),
+                current
+            );
+            let mut f = r
+                .frame(&id, &mut Baseline::default())?
+                .with_protocol(protocol);
+            f.patches = vec![Patch {
+                x: 0,
+                z: 0,
+                cells: vec![(0, b.state_id())],
+            }];
+            f.placement = Some((1, b.state_id()));
+            f.field_actions = vec![
+                (1, FieldAction::Strip),
+                (2, FieldAction::Scrape),
+                (3, FieldAction::RemoveWax),
+                (4, FieldAction::Wax),
+            ];
+            f.devices = [
+                DeviceSound::ChainFall,
+                DeviceSound::CopperFall(CopperSound::Copper),
+                DeviceSound::CopperFall(CopperSound::Grate),
+                DeviceSound::CopperHinge {
+                    hatch: false,
+                    open: true,
+                },
+                DeviceSound::CopperHinge {
+                    hatch: true,
+                    open: false,
+                },
+            ]
+            .into_iter()
+            .map(|sound| DeviceEvent { at, tick: 1, sound })
+            .collect();
+            f.notes = vec![Note {
+                at,
+                tick: 1,
+                pitch: 12,
+                instrument: Instrument::above(b),
+            }];
+            let mut warned = false;
+            f.legacy_view(tier, &mut warned);
+            assert_eq!(warned, !current);
+            assert_eq!(f.placement, current.then_some((1, b.state_id())));
+            assert_eq!(
+                f.patches[0].cells[0].1,
+                if current { b } else { expected }.state_id()
+            );
+            assert_eq!(
+                f.notes[0].instrument,
+                if current || !matches!(b.launch_id(), 219 | 220 | 224 | 225) {
+                    Instrument::above(b)
+                } else {
+                    Instrument::Harp
+                }
+            );
+            assert_eq!(f.field_actions[0], (1, FieldAction::Strip));
+            assert_eq!(f.devices[0].sound, DeviceSound::ChainFall);
+            assert_eq!(
+                (f.field_actions.len(), f.devices.len()),
+                if current { (4, 5) } else { (1, 1) }
+            );
+            assert_eq!(world.loaded_block(at), Some(b));
+        }
+    }
+    assert_eq!(count, 425 + 1024);
+    Ok(())
 }

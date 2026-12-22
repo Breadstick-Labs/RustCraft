@@ -145,6 +145,7 @@ fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden
     for stack in [Stack::one(602), egg()] {
         r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(stack);
         assert!(r.check_legacy(&id, old).is_err());
+        r.check_legacy(&id, ItemSet::Coral)?;
         r.check_legacy(&id, ItemSet::Current)?;
     }
     r.set_item_set(id, ItemSet::Current);

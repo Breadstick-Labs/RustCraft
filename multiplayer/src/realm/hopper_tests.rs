@@ -501,7 +501,7 @@ fn a_projected_activator_does_not_hide_the_clicked_face_or_swallow_unrelated_use
     assert_eq!(world.loaded_block(SITE), Some(Block::ActivatorRail));
 }
 
-fn hidden_cargo() -> [(ItemSet, Stack); 8] {
+fn hidden_cargo() -> [(ItemSet, Stack); 12] {
     let ink = Stack::one(602);
     let egg = Stack {
         meta: 125,
@@ -528,11 +528,28 @@ fn hidden_cargo() -> [(ItemSet, Stack); 8] {
                 ..Stack::one(217)
             },
         ),
+        (ItemSet::GlowSquid, Stack::one(606)),
+        (
+            ItemSet::GlowSquid,
+            Stack {
+                meta: 7,
+                ..Stack::one(219)
+            },
+        ),
+        (ItemSet::Coral, Stack::one(606)),
+        (
+            ItemSet::Coral,
+            Stack {
+                meta: 7,
+                ..Stack::one(219)
+            },
+        ),
     ]
 }
 
 #[test]
-fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_ink() -> Result<()> {
+fn live_hopper_contents_lock_old_windows_only_until_a_new_player_removes_the_hidden_stack()
+-> Result<()> {
     for (items, hidden) in hidden_cargo() {
         assert!(hidden.valid() && ItemSet::Current.allows(hidden));
         assert!(!items.allows(hidden));
@@ -584,12 +601,12 @@ fn check_window(items: ItemSet, hidden: Stack) -> Result<()> {
         frame.legacy_view(items, &mut warned);
         assert!(warned);
         assert_eq!(frame.explorer.item_set, items);
-        let packet = if items.supports_glow_squid() {
-            crate::GLOW_SQUID_PROTOCOL
-        } else if items.supports_inscriptions() {
-            crate::INSCRIPTION_PROTOCOL
-        } else {
-            HOPPER_PROTOCOL
+        let packet = match items {
+            ItemSet::Coral => crate::CORAL_PROTOCOL,
+            ItemSet::GlowSquid => crate::GLOW_SQUID_PROTOCOL,
+            ItemSet::Inscriptions => crate::INSCRIPTION_PROTOCOL,
+            ItemSet::Hoppers => HOPPER_PROTOCOL,
+            _ => unreachable!(),
         };
         let projected = decode(&frame)?.unwrap().with_protocol(packet);
         assert_eq!(projected.explorer.item_set, items);

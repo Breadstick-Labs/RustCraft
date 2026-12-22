@@ -478,3 +478,19 @@ fn carpet_keeps_the_ground_out_of_the_natural_spawn_pool() {
         }
     }
 }
+
+#[test]
+fn copper_lattice_never_supplies_natural_spawn_floor() {
+    let mut w = World::new(216);
+    for m in 0..8 {
+        for wet in [false, true] {
+            for id in [219, 226, 227] {
+                let floor = Block::from_item(id, m).unwrap().with_waterlogged(wet);
+                w.set(0, 115, 0, floor);
+                assert_eq!(spawn_floor(floor), id == 219);
+                let feet = spawn_point(&mut w, [0, 116, 0], Creature::Zombie);
+                assert_eq!(feet.is_some(), id == 219, "{floor:?}");
+            }
+        }
+    }
+}

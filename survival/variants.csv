@@ -1163,6 +1163,31 @@ slot,id,meta,key,variant_name
 1161,217,7,dead_bubble_coral_fan,Dead Bubble Coral Fan
 1162,217,8,dead_fire_coral_fan,Dead Fire Coral Fan
 1163,217,9,dead_horn_coral_fan,Dead Horn Coral Fan
+1164,218,0,copper_ore,
+1165,218,1,deepslate_copper_ore,Deepslate Copper Ore
+1166,218,2,raw_copper_block,Block of Raw Copper
+1167,219,0,copper_block,
+1168,219,1,exposed_copper,Exposed Copper
+1169,219,2,weathered_copper,Weathered Copper
+1170,219,3,oxidized_copper,Oxidized Copper
+1171,219,4,waxed_copper_block,Waxed Block of Copper
+1172,219,5,waxed_exposed_copper,Waxed Exposed Copper
+1173,219,6,waxed_weathered_copper,Waxed Weathered Copper
+1174,219,7,waxed_oxidized_copper,Waxed Oxidized Copper
+1175,604,0,raw_copper,
+1176,605,0,copper_ingot,
+1177,606,0,copper_nugget,
+1178,221,0,lightning_rod,
+1179,221,1,exposed_lightning_rod,Exposed Lightning Rod
+1180,221,2,weathered_lightning_rod,Weathered Lightning Rod
+1181,221,3,oxidized_lightning_rod,Oxidized Lightning Rod
+1182,221,4,waxed_lightning_rod,Waxed Lightning Rod
+1183,221,5,waxed_exposed_lightning_rod,Waxed Exposed Lightning Rod
+1184,221,6,waxed_weathered_lightning_rod,Waxed Weathered Lightning Rod
+1185,221,7,waxed_oxidized_lightning_rod,Waxed Oxidized Lightning Rod
+1186,222,0,honeycomb_block,
+1187,223,0,copper_torch,
+1188,603,0,honeycomb,
 ,26,0,red_bed_placed,Red Bed (placed)
 ,26,1,orange_bed_placed,Orange Bed (placed)
 ,26,2,magenta_bed_placed,Magenta Bed (placed)
@@ -1186,3 +1211,67 @@ slot,id,meta,key,variant_name
 ,43,4,brick_double_slab,Brick Double slab
 ,43,5,stone_brick_double_slab,Stone brick Double slab
 ,263,1,charcoal,Charcoal
+1189,220,0,cut_copper,
+1190,220,1,exposed_cut_copper,Exposed Cut Copper
+1191,220,2,weathered_cut_copper,Weathered Cut Copper
+1192,220,3,oxidized_cut_copper,Oxidized Cut Copper
+1193,220,4,waxed_cut_copper,Waxed Cut Copper
+1194,220,5,waxed_exposed_cut_copper,Waxed Exposed Cut Copper
+1195,220,6,waxed_weathered_cut_copper,Waxed Weathered Cut Copper
+1196,220,7,waxed_oxidized_cut_copper,Waxed Oxidized Cut Copper
+1197,220,8,chiseled_copper,Chiseled Copper
+1198,220,9,exposed_chiseled_copper,Exposed Chiseled Copper
+1199,220,10,weathered_chiseled_copper,Weathered Chiseled Copper
+1200,220,11,oxidized_chiseled_copper,Oxidized Chiseled Copper
+1201,220,12,waxed_chiseled_copper,Waxed Chiseled Copper
+1202,220,13,waxed_exposed_chiseled_copper,Waxed Exposed Chiseled Copper
+1203,220,14,waxed_weathered_chiseled_copper,Waxed Weathered Chiseled Copper
+1204,220,15,waxed_oxidized_chiseled_copper,Waxed Oxidized Chiseled Copper
+1205,224,0,cut_copper_slab,
+1206,224,1,exposed_cut_copper_slab,Exposed Cut Copper Slab
+1207,224,2,weathered_cut_copper_slab,Weathered Cut Copper Slab
+1208,224,3,oxidized_cut_copper_slab,Oxidized Cut Copper Slab
+1209,224,4,waxed_cut_copper_slab,Waxed Cut Copper Slab
+1210,224,5,waxed_exposed_cut_copper_slab,Waxed Exposed Cut Copper Slab
+1211,224,6,waxed_weathered_cut_copper_slab,Waxed Weathered Cut Copper Slab
+1212,224,7,waxed_oxidized_cut_copper_slab,Waxed Oxidized Cut Copper Slab
+1213,225,0,cut_copper_stairs,
+1214,225,1,exposed_cut_copper_stairs,Exposed Cut Copper Stairs
+1215,225,2,weathered_cut_copper_stairs,Weathered Cut Copper Stairs
+1216,225,3,oxidized_cut_copper_stairs,Oxidized Cut Copper Stairs
+1217,225,4,waxed_cut_copper_stairs,Waxed Cut Copper Stairs
+1218,225,5,waxed_exposed_cut_copper_stairs,Waxed Exposed Cut Copper Stairs
+1219,225,6,waxed_weathered_cut_copper_stairs,Waxed Weathered Cut Copper Stairs
+1220,225,7,waxed_oxidized_cut_copper_stairs,Waxed Oxidized Cut Copper Stairs
+1221,226,0,copper_bars,
+1222,226,1,exposed_copper_bars,Exposed Copper Bars
+1223,226,2,weathered_copper_bars,Weathered Copper Bars
+1224,226,3,oxidized_copper_bars,Oxidized Copper Bars
+1225,226,4,waxed_copper_bars,Waxed Copper Bars
+1226,226,5,waxed_exposed_copper_bars,Waxed Exposed Copper Bars
+1227,226,6,waxed_weathered_copper_bars,Waxed Weathered Copper Bars
+1228,226,7,waxed_oxidized_copper_bars,Waxed Oxidized Copper Bars
+1229,227,0,copper_grate,
+1230,227,1,exposed_copper_grate,Exposed Copper Grate
+1231,227,2,weathered_copper_grate,Weathered Copper Grate
+1232,227,3,oxidized_copper_grate,Oxidized Copper Grate
+1233,227,4,waxed_copper_grate,Waxed Copper Grate
+1234,227,5,waxed_exposed_copper_grate,Waxed Exposed Copper Grate
+1235,227,6,waxed_weathered_copper_grate,Waxed Weathered Copper Grate
+1236,227,7,waxed_oxidized_copper_grate,Waxed Oxidized Copper Grate
+1237,228,0,copper_door,
+1238,228,1,exposed_copper_door,Exposed Copper Door
+1239,228,2,weathered_copper_door,Weathered Copper Door
+1240,228,3,oxidized_copper_door,Oxidized Copper Door
+1241,228,4,waxed_copper_door,Waxed Copper Door
+1242,228,5,waxed_exposed_copper_door,Waxed Exposed Copper Door
+1243,228,6,waxed_weathered_copper_door,Waxed Weathered Copper Door
+1244,228,7,waxed_oxidized_copper_door,Waxed Oxidized Copper Door
+1245,229,0,copper_trapdoor,
+1246,229,1,exposed_copper_trapdoor,Exposed Copper Trapdoor
+1247,229,2,weathered_copper_trapdoor,Weathered Copper Trapdoor
+1248,229,3,oxidized_copper_trapdoor,Oxidized Copper Trapdoor
+1249,229,4,waxed_copper_trapdoor,Waxed Copper Trapdoor
+1250,229,5,waxed_exposed_copper_trapdoor,Waxed Exposed Copper Trapdoor
+1251,229,6,waxed_weathered_copper_trapdoor,Waxed Weathered Copper Trapdoor
+1252,229,7,waxed_oxidized_copper_trapdoor,Waxed Oxidized Copper Trapdoor

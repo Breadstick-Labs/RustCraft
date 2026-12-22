@@ -27,7 +27,7 @@ pub(crate) fn washable(b: Block) -> bool {
 /// Unlike plates, a mounted button yields to either liquid. Other
 /// water-sensitive parts retain their own lava placement rules.
 pub(crate) fn admits_lava(b: Block) -> bool {
-    b == Block::Air || b.circuit_id() == 77
+    b == Block::Air || b.circuit_id() == 77 || b.launch_id() == 223
 }
 
 /// Score all four exits together. The first step and four further steps

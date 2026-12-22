@@ -84,6 +84,21 @@ def quarry_timing(material, variant, tool):
     return levels[variant], speed, collect
 
 
+def copper_timing(material, variant, tool):
+    # Gold is the quickest pick, but it cannot recover this grade of ore.
+    levels = {218: (3, 4.5, 5), 219: (3,) * 8, 220: (3,) * 16, 221: (3,) * 8, 222: (0.6,), 223: (0,),
+              224: (3,) * 8, 225: (3,) * 8, 226: (5,) * 8, 227: (3,) * 8,
+              228: (3,) * 8, 229: (3,) * 8}
+    if material not in levels or type(variant) is not int or not 0 <= variant < len(levels[material]):
+        raise ValueError(f"unknown copper variant {material}/{variant}")
+    if material in (222, 223):
+        return levels[material][variant], 1, True
+    effective = tool.endswith("_pick")
+    tier = tool.partition("_")[0]
+    harvestable = material == 228 or (effective and (material == 226 or tier in ("stone", "iron", "diamond")))
+    return levels[material][variant], SPEED[tier] if effective else 1, harvestable
+
+
 def fixture_timing(material, tool):
     if material == 214:
         hardness = 5
@@ -130,13 +145,14 @@ def validate_state_times(cases):
                 expect(trial, ref, speed=speed, harvestable=True)
                 if _ticks(hardness, speed, True) != dry:
                     raise ValueError(f"{ref} fixture timing changed")
-            if material in _QUARRY:
-                strength, speed, collect = quarry_timing(material, state["variant"], name)
+            if material in _QUARRY or 218 <= material <= 229:
+                timing = quarry_timing if material in _QUARRY else copper_timing
+                strength, speed, collect = timing(material, state["variant"], name)
                 expect(state, label, hardness=strength)
                 expect(trial, ref, speed=speed, harvestable=collect)
                 observed = _ticks(strength, speed, collect)
                 if state["variant"] == 0 and observed != dry:
-                    raise ValueError(f"{ref} base stone timing changed")
+                    raise ValueError(f"{ref} base material timing changed")
                 dry = observed
             harvest = cases["harvest"][key]
             if str(harvest["tool"]) == tool:

@@ -91,6 +91,14 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
         ChainFall => (817., -111., 163, 0.21),
         CoralFall(true) => (520., -152., 148, 0.51),
         CoralFall(false) => (336., -72., 117, 0.39),
+        CopperHinge { hatch: true, open } => hinge(open, 457., 218, 0.30),
+        CopperHinge { hatch: false, open } => hinge(open, 318., 358, 0.36),
+        CopperFall(group) => match group {
+            rustcraft_voxel::CopperSound::Stone => (343., -88., 132, 0.49),
+            rustcraft_voxel::CopperSound::Deepslate => (227., -64., 153, 0.53),
+            rustcraft_voxel::CopperSound::Copper => (481., -75., 185, 0.32),
+            rustcraft_voxel::CopperSound::Grate => (679., -132., 161, 0.39),
+        },
         BeamFall(kind) => match kind {
             Sound::Wood => (194., -65., 161, 0.36),
             Sound::Cherry => (248., -68., 157, 0.30),
@@ -225,6 +233,26 @@ mod tests {
             ChainFall,
             CoralFall(true),
             CoralFall(false),
+            CopperFall(rustcraft_voxel::CopperSound::Stone),
+            CopperFall(rustcraft_voxel::CopperSound::Deepslate),
+            CopperFall(rustcraft_voxel::CopperSound::Copper),
+            CopperFall(rustcraft_voxel::CopperSound::Grate),
+            CopperHinge {
+                hatch: true,
+                open: true,
+            },
+            CopperHinge {
+                hatch: true,
+                open: false,
+            },
+            CopperHinge {
+                hatch: false,
+                open: true,
+            },
+            CopperHinge {
+                hatch: false,
+                open: false,
+            },
             BeamFall(Sound::Wood),
             BeamFall(Sound::Cherry),
             BeamFall(Sound::Bamboo),

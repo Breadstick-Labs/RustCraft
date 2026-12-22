@@ -110,6 +110,7 @@ fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_sid
     assert!(!crate::supports_glow_ink(INSCRIPTION_PROTOCOL));
     assert!(crate::supports_glow_ink(crate::GLOW_SQUID_PROTOCOL));
     assert!(crate::supports_glow_ink(crate::CORAL_PROTOCOL));
+    assert!(crate::supports_glow_ink(crate::COPPER_PROTOCOL));
     let boards = (scene, f.furnishings.signs.inscriptions(&f.explorer));
     let lit = postcard::to_allocvec(&(&boards, f.furnishings.signs.glowing_faces()))?;
     assert!(lit.starts_with(&bytes));
@@ -417,6 +418,7 @@ fn old_pours_cannot_upgrade_an_oak_sign_behind_a_clicked_face() {
                 ItemSet::Hoppers,
                 ItemSet::Inscriptions,
                 ItemSet::GlowSquid,
+                ItemSet::Coral,
                 ItemSet::Current,
             ] {
                 let mut life = Life::default();
@@ -428,7 +430,7 @@ fn old_pours_cannot_upgrade_an_oak_sign_behind_a_clicked_face() {
                 let (_, cmd) = legacy::action(&life, &actor, &w, &aim, false, Some(Command::Use));
                 let expected = matches!(
                     tier,
-                    ItemSet::Inscriptions | ItemSet::GlowSquid | ItemSet::Current
+                    ItemSet::Inscriptions | ItemSet::GlowSquid | ItemSet::Coral | ItemSet::Current
                 );
                 assert_eq!(cmd.is_some(), expected);
                 let result = life.act(&mut w, &mut actor, aim, false, cmd);

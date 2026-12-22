@@ -34,6 +34,9 @@ enum Cue {
     ClipVine,
     Flatten,
     Ink(bool),
+    Scrape,
+    RemoveWax,
+    Wax,
     Ignite,
     Blast,
     Button,
@@ -82,6 +85,9 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::ClipVine => (1096., 0.73, 0.024),
         Cue::Flatten => (117., 0.78, 0.069),
         Cue::Ink(glow) => return ink::splotch(glow, t.gain, t.variant),
+        Cue::Scrape => (714., 0.68, 0.061),
+        Cue::RemoveWax => (375., 0.82, 0.049),
+        Cue::Wax => (548., 0.81, 0.083),
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),
         Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
@@ -104,6 +110,7 @@ fn render(t: Tone) -> Vec<f32> {
         * match t.cue {
             Cue::PickBerries => 1. + variation * 0.4,
             Cue::ClipVine | Cue::Flatten => 1.,
+            Cue::Scrape | Cue::RemoveWax | Cue::Wax => [0.9, 1., 1.1][(t.variant % 3) as usize],
             _ => 1. + variation * 0.10,
         };
     (0..(RATE * decay * 6.) as usize)
@@ -123,6 +130,14 @@ fn render(t: Tone) -> Vec<f32> {
             let phase = if matches!(t.cue, Cue::Grow | Cue::PickBerries) {
                 // A short rising tone over the initial rustle.
                 TAU * pitch * (time + 2. * time * time)
+            } else if matches!(t.cue, Cue::Scrape | Cue::RemoveWax) {
+                // The edge rises against metal but slows as the wax lifts.
+                let sweep = if matches!(t.cue, Cue::Scrape) {
+                    0.86
+                } else {
+                    -0.52
+                };
+                TAU * pitch * (time + sweep * time * time)
             } else if matches!(t.cue, Cue::Blast) {
                 // A quick initial crack settling into a low rumble.
                 TAU * pitch * (time + 0.045 * (1. - (-30. * time).exp()))
@@ -286,6 +301,9 @@ impl Audio {
             FieldAction::ClipVine => self.play(Cue::ClipVine, gain),
             FieldAction::Flatten => self.play(Cue::Flatten, gain),
             FieldAction::Ink { glow } => self.play(Cue::Ink(glow), gain),
+            FieldAction::Scrape => self.play(Cue::Scrape, gain),
+            FieldAction::RemoveWax => self.play(Cue::RemoveWax, gain),
+            FieldAction::Wax => self.play(Cue::Wax, gain),
             FieldAction::Grow => self.play(Cue::Grow, gain * 0.55),
         }
     }
@@ -530,6 +548,9 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
         FieldAction::Flatten,
         FieldAction::Ink { glow: true },
         FieldAction::Ink { glow: false },
+        FieldAction::Scrape,
+        FieldAction::RemoveWax,
+        FieldAction::Wax,
     ] {
         audio.field(action, 0.);
         assert!(rx.try_recv().is_err());
@@ -548,6 +569,9 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
                 | (FieldAction::Flatten, Cue::Flatten)
                 | (FieldAction::Ink { glow: true }, Cue::Ink(true))
                 | (FieldAction::Ink { glow: false }, Cue::Ink(false))
+                | (FieldAction::Scrape, Cue::Scrape)
+                | (FieldAction::RemoveWax, Cue::RemoveWax)
+                | (FieldAction::Wax, Cue::Wax)
         ));
         assert!(tone.gain > 0. && tone.gain <= 0.5);
         let samples = render(tone);

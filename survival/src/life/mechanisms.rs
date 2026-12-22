@@ -539,6 +539,12 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if stack == Stack::one(603) && direction != [0; 3] {
+                        let block = super::at(w, at);
+                        if self.wax_copper(w, at, block) {
+                            continue;
+                        }
+                    }
                     if direction == [0; 3] || !self.dispense_tack(at, stack) {
                         self.drop_stack(loose_outlet(w, at, direction), stack);
                     }
@@ -1271,6 +1277,14 @@ impl Life {
         if let Some(pitch) = self.machines.tune_note(w, h) {
             self.play_note(w, h, pitch);
             return true;
+        }
+        // The leaf takes ordinary Use. Crouching directs a finish tool
+        // to the same material action as on solid copper.
+        if player.is_some_and(|p| p.sneaking)
+            && (held == 603 || crate::equipment(held).kind == crate::EquipmentKind::Axe)
+            && at(w, h).copper_fixture().is_some()
+        {
+            return false;
         }
         self.machines.interact_from(
             w,

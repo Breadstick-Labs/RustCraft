@@ -86,6 +86,11 @@ impl HarvestRoll {
         if material.nylium() && silk && base.is_some() {
             return crate::placement::pick(material);
         }
+        if silk && material.copper().is_some_and(|c| c.ore) {
+            // Silk Touch cannot promote a wood or gold pick to stone tier.
+            base?;
+            return crate::placement::pick(material);
+        }
         if silk {
             if material == Block::NetherQuartzOre
                 || material
@@ -148,6 +153,10 @@ impl HarvestRoll {
                 });
             }
             13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
+            218 if stack.id == 604 => {
+                stack.count += (roll % 4) as u8;
+                stack.count *= (mix(roll) % (2 + fortune)).max(1) as u8;
+            }
             16 | 21 | 56 | 142 | 143 => {
                 if block == 21 {
                     stack.count += (roll % 6) as u8;
@@ -236,6 +245,71 @@ mod tests {
     // failure where two rolls give a bias toward the middle of the range.
     const N: u64 = 32_768;
     const CELL: Cell = [3, 37, -17];
+
+    #[test]
+    fn copper_ores_require_stone_and_repeat_only_whole_fortune_multipliers() {
+        use crate::mining::harvest_state;
+        use Block::*;
+        let spell = |effect, rank| {
+            (0..20)
+                .map(|i| Enchantments(u64::from(rank) << (3 * i)))
+                .find(|s| s.level(effect) == rank)
+                .unwrap()
+        };
+        for b in [
+            CopperOre,
+            DeepslateCopperOre,
+            RawCopperBlock,
+            CopperBlock,
+            ExposedCopper,
+            WeatheredCopper,
+            OxidizedCopper,
+            WaxedCopperBlock,
+            WaxedExposedCopper,
+            WaxedWeatheredCopper,
+            WaxedOxidizedCopper,
+        ] {
+            let draw = HarvestRoll::new(21, 125, CELL);
+            for tool in [0, 270, 285, 271, 276, 359, 274, 257, 278] {
+                let base = harvest_state(b, tool, false, true).unwrap().drop;
+                let can = matches!(tool, 274 | 257 | 278);
+                let want = if can { crate::placement::pick(b) } else { None };
+                assert_eq!(draw.product(b, 0, spell(33, 1), base), want);
+                assert_eq!(base.is_some(), can);
+                if !matches!(b, CopperOre | DeepslateCopperOre) {
+                    assert_eq!(draw.product(b, 0, spell(35, 3), base), want);
+                }
+            }
+            if !matches!(b, CopperOre | DeepslateCopperOre) {
+                continue;
+            }
+            let base = harvest_state(b, 274, false, true).unwrap().drop;
+            for rank in 0..=3 {
+                let ench = spell(35, rank);
+                let mut expected = [0u64; 21];
+                for k in 2..=5 {
+                    for m in 0..=rank + 1 {
+                        expected[k * m.max(1) as usize] += 1;
+                    }
+                }
+                let mut observed = [0u64; 21];
+                for t in 0..N {
+                    let draw = HarvestRoll::new(13, t, CELL);
+                    let drop = draw.product(b, 0, ench, base).unwrap();
+                    assert_eq!((drop.id, drop.meta), (604, 0));
+                    assert_eq!(draw.experience(b, false), 0);
+                    observed[usize::from(drop.count)] += 1;
+                }
+                for (actual, freq) in observed.into_iter().zip(expected) {
+                    let mean = N * freq / (4 * (u64::from(rank) + 2));
+                    assert!(
+                        actual.abs_diff(mean) <= mean / 8,
+                        "{b:?} fortune {rank}: {actual} vs {mean}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn quarry_preserves_silk_and_rolls_crystals_and_gold_independently_of_experience() {

@@ -16,7 +16,8 @@ pub(super) fn hinged(
         let [x, y, z] = std::array::from_fn(|i| p[i] + sign * left[i]);
         let low = w.get(x, y, z);
         let high = w.get(x, y + 1, z);
-        let paired = low.launch_id() == 64
+        let paired = low.launch_id() == b.launch_id()
+            && (b.launch_id() != 228 || low.variant() == b.variant())
             && !low.is_upper_door()
             && low.fixture_side() == Some(edge)
             && low
@@ -26,7 +27,9 @@ pub(super) fn hinged(
         let covered = [low, high]
             .into_iter()
             .filter(|&b| {
-                b.is_solid() && !matches!(b.launch_id(), 64 | 71 | 96) && shape::full_face(b, face)
+                b.is_solid()
+                    && !matches!(b.launch_id(), 64 | 71 | 96 | 228 | 229)
+                    && shape::full_face(b, face)
             })
             .count();
         (paired.then_some(low.left_hinge()), covered)

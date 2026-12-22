@@ -48,6 +48,8 @@ enum Surface {
     Shoot,
     Bark,
     Metal,
+    Copper,
+    Grate,
     Chain,
     Glass,
     Dirt,
@@ -70,6 +72,14 @@ impl Surface {
                 Self::Reef
             } else {
                 Self::WetGrass
+            };
+        }
+        if let Some(m) = block.copper() {
+            return match m.sound {
+                rustcraft_voxel::CopperSound::Stone => Self::Stone,
+                rustcraft_voxel::CopperSound::Deepslate => Self::Deepslate,
+                rustcraft_voxel::CopperSound::Copper => Self::Copper,
+                rustcraft_voxel::CopperSound::Grate => Self::Grate,
             };
         }
         if let Some(m) = block.garden() {
@@ -174,7 +184,8 @@ impl Surface {
             | 107
             | 206
             | 212
-            | 213 => Self::Wood,
+            | 213
+            | 223 => Self::Wood,
             214 => Self::Chain,
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,
@@ -226,6 +237,9 @@ impl Surface {
             Self::Stalk => (531., 0.51, 0.029, 0.32, 0.78),
             Self::Shoot => (207., 0.10, 0.019, 0.21, 1.37),
             Self::Bark => (194., 0.57, 0.034, 0.29, 1.12),
+            Self::Copper => (481., 0.48, 0.073, 0.38, 0.83),
+            // Thin ribs sustain a higher and shorter ring than a solid plate.
+            Self::Grate => (679., 0.38, 0.049, 0.44, 0.91),
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
             Self::Chain => (834., 0.43, 0.067, 0.41, 0.64),
             Self::Glass => (808., 0.27, 0.055, 0.42, 0.63),
@@ -274,6 +288,8 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let pitch = pitch
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
+            (_, Impact::Tap) if block.copper().is_some() => 0.5,
+            (_, Impact::Place | Impact::Break) if block.copper().is_some() => 0.8,
             (Surface::Metal, Impact::Tap) if block.launch_id() == 207 => 0.75,
             (Surface::Metal, Impact::Place | Impact::Break) if block.launch_id() == 207 => 1.2,
             (Surface::Metal, Impact::Step) if block.launch_id() == 207 => 1.5,
@@ -460,6 +476,15 @@ mod tests {
     fn surfaces_follow_variants_and_shared_slab_ids() {
         use Surface::*;
         for (block, family) in [
+            (Block::CopperTorch, Wood),
+            (Block::CopperWallTorchWest, Wood),
+            (Block::LightningRod, Copper),
+            (Block::WetChargedWaxedOxidizedLightningRodWest, Copper),
+            (Block::CopperOre, Stone),
+            (Block::RawCopperBlock, Stone),
+            (Block::DeepslateCopperOre, Deepslate),
+            (Block::CopperBlock, Copper),
+            (Block::WaxedWeatheredCopper, Copper),
             (Block::Hopper, Metal),
             (Block::DisabledHopperEast, Metal),
             (Block::ActivatorRail, Metal),
@@ -503,7 +528,22 @@ mod tests {
             assert!(Surface::of(block) == family, "{block:?}");
         }
         for &block in Block::ALL {
-            if block.launch_id() == 203 {
+            if matches!(block.launch_id(), 218 | 219) {
+                let family = match block {
+                    Block::CopperOre | Block::RawCopperBlock => Stone,
+                    Block::DeepslateCopperOre => Deepslate,
+                    Block::CopperBlock
+                    | Block::ExposedCopper
+                    | Block::WeatheredCopper
+                    | Block::OxidizedCopper
+                    | Block::WaxedCopperBlock
+                    | Block::WaxedExposedCopper
+                    | Block::WaxedWeatheredCopper
+                    | Block::WaxedOxidizedCopper => Copper,
+                    _ => panic!("unclassified copper sound {block:?}"),
+                };
+                assert!(Surface::of(block) == family, "{block:?}");
+            } else if block.launch_id() == 203 {
                 assert!(
                     Surface::of(block)
                         == if block == Block::BambooShoot {
@@ -560,6 +600,61 @@ mod tests {
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
             }
         }
+    }
+
+    #[test]
+    fn copper_ore_breaks_match_raw_storage_and_finish_does_not_change_the_plate() {
+        use Block::*;
+        use Impact::*;
+        for action in [Step, Tap, Place, Break] {
+            for variant in [0, 1, 2, 3, u32::MAX] {
+                let play = |b| render(action, b, 1., variant);
+                let ore = play(CopperOre);
+                let deep = play(DeepslateCopperOre);
+                let plate = play(CopperBlock);
+                assert!(ore == play(RawCopperBlock));
+                assert!(ore != deep && deep != plate && plate != ore);
+                assert!(plate != play(IronBlock));
+                assert_eq!(ore == play(Stone), action == Step);
+                assert_eq!(deep == play(Deepslate), action == Step);
+                for finish in [
+                    ExposedCopper,
+                    WeatheredCopper,
+                    OxidizedCopper,
+                    WaxedCopperBlock,
+                    WaxedExposedCopper,
+                    WaxedWeatheredCopper,
+                    WaxedOxidizedCopper,
+                ] {
+                    assert!(plate == play(finish), "{finish:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn copper_carving_rod_pose_and_torch_mount_keep_their_contact_voice() {
+        use Impact::*;
+        let mut count = 0;
+        for &block in Block::ALL {
+            let control = match block.launch_id() {
+                220 | 221 | 224..=226 => Block::CopperBlock,
+                227 => Block::CopperGrate,
+                223 => Block::Torch,
+                _ => continue,
+            };
+            for hit in [Step, Tap, Place, Break] {
+                let sound = render(hit, block, 1., 6);
+                if block.launch_id() == 227 {
+                    assert!(sound.iter().any(|sample| sample.abs() > 0.01));
+                    assert!(sound != render(hit, Block::CopperBlock, 1., 6));
+                    assert!(sound != render(hit, Block::IronBars, 1., 6));
+                }
+                assert!(sound == render(hit, control, 1., 6), "{block:?}");
+            }
+            count += 1;
+        }
+        assert_eq!(count, 413);
     }
 
     #[test]
@@ -659,6 +754,7 @@ mod tests {
             Gravel,
             Wool,
             Snow,
+            CopperBlock,
             Water,
         ] {
             for variant in [0, 1, 2, 3, u32::MAX] {

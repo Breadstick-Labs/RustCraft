@@ -321,6 +321,8 @@ fn only_an_eligible_harvest_issues_one_collectible_reward() {
         (Block::EmeraldOre, 3, 7),
         (Block::DeepslateEmeraldOre, 3, 7),
         (Block::EmeraldBlock, 0, 0),
+        (Block::CopperOre, 0, 0),
+        (Block::DeepslateCopperOre, 0, 0),
         (Block::RedstoneOre, 1, 5),
         (Block::GlowingOre, 1, 5),
         (Block::Spawner, 15, 43),

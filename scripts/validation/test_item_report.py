@@ -142,11 +142,11 @@ class ItemReportTests(unittest.TestCase):
         panes = {k: str(i)*64 for i, k in enumerate(("inner-left", "inner-right", "outer-left", "outer-right"))}
         row = self.manifest["states"][1]
         record = row["stair_turns"] = dict(sheet=name, row=0, sha256=panes)
-        for item in (164, 166, 169, 173, 175, 177):
+        for item in (164, 166, 169, 173, 175, 177, 224):
             row["item_id"] = item
             with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
                 self.check()
-        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176):
+        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225):
             row["item_id"] = item
             self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
         (self.old / name).write_bytes(header)

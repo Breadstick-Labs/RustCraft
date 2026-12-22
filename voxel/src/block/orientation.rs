@@ -67,6 +67,12 @@ impl Block {
         Self::LadderSouth,
         Self::LadderWest,
     ];
+    const COPPER_LIGHTS: [Self; 4] = [
+        Self::CopperWallTorchNorth,
+        Self::CopperWallTorchEast,
+        Self::CopperWallTorchSouth,
+        Self::CopperWallTorchWest,
+    ];
     const LIGHTS: [Self; 4] = [
         Self::WallTorchNorth,
         Self::WallTorchEast,
@@ -142,14 +148,23 @@ impl Block {
         ))
     }
     pub const fn is_open_trapdoor(self) -> bool {
+        if let Some(p) = self.copper_fixture() {
+            return p.hatch && p.open;
+        }
         self.launch_id() == 96 && self.hatch_slot() & 1 != 0
     }
     /// Direction of the occupied face in the open position.
     pub fn hatch_side(self) -> Option<[i32; 3]> {
-        (self.launch_id() == 96).then(|| SIDES[self.rotation()])
+        matches!(self.launch_id(), 96 | 229).then(|| SIDES[self.rotation()])
     }
 
     fn door(self) -> Option<(usize, usize)> {
+        if let Some(p) = self.copper_fixture() {
+            return (!p.hatch).then_some((
+                usize::from(p.turn),
+                2 * usize::from(p.upper) + usize::from(p.open),
+            ));
+        }
         if self.launch_id() == 64 {
             let slot = self.door_slot();
             return Some(((slot / 4) % 4, slot % 4));
@@ -194,6 +209,10 @@ impl Block {
         }
         if self.is_furnace() {
             return Self::FURNACES[(turn + 2) % 4][usize::from(self.launch_id() == 62)];
+        }
+        if let Some(mut p) = self.copper_fixture() {
+            p.turn = (turn % 4) as u8;
+            return p.block().unwrap();
         }
         if self.launch_id() == 26 {
             return Self::bed_state(self.variant() as usize, turn, self.is_bed_head());
@@ -258,13 +277,17 @@ impl Block {
             };
             return Some(self.button_at(pose, self.pressed_button()));
         }
-        if self.launch_id() == 50 && offset == [0, -1, 0] {
-            return Some(Self::Torch);
+        if self.launch_id() == 221 {
+            return self.rod_attached(offset);
+        }
+        if matches!(self.launch_id(), 50 | 223) && offset == [0, -1, 0] {
+            return Self::from_launch_id(self.launch_id());
         }
         let row = match self.launch_id() {
             50 => Self::LIGHTS,
+            223 => Self::COPPER_LIGHTS,
             65 => Self::LADDERS,
-            96 => {
+            96 | 229 => {
                 let turn = SIDES
                     .iter()
                     .position(|&d| d == offset)
@@ -280,8 +303,8 @@ impl Block {
             return coral.support();
         }
         match self.launch_id() {
-            50 if self == Self::Torch => Some([0, -1, 0]),
-            64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),
+            50 | 223 if matches!(self, Self::Torch | Self::CopperTorch) => Some([0, -1, 0]),
+            64 | 71 | 228 if !self.is_upper_door() => Some([0, -1, 0]),
             27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211 => {
                 Some([0, -1, 0])
             }
@@ -290,7 +313,7 @@ impl Block {
                 1 => SIDES[(self.rotation() + 2) % 4],
                 _ => [0, 1, 0],
             }),
-            50 | 65 => Some(SIDES[self.rotation()]),
+            50 | 65 | 223 => Some(SIDES[self.rotation()]),
             _ => None,
         }
     }
@@ -302,7 +325,12 @@ impl Block {
                 .unwrap_or(2),
             26 => self.bed_offset() % 8 / 2,
             96 => self.hatch_slot() / 2 % 4,
+            228 | 229 => usize::from(self.copper_fixture().unwrap().turn),
             50 => Self::LIGHTS.iter().position(|&b| b == self).unwrap_or(0),
+            223 => Self::COPPER_LIGHTS
+                .iter()
+                .position(|&b| b == self)
+                .unwrap_or(0),
             65 => Self::LADDERS.iter().position(|&b| b == self).unwrap_or(0),
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
             107 => self.gate_slot() / 2 % 4,
@@ -312,6 +340,13 @@ impl Block {
         }
     }
     pub(crate) fn door_state(self, upper: bool, open: bool) -> Self {
+        if let Some(mut p) = self.copper_fixture() {
+            if !p.hatch {
+                p.upper = upper;
+            }
+            p.open = open;
+            return p.block().unwrap();
+        }
         if self.launch_id() == 64 {
             return Self::wood_door(
                 self.door_slot() / 32,
@@ -356,6 +391,13 @@ impl Block {
             117 => Self::BrewingStand,
             210 => Self::hopper(self.outlet().unwrap(), true),
             211 => self.activator_state(false, self.wet_activator()),
+            221 => self.rod_power(false),
+            228 | 229 => {
+                let mut p = self.copper_fixture().unwrap();
+                p.open = false;
+                p.powered = false;
+                p.block().unwrap()
+            }
             69 => Self::Lever,
             70 => Self::StonePlate,
             72 | 207 | 208 => self.plate_power(0),

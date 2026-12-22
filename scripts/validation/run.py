@@ -135,6 +135,7 @@ def validate_content(cases, items, recipes):
         elif (149 <= item <= 158 or 161 <= item <= 170 or 173 <= item <= 179 or item == 560
               or 182 <= item <= 201 or 203 <= item <= 208 or 214 <= item <= 217
               or item in (210, 211, 408, 452, 600, 601, 602)
+              or 218 <= item <= 229 or 603 <= item <= 606
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
               or (item in (323, 324) and count > 1)
@@ -198,6 +199,7 @@ def validate_mining(cases, states):
     for key, ticks in times.items():
         expect(cases["mining_signal"][key], f"mining_signal/{key}", runs=52, ticks=ticks)
     materials = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
+    materials += " CopperOre DeepslateCopperOre"
     require("mining_xp", cases.get("mining_xp", {}).keys(),
             (f"{name}/{mode}" for name in materials.split()
              for mode in ("pick", "silk", "hand", "creative")))
@@ -415,7 +417,7 @@ def validate_samples(cases):
         "husbandry": "wolf saddle sheep/Grass sheep/Stone",
         "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
                  "RedstoneOre GlowingOre LapisOre DiamondOre EmeraldOre DeepslateEmeraldOre EmeraldBlock Mycelium PlacedSpruceLeaves "
-                 "SnowLayer BrownMushroomBlock RedMushroomBlock"),
+                 "SnowLayer BrownMushroomBlock RedMushroomBlock CopperOre DeepslateCopperOre"),
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
@@ -426,7 +428,7 @@ def validate_samples(cases):
         "wake": "use walk damage broken leave unsafe",
         "cooked": "Chicken Pig Cow Mooshroom Cod Salmon",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
-                      "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire DragonEgg"),
+                      "Torch CopperTorch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire DragonEgg"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",
         "support": "Stone Planks Glass Slab Leaves Fence Air",
         "mount": ("RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail "
@@ -514,11 +516,12 @@ def validate_samples(cases):
     require("sleep_space", cases["sleep_space"].keys(),
             ("orphan", "distant", "blocked", "closed_later"))
     materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone EmeraldOre DeepslateEmeraldOre EmeraldBlock"
+    materials += " CopperOre DeepslateCopperOre"
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
     climates.validate_ice(cases)
 
-    parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch"
+    parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch CopperTorch"
     require("moving_floor", cases["moving_floor"].keys(),
             (f"{part}/{n}" for part in parts.split() for n in (1, 2)))
     require("moving_mount", cases["moving_mount"].keys(),

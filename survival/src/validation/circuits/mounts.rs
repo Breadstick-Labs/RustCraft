@@ -234,6 +234,7 @@ fn moving_a_floor_frees_its_part_even_with_a_solid_replacement() {
         (WoodDoor, 324),
         (IronDoor, 330),
         (Torch, 50),
+        (CopperTorch, 223),
     ] {
         for length in [1, 2] {
             let key = format!("{block:?}/{length}");

@@ -37,6 +37,7 @@ impl Machines {
     pub(super) fn transition(&mut self, w: &mut World, p: Cell, id: u16, on: bool, time: u64) {
         let toggle = |high, low| if on { high } else { low };
         let b = match id {
+            221 => read(w, p).rod_power(on),
             55 => toggle(Block::LitWire, Block::RedstoneWire),
             123 => Block::tideglass(self.signal(p)),
             69 => toggle(Block::OnLever, Block::Lever),
@@ -60,8 +61,8 @@ impl Machines {
             }
             76 => toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch),
             93 => toggle(Block::PoweredRepeater, Block::Repeater),
-            64 | 71 | 96 | 107 => {
-                self.door(w, p, id, on, time);
+            64 | 71 | 96 | 107 | 228 | 229 => {
+                self.door(w, p, on, true, time);
                 return;
             }
             25 if on => {
@@ -113,15 +114,29 @@ impl Machines {
         self.write(w, p, b);
     }
 
-    pub(super) fn door(&mut self, w: &mut World, p: Cell, id: u16, open: bool, time: u64) {
+    pub(super) fn door(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        open: bool,
+        from_signal: bool,
+        time: u64,
+    ) {
         let base = read(w, p);
         let pair = base.door_partner(p);
         if base.is_upper_door() || pair.is_some_and(|(top, expected)| read(w, top) != expected) {
             return;
         }
-        let next = base.door_state(false, open);
-        if next != base {
-            debug_assert_eq!(base.launch_id(), id);
+        let swung = base.door_state(false, open);
+        // A player or wind may swing a powered leaf shut. A power-only
+        // transition still updates both cells, without another hinge sound.
+        let next = if from_signal && let Some(mut pose) = swung.copper_fixture() {
+            pose.powered = open;
+            pose.block().unwrap()
+        } else {
+            swung
+        };
+        if swung != base {
             let sound = DeviceSound::fixture(base, open);
             self.emit(time, p, sound);
         }
@@ -139,7 +154,7 @@ impl Machines {
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 186..=201 | 203)
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {

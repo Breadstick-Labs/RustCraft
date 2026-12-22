@@ -78,11 +78,60 @@ fn append(out: &mut String, name: &str, id: Option<u16>, mounts: &[&str], direct
     write!(out, "{} = {name} => [{}]", names[1], names[2..].join(",")).unwrap();
 }
 
+// Low bits select the eight finishes. Then come swing, half, horizontal
+// facing, hinge/power and power/water. Keep this order when adding families.
+fn append_hinges(out: &mut String) {
+    const FINISH: [&str; 8] = [
+        "",
+        "Exposed",
+        "Weathered",
+        "Oxidized",
+        "Waxed",
+        "WaxedExposed",
+        "WaxedWeathered",
+        "WaxedOxidized",
+    ];
+    for (id, family) in [(228, "CopperDoor"), (229, "CopperTrapdoor")] {
+        let mut poses = Vec::new();
+        for column in 0..64 {
+            let mut prefix = String::new();
+            if id == 229 && column & 32 != 0 {
+                prefix.push_str("Wet");
+            }
+            if column & (if id == 228 { 32 } else { 16 }) != 0 {
+                prefix.push_str("Powered");
+            }
+            if id == 228 && column & 16 != 0 {
+                prefix.push_str("Right");
+            }
+            if column & 2 != 0 {
+                prefix.push_str("Upper");
+            }
+            if column & 1 != 0 {
+                prefix.push_str("Open");
+            }
+            let turn = ["", "East", "South", "West"][column / 4 % 4];
+            let names = FINISH.map(|finish| format!("{prefix}{finish}{family}{turn}"));
+            if column == 0 {
+                assert_eq!(names[0], family);
+                writeln!(out, "{family} = {id} => [{}];", names[1..].join(",")).unwrap();
+            } else {
+                poses.push(format!(
+                    "{} = {family} => [{}]",
+                    names[0],
+                    names[1..].join(",")
+                ));
+            }
+        }
+        writeln!(out, "{};", poses.join(",")).unwrap();
+    }
+}
+
 fn write_boards() {
     println!("cargo:rerun-if-changed=build.rs");
     let mut out = String::from(
         "macro_rules! with_boards {
-            ({ $($prior:tt)* } $($later:tt)*) => { materials! { $($prior)*
+            ({ $($prior:tt)* } { $($after_boards:tt)* } $($later:tt)*) => { materials! { $($prior)*
               IronChain = 214 => [];
               WetIronChain = IronChain => [IronChainX, WetIronChainX, IronChainZ, WetIronChainZ];",
     );
@@ -105,7 +154,9 @@ fn write_boards() {
     append(&mut out, "StandingSign", None, &["Sign"], &TURNS);
     out.push(',');
     append(&mut out, "WallSign", None, &["WallSign"], &WALL);
-    out.push_str("; $($later)* } }; }");
+    out.push_str("; $($after_boards)*");
+    append_hinges(&mut out);
+    out.push_str(" $($later)* } }; }");
     fs::write(
         std::path::Path::new(&env::var_os("OUT_DIR").unwrap()).join("boards.rs"),
         out,

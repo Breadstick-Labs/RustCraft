@@ -57,7 +57,7 @@ pub(super) fn water(
             }
         }
     };
-    if matches!(block.launch_id(), 85 | 96) {
+    if matches!(block.launch_id(), 85 | 96 | 229) {
         let assembly = shape::resolve(block, p, false, read);
         shape::fixture_water(block, &assembly).for_each(draw);
     } else if block.is_wall() {
@@ -143,7 +143,7 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             continue;
         };
         for face in 0..3 {
-            let base = if matches!(b.launch_id(), 140 | 141 | 146 | 148 | 165 | 170 | 176) {
+            let base = if matches!(b.launch_id(), 140 | 141 | 146 | 148 | 165 | 170 | 176 | 225) {
                 stair.source()
             } else {
                 stair.item()
@@ -207,5 +207,5 @@ fn wet_stair_surfaces_cover_only_open_quarters_in_all_five_shapes() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 81 * 16 * 5);
+    assert_eq!(seen, 89 * 16 * 5);
 }

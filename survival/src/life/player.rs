@@ -378,7 +378,7 @@ fn garden_landing_sounds_once_on_a_damaging_drop_onto_the_actual_surface() {
 }
 
 #[test]
-fn landing_sounds_belong_to_the_chain_or_the_beam_and_never_the_writing_surface() {
+fn landing_sounds_match_copper_or_supporting_hardware_and_never_the_writing_surface() {
     use rustcraft_voxel::{
         Block,
         machines::DeviceSound,
@@ -405,6 +405,16 @@ fn landing_sounds_belong_to_the_chain_or_the_beam_and_never_the_writing_surface(
             let sound = (mount == Mount::Bracket).then_some(DeviceSound::BeamFall(k.sound));
             surfaces.push((b, 116., sound));
         }
+    }
+    use rustcraft_voxel::CopperSound;
+    for &b in Block::ALL {
+        let sound = match b {
+            Block::CopperOre | Block::RawCopperBlock => CopperSound::Stone,
+            Block::DeepslateCopperOre => CopperSound::Deepslate,
+            _ if b.launch_id() == 219 => CopperSound::Copper,
+            _ => continue,
+        };
+        surfaces.push((b, 116., Some(DeviceSound::CopperFall(sound))));
     }
     for b in [Block::IronChainX, Block::IronChain, Block::IronChainZ] {
         let y = if b == Block::IronChain { 116. } else { 115.625 };
@@ -457,4 +467,73 @@ fn check_landings(
             assert_eq!(e.sound.legacy(), None);
         }
     }
+}
+
+#[test]
+fn copper_shape_landings_use_the_actual_surface_and_do_not_double_play_underwater() {
+    use rustcraft_voxel::{Block, CopperSound, machines::DeviceSound, player::Descent};
+    let mut w = World::new(31);
+    let mut life = Life::default();
+    let mut count = [0; 11];
+    for &block in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 220 | 221 | 224..=229))
+    {
+        let horizontal = block.rod_facing().is_some_and(|f| f[1] == 0);
+        let y = if horizontal {
+            115.625
+        } else if block.is_lower_slab() {
+            115.5
+        } else {
+            116.
+        };
+        let feet = if block.copper_fixture().is_some() {
+            let p = rustcraft_voxel::shape::at(block, [Block::Air; 4], true).parts()[0];
+            let mid = |i: usize| f32::from(p.min[i] + p.max[i]) / 32.;
+            [15. + mid(0), 115. + f32::from(p.max[1]) / 16., -1. + mid(2)]
+        } else {
+            [15.5, y, -0.5]
+        };
+        let y = feet[1];
+        let submerged = y < 116. && block.is_waterlogged();
+        count[match block.launch_id() {
+            220 => 0,
+            221 => 1 + usize::from(submerged),
+            224 => 3 + usize::from(submerged),
+            225 => 5,
+            226 => 6,
+            227 => 7,
+            228 => 8,
+            229 => 9 + usize::from(submerged),
+            _ => unreachable!(),
+        }] += 1;
+        w.set(15, 115, -1, block);
+        w.set(15, 116, -1, Block::Air);
+        w.set(15, 117, -1, Block::Air);
+        assert_eq!(rustcraft_voxel::player::support(&mut w, feet), Some(block));
+        for drop in [0.75, 1., 4.] {
+            let mut actor = Explorer::default();
+            life.time += 100;
+            actor.last_height = Some(y + drop);
+            life.tick_survival(&mut w, &mut actor, feet, Descent::default(), true);
+            life.tick_survival(&mut w, &mut actor, feet, Descent::default(), false);
+            let mut contacts = life.machines.audible_devices(life.time, feet);
+            let event = contacts.next();
+            // Preserve the shared device-contact threshold for all materials.
+            let sound = if block.launch_id() == 227 {
+                CopperSound::Grate
+            } else {
+                CopperSound::Copper
+            };
+            let expected = (!submerged && drop >= 1.).then_some(DeviceSound::CopperFall(sound));
+            assert_eq!(event.map(|e| e.sound), expected, "{block:?} {drop}");
+            assert!(contacts.next().is_none());
+            if let Some(hit) = event {
+                assert_eq!(hit.at, [15, 115, -1]);
+                assert_eq!(hit.sound.volume(), 0.5);
+                assert_eq!(hit.sound.pitch(12), 0.75);
+            }
+        }
+    }
+    assert_eq!(count, [16, 128, 64, 32, 8, 128, 16, 16, 512, 448, 64]);
 }

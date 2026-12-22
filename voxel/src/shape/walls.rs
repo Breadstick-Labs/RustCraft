@@ -26,7 +26,7 @@ fn links(neighbors: [Block; 4], mut around: impl FnMut([i32; 3]) -> [Block; 4]) 
     let mut arms = 0;
     for (i, b) in neighbors.into_iter().enumerate() {
         let joined = match b.launch_id() {
-            101 | 102 | 160 => true,
+            101 | 102 | 160 | 226 => true,
             _ if b.is_wall() => true,
             107 => b.rotation() % 2 == i / 2,
             18 | 85 | 86 | 91 | 103 | 113 => false,

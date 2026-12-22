@@ -16,6 +16,11 @@ pub struct Blast {
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
 /// Newer materials use their own resistance values.
 fn resistance(block: Block) -> f32 {
+    if let Some(properties) = block.copper()
+        && !block.is_waterlogged()
+    {
+        return f32::from(properties.resistance);
+    }
     if let Some(properties) = block.garden()
         && !block.is_waterlogged()
     {
@@ -109,6 +114,8 @@ fn resistance(block: Block) -> f32 {
         24 | 25 | 35 | 130 | 132 => 0.8,
         27 | 28 | 66 | 154 | 155 | 211 => 0.7,
         30 => 4.0,
+        222 => 0.6,
+        223 => 0.0,
         47 => 1.5,
         49 | 116 => 1200.0,
         52 | 71 => 5.0,
@@ -440,5 +447,70 @@ fn reef_growth_has_no_dry_resistance_and_cubes_match_stone() {
             0.
         };
         assert_eq!(resistance(block), expected, "{block:?}");
+    }
+}
+
+#[test]
+fn copper_profiles_use_their_actual_water_resistance() {
+    let mut count = [0; 2];
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 221 | 224..=229))
+    {
+        let wet = b.is_waterlogged();
+        count[usize::from(wet)] += 1;
+        assert_eq!(
+            resistance(b),
+            if wet { resistance(Block::Water) } else { 6. },
+            "{b:?}"
+        );
+        if wet {
+            assert_eq!(resistance(b.with_waterlogged(false)), 6., "{b:?}");
+        }
+    }
+    assert_eq!(count, [200 + 768, 192 + 256]);
+}
+
+#[test]
+fn copper_source_attenuates_a_real_blast_before_the_block_behind_it() {
+    let shoot = |x: i32, barrier: Block| {
+        let mut w = World::new(73);
+        let mut machines = Machines::default();
+        let p = [x, 114, -1];
+        let a = [x + 1, 114, -1];
+        let b = [x + 2, 114, -1];
+        w.set(x, 114, -1, Block::Air);
+        w.set(a[0], 114, -1, barrier);
+        w.set(b[0], 114, -1, Block::Glass);
+        let burst = machines.detonate(&mut w, p, 8, 71);
+        (
+            burst.broken.contains_key(&a),
+            burst.broken.contains_key(&b),
+            w.get(b[0], 114, -1),
+        )
+    };
+    for x in [-17, -1, 15] {
+        let dry = shoot(x, Block::CopperBlock);
+        assert_eq!(dry, (true, true, Block::Air));
+        let source = shoot(x, Block::Water);
+        assert_eq!(source, (false, false, Block::Glass));
+        for b in [
+            Block::LightningRod,
+            Block::WeatheredLightningRodWest,
+            Block::WaxedOxidizedLightningRodDown,
+            Block::UpperWeatheredCutCopperSlab,
+            Block::WaxedCutCopperSlab,
+            Block::ExposedCutCopperStairsWest,
+            Block::UpperWaxedOxidizedCutCopperStairsEast,
+            Block::WeatheredCopperBars,
+            Block::WaxedCopperBars,
+            Block::ExposedCopperGrate,
+            Block::WaxedOxidizedCopperGrate,
+            Block::CopperTrapdoor,
+            Block::PoweredUpperOpenWaxedOxidizedCopperTrapdoorWest,
+        ] {
+            assert_eq!(shoot(x, b), dry, "{x} {b:?}");
+            assert_eq!(shoot(x, b.with_waterlogged(true)), source, "{x} {b:?}");
+        }
     }
 }

@@ -7,7 +7,7 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
-        50 => match shape.parts()[0].min {
+        50 | 223 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],
             [_, 4, 12] => &WALL_TORCHES[1],
             [0, 4, _] => &WALL_TORCHES[2],
@@ -16,6 +16,14 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         },
         117 => super::brewing::parts(block),
         214 => &CHAINS[block.chain_axis().unwrap()],
+        221 => match block.rod_facing().unwrap() {
+            [1, 0, 0] => &RODS[0],
+            [-1, 0, 0] => &RODS[1],
+            [0, 1, 0] => &RODS[2],
+            [0, -1, 0] => &RODS[3],
+            [0, 0, 1] => &RODS[4],
+            _ => &RODS[5],
+        },
         122 => &EGG,
         149 => super::stonecutter::parts(block),
         65 => {
@@ -42,6 +50,27 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
 
 const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
+}
+
+// The square terminal occupies the last four texels along the axis.
+// Signed faces use identical cap geometry in the world and on a pickup.
+const RODS: [[Bounds; 2]; 6] = [
+    rod(0, true),
+    rod(0, false),
+    rod(1, true),
+    rod(1, false),
+    rod(2, true),
+    rod(2, false),
+];
+const fn rod(axis: usize, positive: bool) -> [Bounds; 2] {
+    let (base, end, edge) = if positive { (0, 12, 16) } else { (4, 16, 0) };
+    let mut stem = piece([7; 3], [9; 3]);
+    stem.min[axis] = base;
+    stem.max[axis] = end;
+    let mut cap = piece([6; 3], [10; 3]);
+    cap.min[axis] = if positive { end } else { edge };
+    cap.max[axis] = if positive { edge } else { base };
+    [stem, cap]
 }
 
 // The middle loop passes through both end loops. Each occupies a
@@ -79,7 +108,7 @@ pub(crate) fn mesh_parts(block: Block, parts: &[Bounds]) -> impl Iterator<Item =
     parts
         .iter()
         .map(|part| (part, false))
-        .chain((block.launch_id() == 52).then_some((&LINING, true)))
+        .chain(matches!(block.launch_id(), 52 | 227).then_some((&LINING, true)))
 }
 
 // Rounded stair steps at the shoulders and crown. Draw disjoint strips
@@ -181,7 +210,17 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         part.max[2 - axis] - part.min[2 - axis]
     };
     match block.launch_id() {
-        50 => match part.min[1] {
+        221 => {
+            let facing = block.rod_facing().unwrap();
+            if part.max.iter().zip(part.min).any(|(hi, lo)| *hi - lo > 4) {
+                0
+            } else if facing[axis] == if positive { 1 } else { -1 } {
+                1
+            } else {
+                2
+            }
+        }
+        50 | 223 => match part.min[1] {
             0 | 4 => 0,
             8 if part.max[1] == 11 => 0,
             7 | 11 => 2,
@@ -196,8 +235,8 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         {
             2
         }
-        64 | 71 if span == 3 || axis == 1 => 2,
-        96 if block.is_open_trapdoor() => {
+        64 | 71 | 228 if span == 3 || axis == 1 => 2,
+        96 | 229 if block.is_open_trapdoor() => {
             if span == 3 || axis == 1 {
                 return 2;
             }
@@ -206,7 +245,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
             let toward_mount = (block.hatch_side().unwrap()[axis] > 0) == positive;
             u32::from(toward_mount == block.is_upper_hatch())
         }
-        65 | 101 | 102 | 160 if span == 2 => 2,
+        65 | 101 | 102 | 160 | 226 if span == 2 => 2,
         _ => super::face_index(block, axis, positive),
     }
 }
@@ -221,7 +260,7 @@ mod tests {
         for block in Block::ALL
             .iter()
             .copied()
-            .filter(|b| matches!(b.launch_id(), 50 | 117 | 122))
+            .filter(|b| matches!(b.launch_id(), 50 | 117 | 122 | 221 | 223))
         {
             let shape = shape::at(block, [Block::Air; 4], false);
             let parts = visual_parts(block, &shape);

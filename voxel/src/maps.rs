@@ -135,6 +135,8 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         220 => [51, 76, 178],
         221 => [242, 127, 165],
         222 => [127, 63, 178],
+        223 => [135, 107, 98],
+        224 => [100, 100, 100],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -195,12 +197,12 @@ impl MapSheet {
                 let b = (0..HEIGHT)
                     .rev()
                     .map(|y| col.get(lx, y, lz))
-                    // Look through buttons, dry activator rails and iron chains.
+                    // Look through buttons, torches, dry copper bars, rails and chains.
                     // A water source in a rail or chain is still visible.
                     .find_map(|b| match b {
                         Block::Air => None,
-                        _ if b.circuit_id() == 77 => None,
-                        _ if matches!(b.launch_id(), 211 | 214) => {
+                        _ if b.circuit_id() == 77 || b.launch_id() == 223 => None,
+                        _ if matches!(b.launch_id(), 211 | 214 | 226) => {
                             b.is_waterlogged().then_some(Block::Water)
                         }
                         _ => Some(b),
@@ -224,6 +226,8 @@ impl MapSheet {
                         4 => 208,
                         _ => WOOD_START + 13,
                     },
+                    218..=221 | 227..=229 => b.copper().unwrap().map_color,
+                    222 => 167,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {

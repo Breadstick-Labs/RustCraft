@@ -57,8 +57,11 @@ const NORTH: [f32; 3] = [0., 0., -1.];
 
 #[test]
 fn hatches_keep_their_half_water_and_hinge_after_anchor_loss() {
-    for kind in wood::ALL {
-        let s = held(96, kind.meta);
+    for s in wood::ALL
+        .iter()
+        .map(|k| held(96, k.meta))
+        .chain((0..8).map(|m| held(229, m)))
+    {
         for side in [
             [1, 0, 0],
             [-1, 0, 0],
@@ -116,7 +119,7 @@ fn hatches_keep_their_half_water_and_hinge_after_anchor_loss() {
             assert!(
                 !l.entities
                     .iter()
-                    .any(|e| matches!(e.body,Body::Drop(stack) if stack.id==96))
+                    .any(|e| matches!(e.body,Body::Drop(stack) if stack.id==s.id))
             );
         }
     }
@@ -129,17 +132,21 @@ fn actual_client_ray_selects_hatch_half_and_door_hinge() {
         (96, 0.75, true),
         (324, 0.25, true),
         (324, 0.75, false),
+        (228, 0.25, true),
+        (228, 0.75, false),
+        (229, 0.25, false),
+        (229, 0.75, true),
     ] {
         let (mut w, mut l, mut a) = (World::new(65), Life::default(), Explorer::default());
         let mut player = Player::new(65);
         player.yaw = 0.;
         player.pitch = 0.;
-        let x = if id == 324 { offset } else { 0.5 };
-        let y = if id == 96 { offset } else { 0.25 };
+        let x = if matches!(id, 324 | 228) { offset } else { 0.5 };
+        let y = if matches!(id, 96 | 229) { offset } else { 0.25 };
         player.relocate([15. + x, 110. + y - 1.62, 2.5]);
         w.set(15, 109, 0, Stone);
         w.set(15, 110, -1, Stone);
-        let s = held(id, 12);
+        let s = held(id, if matches!(id, 228 | 229) { 7 } else { 12 });
         let target = placement::target(&mut w, &player, Some(s)).unwrap();
         assert_eq!(target.destination, LOW);
         let aim = Aim {
@@ -163,7 +170,7 @@ fn actual_client_ray_selects_hatch_half_and_door_hinge() {
             Some(LOW)
         );
         let placed = get(&mut w, LOW);
-        if id == 96 {
+        if matches!(id, 96 | 229) {
             assert_eq!(placed.is_upper_hatch(), want);
         } else {
             assert_eq!(placed.left_hinge(), want);
@@ -175,10 +182,14 @@ fn actual_client_ray_selects_hatch_half_and_door_hinge() {
 
 #[test]
 fn doors_require_both_cells_and_a_floor_then_pick_and_break_either_half_once() {
-    for k in wood::ALL {
+    for s in wood::ALL
+        .iter()
+        .map(|k| held(324, k.meta))
+        .chain((0..8).map(|m| held(228, m)))
+    {
         for click in [TOP, LOW] {
             let (mut w, mut l, mut a) = (World::new(71), Life::default(), Explorer::default());
-            let s = held(324, k.meta);
+
             a.pack.items.belt[0] = Some(s);
             w.set(15, 109, 0, OakSlab);
             assert_eq!(use_at(&mut w, &mut l, &mut a, FLOOR, LOW, NORTH), None);
@@ -300,6 +311,8 @@ fn pistons_displace_both_door_halves_and_bamboo_without_sticky_pull() {
         (WoodDoor, 110),
         (WoodDoor, 111),
         (Block::from_item(64, 12).unwrap().with_hinge(true), 111),
+        (CopperDoor, 110),
+        (WaxedOxidizedCopperDoor.with_hinge(false), 111),
     ] {
         let (mut w, mut m) = (World::new(44), Machines::default());
         device(&mut w, &mut m, LOW, block);

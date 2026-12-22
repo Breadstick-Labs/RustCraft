@@ -164,7 +164,7 @@ pub(crate) fn masonry_surface(block: Block) -> Block {
         rock
     } else if let Some(source) = block.wall_source() {
         source
-    } else if matches!(block.launch_id(), 140 | 141 | 146 | 148) {
+    } else if matches!(block.launch_id(), 140 | 141 | 146 | 148 | 225) {
         block.stair().unwrap().source()
     } else {
         block
@@ -173,7 +173,7 @@ pub(crate) fn masonry_surface(block: Block) -> Block {
 
 fn slab_surface(block: Block) -> Block {
     // The launch slab IDs keep their original user-assigned faces.
-    if matches!(block.launch_id(), 137 | 138 | 145 | 147) {
+    if matches!(block.launch_id(), 137 | 138 | 145 | 147 | 224) {
         block.slab().unwrap().source
     } else {
         block
@@ -192,6 +192,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 fn select_tile(block: Block, face: u32) -> u32 {
     if let Some(coral) = block.coral() {
         return pack_tile(crate::textures::reef::selector(coral));
+    }
+    if block.is_copper_addition() {
+        return pack_tile(crate::textures::copper::selector(block, face));
     }
     if block.is_garden() {
         return pack_tile(crate::textures::lush::selector(block, face));
@@ -239,6 +242,10 @@ fn select_tile(block: Block, face: u32) -> u32 {
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
+    }
+    if block.is_copper_addition() {
+        use crate::textures::copper;
+        return copper::source(copper::selector(block, face));
     }
     if block.is_garden() {
         return crate::textures::lush::source(crate::textures::lush::selector(block, face));
@@ -393,6 +400,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if b.is_copper_addition() => {
+            crate::textures::copper::pigment(b).map(|c| f32::from(c) / 255.)
+        }
         b if b.launch_id() == 210 => [0.245, 0.249, 0.265],
         b if b.coral().is_some() => {
             crate::textures::reef::palette(b.variant())[3].map(|v| f32::from(v) / 255.)
@@ -641,7 +651,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208 | 210 | 214 | 217
+                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229
         )
 }
 pub(crate) mod brewing;
@@ -786,7 +796,7 @@ pub fn mesh_column(
                     if block.is_waterlogged()
                         && (block.stair().is_some()
                             || block.is_wall()
-                            || matches!(block.launch_id(), 85 | 96))
+                            || matches!(block.launch_id(), 85 | 96 | 229))
                     {
                         if axis == 0 && positive {
                             models::append(&mut mesh, pos, p, block, &read, &field, &mut walls);
@@ -1702,3 +1712,48 @@ mod trails;
 
 #[cfg(test)]
 mod joinery_tests;
+
+#[test]
+fn copper_faces_use_only_the_selector_fields_and_stay_inside_the_declared_pack() {
+    let mut count = 0;
+    for &block in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
+        for face in 0..3 {
+            let packed = face_tile(block, face);
+            let source = source_tile(block, face);
+            assert_eq!(
+                packed & (MOTION | MINIATURE | (511 << 9)),
+                0,
+                "{block:?} face {face} overwrote the light or motion field"
+            );
+            assert_eq!(
+                source & !(511 | VARIANT_TINT),
+                0,
+                "{block:?} face {face} carries high bits into the base tile"
+            );
+            assert!(
+                source & 511 < 384,
+                "{block:?} face {face} outside 256 by 384"
+            );
+            let selected = tile_index(packed);
+            assert!(selected < 2047 && selected != 511);
+            assert_eq!(packed, pack_tile(selected) | (packed & VARIANT_TINT));
+            // A carried block receives a new light level without changing its surface.
+            let mut moving = Vertex {
+                pos: [0.; 3],
+                color: [1.; 3],
+                tile: packed | MINIATURE | (545 << 20),
+            };
+            moving.light(0xb5);
+            assert_eq!((moving.tile >> 9) & 511, 0xb5);
+            assert_eq!(moving.tile & MOTION, 545 << 20);
+            assert_eq!(tile_index(moving.tile), selected);
+            let fixed = ColumnVertex::new([0.; 3], [1.; 3], packed, 0xb5, 3);
+            let word = u32::from(fixed.material);
+            assert_eq!((word & 511) | ((word >> 3) & 1536), selected);
+            assert_eq!((word >> 10) & 3, 3);
+            assert_eq!(fixed.color_light[3], 0xb5);
+            count += 1;
+        }
+    }
+    assert_eq!(count, (425 + 1024) * 3);
+}

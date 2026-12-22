@@ -467,6 +467,9 @@ pub enum FieldAction {
     ClipVine,
     Flatten,
     Ink { glow: bool },
+    Scrape,
+    RemoveWax,
+    Wax,
 }
 
 #[derive(Default)]
@@ -967,6 +970,14 @@ impl Life {
             },
         );
         if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
+            let [x, y, z] = strike.at;
+            let rod = [x, y - 1, z];
+            if w.loaded_block(rod).and_then(Block::rod_facing).is_some() {
+                self.machines.charge_rod(w, rod, self.time);
+                if matches!(self.rules.difficulty, Difficulty::Normal | Difficulty::Hard) {
+                    self.environment.spark_rod(w, self.time, rod);
+                }
+            }
             self.strike_creatures(w, strike);
         }
         self.reconcile_saddles();
@@ -1063,6 +1074,9 @@ impl Life {
         // iteratively, so removing a long run never recurses.
         while !self.environment.lost_supports.is_empty() {
             for p in std::mem::take(&mut self.environment.lost_supports) {
+                if self.torches.contains(&p) && at(w, p).circuit_id() != 50 {
+                    self.torches.remove(&p);
+                }
                 self.release_signs(w, p, false);
                 for q in self.machines.mounted_controls(w, p) {
                     let part = at(w, q);
@@ -1083,13 +1097,13 @@ impl Life {
         for (p, stack) in std::mem::take(&mut self.environment.detached) {
             // Older saves can have a pickup pending at an already rebuilt
             // cell. Keep the new orientation, timer, contents and light.
-            if stack.id == 50 && at(w, p).launch_id() != 50 {
+            if matches!(stack.id, 50 | 223) && at(w, p).circuit_id() != 50 {
                 self.torches.remove(&p);
             }
             if matches!(
                 stack.id,
                 27 | 28 | 69 | 70 | 72 | 76 | 77 | 96 | 178 | 179 | 206
-                    ..=208 | 211 | 324 | 330 | 331 | 356
+                    ..=208 | 211 | 228 | 229 | 324 | 330 | 331 | 356
             ) && matches!(at(w, p).launch_id(), 0 | 8..=11)
             {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);

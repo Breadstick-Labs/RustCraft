@@ -535,9 +535,13 @@ fn reef(tile: u32) -> bool {
     return tile >= 1440u && tile < 1480u;
 }
 
+fn copper(tile: u32) -> bool {
+    return tile >= 1480u && tile < 1576u;
+}
+
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
-        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile);
+        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile);
 }
 
 fn block_color(
@@ -610,6 +614,14 @@ fn block_color(
     } else if reef(tile) {
         let index = tile - 1440u;
         origin = vec2<i32>(i32(index % 16u) * 16, 1216 + i32(index / 16u) * 16);
+    } else if tile >= 1528u && tile < 1576u {
+        let index = tile - 1528u;
+        origin = vec2<i32>(i32(index % 16u) * 16, 1328 + i32(index / 16u) * 16);
+    } else if tile >= 1512u && tile < 1528u {
+        origin = vec2<i32>(i32(tile - 1512u) * 16, 1312);
+    } else if copper(tile) {
+        let index = tile - 1480u;
+        origin = vec2<i32>(i32(index % 16u) * 16, 1264 + i32(index / 16u) * 16);
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
@@ -640,8 +652,9 @@ fn block_color(
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
     let stained = blend && dyed_glass;
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && slime);
+    let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 

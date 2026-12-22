@@ -65,7 +65,14 @@ impl Explorer {
             count: remaining,
             ..cut.input
         });
-        self.journal.crafted(result.id, used * result.count);
+        // A stack of 64 copper blocks yields 256 cuts. Keep complete
+        // yields together while respecting the journal's one-byte count.
+        let mut batches = used;
+        while batches > 0 {
+            let n = batches.min(u8::MAX / result.count);
+            self.journal.crafted(result.id, n * result.count);
+            batches -= n;
+        }
         true
     }
 }

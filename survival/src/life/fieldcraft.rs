@@ -149,6 +149,19 @@ impl Life {
                         && (delta[1] == -1
                             || delta[1] == 0 && s.mount == rustcraft_voxel::signs::Mount::Bracket))
                 {
+                    if id == 603 && a.item_set.supports_copper() {
+                        if self.furnishings.signs.wax(h) {
+                            if !free {
+                                consume(&mut a.pack.items.belt[aim.slot]);
+                            }
+                            a.journal.use_item(id);
+                            out.field_action = Some(FieldAction::Wax);
+                        }
+                        return Some(out);
+                    }
+                    if self.furnishings.signs.waxed(&h) {
+                        return Some(out);
+                    }
                     let back = s.back_from(h, aim.feet);
                     if a.item_set.supports_glow_squid()
                         && let Some(ink) = held.filter(|s| matches!(s.id, 601 | 602) && s.valid())

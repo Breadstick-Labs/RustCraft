@@ -80,13 +80,17 @@ pub const GLOW_SQUID_PROTOCOL: u32 = INSCRIPTION_PROTOCOL | (1 << 12);
 /// Reef walls and floor fans share a stack. Their terrain state is
 /// recipient-specific, while the existing inscription snapshot is unchanged.
 pub const CORAL_PROTOCOL: u32 = GLOW_SQUID_PROTOCOL | (1 << 11);
+/// Copper uses the same scene as coral. This tier enables additional
+/// block and stack identities, trumpet voices and accepted surface actions.
+pub const COPPER_PROTOCOL: u32 = CORAL_PROTOCOL | (1 << 10);
 
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        CORAL_PROTOCOL => ItemSet::Current,
+        COPPER_PROTOCOL => ItemSet::Current,
+        CORAL_PROTOCOL => ItemSet::Coral,
         GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
         INSCRIPTION_PROTOCOL => ItemSet::Inscriptions,
         HOPPER_PROTOCOL => ItemSet::Hoppers,
@@ -114,7 +118,7 @@ pub fn supports_glow_ink(protocol: u32) -> bool {
 pub fn supports_inscriptions(protocol: u32) -> bool {
     matches!(
         protocol,
-        INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL
+        INSCRIPTION_PROTOCOL | GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL | COPPER_PROTOCOL
     )
 }
 
@@ -128,6 +132,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | INSCRIPTION_PROTOCOL
             | GLOW_SQUID_PROTOCOL
             | CORAL_PROTOCOL
+            | COPPER_PROTOCOL
     )
 }
 
@@ -157,6 +162,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | INSCRIPTION_PROTOCOL
             | GLOW_SQUID_PROTOCOL
             | CORAL_PROTOCOL
+            | COPPER_PROTOCOL
     )
 }
 
@@ -180,11 +186,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | INSCRIPTION_PROTOCOL
             | GLOW_SQUID_PROTOCOL
             | CORAL_PROTOCOL
+            | COPPER_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        COPPER_PROTOCOL => Some(CORAL_PROTOCOL),
         CORAL_PROTOCOL => Some(GLOW_SQUID_PROTOCOL),
         GLOW_SQUID_PROTOCOL => Some(INSCRIPTION_PROTOCOL),
         INSCRIPTION_PROTOCOL => Some(HOPPER_PROTOCOL),

@@ -520,6 +520,7 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
 #[test]
 fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
     let mut seen = std::collections::BTreeMap::new();
+    let mut panel_aliases = 0;
     for &b in Block::ALL {
         for face in 0..3 {
             let tile = icon_tile(b, face);
@@ -529,9 +530,25 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             if let Some(previous) = seen.insert(tile, (b, face)) {
                 let (a, old_face) = previous;
                 assert_eq!(old_face, face);
-                assert!(a.is_inscription_addition() && a.is_sign());
-                assert!(b.is_inscription_addition() && b.is_sign());
-                assert_eq!((a.launch_id(), a.variant()), (b.launch_id(), b.variant()));
+                if let (Some(mut first), Some(next)) = (a.copper_fixture(), b.copper_fixture()) {
+                    // Power and water may share a face, but no change of pose or finish may.
+                    assert_ne!(first, next, "{a:?} {b:?}");
+                    first.powered = next.powered;
+                    first.wet = next.wet;
+                    assert_eq!(first, next, "{a:?} {b:?}");
+                    assert_eq!(a.launch_id(), b.launch_id());
+                    assert!(flat_icon_face(a).is_none() && flat_icon_face(b).is_none());
+                    assert_eq!(
+                        crate::terrain::face_tile(a, face as u32),
+                        crate::terrain::face_tile(b, face as u32),
+                        "{a:?} {b:?} {face}"
+                    );
+                    panel_aliases += 1;
+                } else {
+                    assert!(a.is_inscription_addition() && a.is_sign());
+                    assert!(b.is_inscription_addition() && b.is_sign());
+                    assert_eq!((a.launch_id(), a.variant()), (b.launch_id(), b.variant()));
+                }
             }
         }
         if b.launch_id() == 235 {
@@ -543,6 +560,8 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             assert_eq!(icon_tile(b, 3), b.attached([0, 1, 0]).unwrap() as usize * 3);
         }
     }
+    // Three faces per duplicate. Doors have two copies, hatches four.
+    assert_eq!(panel_aliases, 3 * (256 + 3 * 128));
     assert_eq!(seen.len(), ICON_TILES);
     assert!(seen.keys().copied().eq(0..ICON_TILES));
     let custom = image::RgbaImage::from_fn(256, 384, |x, y| {
@@ -553,7 +572,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             if (x + y) % 5 == 0 { 0 } else { 189 },
         ])
     });
-    use crate::textures::Look;
+    use crate::textures::{Look, copper};
     for source in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
         let (sheet, visible) = icon_pixels(&source);
         assert!(sheet.width() <= 2048 && sheet.height() <= 2048);
@@ -569,6 +588,35 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                     let pixel =
                         |b| sheet[icon_texel(icon_tile(b, face as usize) as u32, i % 16, i / 16)];
                     assert_eq!(pixel(board), pixel(plank), "{board:?} {face} {i}");
+                }
+            }
+        }
+        let expected = copper::inventory_sheet(&source);
+        for &panel in &Block::ALL[DOORS..AFTER_PANELS] {
+            let mut pose = panel.copper_fixture().unwrap();
+            pose.powered = false;
+            pose.wet = false;
+            let canonical = pose.block().unwrap();
+            if panel == canonical {
+                continue;
+            }
+            assert_eq!(
+                visible[panel as usize], visible[canonical as usize],
+                "{panel:?}"
+            );
+            for face in 0..3 {
+                let tile = icon_tile(panel, face);
+                assert_eq!(tile, icon_tile(canonical, face), "{panel:?} {face}");
+                // Comparing the two aliases would just read the same pixel twice.
+                let slot = copper::index(copper::selector(panel, face as u32)).unwrap();
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            sheet[icon_texel(tile as u32, x, y)],
+                            expected[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{panel:?} {face} {x} {y}"
+                        );
+                    }
                 }
             }
         }

@@ -70,6 +70,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
                         || b.coral().is_some()
+                        || b.is_copper_addition()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
                         || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235)
@@ -85,6 +86,7 @@ impl Tiles {
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
                     }
+                    b if b.is_copper_addition() => "textures::copper",
                     b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
                     b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
@@ -104,15 +106,18 @@ impl Tiles {
             roles: block.and_then(|b| match b.launch_id() {
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
-                50 => Some(["Wood", "Light", "Band"]),
+                50 | 223 => Some(["Wood", "Light", "Band"]),
+                221 => Some(["Shaft", "Tip", "Rim"]),
                 117 => Some(["Side", "Arms", "Stone"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 180 => Some(["Shoots", "Shoots", "Shoots"]),
                 181 => Some(["Side", "Top", "Base"]),
                 54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
-                64 | 71 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
-                64 | 71 => Some(["Lower", "Upper", "Edge"]),
+                64 | 71 | 228 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
+                64 | 71 | 228 => Some(["Lower", "Upper", "Edge"]),
+                229 if b.is_open_trapdoor() => Some(["Top", "Base", "Edge"]),
+                229 => Some(["Edge", "Top", "Base"]),
                 _ => None,
             }),
             variant: block.map(terrain::masonry_surface).and_then(|b| {
@@ -254,7 +259,7 @@ impl State {
             || self.block.chain_axis().is_some()
             || matches!(
                 self.block.launch_id(),
-                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217
+                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -302,7 +307,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     || block.chain_axis().is_some()
                     || matches!(
                         block.launch_id(),
-                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217
+                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229
                     ) {
                     " "
                 } else {
@@ -323,7 +328,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
-            } else if matches!(block.launch_id(), 64 | 96 | 107) {
+            } else if matches!(block.launch_id(), 64 | 96 | 107 | 228 | 229) {
                 let side = match block.fixture_side().unwrap() {
                     [0, 0, -1] => "North",
                     [1, 0, 0] => "East",
@@ -334,13 +339,13 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     block.is_open_door() || block.is_open_gate() || block.is_open_trapdoor();
                 let pose = if opened { "Open" } else { "Shut" };
                 let state = match block.launch_id() {
-                    64 => {
+                    64 | 228 => {
                         let half = if block.is_upper_door() { "Top" } else { "Low" };
                         let hinge = if block.left_hinge() { "Left" } else { "Right" };
                         search.push_str(&format!(" {half} {hinge} hinge").to_lowercase());
                         format!("{half} {} ", &hinge[..1])
                     }
-                    96 => {
+                    96 | 229 => {
                         if block.is_upper_hatch() {
                             "Top ".to_string()
                         } else {
@@ -354,6 +359,45 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     search.push_str(" closed");
                 }
                 caption.push_str(&format!(" {state}{pose} {}", &side[..1]));
+                if let Some(panel) = block.copper_fixture() {
+                    search.push_str(" facing");
+                    if panel.powered {
+                        caption.push_str(" On");
+                        search.push_str(" powered");
+                    } else {
+                        search.push_str(" idle");
+                    }
+                }
+            } else if matches!(block.launch_id(), 221 | 223) {
+                let rod = block.launch_id() == 221;
+                let direction = if rod {
+                    block.rod_facing().unwrap()
+                } else {
+                    block.support().unwrap().map(|d| -d)
+                };
+                let (short, label) = match direction {
+                    [0, 1, 0] => ("Up", "up"),
+                    [0, -1, 0] => ("Dn", "down"),
+                    [1, 0, 0] => ("E", "east"),
+                    [-1, 0, 0] => ("W", "west"),
+                    [0, 0, -1] => ("N", "north"),
+                    _ => ("S", "south"),
+                };
+                caption.push_str(&format!(" {short}"));
+                search.push_str(&format!(" facing {label}"));
+                if rod {
+                    if block.rod_powered() {
+                        caption.push_str(" On");
+                        search.push_str(" charged powered");
+                    } else {
+                        caption.push_str(" Off");
+                        search.push_str(" idle");
+                    }
+                } else if direction[1] == 0 {
+                    search.push_str(" wall");
+                } else {
+                    search.push_str(" standing");
+                }
             } else if block.launch_id() == 211 {
                 let (axis, label) = match block.activator_rise() {
                     Some([1, 0]) => ("+E", "ascending east"),
@@ -492,7 +536,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
                     caption.push_str(
-                        if matches!(block.launch_id(), 96 | 211 | 215 | 217)
+                        if matches!(block.launch_id(), 96 | 211 | 215 | 217 | 221 | 229)
                             || block.is_sign()
                             || block.chain_axis().is_some()
                         {
@@ -861,6 +905,28 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
+            } else if block.is_copper_addition() {
+                // Pack indices supply the grain, distinct from the runtime selector.
+                let expected = match (block.launch_id(), block.variant()) {
+                    (218, 0) => [3; 3],
+                    (218, 1) => [12; 3],
+                    (218, 2) => [45; 3],
+                    (219, _) => [127; 3],
+                    (220, 8..=15) => [135; 3],
+                    (220 | 224 | 225, 0..=7) => [294; 3],
+                    (221, _) if block.rod_powered() => [126, 127, 127],
+                    (221, _) => [126, 127, 126],
+                    (222, _) => [267; 3],
+                    (223, _) => [150, 151, 126],
+                    (226, _) => [303, 305, 305],
+                    (227, _) => [126, 127, 127],
+                    (228, _) => [126, 126, 128],
+                    (229, _) if block.is_open_trapdoor() => [127, 127, 128],
+                    (229, _) => [128, 127, 127],
+                    _ => panic!("unassigned copper source {block:?}"),
+                };
+                assert_eq!(tiles.procedural, Some("textures::copper"), "{block:?}");
+                assert_eq!(tiles.terrain, Some(expected), "{block:?}");
             } else if matches!(block.launch_id(), 72 | 206..=208) {
                 let source = Tiles::new(None, Some(terrain::masonry_surface(block)));
                 assert_eq!(tiles.terrain, source.terrain);
@@ -998,6 +1064,75 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn copper_rows_keep_the_item_key_separate_from_wet_powered_and_wall_poses() {
+        let entries = items();
+        let mut count = 0;
+        let mut directions = BTreeSet::new();
+        let mut panels = BTreeSet::new();
+        for row in states(&entries) {
+            let b = row.block;
+            if !b.is_copper_addition() {
+                continue;
+            }
+            let e = &entries[row.item.unwrap()];
+            assert_eq!(
+                (e.stack.id, e.stack.meta),
+                (b.launch_id(), b.variant().into())
+            );
+            assert_eq!(row.tiles.procedural, Some("textures::copper"));
+            assert_eq!(row.tiles.water.is_some(), b.is_waterlogged());
+            assert!(row.matches(&e.key, &entries));
+            assert!(
+                row.tiles
+                    .terrain
+                    .unwrap()
+                    .into_iter()
+                    .all(|index| index < 384)
+            );
+            if matches!(b.launch_id(), 221 | 223) {
+                assert_eq!(row.list_name(&entries), &e.name);
+                assert!(row.tiles.roles.is_some());
+                let face = b
+                    .rod_facing()
+                    .unwrap_or_else(|| b.support().unwrap().map(|d| -d));
+                let label = match face {
+                    [1, 0, 0] => "east",
+                    [-1, 0, 0] => "west",
+                    [0, 0, 1] => "south",
+                    [0, 0, -1] => "north",
+                    [0, 1, 0] => "up",
+                    _ => "down",
+                };
+                assert!(row.matches(&format!("facing {label}"), &entries));
+                assert_eq!(row.matches("powered", &entries), b.rod_powered());
+                assert_eq!(row.matches("waterlogged", &entries), b.is_waterlogged());
+                let (_, specific) = row.caption.split_once(' ').unwrap();
+                assert!(directions.insert(specific.to_owned()), "{specific:?}");
+            }
+            if let Some(p) = b.copper_fixture() {
+                assert_eq!(row.list_name(&entries), &e.name);
+                assert!(row.tiles.roles.is_some());
+                assert_eq!(row.matches("powered", &entries), p.powered);
+                assert_eq!(row.matches("idle", &entries), !p.powered);
+                assert_eq!(row.matches("open", &entries), p.open);
+                assert_eq!(row.matches("closed", &entries), !p.open);
+                assert_eq!(row.matches("waterlogged", &entries), p.wet);
+                let side = ["north", "east", "south", "west"][usize::from(p.turn)];
+                assert!(row.matches(&format!("facing {side}"), &entries));
+                assert!(panels.insert(row.caption.split_once(' ').unwrap().1.to_owned()));
+            }
+            count += 1;
+        }
+        assert_eq!(panels.len(), 1024);
+        assert_eq!(count, 425 + 1024);
+        assert_eq!(directions.len(), 197);
+        for id in 603..=606 {
+            let entry = entries.iter().find(|e| e.stack.id == id).unwrap();
+            assert_eq!(entry.tiles.sprite, Some(784 + u32::from(id - 603)));
         }
     }
 

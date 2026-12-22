@@ -230,7 +230,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     };
     let extra = match building {
         _ if boat_top.is_some() => Some([x, y + 1, z]),
-        Some(b) if matches!(b.launch_id(), 64 | 71 | 200) => {
+        Some(b) if matches!(b.launch_id(), 64 | 71 | 200 | 228) => {
             let [x, y, z] = destination;
             Some([x, y + 1, z])
         }
@@ -266,7 +266,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 140..=179 | 181..=201 | 203..=208 | 210 | 211 | 214..=217 | 235 | 251..=253 => {
+        1..=138 | 140..=179 | 181..=201 | 203..=208 | 210 | 211 | 214..=229 | 235 | 251..=253 => {
             stack.id
         }
         _ => return None,
@@ -296,7 +296,7 @@ pub(crate) fn prepare(
     };
     // A torch aimed at a fence or a narrow wall can rest on the block
     // below. Store the selected anchor so later edits test the same face.
-    let offset = if matches!(b.launch_id(), 50 | 75 | 76)
+    let offset = if matches!(b.launch_id(), 50 | 75 | 76 | 223)
         && offset[1] == 0
         && !supports(w, hit, b, offset)
     {
@@ -307,8 +307,8 @@ pub(crate) fn prepare(
     let b = match b.launch_id() {
         210 => Block::hopper(offset, true),
         211 => rustcraft_voxel::vehicles::RailPath::place_activator(w, at, direction),
-        64 => joinery::hinged(w, b, at, direction, local),
-        96 => {
+        64 | 228 => joinery::hinged(w, b, at, direction, local),
+        96 | 229 => {
             let hatch = b.facing(direction).attached(offset)?;
             if offset[1] == 0 && local[1] > 0.5 {
                 hatch.upper_hatch(true)

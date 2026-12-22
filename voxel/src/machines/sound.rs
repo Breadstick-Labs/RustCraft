@@ -32,6 +32,8 @@ pub enum DeviceSound {
     ChainFall,
     // A living colony rings differently from a dead skeleton.
     CoralFall(bool),
+    CopperFall(crate::CopperSound),
+    CopperHinge { hatch: bool, open: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +47,10 @@ impl DeviceSound {
     pub(super) fn fixture(b: Block, open: bool) -> Self {
         let group = b.wood_kind().map_or(Sound::Wood, |kind| kind.sound);
         match (b.launch_id(), group) {
+            (228 | 229, _) => Self::CopperHinge {
+                hatch: b.launch_id() == 229,
+                open,
+            },
             (71, _) => Self::IronDoor(open),
             (64, Sound::Wood) => Self::WoodDoor(open),
             (96, Sound::Wood) => Self::Hatch(open),
@@ -85,7 +91,9 @@ impl DeviceSound {
             | Self::GardenFall(_)
             | Self::BeamFall(_)
             | Self::ChainFall
-            | Self::CoralFall(_) => return None,
+            | Self::CoralFall(_)
+            | Self::CopperFall(_)
+            | Self::CopperHinge { .. } => return None,
             old => old,
         })
     }
@@ -102,10 +110,17 @@ impl DeviceSound {
             Dripleaf(_) => 0.8 + 0.4 * mix,
             GardenFall(GardenSound::SmallDripleaf) => 0.9,
             GardenFall(GardenSound::MossCarpet) => 0.825,
-            GardenFall(_) | WoodFall(_) | BeamFall(_) | ChainFall | CoralFall(_) => 0.75,
+            GardenFall(_) | WoodFall(_) | BeamFall(_) | ChainFall | CoralFall(_)
+            | CopperFall(_) => 0.75,
             SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
             WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
             | SpeciesGate(..) => 0.9 + 0.1 * mix,
+            // Two of the five copper-door opening voices ring higher.
+            CopperHinge {
+                hatch: false,
+                open: true,
+            } if seed % 5 >= 3 => 0.99 + 0.11 * mix,
+            CopperHinge { .. } => 0.9 + 0.1 * mix,
             _ => 1.,
         }
     }
@@ -122,8 +137,9 @@ impl DeviceSound {
                 0.9
             }
             GardenFall(GardenSound::MossCarpet | GardenSound::SmallDripleaf) => 0.45,
-            Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall | CoralFall(_) => 0.5,
-            Dispense | Empty | Dripleaf(_) => 1.,
+            Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall | CoralFall(_)
+            | CopperFall(_) => 0.5,
+            Dispense | Empty | Dripleaf(_) | CopperHinge { .. } => 1.,
         }
     }
 }
@@ -160,6 +176,7 @@ impl Machines {
         let sound = match material.launch_id() {
             214 => DeviceSound::ChainFall,
             216 => DeviceSound::CoralFall(material.variant() < 5),
+            218..=221 | 224..=229 => DeviceSound::CopperFall(material.copper().unwrap().sound),
             213 => DeviceSound::BeamFall(material.wood_kind().unwrap().sound),
             5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205 => {
                 let Some(wood) = material.wood_kind() else {

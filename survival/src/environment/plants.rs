@@ -348,6 +348,7 @@ impl Environment {
             }
         }
         let mut chosen = Vec::new();
+        let mut copper = Vec::new();
         for (pos, column) in w.loaded_columns() {
             if !nearby(pos) {
                 continue;
@@ -356,17 +357,26 @@ impl Environment {
             for section in column.plant_sections() {
                 // Three independent 12-bit offsets into a 16x16x16 section.
                 let mut r = roll(w.seed(), t, [pos.x, section as i32, pos.z]);
-                for _ in 0..3 {
+                for draw in 0..3 {
                     let dx = (r & 15) as usize;
                     let dz = (r >> 4 & 15) as usize;
                     let y = section * WIDTH + (r >> 8 & 15) as usize;
                     r >>= 12;
                     let b = column.get(dx, y, dz);
                     if b.ticks_randomly() {
-                        chosen.push([x + dx as i32, y as i32, z + dz as i32]);
+                        let p = [x + dx as i32, y as i32, z + dz as i32];
+                        if b.can_oxidize() {
+                            copper.push((p, draw));
+                        } else {
+                            chosen.push(p);
+                        }
                     }
                 }
             }
+        }
+        copper.sort_unstable();
+        for (p, draw) in copper {
+            self.oxidize(w, t, p, draw);
         }
         // Hash table order, worker completion and joining a second player
         // must not change which plant wins a contested space.

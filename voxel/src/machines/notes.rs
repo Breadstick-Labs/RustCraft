@@ -9,10 +9,36 @@ pub enum Instrument {
     Hat,
     Bit,
     Guitar,
+    Trumpet,
+    ExposedTrumpet,
+    WeatheredTrumpet,
+    OxidizedTrumpet,
 }
 
 impl Instrument {
+    const BRASS: [Self; 4] = [
+        Self::Trumpet,
+        Self::ExposedTrumpet,
+        Self::WeatheredTrumpet,
+        Self::OxidizedTrumpet,
+    ];
+
+    pub fn trumpet(self) -> Option<u8> {
+        Self::BRASS
+            .iter()
+            .position(|&voice| self == voice)
+            .map(|i| i as u8)
+    }
+
     pub fn above(block: Block) -> Self {
+        if matches!(block.launch_id(), 221 | 226..=229) {
+            return Self::Harp;
+        }
+        if let Some(copper) = block.copper() {
+            return copper
+                .finish
+                .map_or(Self::Drum, |p| Self::BRASS[usize::from(p.stage)]);
+        }
         // Wooden and masonry slabs share their launch IDs.
         if matches!(block.launch_id(), 138 | 141)
             || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab)

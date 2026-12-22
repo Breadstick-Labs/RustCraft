@@ -567,7 +567,7 @@ impl Exhibit {
         if let Some(anchor) = hanging_anchor(block) {
             world.set(8, y + 1, 8, anchor);
         }
-        if matches!(block.launch_id(), 64 | 71) {
+        if matches!(block.launch_id(), 64 | 71 | 228) {
             rustcraft_voxel::machines::Machines::default().edit(
                 world,
                 at,
@@ -873,7 +873,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         // close to see over the cauldron rim even at its lowest waterline.
         let (height, distance): (f32, f32) = if target.cauldron_level().is_some() {
             (0.79, 1.12)
-        } else if matches!(target.launch_id(), 64 | 71) && !target.is_upper_door() {
+        } else if matches!(target.launch_id(), 64 | 71 | 228) && !target.is_upper_door() {
             (1., 2.25)
         } else if target.bed_partner([8, Y, 8]).is_some() {
             (0.35, 2.6)
@@ -960,7 +960,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
                 distance = 5.1;
             }
         }
-        if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() {
+        if matches!(b.launch_id(), 64 | 71 | 228) && !b.is_upper_door() {
             focus.y += 0.5;
             distance = 4.1;
         }

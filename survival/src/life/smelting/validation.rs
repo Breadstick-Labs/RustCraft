@@ -77,12 +77,13 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([3; 3])
         .chain([4])
         .chain([2; 8])
-        .chain([2; 3]); // leaves to litter
+        .chain([2; 3]) // leaves to litter
+        .chain([2, 14, 14, 14]); // horse armor, two ores and raw copper
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
         // completes, without idling the furnace between inputs.
-        let single = input.stack.id == 418;
+        let single = matches!(input.stack.id, 418 | 513);
         let batch = Stack {
             count: if single { 1 } else { 20 },
             ..input.stack
@@ -94,7 +95,10 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         assert!(l.forge(SITE).output.is_none());
         l = reload(&l);
         if single {
-            assert_eq!(output, Stack::one(371));
+            assert_eq!(
+                output,
+                Stack::one(if input.stack.id == 418 { 371 } else { 606 })
+            );
             advance(&mut l, &mut w, 1);
             for _ in 1..20 {
                 assert!(l.forge(SITE).input.is_none());
@@ -326,7 +330,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 103);
+    assert_eq!(inputs.len(), 107);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -360,7 +364,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     }
                 };
                 click(&mut l, &mut w, &mut b, cmd);
-                let mergeable = old == new && old.id != 418;
+                let mergeable = old == new && !matches!(old.id, 418 | 513);
                 let ignored = !mergeable && merge_only;
                 let topped = mergeable && route != "key";
                 let carried = if cursor {
@@ -425,9 +429,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 102, 10507)
+                (0, 105, 11344)
             } else {
-                (10014, 595, 0)
+                (10850, 599, 0)
             }
         );
         record(
@@ -484,5 +488,51 @@ fn fractions_survive_an_empty_slot_but_do_not_pass_to_a_replacement_station() {
         click(&mut l, &mut w, &mut second, Command::Use);
         click(&mut l, &mut w, &mut second, take);
         assert_eq!(xp(&second), u32::from(!replace));
+    }
+}
+
+#[test]
+fn copper_armor_never_starts_an_unknown_recipe_for_a_previous_visitor() {
+    use crate::ItemSet;
+    use Command::*;
+    use Slot::*;
+    let armor = Stack::one(513);
+    let nugget = Stack::one(606);
+    let old = ItemSet::GlowSquid;
+    assert!(old.allows(armor) && !old.allows(nugget));
+    assert_eq!(Furnace::result_for(armor), Some(nugget));
+    let mut sweep = crate::life::Spread::default();
+    assert!(sweep.visit(SmeltInput, armor, None));
+    for cmd in [
+        Click(SmeltInput, false),
+        Click(SmeltInput, true),
+        QuickMove(Belt(0)),
+        QuickMove(Bag(0)),
+        SwapBelt(SmeltInput, 0),
+        MoveStack(Bag(0), SmeltInput),
+        Spread(sweep),
+    ] {
+        let (mut l, mut w, mut a, mut b) = start(armor, Stack::one(263));
+        a.item_set = old;
+        // Taking back a supported input always remains possible.
+        click(&mut l, &mut w, &mut a, Click(SmeltInput, false));
+        assert_eq!(a.pack.cursor.take(), Some(armor));
+        let slot = match cmd {
+            QuickMove(Belt(_)) | SwapBelt(..) => &mut a.pack.items.belt[0],
+            QuickMove(Bag(_)) | MoveStack(..) => &mut a.pack.items.bag[0],
+            _ => &mut a.pack.cursor,
+        };
+        *slot = Some(armor);
+        let before = serde_json::to_vec(&a.pack).unwrap();
+        click(&mut l, &mut w, &mut a, cmd);
+        assert_eq!(l.forge(SITE).input, None, "{cmd:?}");
+        assert_eq!(serde_json::to_vec(&a.pack).unwrap(), before, "{cmd:?}");
+        std::mem::swap(&mut a.pack, &mut b.pack);
+        click(&mut l, &mut w, &mut b, cmd);
+        assert_eq!(l.forge(SITE).input, Some(armor), "{cmd:?}");
+        advance(&mut l, &mut w, 200);
+        assert_eq!(l.forge(SITE).output, Some(nugget));
+        click(&mut l, &mut w, &mut b, TakeOutput(SmeltResult));
+        assert_eq!(b.pack.cursor, Some(nugget));
     }
 }

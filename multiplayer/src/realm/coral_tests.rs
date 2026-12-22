@@ -315,7 +315,7 @@ async fn reef_current_and_glow_peers_receive_every_pose_over_quic_and_websocket(
     check(&older.exchange(Input::default()).await?, ItemSet::GlowSquid);
     check(
         &browser::exchange_version(&mut web, req(), CORAL_PROTOCOL).await?,
-        ItemSet::Current,
+        ItemSet::Coral,
     );
     check(
         &browser::exchange_version(&mut old_web, req(), GLOW_SQUID_PROTOCOL).await?,

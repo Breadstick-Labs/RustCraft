@@ -7,6 +7,22 @@ import mining
 
 
 class BreakTimes(unittest.TestCase):
+    def test_rod_grade_and_comb_and_torch_harvest(self):
+        for meta in range(8):
+            for tool in mining.TOOLS.values():
+                hardness, speed, collect = mining.copper_timing(221, meta, tool)
+                self.assertEqual(hardness, 3)
+                self.assertEqual(collect, tool in ("stone_pick", "iron_pick", "diamond_pick"))
+                wanted = {"wood_pick": 2, "stone_pick": 4, "iron_pick": 6,
+                          "diamond_pick": 8, "gold_pick": 12}
+                self.assertEqual(speed, wanted.get(tool, 1))
+        for tool in mining.TOOLS.values():
+            self.assertEqual(mining.copper_timing(222, 0, tool), (0.6, 1, True))
+            self.assertEqual(mining.copper_timing(223, 0, tool), (0, 1, True))
+        for material, meta in [(221, -1), (221, 8), (222, 1), (223, 1), (221, True)]:
+            with self.assertRaises(ValueError):
+                mining.copper_timing(material, meta, "hand")
+
     def test_picking_the_chain_requires_a_pickaxe_but_boards_are_hand_harvestable(self):
         for item in (63, 68, 212, 213):
             self.assertEqual(mining.fixture_timing(item, "hand"), (1, 1, True))
@@ -78,6 +94,23 @@ class BreakTimes(unittest.TestCase):
                 ticks = dict(wood_hoe=15, stone_hoe=8, iron_hoe=5, diamond_hoe=4, gold_hoe=3)
                 with self.subTest(variant=variant, tool=tool):
                     self.assertEqual(mining._ground_ticks(state, tool, tools), ticks.get(tool, 30))
+
+    def test_copper_timing_requires_stone_but_keeps_gold_speed(self):
+        for material, levels in [(218, (3, 4.5, 5)), (219, (3,) * 8), (220, (3,) * 16),
+                                 (224, (3,) * 8), (225, (3,) * 8),
+                                 (226, (5,) * 8), (227, (3,) * 8),
+                                 (228, (3,) * 8), (229, (3,) * 8)]:
+            for meta, hardness in enumerate(levels):
+                for tool, speed, collects in [
+                    ("hand", 1, False), ("shears", 1, False), ("diamond_axe", 1, False),
+                    ("wood_pick", 2, False), ("stone_pick", 4, True), ("gold_pick", 12, False),
+                    ("iron_pick", 6, True), ("diamond_pick", 8, True),
+                ]:
+                    picks_up = material == 228 or collects or (material == 226 and tool in ("wood_pick", "gold_pick"))
+                    self.assertEqual(mining.copper_timing(material, meta, tool), (hardness, speed, picks_up))
+            for bad in (-1, len(levels), 16, False, "0"):
+                with self.assertRaisesRegex(ValueError, "unknown copper"):
+                    mining.copper_timing(material, bad, "hand")
 
     def test_quarry_ids_retain_their_mixed_tool_and_timing_rules(self):
         for material, variant, tool, expected in [

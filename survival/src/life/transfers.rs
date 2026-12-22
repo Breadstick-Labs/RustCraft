@@ -235,6 +235,7 @@ impl Life {
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
                         && items.allows(next)
+                        && slot.visible_product(items, next)
                     {
                         self.set_slot(actor, slot, Some(next));
                         if !targets.is_creative() {
@@ -331,7 +332,9 @@ impl Life {
         let Some(mut target) = self.slot_value(actor, to) else {
             return;
         };
-        if source.is_some_and(|s| !accepts(to, s)) || target.is_some_and(|s| !accepts(from, s)) {
+        if source.is_some_and(|s| !accepts(to, s) || !to.visible_product(items, s))
+            || target.is_some_and(|s| !accepts(from, s) || !from.visible_product(items, s))
+        {
             return;
         }
         // Either end can be a well. Reject reverse swaps of bulk glass
@@ -497,6 +500,7 @@ impl Life {
                     }
                     if let Some(mut target) = self.slot_value(actor, to)
                         && target.is_none() == empty
+                        && to.visible_product(items, stack)
                         && target.is_none_or(|s| s.matches(stack))
                     {
                         deposit(items, to, &mut carried, &mut target, false);

@@ -85,9 +85,18 @@ impl Block {
         }
     }
     pub const fn left_hinge(self) -> bool {
+        if let Some(p) = self.copper_fixture() {
+            return !p.hatch && !p.right;
+        }
         self.launch_id() == 64 && self.door_slot() & 16 != 0
     }
     pub fn with_hinge(self, left: bool) -> Self {
+        if let Some(mut p) = self.copper_fixture()
+            && !p.hatch
+        {
+            p.right = !left;
+            return p.block().unwrap();
+        }
         if self.launch_id() == 64 {
             Self::wood_door(
                 self.door_slot() / 32,
@@ -127,12 +136,12 @@ impl Block {
     /// Horizontal edge occupied by a closed door or open hatch, or
     /// the direction toward which a gate opens.
     pub fn fixture_side(self) -> Option<[i32; 3]> {
-        matches!(self.launch_id(), 64 | 71 | 96 | 107)
+        matches!(self.launch_id(), 64 | 71 | 96 | 107 | 228 | 229)
             .then(|| [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][self.rotation()])
     }
     /// Keep a damaged save from erasing a different door or a replacement.
     pub fn door_partner(self, [x, y, z]: [i32; 3]) -> Option<([i32; 3], Self)> {
-        if !matches!(self.launch_id(), 64 | 71) {
+        if !matches!(self.launch_id(), 64 | 71 | 228) {
             return None;
         }
         let upper = self.is_upper_door();
@@ -168,12 +177,22 @@ impl Block {
         }
     }
     pub const fn is_upper_hatch(self) -> bool {
+        if let Some(p) = self.copper_fixture() {
+            return p.hatch && p.upper;
+        }
         self.launch_id() == 96 && self.hatch_slot() & 8 != 0
     }
     pub fn upper_hatch(self, upper: bool) -> Self {
         self.mounted_hatch(self.rotation(), upper)
     }
     pub fn mounted_hatch(self, turn: usize, upper: bool) -> Self {
+        if let Some(mut p) = self.copper_fixture()
+            && p.hatch
+        {
+            p.upper = upper;
+            p.turn = (turn % 4) as u8;
+            return p.block().unwrap();
+        }
         if self.launch_id() != 96 {
             return self;
         }
@@ -189,6 +208,7 @@ impl Block {
         match self.launch_id() {
             85 => self.fence_slot() & 1 != 0,
             96 => self.hatch_slot() & 16 != 0,
+            229 => self.copper_fixture().unwrap().wet,
             _ => false,
         }
     }

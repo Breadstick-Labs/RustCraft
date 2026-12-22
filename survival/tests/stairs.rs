@@ -33,6 +33,7 @@ fn materials() -> impl Iterator<Item = Stack> {
         (165, 10),
         (170, 10),
         (176, 3),
+        (225, 8),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |m| stack(id, m)))
@@ -66,6 +67,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
         (165, 10),
         (170, 10),
         (176, 3),
+        (225, 8),
     ] {
         for m in [limit, 15, 16, 255, u64::MAX]
             .into_iter()
@@ -131,6 +133,8 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
                         Instrument::above(placed),
                         if wooden {
                             Instrument::Bass
+                        } else if s.id == 225 {
+                            Instrument::above(profile.source())
                         } else if s.id == 148 {
                             Instrument::Guitar
                         } else {
@@ -151,7 +155,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 81 * 16);
+    assert_eq!(saved.len(), 89 * 16);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();
@@ -320,6 +324,7 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
             | Block::MossyStoneBricks
             | Block::MossyCobblestone => 6,
             Block::EndStoneBricks => 12,
+            b if b.launch_id() == 220 => 12,
             _ => 8,
         };
         for i in 1..=expected {

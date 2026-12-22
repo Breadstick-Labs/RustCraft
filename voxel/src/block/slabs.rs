@@ -131,6 +131,14 @@ profiles! {
     Blackstone: 0 => [BlackstoneSlab, UpperBlackstoneSlab, DoubleBlackstoneSlab, WetBlackstoneSlab, WetUpperBlackstoneSlab],
     PolishedBlackstoneBricks: 1 => [PolishedBlackstoneBrickSlab, UpperPolishedBlackstoneBrickSlab, DoublePolishedBlackstoneBrickSlab, WetPolishedBlackstoneBrickSlab, WetUpperPolishedBlackstoneBrickSlab],
     PolishedBlackstone: 2 => [PolishedBlackstoneSlab, UpperPolishedBlackstoneSlab, DoublePolishedBlackstoneSlab, WetPolishedBlackstoneSlab, WetUpperPolishedBlackstoneSlab],
+    CutCopper: 0 => [CutCopperSlab, UpperCutCopperSlab, DoubleCutCopperSlab, WetCutCopperSlab, WetUpperCutCopperSlab],
+    ExposedCutCopper: 1 => [ExposedCutCopperSlab, UpperExposedCutCopperSlab, DoubleExposedCutCopperSlab, WetExposedCutCopperSlab, WetUpperExposedCutCopperSlab],
+    WeatheredCutCopper: 2 => [WeatheredCutCopperSlab, UpperWeatheredCutCopperSlab, DoubleWeatheredCutCopperSlab, WetWeatheredCutCopperSlab, WetUpperWeatheredCutCopperSlab],
+    OxidizedCutCopper: 3 => [OxidizedCutCopperSlab, UpperOxidizedCutCopperSlab, DoubleOxidizedCutCopperSlab, WetOxidizedCutCopperSlab, WetUpperOxidizedCutCopperSlab],
+    WaxedCutCopper: 4 => [WaxedCutCopperSlab, UpperWaxedCutCopperSlab, DoubleWaxedCutCopperSlab, WetWaxedCutCopperSlab, WetUpperWaxedCutCopperSlab],
+    WaxedExposedCutCopper: 5 => [WaxedExposedCutCopperSlab, UpperWaxedExposedCutCopperSlab, DoubleWaxedExposedCutCopperSlab, WetWaxedExposedCutCopperSlab, WetUpperWaxedExposedCutCopperSlab],
+    WaxedWeatheredCutCopper: 6 => [WaxedWeatheredCutCopperSlab, UpperWaxedWeatheredCutCopperSlab, DoubleWaxedWeatheredCutCopperSlab, WetWaxedWeatheredCutCopperSlab, WetUpperWaxedWeatheredCutCopperSlab],
+    WaxedOxidizedCutCopper: 7 => [WaxedOxidizedCutCopperSlab, UpperWaxedOxidizedCutCopperSlab, DoubleWaxedOxidizedCutCopperSlab, WetWaxedOxidizedCutCopperSlab, WetUpperWaxedOxidizedCutCopperSlab],
 }
 
 impl Block {
@@ -138,7 +146,7 @@ impl Block {
         self.is_wall()
             || matches!(
                 self.launch_id(),
-                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217
+                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229
             )
             || self.propagule()
             || self.is_lower_slab()
@@ -149,6 +157,18 @@ impl Block {
     pub fn with_waterlogged(self, wet: bool) -> Self {
         if let Some(coral) = self.coral() {
             return coral.watered(wet);
+        }
+        if let Some(mut p) = self.copper_fixture()
+            && p.hatch
+        {
+            p.wet = wet;
+            return p.block().unwrap();
+        }
+        if matches!(self.launch_id(), 226 | 227) {
+            return self.lattice_water(wet);
+        }
+        if self.launch_id() == 221 {
+            return self.rod_water(wet);
         }
         if self.launch_id() == 211 {
             return self.activator_state(self.activator_powered(), wet);

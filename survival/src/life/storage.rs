@@ -252,6 +252,9 @@ impl Life {
     // Bind only on a fresh Use or placement. A checkpoint can restore
     // the sign text and station, but never its private editing session.
     pub(super) fn open_sign(&mut self, actor: &mut Explorer, p: Cell, back: bool) {
+        if self.furnishings.signs.waxed(&p) {
+            return;
+        }
         actor.station = Station::Sign(p);
         actor.sign_back = back;
         actor.window = Some(self.windows.identify([Some(p), None]));
@@ -309,6 +312,7 @@ impl Life {
             }
             Station::Sign(p) => {
                 near(p)
+                    && !self.furnishings.signs.waxed(&p)
                     && {
                         let board = at(w, p);
                         board.is_sign()

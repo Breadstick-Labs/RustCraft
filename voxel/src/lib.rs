@@ -17,7 +17,8 @@ mod save;
 mod world;
 
 pub use block::{
-    Block, Coral, CoralForm, GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt, signs, wood,
+    Block, CopperFixture, CopperMaterial, CopperSound, Coral, CoralForm, GardenDrop,
+    GardenMaterial, GardenSound, GardenTool, Patina, Tilt, signs, wood,
 };
 pub use column::{ChunkPos, Column, HEIGHT, WIDTH};
 pub use generation::seed_from_text;

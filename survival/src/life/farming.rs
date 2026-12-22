@@ -96,6 +96,25 @@ impl Life {
         self.change(w, p, next).then_some(result)
     }
 
+    fn recoat(&mut self, w: &mut World, p: Cell, old: Block, next: Block) -> bool {
+        if old.launch_id() == 228 {
+            self.environment.recoat(w, self.time, p, old, next)
+        } else {
+            self.change(w, p, next)
+        }
+    }
+
+    /// Apply wax without disturbing a rod's mount, water or circuit timer.
+    pub(super) fn wax_copper(&mut self, w: &mut World, p: Cell, block: Block) -> bool {
+        let Some(mut finish) = block.patina().filter(|f| !f.waxed) else {
+            return false;
+        };
+        finish.waxed = true;
+        block
+            .with_patina(finish)
+            .is_some_and(|new| self.recoat(w, p, block, new))
+    }
+
     pub(super) fn farm_use(
         &mut self,
         w: &mut World,
@@ -130,6 +149,42 @@ impl Life {
             }
             out.changed = Some(h);
             return true;
+        }
+        if id == 603 && a.item_set.supports_copper() && soil.patina().is_some() {
+            if self.wax_copper(w, h, soil) {
+                if a.mode != crate::progress::Mode::Creative {
+                    consume(&mut a.pack.items.belt[aim.slot]);
+                }
+                a.journal.use_item(id);
+                out.changed = Some(h);
+                out.field_action = Some(FieldAction::Wax);
+            }
+            return true;
+        }
+        if kind == crate::EquipmentKind::Axe
+            && a.item_set.supports_copper()
+            && let Some(mut finish) = soil.patina()
+        {
+            let action = if finish.waxed {
+                finish.waxed = false;
+                FieldAction::RemoveWax
+            } else if finish.stage > 0 {
+                finish.stage -= 1;
+                FieldAction::Scrape
+            } else {
+                return false;
+            };
+            if let Some(bare) = soil.with_patina(finish)
+                && self.recoat(w, h, soil, bare)
+            {
+                if a.mode != crate::progress::Mode::Creative {
+                    crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                }
+                a.journal.use_item(id);
+                out.field_action = Some(action);
+                out.changed = Some(h);
+                return true;
+            }
         }
         if a.item_set.supports_timber()
             && (!soil.is_joinery() || a.item_set.supports_joinery())

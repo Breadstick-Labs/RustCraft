@@ -270,7 +270,10 @@ fn hatch_hardware_follows_the_mount_when_the_panel_swings() {
             atlas[(16 * (slot % 16) + u, 16 * (slot / 16) + v)].0
         };
         let mut count = 0;
-        for &b in Block::ALL.iter().filter(|b| b.is_open_trapdoor()) {
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| b.launch_id() == 96 && b.is_open_trapdoor())
+        {
             let side = b.hatch_side().unwrap();
             let axis = if side[0] == 0 { 2 } else { 0 };
             let upper = b.is_upper_hatch();
@@ -278,7 +281,8 @@ fn hatch_hardware_follows_the_mount_when_the_panel_swings() {
                 .iter()
                 .copied()
                 .find(|c| {
-                    c.hatch_side() == Some(side)
+                    c.launch_id() == 96
+                        && c.hatch_side() == Some(side)
                         && !c.is_open_trapdoor()
                         && c.variant() == b.variant()
                         && c.is_upper_hatch() == upper
@@ -356,4 +360,114 @@ fn both_hinge_pins_sit_on_the_mounted_edge_of_each_closed_hatch() {
         }
     }
     assert_eq!(checked, 209 * 2 * 2);
+}
+
+#[test]
+fn copper_panel_grain_swings_with_the_mount_on_both_sides() {
+    use crate::textures::{Look, copper};
+    let dark = image::RgbaImage::from_pixel(256, 384, image::Rgba([7, 7, 7, 255]));
+    let bright = image::RgbaImage::from_pixel(256, 384, image::Rgba([247, 247, 247, 255]));
+    let mut marked = Look::Classic.terrain();
+    for side in 0..3 {
+        let tile = 42 * 3 + side;
+        for x in 0..16 {
+            for y in 0..16 {
+                marked[(16 * (tile % 16) + x, 16 * (tile / 16) + y)].0 =
+                    [(x * 16) as u8, (y * 16) as u8, (side * 80) as u8, 255];
+            }
+        }
+    }
+    for pack in [
+        Look::Classic.terrain(),
+        Look::Storybook.terrain(),
+        marked,
+        dark,
+        bright,
+    ] {
+        let atlas = copper::sheet(&pack);
+        let pixel = |b: Block, f, x: u32, y: u32| {
+            let slot = copper::index(tile_index(face_tile(b, f))).unwrap();
+            atlas[((slot % 16) * 16 + x, (slot / 16) * 16 + 16 + y)].0
+        };
+        let mut total = 0;
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| b.launch_id() == 229 && b.is_open_trapdoor())
+        {
+            let mut p = b.copper_fixture().unwrap();
+            p.open = false;
+            let closed = p.block().unwrap();
+            let side = b.hatch_side().unwrap();
+            let axis = if side[0] == 0 { 2 } else { 0 };
+            let part = rustcraft_voxel::shape::at(b, [Block::Air; 4], false).parts()[0];
+            for top in [true, false] {
+                let positive = (side[axis] > 0) ^ p.upper ^ !top;
+                let vertical = part_face(b, &part, axis, positive);
+                let horizontal = face_index(closed, 1, top);
+                for along in 0..16 {
+                    for distance in 0..16 {
+                        let depth = if side[axis] < 0 {
+                            distance
+                        } else {
+                            15 - distance
+                        };
+                        let (x, z) = if axis == 0 {
+                            (depth, along)
+                        } else {
+                            (along, depth)
+                        };
+                        let height = if p.upper { distance } else { 15 - distance };
+                        assert_eq!(
+                            pixel(b, vertical, along, height),
+                            pixel(closed, horizontal, x, z),
+                            "{b:?} {top} {x} {z}"
+                        );
+                        total += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(total, 256 * 2 * 256);
+        for &b in Block::ALL.iter().filter(|b| b.launch_id() == 228) {
+            let p = b.copper_fixture().unwrap();
+            let base = Block::from_item(228, p.finish.into()).unwrap();
+            let part = rustcraft_voxel::shape::at(b, [Block::Air; 4], false).parts()[0];
+            let axis = if part.max[0] - part.min[0] == 3 { 0 } else { 2 };
+            // Keep the knuckle at the hinged end, before and after the swing.
+            let [x, _, z] = b.fixture_side().unwrap();
+            let along = if p.open {
+                if axis == 0 { z } else { x }
+            } else if axis == 0 {
+                -x
+            } else {
+                z
+            };
+            let high = if p.open {
+                along > 0
+            } else {
+                (along > 0) != b.left_hinge()
+            };
+            for positive in [false, true] {
+                let face = part_face(b, &part, axis, positive);
+                let half = if p.upper { 1 } else { 0 };
+                for v in 0..16 {
+                    for u in 0..16 {
+                        assert_eq!(
+                            pixel(b, face, u, v),
+                            pixel(base, half, if high { u } else { 15 - u }, v),
+                            "{b:?}"
+                        );
+                    }
+                }
+                for edge in [1, 2 - axis] {
+                    let rim = part_face(b, &part, edge, positive);
+                    for v in 0..16 {
+                        for u in 0..16 {
+                            assert_eq!(pixel(b, rim, u, v)[3], 255, "{b:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -6,6 +6,36 @@ use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod copper;
+mod storm;
+
+fn flammable(b: Block) -> bool {
+    !b.is_waterlogged()
+        && !b.nether_wood()
+        && (matches!(
+            b.launch_id(),
+            5 | 17 | 18 | 151
+                ..=154
+                    | 31
+                    | 35
+                    | 46
+                    | 47
+                    | 53
+                    | 85
+                    | 106
+                    | 107
+                    | 138
+                    | 141
+                    | 147
+                    | 148
+                    | 171
+                    | 204
+                    | 205
+        ) || b.stalk().is_some()
+            || b.garden().is_some_and(|m| m.burns)
+            || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
+}
+
 mod dripleaf;
 mod fluids;
 mod motion;
@@ -126,6 +156,16 @@ pub struct Lightning {
 }
 impl Lightning {
     pub(crate) fn hits(self, w: &mut World, feet: Point) -> bool {
+        let [x, y, z] = self.at;
+        if w.loaded_block([x, y - 1, z])
+            .and_then(Block::rod_facing)
+            .is_some()
+        {
+            let dy = feet[1] - (y - 1) as f32;
+            return (feet[0] - x as f32 - 0.5).abs() < 3.
+                && (feet[2] - z as f32 - 0.5).abs() < 3.
+                && (-2.0..10.0).contains(&dy);
+        }
         (feet[0] - self.at[0] as f32 - 0.5).abs() < 3.5
             && (feet[2] - self.at[2] as f32 - 0.5).abs() < 3.5
             && (feet[1] - self.at[1] as f32).abs() < 4.0
@@ -336,8 +376,11 @@ impl Environment {
                 }
             }
             // An intact but narrower replacement can lose the mounting face.
-            if (old.is_solid() || old.is_sign() || old.is_open_trapdoor() || old.is_open_door())
-                && (!b.is_solid() || old.mining_state() != b.mining_state())
+            // A lava wave destroys a copper torch without queuing an item.
+            // Retire its light through the same host-side cleanup as mounts.
+            if old.launch_id() == 223 && b.circuit_id() != 50
+                || (old.is_solid() || old.is_sign() || old.is_open_trapdoor() || old.is_open_door())
+                    && (!b.is_solid() || old.mining_state() != b.mining_state())
             {
                 self.lost_supports.push(p);
             }
@@ -604,9 +647,12 @@ impl Environment {
         }) else {
             return;
         };
+        let [x, y, z] = storm::divert(w, [x, y, z]).unwrap_or([x, y, z]);
         let at = [x, y + 1, z];
         self.lightning = Some(Lightning { at, tick: t });
-        if get(w, at) == Block::Air && w.get(x, y, z).is_solid() {
+        let struck = w.get(x, y, z);
+        self.struck_copper(w, t, [x, y, z], struck);
+        if struck.rod_facing().is_none() && get(w, at) == Block::Air && struck.is_solid() {
             self.set(w, t, at, Block::Fire);
         }
     }
@@ -617,37 +663,11 @@ impl Environment {
     fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
         let down = get(w, add(p, [0, -1, 0]));
         let r = Self::fire_roll(w, t, p);
-        let fuel = |b: Block| {
-            !b.is_waterlogged()
-                && !b.nether_wood()
-                && (matches!(
-                    b.launch_id(),
-                    5 | 17 | 18 | 151
-                        ..=154
-                            | 31
-                            | 35
-                            | 46
-                            | 47
-                            | 53
-                            | 85
-                            | 106
-                            | 107
-                            | 138
-                            | 141
-                            | 147
-                            | 148
-                            | 171
-                            | 204
-                            | 205
-                ) || b.stalk().is_some()
-                    || b.garden().is_some_and(|m| m.burns)
-                    || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
-        };
         let nearby = ADJ.map(|d| add(p, d));
         // A flame occupies one cell. Even a roof immediately above it shelters it.
         if down != Block::Netherrack
             && (r.is_multiple_of(10)
-                || !nearby.iter().any(|q| fuel(get(w, *q)))
+                || !nearby.iter().any(|q| flammable(get(w, *q)))
                 || self.weather.precipitation_from(w, add(p, [0, 1, 0]))
                     == Some(Precipitation::Rain))
         {
@@ -662,7 +682,7 @@ impl Environment {
             } else {
                 spark % 12 < 2
             };
-            if catches && fuel(candidate) {
+            if catches && flammable(candidate) {
                 let roll = r.rotate_left(i as u32);
                 // Within the shared spread tick use carpet's relative
                 // ignition and burnout weights for flame versus ash.

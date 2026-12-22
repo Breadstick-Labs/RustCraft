@@ -223,7 +223,10 @@ impl Furnishings {
         let Some(board) = w.get(pos[0], pos[1], pos[2]).sign() else {
             return false;
         };
-        if row >= 4 || back && board.mount == rustcraft_voxel::signs::Mount::Wall {
+        if self.signs.waxed(&pos)
+            || row >= 4
+            || back && board.mount == rustcraft_voxel::signs::Mount::Wall
+        {
             return false;
         }
         let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());

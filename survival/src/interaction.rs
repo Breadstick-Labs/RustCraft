@@ -16,6 +16,16 @@ pub enum Slot {
     Armor(u8),
 }
 
+impl Slot {
+    /// An older visitor can own a known item whose smelting result is new.
+    /// Check deposits against the recipe, but always allow taking it back.
+    pub(crate) fn visible_product(self, items: ItemSet, stack: Stack) -> bool {
+        self != Self::SmeltInput
+            || items == ItemSet::Current
+            || Furnace::result_for(stack).is_none_or(|out| items.allows(out))
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Pack {
     pub items: Inventory,
@@ -70,6 +80,12 @@ impl Pack {
             Slot::Fuel => furnace.map(|f| &mut f.fuel),
             Slot::SmeltInput => {
                 let Some(f) = furnace else { return false };
+                if self
+                    .cursor
+                    .is_some_and(|hand| !slot.visible_product(items, hand))
+                {
+                    return false;
+                }
                 let previous = f.input;
                 let moved = Self::transfer_for(items, &mut self.cursor, &mut f.input, secondary);
                 f.input_changed(previous);

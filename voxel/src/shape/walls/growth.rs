@@ -68,7 +68,7 @@ fn turned_neighbor(
         return None;
     }
     before.into_iter().enumerate().find(|&(j, b)| {
-        (b.is_wall() || matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160))
+        (b.is_wall() || matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160 | 226))
             && crate::shape::full_face_with(stair, SIDES[j ^ 1], before)
                 != crate::shape::full_face_with(stair, SIDES[j ^ 1], after)
     })
@@ -141,7 +141,7 @@ impl WallGrowth {
                 p = column(p, turn);
                 b = receiver;
             }
-            if i < 4 && matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160) {
+            if i < 4 && matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160 | 226) {
                 let old = resolve(b, p, true, &mut read);
                 let new = resolve(b, p, true, |q| if q == at { block } else { read(q) });
                 out.arms[i] = added_arm(b, old, new, side);

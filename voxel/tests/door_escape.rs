@@ -7,7 +7,11 @@ use rustcraft_voxel::{
 };
 #[test]
 fn opening_and_closing_must_leave_a_way_out() {
-    for base in [Block::WoodDoor, Block::IronDoor] {
+    let panels = (0..8).flat_map(|m| {
+        let b = Block::from_item(228, m).unwrap();
+        [b.with_hinge(false), b.with_hinge(true)]
+    });
+    for base in [Block::WoodDoor, Block::IronDoor].into_iter().chain(panels) {
         for view in [[0., 0., -1.], [0., 0., 1.], [1., 0., 0.], [-1., 0., 0.]] {
             let (mut w, mut m) = (World::new(44), Machines::default());
             for x in 12..=18 {
@@ -39,7 +43,9 @@ fn opening_and_closing_must_leave_a_way_out() {
                 let block = w.get(15, 116, 0);
                 assert_eq!(block.is_open_door(), open);
                 assert_eq!(w.get(15, 117, 0).is_open_door(), open);
-                let expected = if base == Block::WoodDoor {
+                let expected = if base.launch_id() == 228 {
+                    DeviceSound::CopperHinge { hatch: false, open }
+                } else if base == Block::WoodDoor {
                     DeviceSound::WoodDoor(open)
                 } else {
                     DeviceSound::IronDoor(open)
@@ -128,4 +134,36 @@ fn leaving_a_door_still_checks_floor_ceiling_corner_and_next_wall() {
         actor.step(&mut w, -Vec2::Y, false, 1. / 60.);
     }
     assert_eq!(actor.feet, [0.5, 116., 0.18]);
+}
+
+#[test]
+fn copper_hatch_above_slime_matches_the_same_thin_wooden_cover() {
+    use rustcraft_voxel::player::slime_surface;
+    let mut w = World::new(7);
+
+    for support in [Block::Stone, Block::SlimeBlock] {
+        w.set(-1, 116, 15, support);
+        for &b in Block::ALL.iter().filter(|b| b.launch_id() == 229) {
+            let oak = b.copper_as_oak().unwrap();
+            let mut feet = [
+                -0.5,
+                if b.is_upper_hatch() || b.is_open_trapdoor() {
+                    118.
+                } else {
+                    117.1875
+                },
+                15.5,
+            ];
+            if b.is_open_trapdoor() {
+                let [x, _, z] = b.fixture_side().unwrap();
+                feet[0] += x as f32 * 0.4;
+                feet[2] += z as f32 * 0.4;
+            }
+            w.set(-1, 117, 15, oak);
+            let wooden = slime_surface(&mut w, feet, Some(oak));
+            w.set(-1, 117, 15, b);
+            assert_eq!(slime_surface(&mut w, feet, Some(b)), wooden, "{b:?}");
+            assert_eq!(wooden, support == Block::SlimeBlock);
+        }
+    }
 }

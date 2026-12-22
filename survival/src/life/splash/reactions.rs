@@ -244,7 +244,7 @@ impl Life {
                         51 => {
                             self.change(w, p, Block::Air);
                         }
-                        64 | 69 | 77 | 96 | 107 if !b.is_upper_door() => {
+                        64 | 69 | 77 | 96 | 107 | 228 | 229 if !b.is_upper_door() => {
                             self.machines.interact(w, p, self.time);
                         }
                         _ => (),
@@ -269,6 +269,45 @@ fn shove(e: &mut Entity, w: &mut World, [dx, dz]: [f32; 2]) {
         e.knockback(w, [x + dx * scale, y, z + dz * scale], false);
         if e.at != [x, y, z] {
             break;
+        }
+    }
+}
+
+#[test]
+fn a_wind_burst_swings_each_leaf_once_without_changing_its_power_or_finish() {
+    let mut w = World::new(543);
+    let mut l = Life::default();
+    let p = [-1, 117, 15];
+    let roof = [-1, 118, 15];
+    let hatch = [0, 117, 15];
+    for m in 0..8 {
+        let mut door = Block::from_item(228, m).unwrap().copper_fixture().unwrap();
+        door.right = true;
+        door.powered = true;
+        let low = door.block().unwrap();
+        let mut lid = Block::from_item(229, m).unwrap().copper_fixture().unwrap();
+        lid.upper = true;
+        lid.wet = true;
+        w.set(-1, 117, 15, low);
+        w.set(-1, 118, 15, low.door_partner(p).unwrap().1);
+        w.set(0, 117, 15, lid.block().unwrap());
+        w.set(1, 117, 15, Block::IronDoor);
+        for open in [true, false] {
+            l.time += 1;
+            l.burst(&mut w, center(p), &[]);
+            door.open = open;
+            lid.open = open;
+            let expected = door.block().unwrap();
+            assert_eq!(at(&mut w, p), expected);
+            assert_eq!(at(&mut w, roof), expected.door_partner(p).unwrap().1);
+            assert_eq!(at(&mut w, hatch), lid.block().unwrap());
+            assert_eq!(at(&mut w, [1, 117, 15]), Block::IronDoor);
+            let events = l
+                .machines
+                .audible_devices(l.time, center(p))
+                .filter(|e| e.tick == l.time)
+                .count();
+            assert_eq!(events, 2);
         }
     }
 }

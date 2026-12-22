@@ -46,9 +46,10 @@ fn grip(stack: Option<Stack>) -> Grip {
             Grip::Tool
         }
         Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
-            Some(b) if matches!(b.launch_id(), 50 | 75 | 76) => Grip::Torch,
+            Some(b) if matches!(b.launch_id(), 50 | 75 | 76 | 221 | 223) => Grip::Torch,
             Some(b)
-                if crate::terrain::plant(b) || matches!(b.launch_id(), 65 | 101 | 102 | 160) =>
+                if crate::terrain::plant(b)
+                    || matches!(b.launch_id(), 65 | 101 | 102 | 160 | 226) =>
             {
                 Grip::Panel
             }
@@ -305,9 +306,11 @@ impl Hand {
         // Shrink them toward the bottom of the hand projection (1.6*y/depth).
         // Taller models already run offscreen and need their full height.
         let fixture = self.stack.is_some_and(|s| {
-            matches!(s.id, 50 | 72 | 96 | 111 | 178 | 179 | 206..=208)
-                || rustcraft_voxel::Block::from_item(s.id, s.meta)
-                    .is_some_and(crate::machine_art::special)
+            matches!(
+                s.id,
+                50 | 72 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229
+            ) || rustcraft_voxel::Block::from_item(s.id, s.meta)
+                .is_some_and(crate::machine_art::special)
         });
         let edge = if fixture || tack { 1. / 1.6 } else { 0.5 };
         // A bite slides inward but keeps contact with the lower edge. If
@@ -431,7 +434,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_slabs_rest_on_the_same_palm_in_first_and_third_person() {
+    fn all_slabs_rest_on_the_same_palm_in_first_and_third_person_and_copper_hatches_match_oak() {
         let positions =
             |vertices: Vec<Vertex>| vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>();
         let attached = |held, crouch| {
@@ -453,18 +456,26 @@ mod tests {
             attach(&mut mesh, &peer, Quat::IDENTITY, arm, crouch);
             positions(mesh)
         };
-        for (id, count) in [(137, 8), (138, 12), (145, 16), (147, 16)] {
+        for (id, count) in [
+            (137, 8),
+            (138, 12),
+            (145, 16),
+            (147, 16),
+            (224, 8),
+            (229, 8),
+        ] {
             for meta in 0..count {
                 let stack = Some(Stack {
                     meta,
                     ..Stack::one(id)
                 });
-                let original = Some(Stack::one(44));
+                let original = Some(Stack::one(if id == 229 { 96 } else { 44 }));
                 for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
                     for swing in [0., 0.5, 1.] {
                         assert_eq!(
                             positions(model(stack, swing, aspect)),
-                            positions(model(original, swing, aspect))
+                            positions(model(original, swing, aspect)),
+                            "{stack:?} {aspect} {swing}"
                         );
                     }
                 }
@@ -473,6 +484,80 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn copper_pickups_and_both_grips_keep_their_original_uv_and_face_identity() {
+        use crate::{
+            terrain::{MINIATURE, tile_index},
+            textures::copper,
+        };
+        use std::collections::BTreeSet;
+        let mut count = 0;
+        for &(id, meta) in rustcraft_survival::creative::PALETTE {
+            let s = Stack {
+                id,
+                meta: meta.into(),
+                count: 1,
+            };
+            if !s.copper_item() {
+                continue;
+            }
+            count += 1;
+            let block = rustcraft_voxel::Block::from_item(id, s.meta);
+            if id == 228 {
+                assert!(block.is_some() && crate::item_art::sprite_block(id));
+                assert_eq!(grip(Some(s)), Grip::Item);
+                let tile = 788 + u32::from(meta % 4);
+                assert_eq!(
+                    crate::item_art::sprite_origin(s),
+                    [tile % 16 * 16, tile / 16 * 16]
+                );
+            }
+            let block = block.filter(|_| id != 228);
+            for aspect in [9. / 16., 16. / 9., 21. / 9.] {
+                let hand = model(Some(s), 0., aspect);
+                let (lo, hi) = projected_extents(&hand, aspect);
+                assert!(
+                    lo.x > 0.5 && lo.x < 1. && lo.y < 1. && hi.max_element() >= 1.,
+                    "{s:?} {aspect}: {lo:?} {hi:?}"
+                );
+                for swing in [0., 0.5, 1.] {
+                    let mut dropped = Vec::new();
+                    crate::avatars::miniature(&mut dropped, [1., 2., 3.], swing, s);
+                    let hand = model(Some(s), swing, aspect);
+                    if let Some(b) = block {
+                        let expected: BTreeSet<_> =
+                            (0..3).map(|face| copper::selector(b, face)).collect();
+                        for mesh in [&hand, &dropped] {
+                            let actual = mesh
+                                .iter()
+                                .map(|v| tile_index(v.tile))
+                                .filter(|&tile| copper::index(tile).is_some())
+                                .collect::<BTreeSet<_>>();
+                            assert_eq!(actual, expected, "{s:?}");
+                        }
+                        assert!(dropped.iter().all(|v| v.tile & MINIATURE != 0));
+                        if matches!(id, 221 | 223 | 224 | 225 | 226 | 229) {
+                            // Partial models project object-space coordinates into the unrotated tile.
+                            assert!(dropped.iter().all(|v| v.color[2] < 0.
+                                && (0.0..=1.).contains(&v.color[0])
+                                && (0.0..=1.).contains(&v.color[1])));
+                        }
+                    } else {
+                        let [x, y] = crate::item_art::sprite_origin(s).map(|v| v as f32);
+                        assert_eq!(dropped.len(), 12);
+                        assert!(dropped.iter().all(|v| tile_index(v.tile) == 480
+                            && (x..x + 16.).contains(&v.color[0])
+                            && (y..y + 16.).contains(&v.color[1])));
+                        assert!(
+                            hand.len() > 12 && hand.iter().all(|v| Vec3::from(v.pos).is_finite())
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(count, 73 + 16);
     }
 
     #[test]
@@ -650,13 +735,18 @@ mod tests {
     #[test]
     fn the_slab_shows_its_top_and_front_above_the_hand() {
         let mut count = 0;
+        let mut copper = [0; 8];
         for (_, stack, name) in rustcraft_survival::creative::search("") {
-            if !rustcraft_voxel::Block::from_item(stack.id, stack.meta)
-                .is_some_and(|b| b.is_lower_slab())
-            {
+            let lower = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
+                .is_some_and(|b| b.is_lower_slab());
+            if stack.id == 224 {
+                assert!(lower && stack.meta < 8, "{stack:?}");
+                copper[stack.meta as usize] += 1;
+            } else if lower {
+                count += 1;
+            } else {
                 continue;
             }
-            count += 1;
             for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
                 let mesh = model(Some(stack), 0., aspect);
                 let (top, bottom) = projected_extents(&mesh, aspect);
@@ -665,6 +755,7 @@ mod tests {
             }
         }
         assert_eq!(count, 84);
+        assert_eq!(copper, [1; 8]);
     }
 
     #[test]
@@ -765,7 +856,7 @@ mod tests {
         for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
             for id in [
                 27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111, 178, 179, 206,
-                207, 208,
+                207, 208, 221, 223,
             ] {
                 let vertices = model(Some(Stack::one(id)), 0., aspect);
                 let (lo, hi) = projected_extents(&vertices, aspect);

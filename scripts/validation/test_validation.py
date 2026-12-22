@@ -225,6 +225,7 @@ class Probes(unittest.TestCase):
         signals = {str(tool): dict(runs=52, ticks=ticks) for tool, ticks in
                    zip([0, 270, 274, 257, 278, 285, 279], [24, 12, 6, 4, 3, 2, 24])}
         names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
+        names += " CopperOre DeepslateCopperOre"
         rewards = {f"{name}/{mode}": {} for name in names.split()
                    for mode in ("pick", "silk", "hand", "creative")}
         pickups = {key: dict(finish=150 if i < 4 else 159, count_at_10=count)
@@ -349,6 +350,40 @@ class Probes(unittest.TestCase):
             with patch.dict(wall, bad), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], rows)
 
+    def test_copper_utilities_reject_untagged_or_different_variants(self):
+        for item, meta, count, inputs, width in [
+                (220, 7, 4, [(219, 7)] * 4, 2),
+                (220, 15, 1, [(220, 11), (603, 0)], 0),
+                (221, 0, 1, [(605, 0)] * 3, 1),
+                (221, 7, 1, [(603, 0), (221, 3)], 0),
+                (222, 0, 1, [(603, 0)] * 4, 2),
+                (223, 0, 4, [(606, 0), (263, 1), (280, 0)], 1),
+                (224, 7, 6, [(220, 7)] * 3, 3),
+                (225, 4, 1, [(225, 0), (603, 0)], 0),
+                (226, 0, 16, [(605, 0)] * 6, 3),
+                (227, 7, 1, [(227, 3), (603, 0)], 0),
+                (228, 0, 3, [(605, 0)] * 6, 2),
+                (228, 4, 1, [(228, 0), (603, 0)], 0),
+                (229, 0, 1, [(605, 0)] * 4, 2),
+                (229, 7, 1, [(229, 3), (603, 0)], 0)]:
+            cells = [f"{i}:{m}:1" for i, m in inputs]
+            if width:
+                rows = [" | ".join(cells[i:i + width]) for i in range(0, len(cells), width)]
+                layout, dimensions = " / ".join(rows), (width, len(rows))
+            else:
+                layout, dimensions = " + ".join(cells), (0, 0)
+            recipe = dict(type="shaped" if width else "shapeless", width=dimensions[0],
+                          height=dimensions[1], input_id_meta_count=layout,
+                          output_id_meta_count=f"{item}:{meta}:{count}")
+            stack = dict(id=item, meta={"material": meta}, count=count)
+            sample = dict(inputs=list(map(list, inputs)), width=dimensions[0],
+                          height=dimensions[1], output=stack)
+            cases = {"craft": {"0": sample}}
+            run.validate_content(cases, [], [recipe])
+            for bad in (dict(meta=meta), dict(meta={"material": meta ^ 1}), dict(count=count + 1)):
+                with patch.dict(stack, bad), self.assertRaisesRegex(ValueError, "output"):
+                    run.validate_content(cases, [], [recipe])
+
     def test_garden_recipes_keep_their_material_tag_and_output_count(self):
         for item, count, ingredients in ((183, 4, [3, 13, 13, 3]), (188, 3, [186, 186]), (189, 3, [187, 187])):
             height = len(ingredients) // 2
@@ -363,8 +398,10 @@ class Probes(unittest.TestCase):
                 with patch.dict(stack, bad), self.assertRaisesRegex(ValueError, "output"):
                     run.validate_content(cases, [], [recipe])
 
-    def test_quartz_quarry_and_leaf_litter_furnace_outputs_keep_the_material_tag(self):
+    def test_quarry_litter_and_copper_furnace_outputs_keep_the_material_tag(self):
         for source, target in [("162:5:1", "560:0:1"), ("174:6:1", "174:7:1"),
+                               ("218:0:1", "605:0:1"), ("218:1:1", "605:0:1"),
+                               ("604:0:1", "605:0:1"), ("513:0:1", "606:0:1"),
                                ("18:-1:1", "198:0:1"), ("193:0:1", "198:0:1"), ("194:0:1", "198:0:1")]:
             rows = [dict(type="furnace", input_id_meta_count=source, output_id_meta_count=target)]
             item, meta, count = map(int, target.split(":"))

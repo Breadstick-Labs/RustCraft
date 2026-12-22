@@ -345,7 +345,7 @@ impl Life {
             return self.change(world, cell, block).then_some(cell);
         }
         let local = if let Some(player) = player
-            && matches!(material.launch_id(), 64 | 96)
+            && matches!(material.launch_id(), 64 | 96 | 228 | 229)
         {
             let (ray, local) = player.target_local(world)?;
             if ray.cell.to_array() != target
@@ -363,18 +363,20 @@ impl Life {
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
-            && (!matches!(block.launch_id(), 64 | 85 | 96 | 107 | 113 | 210 | 214)
-                || !blocked(
-                    position,
-                    &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),
-                ))
+            && (!matches!(
+                block.launch_id(),
+                64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229
+            ) || !blocked(
+                position,
+                &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),
+            ))
             && block.door_partner(position).is_none_or(|(top, upper)| {
                 !blocked(
                     top,
                     &rustcraft_voxel::shape::at(upper, [Block::Air; 4], true),
                 )
             })
-            && (!matches!(block.launch_id(), 64 | 71)
+            && (!matches!(block.launch_id(), 64 | 71 | 228)
                 || (position[1] + 1 < HEIGHT as i32
                     && crate::placement::replaceable(at(
                         world,
@@ -403,7 +405,7 @@ impl Life {
                 self.construct_golem(world, position);
             }
             self.machines.edit(world, position, aim.direction, support);
-            if block.launch_id() == 50 {
+            if block.circuit_id() == 50 {
                 self.torches.insert(position);
             }
             return Some(position);

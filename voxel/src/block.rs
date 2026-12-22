@@ -1364,7 +1364,7 @@ with_boards! {{
         WetActiveActivatorRailUpEast, WetActiveActivatorRailUpWest, WetActiveActivatorRailUpSouth,
         WetActiveActivatorRailUpNorth
     ];
-}
+} {
     TubeCoral = 215 => [
         BrainCoral, BubbleCoral, FireCoral,
         HornCoral, DeadTubeCoral, DeadBrainCoral,
@@ -1430,12 +1430,446 @@ with_boards! {{
         WetHornCoralWallFanWest, WetDeadTubeCoralWallFanWest, WetDeadBrainCoralWallFanWest,
         WetDeadBubbleCoralWallFanWest, WetDeadFireCoralWallFanWest, WetDeadHornCoralWallFanWest
     ];
+    CopperOre = 218 => [DeepslateCopperOre, RawCopperBlock],
+    CopperBlock = 219 => [ExposedCopper, WeatheredCopper, OxidizedCopper,
+        WaxedCopperBlock, WaxedExposedCopper, WaxedWeatheredCopper, WaxedOxidizedCopper];
+    ;
+
+    CopperTorch = 223 => [];
+    CopperWallTorchNorth = CopperTorch => [CopperWallTorchEast, CopperWallTorchSouth, CopperWallTorchWest];
+
+    HoneycombBlock = 222 => [];
+    ;
+
+    // Stable rod order: water, signal, facing, wax, then oxidation.
+    LightningRod = 221 => [
+        ExposedLightningRod,
+        WeatheredLightningRod,
+        OxidizedLightningRod,
+        WaxedLightningRod,
+        WaxedExposedLightningRod,
+        WaxedWeatheredLightningRod,
+        WaxedOxidizedLightningRod];
+    LightningRodDown = LightningRod => [
+        ExposedLightningRodDown,
+        WeatheredLightningRodDown,
+        OxidizedLightningRodDown,
+        WaxedLightningRodDown,
+        WaxedExposedLightningRodDown,
+        WaxedWeatheredLightningRodDown,
+        WaxedOxidizedLightningRodDown],
+    LightningRodNorth = LightningRod => [
+        ExposedLightningRodNorth,
+        WeatheredLightningRodNorth,
+        OxidizedLightningRodNorth,
+        WaxedLightningRodNorth,
+        WaxedExposedLightningRodNorth,
+        WaxedWeatheredLightningRodNorth,
+        WaxedOxidizedLightningRodNorth],
+    LightningRodEast = LightningRod => [
+        ExposedLightningRodEast,
+        WeatheredLightningRodEast,
+        OxidizedLightningRodEast,
+        WaxedLightningRodEast,
+        WaxedExposedLightningRodEast,
+        WaxedWeatheredLightningRodEast,
+        WaxedOxidizedLightningRodEast],
+    LightningRodSouth = LightningRod => [
+        ExposedLightningRodSouth,
+        WeatheredLightningRodSouth,
+        OxidizedLightningRodSouth,
+        WaxedLightningRodSouth,
+        WaxedExposedLightningRodSouth,
+        WaxedWeatheredLightningRodSouth,
+        WaxedOxidizedLightningRodSouth],
+    LightningRodWest = LightningRod => [
+        ExposedLightningRodWest,
+        WeatheredLightningRodWest,
+        OxidizedLightningRodWest,
+        WaxedLightningRodWest,
+        WaxedExposedLightningRodWest,
+        WaxedWeatheredLightningRodWest,
+        WaxedOxidizedLightningRodWest],
+    ChargedLightningRod = LightningRod => [
+        ChargedExposedLightningRod,
+        ChargedWeatheredLightningRod,
+        ChargedOxidizedLightningRod,
+        ChargedWaxedLightningRod,
+        ChargedWaxedExposedLightningRod,
+        ChargedWaxedWeatheredLightningRod,
+        ChargedWaxedOxidizedLightningRod],
+    ChargedLightningRodDown = LightningRod => [
+        ChargedExposedLightningRodDown,
+        ChargedWeatheredLightningRodDown,
+        ChargedOxidizedLightningRodDown,
+        ChargedWaxedLightningRodDown,
+        ChargedWaxedExposedLightningRodDown,
+        ChargedWaxedWeatheredLightningRodDown,
+        ChargedWaxedOxidizedLightningRodDown],
+    ChargedLightningRodNorth = LightningRod => [
+        ChargedExposedLightningRodNorth,
+        ChargedWeatheredLightningRodNorth,
+        ChargedOxidizedLightningRodNorth,
+        ChargedWaxedLightningRodNorth,
+        ChargedWaxedExposedLightningRodNorth,
+        ChargedWaxedWeatheredLightningRodNorth,
+        ChargedWaxedOxidizedLightningRodNorth],
+    ChargedLightningRodEast = LightningRod => [
+        ChargedExposedLightningRodEast,
+        ChargedWeatheredLightningRodEast,
+        ChargedOxidizedLightningRodEast,
+        ChargedWaxedLightningRodEast,
+        ChargedWaxedExposedLightningRodEast,
+        ChargedWaxedWeatheredLightningRodEast,
+        ChargedWaxedOxidizedLightningRodEast],
+    ChargedLightningRodSouth = LightningRod => [
+        ChargedExposedLightningRodSouth,
+        ChargedWeatheredLightningRodSouth,
+        ChargedOxidizedLightningRodSouth,
+        ChargedWaxedLightningRodSouth,
+        ChargedWaxedExposedLightningRodSouth,
+        ChargedWaxedWeatheredLightningRodSouth,
+        ChargedWaxedOxidizedLightningRodSouth],
+    ChargedLightningRodWest = LightningRod => [
+        ChargedExposedLightningRodWest,
+        ChargedWeatheredLightningRodWest,
+        ChargedOxidizedLightningRodWest,
+        ChargedWaxedLightningRodWest,
+        ChargedWaxedExposedLightningRodWest,
+        ChargedWaxedWeatheredLightningRodWest,
+        ChargedWaxedOxidizedLightningRodWest],
+    WetLightningRod = LightningRod => [
+        WetExposedLightningRod,
+        WetWeatheredLightningRod,
+        WetOxidizedLightningRod,
+        WetWaxedLightningRod,
+        WetWaxedExposedLightningRod,
+        WetWaxedWeatheredLightningRod,
+        WetWaxedOxidizedLightningRod],
+    WetLightningRodDown = LightningRod => [
+        WetExposedLightningRodDown,
+        WetWeatheredLightningRodDown,
+        WetOxidizedLightningRodDown,
+        WetWaxedLightningRodDown,
+        WetWaxedExposedLightningRodDown,
+        WetWaxedWeatheredLightningRodDown,
+        WetWaxedOxidizedLightningRodDown],
+    WetLightningRodNorth = LightningRod => [
+        WetExposedLightningRodNorth,
+        WetWeatheredLightningRodNorth,
+        WetOxidizedLightningRodNorth,
+        WetWaxedLightningRodNorth,
+        WetWaxedExposedLightningRodNorth,
+        WetWaxedWeatheredLightningRodNorth,
+        WetWaxedOxidizedLightningRodNorth],
+    WetLightningRodEast = LightningRod => [
+        WetExposedLightningRodEast,
+        WetWeatheredLightningRodEast,
+        WetOxidizedLightningRodEast,
+        WetWaxedLightningRodEast,
+        WetWaxedExposedLightningRodEast,
+        WetWaxedWeatheredLightningRodEast,
+        WetWaxedOxidizedLightningRodEast],
+    WetLightningRodSouth = LightningRod => [
+        WetExposedLightningRodSouth,
+        WetWeatheredLightningRodSouth,
+        WetOxidizedLightningRodSouth,
+        WetWaxedLightningRodSouth,
+        WetWaxedExposedLightningRodSouth,
+        WetWaxedWeatheredLightningRodSouth,
+        WetWaxedOxidizedLightningRodSouth],
+    WetLightningRodWest = LightningRod => [
+        WetExposedLightningRodWest,
+        WetWeatheredLightningRodWest,
+        WetOxidizedLightningRodWest,
+        WetWaxedLightningRodWest,
+        WetWaxedExposedLightningRodWest,
+        WetWaxedWeatheredLightningRodWest,
+        WetWaxedOxidizedLightningRodWest],
+    WetChargedLightningRod = LightningRod => [
+        WetChargedExposedLightningRod,
+        WetChargedWeatheredLightningRod,
+        WetChargedOxidizedLightningRod,
+        WetChargedWaxedLightningRod,
+        WetChargedWaxedExposedLightningRod,
+        WetChargedWaxedWeatheredLightningRod,
+        WetChargedWaxedOxidizedLightningRod],
+    WetChargedLightningRodDown = LightningRod => [
+        WetChargedExposedLightningRodDown,
+        WetChargedWeatheredLightningRodDown,
+        WetChargedOxidizedLightningRodDown,
+        WetChargedWaxedLightningRodDown,
+        WetChargedWaxedExposedLightningRodDown,
+        WetChargedWaxedWeatheredLightningRodDown,
+        WetChargedWaxedOxidizedLightningRodDown],
+    WetChargedLightningRodNorth = LightningRod => [
+        WetChargedExposedLightningRodNorth,
+        WetChargedWeatheredLightningRodNorth,
+        WetChargedOxidizedLightningRodNorth,
+        WetChargedWaxedLightningRodNorth,
+        WetChargedWaxedExposedLightningRodNorth,
+        WetChargedWaxedWeatheredLightningRodNorth,
+        WetChargedWaxedOxidizedLightningRodNorth],
+    WetChargedLightningRodEast = LightningRod => [
+        WetChargedExposedLightningRodEast,
+        WetChargedWeatheredLightningRodEast,
+        WetChargedOxidizedLightningRodEast,
+        WetChargedWaxedLightningRodEast,
+        WetChargedWaxedExposedLightningRodEast,
+        WetChargedWaxedWeatheredLightningRodEast,
+        WetChargedWaxedOxidizedLightningRodEast],
+    WetChargedLightningRodSouth = LightningRod => [
+        WetChargedExposedLightningRodSouth,
+        WetChargedWeatheredLightningRodSouth,
+        WetChargedOxidizedLightningRodSouth,
+        WetChargedWaxedLightningRodSouth,
+        WetChargedWaxedExposedLightningRodSouth,
+        WetChargedWaxedWeatheredLightningRodSouth,
+        WetChargedWaxedOxidizedLightningRodSouth],
+    WetChargedLightningRodWest = LightningRod => [
+        WetChargedExposedLightningRodWest,
+        WetChargedWeatheredLightningRodWest,
+        WetChargedOxidizedLightningRodWest,
+        WetChargedWaxedLightningRodWest,
+        WetChargedWaxedExposedLightningRodWest,
+        WetChargedWaxedWeatheredLightningRodWest,
+        WetChargedWaxedOxidizedLightningRodWest];
+
+    // Cut and chiseled each repeat the eight copper finishes in stack order.
+    CutCopper = 220 => [
+        ExposedCutCopper,
+        WeatheredCutCopper,
+        OxidizedCutCopper,
+        WaxedCutCopper,
+        WaxedExposedCutCopper,
+        WaxedWeatheredCutCopper,
+        WaxedOxidizedCutCopper,
+        ChiseledCopper,
+        ExposedChiseledCopper,
+        WeatheredChiseledCopper,
+        OxidizedChiseledCopper,
+        WaxedChiseledCopper,
+        WaxedExposedChiseledCopper,
+        WaxedWeatheredChiseledCopper,
+        WaxedOxidizedChiseledCopper];
+    ;
+
+    // Eight matching finishes per shape. A wet double slab has no ordinary item or placement.
+    CutCopperSlab = 224 => [
+        ExposedCutCopperSlab,
+        WeatheredCutCopperSlab,
+        OxidizedCutCopperSlab,
+        WaxedCutCopperSlab,
+        WaxedExposedCutCopperSlab,
+        WaxedWeatheredCutCopperSlab,
+        WaxedOxidizedCutCopperSlab],
+    CutCopperStairs = 225 => [
+        ExposedCutCopperStairs,
+        WeatheredCutCopperStairs,
+        OxidizedCutCopperStairs,
+        WaxedCutCopperStairs,
+        WaxedExposedCutCopperStairs,
+        WaxedWeatheredCutCopperStairs,
+        WaxedOxidizedCutCopperStairs];
+    UpperCutCopperSlab = CutCopperSlab => [
+        DoubleCutCopperSlab,
+        WetCutCopperSlab,
+        WetUpperCutCopperSlab],
+    UpperExposedCutCopperSlab = ExposedCutCopperSlab => [
+        DoubleExposedCutCopperSlab,
+        WetExposedCutCopperSlab,
+        WetUpperExposedCutCopperSlab],
+    UpperWeatheredCutCopperSlab = WeatheredCutCopperSlab => [
+        DoubleWeatheredCutCopperSlab,
+        WetWeatheredCutCopperSlab,
+        WetUpperWeatheredCutCopperSlab],
+    UpperOxidizedCutCopperSlab = OxidizedCutCopperSlab => [
+        DoubleOxidizedCutCopperSlab,
+        WetOxidizedCutCopperSlab,
+        WetUpperOxidizedCutCopperSlab],
+    UpperWaxedCutCopperSlab = WaxedCutCopperSlab => [
+        DoubleWaxedCutCopperSlab,
+        WetWaxedCutCopperSlab,
+        WetUpperWaxedCutCopperSlab],
+    UpperWaxedExposedCutCopperSlab = WaxedExposedCutCopperSlab => [
+        DoubleWaxedExposedCutCopperSlab,
+        WetWaxedExposedCutCopperSlab,
+        WetUpperWaxedExposedCutCopperSlab],
+    UpperWaxedWeatheredCutCopperSlab = WaxedWeatheredCutCopperSlab => [
+        DoubleWaxedWeatheredCutCopperSlab,
+        WetWaxedWeatheredCutCopperSlab,
+        WetUpperWaxedWeatheredCutCopperSlab],
+    UpperWaxedOxidizedCutCopperSlab = WaxedOxidizedCutCopperSlab => [
+        DoubleWaxedOxidizedCutCopperSlab,
+        WetWaxedOxidizedCutCopperSlab,
+        WetUpperWaxedOxidizedCutCopperSlab],
+    CutCopperStairsNorth = CutCopperStairs => [
+        CutCopperStairsEast,
+        CutCopperStairsWest,
+        UpperCutCopperStairs,
+        UpperCutCopperStairsNorth,
+        UpperCutCopperStairsEast,
+        UpperCutCopperStairsWest,
+        WetCutCopperStairs,
+        WetCutCopperStairsNorth,
+        WetCutCopperStairsEast,
+        WetCutCopperStairsWest,
+        WetUpperCutCopperStairs,
+        WetUpperCutCopperStairsNorth,
+        WetUpperCutCopperStairsEast,
+        WetUpperCutCopperStairsWest],
+    ExposedCutCopperStairsNorth = ExposedCutCopperStairs => [
+        ExposedCutCopperStairsEast,
+        ExposedCutCopperStairsWest,
+        UpperExposedCutCopperStairs,
+        UpperExposedCutCopperStairsNorth,
+        UpperExposedCutCopperStairsEast,
+        UpperExposedCutCopperStairsWest,
+        WetExposedCutCopperStairs,
+        WetExposedCutCopperStairsNorth,
+        WetExposedCutCopperStairsEast,
+        WetExposedCutCopperStairsWest,
+        WetUpperExposedCutCopperStairs,
+        WetUpperExposedCutCopperStairsNorth,
+        WetUpperExposedCutCopperStairsEast,
+        WetUpperExposedCutCopperStairsWest],
+    WeatheredCutCopperStairsNorth = WeatheredCutCopperStairs => [
+        WeatheredCutCopperStairsEast,
+        WeatheredCutCopperStairsWest,
+        UpperWeatheredCutCopperStairs,
+        UpperWeatheredCutCopperStairsNorth,
+        UpperWeatheredCutCopperStairsEast,
+        UpperWeatheredCutCopperStairsWest,
+        WetWeatheredCutCopperStairs,
+        WetWeatheredCutCopperStairsNorth,
+        WetWeatheredCutCopperStairsEast,
+        WetWeatheredCutCopperStairsWest,
+        WetUpperWeatheredCutCopperStairs,
+        WetUpperWeatheredCutCopperStairsNorth,
+        WetUpperWeatheredCutCopperStairsEast,
+        WetUpperWeatheredCutCopperStairsWest],
+    OxidizedCutCopperStairsNorth = OxidizedCutCopperStairs => [
+        OxidizedCutCopperStairsEast,
+        OxidizedCutCopperStairsWest,
+        UpperOxidizedCutCopperStairs,
+        UpperOxidizedCutCopperStairsNorth,
+        UpperOxidizedCutCopperStairsEast,
+        UpperOxidizedCutCopperStairsWest,
+        WetOxidizedCutCopperStairs,
+        WetOxidizedCutCopperStairsNorth,
+        WetOxidizedCutCopperStairsEast,
+        WetOxidizedCutCopperStairsWest,
+        WetUpperOxidizedCutCopperStairs,
+        WetUpperOxidizedCutCopperStairsNorth,
+        WetUpperOxidizedCutCopperStairsEast,
+        WetUpperOxidizedCutCopperStairsWest],
+    WaxedCutCopperStairsNorth = WaxedCutCopperStairs => [
+        WaxedCutCopperStairsEast,
+        WaxedCutCopperStairsWest,
+        UpperWaxedCutCopperStairs,
+        UpperWaxedCutCopperStairsNorth,
+        UpperWaxedCutCopperStairsEast,
+        UpperWaxedCutCopperStairsWest,
+        WetWaxedCutCopperStairs,
+        WetWaxedCutCopperStairsNorth,
+        WetWaxedCutCopperStairsEast,
+        WetWaxedCutCopperStairsWest,
+        WetUpperWaxedCutCopperStairs,
+        WetUpperWaxedCutCopperStairsNorth,
+        WetUpperWaxedCutCopperStairsEast,
+        WetUpperWaxedCutCopperStairsWest],
+    WaxedExposedCutCopperStairsNorth = WaxedExposedCutCopperStairs => [
+        WaxedExposedCutCopperStairsEast,
+        WaxedExposedCutCopperStairsWest,
+        UpperWaxedExposedCutCopperStairs,
+        UpperWaxedExposedCutCopperStairsNorth,
+        UpperWaxedExposedCutCopperStairsEast,
+        UpperWaxedExposedCutCopperStairsWest,
+        WetWaxedExposedCutCopperStairs,
+        WetWaxedExposedCutCopperStairsNorth,
+        WetWaxedExposedCutCopperStairsEast,
+        WetWaxedExposedCutCopperStairsWest,
+        WetUpperWaxedExposedCutCopperStairs,
+        WetUpperWaxedExposedCutCopperStairsNorth,
+        WetUpperWaxedExposedCutCopperStairsEast,
+        WetUpperWaxedExposedCutCopperStairsWest],
+    WaxedWeatheredCutCopperStairsNorth = WaxedWeatheredCutCopperStairs => [
+        WaxedWeatheredCutCopperStairsEast,
+        WaxedWeatheredCutCopperStairsWest,
+        UpperWaxedWeatheredCutCopperStairs,
+        UpperWaxedWeatheredCutCopperStairsNorth,
+        UpperWaxedWeatheredCutCopperStairsEast,
+        UpperWaxedWeatheredCutCopperStairsWest,
+        WetWaxedWeatheredCutCopperStairs,
+        WetWaxedWeatheredCutCopperStairsNorth,
+        WetWaxedWeatheredCutCopperStairsEast,
+        WetWaxedWeatheredCutCopperStairsWest,
+        WetUpperWaxedWeatheredCutCopperStairs,
+        WetUpperWaxedWeatheredCutCopperStairsNorth,
+        WetUpperWaxedWeatheredCutCopperStairsEast,
+        WetUpperWaxedWeatheredCutCopperStairsWest],
+    WaxedOxidizedCutCopperStairsNorth = WaxedOxidizedCutCopperStairs => [
+        WaxedOxidizedCutCopperStairsEast,
+        WaxedOxidizedCutCopperStairsWest,
+        UpperWaxedOxidizedCutCopperStairs,
+        UpperWaxedOxidizedCutCopperStairsNorth,
+        UpperWaxedOxidizedCutCopperStairsEast,
+        UpperWaxedOxidizedCutCopperStairsWest,
+        WetWaxedOxidizedCutCopperStairs,
+        WetWaxedOxidizedCutCopperStairsNorth,
+        WetWaxedOxidizedCutCopperStairsEast,
+        WetWaxedOxidizedCutCopperStairsWest,
+        WetUpperWaxedOxidizedCutCopperStairs,
+        WetUpperWaxedOxidizedCutCopperStairsNorth,
+        WetUpperWaxedOxidizedCutCopperStairsEast,
+        WetUpperWaxedOxidizedCutCopperStairsWest];
+
+    // Bars derive joins from neighbors. Only a source changes either saved material.
+    CopperBars = 226 => [
+        ExposedCopperBars,
+        WeatheredCopperBars,
+        OxidizedCopperBars,
+        WaxedCopperBars,
+        WaxedExposedCopperBars,
+        WaxedWeatheredCopperBars,
+        WaxedOxidizedCopperBars],
+    CopperGrate = 227 => [
+        ExposedCopperGrate,
+        WeatheredCopperGrate,
+        OxidizedCopperGrate,
+        WaxedCopperGrate,
+        WaxedExposedCopperGrate,
+        WaxedWeatheredCopperGrate,
+        WaxedOxidizedCopperGrate];
+    WetCopperBars = CopperBars => [
+        WetExposedCopperBars,
+        WetWeatheredCopperBars,
+        WetOxidizedCopperBars,
+        WetWaxedCopperBars,
+        WetWaxedExposedCopperBars,
+        WetWaxedWeatheredCopperBars,
+        WetWaxedOxidizedCopperBars],
+    WetCopperGrate = CopperGrate => [
+        WetExposedCopperGrate,
+        WetWeatheredCopperGrate,
+        WetOxidizedCopperGrate,
+        WetWaxedCopperGrate,
+        WetWaxedExposedCopperGrate,
+        WetWaxedWeatheredCopperGrate,
+        WetWaxedOxidizedCopperGrate];
+}
+    // Future materials follow the generated copper doors and hatches here.
 }
 
 mod activator;
 mod bamboo;
 mod coral;
 pub use coral::{Coral, CoralForm};
+mod copper;
+mod copper_fixture;
+pub use copper_fixture::CopperFixture;
+mod rod;
+pub use copper::{CopperMaterial, CopperSound, Patina};
 mod fungus;
 mod garden;
 pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
@@ -1709,6 +2143,15 @@ impl Block {
         if let Some(coral) = self.coral() {
             return coral.variant();
         }
+        if let Some(panel) = self.copper_fixture() {
+            return panel.finish;
+        }
+        if let Some(index) = self.lattice_finish() {
+            return index;
+        }
+        if self.launch_id() == 221 {
+            return self.rod_finish();
+        }
         if let Some(sign) = self.sign() {
             return sign.kind;
         }
@@ -1891,9 +2334,10 @@ impl Block {
         }
     }
 
-    /// Plants, temporary ore light and rain collectors share one sampler.
+    /// Plants, ore light, copper and rain collectors share one sampler.
     pub const fn ticks_randomly(self) -> bool {
         self.ticks_as_plant()
+            || self.can_oxidize()
             || matches!(self, Self::GlowingOre)
             || matches!(self.cauldron_level(), Some(0..=2))
     }
@@ -1927,7 +2371,7 @@ impl Block {
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206
-                    ..=208 | 211 | 212 | 215 | 217
+                    ..=208 | 211 | 212 | 215 | 217 | 223
             )
             && self != Self::BambooShoot
             && !self.is_open_door()
@@ -1995,7 +2439,12 @@ impl Block {
             | Self::WallTorchNorth
             | Self::WallTorchEast
             | Self::WallTorchSouth
-            | Self::WallTorchWest => 14,
+            | Self::WallTorchWest
+            | Self::CopperTorch
+            | Self::CopperWallTorchNorth
+            | Self::CopperWallTorchEast
+            | Self::CopperWallTorchSouth
+            | Self::CopperWallTorchWest => 14,
             Self::LitFurnace
             | Self::LitFurnaceNorth
             | Self::LitFurnaceEast

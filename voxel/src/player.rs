@@ -689,7 +689,7 @@ fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, from: Vec3, p: Vec3) 
                     .iter()
                     .any(|s| {
                         s.overlaps(a - base, b - base)
-                            && !(matches!(block.launch_id(), 64 | 71)
+                            && !(matches!(block.launch_id(), 64 | 71 | 228)
                                 && leaving_door(*s, from - base, p - base))
                     })
                 {
@@ -1174,7 +1174,7 @@ pub fn slime_surface(world: &mut World, feet: [f32; 3], floor: Option<Block>) ->
     if !floor.is_some_and(|b| {
         matches!(
             b.launch_id(),
-            27 | 28 | 66 | 70 | 72 | 93 | 94 | 96 | 171 | 211
+            27 | 28 | 66 | 70 | 72 | 93 | 94 | 96 | 171 | 211 | 229
         )
     }) {
         return false;

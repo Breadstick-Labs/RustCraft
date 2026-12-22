@@ -4,6 +4,7 @@ use super::*;
 mod aquatic;
 mod barding;
 mod bottles;
+mod copper;
 mod eggs;
 mod elixirs;
 pub(crate) use elixirs::{pigment, solution};
@@ -42,6 +43,8 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
         602 => 736,
+        603..=606 => 784 + u32::from(s.id - 603),
+        228 if s.meta < 8 => 788 + s.meta as u32 % 4,
         324 if (1..=12).contains(&s.meta) => 576 + s.meta as u32 - 1,
         190 | 195..=201 => 528 + u32::from(s.id - 190),
         203 => 588,
@@ -81,6 +84,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
             match def.id {
                 351 | 355 => (0..16).for_each(paint),
                 215 | 217 => (0..10).for_each(paint),
+                228 => (0..4).for_each(paint),
                 323 | 324 | 600 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
                 373 => {
                     use rustcraft_survival::alchemy::{Delivery, Formula};
@@ -451,6 +455,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         214 => inscriptions::chain(c),
         452 => inscriptions::nugget(c),
         601 => inscriptions::ink(c),
+        603..=606 => copper::draw(c, id),
+        228 => copper::door(c, s.meta as usize % 4),
         203 => fittings::bamboo(c),
         210 => hopper::draw(c),
         215 | 217 if s.meta < 10 => {

@@ -73,7 +73,7 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 1164);
+    assert_eq!(creative::PALETTE.len(), 1253);
     for (slot, &(id, meta)) in creative::PALETTE[1134..1164].iter().enumerate() {
         assert_eq!((id, meta), (215 + slot as u16 / 10, slot as u16 % 10));
         let index = 1134 + slot;
@@ -84,6 +84,33 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
             Some(stack)
         );
         assert_eq!(rustcraft_survival::ItemSet::GlowSquid.palette(index), None);
+        assert_eq!(
+            rustcraft_survival::ItemSet::Coral.palette(index),
+            Some(stack)
+        );
+    }
+    assert_eq!(creative::PALETTE[1164], (218, 0));
+    assert_eq!(creative::PALETTE[1177], (606, 0));
+    assert_eq!(creative::PALETTE[1178], (221, 0));
+    assert_eq!(creative::PALETTE[1185], (221, 7));
+    assert_eq!(creative::PALETTE[1186], (222, 0));
+    assert_eq!(creative::PALETTE[1187], (223, 0));
+    assert_eq!(creative::PALETTE[1188], (603, 0));
+    for meta in 0..16 {
+        assert_eq!(creative::PALETTE[1189 + meta], (220, meta as u16));
+    }
+    for meta in 0..8 {
+        assert_eq!(creative::PALETTE[1205 + meta], (224, meta as u16));
+        assert_eq!(creative::PALETTE[1213 + meta], (225, meta as u16));
+        assert_eq!(creative::PALETTE[1221 + meta], (226, meta as u16));
+        assert_eq!(creative::PALETTE[1229 + meta], (227, meta as u16));
+        assert_eq!(creative::PALETTE[1237 + meta], (228, meta as u16));
+        assert_eq!(creative::PALETTE[1245 + meta], (229, meta as u16));
+    }
+    for i in 1164..1253 {
+        let stack = creative::stack(i).unwrap();
+        assert!(stack.valid() && stack.copper_item());
+        assert_eq!(rustcraft_survival::ItemSet::Coral.palette(i), None);
     }
     for id in [210, 211, 408] {
         let index = creative::PALETTE

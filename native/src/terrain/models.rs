@@ -191,6 +191,7 @@ pub(super) fn append(
     let sunk =
         block == Block::DownPolishedBlackstonePressurePlate || pressed && block.launch_id() != 206;
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
+    let submerged_lattice = matches!(block.launch_id(), 226 | 227) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {
@@ -211,15 +212,25 @@ pub(super) fn append(
                 } else {
                     part.min[axis]
                 };
+                // Both the outside grille and its inner lining disappear
+                // at a continuous joint. Water belongs to its own pass.
+                if block.launch_id() == 227 {
+                    let next = read(outside);
+                    if next.launch_id() == 227 && next.variant() == block.variant() {
+                        continue;
+                    }
+                }
                 if plane == if positive { 16 } else { 0 } {
                     let neighbor = read(outside);
                     // Cutout materials retain the surface behind their holes.
                     if visibility::solid(neighbor)
                         || partial_block(neighbor)
                             && (neighbor == block
+                                || matches!(block.launch_id(), 101 | 226)
+                                    && matches!(neighbor.launch_id(), 101 | 226)
                                 || !matches!(
                                     neighbor.launch_id(),
-                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160
+                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160 | 226..=229
                                 ))
                             && covered(
                                 part,
@@ -264,6 +275,10 @@ pub(super) fn append(
                     }
                     // Keep the cutout a single packed height unit inside
                     // the water. Coplanar sides shimmer as the camera moves.
+                    if submerged_lattice && matches!(point[axis], 0 | 16) {
+                        // Recess only the normal coordinate so wet rails still meet.
+                        xyz[axis] += if positive { -1. / 256. } else { 1. / 256. };
+                    }
                     if submerged_leaves {
                         for j in 0..3 {
                             xyz[j] += if point[j] == 0 { 1. / 256. } else { -1. / 256. };
@@ -650,6 +665,259 @@ mod tests {
             if matches!(block, Block::GlassPane | Block::IronBars) {
                 // No cap between a connected pane's central post and its arm.
                 assert_eq!(planes(-513. + 9. / 16.), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() {
+    use crate::textures::copper;
+    use rustcraft_voxel::{Generator, World};
+    let mut w = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
+        w.set(x, y, z, b);
+        let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+        let mut wet = 0;
+        let mut faces = 0;
+        let mut used = std::collections::BTreeSet::new();
+        let mut min = [16u8; 3];
+        let mut max = [0; 3];
+        for q in mesh.as_chunks::<4>().0 {
+            if q.iter().any(|v| v.position()[1] < y as f32) {
+                continue;
+            }
+            let word = u32::from(q[0].material);
+            let tile = (word & 511) | ((word >> 3) & 1536);
+            if tile / 3 == 9 {
+                assert!(b.is_waterlogged() && q.iter().all(ColumnVertex::translucent));
+                wet += 1;
+                if b.slab().is_some() {
+                    for v in q {
+                        let h = v.position()[1] - y as f32;
+                        assert!(if b.is_lower_slab() {
+                            h >= 0.5
+                        } else {
+                            h <= 0.5
+                        });
+                    }
+                }
+                continue;
+            }
+            if copper::index(tile).is_none() {
+                continue;
+            }
+            assert!(q.iter().all(|v| !v.translucent()));
+            let expected = (0..3).any(|f| copper::selector(b, f) == tile);
+            assert!(expected, "{b:?} {tile}");
+            used.insert(tile);
+            faces += 1;
+            for v in q {
+                let xyz = v.position();
+                for (axis, origin) in [x, y, z].into_iter().enumerate() {
+                    let local = (xyz[axis] - origin as f32) * 16.;
+                    assert!((0.0..=16.).contains(&local));
+                    min[axis] = min[axis].min(local as u8);
+                    max[axis] = max[axis].max(local as u8);
+                }
+                assert!(v.color_light[3] > 0, "{b:?}");
+                if b.launch_id() == 223 {
+                    assert_eq!(v.color_light[3] & 15, 14);
+                }
+            }
+        }
+        assert_eq!(wet > 0, b.is_waterlogged(), "{b:?}");
+        assert!(faces > 0, "{b:?}");
+        let occupied = shape::resolve(b, [x, y, z], false, |_| Block::Air)
+            .bounds()
+            .unwrap();
+        assert_eq!((min, max), (occupied.min, occupied.max), "{b:?}");
+        if b.launch_id() == 221 {
+            assert_eq!(faces, 11, "{b:?}");
+            assert_eq!(wet, if b.is_waterlogged() { 6 } else { 0 });
+            assert_eq!(used.len(), if b.rod_powered() { 2 } else { 3 });
+        }
+        if b.launch_id() == 223 {
+            assert_eq!(used.len(), 3);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 425 + 1024);
+}
+
+#[test]
+fn copper_rod_foot_culls_against_the_support_on_each_of_six_faces() {
+    use crate::textures::copper;
+    use rustcraft_voxel::{Generator, World};
+    let mut w = World::with_generator(64, Generator::End);
+    let p = [-517, 110, 516];
+    let pos = ChunkPos::at(p[0], p[2]);
+    for d in [
+        [0, -1, 0],
+        [0, 1, 0],
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ] {
+        let b = Block::WeatheredLightningRod.attached(d).unwrap();
+        let [x, y, z] = std::array::from_fn(|i| p[i] + d[i]);
+        w.set(p[0], p[1], p[2], b);
+        w.set(x, y, z, Block::Stone);
+        let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+        let faces = mesh
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|q| {
+                let word = u32::from(q[0].material);
+                copper::index((word & 511) | ((word >> 3) & 1536)).is_some()
+            })
+            .count();
+        assert_eq!(faces, 10, "{b:?}");
+        w.set(x, y, z, Block::Air);
+    }
+}
+
+#[test]
+fn copper_grates_drop_only_matching_wax_and_age_faces_even_underwater() {
+    use crate::textures::copper;
+    use rustcraft_voxel::{Generator, World};
+    let mut w = World::with_generator(64, Generator::End);
+    let p = [-517, 110, 516];
+    let pos = ChunkPos::at(p[0], p[2]);
+    let grate = |n: u64| {
+        Block::from_item(227, n % 8)
+            .unwrap()
+            .with_waterlogged(n >= 8)
+    };
+    for axis in 0..3 {
+        let mut neighbor = p;
+        neighbor[axis] += 1;
+        let [x, y, z] = neighbor;
+        let mut hidden = 0;
+        for left in 0..16 {
+            w.set(p[0], p[1], p[2], grate(left));
+            for right in 0..16 {
+                w.set(x, y, z, grate(right));
+                let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+                let mut faces = 0;
+                let mut sides = [0usize; 4];
+                let mut caps = [0usize; 4];
+                let mut seam = [0; 2];
+                let mut water = 0;
+                for quad in mesh.as_chunks::<4>().0 {
+                    let word = u32::from(quad[0].material);
+                    let tile = (word & 511) | ((word >> 3) & 1536);
+                    if tile / 3 == 9 && quad.iter().all(|v| v.position()[1] >= p[1] as f32) {
+                        assert!(quad.iter().all(ColumnVertex::translucent));
+                        water += 1;
+                        continue;
+                    }
+                    let Some(n) = copper::index(tile) else {
+                        continue;
+                    };
+                    assert!((40..48).contains(&n));
+                    let coords = quad.map(|v| v.position());
+                    let cap = coords.iter().all(|at| at[1] == coords[0][1]);
+                    assert_eq!(n >= 44, cap);
+                    let count = if cap { &mut caps } else { &mut sides };
+                    count[n as usize % 4] += 1;
+                    assert!(
+                        quad.iter()
+                            .all(|v| !v.translucent() && v.color_light[3] > 0)
+                    );
+                    if coords
+                        .iter()
+                        .all(|at| (at[axis] - neighbor[axis] as f32).abs() <= 1. / 16.)
+                    {
+                        seam[usize::from(((word >> 10) & 3) > 0)] += 1;
+                    }
+                    faces += 1;
+                }
+                let hides = left % 8 == right % 8;
+                hidden += usize::from(hides);
+                assert_eq!(
+                    faces,
+                    if hides { 20 } else { 24 },
+                    "axis {axis} {left} / {right}"
+                );
+                assert_eq!(
+                    seam,
+                    if hides { [0, 0] } else { [2, 2] },
+                    "axis {axis} {left} / {right}"
+                );
+                for grade in 0..4 {
+                    let uses = usize::from(left % 4 == grade) + usize::from(right % 4 == grade);
+                    assert_eq!(
+                        sides[grade as usize],
+                        uses * if hides && axis != 1 { 6 } else { 8 }
+                    );
+                    assert_eq!(
+                        caps[grade as usize],
+                        uses * if hides && axis == 1 { 2 } else { 4 }
+                    );
+                }
+                assert_eq!(water > 0, left >= 8 || right >= 8);
+            }
+        }
+        assert_eq!(hidden, 32);
+        w.set(x, y, z, Block::Air);
+    }
+}
+
+#[test]
+fn copper_posts_join_iron_and_carry_their_own_textures_on_opposite_sides() {
+    use rustcraft_voxel::{Generator, World};
+    let mut w = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    for meta in 0..8 {
+        for wet in [false, true] {
+            let b = Block::from_item(226, meta).unwrap().with_waterlogged(wet);
+            w.set(x, y, z, b);
+            for mask in 0u32..16 {
+                for (index, (dx, dz)) in [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().enumerate()
+                {
+                    w.set(
+                        x + dx,
+                        y,
+                        z + dz,
+                        if mask & (1 << index) != 0 {
+                            Block::IronBars
+                        } else {
+                            Block::Air
+                        },
+                    );
+                }
+                let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+                let mut arms = 0;
+                let mut edge = 0;
+                let mut iron = 0;
+                for quad in mesh.as_chunks::<4>().0 {
+                    let word = u32::from(quad[0].material);
+                    let tile = (word & 511) | ((word >> 3) & 1536);
+                    if (1512..1520).contains(&tile) {
+                        assert_eq!(tile % 4, meta as u32 % 4);
+                        assert!(
+                            quad.iter()
+                                .all(|v| !v.translucent() && v.color_light[3] > 0)
+                        );
+                        if tile < 1516 {
+                            arms += 1;
+                        } else {
+                            edge += 1;
+                        }
+                    } else if tile / 3 == 101 {
+                        iron += 1;
+                    }
+                }
+                assert!(edge >= 2);
+                assert_eq!(iron > 0, mask != 0);
+                assert_eq!(arms, 2 * mask.count_ones(), "{b:?} {mask}");
             }
         }
     }

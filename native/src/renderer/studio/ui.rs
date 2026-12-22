@@ -11,7 +11,7 @@ pub(super) const MINT: Color32 = Color32::from_rgb(139, 225, 188);
 pub(super) const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
 const CATALOG_WIDTH: f32 = 320.;
 const PANEL_MARGIN: i8 = 14;
-const NAME_OFFSET: f32 = 46.;
+const NAME_OFFSET: f32 = 42.;
 const NAME_SIZE: f32 = 14.;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]

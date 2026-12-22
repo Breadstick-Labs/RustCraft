@@ -117,7 +117,14 @@ fn a_pour_cannot_reset_the_next_owners_button_or_eject_their_cargo() {
 
 #[test]
 fn a_pickup_from_an_older_checkpoint_does_not_own_a_rebuilt_cell() {
-    for item in [50, 77, 23] {
+    for (item, prior) in [
+        (50, 50),
+        (77, 77),
+        (23, 77),
+        (223, 50),
+        (50, 223),
+        (223, 223),
+    ] {
         let (mut w, mut life) = fresh(Generator::CURRENT);
         put(&mut w, FLOOR, Stone);
         let mut a = Explorer::default();
@@ -126,16 +133,16 @@ fn a_pickup_from_an_older_checkpoint_does_not_own_a_rebuilt_cell() {
         if item == 23 {
             a.pack.items.belt[1] = Some(Stack::one(264));
         }
-        if item != 50 {
+        if !matches!(item, 50 | 223) {
             use_at(&mut life, &mut w, &mut a, 1, PART);
         }
-        let prior = if item == 50 { 50 } else { 77 };
+
         life.environment.detached.push((PART, Stack::one(prior)));
         restore(&mut w, &mut life);
         step(&mut w, &mut life);
         assert_eq!(pickups(&life), [Stack::one(prior)]);
         match item {
-            50 => assert_eq!(life.nearest_light(NEAR), Some(PART)),
+            50 | 223 => assert_eq!(life.nearest_light(NEAR), Some(PART)),
             77 => assert_eq!(read(&mut w, PART), DownButton),
             _ => assert_eq!(read(&mut w, PART).device_front(), Some([1, 0, 0])),
         }

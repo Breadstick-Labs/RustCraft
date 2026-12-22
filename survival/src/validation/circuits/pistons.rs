@@ -53,7 +53,9 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 180
             | 186..=201
             | 203
-            | 206..=208 => ("displace", PistonHeadEast, Air, Air),
+            | 206..=208
+            | 223
+            | 228 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -222,6 +224,7 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         (StonePlate, 70),
         (WoodPlate, 72),
         (Torch, 50),
+        (CopperTorch, 223),
         (Ladder, 65),
         (Pumpkin, 86),
         (JackOLantern, 91),
@@ -248,9 +251,9 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         place(&mut w, &mut life.machines, switch, Lever, EAST);
         place(&mut w, &mut life.machines, [15, 116, 0], StickyPiston, EAST);
         place(&mut w, &mut life.machines, outlet, Lever, EAST);
-        if block == Torch {
+        if matches!(block, Torch | CopperTorch) {
             let mut player = Explorer::default();
-            player.pack.items.belt[0] = Some(Stack::one(50));
+            player.pack.items.belt[0] = Some(Stack::one(item));
             let aim = Aim {
                 feet: [16.5, 116., 2.5],
                 direction: [0., -0.6, -0.8],

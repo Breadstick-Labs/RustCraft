@@ -46,7 +46,7 @@ pub(crate) const fn sprite_item(id: u16) -> bool {
 pub(crate) const fn sprite_block(id: u16) -> bool {
     matches!(
         id,
-        190 | 195..=201 | 203 | 210 | 214 | 215 | 217 | 323 | 324 | 600
+        190 | 195..=201 | 203 | 210 | 214 | 215 | 217 | 228 | 323 | 324 | 600
     )
 }
 
@@ -189,7 +189,35 @@ const GLAZE: usize = rustcraft_voxel::Block::IronChain as usize * 3;
 const FIRST_SIGN: usize = rustcraft_voxel::Block::OakHangingSign as usize;
 const AFTER_SIGNS: usize = rustcraft_voxel::Block::WetBambooWallSignW as usize + 1;
 const SIGN_GROUPS: usize = rustcraft_voxel::wood::ALL.len() * 4;
-const ICON_TILES: usize = (FIRST_SIGN + SIGN_GROUPS + STATES - AFTER_SIGNS) * 3 + 16;
+// A copper door has two power states with identical faces. A hatch
+// also shares the same faces underwater. Keep the full pose on the block,
+// reserving distinct icon groups for finish, rotation, swing, half and hinge.
+const DOORS: usize = rustcraft_voxel::Block::CopperDoor as usize;
+const HATCHES: usize = rustcraft_voxel::Block::CopperTrapdoor as usize;
+const AFTER_PANELS: usize =
+    rustcraft_voxel::Block::WetPoweredUpperOpenWaxedOxidizedCopperTrapdoorWest as usize + 1;
+const PANEL_GROUPS: usize = 256 + 128;
+const _: () =
+    assert!(DOORS >= AFTER_SIGNS && HATCHES == DOORS + 512 && AFTER_PANELS == DOORS + 1024);
+const fn panel_source(id: usize) -> usize {
+    if id < DOORS || id >= AFTER_PANELS {
+        id
+    } else if id < HATCHES {
+        DOORS + (id - DOORS) % 256
+    } else {
+        HATCHES + (id - HATCHES) % 128
+    }
+}
+const fn panel_slot(id: usize) -> usize {
+    if id >= AFTER_PANELS {
+        DOORS + PANEL_GROUPS + (id - AFTER_PANELS)
+    } else if id >= HATCHES {
+        DOORS + 256 + (panel_source(id) - HATCHES)
+    } else {
+        panel_source(id)
+    }
+}
+const ICON_TILES: usize = (FIRST_SIGN + SIGN_GROUPS + panel_slot(STATES) - AFTER_SIGNS) * 3 + 16;
 const ICON_SIZE: [usize; 2] = icon_size(ICON_TILES);
 const _: () = assert!(ICON_SIZE[0] <= 2048 && ICON_SIZE[1] <= 2048);
 
@@ -228,7 +256,7 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         let slot = if let Some(group) = sign_group(block) {
             FIRST_SIGN + group
         } else if (block as usize) >= AFTER_SIGNS {
-            FIRST_SIGN + SIGN_GROUPS + (block as usize - AFTER_SIGNS)
+            FIRST_SIGN + SIGN_GROUPS + (panel_slot(block as usize) - AFTER_SIGNS)
         } else {
             block as usize
         };
@@ -245,7 +273,7 @@ struct Icons {
 fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     if block == rustcraft_voxel::Block::LilyPad {
         Some(1)
-    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101) {
+    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101 | 226) {
         Some(0)
     } else {
         None
@@ -267,6 +295,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let lush = crate::textures::lush::sheet(pixels);
     let hoppers = crate::textures::hopper::row(pixels);
     let reef = crate::textures::reef::sheet(pixels);
+    let copper = crate::textures::copper::inventory_sheet(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
@@ -280,6 +309,11 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 visible[id] = visible[first];
                 continue;
             }
+        }
+        let canonical = panel_source(id);
+        if canonical != id {
+            visible[id] = visible[canonical];
+            continue;
         }
         let mut available = true;
         // A pane can still use its broad face when a custom pack omits
@@ -302,6 +336,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
                 (&glaze, tile)
+            } else if let Some(index) = crate::textures::copper::index(tile) {
+                (&copper, index)
             } else if let Some(index) = crate::textures::hopper::index(tile) {
                 (&hoppers, index)
             } else if let Some(index) = crate::textures::reef::index(tile) {
@@ -463,6 +499,9 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         // A shallow view keeps the 2/16 edge visible even in a small slot.
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
+        // Thin shafts need enough width to keep their two surfaces distinct.
+        221 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
+        223 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
         // Keep the narrow rim legible on a six-unit button face.
         206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
@@ -1428,5 +1467,122 @@ fn switch_icons_reuse_the_full_plank_or_metal_face_in_both_looks() {
             count += 1;
         }
         assert_eq!((count, materials.len()), (370, 15));
+    }
+}
+
+#[test]
+fn copper_icon_pixels_and_crops_follow_each_runtime_face_in_both_looks() {
+    use crate::textures::{Look, copper};
+    use rustcraft_voxel::{Block, shape};
+    let replace =
+        |level| image::RgbaImage::from_pixel(256, 384, image::Rgba([level, level, level, 255]));
+    for pack in [
+        Look::Classic.terrain(),
+        Look::Storybook.terrain(),
+        replace(12),
+        replace(243),
+    ] {
+        let sheet = copper::inventory_sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        assert!(icons.width() <= 2048 && icons.height() <= 2048);
+        for &b in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
+            assert!(visible[b as usize], "{b:?}");
+            for f in 0..3 {
+                let slot = copper::index(copper::selector(b, f)).unwrap();
+                let address = icon_tile(b, f as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icons[icon_texel(address, x, y)],
+                            sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{b:?} {f} {x} {y}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for s in [Block::CopperTorch, Block::LightningRod] {
+        let bounds = shape::item(s);
+        let parts = crate::terrain::visual_parts(s, &bounds);
+        let center = icon_center(s.launch_id(), parts);
+        let mut max = egui::Vec2::ZERO;
+        for part in parts {
+            for x in [part.min[0], part.max[0]] {
+                for y in [part.min[1], part.max[1]] {
+                    for z in [part.min[2], part.max[2]] {
+                        max = max.max(
+                            (project(s.launch_id(), x.into(), y.into(), z.into()) - center).abs(),
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            max.x >= 3. && max.y > 6. && max.x <= 7.75 && max.y <= 7.75,
+            "{s:?}: {max:?}"
+        );
+    }
+}
+
+#[test]
+fn copper_panel_tile_groups_preserve_all_older_and_later_addresses() {
+    use rustcraft_voxel::Block;
+    let mut panels = std::collections::BTreeMap::new();
+    let mut occupied = std::collections::BTreeSet::new();
+    for &b in Block::ALL {
+        let id = b as usize;
+        if id < DOORS {
+            let previous = if id < Block::IronChain as usize {
+                id * 3
+            } else if let Some(group) = sign_group(b) {
+                (FIRST_SIGN + group) * 3 + 16
+            } else if id >= AFTER_SIGNS {
+                (FIRST_SIGN + SIGN_GROUPS + id - AFTER_SIGNS) * 3 + 16
+            } else {
+                id * 3 + 16
+            };
+            for face in 0..3 {
+                assert_eq!(icon_tile(b, face), previous + face, "{b:?}");
+                occupied.insert(previous + face);
+            }
+            if b.launch_id() == 235 {
+                assert_eq!(icon_tile(b, 3), GLAZE + usize::from(b.variant()));
+                occupied.insert(icon_tile(b, 3));
+            }
+        } else if let Some(mut pose) = b.copper_fixture() {
+            pose.powered = false;
+            pose.wet = false;
+            let representative = pose.block().unwrap();
+            assert_eq!(Block::ALL[panel_source(id)], representative);
+            let address = icon_tile(b, 0);
+            let owner = panels.entry(address).or_insert((representative, 0));
+            assert_eq!(owner.0, representative);
+            owner.1 += 1;
+            assert!(representative.state_id() <= b.state_id());
+            for face in 0..3 {
+                assert_eq!(icon_tile(b, face), address + face);
+                assert_eq!(
+                    crate::terrain::face_tile(b, face as u32),
+                    crate::terrain::face_tile(representative, face as u32),
+                    "{b:?}"
+                );
+            }
+        }
+        for face in 0..3 {
+            let index = icon_tile(b, face);
+            let (x, y) = icon_texel(index as u32, 15, 15);
+            assert!(index < ICON_TILES && x < 2048 && y < 2048, "{b:?}");
+        }
+    }
+    assert_eq!(panels.len(), 384);
+    let first = icon_tile(Block::CopperDoor, 0);
+    assert!(occupied.into_iter().eq(0..first));
+    for (i, (slot, (source, count))) in panels.into_iter().enumerate() {
+        assert_eq!(slot, first + 3 * i);
+        assert_eq!(count, if source.launch_id() == 228 { 2 } else { 4 });
+    }
+    for extra in 0..=128 {
+        assert_eq!(panel_slot(AFTER_PANELS + extra), DOORS + 384 + extra);
     }
 }

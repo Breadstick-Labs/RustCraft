@@ -57,7 +57,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -141,7 +141,7 @@ impl Node {
     /// so it can operate a device but cannot feed another wire through it.
     fn powered_support(&self, p: Cell) -> Option<Cell> {
         let d = match self.id {
-            69 | 77 => self.attachment,
+            69 | 77 | 221 => self.attachment,
             55 | 70 | 72 | 28 => [0, -1, 0],
             76 => [0, 1, 0],
             93 => self.facing,
@@ -155,7 +155,9 @@ impl Node {
             id: tag(b),
             facing: b.device_front().unwrap_or([0, 0, 1]),
             attachment: [0, -1, 0],
-            signal: if b.launch_id() == 123 {
+            signal: if b.copper_fixture().is_some_and(|p| p.powered) {
+                15
+            } else if b.launch_id() == 123 {
                 b.emission()
             } else {
                 0
@@ -438,7 +440,7 @@ impl Machines {
             self.align_activators(w, p);
         }
         if let Some(old) = self.remove_node(p) {
-            if matches!(old.id, 64 | 71) {
+            if matches!(old.id, 64 | 71 | 228) {
                 let top = offset(p, [0, 1, 0], 1);
                 let existing = read(w, top);
                 if existing.is_upper_door()
@@ -475,7 +477,9 @@ impl Machines {
             }
             self.nodes.insert(p, node);
             let top = offset(p, [0, 1, 0], 1);
-            if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() && read(w, top) == Block::Air
+            if matches!(b.launch_id(), 64 | 71 | 228)
+                && !b.is_upper_door()
+                && read(w, top) == Block::Air
             {
                 self.write(w, top, b.door_state(true, b.is_open_door()));
             }
@@ -492,7 +496,7 @@ impl Machines {
     fn wake_neighbors(&mut self, p: Cell, signal_only: bool) {
         // Manual inputs cannot react to another control's output. Revisit
         // them for terrain edits, which can invalidate their saved node.
-        let notify = |n: &Node| !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77);
+        let notify = |n: &Node| !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77 | 221);
         let support = self
             .nodes
             .get(&p)
@@ -520,6 +524,28 @@ impl Machines {
             }
         }
     }
+    /// A strike powers every neighbor and the cube behind the rod's base.
+    /// Keep the first deadline while high, sharing the saved switch queue.
+    pub fn charge_rod(&mut self, w: &World, p: Cell, time: u64) -> bool {
+        let Some(block) = w.loaded_block(p) else {
+            return false;
+        };
+        let Some(face) = block.rod_facing() else {
+            return false;
+        };
+        let node = self.nodes.entry(p).or_insert_with(|| Node::new(block));
+        if node.id != 221 || node.manual {
+            return false;
+        }
+        node.attachment = face.map(|v| -v);
+        node.manual = true;
+        let due = time.saturating_add(8);
+        node.pending = Some((due, 0));
+        self.due.entry(due).or_default().insert(p);
+        self.wake(p);
+        true
+    }
+
     pub fn interact(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
         self.interact_from(w, p, time, None)
     }
@@ -556,7 +582,7 @@ impl Machines {
             self.effects.push(Effect::Note { at: p, pitch });
             return true;
         }
-        if !matches!(id, 64 | 69 | 77 | 93 | 96 | 107) {
+        if !matches!(id, 64 | 69 | 77 | 93 | 96 | 107 | 228 | 229) {
             return false;
         }
         if id == 107
@@ -582,9 +608,9 @@ impl Machines {
         match id {
             // A hand action changes the door itself. It lasts until the
             // next power edge, even if the current input is held high.
-            64 | 96 | 107 => {
+            64 | 96 | 107 | 228 | 229 => {
                 let open = block.is_open_door() || block.is_open_trapdoor() || block.is_open_gate();
-                self.door(w, p, id, !open, time);
+                self.door(w, p, !open, false, time);
             }
             77 if n.manual => return true,
             77 => {
@@ -654,7 +680,7 @@ impl Machines {
             let side = offset(wire, across, sign);
             if let Some(n) = self.nodes.get(&side) {
                 match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 => return false,
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 => return false,
                     93 if n.facing == across || n.facing == across.map(|v| -v) => return false,
                     _ => (),
                 }
@@ -685,7 +711,7 @@ impl Machines {
                 let Some(n) = self.nodes.get(&r) else {
                     continue;
                 };
-                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77) {
+                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77 | 221) {
                     continue;
                 }
                 // Avoid waking an idle piston across empty space. A removed
@@ -706,7 +732,7 @@ impl Machines {
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
-                55 | 69 | 70 | 72 | 77 | 28 => return node.signal,
+                55 | 69 | 70 | 72 | 77 | 28 | 221 => return node.signal,
                 76 if p != offset(q, node.attachment, 1) => return node.signal,
                 93 if p == offset(q, node.facing, 1) => return node.signal,
                 23 | 25 => (),

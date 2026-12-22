@@ -91,6 +91,16 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
     let mut seed = note.at.into_iter().fold(note.tick as u32, |h, v| {
         h.wrapping_mul(0x9e37_79b9).wrapping_add(v as u32)
     });
+    // Two older finishes sound an octave lower and each bell uses
+    // its own balance of even and odd partials.
+    let brass = note.instrument.trumpet().map(|i| {
+        [
+            (1., 0.46, 0.35, 0.12, 8.),
+            (1., 0.23, 0.49, 0.19, 9.5),
+            (0.5, 0.38, 0.27, 0.10, 6.5),
+            (0.5, 0.21, 0.39, 0.15, 7.),
+        ][usize::from(i)]
+    });
     let mut previous = 0.;
     for (i, sample) in samples.iter_mut().enumerate() {
         let t = i as f32 / RATE as f32;
@@ -111,6 +121,17 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
                 let pick =
                     0.32 * phase.sin() + 0.19 * (string * 3.).sin() + 0.1 * (string * 5.).sin();
                 ((string.sin() + pick * (-18. * t).exp()) * 0.78, 9.)
+            }
+            Instrument::Trumpet
+            | Instrument::ExposedTrumpet
+            | Instrument::WeatheredTrumpet
+            | Instrument::OxidizedTrumpet => {
+                let (octave, second, third, fourth, fade) = brass.unwrap();
+                let bell = phase * octave;
+                let upper = second * (bell * 2.).sin()
+                    + third * (bell * 3.).sin()
+                    + fourth * (bell * 4.).sin();
+                ((bell.sin() + upper * (-4. * t).exp()) * 0.69, fade)
             }
             Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
             Instrument::Bass => (
@@ -157,7 +178,19 @@ mod tests {
     fn string_samples_follow_the_full_tuning_cycle_and_percussion_is_unpitched() {
         use Instrument::*;
         let mut voices = Vec::new();
-        for instrument in [Harp, Bass, Drum, Snare, Hat, Bit, Guitar] {
+        for instrument in [
+            Harp,
+            Bass,
+            Drum,
+            Snare,
+            Hat,
+            Bit,
+            Guitar,
+            Trumpet,
+            ExposedTrumpet,
+            WeatheredTrumpet,
+            OxidizedTrumpet,
+        ] {
             let base = render(&[(tone(instrument, 0), 1.)], 1.);
             assert!(voices.iter().all(|v| *v != base));
             for pitch in 0..=24 {
@@ -173,9 +206,11 @@ mod tests {
                         .zip(&full)
                         .all(|(a, b)| *a == b * 0.5)
                 );
-                if matches!(instrument, Harp | Bass | Bit | Guitar) {
+                if matches!(instrument, Harp | Bass | Bit | Guitar)
+                    || instrument.trumpet().is_some()
+                {
                     let root = match instrument {
-                        Guitar => 92.4986,
+                        Guitar | WeatheredTrumpet | OxidizedTrumpet => 92.4986,
                         Bass => 46.2493,
                         _ => 184.9972,
                     };

@@ -35,7 +35,7 @@ impl Machines {
 
     pub(super) fn enqueue(&mut self, p: Cell, id: u16) {
         match id {
-            28 | 69 | 70 | 72 | 77 => self.dirty.insert(p),
+            28 | 69 | 70 | 72 | 77 | 221 => self.dirty.insert(p),
             27 | 55 | 211 => self.lines.insert(p),
             _ => self.receivers.insert(p),
         };
@@ -102,7 +102,7 @@ impl Machines {
                     }
                     self.sample_timer(w, p, time);
                 }
-                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77) => {
+                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221) => {
                     self.drive(w, p, block, time)
                 }
                 Phase::Sample => self.sample_receiver(w, p, id, time, push),
@@ -123,7 +123,7 @@ impl Machines {
             node.pending = None;
         }
         let next = match id {
-            28 | 69 | 70 | 72 | 77 => {
+            28 | 69 | 70 | 72 | 77 | 221 => {
                 if due.is_some() {
                     node.manual = false;
                     node.detector_rise = None;
@@ -296,6 +296,20 @@ impl Machines {
     ) {
         let n = &self.nodes[&p];
         let (facing, mut prev, pending) = (n.facing, n.signal, n.pending);
+        if id == 228 {
+            // Patina can change without a power edge. Refresh ownership
+            // only for a complete matched pair, never for an orphan.
+            let block = read(w, p);
+            let Some((top, expected)) = block.door_partner(p) else {
+                return;
+            };
+            if block.is_upper_door() || read(w, top) != expected {
+                return;
+            }
+            if n.door_top != Some(expected.state_id()) {
+                self.nodes.get_mut(&p).unwrap().door_top = Some(expected.state_id());
+            }
+        }
         if matches!(id, 29 | 33) && prev != 0 {
             let head = offset(p, facing, 1);
             let block = read(w, head);
@@ -309,7 +323,7 @@ impl Machines {
         }
         let next = match id {
             123 => self.adjacent(w, p),
-            23 | 64 | 71 => {
+            23 | 64 | 71 | 228 => {
                 if self.adjacent(w, p) > 0 || self.upper_powered(w, p) {
                     15
                 } else {

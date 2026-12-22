@@ -346,6 +346,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         55 | 73 | 74 => 331,
                         56 => 264,
                         142 | 143 => 388,
+                        218 if matches!(b, Block::CopperOre | Block::DeepslateCopperOre) => 604,
                         157 if b.nylium() => 87,
                         78 | 80 => 332,
                         82 => 337,
@@ -366,6 +367,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!((drops[0].id, drops[0].meta), (item, variant), "{b:?}");
                     let range = match id {
                         21 => 4..=9,
+                        218 if item == 604 => 2..=5,
                         _ if b.is_double_slab() => 2..=2,
                         47 => 3..=3,
                         73 | 74 => 4..=5,
@@ -413,6 +415,8 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
         (Block::LapisOre, 351, 4, 9, 36),
         (Block::EmeraldOre, 388, 1, 1, 4),
         (Block::DeepslateEmeraldOre, 388, 1, 1, 4),
+        (Block::CopperOre, 604, 2, 5, 20),
+        (Block::DeepslateCopperOre, 604, 2, 5, 20),
         (Block::EmeraldBlock, 144, 1, 1, 1),
         (Block::RedstoneOre, 331, 4, 5, 8),
         (Block::GlowingOre, 331, 4, 5, 8),
@@ -472,6 +476,8 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::DiamondOre,
         Block::EmeraldOre,
         Block::DeepslateEmeraldOre,
+        Block::CopperOre,
+        Block::DeepslateCopperOre,
         Block::EmeraldBlock,
         Block::Mycelium,
         Block::PlacedSpruceLeaves,
@@ -637,14 +643,26 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 145
             | 146
             | 157
-            | 214 => Some(1),
-            15 | 21 | 22 | 42 => Some(2),
+            | 214
+            | 226 => Some(1),
+            15 | 21 | 22 | 42 | 218..=221 | 224 | 225 | 227 | 229 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 | 142..=144 => Some(3),
             49 => Some(4),
             _ => None,
         };
         if minimum.is_some() || matches!(id, 30 | 78 | 80) {
             assert!(bare_drops.is_empty(), "{b:?}, hand");
+        }
+        if id == 228 {
+            assert_eq!(
+                bare_drops,
+                [Stack {
+                    id: 228,
+                    meta: u64::from(b.variant()),
+                    count: 1
+                }],
+                "{b:?}"
+            );
         }
         if matches!(id, 70 | 117) {
             assert_eq!(bare_drops, [Stack::one(if id == 70 { 70 } else { 379 })]);
@@ -663,7 +681,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
                         kind == "pick" && grade >= required,
                         "{b:?} {item}"
                     );
-                } else if matches!(id, 70 | 117) {
+                } else if matches!(id, 70 | 117 | 228) {
                     assert_eq!(drops, bare_drops, "{b:?} {item}");
                 } else if matches!(id, 78 | 80) {
                     assert_eq!(!drops.is_empty(), kind == "shovel", "{b:?} {item}");

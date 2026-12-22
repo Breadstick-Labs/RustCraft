@@ -149,6 +149,21 @@ fn pane_water_requires_a_source_and_evaporates_on_a_nether_pour() {
 
 #[test]
 fn waterlogged_panes_feed_and_release_dispenser_buckets_before_a_sticky_stroke() {
+    assert_eq!(
+        Block::BlueStainedGlassPane.with_waterlogged(true),
+        Block::BlueStainedGlassPaneWaterlogged
+    );
+    bucket_and_stroke(Block::BlueStainedGlassPane, true);
+}
+#[test]
+fn waterlogged_bars_and_grates_cycle_buckets_and_move_without_their_sources() {
+    for finish in 0..8 {
+        for id in [226, 227] {
+            bucket_and_stroke(Block::from_item(id, finish).unwrap(), id == 226);
+        }
+    }
+}
+fn bucket_and_stroke(dry: Block, feeds_channel: bool) {
     use Block::*;
     let (mut w, mut life) = channel();
     let device = [11, 110, 0];
@@ -156,21 +171,22 @@ fn waterlogged_panes_feed_and_release_dispenser_buckets_before_a_sticky_stroke()
     for (p, b) in [
         (device, Dispenser),
         (button, StoneButton),
-        ([12, 110, 0], BlueStainedGlassPane),
+        ([12, 110, 0], dry),
     ] {
         life.change(&mut w, p, b);
         life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
     }
     assert!(life.machines.load_dispenser(&mut w, device, 326, 0, 1));
-    for expected in [
-        BlueStainedGlassPaneWaterlogged,
-        BlueStainedGlassPane,
-        BlueStainedGlassPaneWaterlogged,
-    ] {
+    let wet = dry.with_waterlogged(true);
+    for expected in [wet, dry, wet] {
         assert!(life.machines.interact(&mut w, button, life.time));
         advance(&mut life, &mut w, 100);
         assert_eq!(w.get(12, 110, 0), expected);
-        assert_eq!(w.get(19, 110, 0).is_water(), expected.is_waterlogged());
+        assert_eq!(
+            w.get(19, 110, 0).is_water(),
+            feeds_channel && expected.is_waterlogged(),
+            "{expected:?}"
+        );
         assert!(drops(&life, 325).is_empty() && drops(&life, 326).is_empty());
     }
     for (p, b) in [(device, StickyPiston), (button, Lever)] {
@@ -180,13 +196,13 @@ fn waterlogged_panes_feed_and_release_dispenser_buckets_before_a_sticky_stroke()
     assert!(life.machines.interact(&mut w, button, life.time));
     advance(&mut life, &mut w, 100);
     assert_eq!(w.get(12, 110, 0), PistonHeadEast);
-    assert_eq!(w.get(13, 110, 0), BlueStainedGlassPane);
+    assert_eq!(w.get(13, 110, 0), dry);
     assert!((14..=19).all(|x| w.get(x, 110, 0) == Air));
     assert!(life.machines.interact(&mut w, button, life.time));
     advance(&mut life, &mut w, 8);
-    assert_eq!(w.get(12, 110, 0), BlueStainedGlassPane);
+    assert_eq!(w.get(12, 110, 0), dry);
     assert_eq!(w.get(13, 110, 0), Air);
-    assert!(drops(&life, 160).is_empty());
+    assert!(drops(&life, dry.launch_id()).is_empty());
 }
 
 #[test]

@@ -337,10 +337,10 @@ fn every_rail_and_hatch_gap_is_disjoint_from_its_model_and_agrees_with_immersion
     let mut w = World::new(73);
     let at = [-16, 115, 15];
     let dirs = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
-    for &b in Block::ALL
-        .iter()
-        .filter(|b| matches!(b.launch_id(), 85 | 96) && b.is_waterlogged() && b.variant() == 12)
-    {
+    for &b in Block::ALL.iter().filter(|b| {
+        b.is_waterlogged()
+            && (matches!(b.launch_id(), 85 | 96) && b.variant() == 12 || b.launch_id() == 229)
+    }) {
         for mask in 0..if b.launch_id() == 85 { 16 } else { 1 } {
             w.set(-16, 115, 15, b);
             w.set(-16, 116, 15, Air);

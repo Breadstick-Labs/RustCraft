@@ -717,3 +717,101 @@ SGH10,shaped,3,3,600:10:6,Crimson Hanging Sign,214:0:1 | - | 214:0:1 / 151:10:1 
 SGH11,shaped,3,3,600:11:6,Warped Hanging Sign,214:0:1 | - | 214:0:1 / 151:11:1 | 151:11:1 | 151:11:1 / 151:11:1 | 151:11:1 | 151:11:1,Iron Chain | - | Iron Chain / Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem / Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem
 SGH12,shaped,3,3,600:12:6,Bamboo Hanging Sign,214:0:1 | - | 214:0:1 / 204:1:1 | 204:1:1 | 204:1:1 / 204:1:1 | 204:1:1 | 204:1:1,Iron Chain | - | Iron Chain / Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo / Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo
 SGD1,shapeless,,,351:0:1,Black Dye,601:0:1,Ink Sac
+CU001,furnace,,,606:0:1,Copper Nugget,513:0:1,Copper Horse Armor
+CU002,furnace,,,605:0:1,Copper Ingot,218:0:1,Copper Ore
+CU003,furnace,,,605:0:1,Copper Ingot,218:1:1,Deepslate Copper Ore
+CU004,furnace,,,605:0:1,Copper Ingot,604:0:1,Raw Copper
+CU005,shaped,1,1,605:0:9,Copper Ingot,219:0:1,Block of Copper
+CU006,shaped,1,1,606:0:9,Copper Nugget,605:0:1,Copper Ingot
+CU007,shaped,3,3,219:0:1,Block of Copper,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+CU008,shaped,3,3,605:0:1,Copper Ingot,606:0:1 | 606:0:1 | 606:0:1 / 606:0:1 | 606:0:1 | 606:0:1 / 606:0:1 | 606:0:1 | 606:0:1,Copper Nugget | Copper Nugget | Copper Nugget / Copper Nugget | Copper Nugget | Copper Nugget / Copper Nugget | Copper Nugget | Copper Nugget
+CU009,shaped,3,3,218:2:1,Block of Raw Copper,604:0:1 | 604:0:1 | 604:0:1 / 604:0:1 | 604:0:1 | 604:0:1 / 604:0:1 | 604:0:1 | 604:0:1,Raw Copper | Raw Copper | Raw Copper / Raw Copper | Raw Copper | Raw Copper / Raw Copper | Raw Copper | Raw Copper
+CU010,shaped,1,1,604:0:9,Raw Copper,218:2:1,Block of Raw Copper
+CU011,shaped,1,1,605:0:9,Copper Ingot,219:4:1,Waxed Block of Copper
+CU012,shaped,1,3,221:0:1,Lightning Rod,605:0:1 / 605:0:1 / 605:0:1,Copper Ingot / Copper Ingot / Copper Ingot
+CU013,shaped,1,3,223:0:4,Copper Torch,606:0:1 / 263:1:1 / 280:0:1,Copper Nugget / Charcoal / Stick
+CU014,shaped,1,3,223:0:4,Copper Torch,606:0:1 / 263:0:1 / 280:0:1,Copper Nugget / Coal / Stick
+CU015,shaped,2,2,222:0:1,Honeycomb Block,603:0:1 | 603:0:1 / 603:0:1 | 603:0:1,Honeycomb | Honeycomb / Honeycomb | Honeycomb
+CU016,shapeless,,,219:4:1,Waxed Block of Copper,219:0:1 + 603:0:1,Block of Copper + Honeycomb
+CU017,shapeless,,,219:5:1,Waxed Exposed Copper,219:1:1 + 603:0:1,Exposed Copper + Honeycomb
+CU018,shapeless,,,221:5:1,Waxed Exposed Lightning Rod,221:1:1 + 603:0:1,Exposed Lightning Rod + Honeycomb
+CU019,shapeless,,,221:4:1,Waxed Lightning Rod,603:0:1 + 221:0:1,Honeycomb + Lightning Rod
+CU020,shapeless,,,219:7:1,Waxed Oxidized Copper,603:0:1 + 219:3:1,Honeycomb + Oxidized Copper
+CU021,shapeless,,,221:7:1,Waxed Oxidized Lightning Rod,603:0:1 + 221:3:1,Honeycomb + Oxidized Lightning Rod
+CU022,shapeless,,,219:6:1,Waxed Weathered Copper,603:0:1 + 219:2:1,Honeycomb + Weathered Copper
+CU023,shapeless,,,221:6:1,Waxed Weathered Lightning Rod,603:0:1 + 221:2:1,Honeycomb + Weathered Lightning Rod
+CU024,shaped,2,2,220:0:4,Cut Copper,219:0:1 | 219:0:1 / 219:0:1 | 219:0:1,Block of Copper | Block of Copper / Block of Copper | Block of Copper
+CU025,shaped,2,2,220:1:4,Exposed Cut Copper,219:1:1 | 219:1:1 / 219:1:1 | 219:1:1,Exposed Copper | Exposed Copper / Exposed Copper | Exposed Copper
+CU026,shaped,2,2,220:2:4,Weathered Cut Copper,219:2:1 | 219:2:1 / 219:2:1 | 219:2:1,Weathered Copper | Weathered Copper / Weathered Copper | Weathered Copper
+CU027,shaped,2,2,220:3:4,Oxidized Cut Copper,219:3:1 | 219:3:1 / 219:3:1 | 219:3:1,Oxidized Copper | Oxidized Copper / Oxidized Copper | Oxidized Copper
+CU028,shaped,2,2,220:4:4,Waxed Cut Copper,219:4:1 | 219:4:1 / 219:4:1 | 219:4:1,Waxed Block of Copper | Waxed Block of Copper / Waxed Block of Copper | Waxed Block of Copper
+CU029,shaped,2,2,220:5:4,Waxed Exposed Cut Copper,219:5:1 | 219:5:1 / 219:5:1 | 219:5:1,Waxed Exposed Copper | Waxed Exposed Copper / Waxed Exposed Copper | Waxed Exposed Copper
+CU030,shaped,2,2,220:6:4,Waxed Weathered Cut Copper,219:6:1 | 219:6:1 / 219:6:1 | 219:6:1,Waxed Weathered Copper | Waxed Weathered Copper / Waxed Weathered Copper | Waxed Weathered Copper
+CU031,shaped,2,2,220:7:4,Waxed Oxidized Cut Copper,219:7:1 | 219:7:1 / 219:7:1 | 219:7:1,Waxed Oxidized Copper | Waxed Oxidized Copper / Waxed Oxidized Copper | Waxed Oxidized Copper
+CU032,shapeless,,,220:4:1,Waxed Cut Copper,220:0:1 + 603:0:1,Cut Copper + Honeycomb
+CU033,shapeless,,,220:5:1,Waxed Exposed Cut Copper,220:1:1 + 603:0:1,Exposed Cut Copper + Honeycomb
+CU034,shapeless,,,220:6:1,Waxed Weathered Cut Copper,603:0:1 + 220:2:1,Honeycomb + Weathered Cut Copper
+CU035,shapeless,,,220:7:1,Waxed Oxidized Cut Copper,603:0:1 + 220:3:1,Honeycomb + Oxidized Cut Copper
+CU036,shapeless,,,220:12:1,Waxed Chiseled Copper,220:8:1 + 603:0:1,Chiseled Copper + Honeycomb
+CU037,shapeless,,,220:13:1,Waxed Exposed Chiseled Copper,220:9:1 + 603:0:1,Exposed Chiseled Copper + Honeycomb
+CU038,shapeless,,,220:14:1,Waxed Weathered Chiseled Copper,603:0:1 + 220:10:1,Honeycomb + Weathered Chiseled Copper
+CU039,shapeless,,,220:15:1,Waxed Oxidized Chiseled Copper,603:0:1 + 220:11:1,Honeycomb + Oxidized Chiseled Copper
+CU040,shaped,1,2,220:8:1,Chiseled Copper,224:0:1 / 224:0:1,Cut Copper Slab / Cut Copper Slab
+CU041,shaped,1,2,220:9:1,Exposed Chiseled Copper,224:1:1 / 224:1:1,Exposed Cut Copper Slab / Exposed Cut Copper Slab
+CU042,shaped,1,2,220:10:1,Weathered Chiseled Copper,224:2:1 / 224:2:1,Weathered Cut Copper Slab / Weathered Cut Copper Slab
+CU043,shaped,1,2,220:11:1,Oxidized Chiseled Copper,224:3:1 / 224:3:1,Oxidized Cut Copper Slab / Oxidized Cut Copper Slab
+CU044,shaped,1,2,220:12:1,Waxed Chiseled Copper,224:4:1 / 224:4:1,Waxed Cut Copper Slab / Waxed Cut Copper Slab
+CU045,shaped,1,2,220:13:1,Waxed Exposed Chiseled Copper,224:5:1 / 224:5:1,Waxed Exposed Cut Copper Slab / Waxed Exposed Cut Copper Slab
+CU046,shaped,1,2,220:14:1,Waxed Weathered Chiseled Copper,224:6:1 / 224:6:1,Waxed Weathered Cut Copper Slab / Waxed Weathered Cut Copper Slab
+CU047,shaped,1,2,220:15:1,Waxed Oxidized Chiseled Copper,224:7:1 / 224:7:1,Waxed Oxidized Cut Copper Slab / Waxed Oxidized Cut Copper Slab
+CU048,shaped,3,1,224:0:6,Cut Copper Slab,220:0:1 | 220:0:1 | 220:0:1,Cut Copper | Cut Copper | Cut Copper
+CU049,shaped,3,1,224:1:6,Exposed Cut Copper Slab,220:1:1 | 220:1:1 | 220:1:1,Exposed Cut Copper | Exposed Cut Copper | Exposed Cut Copper
+CU050,shaped,3,1,224:2:6,Weathered Cut Copper Slab,220:2:1 | 220:2:1 | 220:2:1,Weathered Cut Copper | Weathered Cut Copper | Weathered Cut Copper
+CU051,shaped,3,1,224:3:6,Oxidized Cut Copper Slab,220:3:1 | 220:3:1 | 220:3:1,Oxidized Cut Copper | Oxidized Cut Copper | Oxidized Cut Copper
+CU052,shaped,3,1,224:4:6,Waxed Cut Copper Slab,220:4:1 | 220:4:1 | 220:4:1,Waxed Cut Copper | Waxed Cut Copper | Waxed Cut Copper
+CU053,shaped,3,1,224:5:6,Waxed Exposed Cut Copper Slab,220:5:1 | 220:5:1 | 220:5:1,Waxed Exposed Cut Copper | Waxed Exposed Cut Copper | Waxed Exposed Cut Copper
+CU054,shaped,3,1,224:6:6,Waxed Weathered Cut Copper Slab,220:6:1 | 220:6:1 | 220:6:1,Waxed Weathered Cut Copper | Waxed Weathered Cut Copper | Waxed Weathered Cut Copper
+CU055,shaped,3,1,224:7:6,Waxed Oxidized Cut Copper Slab,220:7:1 | 220:7:1 | 220:7:1,Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper
+CU056,shaped,3,3,225:0:4,Cut Copper Stairs,220:0:1 | - | - / 220:0:1 | 220:0:1 | - / 220:0:1 | 220:0:1 | 220:0:1,Cut Copper | _ | _ / Cut Copper | Cut Copper | _ / Cut Copper | Cut Copper | Cut Copper
+CU057,shaped,3,3,225:1:4,Exposed Cut Copper Stairs,220:1:1 | - | - / 220:1:1 | 220:1:1 | - / 220:1:1 | 220:1:1 | 220:1:1,Exposed Cut Copper | _ | _ / Exposed Cut Copper | Exposed Cut Copper | _ / Exposed Cut Copper | Exposed Cut Copper | Exposed Cut Copper
+CU058,shaped,3,3,225:2:4,Weathered Cut Copper Stairs,220:2:1 | - | - / 220:2:1 | 220:2:1 | - / 220:2:1 | 220:2:1 | 220:2:1,Weathered Cut Copper | _ | _ / Weathered Cut Copper | Weathered Cut Copper | _ / Weathered Cut Copper | Weathered Cut Copper | Weathered Cut Copper
+CU059,shaped,3,3,225:3:4,Oxidized Cut Copper Stairs,220:3:1 | - | - / 220:3:1 | 220:3:1 | - / 220:3:1 | 220:3:1 | 220:3:1,Oxidized Cut Copper | _ | _ / Oxidized Cut Copper | Oxidized Cut Copper | _ / Oxidized Cut Copper | Oxidized Cut Copper | Oxidized Cut Copper
+CU060,shaped,3,3,225:4:4,Waxed Cut Copper Stairs,220:4:1 | - | - / 220:4:1 | 220:4:1 | - / 220:4:1 | 220:4:1 | 220:4:1,Waxed Cut Copper | _ | _ / Waxed Cut Copper | Waxed Cut Copper | _ / Waxed Cut Copper | Waxed Cut Copper | Waxed Cut Copper
+CU061,shaped,3,3,225:5:4,Waxed Exposed Cut Copper Stairs,220:5:1 | - | - / 220:5:1 | 220:5:1 | - / 220:5:1 | 220:5:1 | 220:5:1,Waxed Exposed Cut Copper | _ | _ / Waxed Exposed Cut Copper | Waxed Exposed Cut Copper | _ / Waxed Exposed Cut Copper | Waxed Exposed Cut Copper | Waxed Exposed Cut Copper
+CU062,shaped,3,3,225:6:4,Waxed Weathered Cut Copper Stairs,220:6:1 | - | - / 220:6:1 | 220:6:1 | - / 220:6:1 | 220:6:1 | 220:6:1,Waxed Weathered Cut Copper | _ | _ / Waxed Weathered Cut Copper | Waxed Weathered Cut Copper | _ / Waxed Weathered Cut Copper | Waxed Weathered Cut Copper | Waxed Weathered Cut Copper
+CU063,shaped,3,3,225:7:4,Waxed Oxidized Cut Copper Stairs,220:7:1 | - | - / 220:7:1 | 220:7:1 | - / 220:7:1 | 220:7:1 | 220:7:1,Waxed Oxidized Cut Copper | _ | _ / Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper | _ / Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper | Waxed Oxidized Cut Copper
+CU064,shapeless,,,224:4:1,Waxed Cut Copper Slab,224:0:1 + 603:0:1,Cut Copper Slab + Honeycomb
+CU065,shapeless,,,224:5:1,Waxed Exposed Cut Copper Slab,224:1:1 + 603:0:1,Exposed Cut Copper Slab + Honeycomb
+CU066,shapeless,,,224:6:1,Waxed Weathered Cut Copper Slab,603:0:1 + 224:2:1,Honeycomb + Weathered Cut Copper Slab
+CU067,shapeless,,,224:7:1,Waxed Oxidized Cut Copper Slab,603:0:1 + 224:3:1,Honeycomb + Oxidized Cut Copper Slab
+CU068,shapeless,,,225:4:1,Waxed Cut Copper Stairs,225:0:1 + 603:0:1,Cut Copper Stairs + Honeycomb
+CU069,shapeless,,,225:5:1,Waxed Exposed Cut Copper Stairs,225:1:1 + 603:0:1,Exposed Cut Copper Stairs + Honeycomb
+CU070,shapeless,,,225:6:1,Waxed Weathered Cut Copper Stairs,603:0:1 + 225:2:1,Honeycomb + Weathered Cut Copper Stairs
+CU071,shapeless,,,225:7:1,Waxed Oxidized Cut Copper Stairs,603:0:1 + 225:3:1,Honeycomb + Oxidized Cut Copper Stairs
+CU072,shaped,3,2,226:0:16,Copper Bars,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+CU073,shaped,3,3,227:0:4,Copper Grate,- | 219:0:1 | - / 219:0:1 | - | 219:0:1 / - | 219:0:1 | -,_ | Block of Copper | _ / Block of Copper | _ | Block of Copper / _ | Block of Copper | _
+CU074,shaped,3,3,227:1:4,Exposed Copper Grate,- | 219:1:1 | - / 219:1:1 | - | 219:1:1 / - | 219:1:1 | -,_ | Exposed Copper | _ / Exposed Copper | _ | Exposed Copper / _ | Exposed Copper | _
+CU075,shaped,3,3,227:2:4,Weathered Copper Grate,- | 219:2:1 | - / 219:2:1 | - | 219:2:1 / - | 219:2:1 | -,_ | Weathered Copper | _ / Weathered Copper | _ | Weathered Copper / _ | Weathered Copper | _
+CU076,shaped,3,3,227:3:4,Oxidized Copper Grate,- | 219:3:1 | - / 219:3:1 | - | 219:3:1 / - | 219:3:1 | -,_ | Oxidized Copper | _ / Oxidized Copper | _ | Oxidized Copper / _ | Oxidized Copper | _
+CU077,shaped,3,3,227:4:4,Waxed Copper Grate,- | 219:4:1 | - / 219:4:1 | - | 219:4:1 / - | 219:4:1 | -,_ | Waxed Block of Copper | _ / Waxed Block of Copper | _ | Waxed Block of Copper / _ | Waxed Block of Copper | _
+CU078,shaped,3,3,227:5:4,Waxed Exposed Copper Grate,- | 219:5:1 | - / 219:5:1 | - | 219:5:1 / - | 219:5:1 | -,_ | Waxed Exposed Copper | _ / Waxed Exposed Copper | _ | Waxed Exposed Copper / _ | Waxed Exposed Copper | _
+CU079,shaped,3,3,227:6:4,Waxed Weathered Copper Grate,- | 219:6:1 | - / 219:6:1 | - | 219:6:1 / - | 219:6:1 | -,_ | Waxed Weathered Copper | _ / Waxed Weathered Copper | _ | Waxed Weathered Copper / _ | Waxed Weathered Copper | _
+CU080,shaped,3,3,227:7:4,Waxed Oxidized Copper Grate,- | 219:7:1 | - / 219:7:1 | - | 219:7:1 / - | 219:7:1 | -,_ | Waxed Oxidized Copper | _ / Waxed Oxidized Copper | _ | Waxed Oxidized Copper / _ | Waxed Oxidized Copper | _
+CU081,shapeless,,,226:4:1,Waxed Copper Bars,226:0:1 + 603:0:1,Copper Bars + Honeycomb
+CU082,shapeless,,,226:5:1,Waxed Exposed Copper Bars,226:1:1 + 603:0:1,Exposed Copper Bars + Honeycomb
+CU083,shapeless,,,226:6:1,Waxed Weathered Copper Bars,603:0:1 + 226:2:1,Honeycomb + Weathered Copper Bars
+CU084,shapeless,,,226:7:1,Waxed Oxidized Copper Bars,603:0:1 + 226:3:1,Honeycomb + Oxidized Copper Bars
+CU085,shapeless,,,227:4:1,Waxed Copper Grate,227:0:1 + 603:0:1,Copper Grate + Honeycomb
+CU086,shapeless,,,227:5:1,Waxed Exposed Copper Grate,227:1:1 + 603:0:1,Exposed Copper Grate + Honeycomb
+CU087,shapeless,,,227:6:1,Waxed Weathered Copper Grate,603:0:1 + 227:2:1,Honeycomb + Weathered Copper Grate
+CU088,shapeless,,,227:7:1,Waxed Oxidized Copper Grate,603:0:1 + 227:3:1,Honeycomb + Oxidized Copper Grate
+CU089,shaped,2,3,228:0:3,Copper Door,605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot
+CU090,shaped,2,2,229:0:1,Copper Trapdoor,605:0:1 | 605:0:1 / 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot
+CU091,shapeless,,,228:4:1,Waxed Copper Door,228:0:1 + 603:0:1,Copper Door + Honeycomb
+CU092,shapeless,,,228:5:1,Waxed Exposed Copper Door,228:1:1 + 603:0:1,Exposed Copper Door + Honeycomb
+CU093,shapeless,,,228:6:1,Waxed Weathered Copper Door,603:0:1 + 228:2:1,Honeycomb + Weathered Copper Door
+CU094,shapeless,,,228:7:1,Waxed Oxidized Copper Door,603:0:1 + 228:3:1,Honeycomb + Oxidized Copper Door
+CU095,shapeless,,,229:4:1,Waxed Copper Trapdoor,229:0:1 + 603:0:1,Copper Trapdoor + Honeycomb
+CU096,shapeless,,,229:5:1,Waxed Exposed Copper Trapdoor,229:1:1 + 603:0:1,Exposed Copper Trapdoor + Honeycomb
+CU097,shapeless,,,229:6:1,Waxed Weathered Copper Trapdoor,603:0:1 + 229:2:1,Honeycomb + Weathered Copper Trapdoor
+CU098,shapeless,,,229:7:1,Waxed Oxidized Copper Trapdoor,603:0:1 + 229:3:1,Honeycomb + Oxidized Copper Trapdoor

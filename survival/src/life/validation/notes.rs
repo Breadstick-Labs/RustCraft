@@ -23,6 +23,22 @@ fn every_base_tunes_through_a_save_even_when_covered() {
         let mut pitches = Vec::new();
         let mut totals = Vec::new();
         let mut voice = None;
+        let brass = [
+            Instrument::Trumpet,
+            Instrument::ExposedTrumpet,
+            Instrument::WeatheredTrumpet,
+            Instrument::OxidizedTrumpet,
+        ];
+        match base.launch_id() {
+            218 => assert_eq!(Instrument::above(base), Instrument::Drum),
+            221 | 226..=229 => assert_eq!(Instrument::above(base), Instrument::Harp),
+            219 | 220 | 224 | 225 => assert_eq!(
+                Instrument::above(base),
+                brass[usize::from(base.variant() % 4)]
+            ),
+            _ => {}
+        }
+
         for cover in [Block::Air, Block::Glass, Block::Stone, Block::Water] {
             let mut l = setup(&mut w, base, cover);
             let mut a = Explorer::default();

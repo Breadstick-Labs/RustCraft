@@ -236,7 +236,14 @@ impl Environment {
             // Sweep every crossed cell. Tall drops can exceed one block/tick.
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
-                if material.is_lower_slab() || matches!(material.launch_id(), 50 | 75 | 76 | 171) {
+                // A resting block can sit on a torch. A falling one can
+                // pass a wall torch with air immediately below its cell.
+                if material.launch_id() == 223 && y > 0 && w.get(x, y - 1, z) == Block::Air {
+                    continue;
+                }
+                if material.is_lower_slab()
+                    || matches!(material.launch_id(), 50 | 75 | 76 | 171 | 223)
+                {
                     self.detached.push(([x, y, z], f.stack()));
                     return false;
                 }

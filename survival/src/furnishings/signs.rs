@@ -4,7 +4,7 @@
 use super::{Cell, Point, nearby};
 use crate::environment::entries;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::{BTreeMap, btree_map};
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 pub type Lines = [String; 4];
 /// Negotiated scene tail. The ordinary furnishing bytes remain unchanged.
@@ -22,6 +22,8 @@ pub struct Signs {
     dyes: BTreeMap<Cell, [u8; 2]>,
     // The two sides share a board. Their text, pigment and light remain independent.
     glow: BTreeMap<Cell, [bool; 2]>,
+    // One host-owned seal covers both faces. A plain sign needs no entry.
+    waxed: BTreeSet<Cell>,
 }
 
 impl Signs {
@@ -45,6 +47,7 @@ impl Signs {
         self.backs.remove(&p);
         self.glow.remove(&p);
         self.dyes.remove(&p);
+        self.waxed.remove(&p);
         self.fronts.insert(p, lines);
     }
     pub(crate) fn remove(&mut self, p: &Cell) {
@@ -52,11 +55,23 @@ impl Signs {
         self.backs.remove(p);
         self.glow.remove(p);
         self.dyes.remove(p);
+        self.waxed.remove(p);
+    }
+
+    pub fn waxed(&self, p: &Cell) -> bool {
+        self.waxed.contains(p)
+    }
+    pub(crate) fn wax(&mut self, p: Cell) -> bool {
+        self.fronts.entry(p).or_default();
+        self.waxed.insert(p)
     }
     pub fn entry(&mut self, p: Cell) -> btree_map::Entry<'_, Cell, Lines> {
         self.fronts.entry(p)
     }
     pub fn get_mut(&mut self, p: &Cell) -> Option<&mut Lines> {
+        if self.waxed(p) {
+            return None;
+        }
         self.fronts.get_mut(p)
     }
     pub fn face(&self, p: &Cell, back: bool) -> Option<&Lines> {
@@ -74,7 +89,8 @@ impl Signs {
     // The pigment belongs to the side. Erasing and retyping a line keeps
     // the color, while removing the board clears both sides together.
     pub(crate) fn apply_dye(&mut self, p: Cell, back: bool, meta: u64) -> bool {
-        if meta >= 16
+        if self.waxed(&p)
+            || meta >= 16
             || self.dye(&p, back) == meta as u8
             || self
                 .face(&p, back)
@@ -95,7 +111,8 @@ impl Signs {
     }
 
     pub(crate) fn apply_ink(&mut self, p: Cell, back: bool, glow: bool) -> bool {
-        if self.glowing(&p, back) == glow
+        if self.waxed(&p)
+            || self.glowing(&p, back) == glow
             || self
                 .face(&p, back)
                 .is_none_or(|lines| lines.iter().all(String::is_empty))
@@ -203,11 +220,13 @@ impl Signs {
                 }
             }
         }
+        let waxed = fronts.keys().filter(|p| self.waxed(p)).copied().collect();
         Self {
             fronts,
             backs,
             dyes,
             glow,
+            waxed,
         }
     }
 }
@@ -238,13 +257,18 @@ enum Panel<T> {
         dyes: Option<[u8; 2]>,
         #[serde(skip_serializing_if = "Option::is_none")]
         glow: Option<[bool; 2]>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        waxed: bool,
     },
 }
 
 impl Serialize for Signs {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         if !s.is_human_readable()
-            || self.backs.is_empty() && self.dyes.is_empty() && self.glow.is_empty()
+            || self.backs.is_empty()
+                && self.dyes.is_empty()
+                && self.glow.is_empty()
+                && self.waxed.is_empty()
         {
             return entries::serialize(&self.fronts, s);
         }
@@ -253,13 +277,15 @@ impl Serialize for Signs {
                 self.backs.get(p),
                 self.dyes.get(p).copied(),
                 self.glow.get(p).copied(),
+                self.waxed(p),
             ) {
-                (None, None, None) => Panel::Plain(front),
-                (back, dyes, glow) => Panel::Decorated {
+                (None, None, None, false) => Panel::Plain(front),
+                (back, dyes, glow, waxed) => Panel::Decorated {
                     front,
                     back,
                     dyes,
                     glow,
+                    waxed,
                 },
             };
             (p, panel)
@@ -288,6 +314,7 @@ impl<'de> Deserialize<'de> for Signs {
                     back,
                     dyes,
                     glow,
+                    waxed,
                 } => {
                     if let Some(pair) = glow {
                         if pair == [false; 2] {
@@ -295,12 +322,15 @@ impl<'de> Deserialize<'de> for Signs {
                         }
                         signs.glow.insert(p, pair);
                     }
+                    if waxed {
+                        signs.waxed.insert(p);
+                    }
                     if let Some(pair) = dyes {
                         if !colored(pair) {
                             return Err(serde::de::Error::custom("Invalid sign color"));
                         }
                         signs.dyes.insert(p, pair);
-                    } else if back.is_none() && glow.is_none() {
+                    } else if back.is_none() && glow.is_none() && !waxed {
                         return Err(serde::de::Error::custom("Missing sign decoration"));
                     }
                     if let Some(lines) = back {

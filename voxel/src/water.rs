@@ -20,6 +20,8 @@ impl Block {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || self.wet_activator()
+            || self.wet_rod()
+            || self.wet_lattice()
             || self.wet_board_or_chain()
             || self.wet_coral()
             || self.wet_fixture()
@@ -40,13 +42,16 @@ impl Block {
         }
     }
 
-    /// A bottom slab or stair holds its source above a solid floor. Lava
+    /// Full roots and grates seal every face. A bottom slab or stair
+    /// holds its source above a solid floor. Lava
     /// contact still uses water_material even through that closed face.
     pub const fn downward_fluid(self) -> Self {
         if self.is_lower_slab()
             || self.is_lower_stair()
-            || self.launch_id() == 154
-            || (self.launch_id() == 96 && !self.is_upper_hatch() && !self.is_open_trapdoor())
+            || matches!(self.launch_id(), 154 | 227)
+            || (matches!(self.launch_id(), 96 | 229)
+                && !self.is_upper_hatch()
+                && !self.is_open_trapdoor())
         {
             self
         } else {
@@ -82,7 +87,7 @@ impl Block {
 /// layer are solid. Lava contact still reads water_material directly.
 pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
     let b = w.get(x, y, z);
-    if b.launch_id() == 154 {
+    if matches!(b.launch_id(), 154 | 227) {
         return false;
     }
     if b.is_open_trapdoor() {
@@ -221,7 +226,7 @@ impl World {
     fn sample_medium(&mut self, [x, y, z]: [f32; 3]) -> (Block, Option<f32>) {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
-        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214))
+        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229))
             && block.is_waterlogged()
         {
             let solid =

@@ -118,12 +118,12 @@ impl Shape {
     }
 }
 fn joins(block: Block, neighbor: Block, side: usize) -> bool {
-    if block.launch_id() == 160 {
-        // A colored pane joins panes and bars of any color, or the full
+    if matches!(block.launch_id(), 160 | 226) {
+        // New bars and colored panes join any pane, bar or wall, or the full
         // face toward the pane. A nearby post alone is not a wall.
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
         return neighbor.is_wall()
-            || matches!(neighbor.launch_id(), 101 | 102 | 160)
+            || matches!(neighbor.launch_id(), 101 | 102 | 160 | 226)
             || (neighbor.is_solid()
                 && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103)
                 && full_face(neighbor, offsets[side]));
@@ -144,7 +144,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
                 && !neighbor.is_wall()
                 && !matches!(
                     neighbor.launch_id(),
-                    18 | 20 | 85 | 101 | 102 | 107 | 113 | 160 | 253
+                    18 | 20 | 85 | 101 | 102 | 107 | 113 | 160 | 226 | 253
                 )
                 && full_face(neighbor, offsets[side]))
     }
@@ -152,7 +152,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
 pub fn connected(b: Block) -> bool {
     b.stair().is_some()
         || b.is_wall()
-        || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 160 | 189)
+        || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 160 | 189 | 226)
 }
 
 /// West, east, north, south. Stair turns use only the four raw
@@ -220,7 +220,7 @@ pub fn fixture_water(block: Block, shape: &Shape) -> impl Iterator<Item = Bounds
         free[n] = Bounds { min, max };
         n += 1;
     };
-    if block.launch_id() == 96 {
+    if matches!(block.launch_id(), 96 | 229) {
         let panel = shape.parts()[0];
         let mut empty = Bounds::FULL;
         for axis in 0..3 {
@@ -305,8 +305,8 @@ pub fn item(block: Block) -> Shape {
     }
     let mut shape = Shape::empty();
     match block.launch_id() {
-        65 | 101 | 102 | 160 => shape.add([0, 0, 7], [16, 16, 9]),
-        50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
+        65 | 101 | 102 | 160 | 226 => shape.add([0, 0, 7], [16, 16, 9]),
+        50 | 75 | 76 | 223 => shape.add([7, 0, 7], [9, 11, 9]),
         _ if block.is_wall() => return walls::item(),
         85 | 113 => {
             shape = at(block, [block, block, Block::Air, Block::Air], false);
@@ -386,7 +386,7 @@ pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> b
 pub fn supports_trail(base: Block, part: Block) -> bool {
     base.is_solid()
         && match base.launch_id() {
-            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 => false,
+            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 | 226 => false,
             _ if base.is_wall() => false,
             88 | 156 => true,
             118 => matches!(part.launch_id(), 27 | 28 | 66 | 211),
@@ -446,7 +446,7 @@ pub fn wire_faces(
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
-    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
+    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229) {
         return shape;
     }
     if block.is_garden() {
@@ -530,12 +530,26 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add(plate.min, plate.max);
             shape.add(rod.min, rod.max);
         }
-        50 if block != Block::Torch => shape.add([6, 4, 0], [10, 15, 4]),
-        50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),
+        50 | 223 if !matches!(block, Block::Torch | Block::CopperTorch) => {
+            shape.add([6, 4, 0], [10, 15, 4])
+        }
+        50 | 75 | 76 | 223 => shape.add([6, 0, 6], [10, 11, 10]),
+        221 => {
+            let facing = block.rod_facing().unwrap();
+            let mut lo = [6; 3];
+            let mut hi = [10; 3];
+            for (axis, delta) in facing.iter().enumerate() {
+                if *delta != 0 {
+                    lo[axis] = 0;
+                    hi[axis] = 16;
+                }
+            }
+            shape.add(lo, hi);
+        }
         54 => shape.add([1, 0, 1], [15, 14, 15]),
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         180 => shape.add([0, 0, 0], [16, block.carrot_age().unwrap() + 2, 16]),
-        64 | 71 => {
+        64 | 71 | 228 => {
             if block.is_open_door() && block.left_hinge() {
                 shape.add([13, 0, 0], [16, 16, 16]);
             } else if block.is_open_door() {
@@ -568,7 +582,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([8 - r, 0, 8 - r], [8 + r, 16, 8 + r]);
         }
         _ if block.is_wall() => return walls::single(neighbors, collision),
-        85 | 101 | 102 | 113 | 160 => {
+        85 | 101 | 102 | 113 | 160 | 226 => {
             let fence = matches!(id, 85 | 113);
             let h = if collision && fence { 24 } else { 16 };
             let l = if fence { 6 } else { 7 };
@@ -576,7 +590,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([l, 0, l], [r, h, r]);
             let linked = [0, 1, 2, 3].map(|side| joins(block, neighbors[side], side));
             // Preserve the original standalone cross for legacy bars and
-            // clear panes. Stained glass only has a central post when alone.
+            // clear panes. Copper and stained glass keep only the center post.
             let cross = matches!(id, 101 | 102) && !linked.iter().any(|v| *v);
             for (i, arm) in linked.iter().enumerate() {
                 if *arm || cross {
@@ -609,9 +623,9 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([13 - 2 * slices, 0, 1], [15, 8, 15]);
         }
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
-        96 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
-        96 if block.is_upper_hatch() => shape.add([0, 13, 0], [16, 16, 16]),
-        96 => shape.add([0, 0, 0], [16, 3, 16]),
+        96 | 229 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
+        96 | 229 if block.is_upper_hatch() => shape.add([0, 13, 0], [16, 16, 16]),
+        96 | 229 => shape.add([0, 0, 0], [16, 3, 16]),
         107 if collision => shape.add([0, 0, 6], [16, 24, 10]),
         107 => {
             let a = 2 * (block.rotation() % 2);
@@ -679,7 +693,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
 }
 #[test]
 fn single_panes_and_ladders_are_centered_sheets_while_held() {
-    for id in [65, 101, 102, 160] {
+    for id in [65, 101, 102, 160, 226] {
         let block = Block::from_launch_id(id).unwrap();
         let held = item(block);
         assert_eq!(held.parts().len(), 1);
@@ -811,5 +825,20 @@ fn stained_panes_follow_the_same_sixteenth_bounds_for_every_pick_and_collision()
         };
         assert!(wire_step([0, 1, 0], [1, 1, 0], false, step));
         assert!(!wire_step([0, 1, 0], [1, 1, 0], true, step));
+    }
+}
+
+#[test]
+fn copper_lattice_support_and_conduction_are_independent() {
+    use Block::*;
+    for m in 0..8 {
+        for wet in [false, true] {
+            for id in [219, 226, 227] {
+                let b = Block::from_item(id, m).unwrap().with_waterlogged(wet);
+                assert_eq!(conducts_redstone(b), id == 219, "{b:?}");
+                assert_eq!(supports_trail(b, RedstoneWire), id != 226, "{b:?}");
+                assert_eq!(supports_trail(b, Rail), id != 226, "{b:?}");
+            }
+        }
     }
 }
