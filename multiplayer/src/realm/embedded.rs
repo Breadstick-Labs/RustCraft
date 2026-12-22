@@ -1,0 +1,214 @@
+//! A slot lends its layers to the simulation for the whole tick, then
+//! takes them back for rendering and its existing snapshot writer. Only
+//! empty placeholders remain in the adapter between ticks.
+use super::session::{LocalSession, OWNER};
+use super::simulation::Tick;
+use super::*;
+use std::mem::swap;
+
+pub struct Embedded(LocalSession);
+
+/// The sole set of mutable save data. No terrain serialization, cloning
+/// of worlds, or second writer on the local path.
+pub struct SlotState<'a> {
+    pub player: &'a mut Player,
+    pub explorer: &'a mut Explorer,
+    pub world: &'a mut World,
+    pub life: &'a mut Life,
+    pub parked: &'a mut BTreeMap<Dimension, World>,
+    pub other_life: &'a mut BTreeMap<Dimension, Life>,
+}
+
+impl SlotState<'_> {
+    pub fn open(&mut self) -> Result<Embedded> {
+        let home = self
+            .parked
+            .get(&Dimension::Overworld)
+            .unwrap_or(self.world)
+            .generator();
+        let mut sim = Simulation::new(self.world.seed(), home, self.explorer.mode)?;
+        ensure!(
+            Dimension::of(self.world) == self.explorer.journey.dimension,
+            "Incorrect active dimension"
+        );
+        for (dim, world) in self
+            .parked
+            .iter()
+            .map(|(&d, w)| (d, w))
+            .chain([(self.explorer.journey.dimension, &*self.world)])
+        {
+            let layer = sim.layers.get_mut(&dim).unwrap();
+            layer.revisions = world.edited_positions().map(|pos| (pos, 1)).collect();
+            layer.life.rules = self.life.rules;
+        }
+        let mut placeholder = Explorer::default();
+        placeholder.mode = self.explorer.mode;
+        Ok(Embedded(LocalSession::new(sim, *self.player, placeholder)?))
+    }
+
+    fn exchange(&mut self, sim: &mut Simulation, active: Dimension) {
+        swap(self.player, &mut sim.online.get_mut(&OWNER).unwrap().player);
+        swap(self.explorer, sim.explorers.get_mut(&OWNER).unwrap());
+        let layer = sim.layers.get_mut(&active).unwrap();
+        swap(self.world, &mut layer.world);
+        swap(self.life, &mut layer.life);
+        for (dim, world) in self.parked.iter_mut() {
+            swap(world, &mut sim.layers.get_mut(dim).unwrap().world);
+        }
+        for (dim, life) in self.other_life.iter_mut() {
+            swap(life, &mut sim.layers.get_mut(dim).unwrap().life);
+        }
+    }
+
+    pub fn advance(&mut self, driver: &mut Embedded) -> Tick {
+        let active = self.explorer.journey.dimension;
+        let sim = &mut driver.0.simulation;
+        self.exchange(sim, active);
+        let tick = sim.advance_with_stream(Some(active));
+        self.exchange(sim, active);
+        let dest = self.explorer.journey.dimension;
+        if dest != active {
+            // The simulation ran arrival and departure. Only re-index the
+            // save here, including the first visit to a new dimension.
+            let layer = sim.layers.get_mut(&dest).unwrap();
+            let mut next = self.parked.remove(&dest).unwrap_or_else(|| {
+                let mut empty = World::with_generator(layer.world.seed(), layer.world.generator());
+                swap(&mut empty, &mut layer.world);
+                empty
+            });
+            let mut life = self
+                .other_life
+                .remove(&dest)
+                .unwrap_or_else(|| std::mem::take(&mut layer.life));
+            swap(self.world, &mut next);
+            swap(self.life, &mut life);
+            self.parked.insert(active, next);
+            self.other_life.insert(active, life);
+        }
+        tick
+    }
+}
+
+impl Embedded {
+    pub fn owner(id: Id) -> bool {
+        id == OWNER
+    }
+    pub fn submit(&mut self, input: Input) -> Result<u64> {
+        self.0.submit(input)
+    }
+    pub fn suspend(&mut self) {
+        self.0.suspend();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_survival::{Stack, progress::Mode};
+    use rustcraft_voxel::{Block, Generator};
+
+    #[test]
+    fn loaded_slot_and_host_match_through_reversals_taps_actions_and_death() -> Result<()> {
+        for mode in [Mode::Creative, Mode::Survival, Mode::Hardcore] {
+            let mut host = Simulation::new(71, Generator::CURRENT, mode)?;
+            let id = [4; 32];
+            let (arrival, _) = host.join(id, "Owner".into(), 1)?;
+            let mut player = arrival.player;
+            let mut explorer = host.explorers[&id].clone();
+            let mut world = World::with_generator(71, Generator::CURRENT);
+            let mut life = Life::default();
+            let mut parked = BTreeMap::new();
+            let mut other = BTreeMap::new();
+            let mut slot = SlotState {
+                player: &mut player,
+                explorer: &mut explorer,
+                world: &mut world,
+                life: &mut life,
+                parked: &mut parked,
+                other_life: &mut other,
+            };
+            let mut driver = slot.open()?;
+            let fringe = ChunkPos { x: 12, z: -12 };
+            slot.world.get(192, 72, -192);
+            for t in 0..25 {
+                let mut sample = Input {
+                    movement: match t {
+                        0..=4 => [0, 1],
+                        5..=8 => [0, -1],
+                        _ => [0, 0],
+                    },
+                    command: match t {
+                        10 => Some(Command::Inventory),
+                        11 => Some(Command::CreativeAssign(0, 2)),
+                        12 => Some(Command::Close),
+                        21 => Some(Command::Respawn),
+                        _ => None,
+                    },
+                    jump: t == 2,
+                    ..Default::default()
+                };
+                if t == 20 {
+                    host.explorers.get_mut(&id).unwrap().vitals.health = 0;
+                    slot.explorer.vitals.health = 0;
+                }
+                for _ in 0..if t == 2 { 2 } else { 1 } {
+                    host.input(&id, sample)?;
+                    driver.submit(sample)?;
+                    sample = Input::default();
+                }
+                host.step();
+                let tick = slot.advance(&mut driver);
+                assert_eq!(tick.tick, host.tick);
+                let peer = &host.explorers[&id];
+                assert_eq!(host.online[&id].player.feet, slot.player.feet);
+                assert_eq!(peer.vitals.health, slot.explorer.vitals.health);
+                assert_eq!(
+                    postcard::to_allocvec(&peer.pack)?,
+                    postcard::to_allocvec(&slot.explorer.pack)?
+                );
+                assert_eq!(host.layers[&Dimension::Overworld].life.time, slot.life.time);
+                assert!(slot.parked.is_empty());
+                assert!(slot.world.loaded_positions().any(|p| p == fringe));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn portal_parks_the_actual_owner_world_without_respawning_the_owner() -> Result<()> {
+        let mut world = World::new(79);
+        let mut player = Player::at_spawn(&mut world);
+        player.relocate([0.5, 119., 0.5]);
+        world.set(0, 118, 0, Block::Stone);
+        world.set(0, 119, 0, Block::EndPortal);
+        let mut actor = Explorer::default();
+        actor.owner = 827;
+        actor.pack.items.belt[5] = Some(Stack::one(264));
+        let mut slot = SlotState {
+            player: &mut player,
+            explorer: &mut actor,
+            world: &mut world,
+            life: &mut Life::default(),
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        let mut driver = slot.open()?;
+        let tick = slot.advance(&mut driver);
+        assert_eq!(tick.players[0].dimension, Dimension::End);
+        assert_eq!(slot.explorer.owner, 827);
+        assert_eq!(slot.explorer.pack.items.belt[5], Some(Stack::one(264)));
+        assert_eq!(
+            slot.parked
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .get(0, 119, 0),
+            Block::EndPortal
+        );
+        assert_eq!(slot.other_life[&Dimension::Overworld].time, 1);
+        assert_eq!(slot.life.time, 0);
+        slot.advance(&mut driver);
+        assert_eq!(slot.life.time, 1);
+        assert_eq!(slot.other_life[&Dimension::Overworld].time, 1);
+        Ok(())
+    }
+}

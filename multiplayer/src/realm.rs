@@ -28,6 +28,7 @@ mod dimension_tests;
 mod effort_tests;
 #[cfg(test)]
 mod elixir_tests;
+pub mod embedded;
 #[cfg(test)]
 mod emerald_tests;
 #[cfg(test)]
@@ -98,6 +99,7 @@ pub struct Baseline {
 }
 
 struct Connected {
+    epoch: u64,
     skin: Option<([u8; 32], Vec<u8>)>,
     name: String,
     player: Player,
@@ -119,6 +121,7 @@ impl Connected {
             ..Default::default()
         };
         Self {
+            epoch: 0,
             name,
             player,
             input,
@@ -135,6 +138,7 @@ impl Connected {
     /// Discard old-world commands without changing where the player is
     /// looking or which stack is equipped on the first idle tick.
     fn relocate(&mut self, feet: [f32; 3]) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.player.relocate(feet);
         self.player.sneaking = false;
         self.placement = None;

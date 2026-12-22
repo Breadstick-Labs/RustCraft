@@ -126,6 +126,89 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   expect(errors).toEqual([])
 })
 
+test('embedded solo freezes through a hidden tab and resumes from its checkpoint', async ({ page }) => {
+  test.skip(process.env.RUSTCRAFT_INTEGRATED_SERVER !== '1', 'Opt-in embedded player build')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 493)
+  await screen(page, 'solo')
+  await page.keyboard.press('4')
+  await frames(page, 8)
+  // Deliver visibility loss and restoration between draws, as a browser
+  // can do when it suspends a tab before calling requestAnimationFrame.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(3)
+  const paused = (await savedWorld(page)).info
+  await frames(page, 12)
+  await page.mouse.click(640, 450)
+  await screen(page, 'title')
+  const saved = (await savedWorld(page)).info
+  expect(saved.life.time).toBe(paused.life.time)
+  expect(saved.player).toEqual(paused.player)
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await expectRenderedWorld(page)
+})
+
+test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.evaluate(async data => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('rustcraft')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    const tx = db.transaction('worlds', 'readwrite')
+    tx.objectStore('worlds').put({
+      key: crypto.randomUUID(), name: 'Portal', details: 'Travel', data,
+      time: Date.now(), revision: crypto.randomUUID(),
+    })
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, data)
+  for (const key of ['6', '4']) {
+    await page.reload()
+    await screen(page, 'title')
+    await context.setOffline(true)
+    await page.mouse.click(640, 356)
+    await screen(page, 'load')
+    await page.mouse.click(552, 354)
+    await screen(page, 'solo')
+    await frames(page, 16)
+    await page.keyboard.press(key)
+    await frames(page, 6)
+    await page.keyboard.press('Escape')
+    await screen(page, 'paused')
+    await page.mouse.click(640, 450)
+    await screen(page, 'title')
+    const record = await savedWorld(page)
+    expect(record.info.player.slot).toBe(Number(key) - 1)
+    expect(record.info.explorer.journey.dimension).toBe('End')
+    expect(record.info.explorer.owner).toBe(827)
+    expect(record.info.explorer.pack.items.belt[5].id).toBe(264)
+    expect(record.others.Overworld).toBe(JSON.parse(data).terrain)
+    await context.setOffline(false)
+  }
+})
+
 test('Shift and movement held across inventory and pause need a fresh press', async ({ page }) => {
   // Hover in Creative so a leaked Shift press causes a measurable descent,
   // with no gravity, terrain or walking momentum to mask the result.
@@ -1155,20 +1238,23 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
         localStorage.setItem('rustcraft/player/' + endpoint, seed)
       }, { endpoint, seed: Buffer.alloc(32, 42).toString('base64') })
     }
-    await page.mouse.click(640, 411)
-    await screen(page, 'join')
-    await expect(page.locator('#local-server')).toBeVisible()
-    // Paste through real clipboard events, as a player copying an invite does.
-    for (const [y, value] of [[333, endpoint], [454, code]]) {
-      await page.mouse.click(555, y)
-      await frames(page)
-      await page.keyboard.press('ControlOrMeta+a')
-      await page.evaluate(text => navigator.clipboard.writeText(text), value)
-      await page.keyboard.press('ControlOrMeta+v')
-      await frames(page)
+    const joinServer = async () => {
+      await page.mouse.click(640, 411)
+      await screen(page, 'join')
+      await expect(page.locator('#local-server')).toBeVisible()
+      // Paste through real clipboard events, as a player copying an invite does.
+      for (const [y, value] of [[333, endpoint], [454, code]]) {
+        await page.mouse.click(555, y)
+        await frames(page)
+        await page.keyboard.press('ControlOrMeta+a')
+        await page.evaluate(text => navigator.clipboard.writeText(text), value)
+        await page.keyboard.press('ControlOrMeta+v')
+        await frames(page)
+      }
+      await page.mouse.click(745, 504)
+      await screen(page, 'online')
     }
-    await page.mouse.click(745, 504)
-    await screen(page, 'online')
+    await joinServer()
     await expect(page.locator('#local-server')).toBeHidden()
     await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(10)
     await expectRenderedWorld(page)
@@ -1209,6 +1295,15 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await frames(page)
     await page.keyboard.press('Enter')
     await expect(chat).toBeVisible()
+    if (!workshop && process.env.RUSTCRAFT_INTEGRATED_SERVER === '1') {
+      await page.keyboard.press('Escape')
+      await screen(page, 'paused')
+      await page.mouse.click(640, 450)
+      await screen(page, 'title')
+      const before = received
+      await joinServer()
+      await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(before + 10)
+    }
     expect(errors).toEqual([])
   } finally {
     if (host.exitCode === null) {

@@ -95,6 +95,8 @@ impl Desktop {
         }
         if self.online.playing {
             self.send_network_input(frame);
+        } else if self.embedded.is_some() {
+            self.advance_embedded(ctx, dt, frame);
         } else {
             self.advance_local(ctx, dt, frame);
         }
@@ -144,6 +146,9 @@ impl Desktop {
 
     pub(super) fn pause(&mut self, ctx: &egui::Context) {
         self.life.control_horse(&self.explorer, &self.player, None);
+        if let Some(driver) = &mut self.embedded {
+            driver.suspend();
+        }
         self.menu = Menu::Paused;
         self.previous_feet = None;
         self.palette.cancel_drag();

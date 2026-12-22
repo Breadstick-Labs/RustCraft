@@ -171,10 +171,11 @@ impl Desktop {
     // displayed view. The host still repeats the raycast to validate edits.
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
         let mut player = self.player;
-        let offset = if matches!(
-            self.explorer.mount,
-            Some(rustcraft_survival::life::Ride::Horse(_))
-        ) {
+        let offset = if self.embedded.is_some()
+            || matches!(
+                self.explorer.mount,
+                Some(rustcraft_survival::life::Ride::Horse(_))
+            ) {
             self.viewer_offset()
         } else {
             self.remote.offset
@@ -188,6 +189,26 @@ impl Desktop {
     }
 
     pub(super) fn send_network_input(&mut self, frame: input::FrameInput) {
+        let (input, jump_press) = self.authoritative_input(frame);
+        let Input { edit, command, .. } = input;
+        if let Some(Edit::Mine(cell)) = edit {
+            self.remote.pending_mine = Some((cell, Instant::now()));
+        } else if matches!(
+            command,
+            Some(
+                rustcraft_survival::life::Command::Use
+                    | rustcraft_survival::life::Command::RepeatUse
+            )
+        ) {
+            self.remote.pending_mine = None;
+        }
+        self.online.input(input, jump_press);
+    }
+
+    pub(super) fn authoritative_input(
+        &mut self,
+        frame: input::FrameInput,
+    ) -> (Input, Option<bool>) {
         let input::FrameInput {
             walk,
             jump,
@@ -214,18 +235,7 @@ impl Desktop {
                 input::EditIntent::Use => Edit::Place(hit.destination),
             })
         });
-        if let Some(Edit::Mine(cell)) = edit {
-            self.remote.pending_mine = Some((cell, Instant::now()));
-        } else if matches!(
-            command,
-            Some(
-                rustcraft_survival::life::Command::Use
-                    | rustcraft_survival::life::Command::RepeatUse
-            )
-        ) {
-            self.remote.pending_mine = None;
-        }
-        self.online.input(
+        (
             Input {
                 movement: [walk.x as i8, walk.y as i8],
                 jump,
@@ -238,7 +248,7 @@ impl Desktop {
                 command,
             },
             jump_press,
-        );
+        )
     }
 
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
@@ -311,6 +321,7 @@ impl Desktop {
         self.world = World::with_generator(arrival.seed, arrival.generator);
         self.player = arrival.player;
         self.slot = None;
+        self.embedded = None;
 
         self.reset_scene();
         self.menu = Menu::Play;

@@ -324,7 +324,10 @@ mod tests {
                     .uses
                     .iter()
                     .copied()
-                    .filter(|&i| !matching_planks.contains(&book.plans[i].output.id))
+                    .filter(|&i| {
+                        let id = book.plans[i].output.id;
+                        !matching_planks.contains(&id) && !matches!(id, 333 | 632..=641)
+                    })
                     .collect::<Vec<_>>()
             };
             assert_eq!(shared(planks), shared(entry(5, 0)));
@@ -345,6 +348,13 @@ mod tests {
             for species in 0..13 {
                 let recipe = entry(id, species).recipes[0];
                 assert_eq!(bamboo.uses.contains(&recipe), species == 12);
+            }
+        }
+        // Boats use distinct item IDs. Neither Nether stem makes a boat.
+        for (species, boat) in (0..10).chain([12]).zip([333].into_iter().chain(632..=641)) {
+            let recipe = entry(boat, 0).recipes[0];
+            for other in 0..13 {
+                assert_eq!(entry(5, other).uses.contains(&recipe), other == species);
             }
         }
         let pick = &book.plans[entry(270, 0).recipes[0]];

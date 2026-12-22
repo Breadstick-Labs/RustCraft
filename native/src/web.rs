@@ -15,6 +15,7 @@ extern "C" {
     async fn prepare() -> Result<(), JsValue>;
     pub fn capture(on: bool);
     pub fn escaped() -> bool;
+    pub fn take_suspension() -> bool;
     pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool);
     pub fn home();
     pub fn screenshot();

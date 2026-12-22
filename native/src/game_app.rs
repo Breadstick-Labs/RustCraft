@@ -7,6 +7,7 @@ mod appearance;
 mod benchmark;
 mod chat;
 mod chests;
+mod embedded;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 mod horses;
@@ -86,6 +87,7 @@ pub struct Desktop {
 
     world: World,
     slot: Option<Slot>,
+    embedded: Option<Box<rustcraft_net::Embedded>>,
     saves: session::Saves,
     player: Player,
     life: Life,
@@ -206,6 +208,7 @@ impl Desktop {
 
             world,
             slot: None,
+            embedded: None,
             saves: Default::default(),
             player,
             life: Default::default(),
@@ -326,6 +329,11 @@ impl eframe::App for Desktop {
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
         self.poll_save(ctx);
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::take_suspension() && self.menu == Menu::Play && self.embedded.is_some() {
+            self.pause(ctx);
+            self.save();
+        }
 
         if self.benchmark.is_some() {
             if !self.benchmark_frame(ctx, dt) {

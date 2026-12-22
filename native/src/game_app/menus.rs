@@ -273,6 +273,7 @@ impl Desktop {
 
     fn close_fallen_world(&mut self) {
         self.slot = None;
+        self.embedded = None;
         self.saves.dirty = false;
         self.menu = Menu::Title;
         self.confirm_delete = false;

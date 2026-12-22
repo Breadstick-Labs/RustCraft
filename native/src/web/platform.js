@@ -86,6 +86,17 @@ export function capture(on, automatic = true) {
   if (automatic && on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
 }
 export function unlocked_look() { return fallback }
+// A background tab can stop drawing before the first focus-loss frame.
+// Latch the transition until the local driver can freeze and checkpoint.
+let suspended = false
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && ['solo', 'inventory'].includes(canvas.dataset.screen)) suspended = true
+})
+export function take_suspension() {
+  const result = suspended
+  suspended = false
+  return result
+}
 export function escaped() {
   const result = lost
   lost = false

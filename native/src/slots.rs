@@ -142,6 +142,23 @@ use desktop::world_file;
 pub use desktop::{CopyPlan, save_folder};
 
 impl Slot {
+    pub(crate) fn state<'a>(
+        &'a mut self,
+        world: &'a mut World,
+        life: &'a mut rustcraft_survival::life::Life,
+        player: &'a mut Player,
+        explorer: &'a mut rustcraft_survival::life::Explorer,
+    ) -> rustcraft_net::SlotState<'a> {
+        rustcraft_net::SlotState {
+            player,
+            explorer,
+            world,
+            life,
+            parked: &mut self.parked,
+            other_life: &mut self.info.other_life,
+        }
+    }
+
     fn resume_market(info: &mut Info, world: &World, parked: &BTreeMap<Dimension, World>) {
         let home = parked.get(&Dimension::Overworld).unwrap_or(world);
         info.explorer.journey.home_emeralds = home.generator().has_emeralds();
