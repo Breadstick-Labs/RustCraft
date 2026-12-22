@@ -298,6 +298,7 @@ impl Benchmark {
         gpu_wait: Duration,
         simulation: Duration,
         draw: Draw,
+        integrated_server: bool,
     ) -> io::Result<Option<RoutePose>> {
         self.samples.observe_draw(draw, self.framebuffer);
         let now = Instant::now();
@@ -340,6 +341,7 @@ impl Benchmark {
             let Some(next) = self.phase.next() else {
                 let report = serde_json::json!({
                     "route": self.route,
+                    "integrated_server": integrated_server,
                     "moving_creatures": if self.route == Route::Crowd { CROWD } else { 0 },
                     "creative_flight": self.route.flies(),
                     "hardware": self.hardware,

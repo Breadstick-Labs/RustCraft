@@ -16,6 +16,19 @@ use std::{
 impl Desktop {
     /// Return true once the previous draw was measured and the next pose is ready.
     pub(super) fn benchmark_frame(&mut self, ctx: &egui::Context, dt: f32) -> bool {
+        // The CLI supplies a temporary profile. Give both walk drivers a
+        // real slot so the comparison also exercises automatic checkpoints.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.slot.is_none()
+            && self
+                .benchmark
+                .as_ref()
+                .is_some_and(|b| b.route == Route::Walk)
+            && let Err(error) = self.prepare_walk()
+        {
+            self.finish_benchmark(ctx, Err(io::Error::other(error)));
+            return false;
+        }
         let Some(benchmark) = &self.benchmark else {
             return false;
         };
@@ -56,7 +69,14 @@ impl Desktop {
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
-        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
+        match benchmark.step(
+            size,
+            self.scene.metrics,
+            gpu_wait,
+            sim,
+            draw,
+            self.embedded.is_some(),
+        ) {
             Ok(Some(pose)) => {
                 self.apply_pose(pose, route);
                 true
@@ -66,6 +86,21 @@ impl Desktop {
                 false
             }
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_walk(&mut self) -> anyhow::Result<()> {
+        let (mut slot, _) = super::Slot::create(&self.root, "Walk".into(), self.world.seed())?;
+        if super::embedded::enabled(&self.prefs) {
+            self.embedded = Some(slot.attach(
+                &mut self.world,
+                &mut self.life,
+                &mut self.player,
+                &mut self.explorer,
+            )?);
+        }
+        self.slot = Some(slot);
+        Ok(())
     }
 
     fn finish_benchmark(&mut self, ctx: &egui::Context, result: io::Result<()>) {
@@ -85,7 +120,7 @@ impl Desktop {
         let start = Instant::now();
         if route == Route::Walk {
             let before = self.tick;
-            self.advance_local(
+            self.advance_private(
                 ctx,
                 dt,
                 super::input::FrameInput {

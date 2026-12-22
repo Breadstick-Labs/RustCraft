@@ -101,7 +101,13 @@ impl Desktop {
         }
         if self.online.playing {
             self.send_network_input(frame);
-        } else if self.embedded.is_some() {
+        } else {
+            self.advance_private(ctx, dt, frame);
+        }
+    }
+
+    pub(super) fn advance_private(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
+        if self.embedded.is_some() {
             self.advance_embedded(ctx, dt, frame);
         } else {
             self.advance_local(ctx, dt, frame);
