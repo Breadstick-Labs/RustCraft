@@ -1,5 +1,6 @@
 mod link;
 mod session;
+pub use session::LocalOwner;
 pub mod sharing;
 
 pub use crate::operators::StartupPermissions;
@@ -48,6 +49,7 @@ struct GameHost {
     realm: Realm,
     admissions: session::Admissions,
     operators: Operators,
+    local_owner: Option<(Id, watch::Sender<()>)>,
     connections: std::collections::BTreeMap<Id, watch::Sender<()>>,
     save_requested: bool,
     stop_requested: bool,
@@ -92,6 +94,8 @@ pub struct WorldSettings {
 }
 
 pub struct RunningHost {
+    ticks: watch::Receiver<u64>,
+    occupancy: Arc<AtomicU32>,
     state: Arc<RwLock<GameHost>>,
     pub address: SocketAddr,
     pub web_address: Option<SocketAddr>,
@@ -205,6 +209,7 @@ impl RunningHost {
         let (stop, mut stopping) = watch::channel(false);
         let state = Arc::new(RwLock::new(GameHost {
             operators: Operators::open(&cfg.folder, permissions)?,
+            local_owner: None,
             connections: Default::default(),
             save_requested: false,
             stop_requested: false,
@@ -212,9 +217,12 @@ impl RunningHost {
             admissions: session::Admissions::new(&cfg, ticket_key),
         }));
         let shared = state.clone();
+        let (tick, ticks) = watch::channel(0u64);
+        let occupancy = Arc::new(AtomicU32::new(0));
+        let counter = occupancy.clone();
         let task = tokio::spawn(async move {
             let state = shared;
-            let occupancy = Arc::new(AtomicU32::new(0));
+            let occupancy = counter;
             let mut tasks = JoinSet::new();
             if cfg.lan && cfg.code.is_empty() {
                 let occ = occupancy.clone();
@@ -233,7 +241,6 @@ impl RunningHost {
                 });
             }
             let max_tasks = cfg.capacity as usize + 20;
-            let (tick, _) = watch::channel(0u64);
             let mut timer = time::interval(crate::TICK_DURATION);
             timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut ticks = 0u64;
@@ -248,6 +255,7 @@ impl RunningHost {
                         if state.stop_requested {
                             break;
                         }
+                        state.reap_owner(&occupancy);
                         state.realm.step();
                         ticks += 1;
                         if saving.as_ref().is_some_and(JoinHandle::is_finished)
@@ -308,11 +316,17 @@ impl RunningHost {
             {
                 state.write().await.realm.committed();
             }
-            let checkpoint = state.read().await.realm.checkpoint();
+            let checkpoint = {
+                let mut state = state.write().await;
+                state.reap_owner(&occupancy);
+                state.realm.checkpoint()
+            };
             tokio::task::spawn_blocking(move || checkpoint.write()).await??;
             Ok(())
         });
         Ok(Self {
+            ticks,
+            occupancy,
             address,
             settings,
             web_address,

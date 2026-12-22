@@ -1,10 +1,12 @@
 # Invite someone into a running solo world
 
-**Desktop preview.** Under **Settings → Folders**, select **Integrated
-server (preview)** and choose **Done** before opening or creating a world.
-The desktop environment variable `RUSTCRAFT_INTEGRATED_SERVER=1` also
-enables the preview, and `0` overrides the preference. The browser reads
-this variable at build time and cannot host.
+**Desktop preview.** You can start sharing from an ordinary paused
+world. Confirming the invitation enables the integrated server for that
+session. To use it from the start of every session, select **Settings
+→ Folders → Integrated server (preview)** and choose **Done**. The
+desktop environment variable `RUSTCRAFT_INTEGRATED_SERVER=1` also enables
+that preference. Set it to `0` to force the old driver and hide invitations.
+The browser reads the variable at build time and cannot host.
 
 1. Open the world and play privately. No listener is active.
 2. Choose **Pause → Invite to LAN**, enter this computer’s private IPv4
@@ -20,6 +22,41 @@ same folder. Keep it if you need to use an older build. The original
 world now uses a guest-aware save even when closed to visitors. It
 always reopens privately. `RUSTCRAFT_DISABLE_SHARE_UPGRADES=1` prevents
 new upgrades while keeping upgraded worlds readable.
+
+## Which code runs in the preview
+
+* [Simulation::drive](../multiplayer/src/realm/simulation.rs) orders
+  physics, commands, world updates and transfers. A private owner lends
+  the loaded layers through [SlotState](../multiplayer/src/realm/embedded.rs).
+  Pausing suspends controls. With the menu open only a shared world keeps
+  ticking. A suspended browser discards elapsed time on return.
+* Desktop invitations attach QUIC guests to that same slot. No new world
+  opens. Stopping sharing revokes the listener and settles departures.
+  The original slot writer owns the private backup and upgraded guest data.
+* Host Game retains its separate server folder, operator key and network
+  listeners. The owner uses the [local handle](../multiplayer/src/host/session.rs)
+  and the same input and frame transaction as a remote client. Quitting
+  ends this server. A dedicated server stays alive when a player leaves.
+* Remote play uses interpolation, inventory views and lighting from
+  received frames. The `online.playing` branches in the HUD, view and
+  animation code select the source of that data. The play loop also
+  distinguishes a remote chat or pause from a local pause. Keep the
+  original solo and Host Game entry points during validation. Check
+  display latency and a physical two-machine LAN before retiring them.
+
+### Replay a loaded slot in Chromium
+
+Build the test example separately so the production browser player never
+exports a test interface. Run from the repository root with the project's
+wasm-bindgen CLI and Playwright installed.
+
+```sh
+mkdir -p target/slot-trace
+cargo run --locked --profile desktop -p rustcraft-native --example slot_trace > target/slot-trace/native.json
+cargo build --locked --target wasm32-unknown-unknown -p rustcraft-native --example slot_trace
+wasm-bindgen target/wasm32-unknown-unknown/debug/examples/slot_trace.wasm --target web --out-dir target/slot-trace --no-typescript
+(cd site && RUSTCRAFT_TEST_TRACE="$PWD/../target/slot-trace" npm run test:browser -- slot-trace.spec.js)
+```
 
 ## Original paths and rollback behavior
 

@@ -168,9 +168,18 @@ fn offline_owner_reopens_on_the_same_slot_and_clock() -> anyhow::Result<()> {
     let mut life = slot.info.life.clone();
     let mut actor = slot.info.explorer.clone();
     let mut player = slot.info.player;
+    // Simulate pressing Invite after play, with a stale checkpoint.
+    life.time += 137;
+    actor.pack.items.belt[5] = Some(Stack::one(12));
+    player.slot = 5;
+    world.set(-17, 89, 3, Block::Stone);
     let before = life.time;
+    let feet = player.feet;
+    let mut driver = slot.attach(&mut world, &mut life, &mut player, &mut actor)?;
+    assert_eq!(player.feet, feet);
+    assert_eq!(player.slot, 5);
+    assert_eq!(actor.owner, 971);
     let mut state = slot.state(&mut world, &mut life, &mut player, &mut actor);
-    let mut driver = state.open()?;
     driver.submit(Input {
         command: Some(Command::Inventory),
         jump: true,
@@ -193,6 +202,8 @@ fn offline_owner_reopens_on_the_same_slot_and_clock() -> anyhow::Result<()> {
     assert_eq!(slot.info.explorer.owner, 971);
     assert_eq!(slot.info.explorer.pack.items.belt[4], Some(Stack::one(264)));
     assert_eq!(world.get(1, 111, 2), Block::Stone);
+    assert_eq!(world.get(-17, 89, 3), Block::Stone);
+    assert_eq!(slot.info.explorer.pack.items.belt[5], Some(Stack::one(12)));
     Ok(())
 }
 

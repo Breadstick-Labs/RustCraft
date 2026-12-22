@@ -1238,6 +1238,21 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
         localStorage.setItem('rustcraft/player/' + endpoint, seed)
       }, { endpoint, seed: Buffer.alloc(32, 42).toString('base64') })
     }
+    let local
+    if (!workshop && process.env.RUSTCRAFT_INTEGRATED_SERVER === '1') {
+      await page.mouse.click(640, 306)
+      await screen(page, 'new')
+      await page.mouse.click(750, 493)
+      await screen(page, 'solo')
+      await page.keyboard.press('4')
+      await frames(page)
+      await page.keyboard.press('Escape')
+      await screen(page, 'paused')
+      await page.mouse.click(640, 450)
+      await screen(page, 'title')
+      local = await savedWorld(page)
+      expect(local.info.player.slot).toBe(3)
+    }
     const joinServer = async () => {
       await page.mouse.click(640, 411)
       await screen(page, 'join')
@@ -1303,6 +1318,16 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
       const before = received
       await joinServer()
       await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(before + 10)
+      await page.keyboard.press('Escape')
+      await screen(page, 'paused')
+      await page.mouse.click(640, 450)
+      await screen(page, 'title')
+      expect(await savedWorld(page)).toEqual(local)
+      await page.mouse.click(640, 356)
+      await screen(page, 'load')
+      await page.mouse.click(552, 354)
+      await screen(page, 'solo')
+      await expectRenderedWorld(page)
     }
     expect(errors).toEqual([])
   } finally {
@@ -1474,7 +1499,7 @@ for (const station of ['furnace', 'stand']) {
     const cooking = station === 'furnace'
     // Two reloads and a 400-tick brew can exceed two minutes on
     // software WebGPU. Keep the full frame count and real-time wait.
-    if (!cooking) test.setTimeout(240000)
+    test.setTimeout(cooking ? 180000 : 240000)
     await survivalFixture(page, info => {
       info.player.pitch = -0.62
       info.player.yaw = Math.atan(0.5)
