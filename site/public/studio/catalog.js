@@ -90,12 +90,19 @@ export function catalog(root, request, save) {
   let matches, selected, listing, params, pin, task, playing = false
   let yaw = 0, pitch = 0
   let iconPage, iconData, paintedPage
+  let motion, lid, audio, voice, muted = false
   options(filter, isActor ? actors : items)
   options(view, isActor ? { '': 'Angle', front: 'Front', side: 'Side', back: 'Back', iso: 'Iso' }
     : { 0: 'Placed / model', 1: 'Ground pickup', 2: 'First person', 3: 'Explorer' })
   query.placeholder = isActor ? 'Mob or projectile…' : 'Name, 35:9, #301…'
 
+  function stopSound() {
+    voice?.stop()
+    voice = null
+  }
   function pause() {
+    motion = null
+    stopSound()
     task?.abort()
     playing = false
     ui.play.textContent = 'Play'
@@ -129,7 +136,84 @@ export function catalog(root, request, save) {
     info.append(button)
     return button
   }
-  function itemControls(row, { item, block, tiles, layouts }) {
+  function chestControls(chest) {
+    const panel = document.createElement('div')
+    panel.className = 'lid-controls'
+    variants.append(panel)
+    const angle = field(panel, 'Lid')
+    angle.type = 'range'
+    angle.max = 90
+    angle.value = 0
+    const value = document.createElement('output')
+    const open = document.createElement('button')
+    const close = document.createElement('button')
+    open.textContent = 'Open'
+    close.textContent = 'Close'
+    const buttons = document.createElement('span')
+    buttons.append(open, close)
+    panel.append(value, buttons)
+    const mute = field(panel, 'Mute')
+    mute.checked = muted
+    mute.onchange = e => {
+      e.stopPropagation()
+      muted = mute.checked
+      if (muted) stopSound()
+    }
+    const large = chest.pair && field(panel, 'Large chest')
+    if (large) large.checked = chest.large
+    function update(degrees) {
+      angle.value = Math.round(degrees)
+      value.textContent = angle.value + '°'
+      open.disabled = degrees >= 90
+      close.disabled = degrees <= 0
+    }
+    angle.oninput = () => {
+      motion = null
+      stopSound()
+      update(angle.valueAsNumber)
+      draw()
+    }
+    function play(opening) {
+      pause()
+      if (!muted && window.AudioContext) {
+        try {
+          audio ??= new AudioContext()
+          audio.resume().catch(console.warn)
+          const samples = opening ? chest.open : chest.close
+          const buffer = audio.createBuffer(1, samples.length, chest.rate)
+          buffer.copyToChannel(samples, 0)
+          voice = audio.createBufferSource()
+          voice.buffer = buffer
+          voice.connect(audio.destination)
+          voice.start()
+        } catch (error) { console.warn('Chest preview sound unavailable', error) }
+      }
+      const start = performance.now()
+      const phase = 1 - Math.cbrt(1 - angle.valueAsNumber / 90)
+      motion = () => {
+        const elapsed = (performance.now() - start) / (1000 * chest.duration)
+        const t = Math.min(1, Math.max(0, phase + (opening ? elapsed : -elapsed)))
+        const degrees = 90 * (1 - (1 - t) ** 3)
+        update(degrees)
+        if (t === (opening ? 1 : 0)) motion = null
+        return degrees
+      }
+      draw()
+    }
+    open.onclick = () => play(true)
+    close.onclick = () => play(false)
+    update(0)
+    return {
+      reset() { motion = null; stopSound(); update(0); if (large) large.checked = chest.large },
+      params(visible) {
+        panel.hidden = !visible
+        if (!visible) { motion = null; stopSound(); return {} }
+        return { lid: motion ? motion() : angle.valueAsNumber, large: large ? large.checked : undefined }
+      },
+    }
+  }
+  function itemControls(row, { item, block, tiles, layouts, chest }) {
+    lid = chest && chestControls(chest)
     const states = filter.value === 'States'
     const layout = layouts.length && field(variants, 'Layout', ['solo', ...layouts])
     const underside = block && field(variants, 'Underside')
@@ -171,6 +255,7 @@ export function catalog(root, request, save) {
       if (meal) meal.parentElement.hidden = mode < 2
       if (pose) pose.parentElement.hidden = mode !== 2
       return {
+        ...lid?.params(mode === 0 && !grip?.checked),
         states, index: row.index, view: mode, ratio: ratio.selectedIndex, pin,
         grip: !!grip?.checked, underside: !!underside?.checked, layout: layout?.value || '',
         armor: !!armor?.checked, pose: !!pose?.checked, meal: !!meal?.checked,
@@ -198,12 +283,12 @@ export function catalog(root, request, save) {
         model.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer), w, h), 0, 0)
         model.hidden = false
         ui.message.hidden = true
-        ui.save.disabled = playing
-        if (!playing) return
+        ui.save.disabled = playing || !!motion
+        if (!playing && !motion) return
         await new Promise(resolve => setTimeout(resolve, Math.max(0, 50 - (performance.now() - start))))
         signal.throwIfAborted()
-        frame.value = (inspect.frame + 1) % 80
-      } while (playing)
+        if (playing) frame.value = (inspect.frame + 1) % 80
+      } while (playing || motion)
     } catch (reason) { error(reason, signal) }
   }
   async function icons(signal) {
@@ -267,6 +352,7 @@ export function catalog(root, request, save) {
     const signal = begin()
     selected = index
     params = null
+    lid = null
     variants.replaceChildren()
     info.replaceChildren()
     results()
@@ -315,6 +401,7 @@ export function catalog(root, request, save) {
     } catch (reason) { error(reason, signal) }
   }
   function reset() {
+    lid?.reset()
     yaw = pitch = 0
     ui.zoom.value = frame.value = 0
     draw()

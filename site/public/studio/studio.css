@@ -90,6 +90,10 @@ input, progress { accent-color: var(--color-copper) }
 .viewer output, .pages output { font: .82rem var(--font-mono) }
 .viewer label { display: flex; gap: .4rem; align-items: center; max-width: 100% }
 .viewer label input[type=checkbox] { width: 1.1rem; height: 1.1rem }
+.lid-controls { display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap; gap: .6rem }
+.lid-controls > span { display: flex; gap: .5rem }
+.lid-controls output { min-width: 3ch }
+.lid-controls input[type=range] { width: min(9rem, 36vw) }
 .viewer .bar + .bar { border-top: 1px solid var(--color-line) }
 .camera, .variants, .details { color: var(--color-mist); font-size: .94rem; column-gap: 1rem }
 .viewer select { min-width: 0; color: var(--color-parchment) }

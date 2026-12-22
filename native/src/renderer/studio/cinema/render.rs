@@ -59,6 +59,7 @@ impl Renderer {
         expose: bool,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
+        self.gpu.lids = scene.lid_transforms();
         let budget = self.gpu.actors.capture_effects(
             &self.state.device,
             &self.gpu.columns,
