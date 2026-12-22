@@ -216,6 +216,7 @@ impl Desktop {
         self.inscription.reset();
         self.chime = Default::default();
         self.audio.reset_wildlife();
+        self.lids = Default::default();
         self.audio.reset_masons();
         self.previous_feet = None;
         self.remote = Default::default();
@@ -482,6 +483,7 @@ impl Desktop {
         }
         let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
+        self.update_lids();
         let player_offset = {
             let mut renderer = self.renderer.renderer.write();
             let gpu = renderer
@@ -490,6 +492,8 @@ impl Desktop {
                 .expect("GPU initialized");
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            gpu.lids = self.lids.blocks();
+            gpu.vehicle_lids(self.lids.vehicles());
             gpu.face_boards(
                 &self.renderer.device,
                 &self.renderer.queue,

@@ -442,6 +442,19 @@ impl Life {
         }
     }
 
+    pub fn open_chest(&self, actor: &Explorer) -> Option<OpenChest> {
+        match actor.station {
+            Station::Chest(p) => Some(OpenChest::Block(self.halves(p)[0].unwrap_or(p))),
+            Station::HopperCart(id) if self.fleet.chest_boat_slots(id).is_some() => {
+                Some(OpenChest::Vehicle(id))
+            }
+            // Chest carts transfer immediately without a persistent window.
+            _ => actor.cart_lid.and_then(|(id, tick)| {
+                (self.time.wrapping_sub(tick) < 10).then_some(OpenChest::Vehicle(id))
+            }),
+        }
+    }
+
     pub fn chest_view(&self, p: Cell) -> Option<Vec<Option<Stack>>> {
         self.environment.chests.get(&p)?;
         Some(

@@ -1140,15 +1140,18 @@ impl Life {
                         && a.item_set.allows(s)
                         && self.exact_home(s)
                         && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
-                        && (!free || s.hive_bees().is_some_and(|n| n > 0))
                     {
-                        consume(hand);
+                        a.cart_lid = Some((v.id, self.time));
+                        if !free || s.hive_bees().is_some_and(|n| n > 0) {
+                            consume(hand);
+                        }
                     }
                 } else if let Some((id, meta, count)) =
                     self.fleet.unload_if(v.id, |(id, meta, count)| {
                         a.item_set.allows(Stack { id, meta, count })
                     })
                 {
+                    a.cart_lid = Some((v.id, self.time));
                     let cargo = Stack { id, meta, count };
                     let left = a.pack.items.insert_for(a.item_set, cargo);
                     a.journal.withdrawn(Some(cargo), left);

@@ -153,6 +153,7 @@ fn both_lids_must_be_clear_before_access_to_preserved_site_loot() {
                 w.set(far[0], y + 1, far[2], Block::Glass);
                 command(&mut life, &mut w, &mut a, clicked, Command::Use);
                 assert!(matches!(a.station,Station::Chest(at) if at==clicked));
+                assert_eq!(life.open_chest(&a), Some(OpenChest::Block(p.min(q))));
                 let base = if p < q { 0 } else { 27 };
                 let mut slots = vec![None; 54];
                 slots[base..base + 27].copy_from_slice(&loot);

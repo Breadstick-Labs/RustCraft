@@ -13,6 +13,8 @@ pub(crate) mod studio;
 
 use crate::textures::{Art, Look};
 use actors::Actors;
+/// Each viewer can hold one lid open. Pairs share a single transform.
+pub(crate) type ChestLids = [[[f32; 4]; 2]; 32];
 use camera::CameraUniform;
 use columns::Columns;
 use pipeline::{Bindings, Pipelines};
@@ -48,6 +50,7 @@ pub struct ActorFrame<'a> {
 
 pub struct TerrainGpu {
     pub columns: Columns,
+    pub(crate) lids: ChestLids,
     actors: Actors,
     hand: Option<(wgpu::Buffer, u32)>,
     hand_vertices: Vec<crate::terrain::Vertex>,
@@ -64,11 +67,17 @@ impl TerrainGpu {
             columns: Columns::new(&state.device),
             hand: None,
             hand_vertices: Vec::new(),
+            lids: Default::default(),
             actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
             world_pass: WorldPass::new(state.target_format),
             bindings,
             pipelines,
         }
+    }
+
+    pub(crate) fn vehicle_lids(&mut self, lids: impl Iterator<Item = (u64, f32)>) {
+        self.actors.vehicle_lids.clear();
+        self.actors.vehicle_lids.extend(lids);
     }
 
     pub fn viewer_feet(&self) -> [f32; 3] {
@@ -387,6 +396,7 @@ impl Landscape {
         }
         upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
         let mut camera = CameraUniform::new(self, interpolation);
+        camera.lids = gpu.lids;
         if let Some(height) = rim_height {
             camera.rim(height);
         }

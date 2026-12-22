@@ -238,6 +238,7 @@ pub(super) struct Actors {
     pub contacts: Contacts,
     contours: contours::Contours,
     pub(super) ornate: bool,
+    pub(super) vehicle_lids: Vec<(u64, f32)>,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
     chips: Vec<Chip>,
@@ -312,6 +313,7 @@ impl Actors {
     pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
         Self {
             contacts,
+            vehicle_lids: Vec::new(),
             contours: Default::default(),
             ornate,
             bursts: VecDeque::new(),
@@ -626,7 +628,11 @@ impl Actors {
                 );
             }
         } else {
-            if !frame
+            if let Body::Vehicle(kind, yaw) = entity.body
+                && let Some(&(_, angle)) = self.vehicle_lids.iter().find(|(id, _)| *id == entity.id)
+            {
+                crate::machine_art::open_vehicle(vertices, entity.at, yaw, kind, angle);
+            } else if !frame
                 .elixirs
                 .and_then(|view| view.projectile(entity.id))
                 .is_some_and(|stack| {

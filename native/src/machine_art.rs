@@ -292,9 +292,17 @@ pub fn device(
     }
 }
 pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
+    open_vehicle(mesh, p, yaw, kind, 0.);
+}
+
+pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind, angle: f32) {
     use std::sync::OnceLock;
+    struct Model {
+        vertices: Vec<Vertex>,
+        lid: Option<(usize, glam::Vec3)>,
+    }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Vec<Vertex>>; 26] = [const { OnceLock::new() }; 26];
+    static MODELS: [OnceLock<Model>; 26] = [const { OnceLock::new() }; 26];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -307,15 +315,30 @@ pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
     let model = MODELS[index].get_or_init(|| {
         let mut vertices = Vec::new();
         build_vehicle(&mut vertices, kind);
-        vertices
+        let lid = if matches!(kind, Kind::ChestBoat(_) | Kind::ChestCart) {
+            Some(chest_cargo(&mut vertices, kind))
+        } else {
+            load_cargo(&mut vertices, kind);
+            None
+        };
+        Model { vertices, lid }
     });
     // Fleet measures yaw from +Z toward +X with dx.atan2(dz).
     // The hull and cargo fronts already face +Z in model space.
     let turn = glam::Quat::from_rotation_y(yaw);
     let center = glam::Vec3::from(p);
-    mesh.extend(model.iter().map(|v| Vertex {
-        pos: (center + turn * glam::Vec3::from(v.pos)).to_array(),
-        ..*v
+    let swing = glam::Quat::from_rotation_x(-angle);
+    mesh.extend(model.vertices.iter().enumerate().map(|(i, v)| {
+        let mut point = glam::Vec3::from(v.pos);
+        if let Some((start, pivot)) = model.lid
+            && i >= start
+        {
+            point = pivot + swing * (point - pivot);
+        }
+        Vertex {
+            pos: (center + turn * point).to_array(),
+            ..*v
+        }
     }));
 }
 
@@ -384,9 +407,6 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         paddle(0.467, [0.069, 0.037, 0.038], keel);
         paddle(-0.302, [0.055, 0.035, 0.036], keel);
         paddle(-0.417, [0.09, 0.026, 0.121], [0.98, 0.75, 0.43]);
-        if matches!(kind, Kind::ChestBoat(_)) {
-            load_cargo(mesh, kind);
-        }
         return;
     }
 
@@ -424,9 +444,54 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             );
         }
     }
-
-    load_cargo(mesh, kind);
 }
+
+// Build both pieces in texel space, then stretch to the cargo box. The
+// model-local hinge follows the hull during turns, even on curved rails.
+fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
+    use crate::terrain::{MINIATURE, face_index, pack_tile};
+    use glam::{Vec3, vec3};
+    let (_, size) = cargo(kind).unwrap();
+    let scale = Vec3::from(size) / 14.;
+    let center = if kind.boat() {
+        vec3(0., 0.40, -0.39)
+    } else {
+        Vec3::Y * 0.36
+    };
+    let transform = |v| center + (v - vec3(8., 7., 8.)) * scale;
+    let mut lid = mesh.len();
+    for (y, height) in [(4., 4.), (11., 3.)] {
+        let start = mesh.len();
+        if y > 8. {
+            lid = start;
+        }
+        cuboid(
+            mesh,
+            [0.; 3],
+            0.,
+            [8., y, 8.],
+            [7., height, 7.],
+            [0.64, 0.42, 0.19],
+        );
+        for (i, v) in mesh[start..].iter_mut().enumerate() {
+            let axis = i / 12;
+            let face = face_index(Block::Chest, axis, (i / 6) % 2 == 1);
+            if axis == 1 && v.pos[1] == 8. {
+                v.color = [0.13, 0.08, 0.055];
+            } else {
+                v.project_face(axis);
+                let tile = crate::textures::chests::tile(
+                    Block::Chest,
+                    if y < 8. && face == 0 { 2 } else { face },
+                );
+                v.tile = pack_tile(tile) | MINIATURE | (511 << 9);
+            }
+            v.pos = transform(Vec3::from(v.pos)).to_array();
+        }
+    }
+    (lid, transform(vec3(8., 14., 1.)))
+}
+
 fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
     // Fit the real block and its selected texture pack to the old cargo box.
     let Some((block, dimensions)) = cargo(kind) else {
@@ -451,18 +516,29 @@ fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
     });
     let stretch = glam::Vec3::from(dimensions) * 0.5 / extent;
     for v in load {
-        v.pos = ((if kind.boat() {
-            glam::vec3(0., 0.40, -0.39)
-        } else {
-            glam::Vec3::Y * 0.36
-        }) + glam::Vec3::from(v.pos) * stretch)
-            .to_array();
+        v.pos = (glam::Vec3::Y * 0.36 + glam::Vec3::from(v.pos) * stretch).to_array();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chest_vehicle_hinges_keep_their_bases_fixed_as_the_hull_turns() {
+        for kind in (621..=631).map(Kind::ChestBoat).chain([Kind::ChestCart]) {
+            for yaw in [0., 0.7, 3.] {
+                let (mut closed, mut open) = (Vec::new(), Vec::new());
+                vehicle(&mut closed, [0.; 3], yaw, kind);
+                open_vehicle(&mut open, [0.; 3], yaw, kind, std::f32::consts::FRAC_PI_2);
+                let split = open.len() - 36;
+                for (a, b) in open[..split].iter().zip(&closed) {
+                    assert_eq!(a.pos, b.pos);
+                }
+                assert!(open[split..].iter().any(|v| v.pos[1] > 1.));
+            }
+        }
+    }
 
     #[test]
     fn vehicles_keep_their_extents_and_show_one_forward_cargo_face() {
@@ -472,7 +548,12 @@ mod tests {
             (Kind::ChestBoat(621), 0.625, 0.8, None),
             (Kind::ChestBoat(631), 0.625, 0.8, None),
             (Kind::Cart, 0.4, 0.49, None),
-            (Kind::ChestCart, 0.61, 0.49, Some(54 * 3)),
+            (
+                Kind::ChestCart,
+                0.61,
+                0.49,
+                Some(crate::textures::chests::tile(Block::Chest, 0)),
+            ),
             (Kind::FurnaceCart, 0.62, 0.49, Some(61 * 3)),
         ] {
             // Project onto the world heading used by Fleet, including
@@ -499,7 +580,7 @@ mod tests {
                     assert!(p.is_finite());
                     low = low.min(p);
                     high = high.max(p);
-                    if tile == Some(v.tile & 511) {
+                    if tile == Some(crate::terrain::tile_index(v.tile)) {
                         front += 1;
                         assert!(p.z > 0.3, "{kind:?} facing {forward:?}");
                     }

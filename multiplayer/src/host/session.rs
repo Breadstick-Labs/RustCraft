@@ -264,7 +264,16 @@ async fn play(
                             let boards = (stand, signs);
                             if items.supports_glow_squid() {
                                 let glow = frame.furnishings.signs.glowing_faces();
-                                time::timeout(WRITE_TIMEOUT, link.send(&(boards, glow))).await??;
+                                let scene = (boards, glow);
+                                if protocol == wire::CHEST_PROTOCOL {
+                                    time::timeout(
+                                        WRITE_TIMEOUT,
+                                        link.send(&(scene, &frame.open_chests)),
+                                    )
+                                    .await??;
+                                } else {
+                                    time::timeout(WRITE_TIMEOUT, link.send(&scene)).await??;
+                                }
                             } else {
                                 time::timeout(WRITE_TIMEOUT, link.send(&boards)).await??;
                             }

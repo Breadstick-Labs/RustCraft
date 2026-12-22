@@ -1,4 +1,5 @@
 pub(super) mod apiary;
+mod chests;
 mod elixirs;
 mod hoppers;
 mod lush;

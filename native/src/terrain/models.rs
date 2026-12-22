@@ -158,7 +158,15 @@ pub(super) fn append(
     // chunk edge has the same offset as its ray target and collision.
     let shoot;
     let shape;
-    let parts = if block.launch_id() == 203 {
+    // Separate the shell and lid only for rendering. Picking, collision and
+    // the inventory icon still use the complete shape.
+    let mut chest;
+    let parts = if block.is_chest() {
+        chest = [shape::at(block, [Block::Air; 4], false).parts()[0]; 2];
+        chest[0].max[1] = 8;
+        chest[1].min[1] = 8;
+        &chest[..]
+    } else if block.launch_id() == 203 {
         let target = shape::resolve(block, base, false, |_| Block::Air).parts()[0];
         let center = [0, 2].map(|i| (target.min[i] + target.max[i]) / 2);
         let (thick, stage, _) = block.stalk().unwrap_or((false, 3, true));
@@ -242,7 +250,7 @@ pub(super) fn append(
                     {
                         continue;
                     }
-                } else if covered(part, parts, axis, positive, plane) {
+                } else if !block.is_chest() && covered(part, parts, axis, positive, plane) {
                     continue;
                 }
                 let light = if rustcraft_voxel::lighting::opacity(block) == 15 {
@@ -252,9 +260,18 @@ pub(super) fn append(
                     field.sample(p)
                 };
                 let face = part_face(material, part, axis, positive);
-                let tile = face_tile(material, face);
                 let facing = positive != inward;
-                let rgb = color(material, axis, facing);
+                let (tile, rgb) = if block.is_chest() && axis == 1 && plane == 8 {
+                    // The cavity and the underside only show when the lid swings up.
+                    (511, [0.13, 0.08, 0.055])
+                } else if block.is_chest() {
+                    (
+                        pack_tile(crate::textures::chests::tile(block, face)),
+                        color(material, axis, facing),
+                    )
+                } else {
+                    (face_tile(material, face), color(material, axis, facing))
+                };
                 let order = if facing { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                 let shade = if inward || pressed { 2 } else { 0 };
                 for i in order {
@@ -284,7 +301,11 @@ pub(super) fn append(
                             xyz[j] += if point[j] == 0 { 1. / 256. } else { -1. / 256. };
                         }
                     }
-                    mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
+                    let mut vertex = ColumnVertex::new(xyz, rgb, tile, light, shade);
+                    if block.is_chest() && part.min[1] == 8 {
+                        vertex.material |= 1 << 15; // Hinged lid in voxel.wgsl.
+                    }
+                    mesh.push(vertex);
                 }
             }
         }

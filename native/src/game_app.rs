@@ -6,6 +6,7 @@ mod activity;
 mod appearance;
 mod benchmark;
 mod chat;
+mod chests;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 mod horses;
@@ -103,6 +104,7 @@ pub struct Desktop {
     online: crate::online::Online,
     chat: chat::Chat,
     remote: network::RemoteView,
+    lids: chests::Lids,
 
     renderer: RenderState,
     scene: Scene,
@@ -222,6 +224,7 @@ impl Desktop {
             online,
             chat: Default::default(),
             remote: Default::default(),
+            lids: Default::default(),
 
             renderer,
             scene: Scene::default(),

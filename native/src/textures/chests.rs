@@ -38,7 +38,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let tile = u / 16 + v / 16 * 16;
         let (kind, part, x, y) = (tile / PARTS, tile % PARTS, u % 16, v % 16);
         let face = match part {
-            0 => 0,
+            // Start with side grain so no baked-in latch remains on the base.
             1 | 5..=8 => 1,
             _ => 2,
         };
@@ -57,7 +57,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             3 => x < 2,
             4 => x >= 14,
             _ => false,
-        } && (5..11).contains(&y);
+        } && (3..8).contains(&y);
         if latch {
             let [r, g, b] = match kind {
                 1 => [239, 51, 33],

@@ -735,6 +735,8 @@ fn chest_private_inventory_and_trap_signal_follow_the_viewer() {
     command(&mut l, &mut w, &mut b, Q, Command::Use);
     assert_eq!(l.viewer_storage(&a).unwrap()[0], Some(DIAMONDS));
     assert_eq!(l.viewer_storage(&b).unwrap()[0], None);
+    assert_eq!(l.open_chest(&a), Some(OpenChest::Block(Q)));
+    assert_eq!(l.open_chest(&a), l.open_chest(&b));
     l.close(&mut a, aim(Q).feet);
     l.close(&mut b, aim(Q).feet);
     place(&mut l, &mut w, P, Block::TrappedChest);
@@ -743,6 +745,7 @@ fn chest_private_inventory_and_trap_signal_follow_the_viewer() {
     for player in [&mut a, &mut b] {
         command(&mut l, &mut w, player, P, Command::Use);
     }
+    assert_eq!(l.open_chest(&a), Some(OpenChest::Block(P)));
     assert_eq!(l.machines.signal(P), 2);
     l.machines.tick(&mut w, 1);
     assert_eq!(l.machines.signal(dust), 2);

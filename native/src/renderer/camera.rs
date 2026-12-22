@@ -19,6 +19,7 @@ pub(super) struct CameraUniform {
     box_min: [f32; 4],
     box_max: [f32; 4],
     player_offset: [f32; 4],
+    pub(super) lids: super::ChestLids,
 }
 
 // Each axis has two half-length segments at nine grid points. XOR
@@ -105,6 +106,7 @@ impl CameraUniform {
             selection,
             box_min,
             box_max,
+            lids: [[[0.; 4]; 2]; 32],
             player_offset: scene
                 .player_offset
                 .map_or([0.; 4], |p| p.extend(1.).to_array()),
@@ -188,7 +190,8 @@ mod tests {
 
     #[test]
     fn view_offsets_follow_the_shader_layout() {
-        assert_eq!(size_of::<CameraUniform>(), 256);
+        assert_eq!(offset_of!(CameraUniform, lids), 256);
+        assert_eq!(size_of::<CameraUniform>(), 1280);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
         assert_eq!(offset_of!(CameraUniform, inverse_view_proj), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);

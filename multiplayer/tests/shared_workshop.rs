@@ -138,7 +138,11 @@ async fn workshop(meta: u64, tree: Block, board: Block) -> Result<()> {
         &second_id,
     )
     .await?;
+    let watching = second.exchange(Input::default()).await?;
+    let lid = rustcraft_survival::life::OpenChest::Block([-2, y, 0]);
+    ensure!(watching.open_chests == [lid] && watching.chest.is_none());
     let visible = second.exchange(open).await?;
+    ensure!(visible.open_chests == [lid, lid]);
     ensure!(
         visible
             .chest

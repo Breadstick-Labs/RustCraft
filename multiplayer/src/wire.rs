@@ -86,13 +86,15 @@ pub const COPPER_PROTOCOL: u32 = CORAL_PROTOCOL | (1 << 10);
 
 /// Bee homes and their residents reuse the existing inscription scene.
 pub const APIARY_PROTOCOL: u32 = COPPER_PROTOCOL | (1 << 9);
+/// Public lid positions follow the existing scene, never private slots.
+pub const CHEST_PROTOCOL: u32 = APIARY_PROTOCOL | (1 << 8);
 
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        APIARY_PROTOCOL => ItemSet::Current,
+        CHEST_PROTOCOL | APIARY_PROTOCOL => ItemSet::Current,
         COPPER_PROTOCOL => ItemSet::Copper,
         CORAL_PROTOCOL => ItemSet::Coral,
         GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
@@ -127,6 +129,7 @@ pub fn supports_inscriptions(protocol: u32) -> bool {
             | CORAL_PROTOCOL
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
+            | CHEST_PROTOCOL
     )
 }
 
@@ -142,6 +145,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | CORAL_PROTOCOL
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
+            | CHEST_PROTOCOL
     )
 }
 
@@ -173,6 +177,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | CORAL_PROTOCOL
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
+            | CHEST_PROTOCOL
     )
 }
 
@@ -198,11 +203,13 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | CORAL_PROTOCOL
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
+            | CHEST_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        CHEST_PROTOCOL => Some(APIARY_PROTOCOL),
         APIARY_PROTOCOL => Some(COPPER_PROTOCOL),
         COPPER_PROTOCOL => Some(CORAL_PROTOCOL),
         CORAL_PROTOCOL => Some(GLOW_SQUID_PROTOCOL),
@@ -476,6 +483,8 @@ pub struct Frame {
     pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
+    #[serde(skip)]
+    pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
@@ -514,6 +523,17 @@ impl Frame {
         self
     }
 
+    pub fn with_chests(
+        (snapshot, lids): (GlowSnapshot, Vec<rustcraft_survival::life::OpenChest>),
+    ) -> Option<Self> {
+        let mut frame = Self::with_glow_ink(snapshot)?;
+        if lids.len() > MAX_PEERS + 1 || lids.len() > frame.peers.len() + 1 {
+            return None;
+        }
+        frame.open_chests = lids;
+        Some(frame)
+    }
+
     pub fn with_glow_ink((snapshot, glow): GlowSnapshot) -> Option<Self> {
         let mut frame = Self::with_inscriptions(snapshot)?;
         frame.furnishings.signs.receive_glow(glow).then_some(frame)
@@ -539,14 +559,16 @@ impl Frame {
         ) {
             return None;
         }
+        let valid_slots = |n| {
+            frame
+                .chest
+                .as_ref()
+                .is_some_and(|slots| slots.len() == n && slots.iter().flatten().all(|s| s.valid()))
+        };
         if matches!(
             frame.explorer.station,
             rustcraft_survival::life::Station::Hopper(_)
-                | rustcraft_survival::life::Station::HopperCart(_)
-        ) && !frame
-            .chest
-            .as_ref()
-            .is_some_and(|slots| slots.len() == 5 && slots.iter().flatten().all(|s| s.valid()))
+        ) && !valid_slots(5)
         {
             return None;
         }
@@ -560,7 +582,7 @@ impl Frame {
             let vehicle = carts.next()?;
             if id == 0
                 || carts.next().is_some()
-                || !matches!(vehicle.body, Body::Vehicle(k, yaw) if k.hopper() && yaw.is_finite())
+                || !matches!(vehicle.body, Body::Vehicle(k, yaw) if k.fixed_slots() && yaw.is_finite() && valid_slots(if k.hopper() { 5 } else { 27 }))
                 || !rustcraft_survival::life::cart_in_reach(frame.player.feet, vehicle.at)
             {
                 return None;

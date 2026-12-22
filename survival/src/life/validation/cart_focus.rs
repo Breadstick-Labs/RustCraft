@@ -73,6 +73,7 @@ fn chest_cart_receives_the_press_in_front_of_a_device() {
             for cmd in [Command::Use, Command::RepeatUse] {
                 press(&mut w, &mut l, &mut a, &p, cmd, Some(BACK));
             }
+            assert_eq!(l.open_chest(&a), Some(OpenChest::Vehicle(id)));
             let mut copy = reload(&l);
             let cargo = copy.fleet.unload(id);
             let hand = a.pack.items.belt[0].unwrap().count;
@@ -89,6 +90,9 @@ fn chest_cart_receives_the_press_in_front_of_a_device() {
             l = reload(&l);
             press(&mut w, &mut l, &mut b, &p, Command::Use, Some(BACK));
             assert_eq!(b.pack.items.belt[0], Some(Stack::one(264)));
+            assert_eq!(l.open_chest(&b), Some(OpenChest::Vehicle(id)));
+            l.time += 10;
+            assert_eq!(l.open_chest(&b), None);
             assert_eq!(l.fleet.unload(id), None);
             assert!(matches!(b.station, Station::Closed));
             record(

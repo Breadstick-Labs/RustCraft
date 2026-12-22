@@ -23,6 +23,7 @@ use std::f32::consts::TAU;
 use std::sync::mpsc::{self, SyncSender};
 use web_time::{Duration, Instant};
 
+mod chests;
 mod ink;
 
 enum Cue {
@@ -51,6 +52,7 @@ enum Cue {
     Devices(Vec<(rustcraft_voxel::machines::DeviceEvent, f32)>),
     Wildlife(wildlife::Voice),
     Freight(f32),
+    Chest(Block, bool),
 }
 struct Tone {
     cue: Cue,
@@ -79,6 +81,7 @@ fn render(t: Tone) -> Vec<f32> {
     let (pitch, noise, decay) = match t.cue {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
         Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
+        Cue::Chest(block, opening) => return chests::render(block, opening, t.gain, t.variant),
         Cue::Canopy => return canopy::render(t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
         Cue::PickBerries => (512., 0.41, 0.028),
@@ -282,6 +285,10 @@ impl Audio {
     pub fn notes(&mut self, notes: Vec<(Note, f32)>, gain: f32) {
         self.play(Cue::Notes(notes), gain);
     }
+    pub fn chest(&mut self, block: Block, opening: bool, gain: f32) {
+        self.play(Cue::Chest(block, opening), gain);
+    }
+
     pub fn click(&mut self, gain: f32) {
         self.play(Cue::Button, gain * 0.55);
     }

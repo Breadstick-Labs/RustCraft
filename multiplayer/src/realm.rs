@@ -447,6 +447,10 @@ impl<S> Simulation<S> {
         );
         elixirs.launch = p.player.launch_velocity();
         Ok(Frame {
+            open_chests: std::iter::once(&explorer)
+                .chain(observers.clone().map(|(key, _)| &self.explorers[key]))
+                .filter_map(|actor| layer.life.open_chest(actor))
+                .collect(),
             elixirs,
             brewing: layer.life.brewing_view(&explorer, p.player.feet),
             fish: layer.life.fish_view(p.player.feet, &entities),
