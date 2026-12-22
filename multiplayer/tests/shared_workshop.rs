@@ -54,8 +54,8 @@ async fn workshop(meta: u64, tree: Block, board: Block) -> Result<()> {
     }
     let chest = [-1, y, 0];
     let log = [1, y, 0];
-    map.set(chest[0], y, 0, Block::Chest);
-    map.set(-2, y, 0, Block::Chest);
+    map.set(chest[0], y, 0, Block::Chest.chest_pose(2, 2));
+    map.set(-2, y, 0, Block::Chest.chest_pose(2, 1));
     map.set(log[0], y, 0, tree);
     let course = root.path().join("workshop.rcvox");
     map.save(&course)?;

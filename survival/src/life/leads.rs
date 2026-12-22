@@ -107,7 +107,10 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Body::Young(Bee) => (Bee, 0.5),
         Body::Young(k) => (k, 0.58),
         Body::SaddledPig => (Pig, 1.),
-        Body::Vehicle(VehicleKind::Boat, _) => {
+        Body::Vehicle(
+            VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_),
+            _,
+        ) => {
             return Some((Subject::Boat(e.id), lift(e.at, 0.32)));
         }
         _ => return None,
@@ -219,7 +222,7 @@ impl Life {
                 .is_some_and(|&t| t > self.time);
             Some((subject, e.at, angry))
         } else if let Some(v) = boat {
-            if v.kind != VehicleKind::Boat {
+            if !v.kind.boat() {
                 return false;
             }
             Some((Subject::Boat(v.id), v.at, false))
@@ -311,7 +314,7 @@ impl Life {
                 positions.insert(who, e.at);
             }
         }
-        for v in self.fleet.views().filter(|v| v.kind == VehicleKind::Boat) {
+        for v in self.fleet.views().filter(|v| v.kind.boat()) {
             positions.insert(Subject::Boat(v.id), v.at);
         }
 

@@ -14,7 +14,7 @@ impl VehicleKind {
     }
 
     pub fn has_storage(self) -> bool {
-        self == Self::ChestCart || self.hopper()
+        self == Self::ChestCart || self.fixed_slots()
     }
 }
 
@@ -41,8 +41,13 @@ impl<'de> Deserialize<'de> for Fleet {
                     .chain([v.speed, v.view.yaw])
                     .all(f32::is_finite)
                 || v.rider.is_some_and(|r| {
-                    !matches!(kind, VehicleKind::Cart | VehicleKind::Boat)
-                        || r <= v.view.id
+                    !matches!(
+                        kind,
+                        VehicleKind::Cart
+                            | VehicleKind::Boat
+                            | VehicleKind::WoodBoat(_)
+                            | VehicleKind::ChestBoat(_)
+                    ) || r <= v.view.id
                         || r > next
                         || !ids.insert(r)
                 })
@@ -52,8 +57,13 @@ impl<'de> Deserialize<'de> for Fleet {
             if kind == VehicleKind::ChestCart && v.cargo.len() > CHEST_CART_SLOTS {
                 return Err(D::Error::custom("too many chest cart slots"));
             }
-            if kind.hopper()
-                && (v.cargo.len() != 5
+            if matches!(kind,VehicleKind::WoodBoat(i) if !(632..=641).contains(&i))
+                || matches!(kind,VehicleKind::ChestBoat(i) if !(621..=631).contains(&i))
+            {
+                return Err(D::Error::custom("invalid boat"));
+            }
+            if kind.fixed_slots()
+                && (v.cargo.len() != if kind.hopper() { 5 } else { 27 }
                     || v.fuel != 0
                     || v.cargo
                         .iter()
@@ -85,10 +95,26 @@ impl Fleet {
         v.cargo.as_mut_slice().try_into().ok()
     }
 
+    pub fn chest_boat_slots(&self, id: u64) -> Option<&[Raw]> {
+        Some(
+            &self
+                .crafts
+                .iter()
+                .find(|v| v.view.id == id && matches!(v.view.kind, VehicleKind::ChestBoat(_)))?
+                .cargo,
+        )
+    }
+    pub fn window_slot(&mut self, id: u64, i: usize) -> Option<&mut Raw> {
+        self.crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.view.kind.fixed_slots())?
+            .cargo
+            .get_mut(i)
+    }
     pub fn valid_hopper_cargo(&self, mut valid: impl FnMut(u16, u64, u8) -> bool) -> bool {
         self.crafts
             .iter()
-            .filter(|v| v.view.kind.hopper())
+            .filter(|v| v.view.kind.fixed_slots())
             .all(|v| {
                 v.cargo
                     .iter()

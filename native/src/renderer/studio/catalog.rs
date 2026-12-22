@@ -145,7 +145,7 @@ impl Tiles {
                 149 => Some(["Blade", "Deck", "Wood"]),
                 180 => Some(["Shoots", "Shoots", "Shoots"]),
                 181 | 238 => Some(["Side", "Top", "Base"]),
-                54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
+                54 | 61 | 62 | 86 | 91 | 95 | 239..=241 => Some(["Front", "Top", "Body"]),
                 64 | 71 | 228 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 | 228 => Some(["Lower", "Upper", "Edge"]),
                 229 if b.is_open_trapdoor() => Some(["Top", "Base", "Edge"]),

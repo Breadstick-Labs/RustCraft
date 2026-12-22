@@ -257,7 +257,7 @@ impl Life {
             Ride::Craft(ticket) => {
                 // Cart controls were sampled before the fleet tick. Boats
                 // still use the rider's look direction here.
-                let row = a.moving && self.fleet.rider_kind(ticket) == Some(VehicleKind::Boat);
+                let row = a.moving && self.fleet.rider_kind(ticket).is_some_and(|k| k.boat());
                 self.fleet.steer(ticket, aim.direction, row, self.time)
             }
             Ride::Pig(id) => {
@@ -336,7 +336,7 @@ impl Life {
                 .leaf_contact(w, self.time, &self.machines, pos, PressureBody::Player);
         }
         for v in self.fleet.views() {
-            let body = if v.kind == rustcraft_voxel::vehicles::VehicleKind::Boat {
+            let body = if v.kind.boat() {
                 PressureBody::Boat
             } else {
                 PressureBody::Cart
@@ -1063,7 +1063,7 @@ impl Life {
         if let Some(Ride::Horse(id)) = a.mount {
             self.follow_horse(id, a.owner)
         } else if let Some(Ride::Craft(ticket)) = a.mount
-            && self.fleet.rider_kind(ticket) == Some(VehicleKind::Boat)
+            && self.fleet.rider_kind(ticket).is_some_and(|k| k.boat())
         {
             self.fleet.steer(ticket, aim.direction, a.moving, self.time)
         } else {
@@ -1103,7 +1103,11 @@ impl Life {
         let hand = &mut a.pack.items.belt[aim.slot];
         let free = a.mode == crate::progress::Mode::Creative;
         match v.kind {
-            VehicleKind::Boat => {
+            VehicleKind::ChestBoat(_) if player.is_some_and(|p| p.sneaking) => {
+                a.station = Station::HopperCart(v.id);
+                a.window = Some([v.id, 0]);
+            }
+            VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_) => {
                 if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
                     a.mount = Some(Ride::Craft(ticket));
                     out.teleport = Some(seat);
@@ -1287,7 +1291,7 @@ impl Life {
             return false;
         };
         let held = hand.map_or(0, |s| s.id);
-        if held == 333 {
+        if matches!(held, 333 | 621..=641) {
             // Only launch on the surface seen by the player, never the
             // neighboring cell behind a hit or under another passenger.
             if aim.can_place
@@ -1296,7 +1300,7 @@ impl Life {
                 && rustcraft_voxel::player::surface_distance(w, h, eye, aim.direction).is_some()
                 && self
                     .fleet
-                    .launch(w, VehicleKind::Boat, h, aim.direction)
+                    .launch(w, VehicleKind::from_item(held).unwrap(), h, aim.direction)
                     .is_some()
             {
                 a.journal.use_item(held);

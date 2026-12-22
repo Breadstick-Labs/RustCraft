@@ -98,7 +98,7 @@ impl Life {
     }
 
     fn recoat(&mut self, w: &mut World, p: Cell, old: Block, next: Block) -> bool {
-        if old.launch_id() == 228 {
+        if matches!(old.launch_id(), 228 | 241) {
             self.environment.recoat(w, self.time, p, old, next)
         } else {
             self.change(w, p, next)

@@ -148,3 +148,28 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 237,Beehive,beehive,beehive,64,0,0
 238,Honey Block,honey_block,honey_block,64,0,0
 620,Honey Bottle,,honey_bottle,16,0,0
+239,Trapped Chest,trapped_chest,trapped_chest,64,0,300
+240,Ender Chest,ender_chest,ender_chest,64,0,0
+241,Copper Chest,copper_chest,copper_chest,64,0,0
+621,Oak Chest Boat,,oak_chest_boat,1,0,1200
+622,Spruce Chest Boat,,spruce_chest_boat,1,0,1200
+623,Birch Chest Boat,,birch_chest_boat,1,0,1200
+624,Jungle Chest Boat,,jungle_chest_boat,1,0,1200
+625,Acacia Chest Boat,,acacia_chest_boat,1,0,1200
+626,Dark Oak Chest Boat,,dark_oak_chest_boat,1,0,1200
+627,Mangrove Chest Boat,,mangrove_chest_boat,1,0,1200
+628,Cherry Chest Boat,,cherry_chest_boat,1,0,1200
+629,Pale Oak Chest Boat,,pale_oak_chest_boat,1,0,1200
+630,Poplar Chest Boat,,poplar_chest_boat,1,0,1200
+631,Bamboo Chest Raft,,bamboo_chest_raft,1,0,1200
+632,Spruce Boat,,spruce_boat,1,0,1200
+633,Birch Boat,,birch_boat,1,0,1200
+634,Jungle Boat,,jungle_boat,1,0,1200
+635,Acacia Boat,,acacia_boat,1,0,1200
+636,Dark Oak Boat,,dark_oak_boat,1,0,1200
+637,Mangrove Boat,,mangrove_boat,1,0,1200
+638,Cherry Boat,,cherry_boat,1,0,1200
+639,Pale Oak Boat,,pale_oak_boat,1,0,1200
+640,Poplar Boat,,poplar_boat,1,0,1200
+641,Bamboo Raft,,bamboo_raft,1,0,1200
+642,Tripwire Hook,,tripwire_hook,64,0,0

@@ -606,6 +606,11 @@ impl Stack {
                 }
                 181
                 | 238
+                | 54
+                | 95
+                | 239
+                | 240
+                | 621..=642
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
@@ -625,7 +630,7 @@ impl Stack {
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=229 | 323 | 324 | 600)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=229 | 241 | 323 | 324 | 600)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

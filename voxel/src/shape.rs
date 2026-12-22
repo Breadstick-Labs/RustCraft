@@ -547,7 +547,20 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
             shape.add(lo, hi);
         }
-        54 => shape.add([1, 0, 1], [15, 14, 15]),
+        54 | 239..=241 => {
+            let mut min = [1, 0, 1];
+            let mut max = [15, 14, 15];
+            if let Some((delta, _)) = block.chest_partner([0; 3]) {
+                for axis in [0, 2] {
+                    match delta[axis] {
+                        1 => max[axis] = 16,
+                        -1 => min[axis] = 0,
+                        _ => {}
+                    }
+                }
+            }
+            shape.add(min, max);
+        }
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         180 => shape.add([0, 0, 0], [16, block.carrot_age().unwrap() + 2, 16]),
         64 | 71 | 228 => {

@@ -664,3 +664,121 @@ fn sign_limits_reject_invalid_rows_and_text_without_creating_records() {
     assert!(marks.set_sign(&mut w, P, 2, b"a\0ignored"));
     assert_eq!(marks.signs[&P][2], "a");
 }
+
+#[test]
+fn chest_rows_keep_independent_pairs_facing_and_drops() {
+    for id in [54, 239, 241] {
+        for (look, step) in [
+            ([0., 0., -1.], [1, 0, 0]),
+            ([1., 0., 0.], [0, 0, 1]),
+            ([0., 0., 1.], [-1, 0, 0]),
+            ([-1., 0., 0.], [0, 0, -1]),
+        ] {
+            let (mut l, mut w, mut a) = (Life::default(), World::new(1), Explorer::default());
+            let row = [0, 1, 2, 3].map(|n| [15 + n * step[0], 115, 4 + n * step[2]]);
+            for p in row {
+                let below = [p[0], 114, p[2]];
+                w.set(below[0], 114, below[2], Block::Stone);
+                a.pack.items.belt[0] = Some(Stack::one(id));
+                let mut ray = aim(p);
+                ray.direction = look;
+                ray.hit = Some((below, p));
+                assert_eq!(
+                    l.act(&mut w, &mut a, ray, false, Some(Command::Use))
+                        .changed,
+                    Some(p)
+                );
+                assert_eq!(at(&mut w, p).chest_front(), look.map(|x| -x as i32));
+            }
+            reload(&mut l, &mut w);
+            for i in [0, 2] {
+                let p = row[i];
+                let q = row[i + 1];
+                assert_eq!(at(&mut w, p).chest_partner(p), Some((q, at(&mut w, q))));
+                assert!(l.open_storage(&mut w, q));
+                assert_eq!(l.chest_view(q).unwrap(), vec![None; 54]);
+                *l.storage_slot(q, 27).unwrap() = Some(DIAMONDS);
+                assert_eq!(l.chest_view(p).unwrap()[27], Some(DIAMONDS));
+            }
+            assert!(l.change(&mut w, row[0], Block::Air));
+            assert_eq!(at(&mut w, row[1]).chest_side(), 0);
+            assert!(l.open_storage(&mut w, row[1]));
+            assert_eq!(l.chest_view(row[1]).unwrap()[0], Some(DIAMONDS));
+            assert_eq!(l.chest_view(row[2]).unwrap().len(), 54);
+        }
+    }
+}
+
+#[test]
+fn chest_private_inventory_and_trap_signal_follow_the_viewer() {
+    let (mut l, mut w, mut a, mut b) = (
+        Life::default(),
+        World::new(1),
+        Explorer::default(),
+        Explorer::default(),
+    );
+    for p in [P, Q] {
+        place(&mut l, &mut w, p, Block::EnderChest);
+    }
+    a.pack.cursor = Some(DIAMONDS);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    command(
+        &mut l,
+        &mut w,
+        &mut a,
+        P,
+        Command::Click(Slot::Chest(0), false),
+    );
+    l.close(&mut a, aim(P).feet);
+    a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+    command(&mut l, &mut w, &mut a, Q, Command::Use);
+    command(&mut l, &mut w, &mut b, Q, Command::Use);
+    assert_eq!(l.viewer_storage(&a).unwrap()[0], Some(DIAMONDS));
+    assert_eq!(l.viewer_storage(&b).unwrap()[0], None);
+    l.close(&mut a, aim(Q).feet);
+    l.close(&mut b, aim(Q).feet);
+    place(&mut l, &mut w, P, Block::TrappedChest);
+    let dust = [15, 115, 5];
+    place(&mut l, &mut w, dust, Block::RedstoneWire);
+    for player in [&mut a, &mut b] {
+        command(&mut l, &mut w, player, P, Command::Use);
+    }
+    assert_eq!(l.machines.signal(P), 2);
+    l.machines.tick(&mut w, 1);
+    assert_eq!(l.machines.signal(dust), 2);
+    l.close(&mut a, aim(P).feet);
+    assert_eq!(l.machines.signal(P), 1);
+    l.close(&mut b, aim(P).feet);
+    assert_eq!(l.machines.signal(P), 0);
+}
+
+#[test]
+fn copper_chest_recoating_preserves_both_halves_and_cargo() {
+    let (mut l, mut w) = (Life::default(), World::new(1));
+    let first = Block::CopperChest.chest_pose(2, 1);
+    place(&mut l, &mut w, P, first);
+    place(&mut l, &mut w, Q, first.chest_partner(P).unwrap().1);
+    assert!(l.open_storage(&mut w, P));
+    *l.storage_slot(Q, 53).unwrap() = Some(DIAMONDS);
+    for meta in [1, 2, 3, 7, 3, 2, 6, 2, 1, 5, 1, 0, 4, 0] {
+        let old = at(&mut w, P);
+        let finish = Block::from_item(241, meta).unwrap().patina().unwrap();
+        let next = old.with_patina(finish).unwrap();
+        assert!(l.environment.recoat(&mut w, l.time, P, old, next));
+        reload(&mut l, &mut w);
+        assert_eq!(at(&mut w, Q).patina(), Some(finish));
+        assert!(l.open_storage(&mut w, Q));
+        assert_eq!(l.chest_view(P).unwrap()[53], Some(DIAMONDS));
+    }
+}
+
+#[test]
+fn locked_chest_is_a_decorative_block_without_shared_storage() {
+    let (mut l, mut w, mut a) = (Life::default(), World::new(1), Explorer::default());
+    place(&mut l, &mut w, P, Block::LockedChest);
+    reload(&mut l, &mut w);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(at(&mut w, P), Block::LockedChest);
+    assert!(matches!(a.station, Station::Closed));
+    assert!(l.chest_view(P).is_none());
+}

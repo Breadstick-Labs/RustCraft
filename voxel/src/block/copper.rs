@@ -126,6 +126,7 @@ impl Block {
             224 => self.slab().unwrap().meta,
             225 => self.stair().unwrap().meta(),
             226 | 227 => self.lattice_finish().unwrap(),
+            241 => self.chest_finish(),
             228 | 229 => self.copper_fixture().unwrap().finish,
             _ => return None,
         };
@@ -139,6 +140,12 @@ impl Block {
             return None;
         }
         let index = finish.stage + 4 * u8::from(finish.waxed);
+        if self.launch_id() == 241 {
+            return Some(
+                Self::from_item(241, index.into())?
+                    .chest_pose(self.chest_turn(), self.chest_side()),
+            );
+        }
         if self.launch_id() == 221 {
             return Some(self.rod_with_finish(index));
         }

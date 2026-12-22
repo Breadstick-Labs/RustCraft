@@ -294,9 +294,11 @@ pub fn device(
 pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
     use std::sync::OnceLock;
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Vec<Vertex>>; 5] = [const { OnceLock::new() }; 5];
+    static MODELS: [OnceLock<Vec<Vertex>>; 26] = [const { OnceLock::new() }; 26];
     let index = match kind {
         Kind::Boat => 0,
+        Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
+        Kind::ChestBoat(id) => 5 + usize::from(id.saturating_sub(621).min(10)),
         Kind::Cart => 1,
         Kind::ChestCart => 2,
         Kind::FurnaceCart => 3,
@@ -319,18 +321,40 @@ pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
 
 pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     match kind {
+        Kind::ChestBoat(_) => Some((Block::Chest, [0.52, 0.45, 0.49])),
         Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
         Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
         Kind::HopperCart { .. } => Some((Block::Hopper, [0.75, 0.58, 0.75])),
-        Kind::Boat | Kind::Cart => None,
+        Kind::Boat | Kind::WoodBoat(_) | Kind::Cart => None,
     }
 }
 
 fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
     let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
-    if kind == Kind::Boat {
-        let hull = [0.62, 0.36, 0.18];
+    if kind.boat() {
+        let hull = if let Kind::WoodBoat(id) = kind {
+            crate::item_art::chest_wood(id.saturating_sub(10)).map(|v| v as f32 / 255.)
+        } else if let Kind::ChestBoat(id) = kind {
+            crate::item_art::chest_wood(id).map(|v| v as f32 / 255.)
+        } else {
+            [0.62, 0.36, 0.18]
+        };
         let keel = [0.39, 0.215, 0.13];
+        if matches!(kind, Kind::WoodBoat(641) | Kind::ChestBoat(631)) {
+            for i in -3..=3 {
+                let shade = if i % 2 == 0 { 1.0 } else { 0.86 };
+                part(
+                    [i as f32 / 7., 0.08, 0.],
+                    [0.069, 0.08, 0.8],
+                    hull.map(|v| v * shade),
+                );
+            }
+            for z in [-0.55, 0.55] {
+                part([0., 0.164, z], [0.5, 0.012, 0.035], keel);
+            }
+            load_cargo(mesh, kind);
+            return;
+        }
         let rail = [0.83, 0.57, 0.29];
         // The keel doubles as the lower plank on both ends, inset just
         // below the honey-colored course so the seam catches light.
@@ -360,6 +384,9 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         paddle(0.467, [0.069, 0.037, 0.038], keel);
         paddle(-0.302, [0.055, 0.035, 0.036], keel);
         paddle(-0.417, [0.09, 0.026, 0.121], [0.98, 0.75, 0.43]);
+        if matches!(kind, Kind::ChestBoat(_)) {
+            load_cargo(mesh, kind);
+        }
         return;
     }
 
@@ -398,6 +425,9 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         }
     }
 
+    load_cargo(mesh, kind);
+}
+fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
     // Fit the real block and its selected texture pack to the old cargo box.
     let Some((block, dimensions)) = cargo(kind) else {
         return;
@@ -421,7 +451,12 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
     });
     let stretch = glam::Vec3::from(dimensions) * 0.5 / extent;
     for v in load {
-        v.pos = (glam::Vec3::Y * 0.36 + glam::Vec3::from(v.pos) * stretch).to_array();
+        v.pos = ((if kind.boat() {
+            glam::vec3(0., 0.40, -0.39)
+        } else {
+            glam::Vec3::Y * 0.36
+        }) + glam::Vec3::from(v.pos) * stretch)
+            .to_array();
     }
 }
 
@@ -434,6 +469,8 @@ mod tests {
         use glam::Vec3;
         for (kind, height, length, tile) in [
             (Kind::Boat, 0.4, 0.8, None),
+            (Kind::ChestBoat(621), 0.625, 0.8, None),
+            (Kind::ChestBoat(631), 0.625, 0.8, None),
             (Kind::Cart, 0.4, 0.49, None),
             (Kind::ChestCart, 0.61, 0.49, Some(54 * 3)),
             (Kind::FurnaceCart, 0.62, 0.49, Some(61 * 3)),

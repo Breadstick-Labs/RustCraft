@@ -213,6 +213,7 @@ pub(super) fn panel(
         Station::Enchant(_) => "Enchanting table",
         Station::Chest(_) => "Chest",
         Station::Hopper(_) => "Item Hopper",
+        Station::HopperCart(_) if chest.is_some_and(|s| s.len() == 27) => "Chest boat",
         Station::HopperCart(_) => "Minecart with Hopper",
         Station::Pack => "Inventory",
         Station::Horse(_) => "Horse gear",

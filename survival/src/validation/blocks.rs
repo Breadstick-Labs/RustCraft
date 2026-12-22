@@ -21,6 +21,7 @@ fn tool(id: u16) -> u16 {
         | 47
         | 53
         | 54
+        | 239
         | 58
         | 63..=65
         | 68
@@ -385,6 +386,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         99 => 39,
                         100 => 40,
                         103 => 360,
+                        240 => 49,
                         _ => placement::pick(b).expect("placeable inventory form").id,
                     };
                     let variant = if id == 21 {
@@ -397,6 +399,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(drops.len(), 1, "{b:?} {drops:?}");
                     assert_eq!((drops[0].id, drops[0].meta), (item, variant), "{b:?}");
                     let range = match id {
+                        240 => 8..=8,
                         21 => 4..=9,
                         218 if item == 604 => 2..=5,
                         _ if b.is_double_slab() => 2..=2,

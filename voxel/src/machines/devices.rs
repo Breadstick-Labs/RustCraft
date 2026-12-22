@@ -164,6 +164,7 @@ impl Machines {
                 .get(&p)
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && !b.is_hall_fixture()
+            && !b.is_chest()
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237
@@ -172,7 +173,6 @@ impl Machines {
                 b,
                 Block::Obsidian
                     | Block::Bedrock
-                    | Block::Chest
                     | Block::NoteBlock
                     | Block::Jukebox
                     | Block::EnchantingTable

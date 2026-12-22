@@ -14,6 +14,12 @@ fn decode((id, meta, count): Cargo) -> Option<Stack> {
 }
 
 impl Life {
+    pub(in crate::life) fn freight_view(&self, id: u64) -> Option<Vec<Option<Stack>>> {
+        if let Some(slots) = self.fleet.chest_boat_slots(id) {
+            return Some(slots.iter().copied().map(decode).collect());
+        }
+        self.cart_slots(id).map(|s| s.to_vec())
+    }
     pub(in crate::life) fn cart_slots(&self, id: u64) -> Option<Slots> {
         Some(self.fleet.hopper_cargo(id)?.map(decode))
     }
@@ -24,7 +30,7 @@ impl Life {
         i: u8,
         edit: impl FnOnce(&mut Option<Stack>) -> R,
     ) -> Option<R> {
-        let slot = self.fleet.hopper_cargo_mut(id)?.get_mut(usize::from(i))?;
+        let slot = self.fleet.window_slot(id, usize::from(i))?;
         let mut value = decode(*slot);
         let result = edit(&mut value);
         *slot = encode(value);

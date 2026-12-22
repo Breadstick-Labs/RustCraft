@@ -331,8 +331,7 @@ impl Realm {
             let actor = self.explorers.entry(*id).or_default();
             let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
             if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
-                && life.fleet.rider_kind(ticket)
-                    == Some(rustcraft_voxel::vehicles::VehicleKind::Boat)
+                && life.fleet.rider_kind(ticket).is_some_and(|k| k.boat())
             {
                 life.fleet.dismount(ticket);
                 actor.mount = None;
@@ -767,7 +766,7 @@ impl Realm {
                 notes.reverse();
                 notes
             },
-            chest: layer.life.storage_view(&explorer.station),
+            chest: layer.life.viewer_storage(&explorer),
             weather: layer.life.environment.weather,
             lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),

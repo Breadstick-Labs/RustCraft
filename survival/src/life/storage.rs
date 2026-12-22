@@ -108,6 +108,7 @@ fn pair(p: Cell, mate: Option<Cell>) -> [Option<Cell>; 2] {
 pub(super) struct Windows {
     next: u64,
     ids: BTreeMap<Cell, u64>,
+    pairs: BTreeMap<Cell, [Option<Cell>; 2]>,
 }
 
 impl Windows {
@@ -163,6 +164,17 @@ impl Life {
     // Automation reaches covered chests. Check the other half using
     // resident terrain and saved ownership without generating a column.
     pub(super) fn hopper_chest(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
+        let block = w.loaded_block(p)?;
+        if block != Block::Chest {
+            if !block.is_chest() || block.launch_id() == 240 {
+                return None;
+            }
+            let cells = explicit_pair(p, block, |q| w.loaded_block(q))?;
+            for cell in cells.into_iter().flatten() {
+                self.prepare_storage(w, cell);
+            }
+            return Some(cells);
+        }
         let neighbor = |q| match w.loaded_block(q) {
             Some(b) => Some(b == Block::Chest),
             None if w.edited_block(q) == Some(Block::Chest)
@@ -187,13 +199,27 @@ impl Life {
         }
         let halves = pair(p, mate);
         for q in halves.into_iter().flatten() {
+            self.windows.pairs.insert(q, halves);
             self.prepare_storage(w, q);
         }
         Some(halves)
     }
 
-    fn accessible_halves(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
-        if at(w, p) != Block::Chest {
+    pub(super) fn accessible_halves(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+    ) -> Option<[Option<Cell>; 2]> {
+        let block = at(w, p);
+        if block.is_chest() && block != Block::Chest {
+            let cells = explicit_pair(p, block, |q| Some(at(w, q)))?;
+            return (!cells
+                .into_iter()
+                .flatten()
+                .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z))))
+            .then_some(cells);
+        }
+        if block != Block::Chest {
             self.reconcile_cell(w, p);
             return None;
         }
@@ -204,7 +230,7 @@ impl Life {
                     return None;
                 }
                 mate = Some(n);
-            } else if self.environment.chests.contains_key(&n) {
+            } else if !at(w, n).is_chest() && self.environment.chests.contains_key(&n) {
                 self.reconcile_cell(w, n);
             }
         }
@@ -224,6 +250,9 @@ impl Life {
             }
         }
         let cells = pair(p, mate);
+        for cell in cells.into_iter().flatten() {
+            self.windows.pairs.insert(cell, cells);
+        }
         if cells
             .into_iter()
             .flatten()
@@ -239,16 +268,18 @@ impl Life {
             return false;
         };
         for cell in cells.into_iter().flatten() {
+            self.windows.pairs.insert(cell, cells);
             self.prepare_storage(w, cell);
         }
         true
     }
 
-    fn halves(&self, p: Cell) -> [Option<Cell>; 2] {
-        let mate = adjacent(p)
-            .into_iter()
-            .find(|n| self.environment.chests.contains_key(n));
-        pair(p, mate)
+    pub(super) fn halves(&self, p: Cell) -> [Option<Cell>; 2] {
+        self.windows
+            .pairs
+            .get(&p)
+            .copied()
+            .unwrap_or([Some(p), None])
     }
 
     // Bind only on a fresh Use or placement. A checkpoint can restore
@@ -292,7 +323,7 @@ impl Life {
                     && self
                         .fleet
                         .views()
-                        .any(|v| v.id == id && v.kind.hopper() && cart_in_reach(feet, v.at))
+                        .any(|v| v.id == id && v.kind.fixed_slots() && cart_in_reach(feet, v.at))
             }
             Station::Stonecutter(p) => {
                 actor.item_set.allows(Stack::one(149))
@@ -330,8 +361,15 @@ impl Life {
                     && self.hopper(p).is_some()
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
+            Station::Chest(p) if actor.personal => {
+                near(p)
+                    && at(w, p).launch_id() == 240
+                    && self.accessible_halves(w, p).is_some()
+                    && self.valid_window(actor, [Some(p), None])
+            }
             Station::Chest(p) => {
                 near(p)
+                    && at(w, p).launch_id() != 240
                     && self.accessible_halves(w, p).is_some_and(|cells| {
                         self.chest(p).is_some()
                             && self.halves(p) == cells
@@ -388,12 +426,18 @@ impl Life {
             }
     }
 
+    pub fn viewer_storage(&self, actor: &Explorer) -> Option<Vec<Option<Stack>>> {
+        if actor.personal && matches!(actor.station, Station::Chest(_)) {
+            return Some(actor.ender.to_vec());
+        }
+        self.storage_view(&actor.station)
+    }
     /// Only the active window's inventory goes to the local HUD or peer.
     pub fn storage_view(&self, window: &Station) -> Option<Vec<Option<Stack>>> {
         match *window {
             Station::Chest(p) => self.chest_view(p),
             Station::Hopper(p) => self.hopper(p).map(|slots| slots.to_vec()),
-            Station::HopperCart(id) => self.cart_slots(id).map(|slots| slots.to_vec()),
+            Station::HopperCart(id) => self.freight_view(id),
             _ => None,
         }
     }
@@ -417,15 +461,40 @@ impl Life {
             .get_mut(usize::from(i % 27))
     }
 
-    pub(super) fn can_pair(w: &mut World, p: Cell) -> bool {
-        let mut mates = adjacent(p)
-            .into_iter()
-            .filter(|&n| at(w, n) == Block::Chest);
-        let Some(mate) = mates.next() else {
-            return true;
-        };
-        mates.next().is_none() && adjacent(mate).into_iter().all(|n| at(w, n) != Block::Chest)
+    pub(super) fn join_chest(&mut self, w: &mut World, p: Cell, b: Block) {
+        for side in [1, 2] {
+            let half = b.chest_pose(b.chest_turn(), side);
+            let (q, mate) = half.chest_partner(p).unwrap();
+            let neighbor = at(w, q);
+            if neighbor == b
+                || (neighbor == Block::Chest
+                    && b.launch_id() == 54
+                    && adjacent(q).into_iter().all(|r| at(w, r) != Block::Chest))
+            {
+                if self.change(w, q, mate) && !self.change(w, p, half) {
+                    self.change(w, q, neighbor);
+                }
+                break;
+            }
+        }
     }
+}
+
+fn explicit_pair(
+    p: Cell,
+    b: Block,
+    mut get: impl FnMut(Cell) -> Option<Block>,
+) -> Option<[Option<Cell>; 2]> {
+    if let Some((q, expected)) = b.chest_partner(p)
+        && get(q)? == expected
+    {
+        return Some(if b.chest_side() == 1 {
+            [Some(p), Some(q)]
+        } else {
+            [Some(q), Some(p)]
+        });
+    }
+    Some([Some(p), None])
 }
 
 #[cfg(test)]

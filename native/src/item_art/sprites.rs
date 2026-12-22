@@ -43,6 +43,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
         602 => 736,
+        621..=642 => 918 + u32::from(s.id - 621),
         620 => 917, // The honey bottle follows the bee egg.
         603..=606 => 784 + u32::from(s.id - 603),
         228 if s.meta < 8 => 788 + s.meta as u32 % 4,
@@ -480,6 +481,42 @@ fn draw(c: &mut Sprite, s: Stack) {
         331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
         333 => fittings::boat(c),
+        632..=641 => {
+            fittings::boat(c);
+            c.line(
+                [3., 10.],
+                [12., 6.],
+                1.8,
+                crate::item_art::chest_wood(id - 10),
+            );
+        }
+        642 => {
+            c.rect([2., 6.], [7., 14.], [130, 73, 34]);
+            c.line([5., 9.], [11., 4.], 2., [179, 175, 171]);
+            c.circle([11., 4.], 2., [211, 210, 197]);
+            c.circle([11., 4.], 1., [52, 43, 35]);
+        }
+        621..=631 => {
+            fittings::boat(c);
+            c.stamp(
+                [4, 1],
+                &[
+                    b"00000000",
+                    b"01111110",
+                    b"02222220",
+                    b"00033000",
+                    b"01133110",
+                    b"01111110",
+                    b"00000000",
+                ],
+                &[
+                    [49, 29, 18],
+                    crate::item_art::chest_wood(id),
+                    [211, 141, 64],
+                    [255, 225, 145],
+                ],
+            );
+        }
         334 => fittings::leather(c),
         336 => materials::brick(c),
         405 => c.stamp(

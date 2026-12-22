@@ -819,3 +819,33 @@ AP001,shaped,3,3,237:0:1,Beehive,5:-1:1 | 5:-1:1 | 5:-1:1 / 603:0:1 | 603:0:1 | 
 AP002,shaped,2,2,238:0:1,Honey Block,620:0:1 | 620:0:1 / 620:0:1 | 620:0:1,Honey Bottle | Honey Bottle / Honey Bottle | Honey Bottle
 AP003,shapeless,,,620:0:4,Honey Bottle,374:0:1 + 374:0:1 + 374:0:1 + 374:0:1 + 238:0:1,Glass Bottle + Glass Bottle + Glass Bottle + Glass Bottle + Honey Block
 AP004,shaped,1,1,353:0:3,Sugar,620:0:1,Honey Bottle
+CH004,shapeless,,,241:4:1,Waxed Copper Chest,241:0:1 + 603:0:1,Copper Chest + Honeycomb
+CH005,shapeless,,,241:5:1,Waxed Exposed Copper Chest,241:1:1 + 603:0:1,Copper Chest + Honeycomb
+CH006,shapeless,,,241:6:1,Waxed Weathered Copper Chest,241:2:1 + 603:0:1,Copper Chest + Honeycomb
+CH007,shapeless,,,241:7:1,Waxed Oxidized Copper Chest,241:3:1 + 603:0:1,Copper Chest + Honeycomb
+CH010,shapeless,,,621:0:1,Oak Chest Boat,333:0:1 + 54:0:1,Boat + Chest
+CH011,shapeless,,,622:0:1,Spruce Chest Boat,632:0:1 + 54:0:1,Spruce Boat + Chest
+CH012,shapeless,,,623:0:1,Birch Chest Boat,633:0:1 + 54:0:1,Birch Boat + Chest
+CH013,shapeless,,,624:0:1,Jungle Chest Boat,634:0:1 + 54:0:1,Jungle Boat + Chest
+CH014,shapeless,,,625:0:1,Acacia Chest Boat,635:0:1 + 54:0:1,Acacia Boat + Chest
+CH015,shapeless,,,626:0:1,Dark Oak Chest Boat,636:0:1 + 54:0:1,Dark Oak Boat + Chest
+CH016,shapeless,,,627:0:1,Mangrove Chest Boat,637:0:1 + 54:0:1,Mangrove Boat + Chest
+CH017,shapeless,,,628:0:1,Cherry Chest Boat,638:0:1 + 54:0:1,Cherry Boat + Chest
+CH018,shapeless,,,629:0:1,Pale Oak Chest Boat,639:0:1 + 54:0:1,Pale Oak Boat + Chest
+CH019,shapeless,,,630:0:1,Poplar Chest Boat,640:0:1 + 54:0:1,Poplar Boat + Chest
+CH020,shapeless,,,631:0:1,Bamboo Chest Raft,641:0:1 + 54:0:1,Bamboo Raft + Chest
+CH001,shapeless,,,239:0:1,Trapped Chest,54:0:1 + 642:0:1,Chest + Tripwire Hook
+CH002,shaped,3,3,240:0:1,Ender Chest,49:0:1 | 49:0:1 | 49:0:1 / 49:0:1 | 381:0:1 | 49:0:1 / 49:0:1 | 49:0:1 | 49:0:1,Obsidian | Obsidian | Obsidian / Obsidian | Eye of Ender | Obsidian / Obsidian | Obsidian | Obsidian
+CH003,shaped,3,3,241:0:1,Copper Chest,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 54:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Chest | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+C082,shaped,3,2,333:0:1,Oak Boat,5:0:1 | - | 5:0:1 / 5:0:1 | 5:0:1 | 5:0:1,Oak Planks | _ | Oak Planks / Oak Planks | Oak Planks | Oak Planks
+CH021,shaped,3,2,632:0:1,Spruce Boat,5:1:1 | - | 5:1:1 / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | _ | Spruce Planks / Spruce Planks | Spruce Planks | Spruce Planks
+CH022,shaped,3,2,633:0:1,Birch Boat,5:2:1 | - | 5:2:1 / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | _ | Birch Planks / Birch Planks | Birch Planks | Birch Planks
+CH023,shaped,3,2,634:0:1,Jungle Boat,5:3:1 | - | 5:3:1 / 5:3:1 | 5:3:1 | 5:3:1,Jungle Planks | _ | Jungle Planks / Jungle Planks | Jungle Planks | Jungle Planks
+CH024,shaped,3,2,635:0:1,Acacia Boat,5:4:1 | - | 5:4:1 / 5:4:1 | 5:4:1 | 5:4:1,Acacia Planks | _ | Acacia Planks / Acacia Planks | Acacia Planks | Acacia Planks
+CH025,shaped,3,2,636:0:1,Dark Oak Boat,5:5:1 | - | 5:5:1 / 5:5:1 | 5:5:1 | 5:5:1,Dark Oak Planks | _ | Dark Oak Planks / Dark Oak Planks | Dark Oak Planks | Dark Oak Planks
+CH026,shaped,3,2,637:0:1,Mangrove Boat,5:6:1 | - | 5:6:1 / 5:6:1 | 5:6:1 | 5:6:1,Mangrove Planks | _ | Mangrove Planks / Mangrove Planks | Mangrove Planks | Mangrove Planks
+CH027,shaped,3,2,638:0:1,Cherry Boat,5:7:1 | - | 5:7:1 / 5:7:1 | 5:7:1 | 5:7:1,Cherry Planks | _ | Cherry Planks / Cherry Planks | Cherry Planks | Cherry Planks
+CH028,shaped,3,2,639:0:1,Pale Oak Boat,5:8:1 | - | 5:8:1 / 5:8:1 | 5:8:1 | 5:8:1,Pale Oak Planks | _ | Pale Oak Planks / Pale Oak Planks | Pale Oak Planks | Pale Oak Planks
+CH029,shaped,3,2,640:0:1,Poplar Boat,5:9:1 | - | 5:9:1 / 5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | _ | Poplar Planks / Poplar Planks | Poplar Planks | Poplar Planks
+CH030,shaped,3,2,641:0:1,Bamboo Raft,5:12:1 | - | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | _ | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks
+CH031,shaped,1,3,642:0:2,Tripwire Hook,265:0:1 / 280:0:1 / 5:-1:1,Iron Ingot / Stick / Planks

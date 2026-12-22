@@ -5,6 +5,7 @@
 pub(crate) mod apiary;
 mod building;
 pub(crate) mod canopy;
+pub(crate) mod chests;
 pub(crate) mod concrete;
 pub(crate) mod copper;
 mod currents;
@@ -308,7 +309,8 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
                 + lush::HEIGHT
                 + 16
                 + reef::HEIGHT
-                + copper::HEIGHT,
+                + copper::HEIGHT
+                + chests::HEIGHT,
         ),
         mip_level_count: 1,
         sample_count: 1,
@@ -391,6 +393,7 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
             copper::sheet(pixels),
         ),
         (apiary::TOP - HEIGHT, apiary::row(pixels)),
+        (chests::TOP - HEIGHT, chests::sheet(pixels)),
     ] {
         let mut destination = texture.as_image_copy();
         destination.origin.y = HEIGHT + offset;
