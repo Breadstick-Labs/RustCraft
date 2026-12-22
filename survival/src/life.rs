@@ -1114,6 +1114,9 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        // A selection that no longer holds the rod ends its cast here,
+        // before drops can land a fresh rod in the empty slot this tick.
+        self.reel_in_if_not_holding_rod(a, player.slot);
         self.ice_damage(w, a, player.feet, Some(player));
         self.tick_motion(w, a, player.feet, moving, player.take_descent());
     }
@@ -1425,6 +1428,10 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        // Direct act()/act_from() callers skip the actor-tick guard; recheck
+        // the hand so a selection that moved off the rod cannot keep or
+        // regain a cast, while a rod-for-rod swap keeps the same cast.
+        self.reel_in_if_not_holding_rod(a, aim.slot);
         if let Some(Ride::Craft(ticket)) = a.mount
             && let Some(exit) = self.fleet.eject_cart(w, ticket)
         {
@@ -1444,6 +1451,9 @@ impl Life {
             None
         };
         let mut result = self.resolve_action(w, a, aim, mining, cmd, player);
+        // A toss or transfer during the action can empty the selected slot;
+        // reel in within the same tick so no stale frame keeps the line.
+        self.reel_in_if_not_holding_rod(a, aim.slot);
         if cmd.is_some()
             && let Station::Brew(pos) = a.station
             && let Some(stand) = &a.gear.stand
@@ -1464,6 +1474,21 @@ impl Life {
             result.teleport = self.follow_horse(id, a.owner);
         }
         result
+    }
+
+    /// Remove this angler's cast line when the selected slot is not holding
+    /// a rod, so unequipping, tossing or transferring the rod ends the cast
+    /// with no wear or reward while a rod-for-rod swap keeps it. The actor
+    /// tick runs this before drops can refill the empty slot; the early
+    /// return keeps the common no-line path free of keyed map lookups.
+    fn reel_in_if_not_holding_rod(&mut self, a: &Explorer, slot: usize) {
+        if self.furnishings.lines.is_empty() {
+            return;
+        }
+        let held = a.pack.items.belt.get(slot).copied().flatten();
+        if held.is_none_or(|s| s.id != 346) {
+            self.furnishings.lines.remove(&a.owner);
+        }
     }
 
     fn resolve_action(

@@ -1,7 +1,11 @@
 //! The host advances the clock before processing Use. Each accepted catch
 //! starts as a regular pickup where the angler stands.
 use super::*;
-use rustcraft_survival::{Stack, environment::Weather, life::Body};
+use rustcraft_survival::{
+    Stack,
+    environment::Weather,
+    life::{Body, Point},
+};
 use rustcraft_voxel::Block;
 use std::path::Path;
 
@@ -58,6 +62,17 @@ fn press(r: &mut Realm, id: Id, input: Input) -> Result<()> {
     Ok(())
 }
 
+fn select(r: &mut Realm, id: Id, slot: u8) -> Result<()> {
+    press(
+        r,
+        id,
+        Input {
+            slot,
+            ..Default::default()
+        },
+    )
+}
+
 fn reel(r: &mut Realm) -> Result<()> {
     press(
         r,
@@ -80,8 +95,12 @@ fn frames(r: &Realm) -> Result<[Frame; 2]> {
     assert_eq!(a.simulation_clock, b.simulation_clock);
     assert_eq!(a.weather, Weather::Clear);
     assert_eq!(b.weather, Weather::Clear);
-    assert_eq!(b.peers[0].held, a.explorer.pack.items.belt[0]);
-    assert_eq!(a.peers[0].held, b.explorer.pack.items.belt[0]);
+    // A moved selection projects the held item from the live slot, not slot
+    // zero; the default-slot cases still compare against belt[0].
+    let a_slot = r.online[&ANGLER].player.slot;
+    let b_slot = r.online[&VIEWER].player.slot;
+    assert_eq!(b.peers[0].held, a.explorer.pack.items.belt[a_slot]);
+    assert_eq!(a.peers[0].held, b.explorer.pack.items.belt[b_slot]);
     assert_ne!(a.explorer.owner, b.explorer.owner);
     Ok([a, b])
 }
@@ -107,6 +126,25 @@ fn line(r: &Realm) -> Result<u64> {
         );
     }
     Ok(first.nibble)
+}
+
+/// The (cast, nibble, float) identity of the angler's and the viewer's
+/// lines as both clients project them. The two frames must agree on the
+/// same set, and a reeled-in line stays absent from both.
+fn projected(r: &Realm) -> Result<[Option<(u64, u64, Point)>; 2]> {
+    let owner = r.explorers[&ANGLER].owner;
+    let seen = r.explorers[&VIEWER].owner;
+    let read = |f: &Frame| {
+        [owner, seen].map(|key| {
+            f.furnishings
+                .lines
+                .get(&key)
+                .map(|l| (l.cast, l.nibble, l.float))
+        })
+    };
+    let pair = frames(r)?;
+    assert_eq!(read(&pair[0]), read(&pair[1]));
+    Ok(read(&pair[0]))
 }
 
 fn catch(s: Stack) -> bool {
@@ -326,5 +364,176 @@ fn both_clients_see_one_catch_only_inside_the_bite_window() -> Result<()> {
             check(&r, caught, None, counts)?;
         }
     }
+    Ok(())
+}
+
+#[test]
+fn unequipping_the_selected_rod_reels_the_line_in_without_reward() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = open(dir.path())?;
+    dock(&mut r, false);
+    reel(&mut r)?;
+    line(&r)?;
+    let owner = r.explorers[&ANGLER].owner;
+    let first = r.layers[&Dimension::Overworld].life.furnishings.lines[&owner];
+    let first_id = (first.cast, first.nibble, first.float);
+
+    // The viewer casts a real line beside the dock; a synthetic float
+    // outside the water column would not survive the tick's water check.
+    r.online
+        .get_mut(&VIEWER)
+        .unwrap()
+        .player
+        .relocate([1.5, 116., 0.5]);
+    r.explorers.get_mut(&VIEWER).unwrap().pack.items.belt[0] = Some(Stack::one(346));
+    press(
+        &mut r,
+        VIEWER,
+        Input {
+            command: Some(Command::Use),
+            pitch: -0.55,
+            ..Default::default()
+        },
+    )?;
+    let seen = r.explorers[&VIEWER].owner;
+    let viewer = r.layers[&Dimension::Overworld].life.furnishings.lines[&seen];
+    assert_eq!(viewer.float[1].floor(), 115.);
+    let viewer_id = (viewer.cast, viewer.nibble, viewer.float);
+    assert_eq!(projected(&r)?, [Some(first_id), Some(viewer_id)]);
+
+    // Selecting an empty slot reels the cast in; the viewer keeps theirs,
+    // the rod stays undamaged and nothing swims into either pack.
+    select(&mut r, ANGLER, 1)?;
+    assert_eq!(projected(&r)?, [None, Some(viewer_id)]);
+    assert_eq!(
+        r.explorers[&ANGLER].pack.items.belt[0],
+        Some(Stack::one(346))
+    );
+    let pair = frames(&r)?;
+    assert_eq!(pair.each_ref().map(fish), [0, 0]);
+    for f in &pair {
+        assert!(f.entities.iter().all(|e| !matches!(e.body, Body::Drop(_))));
+    }
+
+    // Re-equipping alone does not restore the lost line.
+    select(&mut r, ANGLER, 0)?;
+    assert_eq!(projected(&r)?, [None, Some(viewer_id)]);
+
+    // A fresh cast ends the same way when a non-rod takes the selection.
+    reel(&mut r)?;
+    let second = r.layers[&Dimension::Overworld].life.furnishings.lines[&owner];
+    assert!(second.cast > first.cast);
+    r.explorers.get_mut(&ANGLER).unwrap().pack.items.belt[1] = Some(Stack::one(1));
+    select(&mut r, ANGLER, 1)?;
+    assert_eq!(projected(&r)?, [None, Some(viewer_id)]);
+
+    // The cleanup and the viewer's real cast both survive a reload.
+    r.checkpoint().write()?;
+    drop(r);
+    r = open(dir.path())?;
+    assert_eq!(projected(&r)?, [None, Some(viewer_id)]);
+    assert_eq!(
+        r.explorers[&ANGLER].pack.items.belt[0],
+        Some(Stack::one(346))
+    );
+
+    // The cast is present before the toss; tossing it ends the line within
+    // the same tick, with the rod on the ground and no stale frame.
+    reel(&mut r)?;
+    let third = r.layers[&Dimension::Overworld].life.furnishings.lines[&owner];
+    assert!(third.cast > second.cast);
+    press(
+        &mut r,
+        ANGLER,
+        Input {
+            command: Some(Command::Toss),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(projected(&r)?, [None, Some(viewer_id)]);
+    assert!(r.explorers[&ANGLER].pack.items.belt[0].is_none());
+    let drops: Vec<Stack> = r.layers[&Dimension::Overworld]
+        .life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drops, [Stack::one(346)]);
+    let pair = frames(&r)?;
+    assert_eq!(pair.each_ref().map(fish), [0, 0]);
+    Ok(())
+}
+
+#[test]
+fn a_pickup_landing_in_the_selected_slot_cannot_keep_the_cast() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = open(dir.path())?;
+    dock(&mut r, false);
+    reel(&mut r)?;
+    line(&r)?;
+
+    // A loose rod at the angler's feet reaches pickup age (10) on the same
+    // tick the selection moves to an empty slot. The pickup landing in
+    // that slot must not rescue the cast.
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .life
+        .drop_stack([0.5, 116., 0.5], Stack::one(346));
+    for _ in 0..9 {
+        r.step();
+    }
+    select(&mut r, ANGLER, 1)?;
+    assert_eq!(projected(&r)?, [None, None]);
+    let belt = &r.explorers[&ANGLER].pack.items.belt;
+    assert_eq!(belt[0], Some(Stack::one(346)));
+    assert_eq!(belt[1], Some(Stack::one(346)));
+    let pair = frames(&r)?;
+    assert_eq!(pair.each_ref().map(fish), [0, 0]);
+    for f in &pair {
+        assert!(f.entities.iter().all(|e| !matches!(e.body, Body::Drop(_))));
+    }
+
+    // The reeled-in cast stays gone through a reload.
+    r.checkpoint().write()?;
+    drop(r);
+    let r = open(dir.path())?;
+    assert_eq!(projected(&r)?, [None, None]);
+    Ok(())
+}
+
+#[test]
+fn swapping_the_selected_rod_keeps_the_cast_through_a_reload() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = open(dir.path())?;
+    dock(&mut r, false);
+    reel(&mut r)?;
+    line(&r)?;
+    let owner = r.explorers[&ANGLER].owner;
+    let first = r.layers[&Dimension::Overworld].life.furnishings.lines[&owner];
+    let first_id = (first.cast, first.nibble, first.float);
+
+    // A second rod in another slot keeps the cast when the selection moves.
+    r.explorers.get_mut(&ANGLER).unwrap().pack.items.belt[1] = Some(Stack::one(346));
+    select(&mut r, ANGLER, 1)?;
+    assert_eq!(projected(&r)?, [Some(first_id), None]);
+
+    // The cast projects through a checkpoint and survives the reload.
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = open(dir.path())?;
+    assert_eq!(projected(&r)?, [Some(first_id), None]);
+
+    // Rod to rod back to the first slot still keeps the same cast; neither
+    // rod shows wear and the swap alone rewards nothing.
+    select(&mut r, ANGLER, 0)?;
+    assert_eq!(projected(&r)?, [Some(first_id), None]);
+    let belt = &r.explorers[&ANGLER].pack.items.belt;
+    assert_eq!(belt[0], Some(Stack::one(346)));
+    assert_eq!(belt[1], Some(Stack::one(346)));
+    assert_eq!(frames(&r)?.each_ref().map(fish), [0, 0]);
     Ok(())
 }
