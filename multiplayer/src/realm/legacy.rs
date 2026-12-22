@@ -298,6 +298,11 @@ pub(super) fn action(
         && aim.hit.is_some_and(|(cell, _)| {
             world.loaded_block(cell).is_some_and(|block| {
                 unavailable(cell, block)
+                    || (block.launch_id() == 23
+                        && life
+                            .machines
+                            .dispenser_stacks(cell)
+                            .any(|(id, meta, count)| !items.allows(Stack { id, meta, count })))
                     || (block.launch_id() == 117 && locked_stand(life, cell, items))
                     || (block == Block::Chest && locked_chest(life, cell, items))
                     || (block.launch_id() == 210

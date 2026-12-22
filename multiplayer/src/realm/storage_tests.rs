@@ -37,6 +37,88 @@ fn station(game: &mut Realm, block: Block) -> Result<Baseline> {
 }
 
 #[test]
+fn legacy_pick_and_mining_follow_only_the_target_dispenser_contents() -> Result<()> {
+    use rustcraft_survival::ItemSet;
+    use rustcraft_voxel::Generator;
+
+    let dir = tempfile::tempdir()?;
+    let map = dir.path().join("lush.rcvox");
+    World::with_generator(33, Generator::LushCaves).save(&map)?;
+    let mut game = Realm::open(dir.path(), "33", Some(&map))?;
+    game.mode = Mode::Creative;
+    game.check_legacy(&READER, ItemSet::Hoppers)?;
+    station(&mut game, Block::Dispenser)?;
+    game.set_item_set(READER, ItemSet::Hoppers);
+
+    let other = [16, 111, 15];
+    let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.change(&mut layer.world, other, Block::Dispenser);
+    let machines = &mut layer.life.machines;
+    assert!(machines.load_dispenser(&mut layer.world, other, 601, 0, 64));
+    assert!(machines.load_dispenser(&mut layer.world, SITE, 4, 0, 64));
+    assert!(machines.load_dispenser(&mut layer.world, SITE, 323, 0, 16));
+    let act = |game: &mut Realm, id, command, edit| -> Result<()> {
+        game.input(
+            &id,
+            Input {
+                command,
+                edit,
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        Ok(())
+    };
+    game.explorers.get_mut(&READER).unwrap().pack.items.belt[0] = Some(Stack::one(4));
+    // Behind supported cobblestone, either a spruce sign or a second oak sign locks the case.
+    for meta in [1, 0] {
+        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+        assert!(
+            layer
+                .life
+                .machines
+                .load_dispenser(&mut layer.world, SITE, 323, meta, 16)
+        );
+        act(&mut game, READER, Some(Command::Use), None)?;
+        act(&mut game, READER, Some(Command::PickBlock), None)?;
+        act(&mut game, READER, None, Some(Edit::Mine(SITE)))?;
+        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+        assert_eq!(layer.world.get(15, 111, 15).launch_id(), 23);
+        assert_eq!(
+            game.explorers[&READER].pack.items.belt[0],
+            Some(Stack::one(4))
+        );
+        assert_eq!(
+            layer
+                .life
+                .machines
+                .take_dispenser_if(SITE, |id, m| id == 323 && m == meta),
+            Some((323, meta))
+        );
+    }
+    // A single oak sign is readable, even with newer cargo next door.
+    act(&mut game, READER, Some(Command::PickBlock), None)?;
+    assert_eq!(
+        game.explorers[&READER].pack.items.belt[0],
+        Some(Stack::one(23))
+    );
+    act(&mut game, READER, None, Some(Edit::Mine(SITE)))?;
+    act(&mut game, BUILDER, None, Some(Edit::Mine(other)))?;
+    let layer = &game.layers[&Dimension::Overworld];
+    for cell in [SITE, other] {
+        assert_eq!(layer.world.edited_block(cell), Some(Block::Air));
+    }
+    assert!(
+        layer
+            .life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s.id == 4 && s.count == 3))
+    );
+    Ok(())
+}
+
+#[test]
 fn host_checkpoint_on_break_keeps_all_nine_stacks_after_two_restarts() -> Result<()> {
     for mode in [Mode::Creative, Mode::Survival] {
         let dir = tempfile::tempdir()?;

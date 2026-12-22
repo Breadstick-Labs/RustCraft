@@ -625,6 +625,14 @@ impl Machines {
         n.magazine.push((id, meta, 1));
         true
     }
+    /// Only the live magazine at this cell, excluding detached spills.
+    pub fn dispenser_stacks(&self, p: Cell) -> impl Iterator<Item = (u16, u64, u8)> + '_ {
+        self.nodes
+            .get(&p)
+            .filter(|node| node.id == 23)
+            .into_iter()
+            .flat_map(|node| node.magazine.iter().copied())
+    }
     /// Unload from the first compatible slot. The caller checks the
     /// destination before the item leaves its owner.
     pub fn take_dispenser_if(
