@@ -6,7 +6,15 @@ use std::collections::BTreeSet;
 
 const CENTER: Vec3 = Vec3::new(0.5, 0., 0.5);
 
+struct Lid {
+    cell: [i32; 3],
+    block: Block,
+    phase: f32,
+    opening: bool,
+}
+
 pub(super) struct Scene {
+    lids: Vec<Lid>,
     pub world: World,
     pub origin: IVec3,
     pub order: Vec<ChunkPos>,
@@ -57,6 +65,7 @@ impl Scene {
     pub fn load(shot: &Shot, check: &mut dyn FnMut() -> Result<()>) -> Result<Self> {
         let origin = shot.origin;
         let mut scene = Self {
+            lids: vec![],
             world: World::with_generator(shot.seed, Generator::WILDERNESS),
             origin,
             order: vec![],
@@ -136,7 +145,59 @@ impl Scene {
         Ok(scene)
     }
 
+    fn direct_lid(&mut self, local: IVec3, target: Option<bool>) -> Result<()> {
+        let mut cell = (self.origin + local).to_array();
+        let mut block = self
+            .world
+            .loaded_block(cell)
+            .filter(|b| b.is_chest())
+            .with_context(|| format!("lid needs a chest at {local:?}"))?;
+        if let Some((mate, other)) = block.chest_partner(cell) {
+            ensure!(
+                self.world.loaded_block(mate) == Some(other),
+                "incomplete large chest at {local:?}"
+            );
+            if block.chest_side() == 2 {
+                (cell, block) = (mate, other);
+            }
+        }
+        if let Some(lid) = self.lids.iter_mut().find(|l| l.cell == cell) {
+            lid.opening = target.unwrap_or(!lid.opening);
+        } else if target != Some(false) {
+            ensure!(
+                self.lids.len() < crate::renderer::ChestLids::default().len(),
+                "too many active chest lids"
+            );
+            self.lids.push(Lid {
+                cell,
+                block,
+                phase: 0.,
+                opening: true,
+            });
+        }
+        Ok(())
+    }
+
+    pub fn lid_transforms(&self) -> crate::renderer::ChestLids {
+        let mut data = crate::renderer::ChestLids::default();
+        for (slot, lid) in data.iter_mut().zip(&self.lids) {
+            *slot = chest::transform(
+                lid.block,
+                chest::center(lid.cell, lid.block),
+                chest::angle(lid.phase),
+            );
+        }
+        data
+    }
+
     pub(super) fn changed(&mut self, p: IVec3, b: Block) {
+        self.lids.retain(|l| {
+            l.cell != p.to_array()
+                && !l
+                    .block
+                    .chest_partner(l.cell)
+                    .is_some_and(|(q, _)| q == p.to_array())
+        });
         self.trace.update(bytemuck::bytes_of(&p.to_array()));
         self.trace.update(b.state_id().to_le_bytes());
         let pos = ChunkPos::at(p.x, p.z);
@@ -183,12 +244,16 @@ impl Scene {
                     frame.effects.push((p.to_array(), b));
                 }
             }
+            Cue::Lid(local, open) => self.direct_lid(local, Some(open))?,
             Cue::Use(local) => {
                 let p = self.origin + local;
                 let b = self
                     .world
                     .loaded_block(p.to_array())
                     .context("unloaded interaction")?;
+                if b.is_chest() {
+                    return self.direct_lid(local, None);
+                }
                 if self.live && matches!(b.launch_id(), 69 | 77 | 93 | 94) {
                     ensure!(
                         self.life
@@ -204,7 +269,7 @@ impl Scene {
                             .life
                             .machines
                             .interact(&mut self.world, p.to_array(), input_tick),
-                    "use needs a wooden door, trapdoor or gate at {local:?}, found {b:?}"
+                    "use needs a chest, wooden door, trapdoor or gate at {local:?}, found {b:?}"
                 );
                 self.changed(p, self.world.loaded_block(p.to_array()).unwrap());
                 if b.launch_id() == 64 {
@@ -255,6 +320,12 @@ impl Scene {
         } else {
             frame.tick
         };
+        // Advance the previous interval before applying this frame's direction changes.
+        let step = 1. / (film.fps as f32 * chest::DURATION);
+        self.lids.retain_mut(|lid| {
+            lid.phase = (lid.phase + if lid.opening { step } else { -step }).clamp(0., 1.);
+            lid.opening || lid.phase > 0.
+        });
         let cues = shot.events.get(&f).map_or(&[][..], Vec::as_slice);
         for (line, cue) in cues {
             if !(self.live && matches!(cue, Cue::Expect(..))) {
@@ -344,6 +415,11 @@ impl Scene {
         for (p, b) in &frame.effects {
             self.trace.update(bytemuck::bytes_of(p));
             self.trace.update(b.state_id().to_le_bytes());
+        }
+        if !self.lids.is_empty() {
+            self.trace.update(b"\0lids\0");
+            self.trace
+                .update(bytemuck::bytes_of(&self.lid_transforms()));
         }
         frame.digest = hex::encode(self.trace.clone().finalize());
         Ok(frame)

@@ -1,14 +1,40 @@
-//! A latch click, a bowed hinge and the impact of the lid seating.
-use super::{Block, RATE, TAU};
+//! Presentation shared by the game, Studio inspector and shot renderer.
+use glam::Vec3;
+use rustcraft_voxel::Block;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
-pub(super) fn render(block: Block, opening: bool, gain: f32, variant: u32) -> Vec<f32> {
+pub(crate) const DURATION: f32 = 0.28;
+pub(crate) const SAMPLE_RATE: u32 = 24_000;
+const RATE: f32 = SAMPLE_RATE as f32;
+
+pub(crate) fn angle(phase: f32) -> f32 {
+    (1. - (1. - phase).powi(3)) * FRAC_PI_2
+}
+
+pub(crate) fn center(p: [i32; 3], block: Block) -> Vec3 {
+    let delta = block.chest_partner([0; 3]).map_or([0; 3], |(d, _)| d);
+    Vec3::from(p.map(|n| n as f32)) + (Vec3::ONE + Vec3::from(delta.map(|n| n as f32))) * 0.5
+}
+
+pub(crate) fn transform(block: Block, center: Vec3, angle: f32) -> [[f32; 4]; 2] {
+    let [x, _, z] = block.chest_front();
+    let (sin, cos) = angle.sin_cos();
+    let width = if block.chest_side() == 0 { 0.5 } else { 1. };
+    [
+        center.extend(width).to_array(),
+        [x as f32, z as f32, sin, cos],
+    ]
+}
+
+/// A latch click, a bowed hinge and the impact of the lid seating.
+pub(crate) fn render(block: Block, opening: bool, gain: f32, variant: u32) -> Vec<f32> {
     let pitch = 0.96 + (variant % 9) as f32 * 0.01;
     let mut phase = 0.;
     let mut noise = variant.wrapping_add(1);
     (0..(RATE * 0.55) as usize)
         .map(|i| {
             let t = i as f32 / RATE;
-            let progress = (t / 0.28).min(1.);
+            let progress = (t / DURATION).min(1.);
             let lift = if opening { progress } else { 1. - progress };
             let vibrato = (TAU * (14. + 8. * lift) * t).sin();
             phase += TAU * pitch * (158. + 115. * lift + 12. * vibrato) / RATE;

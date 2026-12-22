@@ -9,6 +9,46 @@ fn check_text(source: &str) -> Result<()> {
 }
 
 #[test]
+fn scripted_chest_lids_share_a_hinge_reverse_and_reset() -> Result<()> {
+    let left = Block::Chest.chest_pose(2, 1);
+    let right = left.chest_partner([0; 3]).unwrap().1;
+    let source = format!(
+        "{BASIC}place 0 0 0 {left:?}
+place 1 0 0 {right:?}
+at 1 lid 0 0 0 open
+at 3 lid 1 0 0 close
+at 6 use 1 0 0
+at 9 break 0 0 0 {left:?}
+"
+    );
+    let film = Script::parse(&source)?;
+    let shot = &film.shots[0];
+    let replay = || -> Result<Vec<_>> {
+        let mut scene = Scene::new(shot)?;
+        (0..shot.length)
+            .map(|f| {
+                let frame = scene.advance(&film, shot, f, &mut || Ok(()))?;
+                let data = scene.lid_transforms();
+                assert_eq!(data[1][0][3], 0.);
+                Ok((frame.digest, data[0]))
+            })
+            .collect()
+    };
+    let frames = replay()?;
+    assert_eq!(replay()?, frames);
+    let sine = |n: usize| frames[n].1[1][2];
+    assert_eq!(frames[2].1[0][3], 1.);
+    assert!(sine(2) > 0. && sine(3) > sine(2) && sine(4) < sine(3));
+    assert_eq!(sine(5), 0.);
+    assert!(sine(8) > 0.);
+    assert_eq!(sine(9), 0.);
+    assert!(check_text(&format!("{BASIC}lid 0 0 0 open")).is_err());
+    assert!(check_text(&format!("{BASIC}place 0 0 0 {left:?}\nlid 0 0 0 open")).is_err());
+    assert!(Script::parse(&format!("{BASIC}lid 0 0 0 flip")).is_err());
+    Ok(())
+}
+
+#[test]
 fn hero_cuts_keep_the_two_sides_of_the_loop_adjacent() -> Result<()> {
     let film = Script::parse(HERO)?;
     assert_eq!(

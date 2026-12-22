@@ -321,6 +321,85 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(page.locator('#png')).toBeDisabled()
   })
 
+  test('preview chest sizes, scrub silently and play lid sounds on demand', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.chestCues = []
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const samples = this.buffer.getChannelData(0)
+        window.chestCues.push([this.buffer.sampleRate, samples.findIndex(v => Math.abs(v) > .05)])
+        return start.apply(this, args)
+      }
+    })
+    await page.goto('/studio/')
+    await ready(page)
+    await page.getByRole('button', { name: 'Items', exact: true }).click()
+    const items = page.locator('#items')
+    const select = async key => {
+      await items.getByRole('searchbox').fill(key)
+      await expect(items.locator('[data-id=key]')).toHaveText(key)
+      await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+    }
+    const snapshot = async () => {
+      await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+      return items.locator('[data-id=model]').evaluate(c => c.toDataURL())
+    }
+    const angle = items.getByRole('slider', { name: 'Lid' })
+    const large = items.getByLabel('Large chest')
+    const play = async opening => {
+      await items.getByRole('button', { name: opening ? 'Open' : 'Close', exact: true }).click()
+      await expect(angle).toHaveValue(opening ? '90' : '0')
+      return snapshot()
+    }
+    await select('54:0')
+    const single = await snapshot()
+    await large.check()
+    const closed = await snapshot()
+    await angle.fill('45')
+    const half = await snapshot()
+    expect(await page.evaluate(() => window.chestCues)).toEqual([])
+    const opened = await play(true)
+    expect(new Set([single, closed, half, opened]).size).toBe(4)
+    expect(await play(false) === closed).toBe(true)
+    await items.getByLabel('Mute').check()
+    await play(true)
+    const cues = await page.evaluate(() => window.chestCues)
+    expect(cues.map(([rate]) => rate)).toEqual([24000, 24000])
+    expect(cues[0][1]).not.toBe(cues[1][1])
+    for (const key of ['240:0', '342:0', '621:0']) {
+      await select(key)
+      await expect(large).toHaveCount(0)
+      const before = await snapshot()
+      expect(await play(true) !== before).toBe(true)
+    }
+    await select('1:0')
+    await expect(angle).toHaveCount(0)
+  })
+
+  test('seek through a scripted chest opening and closing', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await open(page, `film 1
+fps 30
+size 320 180
+shot Chest 30
+world 73 8 95 8 1
+stage meadow 6 6
+camera 1,2,3 | 0,0.7,0 | 46
+place 0 0 0 Chest
+at 1 lid 0 0 0 open
+at 15 lid 0 0 0 close
+`)
+    const closed = await pixels(page)
+    await seek(page, 12)
+    const opened = await pixels(page)
+    expect(opened !== closed).toBe(true)
+    await seek(page, 26)
+    expect(await pixels(page) === closed).toBe(true)
+    await seek(page, 12)
+    expect(await pixels(page) === opened).toBe(true)
+  })
+
   test('preview bee homes, harvests and the forty-tick honey drink', async ({ page }) => {
     await page.goto('/studio/')
     await ready(page)

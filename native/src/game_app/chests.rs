@@ -1,6 +1,7 @@
 //! Reconcile public inventory viewers once per draw. Lid movement runs on
 //! presentation time so opening a menu cannot freeze the hinge.
 use super::Desktop;
+use crate::chest::{self, center};
 use crate::renderer::ChestLids;
 use glam::Vec3;
 use rustcraft_survival::life::{Body, OpenChest};
@@ -23,13 +24,8 @@ struct Track {
 
 impl Track {
     fn angle(&self) -> f32 {
-        (1. - (1. - self.phase).powi(3)) * std::f32::consts::FRAC_PI_2
+        chest::angle(self.phase)
     }
-}
-
-fn center(p: [i32; 3], block: Block) -> Vec3 {
-    let delta = block.chest_partner([0; 3]).map_or([0; 3], |(d, _)| d);
-    Vec3::from(p.map(|n| n as f32)) + (Vec3::ONE + Vec3::from(delta.map(|n| n as f32))) * 0.5
 }
 
 impl Lids {
@@ -64,7 +60,7 @@ impl Lids {
                 cue(block, center, open);
                 track.open = open;
             }
-            let step = elapsed / 0.28;
+            let step = elapsed / chest::DURATION;
             track.phase = (track.phase + if open { step } else { -step }).clamp(0., 1.);
             open || track.phase > 0.
         });
@@ -77,17 +73,7 @@ impl Lids {
             .iter()
             .filter(|t| matches!(t.key, OpenChest::Block(_)));
         for (entry, track) in data.iter_mut().zip(blocks) {
-            let [x, _, z] = track.block.chest_front();
-            let (sin, cos) = track.angle().sin_cos();
-            let width = if track.block.chest_side() == 0 {
-                0.5
-            } else {
-                1.
-            };
-            *entry = [
-                track.center.extend(width).to_array(),
-                [x as f32, z as f32, sin, cos],
-            ];
+            *entry = chest::transform(track.block, track.center, track.angle());
         }
         data
     }

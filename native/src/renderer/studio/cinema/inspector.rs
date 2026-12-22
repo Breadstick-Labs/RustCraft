@@ -60,6 +60,12 @@ impl Catalog {
         let mut result = json!({
             "layouts": layouts, "block": placed.map(|b| format!("#{}", b.state_id())),
         });
+        if let Some(b) = preview_chest(placed, entry.map(|e| e.stack)) {
+            result["chest"] = json!({
+                "id": b.launch_id(), "pair": placed.is_some() && b.launch_id() != 240,
+                "large": b.chest_side() != 0, "duration": chest::DURATION, "rate": chest::SAMPLE_RATE,
+            });
+        }
         if let Some(e) = entry {
             let stack = e.stack;
             let def = rustcraft_survival::item(stack.id).context("Unknown stack")?;
@@ -101,6 +107,8 @@ pub(super) struct Options {
     armor: bool,
     pose: bool,
     meal: bool,
+    lid: f32,
+    large: Option<bool>,
 }
 
 pub(super) struct Bench {
@@ -208,6 +216,8 @@ impl Bench {
                 });
             let controls = Controls {
                 state,
+                lid: o.lid,
+                large: o.large,
                 neighbors,
                 tick,
                 zoom,
