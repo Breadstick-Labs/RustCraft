@@ -47,6 +47,9 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     if !items.supports_apiary() {
+        if matches!(block.launch_id(), 239..=241) {
+            return Some(Block::Stone);
+        }
         if block == Block::HoneyBlock {
             return Some(Block::Glass);
         }
@@ -732,6 +735,20 @@ impl Frame {
             self.chat.push("Update RustCraft to see horses and fish and use newer items. Some blocks appear as stone, cutters as read-only beds, hoppers as read-only cauldrons, notes as harp. Containers with newer items are read-only.".into());
             *warned = true;
         }
+    }
+}
+
+#[test]
+fn pre_apiary_clients_cannot_create_or_edit_new_chest_variants() {
+    for id in (239..=241).chain(621..=642) {
+        let stack = Stack::one(id);
+        assert!(ItemSet::Current.allows(stack));
+        assert!(!ItemSet::Copper.allows(stack));
+    }
+    for id in 239..=241 {
+        let block = Block::from_item(id, 0).unwrap();
+        assert_eq!(proxy(block, ItemSet::Copper), Some(Block::Stone));
+        assert_eq!(proxy(block, ItemSet::Current), None);
     }
 }
 

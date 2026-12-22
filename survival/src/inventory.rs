@@ -367,7 +367,8 @@ impl ItemSet {
     pub fn allows(self, stack: Stack) -> bool {
         match self {
             Self::Current => true,
-            _ if stack.apiary_item() => false,
+            // Chest variants, boats and tripwire hooks were added after Copper.
+            _ if stack.apiary_item() || matches!(stack.id, 239..=241 | 621..=642) => false,
             Self::Copper => true,
             _ if stack.copper_item() => false,
             Self::Coral => true,
