@@ -85,7 +85,7 @@ jobs:
 
   changes:
     if: >-
-      ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/issue/validation-1.5.0' && !github.event.deleted) &&
+      ${{ !(github.event_name == 'push' && (github.ref != 'refs/heads/main' || github.event.deleted)) &&
           !(github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && (github.ref_name != 'main' || inputs.preview_branch != '')) }}
     name: Check changed paths and release
     runs-on: ubuntu-24.04
