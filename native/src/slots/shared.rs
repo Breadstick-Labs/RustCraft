@@ -368,9 +368,16 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
     slot.info.player = player;
     let mut life = slot.info.life.clone();
     let mut actor = slot.info.explorer.clone();
-    let mut driver = slot
-        .state(&mut world, &mut life, &mut player, &mut actor)
-        .open()?;
+    // The owner opted in from pause after playing on the original driver.
+    // The unsaved owner, clock and glass block must survive attachment.
+    actor.owner = 971;
+    life.time = 291;
+    let before = (player.feet, actor.owner, life.time);
+    let mut driver = slot.attach(&mut world, &mut life, &mut player, &mut actor)?;
+    assert_eq!((player.feet, actor.owner, life.time), before);
+    assert_eq!(world.get(2, y, 0), Block::Glass);
+    slot.info.life = life.clone();
+    slot.info.explorer = actor.clone();
     slot.upgrade(&world, driver.tick())?;
     driver.start_sharing(&root.path().join("keys"), "127.0.0.1:0".parse()?, 3, vec![])?;
     let invite = driver.sharing().unwrap().invitation();
@@ -452,10 +459,17 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
     slot.live_snapshot(&world, player, &life, &actor, Some(&driver))
         .write()?;
     drop(slot);
-    let (reopened, mut after) = Slot::open(path)?;
+    let (mut reopened, mut after) = Slot::open(path)?;
     assert_eq!(after.get(2, y, 0), Block::Air);
-    let guests = &reopened.info.sharing.unwrap().guests;
+    let guests = &reopened.info.sharing.as_ref().unwrap().guests;
     assert_eq!(guests.tick, driver.tick());
     assert_eq!(guests.records.len(), 2);
+    assert_eq!(reopened.info.explorer.owner, 971);
+    let mut life = reopened.info.life.clone();
+    let mut player = reopened.info.player;
+    let mut actor = reopened.info.explorer.clone();
+    let resumed = reopened.attach(&mut after, &mut life, &mut player, &mut actor)?;
+    assert_eq!(resumed.tick(), driver.tick());
+    assert!(resumed.sharing().is_none());
     Ok(())
 }

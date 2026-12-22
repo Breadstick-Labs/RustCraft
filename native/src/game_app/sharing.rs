@@ -52,14 +52,30 @@ impl Desktop {
         if !self.finish_save() {
             anyhow::bail!("{}", self.error);
         }
-        self.update_slot();
         let slot = self.slot.as_mut().context("Open a local world first")?;
-        let driver = self.embedded.as_mut().context("Missing local server")?;
         if slot.info.sharing.is_none() {
             ensure!(
                 std::env::var_os("RUSTCRAFT_DISABLE_SHARE_UPGRADES").is_none(),
                 "New sharing upgrades are disabled"
             );
+        }
+        // Opting in from an ordinary paused world is reversible until the
+        // listener starts. Failure drops only a temporary session, leaving
+        // the running slot and any existing driver intact.
+        let mut pending = if self.embedded.is_none() {
+            Some(slot.attach(
+                &mut self.world,
+                &mut self.life,
+                &mut self.player,
+                &mut self.explorer,
+            )?)
+        } else {
+            None
+        };
+        self.update_slot();
+        let slot = self.slot.as_mut().unwrap();
+        let driver = self.embedded.as_mut().or(pending.as_mut()).unwrap();
+        if slot.info.sharing.is_none() {
             slot.upgrade(&self.world, driver.tick())?;
         } else {
             slot.save(&self.world)?;
@@ -70,6 +86,10 @@ impl Desktop {
             .join(&slot.info.sharing.as_ref().unwrap().host_id);
         let _guard = self.online.runtime().enter();
         driver.start_sharing(&identity, bind, capacity, self.online.skin.clone())?;
+        if let Some(driver) = pending {
+            self.embedded = Some(driver);
+            self.previous_feet = None;
+        }
         self.invite = None;
         self.error.clear();
         self.last = web_time::Instant::now();
@@ -123,6 +143,9 @@ impl Desktop {
     pub(super) fn invitation_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.invite.is_some() {
             super::heading(ui, "Invite to LAN");
+            if self.embedded.is_none() {
+                ui.label("Starting sharing enables the integrated server preview for this session. After stopping, you keep playing privately in the same world.");
+            }
             let config = self.invite.as_mut().unwrap();
             ui.label("Private IPv4 address of this computer");
             ui.add(egui::TextEdit::singleline(&mut config.interface).hint_text("192.168.1.25"));
@@ -166,7 +189,9 @@ impl Desktop {
             return;
         }
         if !self.sharing() {
-            if self.embedded.is_some()
+            if (self.embedded.is_some()
+                || std::env::var_os("RUSTCRAFT_INTEGRATED_SERVER").is_none())
+                && self.slot.is_some()
                 && self.explorer.mode != Mode::Hardcore
                 && action(ui, "Invite to LAN")
             {

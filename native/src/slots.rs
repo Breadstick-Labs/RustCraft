@@ -154,6 +154,27 @@ use desktop::world_file;
 pub use desktop::{CopyPlan, save_folder};
 
 impl Slot {
+    /// Attach to live state. Starting from pause must never reread a
+    /// checkpoint or replace unsaved edits with the last autosave.
+    pub(crate) fn attach(
+        &mut self,
+        world: &mut World,
+        life: &mut rustcraft_survival::life::Life,
+        player: &mut Player,
+        explorer: &mut rustcraft_survival::life::Explorer,
+    ) -> anyhow::Result<Box<rustcraft_net::Embedded>> {
+        let driver = self.state(world, life, player, explorer).open()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let driver = {
+            let mut driver = driver;
+            if let Some(shared) = &self.info.sharing {
+                driver.restore_guests(explorer, &shared.guests)?;
+            }
+            driver
+        };
+        Ok(Box::new(driver))
+    }
+
     pub(crate) fn state<'a>(
         &'a mut self,
         world: &'a mut World,

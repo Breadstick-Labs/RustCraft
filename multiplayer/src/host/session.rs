@@ -85,10 +85,7 @@ impl Admissions {
 }
 
 pub(super) fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
-    ensure!(
-        h.skin.is_empty() || h.skin.len() == wire::SKIN_BYTES,
-        "Invalid skin size"
-    );
+    validate_profile(&h.skin, &h.name)?;
     ensure!(
         matches!(
             h.protocol,
@@ -97,10 +94,6 @@ pub(super) fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<(
             || native && h.protocol == wire::AGENT_PROTOCOL,
         "Incompatible game protocol. Use RustCraft {} on both the client and server.",
         env!("CARGO_PKG_VERSION")
-    );
-    ensure!(
-        !h.name.trim().is_empty() && h.name.len() <= 48 && !h.name.chars().any(char::is_control),
-        "Invalid player name"
     );
     let player = VerifyingKey::from_bytes(&h.key)?;
     player.verify_strict(proof, &Signature::from_slice(&h.signature)?)?;
@@ -120,15 +113,43 @@ impl GameHost {
             self.realm.check_legacy(&h.key, items)?;
         }
         self.admissions.authorize(addr, &h)?;
-        self.operators.admit(&h.key)?;
+        self.join_player(session, h.key, h.name, h.skin, items)
+    }
+
+    fn join_player(
+        &mut self,
+        session: &watch::Sender<()>,
+        id: Id,
+        name: String,
+        skin: Vec<u8>,
+        items: rustcraft_survival::ItemSet,
+    ) -> Result<(Arrival, Baseline)> {
+        self.operators.admit(&id)?;
         let joined = self
             .realm
-            .join(h.key, h.name.clone(), self.admissions.capacity)?;
-        self.realm.set_item_set(h.key, items);
-        self.realm.set_skin(h.key, h.skin);
-        self.operators.joined(h.key, h.name);
-        self.connections.insert(h.key, session.clone());
+            .join(id, name.clone(), self.admissions.capacity)?;
+        self.realm.set_item_set(id, items);
+        self.realm.set_skin(id, skin);
+        self.operators.joined(id, name);
+        self.connections.insert(id, session.clone());
         Ok(joined)
+    }
+
+    // Only the local handle lacks an async disconnect task. Never scan
+    // remote connections on the tick path or evict a same-key reconnect.
+    pub(super) fn reap_owner(&mut self, count: &AtomicU32) {
+        let Some((id, session)) = &self.local_owner else {
+            return;
+        };
+        if !self.active(id, session) {
+            self.local_owner = None;
+        } else if session.is_closed() {
+            self.connections.remove(id);
+            self.operators.left(id);
+            self.realm.leave(id);
+            self.local_owner = None;
+            count.store(self.realm.count(), Ordering::Relaxed);
+        }
     }
 
     // A kicked player may have already reconnected with the same public key.
@@ -239,31 +260,7 @@ async fn play(
         loop {
             let packet: wire::Request =
                 time::timeout(Duration::from_secs(10), link.read(1024)).await??;
-            {
-                let mut state = state.write().await;
-                ensure!(state.active(&id, &session), "Session ended");
-                let now = *tick.borrow_and_update();
-                if let Some(chat) = packet.chat {
-                    state.chat(id, &chat, now);
-                }
-                state.realm.input(&id, packet.input)?;
-            }
-            tick.changed().await.context("World stopped")?;
-            // Each peer owns its cursor. Building and filtering views can
-            // proceed concurrently, with no guard held during network I/O.
-            let (mut frame, has_chat) = {
-                let state = state.read().await;
-                ensure!(state.active(&id, &session), "Session ended");
-                (
-                    state.realm.frame(&id, &mut baseline)?,
-                    state.operators.pending(&id) || state.realm.placement_warning(&id),
-                )
-            };
-            if has_chat {
-                let mut state = state.write().await;
-                ensure!(state.active(&id, &session), "Session ended");
-                frame.chat = state.take_chat(&id);
-            }
+            let frame = exchange(&state, id, &session, &mut tick, &mut baseline, packet).await?;
             send_frame(&mut link, frame, protocol, &mut warned).await?;
         }
     };
@@ -348,5 +345,117 @@ pub(super) async fn send_frame(
     } else {
         time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
     }
+    Ok(())
+}
+
+// Local Host Game and remote sessions use the same input, tick, and
+// cursor transaction. Encoding and authentication belong to the link.
+async fn exchange(
+    state: &RwLock<GameHost>,
+    id: Id,
+    session: &watch::Sender<()>,
+    tick: &mut watch::Receiver<u64>,
+    baseline: &mut Baseline,
+    packet: wire::Request,
+) -> Result<wire::Frame> {
+    {
+        let mut state = state.write().await;
+        ensure!(state.active(&id, session), "Session ended");
+        let now = *tick.borrow_and_update();
+        if let Some(chat) = packet.chat {
+            state.chat(id, &chat, now);
+        }
+        state.realm.input(&id, packet.input)?;
+    }
+    tick.changed().await.context("World stopped")?;
+    // Each peer owns its cursor. Building and filtering views can
+    // proceed concurrently, with no guard held during network I/O.
+    let (mut frame, has_chat) = {
+        let state = state.read().await;
+        ensure!(state.active(&id, session), "Session ended");
+        (
+            state.realm.frame(&id, baseline)?,
+            state.operators.pending(&id) || state.realm.placement_warning(&id),
+        )
+    };
+    if has_chat {
+        let mut state = state.write().await;
+        ensure!(state.active(&id, session), "Session ended");
+        frame.chat = state.take_chat(&id);
+    }
+
+    Ok(frame)
+}
+
+/// A trusted in-process handle. Only the creator of a running host can
+/// attach one. Dropping it releases the seat by the next tick.
+pub struct LocalOwner<'a> {
+    host: &'a super::RunningHost,
+    id: Id,
+    session: watch::Sender<()>,
+    kicked: watch::Receiver<()>,
+    tick: watch::Receiver<u64>,
+    baseline: Baseline,
+}
+
+impl super::RunningHost {
+    pub async fn local_owner(
+        &self,
+        profile: &ed25519_dalek::SigningKey,
+        name: String,
+        skin: Vec<u8>,
+    ) -> Result<(LocalOwner<'_>, Arrival)> {
+        validate_profile(&skin, &name)?;
+        let id = profile.verifying_key().to_bytes();
+        let (session, kicked) = watch::channel(());
+        let mut state = self.state.write().await;
+        ensure!(!state.stop_requested && !self.finished(), "World stopped");
+        state.reap_owner(&self.occupancy);
+        ensure!(state.local_owner.is_none(), "Local owner already connected");
+        let (snapshot, baseline) = state.join_player(
+            &session,
+            id,
+            name,
+            skin,
+            rustcraft_survival::ItemSet::Current,
+        )?;
+        state.local_owner = Some((id, session.clone()));
+        self.occupancy.store(state.realm.count(), Ordering::Relaxed);
+        Ok((
+            LocalOwner {
+                host: self,
+                id,
+                session,
+                kicked,
+                tick: self.ticks.clone(),
+                baseline,
+            },
+            snapshot,
+        ))
+    }
+}
+
+impl LocalOwner<'_> {
+    pub async fn exchange(
+        &mut self,
+        input: wire::Input,
+        chat: Option<String>,
+    ) -> Result<wire::Frame> {
+        tokio::select! {
+            _ = self.kicked.changed() => anyhow::bail!("Session ended"),
+            frame = exchange(&self.host.state, self.id, &self.session, &mut self.tick, &mut self.baseline, wire::Request { input, chat }) => frame,
+        }
+    }
+}
+
+fn validate_profile(skin: &[u8], name: &str) -> Result<()> {
+    ensure!(
+        skin.is_empty() || skin.len() == wire::SKIN_BYTES,
+        "Invalid skin size"
+    );
+    ensure!(
+        !name.trim().is_empty() && name.len() <= 48 && !name.chars().any(char::is_control),
+        "Invalid player name"
+    );
     Ok(())
 }

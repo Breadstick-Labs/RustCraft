@@ -39,6 +39,7 @@ enum Route {
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
         browser: bool,
+        integrated: bool,
     },
 }
 struct Connection {
@@ -61,6 +62,16 @@ impl Connection {
         let worker = rt.spawn(async move {
             let mut host = None;
             let operation = async {
+                let welcome = async |snapshot: rustcraft_net::Arrival| {
+                    shared.lock().expect("input mutex").push(Input {
+                        yaw: snapshot.player.yaw,
+                        pitch: snapshot.player.pitch,
+                        slot: snapshot.player.slot as u8,
+                        ..Default::default()
+                    });
+                    events.send(Update::Welcome(snapshot)).await?;
+                    anyhow::Ok(())
+                };
                 let mut manual_pin = String::new();
                 let target = match route {
                     Route::Address(t) => t,
@@ -80,6 +91,7 @@ impl Connection {
                         mode,
                         structures,
                         browser,
+                        integrated,
                     } => {
                         let code = config.code.clone();
                         let web = browser.then_some(SocketAddr::from(([127, 0, 0, 1], 45211)));
@@ -91,9 +103,8 @@ impl Connection {
                             web,
                         )
                         .await?;
-                        let id = rustcraft_net::identity::player_key(&identity)?
-                            .verifying_key()
-                            .to_bytes();
+                        let profile = rustcraft_net::identity::player_key(&identity)?;
+                        let id = profile.verifying_key().to_bytes();
                         let identity_key: String = id.iter().map(|v| format!("{v:02x}")).collect();
                         server.console(&format!("op {identity_key}")).await?;
                         let mut address = server.address;
@@ -114,18 +125,32 @@ impl Connection {
                             .send(Update::Info(format!("Hosting on UDP {}", address.port())))
                             .await?;
                         host = Some(server);
+                        if integrated {
+                            let (mut owner, snapshot) = host
+                                .as_ref()
+                                .unwrap()
+                                .local_owner(&profile, name, skin)
+                                .await?;
+                            welcome(snapshot).await?;
+                            loop {
+                                let now = Instant::now();
+                                let sample = shared
+                                    .lock()
+                                    .expect("input mutex")
+                                    .sample(now, now)
+                                    .expect("current tick");
+                                let input = sample.input;
+                                events.send(Update::Sent(now, sample)).await?;
+                                let frame = owner.exchange(input, outgoing.try_recv().ok()).await?;
+                                events.send(Update::Frame(Box::new(frame), 0)).await?;
+                            }
+                        }
                         target
                     }
                 };
                 let (mut client, snapshot) =
                     Client::connect_checked(target, &name, &identity, skin, &manual_pin).await?;
-                shared.lock().expect("input mutex").push(Input {
-                    yaw: snapshot.player.yaw,
-                    pitch: snapshot.player.pitch,
-                    slot: snapshot.player.slot as u8,
-                    ..Default::default()
-                });
-                events.send(Update::Welcome(snapshot)).await?;
+                welcome(snapshot).await?;
                 let mut pace = Pace::new(Instant::now());
                 let (mut requests, mut frames) = client.split();
                 loop {
@@ -456,7 +481,7 @@ impl Online {
         );
     }
 
-    pub fn panels(&mut self, ctx: &egui::Context) {
+    pub fn panels(&mut self, ctx: &egui::Context, integrated: bool) {
         ctx.request_repaint_after(Duration::from_millis(20));
         let title = if self.mode == Mode::Host {
             "Host game"
@@ -503,6 +528,7 @@ impl Online {
                                 mode: self.game_mode,
                                 structures: self.structures,
                                 browser: self.browser,
+                                integrated,
                             }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };

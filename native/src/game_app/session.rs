@@ -118,16 +118,13 @@ impl Desktop {
             self.explorer.reset_fall();
         }
         self.embedded = if super::embedded::enabled(&self.prefs) {
-            match slot
-                .state(
-                    &mut world,
-                    &mut self.life,
-                    &mut self.player,
-                    &mut self.explorer,
-                )
-                .open()
-            {
-                Ok(driver) => Some(Box::new(driver)),
+            match slot.attach(
+                &mut world,
+                &mut self.life,
+                &mut self.player,
+                &mut self.explorer,
+            ) {
+                Ok(driver) => Some(driver),
                 Err(error) => {
                     self.error = error.to_string();
                     return;
@@ -136,15 +133,6 @@ impl Desktop {
         } else {
             None
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(driver) = &mut self.embedded
-            && let Some(shared) = &slot.info.sharing
-            && let Err(e) = driver.restore_guests(&self.explorer, &shared.guests)
-        {
-            self.error = e.to_string();
-            self.embedded = None;
-            return;
-        }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.journal.seen_goals = self.explorer.journal.bits();
         self.confirm_delete = false;
