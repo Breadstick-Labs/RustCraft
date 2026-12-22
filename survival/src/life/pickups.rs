@@ -24,6 +24,137 @@ struct Motion {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Motions(BTreeMap<u64, Motion>);
 
+// A quarter-block item box, expanded half a block on each horizontal
+// side, must overlap the other box. Touching faces alone don't overlap.
+const REACH: Point = [0.75, 0.25, 0.75];
+// Preserve the original priority across cells. A miss among the first
+// 32 capacity-compatible piles no longer rules out the remaining ones.
+const FIRST_CHOICES: usize = 32;
+// Budget one float significand per axis for the auxiliary tree. Even a
+// pathological insertion order falls back to an exact search at the leaf.
+const SPLIT_DEPTH: u32 = 3 * f32::MANTISSA_DIGITS;
+type Rank = (u8, usize);
+
+fn overlaps(a: Point, b: Point) -> bool {
+    (0..3).all(|k| (a[k] - b[k]).abs() < REACH[k])
+}
+
+#[derive(Default)]
+struct Piles {
+    by_size: BTreeSet<Rank>,
+    bounds: Option<Box<Extent>>,
+}
+
+struct Extent {
+    low: Point,
+    high: Point,
+    split: Option<Split>,
+}
+
+impl Extent {
+    fn include(&mut self, at: Point) {
+        for (k, p) in at.into_iter().enumerate() {
+            self.low[k] = self.low[k].min(p);
+            self.high[k] = self.high[k].max(p);
+        }
+    }
+}
+
+struct Split {
+    axis: usize,
+    cut: f32,
+    sides: [Piles; 2],
+}
+
+impl Split {
+    fn side(&mut self, at: Point) -> &mut Piles {
+        &mut self.sides[usize::from(at[self.axis] >= self.cut)]
+    }
+}
+
+impl Piles {
+    fn insert(&mut self, rank: Rank, at: Point) {
+        self.by_size.insert(rank);
+        if let Some(bounds) = &mut self.bounds {
+            bounds.include(at);
+            if let Some(split) = &mut bounds.split {
+                split.side(at).insert(rank, at);
+            }
+        }
+    }
+
+    fn remove(&mut self, rank: Rank, at: Point) {
+        self.by_size.remove(&rank);
+        // A removed extreme can only make the bounds conservative. The
+        // whole index lives for just one grouping pass.
+        if let Some(bounds) = &mut self.bounds
+            && let Some(split) = &mut bounds.split
+        {
+            split.side(at).remove(rank, at);
+        }
+    }
+
+    // Only a crowded miss builds a spatial index. Split along a failed
+    // overlap axis so a whole pile of distant, individually eligible
+    // stacks can be skipped instead of rescanned for every new arrival.
+    fn nearby(&mut self, entities: &[Entity], at: Point, limit: Rank, depth: u32) -> Option<Rank> {
+        let mut ordered = self.by_size.range(..=limit).rev().copied();
+        if depth == 0 || self.by_size.len() <= FIRST_CHOICES {
+            return ordered.find(|&(_, i)| overlaps(at, entities[i].at));
+        }
+        let first = ordered.next()?;
+        let p = entities[first.1].at;
+        let Some(axis) = (0..3).find(|&k| (at[k] - p[k]).abs() >= REACH[k]) else {
+            return Some(first);
+        };
+        let Some(bounds) = &mut self.bounds else {
+            // Answer the first miss while collecting bounds. Avoid building
+            // child sets for a pile that will never be searched again.
+            let mut b = Extent {
+                low: p,
+                high: p,
+                split: None,
+            };
+            let mut best = None;
+            for &rank in &self.by_size {
+                let point = entities[rank.1].at;
+                b.include(point);
+                if rank <= limit && overlaps(at, point) {
+                    best = Some(rank);
+                }
+            }
+            self.bounds = Some(Box::new(b));
+            return best;
+        };
+        if (0..3).any(|k| at[k] - bounds.high[k] >= REACH[k] || bounds.low[k] - at[k] >= REACH[k]) {
+            return None;
+        }
+        let split = bounds.split.get_or_insert_with(|| {
+            let lo = bounds.low[axis];
+            let hi = bounds.high[axis];
+            debug_assert!(lo < hi);
+            let mid = lo.midpoint(hi);
+            // Adjacent representable positions still go to separate sides.
+            let cut = if mid > lo { mid } else { hi };
+            let mut split = Split {
+                axis,
+                cut,
+                sides: Default::default(),
+            };
+            for &rank in &self.by_size {
+                split.side(entities[rank.1].at).by_size.insert(rank);
+            }
+            split
+        });
+        // Keep the fullest fitting stack, then the original index tie-break.
+        split
+            .sides
+            .iter_mut()
+            .filter_map(|s| s.nearby(entities, at, limit, depth - 1))
+            .max()
+    }
+}
+
 impl Motions {
     /// A side obstruction snaps off a new cactus tip. Give the cutting a
     /// short kick into open space so a channel beside the sand can catch it.
@@ -183,10 +314,8 @@ impl Motions {
     /// Only the host coalesces drops. Store indices, since the wildlife step
     /// still needs its original entity order until it sweeps dead bodies.
     pub(super) fn group(&mut self, entities: &mut [Entity], drops: &[usize]) {
-        // A quarter-block item box, expanded half a block on each horizontal
-        // side, must overlap the other box. Touching faces alone don't overlap.
-        const REACH: Point = [0.75, 0.25, 0.75];
-        let mut bins = HashMap::<_, BTreeSet<_>>::new();
+        let mut bins = HashMap::<_, Piles>::new();
+        let mut crowded = Vec::new();
         for &i in drops {
             let Body::Drop(stack) = entities[i].body else {
                 continue;
@@ -212,49 +341,68 @@ impl Motions {
             let ready = owner.is_none() && entities[i].age >= DROP_DELAY;
             let key = |pos| (pos, stack.id, stack.meta, owner, ready);
             let at = entities[i].at;
+            // Only finite positions can overlap or define a spatial split.
+            if !at.into_iter().all(f32::is_finite) {
+                continue;
+            }
             let lo = cell(std::array::from_fn(|k| at[k] - REACH[k]));
             let hi = cell(std::array::from_fn(|k| at[k] + REACH[k]));
-            let mut survivor = i;
+            let limit = (def.limit - stack.count, usize::MAX);
+            let mut target = None;
+            crowded.clear();
             'search: for x in lo[0]..=hi[0] {
                 for y in lo[1]..=hi[1] {
                     for z in lo[2]..=hi[2] {
-                        let Some(bucket) = bins.get_mut(&key([x, y, z])) else {
+                        let pos = [x, y, z];
+                        let Some(bucket) = bins.get_mut(&key(pos)) else {
                             continue;
                         };
-                        // Seek directly to stacks that fit, even if thousands of
-                        // larger ones landed here first. Bound position probes.
-                        let fits = bucket
-                            .range(..=(def.limit - stack.count, usize::MAX))
-                            .rev()
-                            .take(32)
-                            .copied()
-                            .find(|&(_, j)| {
-                                (0..3).all(|k| (at[k] - entities[j].at[k]).abs() < REACH[k])
-                            });
-                        if let Some((count, j)) = fits {
-                            bucket.remove(&(count, j));
-                            let (keep, gone) = if count > stack.count { (j, i) } else { (i, j) };
-                            entities[keep].body = Body::Drop(crate::Stack {
-                                count: stack.count + count,
-                                ..stack
-                            });
-                            // Same delay class: the younger age preserves both
-                            // the longer pickup delay and the longer lifetime.
-                            entities[keep].age = entities[i].age.min(entities[j].age);
-                            entities[gone].health = 0;
-                            self.remove(entities[gone].id);
-                            survivor = keep;
+                        let mut ordered = bucket.by_size.range(..=limit).rev().copied();
+                        if let Some(rank) = ordered
+                            .by_ref()
+                            .take(FIRST_CHOICES)
+                            .find(|&(_, j)| overlaps(at, entities[j].at))
+                        {
+                            bucket.remove(rank, entities[rank.1].at);
+                            target = Some(rank);
                             break 'search;
+                        }
+                        if ordered.next().is_some() {
+                            crowded.push(pos);
                         }
                     }
                 }
+            }
+            // Only search deeper after every cell misses. A reachable
+            // neighbor in a later cell still wins over a newly found pile.
+            if target.is_none() {
+                target = crowded.iter().find_map(|&pos| {
+                    let bucket = bins.get_mut(&key(pos))?;
+                    let rank = bucket.nearby(entities, at, limit, SPLIT_DEPTH)?;
+                    bucket.remove(rank, entities[rank.1].at);
+                    Some(rank)
+                });
+            }
+            let mut survivor = i;
+            if let Some((count, j)) = target {
+                let (keep, gone) = if count > stack.count { (j, i) } else { (i, j) };
+                entities[keep].body = Body::Drop(crate::Stack {
+                    count: stack.count + count,
+                    ..stack
+                });
+                // Same delay class: the younger age preserves both
+                // the longer pickup delay and the longer lifetime.
+                entities[keep].age = entities[i].age.min(entities[j].age);
+                entities[gone].health = 0;
+                self.remove(entities[gone].id);
+                survivor = keep;
             }
             if let Body::Drop(s) = entities[survivor].body
                 && s.count < def.limit
             {
                 bins.entry(key(cell(entities[survivor].at)))
                     .or_default()
-                    .insert((s.count, survivor));
+                    .insert((s.count, survivor), entities[survivor].at);
             }
         }
     }
@@ -360,6 +508,103 @@ mod tests {
         }
         assert_eq!(merge(&mut life), 129);
         assert!(matches!(life.entities.last().unwrap().body, Body::Drop(s) if s.count == 64));
+    }
+
+    fn pile(life: &mut Life, at: Point, count: u8) {
+        life.drop_stack(
+            at,
+            Stack {
+                count,
+                ..Stack::one(4)
+            },
+        );
+    }
+
+    #[test]
+    fn distant_stacks_do_not_mask_a_neighbor_or_relax_touching_faces() {
+        for (axis, reach) in REACH.into_iter().enumerate() {
+            for n in [31, 32, 33, 127] {
+                let mut life = Life::default();
+                let at = [-0.9375, 0.0625, 0.0625];
+                pile(&mut life, at, 33);
+                let mut edge = at;
+                edge[axis] += reach;
+                for _ in 0..n {
+                    pile(&mut life, edge, 33);
+                }
+                pile(&mut life, at, 1);
+                assert_eq!(merge(&mut life), n + 1);
+                assert!(matches!(life.entities[0].body, Body::Drop(s) if s.count == 34));
+                assert!(
+                    life.entities[1..]
+                        .iter()
+                        .all(|e| matches!(e.body, Body::Drop(s) if s.count == 33))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn crowded_search_keeps_visible_neighbors_then_ranks_hidden_piles() {
+        for visible in [false, true] {
+            let mut life = Life::default();
+            for (x, count) in [(0.125, 34), (0.75, 34), (0.25, 33)] {
+                pile(&mut life, [x, 0.875, 0.], count);
+            }
+            for _ in 0..40 {
+                pile(&mut life, [0.96875, 0.875, 0.], 63);
+            }
+            if visible {
+                // The next y cell already offered a reachable candidate.
+                pile(&mut life, [0.1875, 1., 0.], 33);
+            }
+            for _ in 0..2 {
+                pile(&mut life, [0.1875, 0.875, 0.], 1);
+            }
+            assert_eq!(merge(&mut life), 43 + usize::from(visible));
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s.count == 34));
+            let expected = if visible { 34 } else { 36 };
+            assert!(matches!(life.entities[1].body, Body::Drop(s) if s.count == expected));
+            if visible {
+                assert!(matches!(life.entities[43].body, Body::Drop(s) if s.count == 35));
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_positions_cannot_win_a_crowded_merge() {
+        let mut life = Life::default();
+        pile(&mut life, [0.; 3], 33);
+        for _ in 0..40 {
+            pile(&mut life, [f32::NAN, 0., 0.], 33);
+        }
+        pile(&mut life, [0.; 3], 1);
+        assert_eq!(merge(&mut life), 41);
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s.count == 34));
+    }
+
+    #[test]
+    fn split_distant_faces_leave_room_for_repeated_local_merges() {
+        let mut life = Life::default();
+        for i in 0..2048 {
+            let mut at = [0.0625, 0., 0.0625];
+            at[2 * (i % 2)] = 0.875 + i as f32 / 65536.;
+            pile(&mut life, at, 33);
+        }
+        for _ in 0..2048 {
+            pile(&mut life, [0.0625, 0., 0.0625], 1);
+        }
+        assert_eq!(merge(&mut life), 2048 + 32);
+        assert!(
+            life.entities[..2048]
+                .iter()
+                .all(|e| matches!(e.body, Body::Drop(s) if s.count == 33))
+        );
+        assert!(
+            life.entities[2048..]
+                .iter()
+                .all(|e| matches!(e.body, Body::Drop(s) if s.count == 64))
+        );
     }
 
     #[test]
