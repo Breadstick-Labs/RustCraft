@@ -740,7 +740,7 @@ impl Frame {
 
 #[test]
 fn pre_apiary_clients_cannot_create_or_edit_new_chest_variants() {
-    for id in (239..=241).chain(621..=642) {
+    for id in [95].into_iter().chain(239..=241).chain(621..=642) {
         let stack = Stack::one(id);
         assert!(ItemSet::Current.allows(stack));
         assert!(!ItemSet::Copper.allows(stack));
