@@ -109,11 +109,16 @@ impl Environment {
             let Some(block) = w.edited_block(p) else {
                 continue;
             };
+            // A dry rail or coral blocks incoming water even without a
+            // solid face. A quick pull must leave a full delay on reopening.
+            let rail_or_coral = rustcraft_voxel::vehicles::rail(block) || block.coral().is_some();
+            if rail_or_coral && !block.is_waterlogged() {
+                self.water.cancel(p);
+            }
             // A moved rail can lose its floor before the caller drains
             // machine changes. Store the check in the saved update queue.
             if loose(block)
-                || rustcraft_voxel::vehicles::rail(block)
-                || block.coral().is_some()
+                || rail_or_coral
                 || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
             {
                 self.pending.schedule(t + 1, p);
