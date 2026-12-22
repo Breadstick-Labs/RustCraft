@@ -585,7 +585,15 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     let slabs: Vec<_> = palette()
         .filter_map(|(id, meta, b)| Some((id, meta, b.slab()?)))
         .collect();
-    assert_eq!(slabs.len(), 84);
+    assert_eq!(slabs.len(), 84 + 8);
+    for variant in 0_u16..8 {
+        let source = Block::from_item(220, u64::from(variant)).unwrap();
+        assert!(
+            slabs.iter().any(|&(id, meta, block)| {
+                (id, meta) == (224, variant) && block.source == source
+            })
+        );
+    }
     for (variant, source) in [(12, Block::BambooPlanks), (13, Block::BambooMosaic)] {
         assert!(
             slabs.iter().any(|&(id, meta, block)| {
@@ -750,7 +758,13 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     chamber.set(3, y + 1, 0, Block::Stone);
     chamber.set(-3, y, -1, Block::SpruceStairsNorth);
     let stairs: Vec<_> = palette().filter(|(_, _, b)| b.stair().is_some()).collect();
-    assert_eq!(stairs.len(), 81);
+    assert_eq!(stairs.len(), 81 + 8);
+    for variant in 0_u16..8 {
+        let source = Block::from_item(220, u64::from(variant)).unwrap();
+        assert!(stairs.iter().any(|&(id, meta, block)| {
+            (id, meta) == (225, variant) && block.stair().unwrap().source() == source
+        }));
+    }
     for (variant, source) in [(12, Block::BambooPlanks), (13, Block::BambooMosaic)] {
         assert!(stairs.iter().any(|&(id, meta, block)| {
             (id, meta) == (141, variant) && block.stair().unwrap().source() == source

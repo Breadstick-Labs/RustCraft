@@ -209,12 +209,21 @@ fn each_log_makes_four_matching_planks_without_mixing_inventory_stacks() {
 #[test]
 fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_output() {
     let mut uses = 0;
+    let mut hives = 0;
     for recipe in RECIPES {
         let boards = recipe.inputs.iter().filter(|&&(id, _)| id == 5).count();
         if boards == 0 {
             continue;
         }
         uses += 1;
+        if recipe.output.id == 237 {
+            hives += 1;
+            let planks = [(5, -1); 3];
+            let honeycomb = [(603, 0); 3];
+            assert_eq!(recipe.output, stack(237, 0, 1));
+            assert_eq!((recipe.width, recipe.height), (3, 3));
+            assert_eq!(recipe.inputs, [planks, honeycomb, planks].as_flattened());
+        }
         // Exhaust the original three-species combinations and cover every
         // added species both on its own and mixed with each other species.
         let original = (0..3u16.pow(boards as u32)).map(|n| (n, None));
@@ -290,5 +299,6 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 63 - 5 + 7 * 13 + 2);
+    assert_eq!(hives, 1);
+    assert_eq!(uses, 63 - 5 + 7 * 13 + 2 + hives);
 }
