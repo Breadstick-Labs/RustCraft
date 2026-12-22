@@ -59,6 +59,14 @@ A loose item floats in still water, resting just below the waterline with its to
 
 **Cactus.** Put sand level with the channel and plant a cactus. Set a fence on the far side of the cactus, one block above the existing tip and one block sideways. Keep the cell directly above the cactus empty. When a new tip grows beside the fence it breaks off toward the stream. Collect downstream before loose items disappear.
 
+## Harvest honey
+
+Look under tree canopies in the plains and in cherry groves. To attract a colony in an older world, grow an oak, birch or cherry sapling with a flower at the same height in the five-by-five square centered on the sapling. A new tree has a chance to grow with a nest.
+
+Leave the entrance clear and plant flowers nearby. In dry daylight, watch the bees leave and return with nectar. Wait until honey runs down the front. Use a glass bottle for a drink or shears for three honeycombs. Harvesting by hand can anger the bees. Aim a dispenser with shears at the nest to collect comb safely.
+
+To make a beehive, fill the top and bottom rows of a crafting table with planks and put three honeycombs in the middle row. Use Silk Touch to move an occupied home. You can also use a honeycomb on copper to preserve its current finish.
+
 ## Visit a coral reef
 
 In a new world with **seed 0**, swim to **X 125, Z −97** and dive to **Y 58**. Look for a bubble coral fan growing on a wall. This spot works with structures on or off. Older worlds keep their original seafloor, even beyond the places you have explored.

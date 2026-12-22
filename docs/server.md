@@ -2,7 +2,7 @@
 
 Use matching builds of the game, server and any agents. RustCraft 1.5 uses graphical protocol 24 and negotiates support for newer terrain and items when a player joins. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
 
-New worlds require a client that recognizes [reef terrain](farming.md#visit-a-coral-reef), even with structures off. Older worlds keep their original generator. Worlds created with [lush caves](farming.md#find-a-lush-cave) or [jungle bamboo](farming.md#grow-bamboo-and-build-a-gate) still require support for that terrain. If a player receives an update prompt, update their game before they rejoin.
+New worlds require a client that recognizes both [coral reefs](farming.md#visit-a-coral-reef) and [bee nests](farming.md#harvest-honey), even with structures off. Older worlds keep their original generator. Worlds created with [lush caves](farming.md#find-a-lush-cave) or [jungle bamboo](farming.md#grow-bamboo-and-build-a-gate) still require support for that terrain. If a player receives an update prompt, update their game before they rejoin.
 
 On compatible older terrain, players without reef support see coral blocks as stone, waterlogged coral plants and fans as water, and dry ones as tall grass. Current players still see the original coral. A player carrying coral must update to join. If an angler with Luck rolls the ink sac reward on a client that cannot receive it, the server sends ten units of black dye instead.
 
