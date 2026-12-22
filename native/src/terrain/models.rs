@@ -191,7 +191,7 @@ pub(super) fn append(
     let sunk =
         block == Block::DownPolishedBlackstonePressurePlate || pressed && block.launch_id() != 206;
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
-    let submerged_lattice = matches!(block.launch_id(), 226 | 227) && block.is_waterlogged();
+    let inset_wet_faces = matches!(block.launch_id(), 221 | 226 | 227) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {
@@ -273,10 +273,10 @@ pub(super) fn append(
                     if sunk && point[1] == 1 {
                         xyz[1] -= 1. / 32.;
                     }
-                    // Keep the cutout a single packed height unit inside
-                    // the water. Coplanar sides shimmer as the camera moves.
-                    if submerged_lattice && matches!(point[axis], 0 | 16) {
-                        // Recess only the normal coordinate so wet rails still meet.
+                    // Coplanar rod ends and lattice faces shimmer through water.
+                    // Recess only the normal by one packed step so the sides
+                    // still reach the rim and neighboring rails still meet.
+                    if inset_wet_faces && matches!(plane, 0 | 16) {
                         xyz[axis] += if positive { -1. / 256. } else { 1. / 256. };
                     }
                     if submerged_leaves {
@@ -670,6 +670,33 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+fn check_rod_ends(mesh: &[ColumnVertex], rod: Block, origin: [i32; 3]) {
+    let facing = rod.rod_facing().unwrap();
+    let axis = facing.iter().position(|&n| n != 0).unwrap();
+    let inset = if rod.is_waterlogged() { 1. / 256. } else { 0. };
+    for edge in [0., 1.] {
+        let plane = origin[axis] as f32 + edge;
+        let mut ends = 0;
+        let mut sides = 0;
+        for face in mesh.as_chunks::<4>().0 {
+            if face[0].translucent() || face[0].position()[1] < origin[1] as f32 {
+                continue;
+            }
+            let depths = face.map(|v| (v.position()[axis] - plane).abs());
+            if depths == [inset; 4] {
+                ends += 1;
+            } else if depths.contains(&0.) {
+                // All four walls must span the recessed face without a gap.
+                assert_eq!(depths.iter().filter(|&&d| d == 0.).count(), 2, "{rod:?}");
+                assert!(depths.iter().any(|&d| d > inset), "{rod:?}");
+                sides += 1;
+            }
+        }
+        assert_eq!((ends, sides), (1, 4), "{rod:?} at {edge}");
+    }
+}
+
 #[test]
 fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() {
     use crate::textures::copper;
@@ -678,6 +705,7 @@ fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() 
     let (x, y, z) = (-517, 110, 516);
     let pos = ChunkPos::at(x, z);
     let mut count = 0;
+    let mut rods = 0;
     for &b in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
         w.set(x, y, z, b);
         let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
@@ -736,6 +764,8 @@ fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() 
             .unwrap();
         assert_eq!((min, max), (occupied.min, occupied.max), "{b:?}");
         if b.launch_id() == 221 {
+            check_rod_ends(&mesh, b, [x, y, z]);
+            rods += 1;
             assert_eq!(faces, 11, "{b:?}");
             assert_eq!(wet, if b.is_waterlogged() { 6 } else { 0 });
             assert_eq!(used.len(), if b.rod_powered() { 2 } else { 3 });
@@ -746,6 +776,16 @@ fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() 
         count += 1;
     }
     assert_eq!(count, 425 + 1024);
+    assert_eq!(rods, 192);
+
+    let rod = Block::LightningRod.with_waterlogged(true);
+    w.set(x, y, z, rod);
+    w.set(x, y + 1, z, Block::Water);
+    let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+    check_rod_ends(&mesh, rod, [x, y, z]);
+    assert!(!mesh.as_chunks::<4>().0.iter().any(|face| {
+        face[0].translucent() && face.iter().all(|v| v.position()[1] == (y + 1) as f32)
+    }));
 }
 
 #[test]
@@ -763,21 +803,23 @@ fn copper_rod_foot_culls_against_the_support_on_each_of_six_faces() {
         [0, 0, 1],
         [0, 0, -1],
     ] {
-        let b = Block::WeatheredLightningRod.attached(d).unwrap();
         let [x, y, z] = std::array::from_fn(|i| p[i] + d[i]);
-        w.set(p[0], p[1], p[2], b);
-        w.set(x, y, z, Block::Stone);
-        let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
-        let faces = mesh
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|q| {
-                let word = u32::from(q[0].material);
-                copper::index((word & 511) | ((word >> 3) & 1536)).is_some()
-            })
-            .count();
-        assert_eq!(faces, 10, "{b:?}");
+        let mounted = Block::WeatheredLightningRod.attached(d).unwrap();
+        for b in [mounted, mounted.with_waterlogged(true)] {
+            w.set(p[0], p[1], p[2], b);
+            w.set(x, y, z, Block::Stone);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let faces = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| {
+                    let word = u32::from(q[0].material);
+                    copper::index((word & 511) | ((word >> 3) & 1536)).is_some()
+                })
+                .count();
+            assert_eq!(faces, 10, "{b:?}");
+        }
         w.set(x, y, z, Block::Air);
     }
 }
