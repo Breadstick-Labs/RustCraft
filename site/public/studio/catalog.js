@@ -90,19 +90,14 @@ export function catalog(root, request, save) {
   let matches, selected, listing, params, pin, task, playing = false
   let yaw = 0, pitch = 0
   let iconPage, iconData, paintedPage
-  let motion, lid, audio, voice, muted = false
+  let motion, lid
   options(filter, isActor ? actors : items)
   options(view, isActor ? { '': 'Angle', front: 'Front', side: 'Side', back: 'Back', iso: 'Iso' }
     : { 0: 'Placed / model', 1: 'Ground pickup', 2: 'First person', 3: 'Explorer' })
   query.placeholder = isActor ? 'Mob or projectile…' : 'Name, 35:9, #301…'
 
-  function stopSound() {
-    voice?.stop()
-    voice = null
-  }
   function pause() {
     motion = null
-    stopSound()
     task?.abort()
     playing = false
     ui.play.textContent = 'Play'
@@ -152,13 +147,6 @@ export function catalog(root, request, save) {
     const buttons = document.createElement('span')
     buttons.append(open, close)
     panel.append(value, buttons)
-    const mute = field(panel, 'Mute')
-    mute.checked = muted
-    mute.onchange = e => {
-      e.stopPropagation()
-      muted = mute.checked
-      if (muted) stopSound()
-    }
     const large = chest.pair && field(panel, 'Large chest')
     if (large) large.checked = chest.large
     function update(degrees) {
@@ -169,25 +157,11 @@ export function catalog(root, request, save) {
     }
     angle.oninput = () => {
       motion = null
-      stopSound()
       update(angle.valueAsNumber)
       draw()
     }
     function play(opening) {
       pause()
-      if (!muted && window.AudioContext) {
-        try {
-          audio ??= new AudioContext()
-          audio.resume().catch(console.warn)
-          const samples = opening ? chest.open : chest.close
-          const buffer = audio.createBuffer(1, samples.length, chest.rate)
-          buffer.copyToChannel(samples, 0)
-          voice = audio.createBufferSource()
-          voice.buffer = buffer
-          voice.connect(audio.destination)
-          voice.start()
-        } catch (error) { console.warn('Chest preview sound unavailable', error) }
-      }
       const start = performance.now()
       const phase = 1 - Math.cbrt(1 - angle.valueAsNumber / 90)
       motion = () => {
@@ -204,10 +178,10 @@ export function catalog(root, request, save) {
     close.onclick = () => play(false)
     update(0)
     return {
-      reset() { motion = null; stopSound(); update(0); if (large) large.checked = chest.large },
+      reset() { motion = null; update(0); if (large) large.checked = chest.large },
       params(visible) {
         panel.hidden = !visible
-        if (!visible) { motion = null; stopSound(); return {} }
+        if (!visible) { motion = null; return {} }
         return { lid: motion ? motion() : angle.valueAsNumber, large: large ? large.checked : undefined }
       },
     }

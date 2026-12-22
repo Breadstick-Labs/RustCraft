@@ -1,5 +1,5 @@
 // A single caller serializes requests. Keep world generation and WebGPU off the UI thread.
-import init, { Studio, examples, chest_sound } from './engine/studio.js'
+import init, { Studio, examples } from './engine/studio.js'
 
 let studio
 self.onmessage = async ({ data }) => {
@@ -12,13 +12,7 @@ self.onmessage = async ({ data }) => {
     } else if ('filter' in data) {
       self.postMessage(JSON.parse(studio.search(data.filter, data.query)))
     } else if ('detail' in data) {
-      const detail = JSON.parse(studio.detail(data.states, data.detail))
-      if (detail.chest) {
-        const { id } = detail.chest
-        detail.chest.open = chest_sound(id, true)
-        detail.chest.close = chest_sound(id, false)
-      }
-      self.postMessage(detail)
+      self.postMessage(JSON.parse(studio.detail(data.states, data.detail)))
     } else if ('source' in data) {
       studio.apply(data.source)
       self.postMessage(JSON.parse(studio.info()))

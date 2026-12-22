@@ -14,14 +14,6 @@ pub fn examples() -> String {
 }
 
 #[wasm_bindgen]
-pub fn chest_sound(id: u16, opening: bool) -> Result<Vec<f32>, String> {
-    let b = Block::from_item(id, 0)
-        .filter(|b| b.is_chest())
-        .ok_or("Unknown chest")?;
-    Ok(chest::render(b, opening, 1., 4))
-}
-
-#[wasm_bindgen]
 pub struct Studio {
     state: Option<RenderState>,
     film: Script,

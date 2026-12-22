@@ -4,6 +4,7 @@
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
 mod brewing;
 mod canopy;
+mod chests;
 mod collections;
 mod devices;
 mod footsteps;
@@ -81,7 +82,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
         Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
         Cue::Chest(block, opening) => {
-            return crate::chest::render(block, opening, t.gain, t.variant);
+            return chests::render(block, opening, t.gain, t.variant);
         }
         Cue::Canopy => return canopy::render(t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),

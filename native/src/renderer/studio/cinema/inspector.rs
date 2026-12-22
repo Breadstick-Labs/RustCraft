@@ -62,8 +62,8 @@ impl Catalog {
         });
         if let Some(b) = preview_chest(placed, entry.map(|e| e.stack)) {
             result["chest"] = json!({
-                "id": b.launch_id(), "pair": placed.is_some() && b.launch_id() != 240,
-                "large": b.chest_side() != 0, "duration": chest::DURATION, "rate": chest::SAMPLE_RATE,
+                "pair": placed.is_some() && b.launch_id() != 240,
+                "large": b.chest_side() != 0, "duration": chest::DURATION,
             });
         }
         if let Some(e) = entry {

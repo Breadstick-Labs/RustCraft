@@ -61,7 +61,7 @@ The **Item** and **Worn** tiles show the loose sprite and the material sampled b
 
 For a paired bed, the source list includes the plank frame and wool pillow. Try `terrain:105` to find wool and every bed with a pillow. The original single-cell bed (`#26`) only displays the mattress. Where code supplies the placed colors, Studio names the drawing function. For instance, editing a rail's assigned terrain tile leaves the colors drawn by `machine_art::device` unchanged.
 
-Select a chest in **Items** to see **Lid** in the inspector. Drag from 0° to 90° to set a still pose silently. **Open** and **Close** play the game motion with its sound. **Mute** silences playback. Toggle **Large chest** for a shared lid on normal, trapped and copper chests. Selecting either half in **Placed states** shows the pair. Ender chests, chest boats, rafts and minecarts have one size.
+Select a chest in **Items** to see **Lid** in the inspector. Drag from 0° to 90° to set a still pose. **Open** and **Close** animate the lid silently. Toggle **Large chest** for a shared lid on normal, trapped and copper chests. Selecting either half in **Placed states** shows the pair. Ender chests, chest boats, rafts and minecarts have one size.
 
 Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. Studio drives the hand and observer gesture without consuming an item.
 
