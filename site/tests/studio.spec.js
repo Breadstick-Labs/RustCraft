@@ -321,6 +321,35 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(page.locator('#png')).toBeDisabled()
   })
 
+  test('preview bee homes, harvests and the forty-tick honey drink', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    await page.getByRole('button', { name: 'Items', exact: true }).click()
+    const items = page.locator('#items')
+    const search = items.getByRole('searchbox')
+    const preview = async () => {
+      await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+      return items.locator('[data-id=model]').evaluate(c => c.toDataURL())
+    }
+    const frames = new Set()
+    for (const key of ['236:0', '237:0', '383:127', '603:0', '222:0', '238:0', '620:0']) {
+      await search.fill(key)
+      await expect(items.locator('[data-id=key]')).toHaveText(key)
+      frames.add(await preview())
+    }
+    expect(frames.size).toBe(7)
+    for (const view of ['2', '3']) {
+      await items.getByLabel('View', { exact: true }).selectOption(view)
+      const idle = await preview()
+      const drink = items.getByLabel('Eat / drink')
+      await drink.check()
+      await expect(items.getByLabel('Animation frame')).toHaveValue('20')
+      expect(await preview() !== idle).toBe(true)
+      await drink.uncheck()
+      await preview()
+    }
+  })
+
   test('inspect mobs, variant controls and projectiles, then resume the shot', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 780 })
     await page.goto('/studio/')
@@ -352,6 +381,12 @@ camera 0,2,4 | 0,1,0 | 60`
     await actors.getByRole('button', { name: 'Pause' }).click()
     await preview()
     await search.fill('bee')
+    await preview()
+    await expect(actors.locator('[data-id=key]')).toHaveText('mob:Bee')
+    const adultBee = await snapshot()
+    await actors.getByLabel('Young').check()
+    await preview()
+    expect(await snapshot() !== adultBee).toBe(true)
     await actors.getByLabel('Appearance').selectOption('nectar angry')
     await actors.getByLabel('Motion').selectOption('hover')
     await actors.getByLabel('Look').selectOption('storybook')

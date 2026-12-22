@@ -1,6 +1,6 @@
 use super::{Horse, collision, mix};
 use crate::life::Point;
-use rustcraft_voxel::{World, player::body_contact};
+use rustcraft_voxel::{Block, World, player::body_contact};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -182,6 +182,7 @@ impl Horse {
             }
         }
         let ground = collision::allowed(world, *at, mounted, 1, -0.01) > -0.01;
+        let traction = rustcraft_voxel::player::honey_factor(world, *at);
         let control = &mut self.controls;
         let motion = &mut self.motion;
         let mut jumped = false;
@@ -190,7 +191,8 @@ impl Horse {
                 control.charge = (control.charge + 1).min(10);
             }
             if !control.held && control.charge > 0 {
-                motion.vertical = self.traits.jump * (0.4 + 0.06 * f32::from(control.charge));
+                motion.vertical =
+                    self.traits.jump * (0.4 + 0.06 * f32::from(control.charge)) * traction;
                 control.charge = 0;
                 jumped = true;
             }
@@ -214,6 +216,11 @@ impl Horse {
             motion.peak = None;
             if !afloat {
                 fall = (peak - at[1] - 7.).floor() as u8;
+                if fall > 0
+                    && rustcraft_voxel::player::support(world, *at) == Some(Block::HoneyBlock)
+                {
+                    fall = fall.div_ceil(5);
+                }
             }
         } else {
             motion.peak = Some(peak.max(at[1]));
@@ -231,7 +238,7 @@ impl Horse {
             } else {
                 forward
             };
-            let pace = self.traits.speed() * speed_factor.clamp(0., 2.)
+            let pace = self.traits.speed() * speed_factor.clamp(0., 2.) * traction
                 / 20.
                 / lateral.hypot(ahead).max(1.);
             let (s, c) = control.yaw.sin_cos();

@@ -166,3 +166,52 @@ fn repeater_through_passive_block() {
         }
     }
 }
+
+#[test]
+fn honey_slows_walking_and_jumping_through_a_lower_slab_only() {
+    for (base, cover, height, slow) in [
+        (HoneyBlock, Air, 116.9375, true),
+        (HoneyBlock, Block::Slab, 117.5, true),
+        (HoneyBlock, Stone, 118., false),
+        (Stone, Block::Slab, 117.5, false),
+    ] {
+        let mut w = World::new(32);
+        w.set(8, 116, 8, base);
+        w.set(8, 117, 8, cover);
+        let mut p = Player::new(32);
+        p.relocate([8.5, height, 8.5]);
+        p.yaw = 0.;
+        p.step(&mut w, glam::Vec2::Y, false, 0.05);
+        let speed = (8.5 - p.feet[2]) / 0.05;
+        assert!(
+            (speed - if slow { 1.76 } else { 4.4 }).abs() < 0.001,
+            "{base:?} {cover:?} {speed}"
+        );
+        let mut peak = height;
+        for i in 0..60 {
+            p.step(&mut w, glam::Vec2::ZERO, i == 0, 1. / 60.);
+            peak = peak.max(p.feet[1]);
+        }
+        assert!(
+            peak > height && (peak - height < 0.5) == slow,
+            "{base:?} {cover:?} {peak}"
+        );
+    }
+}
+
+#[test]
+fn honey_slide_catches_a_fast_fall_at_the_inset_face_only() {
+    for (x, caught) in [(8.0625 - 0.29, true), (8.9375 + 0.29, true), (9.3, false)] {
+        let mut w = World::new(32);
+        for y in 112..=117 {
+            w.set(8, y, 8, HoneyBlock);
+        }
+        let mut p = Player::new(32);
+        p.relocate([x, 126., 8.5]);
+        for _ in 0..20 {
+            p.step(&mut w, glam::Vec2::ZERO, false, 0.05);
+        }
+        assert_eq!(p.take_descent().interrupted, caught);
+        assert_eq!(p.feet[1] > 117., caught);
+    }
+}

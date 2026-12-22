@@ -268,12 +268,15 @@ impl Player {
         let web = body.web;
         let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
+        let traction = honey_factor(world, self.feet);
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
             * control.speed
             * if web {
                 if control.weaving { 2.2 } else { 1.1 }
             } else if wet {
                 2.8
+            } else if traction < 1. {
+                4.4 * traction
             } else {
                 match world.get(
                     p.x.floor() as i32,
@@ -290,7 +293,7 @@ impl Player {
         let supported = !jump && was_grounded
             || (jump || input != Vec2::ZERO) && support(world, self.feet).is_some();
         if jump && supported {
-            self.velocity = control.jump_speed;
+            self.velocity = control.jump_speed * traction;
             self.grounded = false;
         }
         self.velocity = if web {
@@ -376,6 +379,7 @@ impl Player {
                     self.descent.interrupted = true;
                     self.descent.peak = Some(self.feet[1]);
                 }
+                self.descent.honey_landing = floor == Some(Block::HoneyBlock);
                 self.descent.touchdown = Some((self.feet[1], bed));
             }
             // The impact remains observable for this substep. On the
@@ -460,14 +464,24 @@ impl Player {
     }
     fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3, can_step: bool) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
+        let started_grounded = self.grounded;
         self.grounded = false;
         let mut stride = delta / steps as f32;
         for _ in 0..steps {
             // A fast fall can enter and leave a single rung between two
             // input samples. Slow it within the same sweep.
-            if stride.y < 0. && self.velocity < -0.8 && p.y != self.feet[1] {
+            if stride.y < 0. && self.velocity < -0.8 && (!started_grounded || p.y != self.feet[1]) {
                 let body = contact(world, p.to_array());
-                if body.breaks_fall() {
+                if body.honey_side && !body.breaks_fall() {
+                    if self.descent.touchdown.is_none() {
+                        self.descent.interrupted = true;
+                        self.descent.peak = Some(p.y);
+                    }
+                    if self.velocity < -1. {
+                        stride.y *= -1. / self.velocity;
+                        self.velocity = -1.;
+                    }
+                } else if p.y != self.feet[1] && body.breaks_fall() {
                     self.descent.observe(p.y, body);
                     let floor = if body.web {
                         -0.8
@@ -1163,6 +1177,20 @@ impl World {
         } else if probe.feet != start {
             self.pushes.push((start, probe.feet));
         }
+    }
+}
+
+/// The sticky walking surface reaches through a lower slab or thinner cover.
+pub fn honey_factor(world: &mut World, [x, y, z]: [f32; 3]) -> f32 {
+    if world.get(
+        x.floor() as i32,
+        (y - 0.5001).floor() as i32,
+        z.floor() as i32,
+    ) == Block::HoneyBlock
+    {
+        0.4
+    } else {
+        1.
     }
 }
 

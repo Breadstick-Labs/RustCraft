@@ -155,3 +155,39 @@ fn slime_absorbs_a_landing_and_only_bounces_the_unsneaking_player() {
         );
     }
 }
+
+#[test]
+fn honey_reduces_damage_after_the_safe_fall_allowance() {
+    let mut w = arena();
+    for y in 112..=127 {
+        w.set(0, y, 0, Block::Air);
+    }
+    assert_eq!(arc(&mut w, Explorer::default(), 125., false).2, 10);
+    w.set(0, 111, 0, Block::HoneyBlock);
+    assert_eq!(arc(&mut w, Explorer::default(), 125., false).2, 18);
+}
+
+#[test]
+fn honey_touchdown_survives_a_save_and_immediate_jump_before_damage() {
+    let mut w = arena();
+    w.set(0, 111, 0, Block::HoneyBlock);
+    for y in 112..128 {
+        w.set(0, y, 0, Block::Air);
+    }
+    let mut player = Player::new(122);
+    player.relocate([0.5, 125., 0.5]);
+    for _ in 0..60 {
+        player.step(&mut w, Default::default(), false, 0.05);
+        if player.grounded() {
+            break;
+        }
+    }
+    assert!(player.grounded());
+    let mut saved: Player = serde_json::from_slice(&serde_json::to_vec(&player).unwrap()).unwrap();
+    saved.step(&mut w, Default::default(), true, 0.05);
+    assert!(!saved.grounded());
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    life.tick_motion(&mut w, &mut actor, saved.feet, false, saved.take_descent());
+    assert_eq!(actor.vitals.health, 18);
+}

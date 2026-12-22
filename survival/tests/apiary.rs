@@ -91,3 +91,28 @@ fn apiary_keep_existing_wax_supply_and_irreversible_2_by_2() {
     grid.slots[1] = Some(Stack::one(219));
     assert_eq!(grid.result(true), Some(stack(219, 4)));
 }
+
+#[test]
+fn honey_and_comb_blocks_keep_distinct_drops_across_a_world_reload() {
+    let mut world = rustcraft_voxel::World::new(74);
+    let blocks = [
+        (15, 238, Block::HoneyBlock),
+        (16, 222, Block::HoneycombBlock),
+    ];
+    for (x, id, block) in blocks {
+        assert_eq!(placement::block(Stack::one(id)), Some(block));
+        world.set(x, 115, 0, block);
+    }
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut restored = rustcraft_voxel::World::from_bytes(&bytes).unwrap();
+    for (x, id, block) in blocks {
+        let saved = restored.get(x, 115, 0);
+        assert_eq!(saved, block);
+        assert_eq!(placement::pick(saved), Some(Stack::one(id)));
+        for tool in [0, 359, 278] {
+            let result = rustcraft_survival::harvest(saved.launch_id(), tool, false, true).unwrap();
+            assert_eq!(result.drop, Some(Stack::one(id)));
+        }
+    }
+}

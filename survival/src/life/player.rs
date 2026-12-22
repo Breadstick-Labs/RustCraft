@@ -164,7 +164,15 @@ impl Life {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
-            let damage = (distance - 3. - jump).floor().max(0.) as u8;
+            let mut damage = (distance - 3. - jump).floor().max(0.) as u8;
+            let honey = if motion.touchdown.is_some() {
+                motion.honey_landing
+            } else {
+                support == Some(rustcraft_voxel::Block::HoneyBlock)
+            };
+            if honey {
+                damage = damage.div_ceil(5);
+            }
             if distance >= 1.
                 && !wet
                 && !motion.interrupted

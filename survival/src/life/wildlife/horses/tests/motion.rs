@@ -223,3 +223,30 @@ fn deep_water_also_ejects_an_unsaddled_rider() {
     assert_eq!(h.drive(&mut w, &mut at, 1, 1, 1.), RideStep::Submerged);
     assert_eq!(h.rider(), None);
 }
+
+#[test]
+fn honey_cushions_a_mount_and_slows_its_next_stride() {
+    let mut w = yard();
+    for x in 6..11 {
+        for z in 6..11 {
+            w.set(x, 109, z, Block::HoneyBlock);
+        }
+    }
+    let mut h = mounted();
+    h.traits.speed = 0.225;
+    let mut at = START;
+    at[1] += 12.;
+    let mut damage = 0;
+    for t in 0..50 {
+        h.control(2, t, 0., Some(([0.; 2], false)));
+        let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+            panic!("unexpected dismount")
+        };
+        damage += fall;
+    }
+    assert_eq!(at[1], 109.9375);
+    assert_eq!(damage, 1);
+    h.control(2, 50, 0., Some(([0., 1.], false)));
+    h.drive(&mut w, &mut at, 50, 50, 1.);
+    assert!(((at[2] - START[2]).abs() - 9.71325 * 0.4 / 20.).abs() < 0.0001);
+}

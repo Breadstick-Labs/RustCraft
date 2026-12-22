@@ -1,4 +1,4 @@
-//! Resolve a piston stroke containing slime as one small rigid assembly.
+//! Resolve a piston stroke containing slime or honey as one small rigid assembly.
 //! A side neighbor can decline to stick. An obstruction in front of an
 //! attached block stalls the assembly. Never shift a partial result.
 use super::*;
@@ -31,7 +31,8 @@ impl Machines {
                     return None;
                 }
             }
-            if read(w, from) == Block::SlimeBlock {
+            let adhesive = read(w, from);
+            if matches!(adhesive, Block::SlimeBlock | Block::HoneyBlock) {
                 for direction in NEIGHBORS {
                     let q = offset(from, direction, 1);
                     if q == front
@@ -46,6 +47,8 @@ impl Machines {
                     // Keep dissimilar adhesive materials separate here.
                     if neighbor != Block::Air
                         && neighbor.launch_id() != 235
+                        && (neighbor == adhesive
+                            || !matches!(neighbor, Block::SlimeBlock | Block::HoneyBlock))
                         && self.movable(q, neighbor)
                     {
                         moving.push(q);
@@ -64,7 +67,7 @@ impl Machines {
 }
 
 impl Machines {
-    pub(super) fn move_slime(
+    pub(super) fn move_assembly(
         &mut self,
         w: &mut World,
         base: Cell,
@@ -146,6 +149,68 @@ mod tests {
         assert_eq!(m.nodes[&BASE].facing, [1, 0, 0]);
         (world, m)
     }
+    #[test]
+    fn honey_carries_riders_and_attached_blocks_both_ways_without_launching() {
+        let (mut w, mut m) = setup();
+        w.set(15, 112, 0, Block::HoneyBlock);
+        w.set(15, 112, 1, Block::HoneyBlock);
+        w.set(15, 112, 2, Block::Stone);
+        w.set(15, 112, -1, Block::SlimeBlock);
+        let mut x = 15;
+        for extend in [true, false] {
+            let next = if extend { 16 } else { 15 };
+            let feet = [x as f32 + 0.5, 112.9375, 1.5];
+            assert!(m.piston(&mut w, BASE, extend, 1, &mut |w, stroke| {
+                let end = stroke.displace(w, feet, 0.29, 1.8).unwrap();
+                assert_eq!(end, [next as f32 + 0.5, feet[1], feet[2]]);
+                stroke.launch(w, feet, end, PressureBody::Player);
+                assert!(w.slime_launch(end).is_none());
+                let above = [feet[0], 113., feet[2]];
+                assert_eq!(stroke.pickup(w, above), Some(above));
+                true
+            }));
+            assert_eq!(w.get(next, 112, 1), Block::HoneyBlock);
+            assert_eq!(w.get(next, 112, 2), Block::Stone);
+            assert_eq!(w.get(15, 112, -1), Block::SlimeBlock);
+            x = next;
+        }
+    }
+
+    #[test]
+    fn honey_rider_clearance_blocks_the_whole_stroke_and_slime_cannot_pull_honey() {
+        let (mut w, mut m) = setup();
+        w.set(15, 112, 0, Block::HoneyBlock);
+        w.set(16, 114, 0, Block::Stone);
+        let feet = [15.5, 112.9375, 0.5];
+        assert!(!m.piston(&mut w, BASE, true, 1, &mut |w, stroke| {
+            stroke.try_push(w, &[feet], &mut |_, _| true)
+        }));
+        assert_eq!(w.after_push(feet), feet);
+        assert_eq!(w.get(15, 112, 0), Block::HoneyBlock);
+        assert_eq!(w.get(16, 112, 0), Block::Air);
+
+        let (mut w, mut m) = setup();
+        w.set(15, 112, 1, Block::HoneyBlock);
+        for extend in [true, false] {
+            assert!(m.piston(&mut w, BASE, extend, 1, &mut |_, _| true));
+            assert_eq!(w.get(15, 112, 1), Block::HoneyBlock);
+        }
+    }
+
+    #[test]
+    fn honey_branches_obey_the_shared_twelve_block_limit() {
+        let (mut w, mut m) = setup();
+        for x in 15..=26 {
+            w.set(x, 112, 0, Block::HoneyBlock);
+        }
+        w.set(15, 112, 1, Block::Stone);
+        assert!(!m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+        assert_eq!(w.get(27, 112, 0), Block::Air);
+        w.set(15, 112, 1, Block::Air);
+        assert!(m.piston(&mut w, BASE, true, 2, &mut |_, _| true));
+        assert_eq!(w.get(27, 112, 0), Block::HoneyBlock);
+    }
+
     #[test]
     fn reef_growth_moves_only_when_dead_and_direct_and_slime_strokes_agree() {
         let (mut w, _) = setup();
