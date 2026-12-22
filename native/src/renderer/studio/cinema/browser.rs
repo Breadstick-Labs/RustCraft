@@ -1,5 +1,6 @@
 //! One module worker owns the GPU and a single applied script per Studio tab.
 use super::*;
+use std::cell::LazyCell;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -17,7 +18,8 @@ pub struct Studio {
     state: Option<RenderState>,
     film: Script,
     reader: Option<reader::Reader>,
-    catalog: Option<inspector::Catalog>,
+    // After Retry, a restored inspector can draw before its first search.
+    catalog: LazyCell<inspector::Catalog>,
     bench: Option<inspector::Bench>,
 }
 
@@ -34,7 +36,7 @@ impl Studio {
             state: None,
             film,
             reader: None,
-            catalog: None,
+            catalog: LazyCell::new(inspector::Catalog::new),
             bench: None,
         })
     }
@@ -66,17 +68,12 @@ impl Studio {
         Ok(())
     }
 
-    pub fn search(&mut self, filter: &str, query: &str) -> Result<String, String> {
-        self.catalog
-            .get_or_insert_with(inspector::Catalog::new)
-            .search(filter, query)
-            .map_err(diagnostic)
+    pub fn search(&self, filter: &str, query: &str) -> Result<String, String> {
+        self.catalog.search(filter, query).map_err(diagnostic)
     }
 
     pub fn detail(&self, states: bool, index: usize) -> Result<String, String> {
         self.catalog
-            .as_ref()
-            .ok_or("Open a catalog first")?
             .detail(states, index)
             .map(|v| v.to_string())
             .map_err(diagnostic)
@@ -87,9 +84,8 @@ impl Studio {
         let options: inspector::Options =
             serde_json::from_str(params).map_err(|e| e.to_string())?;
         let state = self.gpu().await?;
-        let catalog = self.catalog.as_ref().ok_or("Open a catalog first")?;
         inspector::Bench::prepare(&mut self.bench, state, options.look)
-            .render(catalog, options)
+            .render(&self.catalog, options)
             .await
             .map_err(diagnostic)
     }
@@ -102,14 +98,13 @@ impl Studio {
     ) -> Result<Vec<u8>, String> {
         self.reader = None;
         let state = self.gpu().await?;
-        let catalog = self.catalog.as_ref().ok_or("Open a catalog first")?;
         let look = if storybook {
             Look::Storybook
         } else {
             Look::Classic
         };
         inspector::Bench::prepare(&mut self.bench, state, look)
-            .icons(catalog, states, indices)
+            .icons(&self.catalog, states, indices)
             .await
             .map_err(diagnostic)
     }

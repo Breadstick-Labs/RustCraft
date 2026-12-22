@@ -12,6 +12,7 @@ const source = $('source')
 const seek = $('seek')
 let worker, film, cache, config, task, examples
 let pending = Promise.resolve()
+let rejectRequest
 let saved = ''
 let filename = 'Bench.shot'
 let original = ''
@@ -45,12 +46,13 @@ function request(message, signal) {
   const result = pending.then(() => {
     signal.throwIfAborted()
     return new Promise((resolve, reject) => {
+      rejectRequest = reject
       worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : resolve(data)
       worker.onerror = event => reject(Error(event.message || 'Studio failed to start.'))
       worker.postMessage(message)
     })
   })
-  pending = result.catch(() => {})
+  pending = result.catch(() => {}).finally(() => { rejectRequest = null })
   return result
 }
 
@@ -367,7 +369,9 @@ $('cancel').onclick = () => {
 }
 $('apply').onclick = () => apply()
 $('retry').onclick = () => {
+  // A terminated worker never replies. Unblock the queue for the replacement.
   worker?.terminate()
+  rejectRequest?.(new DOMException('Studio restarted', 'AbortError'))
   worker = null
   apply()
 }

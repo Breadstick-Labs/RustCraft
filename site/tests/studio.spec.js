@@ -376,6 +376,64 @@ camera 0,2,4 | 0,1,0 | 60`
     await expect(page.locator('#seek')).toHaveValue('14')
   })
 
+  async function invalidDraft(page) {
+    const draft = (await page.locator('#source').inputValue()) + 'bad_command'
+    await page.locator('#source').fill(draft)
+    await page.locator('#apply').click()
+    await expect(page.locator('#retry')).toBeVisible()
+    return draft
+  }
+
+  test('Retry restores either inspector before a new search and preserves the draft', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    const choices = [['items', '35:9'], ['actors', 'mob:Sheep']]
+    for (const [tab, key] of choices) {
+      await page.locator('[aria-controls=' + tab + ']').click()
+      const inspector = page.locator('#' + tab)
+      await inspector.getByRole('searchbox').fill(key)
+      await expect(inspector.locator('[data-id=key]')).toHaveText(key)
+      await expect(inspector.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+    }
+    await page.locator('[aria-controls=scripts]').click()
+    const draft = await invalidDraft(page)
+    for (const [tab, key] of choices) {
+      await page.locator('#retry').click()
+      await expect(page.locator('#retry')).toBeVisible()
+      await page.locator('[aria-controls=' + tab + ']').click()
+      const inspector = page.locator('#' + tab)
+      await expect(inspector.locator('[data-id=message]')).toBeHidden({ timeout: 60000 })
+      await expect(inspector.locator('[data-id=key]')).toHaveText(key)
+      await expect(inspector.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+      await page.locator('[aria-controls=scripts]').click()
+      await expect(page.locator('#source')).toHaveValue(draft)
+    }
+  })
+
+  test('Retry can replace a worker during an inspector render', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    const original = await page.locator('#source').inputValue()
+    await invalidDraft(page)
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (data, ...args) {
+        post.call(this, data, ...args)
+        if (!data.inspect) return
+        // Switch before the render reply, regardless of how fast the GPU is.
+        Worker.prototype.postMessage = post
+        document.querySelector('[aria-controls=scripts]').click()
+        document.getElementById('retry').click()
+      }
+    })
+    await page.locator('[aria-controls=actors]').click()
+    await expect(page.locator('#scripts')).toBeVisible()
+    await expect(page.locator('#retry')).toBeVisible({ timeout: 30000 })
+    await page.locator('#source').fill(original)
+    await page.locator('#apply').click()
+    await ready(page)
+  })
+
   test('mobile save survives a failing encoder and delivers a timed movie on a fresh tap', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.addInitScript(() => {
