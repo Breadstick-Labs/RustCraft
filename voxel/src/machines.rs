@@ -18,6 +18,7 @@ pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
 // deterministic work limit so replay and checkpoint recovery agree.
 const TNT_PER_TICK: usize = 64;
+const DISPENSER_SLOTS: usize = 9;
 const NEIGHBORS: [Cell; 6] = [
     [1, 0, 0],
     [-1, 0, 0],
@@ -243,7 +244,14 @@ mod node_table {
         s.collect_seq(entries)
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<HashMap<Cell, Node>, D::Error> {
-        Ok(Vec::<(Cell, Node)>::deserialize(d)?.into_iter().collect())
+        let entries = Vec::<(Cell, Node)>::deserialize(d)?;
+        if entries
+            .iter()
+            .any(|(_, node)| node.magazine.len() > DISPENSER_SLOTS)
+        {
+            return Err(serde::de::Error::custom("too many dispenser slots"));
+        }
+        Ok(entries.into_iter().collect())
     }
 }
 
@@ -611,7 +619,7 @@ impl Machines {
             slot.2 += 1;
             return true;
         }
-        if n.magazine.len() == 9 {
+        if n.magazine.len() >= DISPENSER_SLOTS {
             return false;
         }
         n.magazine.push((id, meta, 1));

@@ -1077,7 +1077,7 @@ impl Life {
             VehicleKind::ChestCart => {
                 if let Some(s) = *hand {
                     if let Some(def) = crate::item(s.id)
-                        && (1..=def.limit).contains(&s.count)
+                        && s.valid()
                         && a.item_set.allows(s)
                         && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
                         && !free

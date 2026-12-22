@@ -170,6 +170,63 @@ mod tests {
     }
 
     #[test]
+    fn dispenser_reloads_nine_slots_but_rejects_a_tenth() {
+        let rejected = [(358, 65535, false), (601, 0, true)].map(|(id, meta, tagged)| {
+            let mut w = World::new(222);
+            w.set(AT[0], AT[1], AT[2], Block::Dispenser);
+            let mut life = Life::default();
+            for _ in 0..9 {
+                assert!(life.machines.load_dispenser(&mut w, AT, id, meta, 1));
+            }
+            let mut full = from_value::<Life>(to_value(life).unwrap()).unwrap();
+            assert_eq!(
+                full.machines.stored_stacks().collect::<Vec<_>>(),
+                vec![(id, meta, 1); 9]
+            );
+            assert!(!full.machines.load_dispenser(&mut w, AT, 4, 0, 64));
+            let mut bad = to_value(full).unwrap();
+            let machines = &mut bad["machines"];
+            assert_eq!(machines.is_array(), tagged);
+            let raw = if tagged { &mut machines[1] } else { machines };
+            raw["nodes"][0][1]["magazine"] = to_value(vec![(id, meta, 1); 10]).unwrap();
+            from_value::<Life>(bad).is_err()
+        });
+        assert_eq!(rejected, [true, true], "plain and tagged magazines");
+    }
+
+    #[test]
+    fn chest_cart_reloads_twenty_seven_slots_but_rejects_an_extra_slot() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+
+        let rejected = [(358, 65535, false), (601, 0, true)].map(|(id, meta, tagged)| {
+            let mut w = World::new(222);
+            w.set(8, 115, 8, Block::Stone);
+            w.set(8, 116, 8, Block::Rail);
+            let mut life = Life::default();
+            let cart = life
+                .fleet
+                .launch(&mut w, VehicleKind::ChestCart, [8, 116, 8], [1., 0., 0.])
+                .unwrap();
+            for _ in 0..27 {
+                assert!(life.fleet.store(cart, id, meta, 1));
+            }
+            let mut full = from_value::<Life>(to_value(life).unwrap()).unwrap();
+            assert_eq!(
+                full.fleet.stored_stacks().collect::<Vec<_>>(),
+                vec![(id, meta, 1); 27]
+            );
+            assert!(!full.fleet.store(cart, 4, 0, 64));
+            let mut bad = to_value(full).unwrap();
+            let fleet = &mut bad["fleet"];
+            assert_eq!(fleet.is_array(), tagged);
+            let raw = if tagged { &mut fleet[1] } else { fleet };
+            raw["crafts"][0]["cargo"] = to_value(vec![(id, meta, 1); 28]).unwrap();
+            from_value::<Life>(bad).is_err()
+        });
+        assert_eq!(rejected, [true, true], "plain and tagged carts");
+    }
+
+    #[test]
     fn legacy_oak_keeps_plain_storage_while_each_new_switch_guards_both_containers() {
         use rustcraft_voxel::vehicles::VehicleKind;
         let mut w = World::new(222);

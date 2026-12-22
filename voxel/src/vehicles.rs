@@ -397,7 +397,7 @@ impl Fleet {
             slot.2 += 1;
             return true;
         }
-        if v.cargo.len() == 27 {
+        if v.cargo.len() >= cargo::CHEST_CART_SLOTS {
             return false;
         }
         v.cargo.push((item, meta, 1));

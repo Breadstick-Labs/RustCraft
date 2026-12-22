@@ -100,6 +100,48 @@ fn chest_cart_receives_the_press_in_front_of_a_device() {
     }
 }
 
+fn check_ink_deposit(mode: Mode) {
+    use crate::ItemSet;
+
+    for (item_set, meta, accepted) in [
+        (ItemSet::Current, 0, true),
+        (ItemSet::Hoppers, 0, false),
+        (ItemSet::Current, 1, false),
+    ] {
+        let (mut w, mut l, id, p) = setup(VehicleKind::ChestCart, Block::CraftingTable);
+        let mut a = Explorer {
+            owner: 1,
+            mode,
+            item_set,
+            ..Default::default()
+        };
+        let held = Stack {
+            meta,
+            ..Stack::one(601)
+        };
+        a.pack.items.belt[0] = Some(held);
+        press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+        assert_eq!(a.station, Station::Closed);
+        assert_eq!(
+            a.pack.items.belt[0],
+            (!accepted || mode == Mode::Creative).then_some(held)
+        );
+        let mut restored = reload(&l);
+        assert_eq!(restored.fleet.unload(id), accepted.then_some((601, 0, 1)));
+        assert_eq!(restored.fleet.unload(id), None);
+    }
+}
+
+#[test]
+fn survival_cart_refuses_invalid_or_unsupported_ink_without_opening_the_table() {
+    check_ink_deposit(Mode::Survival);
+}
+
+#[test]
+fn creative_cart_refuses_invalid_or_unsupported_ink_without_opening_the_table() {
+    check_ink_deposit(Mode::Creative);
+}
+
 #[test]
 fn foreground_blocks_and_five_unit_reach_still_limit_the_ray() {
     let (mut w, mut l, id, mut p) = setup(VehicleKind::ChestCart, Block::Air);

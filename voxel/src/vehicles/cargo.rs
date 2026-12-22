@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 type Raw = (u16, u64, u8);
 pub(super) const EMPTY: Raw = (0, 0, 0);
+pub(super) const CHEST_CART_SLOTS: usize = 27;
 
 impl VehicleKind {
     pub fn hopper(self) -> bool {
@@ -47,6 +48,9 @@ impl<'de> Deserialize<'de> for Fleet {
                 })
             {
                 return Err(D::Error::custom("invalid vehicle or seat identity"));
+            }
+            if kind == VehicleKind::ChestCart && v.cargo.len() > CHEST_CART_SLOTS {
+                return Err(D::Error::custom("too many chest cart slots"));
             }
             if kind.hopper()
                 && (v.cargo.len() != 5
