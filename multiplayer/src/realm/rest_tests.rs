@@ -7,7 +7,7 @@ use rustcraft_voxel::Block;
 const A: Id = [1; 32];
 const B: Id = [2; 32];
 
-fn setup(root: &std::path::Path) -> Result<Realm> {
+pub(super) fn setup(root: &std::path::Path) -> Result<Realm> {
     let mut r = Realm::open(root, "BedTest", None)?;
     r.join(A, "First".into(), 2)?;
     r.join(B, "Second".into(), 2)?;

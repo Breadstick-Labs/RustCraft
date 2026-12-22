@@ -62,6 +62,8 @@ mod pvp;
 mod ranch_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod replay;
 mod replication;
 #[cfg(test)]
 mod rest_tests;
