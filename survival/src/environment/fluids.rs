@@ -24,6 +24,12 @@ pub(crate) fn washable(b: Block) -> bool {
             )
 }
 
+/// Dry fittings such as plates and open gates can seal an outlet
+/// without a solid face. A wave cannot enter until they move again.
+pub(super) fn blocks_incoming_water(b: Block) -> bool {
+    b != Block::Air && !b.water_material().is_fluid() && !washable(b)
+}
+
 /// Unlike plates, a mounted button yields to either liquid. Other
 /// water-sensitive parts retain their own lava placement rules.
 pub(crate) fn admits_lava(b: Block) -> bool {

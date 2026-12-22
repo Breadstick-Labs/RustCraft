@@ -237,6 +237,12 @@ fn pulling_a_reef_payload_reopens_only_its_own_water_outlet() {
             WetDeadTubeCoralFan,
             DeadTubeCoral,
             DeadBrainCoralFan,
+            SpruceGateNorth,
+            OpenSpruceGateNorth,
+            SpruceTrapdoorNorth,
+            OpenSpruceTrapdoorNorth,
+            CopperTrapdoor,
+            OpenCopperTrapdoor,
         ] {
             let mut c = Circuit::new(StickyPiston);
             // One source, two opposed exits. Start both five-tick waves
@@ -252,6 +258,11 @@ fn pulling_a_reef_payload_reopens_only_its_own_water_outlet() {
                 c.set(p, Stone);
             }
             c.set(HEAD, payload);
+            if matches!(payload.launch_id(), 96 | 107 | 229) {
+                c.life
+                    .machines
+                    .edit(&mut c.world, HEAD, [1., 0., 0.], [0, -1, 0]);
+            }
             c.set([16, 111, 16], Water);
             c.step();
             assert_eq!(c.read(FRONT), Air);
@@ -303,6 +314,74 @@ fn the_column_above_a_submerged_fan_refills_only_the_vacated_cell() {
             }
             assert_eq!(c.read(fan), DeadFireCoralFan);
             assert_eq!(c.read(gap), FallingWater);
+        }
+    }
+}
+
+#[test]
+fn a_piston_breaks_a_plate_once_and_the_outlet_waits_for_retraction() {
+    use Block::*;
+    for plate in [
+        StonePlate,
+        WoodPlate,
+        SprucePressurePlate,
+        PolishedBlackstonePressurePlate,
+        LightWeightedPressurePlate,
+        HeavyWeightedPressurePlate,
+    ] {
+        for motor in [Piston, StickyPiston] {
+            let mut c = Circuit::new(motor);
+            for p in [
+                [15, 110, 15],
+                [15, 110, 16],
+                [15, 110, 17],
+                [14, 111, 16],
+                [16, 111, 16],
+            ] {
+                c.set(p, Stone);
+            }
+            c.set([15, 111, 16], Water);
+            c.step();
+            c.set(HEAD, plate);
+            c.life
+                .machines
+                .edit(&mut c.world, HEAD, [1., 0., 0.], [0, -1, 0]);
+            c.expected_drop = rustcraft_survival::placement::pick(plate);
+            assert!(c.expected_drop.is_some());
+            c.pulse(1, Air);
+            for tick in 3..=8 {
+                assert_eq!(c.life.time, tick);
+                assert_eq!(c.read([15, 111, 17]).is_water(), tick >= 5);
+                assert_eq!(
+                    c.read(HEAD).is_water(),
+                    tick >= 8,
+                    "{motor:?} {plate:?} tick {tick}"
+                );
+                c.step();
+            }
+        }
+    }
+}
+
+#[test]
+fn an_unsupported_fan_breaks_before_a_short_pull_can_recover_it() {
+    use Block::*;
+    for width in [1, 3] {
+        for motor in [Piston, StickyPiston] {
+            let mut c = Circuit::new(motor);
+            c.set([15, 110, 15], Stone);
+            c.set(HEAD, DeadFireCoralFan);
+            c.edge();
+            assert_eq!(c.read(FRONT), DeadFireCoralFan);
+            c.reload();
+            for _ in 1..width {
+                c.step();
+            }
+            c.edge();
+            c.reload();
+            assert_eq!(c.read(HEAD), Air);
+            assert_eq!(c.read(FRONT), Air);
+            c.step();
         }
     }
 }

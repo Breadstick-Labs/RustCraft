@@ -251,6 +251,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
 
 pub fn block(stack: Stack) -> Option<Block> {
     let id = match stack.id {
+        // Legacy saves can contain these stacks, but only a machine
+        // may create the working parts of a piston.
+        34 | 36 => return None,
         52 => return Some(Block::EmptySpawner),
         59 | 295 => return Some(Block::Wheat0),
         crate::alchemy::CARROT => return Some(Block::Carrots),
@@ -279,6 +282,41 @@ pub fn block(stack: Stack) -> Option<Block> {
     };
     Block::from_item(id, stack.meta)
 }
+
+pub(crate) fn placement_direction(block: Block, look: [f32; 3]) -> [f32; 3] {
+    if !matches!(block.launch_id(), 29 | 33) {
+        return look;
+    }
+    // Snap to the closest face before reversing. A shallow diagonal
+    // stays horizontal, with the same Z tie-break as other machines.
+    let [x, y, z] = look.map(f32::abs);
+    let axis = if y > x.max(z) {
+        1
+    } else if x > z {
+        0
+    } else {
+        2
+    };
+    let mut front = [0.; 3];
+    front[axis] = -look[axis].signum();
+    front
+}
+
+#[test]
+fn piston_diagonals_use_the_nearest_face_without_turning_other_devices() {
+    for (look, front) in [
+        ([0.5, -0.7, 0.5], [0., 1., 0.]),
+        ([0.8, 0.6, 0.], [-1., 0., 0.]),
+        ([0.5, 0.5, -0.5], [0., 0., 1.]),
+    ] {
+        for block in [Block::Piston, Block::StickyPiston] {
+            assert_eq!(placement_direction(block, look), front);
+        }
+        assert_eq!(placement_direction(Block::Dispenser, look), look);
+        assert_eq!(placement_direction(Block::Repeater, look), look);
+    }
+}
+
 /// Resolve direction and attachment before the world or inventory is changed.
 /// The hit cell is also the destination when replacing grass or a snow layer.
 pub(crate) fn prepare(

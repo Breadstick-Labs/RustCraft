@@ -622,3 +622,31 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
         }
     }
 }
+
+#[test]
+fn piston_caps_are_distinct_and_visible_in_both_packs() {
+    let slot = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(48.));
+    for look in crate::textures::Look::ALL {
+        let ctx = egui::Context::default();
+        let atlas = look.terrain();
+        install(&ctx, &atlas);
+        let tile = |id: u32, face: u32| {
+            let index = id * 3 + face;
+            (0..256)
+                .map(|i| atlas[(index % 16 * 16 + i % 16, index / 16 * 16 + i / 16)])
+                .collect::<Vec<_>>()
+        };
+        for id in [29, 33, 34, 36] {
+            for face in 0..3 {
+                assert!(tile(id, face).iter().all(|p| p[3] == 255));
+            }
+            let vertices = draw(&ctx, slot, Stack::one(id as u16));
+            assert!(vertices.iter().all(|v| slot.contains(v.pos)));
+        }
+        for id in [29, 33] {
+            assert_ne!(tile(id, 1), tile(id, 0));
+            assert_ne!(tile(id, 1), tile(id, 2));
+        }
+        assert_ne!(tile(29, 1), tile(33, 1));
+    }
+}
