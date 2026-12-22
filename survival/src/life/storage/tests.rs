@@ -782,3 +782,31 @@ fn locked_chest_is_a_decorative_block_without_shared_storage() {
     assert!(matches!(a.station, Station::Closed));
     assert!(l.chest_view(P).is_none());
 }
+
+#[test]
+fn blast_leaves_one_chest_free_to_rejoin_without_losing_items() {
+    let (mut l, mut w) = (Life::default(), World::new(1));
+    let first = Block::Chest.chest_pose(2, 1);
+    place(&mut l, &mut w, P, first);
+    place(&mut l, &mut w, Q, first.chest_partner(P).unwrap().1);
+    assert!(l.open_storage(&mut w, P));
+    *l.storage_slot(P, 27).unwrap() = Some(DIAMONDS);
+    // Machine blasts edit terrain before the survival layer receives the event.
+    w.set(P[0], P[1], P[2], Block::Air);
+    l.apply_blast(
+        &mut w,
+        rustcraft_voxel::machines::Blast {
+            at: P,
+            power: 4,
+            broken: [(P, first)].into(),
+            site_chests: Default::default(),
+            wild_nests: Default::default(),
+        },
+    );
+    assert_eq!(at(&mut w, Q).chest_side(), 0);
+    let single = Block::Chest.chest_pose(2, 0);
+    place(&mut l, &mut w, P, single);
+    l.join_chest(&mut w, P, single);
+    assert!(l.open_storage(&mut w, Q));
+    assert_eq!(l.chest_view(Q).unwrap()[27], Some(DIAMONDS));
+}

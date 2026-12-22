@@ -588,11 +588,8 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
-        if old.launch_id() != b.launch_id()
-            && let Some((other, mate)) = old.chest_partner(p)
-            && at(w, other) == mate
-        {
-            self.change(w, other, mate.chest_pose(mate.chest_turn(), 0));
+        if old.launch_id() != b.launch_id() {
+            self.split_chest(w, p, old);
         }
         if old.bee_home() && old.launch_id() != b.launch_id() {
             self.release_lost_home(w, p, wild);

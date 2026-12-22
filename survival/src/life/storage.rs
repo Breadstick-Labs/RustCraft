@@ -461,6 +461,16 @@ impl Life {
             .get_mut(usize::from(i % 27))
     }
 
+    // Both direct edits and explosions can remove just one half. A survivor
+    // must reclaim its inset edge and be available for a future pairing.
+    pub(super) fn split_chest(&mut self, w: &mut World, p: Cell, old: Block) {
+        if let Some((other, mate)) = old.chest_partner(p)
+            && at(w, other) == mate
+        {
+            self.change(w, other, mate.chest_pose(mate.chest_turn(), 0));
+        }
+    }
+
     pub(super) fn join_chest(&mut self, w: &mut World, p: Cell, b: Block) {
         for side in [1, 2] {
             let half = b.chest_pose(b.chest_turn(), side);
