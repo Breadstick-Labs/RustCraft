@@ -1,9 +1,12 @@
 //! Build compatibility views on the recipient's private frame, after
 //! replication. Keep the real blocks, stacks and other peers unchanged.
 use super::*;
-use rustcraft_survival::{Furnace, ItemSet, Slot, Stack, life::Body};
-use rustcraft_voxel::{Block, machines::Instrument};
+use rustcraft_survival::{Furnace, ItemSet, Slot, Stack};
+use rustcraft_voxel::Block;
+#[cfg(not(target_arch = "wasm32"))]
+use rustcraft_voxel::machines::Instrument;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn carrying(a: &Explorer, items: ItemSet) -> bool {
     let pack = &a.pack;
     pack.items
@@ -212,6 +215,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Realm {
     pub(crate) fn check_legacy(&self, id: &Id, items: ItemSet) -> Result<()> {
         ensure!(
@@ -450,9 +454,11 @@ pub(super) fn action(
     (mine && !protected, cmd)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Frame {
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
-        use rustcraft_survival::life::Creature;
+        use rustcraft_survival::life::{Body, Creature};
+
         let mut affected = false;
         if !items.supports_hoppers() {
             for e in &mut self.entities {

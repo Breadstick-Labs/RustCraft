@@ -7,7 +7,18 @@ use sha2::{Digest, Sha256};
 #[test]
 fn seeded_host_trace() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let mut r = rest_tests::setup(dir.path())?;
+    replay(rest_tests::setup(dir.path())?, false)?;
+    replay(
+        rest_tests::prepare(Simulation::new(
+            rustcraft_voxel::seed_from_text("BedTest"),
+            rustcraft_voxel::Generator::CURRENT,
+            Default::default(),
+        )?)?,
+        true,
+    )
+}
+
+fn replay<S>(mut r: Simulation<S>, portable: bool) -> Result<()> {
     let [a, b] = [[1; 32], [2; 32]];
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     for z in [-2, -3] {
@@ -47,7 +58,29 @@ fn seeded_host_trace() -> Result<()> {
             )?;
         }
         let start = std::time::Instant::now();
-        r.step();
+        if portable {
+            let report = r.advance();
+            assert_eq!(report.tick, tick);
+            assert_eq!(report.players.len(), 2);
+            for view in &report.players {
+                assert_eq!(view.dimension, r.explorers[&view.id].journey.dimension);
+                assert_eq!(view.player.feet, r.online[&view.id].player.feet);
+            }
+            if tick == 1 {
+                assert_eq!(report.actions[0].id, a);
+                assert!(report.actions[0].changed.is_some());
+                assert_eq!(report.actions[0].dimension, Dimension::Overworld);
+                assert!(
+                    report
+                        .changes
+                        .iter()
+                        .any(|c| c.dimension == Dimension::Overworld
+                            && c.chunk == ChunkPos::at(0, -2))
+                );
+            }
+        } else {
+            r.step();
+        }
         elapsed += start.elapsed();
         let mut digest = Sha256::new();
         for id in [a, b] {

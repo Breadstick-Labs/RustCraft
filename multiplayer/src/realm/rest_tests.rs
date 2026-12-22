@@ -8,7 +8,9 @@ const A: Id = [1; 32];
 const B: Id = [2; 32];
 
 pub(super) fn setup(root: &std::path::Path) -> Result<Realm> {
-    let mut r = Realm::open(root, "BedTest", None)?;
+    prepare(Realm::open(root, "BedTest", None)?)
+}
+pub(super) fn prepare<S>(mut r: super::Simulation<S>) -> Result<super::Simulation<S>> {
     r.join(A, "First".into(), 2)?;
     r.join(B, "Second".into(), 2)?;
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
