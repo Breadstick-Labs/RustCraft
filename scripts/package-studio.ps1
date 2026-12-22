@@ -33,14 +33,17 @@ try {
         'breakwater', 'lantern-loom', 'swatches') | ForEach-Object { "examples/shots/$_.shot" }
     $guides = @('docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
         'docs/studio-agents.md', 'docs/studio-roadmap.md')
-    # Include the actor guides linked by this version of the workbench.
+    # Include the actor and farming guides linked by this workbench version.
     $workbench = Get-Content -Raw -LiteralPath 'docs/item-studio.md'
-    foreach ($article in 'villagers.md', 'horse-care.md') {
+    foreach ($article in 'villagers.md', 'horse-care.md', 'farming.md') {
         if ($workbench -cmatch ('\]\(' + [regex]::Escape($article) + '(?:#|\))')) {
             $guides += "docs/$article"
         }
     }
-    $content = @('LICENSE') + $guides + $examples
+    # The farming guide embeds a field photo; ship it beside the guide.
+    $offlineAssets = @()
+    if ($guides -ccontains 'docs/farming.md') { $offlineAssets += 'docs/harvest.png' }
+    $content = @('LICENSE') + $guides + $offlineAssets + $examples
     foreach ($file in $content) {
         $target = Join-Path $stage $file
         [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
@@ -61,6 +64,7 @@ try {
             '../native/src/renderer/studio/cinema/circuits/tests.rs')
         'docs/villagers.md' = @('millwater.md')
         'docs/horse-care.md' = @('server.md')
+        'docs/farming.md' = @('millwater.md', 'server.md', '../README.md')
     }
     foreach ($guide in $guides) {
         if (!$online.ContainsKey($guide)) { continue }
