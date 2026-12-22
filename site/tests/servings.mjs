@@ -26,6 +26,8 @@ export function servingEntries(report) {
     drinks.push('373:' + row.meta)
   }
   const keys = [...foods, '335:0', ...drinks]
+  // Older reports share this schema but predate the honey bottle.
+  if (Object.hasOwn(cases.item ?? {}, 620)) keys.push('620:0')
   if (cases.elixir) {
     const held = Object.entries(cases.elixir)
       .filter(([, row]) => row.form === 'Drink')
@@ -41,20 +43,24 @@ export function servingEntries(report) {
     const [id, meta] = key.split(':').map(Number)
     assert.match(key, /^[1-9]\d*:(0|[1-9]\d*)$/)
     const [gain, container, used] = probe.servings[key]
-    const drink = id === 335 || id === 373
+    const honey = id === 620
+    const drink = honey || id === 335 || id === 373
     const expected = drink ? (id === 335 ? 325 : 374) : cases.food[id].container
     assert.equal(container, expected, key)
-    assert.equal(gain, drink ? 0 : cases.food[id].food_gain, key)
+    const nutrition = drink ? 0 : cases.food[id].food_gain
+    assert.equal(gain, honey ? 6 : nutrition, key)
     assert.equal(used, 1, key)
-    const cue = id === 373 ? cases.bottle_use['Survival/' + meta] : cases.meal_cue[id + '/32']
+    const beat = honey ? 10 : 8
+    const cue = id === 373 ? cases.bottle_use['Survival/' + meta] : cases.meal_cue[id + '/' + 4 * beat]
+    assert(cue, 'Missing serving cues for ' + key)
     const first = drink ? 'Sip' : 'Bite'
     const last = drink ? 'Gulp' : 'Finish'
-    assert.deepEqual(cue.sounds, [[8, first], [16, first], [24, first], [32, last]], key)
+    assert.deepEqual(cue.sounds, [[beat, first], [2 * beat, first], [3 * beat, first], [4 * beat, last]], key)
     const sounds = cue.sounds.map(([, name]) => samples[name])
     // Early reports predate serving_stack. Even those saves round-trip
     // aquatic stacks as tagged objects. Keep the replay key numeric.
     let data = meta
-    if (id === 199) {
+    if (id === 199 || honey) {
       data = { material: meta }
     } else if ((id >= 515 && id <= 518) || (id === 373 && [8205, 8269].includes(meta))) {
       data = { aquatic_item: meta }
@@ -173,7 +179,8 @@ async function checkServing({ page, context }, entry, touch, helpers) {
   const { stack, drink, gain, container } = entry
   const { survivalFixture, reopenWorld } = helpers
   const { toolbar, select, use, checkpoint, eat, errors } = await controls(page, context, touch, helpers)
-  const food = drink ? 20 : 0
+  // Honey can be drunk at full hunger too. Leave room to measure the gain here.
+  const food = drink && !gain ? 20 : 0
   const stone = { id: 1, count: 1, meta: 0 }
   await survivalFixture(page, info => {
     const belt = info.explorer.pack.items.belt

@@ -185,7 +185,9 @@ impl Surface {
             | 206
             | 212
             | 213
-            | 223 => Self::Wood,
+            | 223
+            | 236
+            | 237 => Self::Wood,
             214 => Self::Chain,
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,

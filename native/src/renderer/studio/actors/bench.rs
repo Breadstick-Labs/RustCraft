@@ -141,6 +141,7 @@ impl Workbench {
         self.display.gear = Default::default();
         self.display.walk &= actor.walks();
         self.display.swim &= actor.swims();
+        self.display.hover &= actor.bee();
         self.display.curing &= actor.infected();
         self.notice = None;
     }
@@ -301,6 +302,16 @@ impl Workbench {
                 });
                 if *kind == Creature::Horse {
                     horse::controls(ui, fleece, *young, &mut self.display.gear);
+                } else if *kind == Creature::Bee {
+                    let mut marked = *fleece & 1 != 0;
+                    ui.checkbox(&mut marked, "Nectar");
+                    let mut mood = *fleece & 6;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut mood, 0, "Calm");
+                        ui.selectable_value(&mut mood, 2, "Angry");
+                        ui.selectable_value(&mut mood, 4, "Spent");
+                    });
+                    *fleece = u8::from(marked) | mood;
                 } else if *kind == Creature::GlowSquid {
                     ui.horizontal(|ui| {
                         ui.selectable_value(fleece, 0, "Glow");
@@ -364,7 +375,12 @@ impl Workbench {
             ui.selectable_value(&mut self.display.night, false, "Day");
             ui.selectable_value(&mut self.display.night, true, "Night");
         });
-        if self.display.actor.swims() {
+        if self.display.actor.bee() {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.display.hover, false, "Turntable");
+                ui.selectable_value(&mut self.display.hover, true, "Hover");
+            });
+        } else if self.display.actor.swims() {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.display.swim, false, "Turntable");
                 ui.selectable_value(&mut self.display.swim, true, "Swim");
@@ -447,6 +463,7 @@ impl Workbench {
                 || d.field != self.display.field
                 || d.walk != self.display.walk
                 || d.swim != self.display.swim
+                || d.hover != self.display.hover
                 || d.curing != self.display.curing
                 || d.gear != self.display.gear
                 || (d.fixed_angle() && d.frame != self.display.frame)

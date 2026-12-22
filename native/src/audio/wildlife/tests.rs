@@ -463,3 +463,114 @@ fn aquatic_voices_are_quiet_at_rest_and_respond_to_flops_and_inflation() {
         }
     }
 }
+
+#[test]
+fn apiary_horizontal_motion_anger_and_range_follow_live_bees() {
+    let level = |young, angry, x: f32, delta: [f32; 3]| {
+        let mut nearby = Nearby::default();
+        let mut e = resident(if young {
+            Body::Young(Bee)
+        } else {
+            Body::Creature(Bee)
+        });
+        e.fleece = if angry { 2 } else { 0 };
+        e.at = [x - delta[0], -delta[1], -delta[2]];
+        assert!(listen(&mut nearby, &e, 1).is_none());
+        e.at = [x, 0., 0.];
+        nearby.sample(&[e], 2, [0.; 3], 1., &VillageView::default())
+    };
+    for young in [false, true] {
+        assert!(level(young, false, 0., [0., 0.1, 0.]).is_none());
+        assert!(level(young, true, 0., [0., 0., 0.]).is_none());
+        assert!(level(young, false, 0., [2., 0., 0.]).is_none());
+        for (angry, radius, call) in [(true, 10., Sound::Alarm), (false, 6., Sound::Motion)] {
+            let (v, full) = level(young, angry, 0., [0., 0., 0.25]).unwrap();
+            assert_eq!((v.sound, v.young), (call, young));
+            assert!((0.17..=0.25).contains(&full));
+            let (_, half) = level(young, angry, 0., [0., 0., 0.125]).unwrap();
+            assert!((half * 2. - full).abs() < 1e-6);
+            let (_, distant) = level(young, angry, radius * 0.5, [0., 0., 0.25]).unwrap();
+            assert!((distant * 2. - full).abs() < 1e-6);
+            assert!(level(young, angry, radius, [0., 0., 0.25]).is_none());
+        }
+    }
+}
+
+#[test]
+fn apiary_live_sting_and_flower_cues_do_not_replay_on_join_or_after_a_gap() {
+    let mut nearby = Nearby::default();
+    let mut e = resident(Body::Young(Bee));
+    e.fleece = 4;
+    assert!(listen(&mut nearby, &e, 1).is_none());
+    assert!(listen(&mut nearby, &e, 2).is_none());
+    e.fleece = 0;
+    assert!(listen(&mut nearby, &e, 3).is_none());
+    e.fleece = 8;
+    assert_eq!(listen(&mut nearby, &e, 4).unwrap().sound, Sound::Pollinate);
+    assert!(listen(&mut nearby, &e, 4).is_none());
+    e.body = Body::Creature(Bee);
+    e.fleece = 4;
+    let edge = listen(&mut nearby, &e, 5).unwrap();
+    assert_eq!((edge.sound, edge.young), (Sound::Sting, false));
+    assert!(listen(&mut nearby, &e, 6).is_none());
+    e.fleece = 0;
+    assert!(listen(&mut nearby, &e, 7).is_none());
+    e.fleece = 4;
+    let late = 8 + rustcraft_voxel::SOUND_WINDOW;
+    assert!(listen(&mut nearby, &e, late).is_none());
+    let mut cow = resident(Body::Creature(Cow));
+    cow.id = e.id + 1;
+    e.fleece = 255;
+    let both = |e: &Entity, cow: &Entity, t, scene: &mut Nearby| {
+        scene.sample(
+            &[(*e).clone(), (*cow).clone()],
+            t,
+            [0.; 3],
+            1.,
+            &VillageView::default(),
+        )
+    };
+    assert!(both(&e, &cow, late + 1, &mut nearby).is_none());
+    cow.health -= 1;
+    let (call, level) = both(&e, &cow, late + 2, &mut nearby).unwrap();
+    assert_eq!((call.kind, call.sound), (Cow, Sound::Hurt));
+    assert_eq!(level, 0.9);
+    assert_eq!(nearby.residents.len(), 1);
+}
+
+#[test]
+fn apiary_six_short_voices_are_deterministic_bounded_and_distinct() {
+    let mut tones = std::collections::BTreeSet::new();
+    for sound in [
+        Sound::Motion,
+        Sound::Alarm,
+        Sound::Hurt,
+        Sound::Lost,
+        Sound::Sting,
+        Sound::Pollinate,
+    ] {
+        for young in [false, true] {
+            let v = Voice {
+                kind: Bee,
+                sound,
+                young,
+                seed: 0x718ec235,
+            };
+            let x = render(v, 1.);
+            assert_eq!(x, render(v, 1.));
+            assert!(x.len() <= 420 * 24);
+            assert_eq!(x.len() % 2, 0);
+            assert_eq!(x.first(), Some(&0.));
+            assert_eq!(x.last(), Some(&0.));
+            assert!(x.iter().all(|s| s.is_finite() && s.abs() <= 0.7));
+            assert!(x.iter().any(|s| s.abs() > 0.10));
+            let half = render(v, 0.5);
+            assert!(half.iter().zip(&x).all(|(a, b)| *a == 0.5 * b));
+            let unique = tones.insert(x.into_iter().map(f32::to_bits).collect::<Vec<_>>());
+            assert_eq!(
+                unique,
+                !young || !matches!(sound, Sound::Sting | Sound::Pollinate)
+            );
+        }
+    }
+}

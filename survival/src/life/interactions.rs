@@ -207,7 +207,7 @@ impl Life {
         };
         // Old saves can hold the standing and wall block IDs directly.
         // Only portable signs go through place_sign and register a support.
-        if matches!(stack.id, 63 | 68) {
+        if matches!(stack.id, 63 | 68) || !self.exact_home(stack) {
             return false;
         }
         // A press into air still expresses placement intent. Keep it armed
@@ -216,6 +216,7 @@ impl Life {
         if let Some(hit) = aim.hit
             && let Some(placed) = self.place_stack(world, aim, hit, stack, player)
         {
+            self.unpack_home(placed, stack);
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
             // A held repeat can succeed before the first message expires.
@@ -365,7 +366,7 @@ impl Life {
             && (block != Block::Chest || Self::can_pair(world, position))
             && (!matches!(
                 block.launch_id(),
-                64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229
+                64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237
             ) || !blocked(
                 position,
                 &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),

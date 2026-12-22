@@ -160,6 +160,11 @@ impl Life {
             .attack(&self.alchemy, source.id, if bite { 3 } else { 2 });
         let damage = self.alchemy.damage(e, self.recovery.protect(id, damage));
         e.health = e.health.saturating_sub(damage);
+        if damage > 0 && e.health > 0 && e.bee() {
+            let point = e.at;
+            self.alarmed_by_mob(point, source.id);
+            return;
+        }
         if damage > 0 && e.health > 0 && e.glow_squid() {
             e.squirt();
             self.alarm(id, source.owner.unwrap_or(0), source.at);

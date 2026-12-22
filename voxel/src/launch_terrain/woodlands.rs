@@ -38,6 +38,7 @@ pub(super) fn stand(
     [ax, az]: [i64; 2],
     surface: Surface,
     h: u64,
+    colonies: &mut super::apiary::Colonies,
 ) -> bool {
     use Biome::*;
     use Block::*;
@@ -166,5 +167,6 @@ pub(super) fn stand(
             }
         }
     }
+    colonies.offer([ax, az], surface.biome, stem, stem + tree.height);
     true
 }

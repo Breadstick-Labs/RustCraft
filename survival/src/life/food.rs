@@ -1,4 +1,4 @@
-use super::{Explorer, Stack, consume};
+use super::{Aim, Explorer, Life, Stack, consume};
 use crate::{
     alchemy::{Dose, Effect},
     environment::mix,
@@ -9,6 +9,7 @@ use crate::{
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
         199 => (2, 0.1),
+        620 => (6, 0.1),
         260 => (4, 0.3),
         crate::alchemy::CARROT => (3, 0.6),
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),
@@ -27,6 +28,34 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         375 => (2, 0.8),
         _ => return None,
     })
+}
+
+impl Life {
+    /// An emptied hand keeps the product. A partial stack stays selected
+    /// and excess bottles fall at the actor's feet.
+    pub(super) fn exchange_bottle(&mut self, a: &mut Explorer, aim: Aim, product: Stack) {
+        let slot = &mut a.pack.items.belt[aim.slot];
+        consume(slot);
+        if slot.is_none() {
+            *slot = Some(product);
+        } else if let Some(rest) = a.pack.items.insert(product) {
+            self.drop_stack(aim.feet, rest);
+        }
+    }
+
+    pub(super) fn drink_honey(&mut self, a: &mut Explorer, aim: Aim) {
+        let (points, modifier) = nutrition(620).unwrap();
+        if !a.vitals.eat_meal(points, modifier, true) {
+            return;
+        }
+        // Covered poison doses must not reappear when the strong one ends.
+        a.gear.effects.retain(|dose| dose.effect != Effect::Poison);
+        a.poison = 0;
+        if a.mode != Mode::Creative {
+            self.exchange_bottle(a, aim, Stack::one(374));
+            a.journal.use_item(620);
+        }
+    }
 }
 
 impl Explorer {

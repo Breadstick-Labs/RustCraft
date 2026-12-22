@@ -39,13 +39,19 @@ impl Life {
         material: Block,
         replacement: Block,
         direction: super::Point,
+        harvest: (&Explorer, bool),
     ) -> bool {
         let replacement = if material.is_waterlogged() {
             Block::Water
         } else {
             replacement
         };
-        if !self.change(world, position, replacement) {
+        let removed = if material.bee_home() {
+            self.remove_home(world, position, material, harvest.0, harvest.1)
+        } else {
+            self.change(world, position, replacement)
+        };
+        if !removed {
             return false;
         }
         self.machines.edit(world, position, direction, [0, -1, 0]);
@@ -101,7 +107,14 @@ impl Life {
         if creative {
             actor.reset_mining();
             if mined_block != Block::Air
-                && self.remove_block(world, position, mined_block, Block::Air, aim.direction)
+                && self.remove_block(
+                    world,
+                    position,
+                    mined_block,
+                    Block::Air,
+                    aim.direction,
+                    (actor, false),
+                )
             {
                 out.changed = Some(position);
                 if mined_block == Block::Ice {
@@ -179,7 +192,14 @@ impl Life {
         } else {
             Block::Air
         };
-        if !self.remove_block(world, position, mined_block, replacement, aim.direction) {
+        if !self.remove_block(
+            world,
+            position,
+            mined_block,
+            replacement,
+            aim.direction,
+            (actor, spells.level(33) > 0),
+        ) {
             return;
         }
         if mined_block == Block::Ice {
@@ -209,7 +229,7 @@ impl Life {
             }
         }
         out.changed = Some(position);
-        if rate.harvestable {
+        if rate.harvestable && !mined_block.bee_home() {
             let roll = HarvestRoll::new(world.seed(), self.time, position);
             if let Some(stack) = roll.product(mined_block, age, spells, rate.drop) {
                 self.drop_stack(center(position), stack);

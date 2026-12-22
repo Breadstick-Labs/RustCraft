@@ -41,7 +41,9 @@ fn tool(id: u16) -> u16 {
         | 205
         | 206
         | 212
-        | 213 => 279,
+        | 213
+        | 236
+        | 237 => 279,
         203 => 276,
         155 | 156 => 277,
         _ => 278,
@@ -266,6 +268,35 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(w.get(15, 116, -16), removed, "{b:?} with Silk Touch axe");
                     observations["silk_pick"] = json!(pick);
                     observations["silk_axe"] = json!(axe);
+                }
+                236 | 237 => {
+                    // Natural nests need Silk Touch. A hive always comes
+                    // back, but loses the honey if it was broken normally.
+                    let (ground, axe, plain) = if id == 236 {
+                        (9, 2, vec![])
+                    } else {
+                        (18, 3, vec![Stack::one(237)])
+                    };
+                    assert_eq!(held, 279);
+                    assert_eq!(ticks, Some(axe), "{b:?}");
+                    assert_eq!(drops, plain, "{b:?}");
+                    let hand = break_block(&mut w, b, None, 5, Block::Air);
+                    assert_eq!(hand, (Some(ground), plain), "{b:?}");
+                    let level = b.honey().unwrap();
+                    let (_, silk) = break_block(&mut w, b, enchanted(278, 33, 1), 5, Block::Air);
+                    assert_eq!(
+                        silk,
+                        [Stack {
+                            meta: level.into(),
+                            ..Stack::one(id)
+                        }],
+                        "{b:?}"
+                    );
+                    record(
+                        "apiary_harvest",
+                        b.state_id(),
+                        json!({"level":level,"hand_ticks":hand.0,"hand":hand.1,"silk":silk}),
+                    );
                 }
                 6 if matches!(b.hanging_propagule(), Some(0..=3)) => {
                     assert!(drops.is_empty(), "{b:?}")
@@ -529,6 +560,8 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
         Generator::LushCavesWilderness,
         Generator::Reefs,
         Generator::ReefsWilderness,
+        Generator::Apiaries,
+        Generator::ApiariesWilderness,
         Generator::Nether,
         Generator::NetherGroves,
         Generator::NetherQuarry,

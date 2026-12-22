@@ -42,6 +42,7 @@ macro_rules! species {
 }
 
 species!(
+    Bee,
     Blaze,
     CaveSpider,
     Chicken,
@@ -131,6 +132,17 @@ impl Mob {
         } = &mut mob
         {
             *age = young;
+            if *kind == Creature::Bee {
+                for option in words {
+                    match option {
+                        "nectar" if *fleece & 1 == 0 => *fleece |= 1,
+                        "angry" if *fleece & 6 == 0 => *fleece |= 2,
+                        "spent" if *fleece & 6 == 0 => *fleece |= 4,
+                        _ => bail!("choose nectar once and at most one of angry or spent"),
+                    }
+                }
+                return Ok(mob);
+            }
             if *kind == Creature::GlowSquid {
                 *fleece = match words.next() {
                     Some("dim") => DIMMED,
@@ -398,6 +410,16 @@ impl Actor {
         )
     }
 
+    fn bee(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::Bee,
+                ..
+            })
+        )
+    }
+
     fn glow_squid(self) -> bool {
         matches!(
             self,
@@ -446,6 +468,12 @@ impl Actor {
                 let mut line = format!("{form} fern {}", mob.name());
                 if let Mob::Fish(fish) = mob {
                     line.push_str(&fish::snippet(fish));
+                } else if self.bee() {
+                    for (bit, word) in [(1, " nectar"), (2, " angry"), (4, " spent")] {
+                        if mob.fleece() & bit != 0 {
+                            line.push_str(word);
+                        }
+                    }
                 } else if self.glow_squid() {
                     match mob.fleece() {
                         DIMMED => line.push_str(" dim"),
@@ -484,7 +512,7 @@ impl Actor {
                 let y = if matches!(
                     mob,
                     Mob::Creature {
-                        kind: Creature::Ghast | Creature::GlowSquid,
+                        kind: Creature::Ghast | Creature::GlowSquid | Creature::Bee,
                         ..
                     }
                 ) {
@@ -544,6 +572,11 @@ pub(super) fn listing() -> serde_json::Value {
             });
             if let Actor::Mob(Mob::Fish(fish)) = actor {
                 fish::properties(fish, &mut row);
+            }
+            if actor.bee() {
+                row["hover"] = json!(true);
+                row["appearances"] =
+                    json!(["nectar", "angry", "nectar angry", "spent", "nectar spent"]);
             }
             if actor.glow_squid() {
                 row["swim"] = json!(true);

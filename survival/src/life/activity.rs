@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 pub const MEAL_TICKS: u64 = 32;
 pub const REST_TICKS: u64 = 101;
 
+/// Simulation time stays distinct from the fixed 0..32 peer pose range.
+pub const fn meal_ticks(item: u16) -> u64 {
+    if item == 620 { 40 } else { MEAL_TICKS }
+}
+
 pub fn consumable(id: u16) -> bool {
     id == 335 || food::nutrition(id).is_some()
 }
@@ -43,7 +48,9 @@ impl Activity {
         match self {
             Self::Idle => "",
             Self::Eating { item: 335, .. } => "Drinking milk",
-            Self::Eating { item: 373, .. } => "Drinking",
+            Self::Eating {
+                item: 373 | 620, ..
+            } => "Drinking",
             Self::Eating { .. } => "Eating",
             Self::Resting { .. } => "Resting",
         }
@@ -131,7 +138,7 @@ impl Explorer {
             return;
         };
         let item = stack.id;
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373) {
+        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
@@ -200,14 +207,15 @@ impl Life {
                 }
                 let released = matches!(cmd, Some(Command::EndMeal));
                 let elapsed = self.time.wrapping_sub(started);
-                if elapsed < MEAL_TICKS {
+                let duration = meal_ticks(item);
+                if elapsed < duration {
                     if released {
                         // A held stack queues the next serving immediately.
                         // Until its first bite, keep the receipt for the
                         // serving that actually completed.
-                        let just_finished = elapsed <= 8
+                        let just_finished = elapsed <= duration / 4
                             && matches!(a.interaction.notice,
-                                Some((Feedback::Ate(..), at)) if at == started);
+                                Some((Feedback::Ate(..) | Feedback::FinishedBottle, at)) if at == started);
                         if !just_finished {
                             a.interaction.tell(Feedback::Hold, self.time);
                         }
@@ -226,14 +234,18 @@ impl Life {
                 }
 
                 let before = a.vitals.food;
-                a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
+                if item == 620 {
+                    self.drink_honey(a, aim);
+                } else {
+                    a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
+                }
                 if a.mode == Mode::Creative {
                     a.pack.items.belt[aim.slot] = hand;
                 }
                 let gain = a.vitals.food.saturating_sub(before);
                 if !released
                     && a.mode != Mode::Creative
-                    && a.vitals.food < 20
+                    && (a.vitals.food < 20 || item == 620)
                     && a.pack.items.belt[aim.slot].is_some_and(|s| s.id == item)
                 {
                     a.start_meal(aim.slot, self.time);
@@ -242,7 +254,7 @@ impl Life {
                 a.interaction.tell(
                     match item {
                         335 => Feedback::Drank,
-                        373 => Feedback::FinishedBottle,
+                        373 | 620 => Feedback::FinishedBottle,
                         _ => Feedback::Ate(item, gain),
                     },
                     self.time,

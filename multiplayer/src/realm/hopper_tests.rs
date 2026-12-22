@@ -181,7 +181,7 @@ fn cart_visible(frame: &Frame, id: u64) -> Option<u16> {
     })
 }
 
-fn decode(f: &Frame) -> Result<Option<Frame>> {
+pub(super) fn decode(f: &Frame) -> Result<Option<Frame>> {
     let village = (f, &f.collections, &f.leads, &f.village);
     let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
     let scene = ((horses, &f.fish), &f.village.orders);

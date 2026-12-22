@@ -1,5 +1,5 @@
 //! Public cues for nearby observers. Keep health, inventory and notices private.
-use super::{Activity, Feedback, Interaction, MEAL_TICKS};
+use super::{Activity, Feedback, Interaction, MEAL_TICKS, meal_ticks};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +67,8 @@ impl Interaction {
     /// These Use actions can edit a block, but their own sound replaces
     /// the usual placement or break cue only on the transaction tick.
     pub fn sounded_use(&self, now: u64) -> bool {
-        matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
+        self.last_sound == Some((now, ActionSound::DrawWater))
+            || matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
     }
 
     pub fn gesture(&self, now: u64) -> Gesture {
@@ -76,17 +77,19 @@ impl Interaction {
             gesture.bed = Some((head, foot));
         }
         if let Activity::Eating { started, item, .. } = self.activity {
-            let elapsed = now.saturating_sub(started).min(MEAL_TICKS);
-            gesture.meal_tick = Some(elapsed as u8);
-            // Align with the three peaks of the hand lift. Leave the first
-            // eight ticks quiet so a cancelled tap never sounds like a bite.
-            if (8..MEAL_TICKS).contains(&elapsed) {
-                let sound = if matches!(item, 335 | 373) {
+            let duration = meal_ticks(item);
+            let elapsed = now.saturating_sub(started).min(duration);
+            gesture.meal_tick = Some((elapsed * MEAL_TICKS / duration) as u8);
+            // Three evenly spaced lifts, with a silent first quarter so
+            // a cancelled tap does not play an unearned bite or sip.
+            let interval = duration / 4;
+            if (interval..duration).contains(&elapsed) {
+                let sound = if matches!(item, 335 | 373 | 620) {
                     ActionSound::Sip
                 } else {
                     ActionSound::Bite
                 };
-                gesture.sound = Some((started + (elapsed / 8) * 8, sound));
+                gesture.sound = Some((started + (elapsed / interval) * interval, sound));
             }
         }
         if let Some((tick, sound)) = self.last_sound

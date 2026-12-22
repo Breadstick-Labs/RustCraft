@@ -8,6 +8,7 @@ use rustcraft_voxel::Generator;
 use rustcraft_voxel::player::Player;
 use std::collections::BTreeSet;
 
+pub(super) mod bees;
 mod brain;
 mod family;
 pub(super) mod glow;
@@ -46,6 +47,7 @@ pub(super) struct Observer {
     eye: Point,
     pub(super) gaze: Point,
     held: u16,
+    bee_lure: bool,
     pub(super) active: bool,
     pub(super) vulnerable: bool,
     visibility: f32,
@@ -59,6 +61,7 @@ impl Observer {
             gaze: [0.; 3],
             owner: 0,
             held: 0,
+            bee_lure: false,
             active: true,
             vulnerable: true,
             visibility: 1.,
@@ -74,6 +77,8 @@ impl Observer {
             eye: player.eye().to_array(),
             gaze: player.forward().to_array(),
             held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
+            bee_lure: actor.item_set.supports_apiary()
+                && actor.pack.items.belt[player.slot].is_some_and(bees::food),
             active,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             visibility: actor.gear.visibility(player.sneaking),
@@ -338,6 +343,7 @@ impl Life {
         self.scavenge(w, &mobs);
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
+        let mut arrivals = Vec::new();
         let mut searches = DETOURS_PER_TICK;
         let mut moved_pets = Vec::new();
         // Rotate priority so the same individuals cannot take every search.
@@ -349,7 +355,6 @@ impl Life {
                 .as_ref()
                 .and_then(|mill| mill.destination(me.id, me.at))
                 .or_else(|| self.workplace(me));
-            let e = &mut self.entities[index];
             let senses = Senses {
                 lead: targets.get(&me.id).copied(),
                 me,
@@ -367,6 +372,11 @@ impl Life {
                         seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
                     }),
             };
+            if me.kind == Creature::Bee {
+                self.fly_bee(w, index, &senses, &mut arrivals, &mut actions);
+                continue;
+            }
+            let e = &mut self.entities[index];
             let brain = self
                 .brains
                 .entry(me.id)
@@ -450,12 +460,16 @@ impl Life {
         }
         self.resolve_actions(w, actions);
         self.advance_pairs(w, &partners);
+        self.admit_bees(w, arrivals);
         self.tend_patients(w, &mobs);
         // Defer all world-step loot until the resident is removed. Several
         // causes can reach the same ID in one step. Newly dropped items and
         // split forms take their first turn on the next tick.
         let mut fallen = Vec::new();
         self.entities.retain(|e| {
+            if e.health == 0 && e.bee() {
+                self.apiary.flight.remove(&e.id);
+            }
             if e.health == 0 && e.at[1] < -64. {
                 self.horses.remove(&e.id);
                 self.swimmers.remove(&e.id);
@@ -467,11 +481,18 @@ impl Life {
             {
                 fallen.push(e.clone());
             }
-            e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000)
+            if (e.health == 0 || e.age >= 6000)
+                && let Body::Drop(item) = e.body
+            {
+                self.apiary.discard(item);
+                return false;
+            }
+            e.health > 0
         });
         for e in fallen {
             self.finish_creature(w, e, 0);
         }
+        self.clean_shooters();
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();
@@ -521,6 +542,10 @@ impl Life {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
+                if mob.kind == Creature::Bee && !simulated {
+                    e.age = e.age.saturating_sub(1);
+                    continue;
+                }
                 if self
                     .alchemy
                     .active(e.id, crate::alchemy::Effect::Freezing)
@@ -624,6 +649,7 @@ impl Life {
             .filter(|e| matches!(e.body, Body::Creature(_) | Body::Young(_)))
             .map(|e| e.id)
             .collect();
+        self.apiary.flight.retain(|id, _| living.contains(id));
         self.horses.retain(|id, _| living.contains(id));
         self.swimmers.retain(|id, _| living.contains(id));
         self.brains.retain(|id, _| living.contains(id));

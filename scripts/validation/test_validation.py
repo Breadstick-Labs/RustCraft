@@ -45,7 +45,7 @@ class Probes(unittest.TestCase):
         cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95), "Horse": dict(entity=100)}
                  for group in ("mob", "health", "sight", "loot")}
         for name, ident in [("TropicalFish",121), ("Cod",122), ("Salmon",123), ("Pufferfish",124),
-                            ("GlowSquid",125)]:
+                            ("GlowSquid",125), ("Bee",127)]:
             for members in cases.values():
                 members[name] = dict(entity=ident)
             cases["health"][name]["form"] = "adult"
@@ -57,6 +57,8 @@ class Probes(unittest.TestCase):
         cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
                      cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
         run.validate_species(cases, world)
+        with patch.dict(cases["sight"]["Bee"], entity=126), self.assertRaisesRegex(ValueError, "entity"):
+            run.validate_species(cases, world)
         with patch.dict(cases["sight"]["GlowSquid"], entity=124), self.assertRaisesRegex(ValueError, "entity"):
             run.validate_species(cases, world)
         with patch.dict(cases["sight"]["Salmon"], entity=122), self.assertRaisesRegex(ValueError, "entity"):
@@ -120,26 +122,35 @@ class Probes(unittest.TestCase):
 
     def test_meal_cues_follow_the_hand_and_the_actual_container(self):
         cases = {"food": {"366": {"food_gain": 6, "container": None}}, "meal_cue": {}}
-        for item, chewing, finish, container, food in (
-            (366, "Bite", "Finish", None, 6), (335, "Sip", "Gulp", 325, 0)
+        for item, chewing, finish, container, food, duration, heard in (
+            (366, "Bite", "Finish", None, 6, 32, (9, 17, 25)),
+            (335, "Sip", "Gulp", 325, 0, 32, (9, 17, 25)),
+            (620, "Sip", "Gulp", 374, 6, 40, (11, 21, 31)),
         ):
             sounds = []
-            for tick in range(1, 34):
-                if tick in (9, 17, 25):
+            for tick in range(1, duration + 2):
+                if tick in heard:
                     sounds.append([tick - 1, chewing])
-                elif tick == 32:
+                elif tick == duration:
                     sounds.append([tick, finish])
-                done = tick >= 32
+                done = tick >= duration
                 cases["meal_cue"][f"{item}/{tick}"] = dict(
-                    item=item, active=min(tick, 32), completed=done, sounds=sounds.copy(),
+                    item=item, active=min(tick, duration), completed=done, sounds=sounds.copy(),
                     cutoffs=[16] * len(sounds), replays=36,
                     in_hand=container if done else item, food_gain=food if done else 0)
         run.validate_meal_cues(cases)
         for key, field, value in [("366/31", "sounds", [[31, "Finish"]]),
                                   ("366/32", "cutoffs", [16, 16, 16, 17]),
                                   ("366/9", "replays", 35), ("366/32", "food_gain", 0), ("335/32", "in_hand", 335),
-                                  ("335/1", "active", 32), ("366/8", "completed", 0)]:
+                                  ("335/1", "active", 32), ("366/8", "completed", 0),
+                                  ("620/10", "sounds", [[10, "Sip"]]), ("620/32", "completed", True),
+                                  ("620/39", "in_hand", 374), ("620/40", "food_gain", 0),
+                                  ("620/41", "active", 32), ("620/40", "in_hand", 325)]:
             with patch.dict(cases["meal_cue"][key], {field: value}), self.assertRaisesRegex(ValueError, field):
+                run.validate_meal_cues(cases)
+        with patch.dict(cases["meal_cue"]):
+            del cases["meal_cue"]["620/41"]
+            with self.assertRaisesRegex(ValueError, "620/41"):
                 run.validate_meal_cues(cases)
         del cases["meal_cue"]["335/33"]
         with self.assertRaisesRegex(ValueError, "335/33"):
@@ -337,6 +348,17 @@ class Probes(unittest.TestCase):
             with patch.dict(output, meta=tagged if old else meta), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], [recipe])
             with patch.dict(sample, inputs=[[source, -1]] * width), self.assertRaisesRegex(ValueError, "inputs"):
+                run.validate_content(cases, [], [recipe])
+
+    def test_hive_keeps_the_comb_row_and_guarded_empty_home(self):
+        out = dict(id=237, meta={"material": 0}, count=1)
+        sample = dict(inputs=[[5, -1]] * 3 + [[603, 0]] * 3 + [[5, -1]] * 3, width=3, height=3, output=out)
+        recipe = dict(type="shaped", width="3", height="3", output_id_meta_count="237:0:1",
+                      input_id_meta_count="5:-1:1 | 5:-1:1 | 5:-1:1 / 603:0:1 | 603:0:1 | 603:0:1 / 5:-1:1 | 5:-1:1 | 5:-1:1")
+        cases = {"craft": {"0": sample}}
+        run.validate_content(cases, [], [recipe])
+        for incorrect in (0, {"material": 1}):
+            with patch.dict(out, meta=incorrect), self.assertRaisesRegex(ValueError, "output"):
                 run.validate_content(cases, [], [recipe])
 
     def test_wall_recipe_keeps_its_material_variant_and_full_batch(self):

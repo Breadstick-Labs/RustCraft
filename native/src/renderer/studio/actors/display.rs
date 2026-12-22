@@ -37,6 +37,7 @@ pub(super) struct Display {
     pub frame: u32,
     pub walk: bool,
     pub swim: bool,
+    pub hover: bool,
     pub curing: bool,
     pub gear: rustcraft_survival::life::horses::Tack,
     pub field: bool,
@@ -55,6 +56,7 @@ impl Display {
             frame: 0,
             walk: false,
             swim: false,
+            hover: false,
             curing: false,
             gear: Default::default(),
             field: false,
@@ -74,6 +76,10 @@ impl Display {
             match opt {
                 "young" if !young => young = true,
                 "shorn" => appearance.push_str(" shorn"),
+                "nectar" | "angry" | "spent" if display.actor.bee() => {
+                    appearance.push_str(&format!(" {opt}"))
+                }
+                "hover" if !display.hover && display.actor.bee() => display.hover = true,
                 "dim" | "ink" if display.actor.glow_squid() => {
                     appearance.push_str(&format!(" {opt}"))
                 }
@@ -184,7 +190,17 @@ impl Display {
     }
 
     pub fn fixed_angle(self) -> bool {
-        self.walk || self.swim || self.curing || self.actor == Actor::Dragon
+        self.walk || self.swim || self.hover || self.curing || self.actor == Actor::Dragon
+    }
+
+    // Preview ticks feed the same instance phase as gameplay. A static
+    // turntable keeps the bee still while the camera moves around it.
+    pub(super) fn pose_tick(self, now: u64) -> u64 {
+        if self.actor.swims() || self.hover {
+            now.wrapping_add(u64::from(self.frame))
+        } else {
+            now
+        }
     }
 
     fn orbit(self) -> f32 {
@@ -249,6 +265,7 @@ impl Display {
         let lift = |lo: Vec3| match self.actor {
             Actor::Projectile(_) | Actor::Eye => 1.35,
             Actor::Dragon => 3.,
+            _ if self.actor.bee() => 0.55,
             Actor::Mob(_) => (-lo.y).max(0.),
         };
         let origin = FEET + Vec3::Y * lift(lo);
@@ -329,12 +346,7 @@ impl Display {
                     view_yaw: 0.,
                     encounter: view,
                     furnishings: &life.furnishings,
-                    tick: life.time
-                        + if self.actor.swims() {
-                            u64::from(self.frame)
-                        } else {
-                            0
-                        },
+                    tick: self.pose_tick(life.time),
                     world: &stage.world,
                 },
             );

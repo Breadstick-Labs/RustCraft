@@ -200,8 +200,12 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
     use crate::life::ActionSound::{Bite, Finish, Gulp, Sip};
 
     let mut world = World::new(43);
-    for (id, points, _) in FOODS.into_iter().chain([(335, 0, 0)]) {
-        let (chew, finish) = if id == 335 {
+    let meals = FOODS
+        .into_iter()
+        .map(|(id, points, _)| (id, points, 32))
+        .chain([(335, 0, 32), (620, 6, 40)]);
+    for (id, points, duration) in meals {
+        let (chew, finish) = if matches!(id, 335 | 620) {
             (Sip, Gulp)
         } else {
             (Bite, Finish)
@@ -209,9 +213,10 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
         let container = match id {
             282 => Some(281),
             335 => Some(325),
+            620 => Some(374),
             _ => None,
         };
-        for release in 1..=33 {
+        for release in 1..=duration + 1 {
             let mut life = Life::default();
             let mut actor = Explorer::default();
             actor.vitals.food = 2;
@@ -225,7 +230,7 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
             // Start off the global eight-tick boundary. Stale feedback can
             // span snapshots, but never count one sound more than once.
             let start = 157;
-            for tick in 0..=40 {
+            for tick in 0..=duration + rustcraft_voxel::SOUND_WINDOW {
                 life.time = start + tick;
                 let command = if tick == 0 {
                     Some(Command::Use)
@@ -235,15 +240,16 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
                 life.act(&mut world, &mut actor, AIM, false, command);
                 let gesture = actor.interaction.gesture(life.time);
                 frames.push(gesture);
-                let in_progress = tick < release.min(32);
+                let in_progress = tick < release.min(duration);
+                // Observers use the same 32 phases even for a longer drink.
                 assert_eq!(
                     gesture.meal_tick,
-                    in_progress.then_some(tick as u8),
+                    in_progress.then_some((tick * 32 / duration) as u8),
                     "{key} at {tick}"
                 );
                 active += u8::from(gesture.meal_tick.is_some());
 
-                let done = tick >= 32 && release >= 32;
+                let done = tick >= duration && release >= duration;
                 assert_eq!(
                     actor.vitals.food,
                     2 + if done { points } else { 0 },
@@ -259,8 +265,9 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
                     "{key} at {tick}"
                 );
                 let expected = match tick {
-                    8 | 16 | 24 if in_progress => Some(chew),
-                    32 if done => Some(finish),
+                    10 | 20 | 30 if in_progress && id == 620 => Some(chew),
+                    8 | 16 | 24 if in_progress && id != 620 => Some(chew),
+                    t if t == duration && done => Some(finish),
                     _ => None,
                 };
                 let due = gesture.sound.and_then(|(at, cue)| {

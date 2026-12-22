@@ -1,4 +1,4 @@
-use crate::{Inventory, RECIPES, Stack, inventory::take_one, item};
+use crate::{Inventory, Pack, RECIPES, Slot, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod horse_dye;
@@ -274,16 +274,57 @@ impl CraftGrid {
         if after.insert(out).is_some() {
             return None;
         }
-        self.consume_ingredients();
+        self.consume_ingredients(&mut after)?;
         *inv = after;
         Some(out)
     }
 
-    /// Leave the recipe intact unless the entire result fits on the cursor.
-    pub(crate) fn take_result(&mut self, table: bool, cursor: &mut Option<Stack>) -> Option<Stack> {
-        let out = self.result(table)?;
+    /// The result already has its destination in the candidate inventory.
+    /// An emptied ingredient cell holds its own container. For stacked bottles,
+    /// reserve room in the pack before committing any changes to the grid.
+    fn consume_ingredients(&mut self, after: &mut Inventory) -> Option<()> {
+        let mut slots = self.slots;
+        let mut glass = 0;
+        for slot in &mut slots {
+            if let Some(ingredient) = take_one(slot) {
+                match ingredient.id {
+                    335 => *slot = Some(Stack::one(325)),
+                    620 if slot.is_none() => *slot = Some(Stack::one(374)),
+                    620 => glass += 1,
+                    _ => {}
+                }
+            }
+        }
+        if glass > 0
+            && after
+                .insert(Stack {
+                    count: glass,
+                    ..Stack::one(374)
+                })
+                .is_some()
+        {
+            return None;
+        }
+        self.slots = slots;
+        Some(())
+    }
+}
+
+impl Pack {
+    /// A drag or a number key chooses exactly one result slot. Include
+    /// returned containers in the same transaction as a cursor pickup.
+    pub(crate) fn take_result(&mut self, table: bool, target: Option<Slot>) -> Option<Stack> {
+        let out = self.grid.result(table)?;
+        let mut after = self.items.clone();
+        let mut cursor = self.cursor;
+        let dest = match target {
+            None => &mut cursor,
+            Some(Slot::Belt(i)) => after.belt.get_mut(usize::from(i))?,
+            Some(Slot::Bag(i)) => after.bag.get_mut(usize::from(i))?,
+            _ => return None,
+        };
         let mut stack = out;
-        if let Some(held) = *cursor {
+        if let Some(held) = *dest {
             if !held.matches(out) {
                 return None;
             }
@@ -292,18 +333,10 @@ impl CraftGrid {
         if !stack.valid() {
             return None;
         }
-        self.consume_ingredients();
-        *cursor = Some(stack);
+        *dest = Some(stack);
+        self.grid.consume_ingredients(&mut after)?;
+        self.cursor = cursor;
+        self.items = after;
         Some(out)
-    }
-
-    fn consume_ingredients(&mut self) {
-        for slot in &mut self.slots {
-            if let Some(ingredient) = take_one(slot)
-                && ingredient.id == 335
-            {
-                *slot = Some(Stack::one(325));
-            }
-        }
     }
 }

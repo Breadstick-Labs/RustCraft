@@ -1,6 +1,6 @@
 use super::{Cell, Machines, offset, read};
 use crate::{Block, World};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Terrain present at the moment of the burst. A wall demolished in this tick
 /// still shelters the entities on its far side from this particular burst.
@@ -11,6 +11,8 @@ pub struct Blast {
     pub broken: BTreeMap<Cell, Block>,
     /// Original structure cells only. Their inventories may still be lazy.
     pub site_chests: BTreeMap<Cell, crate::ChestSource>,
+    /// Unvisited colonies have no resident record until first activation.
+    pub wild_nests: BTreeSet<Cell>,
 }
 
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
@@ -114,8 +116,9 @@ fn resistance(block: Block) -> f32 {
         24 | 25 | 35 | 130 | 132 => 0.8,
         27 | 28 | 66 | 154 | 155 | 211 => 0.7,
         30 => 4.0,
-        222 => 0.6,
-        223 => 0.0,
+        236 => 0.3,
+        222 | 237 => 0.6,
+        223 | 238 => 0.0,
         47 => 1.5,
         49 | 116 => 1200.0,
         52 | 71 => 5.0,
@@ -411,11 +414,15 @@ impl Machines {
             }
         }
         let mut site_chests = BTreeMap::new();
+        let mut wild_nests = BTreeSet::new();
         for (&cell, &block) in &broken {
             if block == Block::Chest
                 && let Some(source) = w.chest_source(cell)
             {
                 site_chests.insert(cell, source);
+            }
+            if block == Block::BeeNestSouth && w.edited_block(cell).is_none() {
+                wild_nests.insert(cell);
             }
             self.write(w, cell, Block::Air);
             self.edit(w, cell, [0., 0., 1.], [0, -1, 0]);
@@ -432,6 +439,7 @@ impl Machines {
             power,
             broken,
             site_chests,
+            wild_nests,
         }
     }
 }

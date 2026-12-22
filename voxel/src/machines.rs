@@ -6,7 +6,7 @@ mod blast;
 pub use blast::Blast;
 mod devices;
 mod sound;
-pub use sound::{DeviceEvent, DeviceSound};
+pub use sound::{ApiarySound, DeviceEvent, DeviceSound};
 mod notes;
 mod push;
 pub use push::{PushBounds, Stroke};

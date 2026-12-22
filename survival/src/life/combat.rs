@@ -200,6 +200,16 @@ impl Life {
                     return None;
                 }
                 let (radius, height) = match e.body {
+                    Body::Creature(Bee) | Body::Young(Bee) => {
+                        let scale = if matches!(e.body, Body::Young(_)) {
+                            0.5
+                        } else {
+                            1.
+                        };
+                        return contact(eye, dir, e.at, 0.275 * scale, 0.5 * scale)
+                            .filter(|&d| d < limit && e.health > 0)
+                            .map(|d| (index, d));
+                    }
                     Body::Creature(GlowSquid) | Body::Young(GlowSquid) => {
                         let size = e.glow_size();
                         // Tentacles trail below the hittable body.

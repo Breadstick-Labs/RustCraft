@@ -69,6 +69,18 @@ struct Checkpoint {
 }
 
 impl Checkpoint {
+    fn check_apiaries(&self) -> Result<()> {
+        ensure!(
+            Life::valid_apiaries(
+                std::iter::once((Dimension::Overworld, &self.life))
+                    .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
+                self.explorers.values(),
+            ),
+            "Invalid bee home custody"
+        );
+        Ok(())
+    }
+
     fn new(mode: Mode) -> Self {
         Self {
             version: VERSION,
@@ -153,6 +165,7 @@ fn load_or_create(
     let index = folder.join(INDEX);
     if index.try_exists()? {
         let state = Checkpoint::decode(&fs::read(index)?)?;
+        state.check_apiaries()?;
         ensure!(
             state.version == VERSION && state.players.values().all(Player::valid),
             "Invalid 3D checkpoint"
@@ -290,6 +303,7 @@ pub(crate) struct Save {
 
 impl Save {
     pub fn write(self) -> Result<()> {
+        self.state.check_apiaries()?;
         for (dim, snapshot) in self.worlds {
             snapshot.save(&world_file(&self.folder, self.state.generation, dim))?;
         }

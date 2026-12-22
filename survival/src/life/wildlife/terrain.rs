@@ -85,6 +85,7 @@ impl Mob {
             kind if kind.fish() => return schools::dimensions(kind, self.appearance).1,
             Horse => return horses::height(self.young),
             GlowSquid => return glow::size(self.young),
+            Bee => return if self.young { 0.25 } else { 0.5 },
             Enderman => 2.7,
             _ if self.kind == Villager || self.infected => {
                 return if self.young { 0.98 } else { 1.95 };
@@ -112,6 +113,13 @@ impl Mob {
             kind if kind.fish() => schools::dimensions(kind, self.appearance).0,
             Horse => horses::radius(self.young),
             GlowSquid => glow::size(self.young) * 0.5,
+            Bee => {
+                if self.young {
+                    0.1375
+                } else {
+                    0.275
+                }
+            }
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,

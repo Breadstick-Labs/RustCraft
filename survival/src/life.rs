@@ -8,6 +8,8 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod apiary;
+pub use apiary::MovingHomes;
 mod arrows;
 mod brewing;
 pub use brewing::{BrewingView, StandSound};
@@ -18,6 +20,7 @@ mod gesture;
 mod rest;
 pub use activity::{
     Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable, consumable_stack,
+    meal_ticks,
 };
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
@@ -244,6 +247,7 @@ pub enum Creature {
     Salmon,
     Pufferfish,
     GlowSquid,
+    Bee,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -297,6 +301,8 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
+    apiary: apiary::Apiary,
     #[serde(skip)]
     occupied: Option<std::collections::BTreeSet<Cell>>,
     // Active bodies in this dimension, refreshed before growth and after pushes.
@@ -572,8 +578,17 @@ impl Life {
             self.prepare_storage(w, p);
         }
         let broken = !self.gates.is_empty() && matches!(old, Block::Obsidian | Block::NetherPortal);
+        let wild = old == Block::BeeNestSouth && w.edited_block(p).is_none();
         if !self.environment.set(w, self.time, p, b) {
             return false;
+        }
+        if old.bee_home() && old.launch_id() != b.launch_id() {
+            self.release_lost_home(w, p, wild);
+        }
+        if b.bee_home() {
+            // A honey-only edit on a generated nest can be the first action
+            // in the column. Preserve its origin after the successful write.
+            self.register_colony(w, p, b, wild);
         }
         if old.configured_spawner() {
             self.spawner_ticks.remove(&p);
@@ -670,6 +685,17 @@ impl Life {
         self.environment.weather.daylight(self.world_time())
     }
     pub fn entity(&mut self, at: Point, body: Body, health: u8) {
+        if matches!(
+            body,
+            Body::Creature(Creature::Bee) | Body::Young(Creature::Bee)
+        ) {
+            let health = health.min(10);
+            self.append_entity(at, body, health);
+            self.apiary
+                .flight
+                .insert(self.next_id, wildlife::bees::Forager::new(health));
+            return;
+        }
         if matches!(
             body,
             Body::Creature(Creature::GlowSquid) | Body::Young(Creature::GlowSquid)
@@ -1005,6 +1031,7 @@ impl Life {
                 .is_some_and(|line| line.cast == *cast)
         });
         self.tick_stands(w);
+        self.tick_homes(w, players);
         if self.rules.allows_monsters() {
             self.nether_spawn(w, players);
         }
@@ -1093,6 +1120,7 @@ impl Life {
         }
     }
     fn release_detached(&mut self, w: &mut World) {
+        self.nest_removals(w);
         self.release_mounts(w);
         for (p, stack) in std::mem::take(&mut self.environment.detached) {
             // Older saves can have a pickup pending at an already rebuilt
@@ -1254,9 +1282,14 @@ impl Life {
                     _ => 4,
                 };
                 a.arrow_hit(damage, self.alchemy.payloads.remove(&e.id));
+                self.apiary.shooters.remove(&e.id);
                 e.health = 0;
             }
-            if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
+            if e.bee() {
+                if let Some(f) = self.apiary.flight.get_mut(&e.id) {
+                    f.touch(w, e, a, feet, self.rules.difficulty, &self.alchemy);
+                }
+            } else if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
             } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
                 && dist(feet, e.at) <= 2.3
@@ -1327,7 +1360,7 @@ impl Life {
         match self.entities[i].body {
             Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton)
             | Body::Young(Creature::Zombie) => damage = damage.saturating_add(2 * spells.level(17)),
-            Body::Creature(Creature::Spider) => {
+            Body::Creature(Creature::Spider | Creature::Bee) | Body::Young(Creature::Bee) => {
                 damage = damage.saturating_add(2 * spells.level(18))
             }
             _ => {}
@@ -1343,7 +1376,9 @@ impl Life {
             return false;
         }
         damage = self.recovery.protect(self.entities[i].id, damage);
-        self.alarm(self.entities[i].id, actor.owner, aim.feet);
+        if !self.entities[i].bee() {
+            self.alarm(self.entities[i].id, actor.owner, aim.feet);
+        }
         let e = &mut self.entities[i];
         let mut push = 1.;
         if let Some(h) = self.horses.get_mut(&e.id) {
@@ -1406,6 +1441,9 @@ impl Life {
             let e = self.entities.swap_remove(i);
             self.player_loot(&e, spells.level(21));
             self.finish_creature(w, e, spells.level(21));
+        } else if e.bee() && damage != 0 {
+            let point = e.at;
+            self.bee_alarm(point, actor.owner);
         }
         true
     }
@@ -1532,7 +1570,7 @@ impl Life {
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
         if active
-            && !a.item_set.supports_glow_squid()
+            && !a.item_set.supports_apiary()
             && (mining
                 || matches!(
                     cmd,
@@ -1542,7 +1580,8 @@ impl Life {
             && matches!(
                 self.entities[i].body,
                 Body::Creature(kind) | Body::Young(kind)
-                    if kind == Creature::GlowSquid
+                    if kind == Creature::Bee
+                     || kind == Creature::GlowSquid && !a.item_set.supports_glow_squid()
                      || kind.fish() && !a.item_set.supports_fish()
                      || kind == Creature::Horse && !a.item_set.supports_horses()
             )
@@ -1625,7 +1664,9 @@ impl Life {
             && let Some(i) = self.animal_target(w, aim, player)
             && let Some(egg) = self.pick_egg(i).filter(|s| a.item_set.allows(*s))
         {
-            a.pack.items.belt[aim.slot] = Some(egg);
+            if let Some(old) = a.pack.items.belt[aim.slot].replace(egg) {
+                self.discard_home(old);
+            }
             return Outcome::default();
         }
         if active
@@ -1693,7 +1734,7 @@ impl Life {
             {
                 let mut out = Outcome::default();
                 self.try_placement(w, a, aim, original, &mut out, player);
-                if a.mode == crate::progress::Mode::Creative {
+                if a.mode == crate::progress::Mode::Creative && !self.retired_home(stack) {
                     a.pack.items.belt[aim.slot] = original;
                 }
                 return out;
@@ -1724,7 +1765,9 @@ impl Life {
                     if let Some(stack) = a.item_set.palette(i as usize)
                         && let Some(slot) = a.pack.items.belt.get_mut(aim.slot)
                     {
-                        *slot = Some(stack);
+                        if let Some(old) = slot.replace(stack) {
+                            self.discard_home(old);
+                        }
                     }
                     return Outcome::default();
                 }
@@ -1753,6 +1796,7 @@ impl Life {
                 Some(Command::Use | Command::RepeatUse | Command::Attack)
             )
             && let Some(s) = original
+            && !self.retired_home(s)
             // Washing modifies the selected item itself. Replacing it with
             // the snapshot would restore the dye after spending water.
             && !(s.id == 512 && s.meta != 0 && a.pack.items.belt[aim.slot] == Some(Stack::one(512)))

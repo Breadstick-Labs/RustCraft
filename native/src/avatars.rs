@@ -356,7 +356,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 miniature_block(out, at, yaw, block, Some(offset));
             }
         } else {
-            miniature_block(out, at, yaw, b, None);
+            miniature_block(out, at, yaw, crate::item_art::item_pose(b), None);
         }
         return;
     }

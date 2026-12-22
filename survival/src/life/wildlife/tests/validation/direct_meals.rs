@@ -35,7 +35,8 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 79);
+    assert_eq!(result.len(), 80);
+    assert!(result.contains(&Stack::one(620)));
     assert!(result.contains(&Stack::one(199)));
     result
 }
@@ -84,7 +85,9 @@ fn check_target(
                 _ => unreachable!(),
             }
         }
-        aim.direction = if kind.fish() {
+        // At three blocks the lower ray crosses 0.12 above the feet.
+        // The adult control passes over a juvenile bee's 0.25-high body.
+        aim.direction = if kind.fish() || matches!(body, Body::Young(Bee)) {
             [0., -0.4472136, -0.8944272]
         } else {
             [0., -0.4, -0.9165151]
@@ -106,7 +109,8 @@ fn check_target(
     let mut cancelled = 0;
     for &serving in servings {
         let key = format!("{}:{}", serving.id, serving.meta);
-        for release in [31, 32] {
+        let duration = if serving.id == 620 { 40 } else { 32 };
+        for release in [duration - 1, duration] {
             let mut actor = Explorer {
                 owner: 13,
                 ..Default::default()
@@ -131,7 +135,7 @@ fn check_target(
                     tick < release,
                     "{name} {key} at {tick}"
                 );
-                if tick < 32 {
+                if tick < duration {
                     assert_eq!(actor.pack.items.belt[0], Some(serving));
                     assert_eq!(actor.vitals.food, 0);
                     assert!(actor.journal.used.is_empty());
@@ -139,7 +143,7 @@ fn check_target(
             }
             assert_eq!(actor.station, Station::Closed);
             assert!(actor.mount.is_none());
-            if release == 31 {
+            if release < duration {
                 cancelled += 1;
                 continue;
             }
@@ -147,7 +151,7 @@ fn check_target(
             let container = match serving.id {
                 282 => Some(281),
                 335 => Some(325),
-                373 => Some(374),
+                373 | 620 => Some(374),
                 _ => None,
             };
             assert_eq!(left, container.map(Stack::one), "{name} {key}");
@@ -216,6 +220,7 @@ fn a_direct_meal_never_uses_the_target() {
                             | MagmaCube
                             | Horse
                             | GlowSquid
+                            | Bee
                     )
                 {
                     Body::Young(kind)

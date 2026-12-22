@@ -8,8 +8,8 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
 use rustcraft_survival::{
     Stack, item,
     life::{
-        Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, Station, consumable,
-        consumable_stack,
+        Activity, Feedback, Interaction, REST_TICKS, Station, consumable, consumable_stack,
+        meal_ticks,
     },
     progress::Mode,
 };
@@ -226,8 +226,16 @@ fn notice_text(note: Feedback) -> &'static str {
     }
 }
 
+pub(super) fn is_drink(id: u16) -> bool {
+    matches!(id, 335 | 373 | 620)
+}
+
+fn too_full(id: u16, food: u8) -> bool {
+    food >= 20 && id != 322 && !is_drink(id)
+}
+
 fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
-    let drink = matches!(id, 335 | 373);
+    let drink = is_drink(id);
     if touch {
         return if drink { "Hold Drink" } else { "Hold Eat" }.into();
     }
@@ -250,7 +258,7 @@ fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food
     let Some(hand) = stack.filter(|s| consumable_stack(*s)) else {
         return !matches!(note, Feedback::Hold | Feedback::Full);
     };
-    let full = food >= 20 && !matches!(hand.id, 322 | 335 | 373);
+    let full = too_full(hand.id, food);
     match note {
         Feedback::Hold => !full,
         Feedback::Full => full,
@@ -485,11 +493,11 @@ impl Desktop {
             started, item: id, ..
         } = activity.activity
         {
-            meter = Some(self.action_fraction(started, MEAL_TICKS));
+            meter = Some(self.action_fraction(started, meal_ticks(id)));
             if id == 373 {
                 format!("Drinking · {}", rustcraft_survival::labels::name(stack))
             } else {
-                let action = if id == 335 { "Drinking" } else { "Eating" };
+                let action = if is_drink(id) { "Drinking" } else { "Eating" };
                 format!("{action} · {}", item(id).map_or("Meal", |d| d.name))
             }
         } else if let Some(note) = notice.filter(|n| *n != Feedback::Hold) {
@@ -537,15 +545,18 @@ impl Desktop {
                 self.explorer.journey.emerald_market(self.world.generator()),
             )
         } else if self.explorer.mount.is_none()
-            && let Some(id) = held
+            && let Some(food_stack) = stack
             && let Some(kind) = {
                 let mut p = self.player;
                 p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
-                self.life.feeding_target(&mut self.world, &p, target, id)
+                self.life
+                    .feeding_target_stack(&mut self.world, &p, target, food_stack)
             }
         {
             use rustcraft_survival::life::Creature::*;
+            let id = food_stack.id;
             let name = match kind {
+                Bee => "bee",
                 Chicken => "chicken",
                 Sheep => "sheep",
                 Cow => "cow",
@@ -570,7 +581,7 @@ impl Desktop {
             && let Some(id) = held
         {
             if stack.is_some_and(consumable_stack) {
-                if food == 20 && !matches!(id, 322 | 335 | 373) {
+                if too_full(id, food) {
                     "Food full · 20/20".to_owned()
                 } else {
                     hint(id)
@@ -914,6 +925,35 @@ mod tests {
             meal_prompt(366, false, false),
             "Aim away · Hold right-click to eat"
         );
+    }
+
+    #[test]
+    fn honey_stays_drinkable_at_full_hunger_and_uses_the_longer_lift() {
+        let bottle = Some(Stack::one(620));
+        assert!(current_notice(Feedback::Hold, bottle, 20));
+        assert!(!current_notice(Feedback::Full, bottle, 20));
+        assert_eq!(meal_prompt(620, true, false), "Hold Drink");
+        assert_eq!(meal_prompt(620, false, true), "Hold F to drink");
+        assert_eq!(
+            meal_prompt(620, false, false),
+            "Aim away · Hold right-click to drink"
+        );
+
+        let meal = Interaction {
+            activity: Activity::Eating {
+                started: 10,
+                slot: 1,
+                item: 620,
+            },
+            ..Default::default()
+        };
+        let shown = presented_interaction(meal, 1, bottle);
+        assert_eq!(meal_ticks(620), 40);
+        for (now, phase) in [(10, 0), (30, 16), (42, 25), (49, 31), (50, 32)] {
+            assert_eq!(shown.gesture(now).meal_tick, Some(phase));
+        }
+        let switched = presented_interaction(meal, 1, Some(Stack::one(374)));
+        assert_eq!(switched.gesture(30).meal_tick, None);
     }
 
     #[test]

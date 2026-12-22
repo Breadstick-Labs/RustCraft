@@ -82,7 +82,68 @@ pub(super) fn vitality_cap(
         _ => kind.max_hp(),
     }
 }
+/// While a bee is a block occupant or part of a portable item, its
+/// effects have no live entity clock. Keep weaker pending doses as well.
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+pub(super) struct Suspended {
+    effects: Vec<Dose>,
+    condition: Option<Condition>,
+}
+
+impl Suspended {
+    pub(super) fn valid(&self) -> bool {
+        let mut canonical = Vec::new();
+        for &dose in &self.effects {
+            if dose.ticks == 0 || !conditions::accepts(Creature::Bee, dose.effect) {
+                return false;
+            }
+            add_effect(&mut canonical, dose);
+        }
+        let has = |which| self.effects.iter().any(|d| d.effect == which);
+        canonical == self.effects
+            && self.condition.is_none_or(|c| {
+                c.resistance < 5
+                    && c.cold < 220
+                    && (!c.live_weakness || has(Effect::Weakness))
+                    && (c.resistance == 0 || has(Effect::Resistance))
+                    && (c.cold == 0 || has(Effect::Freezing))
+            })
+    }
+}
+
 impl Alchemy {
+    pub(super) fn house_bee(&mut self, id: u64) -> Suspended {
+        self.natural_heat.remove(&id);
+        let mut effects = self.affected.remove(&id).unwrap_or_default();
+        // The current step already used this dose. finish_step ages only
+        // the bees still outside at the end of that same step.
+        age_effects(&mut effects);
+        let has = |which| effects.iter().any(|d| d.effect == which);
+        let mut condition = self.conditions.remove(&id);
+        if let Some(c) = condition.as_mut() {
+            c.live_weakness &= has(Effect::Weakness);
+            if !has(Effect::Resistance) {
+                c.resistance = 0;
+            }
+            if !has(Effect::Freezing) {
+                c.cold = 0;
+            }
+        }
+        Suspended {
+            effects,
+            condition: condition.filter(|c| c.live_weakness || c.resistance > 0 || c.cold > 0),
+        }
+    }
+
+    pub(super) fn resume_bee(&mut self, id: u64, state: Suspended) {
+        if !state.effects.is_empty() {
+            self.affected.insert(id, state.effects);
+            if let Some(c) = state.condition {
+                self.conditions.insert(id, c);
+            }
+        }
+    }
+
     pub(super) fn clear_creature(&mut self, id: u64) {
         self.affected.remove(&id);
         self.conditions.remove(&id);

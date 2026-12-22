@@ -38,6 +38,35 @@ test('browser replay selects edible stacks, milk and each Survival drink once', 
   assert.deepEqual(list[4].sounds, [5040, 5040, 5040, 6720])
 })
 
+test('honey keeps its saved bottle and its longer sip schedule', () => {
+  const report = sample()
+  const c = report.cases
+  const probe = c.direct_meal['state/23']
+  const stack = { id: 620, meta: { material: 0 }, count: 1 }
+  c.serving_stack = Object.fromEntries(servingEntries(report).map(entry => [entry.key, entry.stack]))
+  c.item = { 620: { name: 'Honey Bottle' } }
+  c.serving_stack['620:0'] = stack
+  probe.servings['620:0'] = [6, 374, 1]
+  probe.cancelled++
+  probe.completed++
+  c.meal_cue['620/40'] = { sounds: [[10, 'Sip'], [20, 'Sip'], [30, 'Sip'], [40, 'Gulp']] }
+  const honey = servingEntries(report).filter(entry => entry.key === '620:0')
+  assert.deepEqual(honey, [{
+    key: '620:0', stack, drink: true, gain: 6, container: 374, sounds: [5040, 5040, 5040, 6720],
+  }])
+  for (const bad of [
+    cases => { cases.serving_stack['620:0'].meta = 0 },
+    cases => { cases.meal_cue['620/40'].sounds[3][0] = 32 },
+    cases => { cases.meal_cue['620/40'].sounds[0][1] = 'Bite' },
+    cases => { cases.direct_meal['state/23'].servings['620:0'][1] = 325 },
+    cases => { delete cases.direct_meal['state/23'].servings['620:0'] },
+  ]) {
+    const copy = structuredClone(report)
+    bad(copy.cases)
+    assert.throws(() => servingEntries(copy), assert.AssertionError)
+  }
+})
+
 test('old and new saves keep the full tagged item shape through cancellation', () => {
   const report = sample()
   const c = report.cases

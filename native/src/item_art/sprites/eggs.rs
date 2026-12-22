@@ -22,6 +22,7 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
         Wolf        => (145, [191, 188, 181]),
         Squid       => (146, [60, 91, 110]),
         GlowSquid   => (737, [25, 128, 129]),
+        Bee         => (916, [245, 172, 54]),
         SnowGolem   => (147, [221, 234, 234]),
         Villager    => (148, [173, 111, 82]),
         Zombie      => (149, [112, 151, 74]),
@@ -47,6 +48,7 @@ pub(super) fn tile(meta: u64) -> u32 {
 fn profile(kind: Creature) -> (usize, &'static [usize]) {
     use Creature::*;
     match kind {
+        Bee => (2, &[2, 3, 4, 4, 4, 4, 4, 5, 5, 5, 4, 3]),
         Chicken | CaveSpider | Silverfish => (4, &[1, 2, 3, 3, 4, 4, 4, 3, 2]),
         Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => {
             (1, &[1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6, 5, 4, 2])
@@ -125,6 +127,13 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
             (7, 9) => [47, 39, 35],
             (6.., 9..=11) | (5, 10) | (7, 3..=7) => [241, 234, 219],
             (5, 8..=9) | (4, 10) => [117, 110, 107],
+            _ => base,
+        },
+        Bee => match (side, band) {
+            (_, 9 | 12..) => [81, 46, 33],
+            (5.., 10) => [111, 67, 35],
+            (6, 4 | 5) => [255, 224, 139],
+            (_, 11) => [247, 174, 45],
             _ => base,
         },
         GlowSquid => match (x, y) {
@@ -274,6 +283,16 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
         c.pixels[y][15 - x] = Some(shade(color, 201));
     };
     match kind {
+        Bee => {
+            // Three cool edges frame an open, faceted wing on either side.
+            pair(3, 4, [193, 227, 237]);
+            pair(2, 4, [223, 247, 249]);
+            pair(1, 5, [231, 250, 245]);
+            pair(1, 6, [195, 229, 238]);
+            pair(1, 7, [149, 192, 204]);
+            pair(2, 8, [145, 173, 188]);
+            pair(3, 8, [112, 147, 162]);
+        }
         Pufferfish => {
             pair(4, 4, [201, 156, 45]);
             pair(3, 9, [83, 184, 200]);
@@ -328,7 +347,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         };
         sizes[i] += 1;
         let left = match egg.kind {
-            SnowGolem => 1,
+            SnowGolem | Bee => 1,
             Spider | CaveSpider => 2,
             Silverfish => 3,
             _ => [4, 3, 2][i],
@@ -357,7 +376,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [3, 18, 7]);
+    assert_eq!(sizes, [3, 19, 7]);
 }
 
 #[test]

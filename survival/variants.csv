@@ -1275,3 +1275,8 @@ slot,id,meta,key,variant_name
 1250,229,5,waxed_exposed_copper_trapdoor,Waxed Exposed Copper Trapdoor
 1251,229,6,waxed_weathered_copper_trapdoor,Waxed Weathered Copper Trapdoor
 1252,229,7,waxed_oxidized_copper_trapdoor,Waxed Oxidized Copper Trapdoor
+1253,236,0,bee_nest,
+1254,237,0,beehive,
+1255,383,127,bee_spawn_egg,
+1256,238,0,honey_block,
+1257,620,0,honey_bottle,

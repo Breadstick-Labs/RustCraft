@@ -21,7 +21,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use rustcraft_net::Peer;
 use rustcraft_survival::{
     Stack,
-    life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable_stack},
+    life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable_stack, meal_ticks},
 };
 use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, vehicles::VehicleKind};
 use std::{
@@ -843,7 +843,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
                 activity,
                 ..Default::default()
             }
-            .gesture((t * MEAL_TICKS as f32).round() as u64)
+            .gesture((t * meal_ticks(stack.id) as f32).round() as u64)
         })
         .unwrap_or_default();
     Peer {

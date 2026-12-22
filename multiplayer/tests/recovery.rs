@@ -3,10 +3,10 @@
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame, GARDEN_PROTOCOL,
-    GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL, Input, JOINERY_PROTOCOL,
-    QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, Welcome,
-    backup_world,
+    APIARY_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame,
+    GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL, Input,
+    JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL,
+    Welcome, backup_world,
     client::{Client, Target},
     host::{Config, RuleOptions, RunningHost},
     identity::private_join_code,

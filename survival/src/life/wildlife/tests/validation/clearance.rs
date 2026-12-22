@@ -21,6 +21,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | MagmaCube
                         | Horse
                         | GlowSquid
+                        | Bee
                 )
             {
                 continue;
@@ -41,6 +42,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                         | Salmon
                         | Pufferfish
                         | GlowSquid
+                        | Bee
                         | Slime
                         | MagmaCube
                         | Spider

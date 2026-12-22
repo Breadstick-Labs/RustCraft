@@ -144,3 +144,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 227,Copper Grate,copper_grate,copper_grate,64,0,0
 228,Copper Door,copper_door,copper_door,64,0,0
 229,Copper Trapdoor,copper_trapdoor,copper_trapdoor,64,0,0
+236,Bee Nest,bee_nest,bee_nest,64,0,0
+237,Beehive,beehive,beehive,64,0,0
+238,Honey Block,honey_block,honey_block,64,0,0
+620,Honey Bottle,,honey_bottle,16,0,0

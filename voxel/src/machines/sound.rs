@@ -34,6 +34,16 @@ pub enum DeviceSound {
     CoralFall(bool),
     CopperFall(crate::CopperSound),
     CopperHinge { hatch: bool, open: bool },
+    Apiary(ApiarySound),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ApiarySound {
+    Enter,
+    Exit,
+    Shear,
+    Work,
+    Drip,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +103,8 @@ impl DeviceSound {
             | Self::ChainFall
             | Self::CoralFall(_)
             | Self::CopperFall(_)
-            | Self::CopperHinge { .. } => return None,
+            | Self::CopperHinge { .. }
+            | Self::Apiary(_) => return None,
             old => old,
         })
     }
@@ -101,6 +112,10 @@ impl DeviceSound {
         use DeviceSound::*;
         let mix = seed as f32 / u32::MAX as f32;
         match self {
+            Apiary(ApiarySound::Enter) => [0.7, 0.8][seed as usize % 2],
+            Apiary(ApiarySound::Exit) => [0.9, 1., 1.1][seed as usize % 3],
+            Apiary(ApiarySound::Shear) => [1., 0.8, 0.9][seed as usize % 3],
+            Apiary(ApiarySound::Drip) => [0.7, 0.9][seed as usize % 2],
             WoodButton(_, true) => 0.6,
             WoodButton(_, false) => 0.5,
             WoodPlate(true) | SpeciesPlate(_, true) => 0.8,
@@ -139,7 +154,14 @@ impl DeviceSound {
             GardenFall(GardenSound::MossCarpet | GardenSound::SmallDripleaf) => 0.45,
             Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall | CoralFall(_)
             | CopperFall(_) => 0.5,
-            Dispense | Empty | Dripleaf(_) | CopperHinge { .. } => 1.,
+            Apiary(ApiarySound::Work) => 0.6,
+            Apiary(ApiarySound::Drip) => 0.18,
+            Apiary(ApiarySound::Shear) => 0.8,
+            Apiary(ApiarySound::Enter | ApiarySound::Exit)
+            | Dispense
+            | Empty
+            | Dripleaf(_)
+            | CopperHinge { .. } => 1.,
         }
     }
 }
@@ -150,10 +172,11 @@ impl DeviceEvent {
     pub const PER_LISTENER: usize = 32;
 
     pub fn radius(self) -> f32 {
-        if matches!(self.sound, DeviceSound::Piston(_)) {
-            8.
-        } else {
-            16.
+        match self.sound {
+            DeviceSound::Piston(_) | DeviceSound::Apiary(ApiarySound::Drip) => 8.,
+            DeviceSound::Apiary(ApiarySound::Enter | ApiarySound::Exit) => 14.,
+            DeviceSound::Apiary(ApiarySound::Work) => 12.,
+            _ => 16.,
         }
     }
 
@@ -177,6 +200,7 @@ impl Machines {
             214 => DeviceSound::ChainFall,
             216 => DeviceSound::CoralFall(material.variant() < 5),
             218..=221 | 224..=229 => DeviceSound::CopperFall(material.copper().unwrap().sound),
+            236 | 237 => DeviceSound::WoodFall(Sound::Wood),
             213 => DeviceSound::BeamFall(material.wood_kind().unwrap().sound),
             5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205 => {
                 let Some(wood) = material.wood_kind() else {
@@ -187,6 +211,9 @@ impl Machines {
             _ => return,
         };
         self.emit(tick, at, sound);
+    }
+    pub fn apiary(&mut self, tick: u64, at: Cell, sound: ApiarySound) {
+        self.emit(tick, at, DeviceSound::Apiary(sound));
     }
     pub fn dripleaf(&mut self, tick: u64, at: Cell, up: bool) {
         self.emit(tick, at, DeviceSound::Dripleaf(up));

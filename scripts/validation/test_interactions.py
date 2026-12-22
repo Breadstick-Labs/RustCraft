@@ -98,6 +98,9 @@ class Displacement(TestCase):
             rows[key] = dict(open=[True]*2, water=[True]*2, wall=[False]*2,
                              fence=[False]*2, one_high=[key.endswith("/young")]*2,
                              two_high=[key != "Enderman/adult"]*2, side=[key != "Ghast/adult"]*2)
+        cases["health"]["Bee"] = {}
+        for age in ("young", "adult"):
+            rows[f"Bee/{age}"] = dict(rows["Pig/young"])
         cases["health"]["GlowSquid"] = {}
         rows["GlowSquid/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
         rows["GlowSquid/young"] = dict(rows["Pig/young"])
@@ -105,7 +108,9 @@ class Displacement(TestCase):
         for age in ("young", "adult"):
             rows[f"Horse/{age}"] = dict(rows["Ghast/adult"])
         interactions.validate_body_paths(cases)
-        for key, field in [("GlowSquid/adult", "side"), ("GlowSquid/young", "side"),
+        for key, field in [("Bee/adult", "one_high"), ("Bee/young", "one_high"),
+                           ("Bee/adult", "side"), ("Bee/young", "side"),
+                           ("GlowSquid/adult", "side"), ("GlowSquid/young", "side"),
                            ("GlowSquid/adult", "one_high"),
                            ("Horse/young", "one_high"), ("Horse/young", "side"),
                            ("Horse/adult", "side"), ("Pig/young", "fence"), ("Ghast/adult", "side"),
@@ -134,28 +139,30 @@ class TreeGrowth(TestCase):
 class DirectMeals(TestCase):
     def test_replay_keeps_tagged_stacks_distinct_from_ordinary_servings(self):
         servings = {"199:0": [2, None, 1], "335:0": [0, 325, 1], "585:0": [3, None, 1], "373:8205": [0, 374, 1],
-                    "373:4101": [0, 374, 1]}
+                    "373:4101": [0, 374, 1], "620:0": [6, 374, 1]}
         saved = {"199:0": dict(id=199, meta=dict(material=0), count=1),
                  "335:0": dict(id=335, meta=0, count=1),
+                 "620:0": dict(id=620, meta=dict(material=0), count=1),
                  "585:0": dict(id=585, meta=dict(elixir_item=0), count=1),
                  "373:8205": dict(id=373, meta=dict(aquatic_item=8205), count=1),
                  "373:4101": dict(id=373, meta=dict(elixir_item=4101), count=1)}
         cases = dict(state={}, body_path={}, serving_stack=saved,
-                     direct_meal={f"body/{k}/equipped": dict(completed=5, cancelled=5, servings=servings)
+                     direct_meal={f"body/{k}/equipped": dict(completed=6, cancelled=6, servings=servings)
                                   for k in ("Sheep", "Pig", "Wolf")},
                      food={"199": dict(food_gain=2, container=None), "585": dict(food_gain=3, container=None)},
                      bottle={"8205": {}},
                      elixir={"373/4101": dict(form="Drink")})
         interactions.validate_direct_meals(cases)
-        for key, bad in [("199:0", 0), ("199:0", dict(elixir_item=0)), ("585:0", 0),
+        for key, bad in [("199:0", 0), ("620:0", 0), ("620:0", dict(material=1)),
+                         ("199:0", dict(elixir_item=0)), ("585:0", 0),
                          ("373:4101", dict(aquatic_item=4101)), ("373:8205", 8205)]:
             with patch.dict(saved[key], meta=bad), self.assertRaisesRegex(ValueError, "meta"):
                 interactions.validate_direct_meals(cases)
 
     def test_every_target_keeps_the_meal_separate_from_normal_use(self):
         servings = {"366:0": [6, None, 1], "282:0": [6, 281, 1],
-                    "335:0": [0, 325, 1], "373:0": [0, 374, 1]}
-        rows = {key: dict(completed=4, cancelled=4, servings=servings.copy())
+                    "335:0": [0, 325, 1], "373:0": [0, 374, 1], "620:0": [6, 374, 1]}
+        rows = {key: dict(completed=5, cancelled=5, servings=servings.copy())
                 for key in ["state/23", "body/Wolf/adult", "body/Wolf/equipped",
                             "body/Pig/equipped", "body/Sheep/equipped"]}
         cases = dict(state={"23": {}}, body_path={"Wolf/adult": {}}, direct_meal=rows,
@@ -166,6 +173,7 @@ class DirectMeals(TestCase):
             with patch.dict(rows[key], cancelled=3), self.assertRaisesRegex(ValueError, "cancelled"):
                 interactions.validate_direct_meals(cases)
             for stack, result in [("366:0", [0, None, 1]), ("373:0", [0, None, 1]),
+                                  ("620:0", [6, None, 1]), ("620:0", [0, 374, 1]),
                                   ("335:0", [0, 325, 2]), ("373:16384", [0, None, 1])]:
                 with patch.dict(rows[key]["servings"], {stack: result}), self.assertRaisesRegex(ValueError, stack):
                     interactions.validate_direct_meals(cases)
@@ -181,7 +189,7 @@ class Returns(TestCase):
                   for k in ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                             "EmeraldHighlandsWilderness", "MasonVillages",
                             "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                            "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness")}
+                            "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Apiaries", "ApiariesWilderness")}
         common = dict(other_owner=8, other_arrival=[8.5, 116, 0.5], egg_owner=7)
         throws = {"same-layer": dict(common, teleport=[8.5, 116, 0.5], health=15, pending=True),
                   "new-visit": dict(common, teleport=None, health=20, pending=False)}
@@ -194,6 +202,8 @@ class Returns(TestCase):
                                 (spawns["LushCavesWilderness"], "held", 0),
                                 (spawns["Reefs"], "station_item", None),
                                 (spawns["ReefsWilderness"], "held", 0),
+                                (spawns["Apiaries"], "station_item", None),
+                                (spawns["ApiariesWilderness"], "held", 0),
                                 (spawns["BambooWilderness"], "held", 0),
                                 (spawns["QuarryWilderness"], "station_item", None),
                                 (throws["same-layer"], "pending", False),

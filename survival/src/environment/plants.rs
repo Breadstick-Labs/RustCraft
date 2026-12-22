@@ -580,6 +580,24 @@ impl Environment {
         }
     }
 
+    /// One successful pollen fleck, independent of bone meal's larger boost.
+    pub(crate) fn pollinate(&mut self, w: &mut World, t: u64, p: Cell) -> bool {
+        let b = get(w, p);
+        if let Some(age @ 0..=6) = b.crop_age() {
+            return self.ripen(w, p, age + 1);
+        }
+        if matches!(b, Block::PumpkinStem | Block::MelonStem)
+            && let Some(stage) = self.crops.get_mut(&p)
+            && *stage < 7
+        {
+            *stage += 1;
+            return true;
+        }
+        b.launch_id() == 199
+            && !b.berries()
+            && self.set(w, t, p, Block::cave_vine(b.cave_age(), true))
+    }
+
     fn spread_mushroom(&mut self, w: &mut World, t: u64, p: Cell, b: Block, mut bits: u64) {
         let mut from = p;
         for step in 0..5 {

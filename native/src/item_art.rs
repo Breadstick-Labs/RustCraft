@@ -19,6 +19,9 @@ pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) a
 /// Crops without one use the same inventory stack as the pick action.
 pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
     let id = block.launch_id();
+    if block.bee_home() {
+        return Stack::one(id);
+    }
     if (rustcraft_survival::item(id).is_none()
         || block.is_sign() && block.is_inscription_addition())
         && let Some(held) = rustcraft_survival::placement::pick(block)
@@ -169,6 +172,9 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         78 | 80 => WHITE,
         87 | 112..=115 => [127, 65, 70],
         90 => [144, 76, 183],
+        236 => [224, 161, 59],
+        237 => [176, 125, 79],
+        238 => [236, 144, 34],
         _ => [138, 144, 136],
     }
 }
@@ -263,6 +269,26 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         slot * 3 + 16 + face
     }
 }
+#[test]
+fn honey_inventory_faces_keep_the_full_amber_layer_in_both_looks() {
+    use crate::textures::{Look, apiary};
+    use rustcraft_voxel::Block::HoneyBlock;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let row = apiary::row(&pack);
+        assert!(visible[HoneyBlock as usize]);
+        for face in 0..3 {
+            let tile = icon_tile(HoneyBlock, face as usize) as u32;
+            for y in 0..16 {
+                for x in 0..16 {
+                    assert_eq!(icons[icon_texel(tile, x, y)], row[((8 + face) * 16 + x, y)]);
+                }
+            }
+        }
+    }
+}
+
 struct Icons {
     atlas: egui::TextureHandle,
     visible: [bool; STATES],
@@ -296,6 +322,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let hoppers = crate::textures::hopper::row(pixels);
     let reef = crate::textures::reef::sheet(pixels);
     let copper = crate::textures::copper::inventory_sheet(pixels);
+    let apiary = crate::textures::apiary::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
@@ -342,6 +369,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&hoppers, index)
             } else if let Some(index) = crate::textures::reef::index(tile) {
                 (&reef, index)
+            } else if let Some(index) = crate::textures::apiary::index(tile) {
+                (&apiary, index)
             } else if let Some(index) = crate::terrain::brewing::index(tile) {
                 (&brewing, index)
             } else if let Some(index) = crate::textures::lush::index(tile) {
@@ -555,6 +584,16 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
     }
 }
 
+/// Inventory, Studio's default model and miniature stacks show the same
+/// south face. Explicit world and State Browser poses never enter here.
+pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
+    if block.bee_home() {
+        block.facing([0., 0., -1.])
+    } else {
+        block
+    }
+}
+
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     if s.id == 50 {
         return false;
@@ -562,6 +601,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     let Some(block) = rustcraft_voxel::Block::from_item(s.id, s.meta) else {
         return false;
     };
+    let block = item_pose(block);
     if crate::machine_art::special(block) {
         fixtures::paint(c, block);
         return true;

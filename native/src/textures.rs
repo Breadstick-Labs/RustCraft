@@ -2,6 +2,7 @@
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
 //! Air needs no artwork. Its spare slots 1 and 2 hold the shared concrete masks.
+pub(crate) mod apiary;
 mod building;
 pub(crate) mod canopy;
 pub(crate) mod concrete;
@@ -389,6 +390,7 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
                 + reef::HEIGHT,
             copper::sheet(pixels),
         ),
+        (apiary::TOP - HEIGHT, apiary::row(pixels)),
     ] {
         let mut destination = texture.as_image_copy();
         destination.origin.y = HEIGHT + offset;

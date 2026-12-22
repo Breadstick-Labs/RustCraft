@@ -403,7 +403,7 @@ impl PlayInput {
             return "";
         }
         match explorer.pack.items.belt[slot].filter(|s| consumable_stack(*s)) {
-            Some(s) if matches!(s.id, 335 | 373) => "Drink",
+            Some(s) if super::activity::is_drink(s.id) => "Drink",
             Some(_) => "Eat",
             None => "",
         }
@@ -602,6 +602,22 @@ mod tests {
             pressed,
             repeat: false,
             modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn touch_distinguishes_drinks_from_food_and_empty_bottles() {
+        let mut explorer = Explorer::default();
+        explorer.vitals.food = 20;
+        for (id, label) in [
+            (620, "Drink"),
+            (335, "Drink"),
+            (373, "Drink"),
+            (260, "Eat"),
+            (374, ""),
+        ] {
+            explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(id));
+            assert_eq!(PlayInput::touch_meal_label(&explorer, 0), label);
         }
     }
 

@@ -48,7 +48,10 @@ fn translucent(material: u16) -> bool {
     match index / 3 {
         8 | 9 => true,
         20 | 102 => material & 512 != 0,
-        _ => crate::textures::garden::GEL.contains(&u32::from(index)),
+        _ => {
+            crate::textures::garden::GEL.contains(&u32::from(index))
+                || crate::textures::apiary::HONEY.contains(&u32::from(index))
+        }
     }
 }
 
@@ -137,6 +140,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     }
     let front = match block.launch_id() {
         23 | 54 | 86 | 91 | 95 => Some([0, 0, 1]),
+        236 | 237 => block.hive_face(),
         _ => block.furnace_front(),
     };
     if front.is_some_and(|v| v[axis] != direction) {
@@ -195,6 +199,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     }
     if block.is_copper_addition() {
         return pack_tile(crate::textures::copper::selector(block, face));
+    }
+    if block.bee_home() || block == Block::HoneyBlock {
+        return pack_tile(crate::textures::apiary::selector(block, face));
     }
     if block.is_garden() {
         return pack_tile(crate::textures::lush::selector(block, face));
@@ -271,6 +278,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         // Preserve the pack's iron grain, but give the narrow links a
         // darker finish than the polished block or pressure plate.
         214 => return VARIANT_TINT | source_tile(Block::IronBlock, face),
+        236..=238 => return crate::textures::apiary::source(block, face),
         154..=158 => {
             return crate::textures::canopy::ground_source(
                 crate::textures::canopy::selector(block, face).unwrap(),
@@ -407,6 +415,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.coral().is_some() => {
             crate::textures::reef::palette(b.variant())[3].map(|v| f32::from(v) / 255.)
         }
+        b if b.launch_id() == 236 => [0.88, 0.63, 0.23],
+        b if b.launch_id() == 237 => [0.69, 0.49, 0.31],
+        Block::HoneyBlock => [0.93, 0.56, 0.13],
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
         b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
@@ -936,7 +947,7 @@ pub fn mesh_column(
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
-                    if matches!(block.launch_id(), 181 | 253) && read(p) == block {
+                    if matches!(block.launch_id(), 181 | 238 | 253) && read(p) == block {
                         continue;
                     }
                     mask[here] = {
@@ -991,7 +1002,7 @@ pub fn mesh_column(
                     let color = color(block, axis, positive);
                     let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
-                    let out = if block.is_water() || matches!(block.launch_id(), 181 | 253) {
+                    let out = if block.is_water() || matches!(block.launch_id(), 181 | 238 | 253) {
                         &mut translucent
                     } else {
                         &mut mesh
@@ -1117,16 +1128,29 @@ mod tests {
 
     #[test]
     fn slime_blends_over_glass_and_water_but_hides_identical_interfaces() {
+        check_gel_interfaces(Block::SlimeBlock, Block::HoneyBlock, 868..871);
+    }
+
+    #[test]
+    fn honey_blends_over_glass_and_water_but_hides_identical_interfaces() {
+        // Collision leaves room at the sides and top. The rendered face
+        // still spans the entire cell at the same plane as the next cube.
+        assert!(rustcraft_voxel::shape::item(Block::HoneyBlock).full());
+        check_gel_interfaces(Block::HoneyBlock, Block::SlimeBlock, 1704..1707);
+    }
+
+    fn check_gel_interfaces(gel: Block, other: Block, tiles: std::ops::Range<u32>) {
         use Block::*;
         let mut world = World::with_generator(64, Generator::End);
         let pos = ChunkPos::at(-516, 516);
         let (x, y, z) = (-517, 110, 516);
-        world.set(x, y, z, SlimeBlock);
+        world.set(x, y, z, gel);
         world.set(x, y, z + 3, Glass);
         world.set(x - 2, y, z + 3, Water);
         world.set(x - 4, y, z + 3, BlueStainedGlassPane);
         for (next, glass_faces, opaque_faces) in [
-            (SlimeBlock, 0, 0),
+            (gel, 0, 0),
+            (other, 2, 0),
             (Water, 2, 0),
             (RedStainedGlass, 2, 0),
             (BlueStainedGlass, 2, 0),
@@ -1142,10 +1166,29 @@ mod tests {
             assert!(mesh[opaque..].iter().all(ColumnVertex::translucent));
             assert!(mesh[opaque..].iter().any(|v| {
                 let n = u32::from((v.material & 511) | ((v.material >> 3) & 1536));
-                (868..=870).contains(&n)
+                tiles.contains(&n)
             }));
             for id in [Water.launch_id(), GlassPane.launch_id()] {
                 assert!(mesh[opaque..].iter().any(|v| (v.material & 511) / 3 == id));
+            }
+            if next == Air {
+                let corners: Vec<_> = mesh[opaque..]
+                    .iter()
+                    .filter(|v| {
+                        let n = u32::from((v.material & 511) | ((v.material >> 3) & 1536));
+                        tiles.contains(&n)
+                    })
+                    .map(|v| v.position())
+                    .collect();
+                assert_eq!(corners.len(), 24);
+                for i in 0..8 {
+                    let corner = [
+                        (x + (i & 1)) as f32,
+                        (y + ((i >> 1) & 1)) as f32,
+                        (z + (i >> 2)) as f32,
+                    ];
+                    assert_eq!(corners.iter().filter(|&&p| p == corner).count(), 3);
+                }
             }
             let mut faces = [0, 0];
             let (quads, tail) = mesh.as_chunks::<4>();

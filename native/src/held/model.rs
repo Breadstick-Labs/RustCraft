@@ -67,7 +67,9 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
     const COUNT: usize = item_art::SPRITE_TILES;
     static MODELS: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
     static OPEN: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
-    let open = raised && stack.id == 373 && rustcraft_survival::life::consumable_stack(stack);
+    let open = raised
+        && matches!(stack.id, 373 | 620)
+        && rustcraft_survival::life::consumable_stack(stack);
     let cache = if open { &OPEN } else { &MODELS };
     let [ox, oy] = item_art::sprite_origin(stack);
     cache[(oy + ox / 16) as usize].get_or_init(|| {
@@ -166,6 +168,7 @@ fn extruded_sprites_have_no_partial_edges() {
         }
     }
     check(Stack::one(373), true);
+    check(Stack::one(620), true);
 }
 
 #[test]
@@ -190,6 +193,9 @@ fn only_raised_drinkable_bottles_lose_the_stopper() {
         assert!(std::ptr::eq(closed, sprite(stack, false)));
     }
     assert_eq!(opened.len(), 8);
+    let honey = Stack::one(620);
+    assert_eq!(top(sprite(honey, false)), 8.);
+    assert_eq!(top(sprite(honey, true)), 7.);
 }
 
 #[test]

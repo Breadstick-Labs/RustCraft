@@ -815,3 +815,7 @@ CU095,shapeless,,,229:4:1,Waxed Copper Trapdoor,229:0:1 + 603:0:1,Copper Trapdoo
 CU096,shapeless,,,229:5:1,Waxed Exposed Copper Trapdoor,229:1:1 + 603:0:1,Exposed Copper Trapdoor + Honeycomb
 CU097,shapeless,,,229:6:1,Waxed Weathered Copper Trapdoor,603:0:1 + 229:2:1,Honeycomb + Weathered Copper Trapdoor
 CU098,shapeless,,,229:7:1,Waxed Oxidized Copper Trapdoor,603:0:1 + 229:3:1,Honeycomb + Oxidized Copper Trapdoor
+AP001,shaped,3,3,237:0:1,Beehive,5:-1:1 | 5:-1:1 | 5:-1:1 / 603:0:1 | 603:0:1 | 603:0:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Planks | Planks | Planks / Honeycomb | Honeycomb | Honeycomb / Planks | Planks | Planks
+AP002,shaped,2,2,238:0:1,Honey Block,620:0:1 | 620:0:1 / 620:0:1 | 620:0:1,Honey Bottle | Honey Bottle / Honey Bottle | Honey Bottle
+AP003,shapeless,,,620:0:4,Honey Bottle,374:0:1 + 374:0:1 + 374:0:1 + 374:0:1 + 238:0:1,Glass Bottle + Glass Bottle + Glass Bottle + Glass Bottle + Honey Block
+AP004,shaped,1,1,353:0:3,Sugar,620:0:1,Honey Bottle

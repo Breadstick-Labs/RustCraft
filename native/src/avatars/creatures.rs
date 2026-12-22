@@ -61,6 +61,7 @@ impl CreatureModel {
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             k if k.fish() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
+            Creature::Bee => entity.fleece & 7,
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
             _ => 0,
@@ -112,6 +113,7 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
+            Bee => return wild::bee(vertices, at, young, fleece, ornate),
             // Squid hatchlings have shorter arms, not a scaled adult pose.
             GlowSquid => return wild::glow_squid(vertices, at, young, ornate),
             TropicalFish | Salmon | Cod | Pufferfish => {

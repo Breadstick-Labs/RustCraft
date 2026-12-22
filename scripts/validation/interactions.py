@@ -65,12 +65,12 @@ def validate_bed_placement(cases):
 
 def validate_body_paths(cases):
     rows = cases.get("body_path", {})
-    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse", "GlowSquid"}
+    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse", "GlowSquid", "Bee"}
     adults = set(cases["health"])
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
     short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
-    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid"))
+    short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid", "Bee"))
     wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid"}
     for key, row in rows.items():
         kind, form = key.split("/")
@@ -95,6 +95,7 @@ def validate_direct_meals(cases):
     targets += [f"body/{k}/equipped" for k in ("Sheep", "Pig", "Wolf")]
     servings = {f"{k}:0": [r["food_gain"], r["container"], 1] for k, r in cases["food"].items()}
     servings["335:0"] = [0, 325, 1]
+    servings["620:0"] = [6, 374, 1]
     for meta in cases["bottle"]:
         if not int(meta) & 0x4000:
             servings["373:" + meta] = [0, 374, 1]
@@ -106,7 +107,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item == 199:
+            if item in (199, 620):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)
@@ -129,7 +130,7 @@ def validate_return(cases):
     require("return_spawn", rows.keys(), ("Uplands", "UplandsWilderness", "EmeraldHighlands",
                                           "EmeraldHighlandsWilderness", "MasonVillages",
                                           "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                                          "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness"))
+                                          "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Apiaries", "ApiariesWilderness"))
     for key, row in rows.items():
         expect(row, f"return_spawn/{key}", missing_bed=[6, 119, 0], origin=[0, 119, 0],
                spawn=[-0.5, 119, 0.5], station_item=264, held=388)

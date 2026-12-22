@@ -1,3 +1,4 @@
+pub(super) mod apiary;
 mod elixirs;
 mod hoppers;
 mod lush;
@@ -110,7 +111,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 55);
     assert!(seen.contains(&584) && seen.contains(&585));
     assert!(seen.contains(&199));
-    assert_eq!(seen.len(), 79);
+    assert_eq!(seen.iter().filter(|&&id| id != 620).count(), 79);
+    assert!(seen.contains(&620));
+    assert_eq!(seen.len(), 80);
 }
 
 #[test]

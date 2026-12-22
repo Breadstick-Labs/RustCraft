@@ -40,6 +40,7 @@ const SPECIES: &[Creature] = &[
     Salmon,
     Pufferfish,
     GlowSquid,
+    Bee,
 ];
 
 // World ID, starting health and the bounds for an ordinary adult's drops.
@@ -76,6 +77,7 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Salmon => (123, 3, &[(351, 0, 1), (516, 1, 1)]),
         Pufferfish => (124, 3, &[(351, 0, 1), (518, 1, 1)]),
         GlowSquid => (125, 10, &[(602, 1, 3)]),
+        Bee => (127, 10, &[]),
     }
 }
 
@@ -296,6 +298,7 @@ fn attention_changes_with_the_player_and_survives_a_checkpoint() {
                     | Salmon
                     | Pufferfish
                     | GlowSquid
+                    | Bee
                     | Villager
                     | SnowGolem
                     | Horse

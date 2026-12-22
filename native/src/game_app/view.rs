@@ -9,7 +9,7 @@ use crate::{
 };
 use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
-use rustcraft_survival::life::{Activity, Entity, MEAL_TICKS, Station};
+use rustcraft_survival::life::{Activity, Entity, Station, meal_ticks};
 use rustcraft_voxel::ChunkPos;
 
 #[derive(Default)]
@@ -546,7 +546,7 @@ impl Desktop {
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
             );
             if let Activity::Eating { item, started, .. } = self.displayed_interaction().activity {
-                hand.eating(item, self.action_fraction(started, MEAL_TICKS))
+                hand.eating(item, self.action_fraction(started, meal_ticks(item)))
             } else {
                 hand
             }

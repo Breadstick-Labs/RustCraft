@@ -49,7 +49,50 @@ pub(super) fn tile(meta: u16) -> u32 {
     if i < 16 { 176 + i } else { 204 + i - 16 }
 }
 
+// A wide jar with a dipped lip and a bubble under the honey line.
+// Keep the shoulder and base identical in the raised and sealed poses.
+fn honey(c: &mut Sprite, open: bool) {
+    let ink = [
+        [60, 81, 106],
+        [120, 169, 188],
+        [189, 232, 231],
+        [255, 255, 239],
+        [126, 55, 21],
+        [199, 92, 14],
+        [246, 153, 25],
+        [255, 201, 50],
+        [255, 232, 116],
+        [255, 246, 189],
+    ];
+    if open {
+        c.stamp([4, 2], &[b"32____21", b"21000010", b"12322211"], &ink);
+    } else {
+        c.stamp([5, 1], &[b"877655", b"655554", b"454444"], &ink);
+        c.stamp([4, 3], &[b"33222111", b"10000000"], &ink);
+    }
+    c.stamp(
+        [2, 5],
+        &[
+            b"...257651...",
+            b"..32776651..",
+            b".3288898771.",
+            b"239777766651",
+            b"327766677650",
+            b"216666697650",
+            b"216656666550",
+            b"215555555540",
+            b".3244444410.",
+            b"..12221100..",
+        ],
+        &ink,
+    );
+}
+
 pub(super) fn draw(c: &mut Sprite, stack: Stack, open: bool) {
+    if stack.id == 620 {
+        honey(c, open);
+        return;
+    }
     let glass = [
         [55, 81, 114],
         [108, 158, 184],

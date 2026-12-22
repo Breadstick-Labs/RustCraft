@@ -559,6 +559,35 @@ impl Scene {
     }
 }
 
+#[test]
+fn meal_cues_release_the_bottle_on_the_completion_tick() -> Result<()> {
+    let film = Script::parse(
+        "film 1
+fps 20
+shot Test 64
+world 73 8 95 8 1
+stage meadow 6 6
+camera 0,2,5 | 0,1,0 | 48
+player A coast
+pose A 0,0,-1 | 0,0
+at 3 meal A 620:0
+player B coast
+pose B 1,0,-1 | 0,0
+at 3 meal B 373:0",
+    )?;
+    let cast = &film.shots[0].cast;
+    for (role, id, duration) in [(&cast[0], 620, 40), (&cast[1], 373, 32)] {
+        for frame in 0..=44 {
+            let peer = role.player(IVec3::ZERO, frame, film.fps, &[])?;
+            let active = (3..3 + duration).contains(&frame);
+            assert_eq!(peer.held.map(|s| s.id), active.then_some(id));
+            let expected = active.then(|| ((frame - 3) * 32 / duration) as u8);
+            assert_eq!(peer.gesture.meal_tick, expected);
+        }
+    }
+    Ok(())
+}
+
 impl Role {
     fn player(&self, origin: IVec3, frame: u32, fps: u32, vars: &[f32]) -> Result<Peer> {
         let now = tick(frame, fps);
@@ -580,7 +609,7 @@ impl Role {
                 Prop::Held(stack) => peer.held = stack,
                 Prop::Meal(stack) => {
                     let started = tick(at, fps);
-                    if now - started < MEAL_TICKS {
+                    if now - started < meal_ticks(stack.id) {
                         peer.held = Some(stack);
                         peer.gesture = Interaction {
                             activity: Activity::Eating {

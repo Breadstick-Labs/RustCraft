@@ -543,6 +543,21 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "373:0 misses the midpoint"):
             self.match(sim)
 
+    def test_honey_pose_uses_the_longer_simulated_hold(self):
+        sim = self.simulation()
+        sim["registry"]["items"] += 1
+        sim["cases"]["item"]["620"] = {}
+        sim["cases"].update(meal_cue={
+            "620/40": dict(item=620, active=40, completed=True),
+            "620/32": dict(item=620, active=32, completed=False),
+        }, bottle_use={})
+        items = self.catalog["items"]
+        items["620:0"] = {"creative": True, "meal": {"tick": 20}}
+        self.match(sim)
+        items["620:0"]["meal"]["tick"] = 16
+        with self.assertRaisesRegex(ValueError, "620:0 misses the midpoint"):
+            self.match(sim)
+
     def test_notes_cover_stacks_and_states_separately(self):
         partial = "keys,subject,verdict,observation\n1:0 35:4,Test,Pass,A grouped review\n"
         self.notes.write_text(partial, encoding="utf-8")

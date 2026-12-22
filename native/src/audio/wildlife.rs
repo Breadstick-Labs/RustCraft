@@ -5,6 +5,7 @@ use glam::Vec3;
 use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::VillageView};
 use std::collections::HashMap;
 
+mod bee;
 mod voice;
 pub(super) use voice::render;
 #[cfg(test)]
@@ -13,11 +14,14 @@ mod tests;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Sound {
     Motion,
+    Alarm,
+    Pollinate,
     Idle,
     Inflate,
     Deflate,
     Hurt,
     Squirt,
+    Sting,
     Lost,
     Treatment,
     Recovered,
@@ -75,6 +79,24 @@ impl Track {
         if health < before {
             self.idle = now.saturating_add(130 + u64::from(draw(id, now) % 128));
             return Some(Sound::Hurt);
+        }
+        if self.kind == Bee {
+            self.stride = delta.x.hypot(delta.z) / ticks as f32;
+            if self.inflation & 8 != 0 {
+                if now >= self.idle {
+                    self.idle = now.saturating_add(40);
+                    return Some(Sound::Pollinate);
+                }
+                return None;
+            }
+            if self.stride > 0. && self.stride <= 0.5 {
+                return Some(if self.inflation & 2 != 0 {
+                    Sound::Alarm
+                } else {
+                    Sound::Motion
+                });
+            }
+            return None;
         }
         // No chatter or footsteps while schooling. Only a land flop
         // has the distinct upward impulse of 0.36 blocks in one tick.
@@ -195,6 +217,9 @@ impl Nearby {
                 Body::ChargedCreeper => (Creeper, false),
                 _ => continue,
             };
+            if kind == Bee && e.fleece & !15 != 0 {
+                continue;
+            }
             let at = Vec3::from(e.at);
             let d2 = listener.distance_squared(at);
             if !d2.is_finite() || d2 >= 16. * 16. {
@@ -222,6 +247,17 @@ impl Nearby {
             // first seen during treatment or after a rejoin is silent.
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if track.kind == Bee && kind == Bee && track.tick != now => {
+                    // A first frame with the stinger missing is silent.
+                    if track.inflation & 4 == 0 && e.fleece & 4 != 0 {
+                        Some(Sound::Sting)
+                    } else {
+                        if track.inflation & 8 == 0 && e.fleece & 8 != 0 {
+                            track.idle = now;
+                        }
+                        None
+                    }
+                }
                 // A recent squirt combines the hurt tone with a jet of
                 // bubbles. A dark appearance alone must never replay it.
                 _ if track.kind == GlowSquid
@@ -264,6 +300,19 @@ impl Nearby {
             // the slot. A crowded pasture never builds a backlog of calls.
             let (range, level) = match sound {
                 Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
+                Sound::Motion | Sound::Alarm if kind == Bee && now >= self.next_motion => {
+                    let motion = 1.2 * track.stride.min(0.5);
+                    if sound == Sound::Alarm {
+                        (10., 0.8 * motion)
+                    } else {
+                        let level =
+                            [0.60, 0.60, 0.65, 0.65, 0.70, 0.75][(draw(e.id, now) % 6) as usize];
+                        (6., level * motion)
+                    }
+                }
+                Sound::Pollinate if now >= self.next_idle => (12., 0.8),
+                Sound::Sting if now >= self.next_voice => (16., 1.),
+                Sound::Hurt | Sound::Lost if kind == Bee && now >= self.next_voice => (16., 0.4),
                 Sound::Motion if now >= self.next_motion => (9., 0.27),
                 Sound::Idle if now >= self.next_idle => {
                     (16., if kind == GlowSquid { 1. } else { 0.62 })
@@ -274,7 +323,11 @@ impl Nearby {
                 Sound::Treatment | Sound::Recovered => (16., 0.65),
                 _ => continue,
             };
-            let seed = draw(e.id, if sound == Sound::Idle { due } else { now });
+            let mut seed = draw(e.id, if sound == Sound::Idle { due } else { now });
+            if kind == Bee && matches!(sound, Sound::Motion | Sound::Alarm) {
+                let speed = (track.stride * 510.).round() as u32;
+                seed = (seed & 0x00ff_ffff) | (speed.min(255) << 24);
+            }
             let gain = level * (1. - d2.sqrt() / range);
             if gain > 0. && chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
                 chosen = Some((
@@ -291,11 +344,16 @@ impl Nearby {
         self.residents.retain(|_, t| t.tick == now);
         let (voice, gain) = chosen?;
         match voice.sound {
-            Sound::Motion | Sound::Inflate | Sound::Deflate => {
+            Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {
                 self.next_motion = now.saturating_add(5)
             }
-            Sound::Idle => self.next_idle = now.saturating_add(42),
-            Sound::Hurt | Sound::Squirt | Sound::Lost | Sound::Treatment | Sound::Recovered => {
+            Sound::Idle | Sound::Pollinate => self.next_idle = now.saturating_add(42),
+            Sound::Hurt
+            | Sound::Sting
+            | Sound::Squirt
+            | Sound::Lost
+            | Sound::Treatment
+            | Sound::Recovered => {
                 self.next_voice = now.saturating_add(5);
                 self.next_idle = now.saturating_add(42);
             }

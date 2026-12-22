@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 
 mod agent;
 #[cfg(test)]
+mod apiary_tests;
+#[cfg(test)]
 mod bench_tests;
 #[cfg(test)]
 #[path = "../tests/support/browser.rs"]
@@ -178,6 +180,10 @@ impl Realm {
     pub fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(
+            item.hive_bees().is_none_or(|n| n == 0 && item.valid()),
+            "Cannot create an occupied home by id"
+        );
+        ensure!(
             self.explorers[&id].item_set.allows(item),
             "Player needs {} client",
             if item.is_emerald() {
@@ -214,11 +220,14 @@ impl Realm {
             .life
             .depart_world(&layer.world, actor, session.player.feet);
         if actor.journey.dimension != dest_dim {
-            self.layers
+            let homes = layer.life.take_homes(actor);
+            let target = &mut self
+                .layers
                 .get_mut(&dest_dim)
                 .expect("loaded dimension")
-                .life
-                .cancel_pearls(actor.owner);
+                .life;
+            target.bring_homes(homes);
+            target.cancel_pearls(actor.owner);
         }
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
@@ -603,7 +612,14 @@ impl Realm {
             }
             members.get_mut(&source).unwrap().remove(&id);
             members.entry(travel.dest).or_default().insert(id);
+            let homes = self
+                .layers
+                .get_mut(&source)
+                .unwrap()
+                .life
+                .take_homes(&self.explorers[&id]);
             let layer = self.layers.get_mut(&travel.dest).unwrap();
+            layer.life.bring_homes(homes);
             let p = self.online.get_mut(&id).unwrap();
             let actor = self.explorers.get_mut(&id).unwrap();
             if respawn {

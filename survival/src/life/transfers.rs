@@ -49,7 +49,9 @@ impl Spread {
     /// Use the same limit and portion for the drag preview and the host.
     /// With a Creative template even a single item can paint every target.
     pub fn placement(self, slot: Slot, held: Stack, dest: Option<Stack>) -> Option<Stack> {
-        if !Self::fits(slot, held, dest) {
+        if !Self::fits(slot, held, dest)
+            || self.is_creative() && held.hive_bees().is_some_and(|n| n > 0)
+        {
             return None;
         }
         let limit = capacity(slot, held)?;
@@ -201,7 +203,9 @@ impl Life {
                 if let Some(stack) = actor.item_set.palette(index as usize)
                     && let Some(place) = actor.pack.items.belt.get_mut(usize::from(slot))
                 {
-                    *place = Some(stack);
+                    if let Some(old) = place.replace(stack) {
+                        self.discard_home(old);
+                    }
                 }
             }
             Command::CreativePick(index, secondary)
@@ -220,7 +224,10 @@ impl Life {
                             (count > 0).then_some(Stack { count, ..held })
                         }
                         // Return a replaced stack to the Creative catalog.
-                        Some(_) => None,
+                        Some(old) => {
+                            self.discard_home(old);
+                            None
+                        }
                     };
                 }
             }
@@ -370,20 +377,10 @@ impl Life {
         let pack = &mut actor.pack;
         // Results are one-way. A drag or number key may fill an empty or
         // matching slot, but may never swap an item into the output.
-        let dest = match destination {
-            Output::Cursor => &mut pack.cursor,
-            Output::Slot(Slot::Belt(i)) if usize::from(i) < pack.items.belt.len() => {
-                &mut pack.items.belt[i as usize]
-            }
-            Output::Slot(Slot::Bag(i)) if usize::from(i) < pack.items.bag.len() => {
-                &mut pack.items.bag[i as usize]
-            }
-            Output::Slot(_) => return,
-        };
         match (slot, &actor.station) {
             (Slot::CraftResult, Station::Pack | Station::Table(_)) => {
                 let table = matches!(actor.station, Station::Table(_));
-                if !actor.item_set.supports_joinery()
+                if !actor.item_set.supports_apiary()
                     && pack
                         .grid
                         .result(table)
@@ -391,11 +388,25 @@ impl Life {
                 {
                     return;
                 }
-                if let Some(out) = pack.grid.take_result(table, dest) {
+                let slot = match destination {
+                    Output::Cursor => None,
+                    Output::Slot(slot) => Some(slot),
+                };
+                if let Some(out) = pack.take_result(table, slot) {
                     actor.journal.crafted(out.id, out.count);
                 }
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {
+                let dest = match destination {
+                    Output::Cursor => &mut pack.cursor,
+                    Output::Slot(Slot::Belt(i)) if usize::from(i) < pack.items.belt.len() => {
+                        &mut pack.items.belt[i as usize]
+                    }
+                    Output::Slot(Slot::Bag(i)) if usize::from(i) < pack.items.bag.len() => {
+                        &mut pack.items.bag[i as usize]
+                    }
+                    Output::Slot(_) => return,
+                };
                 let furnace = self.forge(*p);
                 let Some(stack) = furnace.output else { return };
                 if dest.is_none_or(|s| s.matches(stack))
@@ -447,8 +458,10 @@ impl Life {
             && matches!(from, Slot::Belt(_))
         {
             // The catalog has no backpack row. Return this stack to it.
-            if let Some(place) = self.slot(actor, from) {
-                *place = None;
+            if let Some(place) = self.slot(actor, from)
+                && let Some(old) = place.take()
+            {
+                self.discard_home(old);
             }
             return;
         }

@@ -134,12 +134,14 @@ impl Life {
             && let Some(slot) = actor.pack.items.belt.get_mut(aim.slot)
             && let Some(held) = *slot
             && held.valid()
+            && self.exact_home(held)
             && actor.item_set.allows(held)
             && let Some(item) = crate::item(held.id)
             && self
                 .machines
                 .load_dispenser(w, p, held.id, held.meta, actor.item_set.limit(item))
-            && actor.mode != crate::progress::Mode::Creative
+            && (actor.mode != crate::progress::Mode::Creative
+                || held.hive_bees().is_some_and(|n| n > 0))
         {
             consume(slot);
         }

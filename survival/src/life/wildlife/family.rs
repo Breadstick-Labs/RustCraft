@@ -128,7 +128,7 @@ impl Life {
                         seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
                     })
                     && match m.kind {
-                        Sheep | Cow | Chicken | Mooshroom | Pig => true,
+                        Sheep | Cow | Chicken | Mooshroom | Pig | Bee => true,
                         Horse => self
                             .horses
                             .get(&m.id)
@@ -309,7 +309,11 @@ impl Life {
                 && dist(a.at, b.at) <= 1.5 * 1.5
                 && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
             {
-                self.newborn_landing(w, young, [a.at, b.at])
+                if kind == Creature::Bee {
+                    self.bee_baby_site(w, young)
+                } else {
+                    self.newborn_landing(w, young, [a.at, b.at])
+                }
             } else {
                 None
             };

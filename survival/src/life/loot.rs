@@ -20,6 +20,11 @@ impl Life {
 
     pub(super) fn creature_loot(&mut self, e: &Entity, looting: u8) {
         use Creature::*;
+        self.forget_attacker(e.id);
+        if e.bee() {
+            self.apiary.flight.remove(&e.id);
+            self.alchemy.clear_creature(e.id);
+        }
         let burning = self
             .burning
             .remove(&e.id)

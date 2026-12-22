@@ -128,7 +128,7 @@ pub(crate) fn digging_with(
             },
         ),
         180 => (0, Tool::None, 0, crate::alchemy::CARROT),
-        181 => (0, Tool::None, 0, block),
+        181 | 238 => (0, Tool::None, 0, block),
         60 => (60, Tool::Shovel, 0, 3),
         80 => (20, Tool::Shovel, 1, 332),
         81 => (40, Tool::None, 0, 81),
@@ -254,6 +254,8 @@ pub(crate) fn digging_with(
         215 | 217 => (0, Tool::None, 0, 0),
         216 => (150, Tool::Pick, 1, 216),
         222 => (60, Tool::None, 0, block),
+        236 => (30, Tool::Axe, 0, 0),
+        237 => (60, Tool::Axe, 0, block),
         218..=221 | 224..=229 => {
             let c = material.copper()?;
             (

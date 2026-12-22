@@ -227,7 +227,9 @@ impl MapSheet {
                         _ => WOOD_START + 13,
                     },
                     218..=221 | 227..=229 => b.copper().unwrap().map_color,
-                    222 => 167,
+                    222 | 238 => WOOD_START + 4,
+                    236 => 208,
+                    237 => WOOD_START,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {

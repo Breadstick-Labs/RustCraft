@@ -282,6 +282,7 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
         (Salmon, false),
         (Pufferfish, false),
         (GlowSquid, false),
+        (Bee, false),
         (SnowGolem, false),
         (Pigman, false),
         (Ghast, false),

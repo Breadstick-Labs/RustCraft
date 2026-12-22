@@ -43,6 +43,17 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// The earliest protocol 24 readers only know dry, lower stairs and slabs.
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    if !items.supports_apiary() {
+        if block == Block::HoneyBlock {
+            return Some(Block::Glass);
+        }
+        if block.bee_home() {
+            return Some(Block::Planks);
+        }
+        if block == Block::BeeSpawner {
+            return Some(Block::Spawner);
+        }
+    }
     if let Some(coral) = block.coral()
         && !items.supports_corals()
     {
@@ -260,6 +271,14 @@ impl Realm {
                     .any(|l| l.world.generator().has_reefs()),
             "Update RustCraft to join. This world requires reef terrain."
         );
+        ensure!(
+            items.supports_apiary()
+                || !self
+                    .layers
+                    .values()
+                    .any(|l| l.world.generator().has_apiaries()),
+            "Update RustCraft to join. This world requires bee nest terrain."
+        );
         // Unlike the new ceiling and wall mounts, the original button is
         // always drawn on the floor. All other added shapes have proxies.
         ensure!(
@@ -388,6 +407,7 @@ pub(super) fn action(
                             || (b.is_garden() && !items.supports_gardens())
                             || (b.coral().is_some() && !items.supports_corals())
                             || (!items.supports_copper() && b.is_copper_addition())
+                            || (!items.supports_apiary() && (b.bee_home() || matches!(b,Block::BeeSpawner|Block::HoneyBlock)))
                             // Indirect pours can also upgrade raw oak into a wet pose.
                             || (b.is_sign() && !items.supports_inscriptions() && matches!(held,Some(326|fish::REEF_BUCKET..=fish::PUFFER_BUCKET)))
                             // A filled fish bucket can also waterlog a track.
@@ -564,6 +584,47 @@ impl Frame {
             });
             if self.placement.is_some_and(|(_, id)| {
                 Block::from_state_id(id).is_some_and(Block::is_copper_addition)
+            }) {
+                self.placement = None;
+                affected = true;
+            }
+        }
+        if !items.supports_apiary() {
+            self.devices
+                .retain(|e| !matches!(e.sound, rustcraft_voxel::machines::DeviceSound::Apiary(_)));
+            let mut hidden = std::collections::BTreeSet::new();
+            self.entities.retain(|e| {
+                if e.bee() {
+                    hidden.insert(e.id);
+                    return false;
+                }
+                if matches!(e.body,Body::Drop(s) if s.apiary_item()) {
+                    affected = true;
+                    return false;
+                }
+                true
+            });
+            if !hidden.is_empty() {
+                self.courting.retain(|id| !hidden.contains(id));
+                self.elixirs
+                    .creatures
+                    .retain(|(id, _)| !hidden.contains(id));
+                affected = true;
+            }
+            for peer in &mut self.peers {
+                if peer.held.is_some_and(Stack::apiary_item) {
+                    peer.held = None;
+                    affected = true;
+                }
+            }
+            self.collections.retain(|c| {
+                !matches!(c.kind,
+                rustcraft_survival::life::Collected::Item{stack,..} if stack.apiary_item())
+            });
+            if self.placement.is_some_and(|(_, id)| {
+                Block::from_state_id(id).is_some_and(|b| {
+                    b.bee_home() || matches!(b, Block::BeeSpawner | Block::HoneyBlock)
+                })
             }) {
                 self.placement = None;
                 affected = true;
@@ -1119,7 +1180,11 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
     );
     let old = crate::wire::item_set(CORAL_PROTOCOL);
     assert_eq!(old, ItemSet::Coral);
-    assert_eq!(crate::wire::item_set(COPPER_PROTOCOL), ItemSet::Current);
+    assert_eq!(crate::wire::item_set(COPPER_PROTOCOL), ItemSet::Copper);
+    assert_eq!(
+        crate::wire::item_set(crate::APIARY_PROTOCOL),
+        ItemSet::Current
+    );
     assert!(old.allows(Stack::one(602)) && old.allows(Stack::one(513)));
     for id in [
         218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 603, 604, 605, 606,
@@ -1148,7 +1213,8 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
     for (protocol, tier) in [
         (crate::GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
         (CORAL_PROTOCOL, old),
-        (COPPER_PROTOCOL, ItemSet::Current),
+        (COPPER_PROTOCOL, ItemSet::Copper),
+        (crate::APIARY_PROTOCOL, ItemSet::Current),
     ] {
         let mut f = r
             .frame(&id, &mut Baseline::default())?
@@ -1160,7 +1226,7 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
         f.legacy_view(tier, &mut warned);
         assert_eq!(
             f.field_actions,
-            if tier == ItemSet::Current {
+            if tier.supports_copper() {
                 vec![(7, FieldAction::Wax)]
             } else {
                 Vec::new()
@@ -1231,10 +1297,11 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
         for (protocol, tier) in [
             (crate::GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
             (CORAL_PROTOCOL, old),
-            (COPPER_PROTOCOL, ItemSet::Current),
+            (COPPER_PROTOCOL, ItemSet::Copper),
+            (crate::APIARY_PROTOCOL, ItemSet::Current),
         ] {
             actor.item_set = tier;
-            let current = tier == ItemSet::Current;
+            let current = tier.supports_copper();
             assert_eq!(proxy(b, tier), (!current).then_some(expected));
             for cmd in [
                 Command::PickBlock,

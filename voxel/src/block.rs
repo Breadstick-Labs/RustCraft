@@ -1858,10 +1858,22 @@ with_boards! {{
         WetWaxedWeatheredCopperGrate,
         WetWaxedOxidizedCopperGrate];
 }
-    // Future materials follow the generated copper doors and hatches here.
+    BeeNest = 236 => [BeeNest1, BeeNest2, BeeNest3, BeeNest4, BeeNest5];
+    BeeNestEast = BeeNest => [BeeNestEast1, BeeNestEast2, BeeNestEast3, BeeNestEast4, BeeNestEast5],
+    BeeNestSouth = BeeNest => [BeeNestSouth1, BeeNestSouth2, BeeNestSouth3, BeeNestSouth4, BeeNestSouth5],
+    BeeNestWest = BeeNest => [BeeNestWest1, BeeNestWest2, BeeNestWest3, BeeNestWest4, BeeNestWest5];
+
+    Beehive = 237 => [Beehive1, Beehive2, Beehive3, Beehive4, Beehive5];
+    BeehiveEast = Beehive => [BeehiveEast1, BeehiveEast2, BeehiveEast3, BeehiveEast4, BeehiveEast5],
+    BeehiveSouth = Beehive => [BeehiveSouth1, BeehiveSouth2, BeehiveSouth3, BeehiveSouth4, BeehiveSouth5],
+    BeehiveWest = Beehive => [BeehiveWest1, BeehiveWest2, BeehiveWest3, BeehiveWest4, BeehiveWest5],
+    BeeSpawner = Spawner => [];
+    HoneyBlock = 238 => [];
+    ;
 }
 
 mod activator;
+mod apiary;
 mod bamboo;
 mod coral;
 pub use coral::{Coral, CoralForm};
@@ -2106,6 +2118,22 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        if matches!(id, 236 | 237) {
+            // A resident record is owned by the simulation. Keep a visible count
+            // and level on the item so inventories can render it independently.
+            let occupants = (metadata >> 3) & 3;
+            let record = metadata >> 5;
+            if (occupants == 0) != (record == 0)
+                || metadata >= (1 << 53)
+                || occupants != 0 && (record < 4 || record & 3 == 3)
+            {
+                return None;
+            }
+            return Self::from_launch_id(id)?.with_honey((metadata & 7) as u8);
+        }
+        if id == 238 {
+            return (metadata == 0).then_some(Self::HoneyBlock);
+        }
         if id == 214 {
             return (metadata == 0).then_some(Self::IronChain);
         }
@@ -2148,6 +2176,9 @@ impl Block {
         }
         if let Some(index) = self.lattice_finish() {
             return index;
+        }
+        if self.bee_home() {
+            return 0;
         }
         if self.launch_id() == 221 {
             return self.rod_finish();

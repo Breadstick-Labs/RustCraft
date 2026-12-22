@@ -215,7 +215,8 @@ pub fn wall_stack(
         } else {
             [Block::Air; 4]
         };
-        cover = Cover::from_bottom(above, at(above, around, true));
+        // Use the same attachment face as full_face_with for a honey cap.
+        cover = Cover::from_bottom(above, at(above, around, above != Block::HoneyBlock));
     }
     for row in (y..top).rev() {
         let cell = [x, row, z];

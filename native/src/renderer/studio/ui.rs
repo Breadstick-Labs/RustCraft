@@ -315,11 +315,17 @@ impl Studio {
 
     fn select(&mut self, index: usize) {
         if self.current != index {
+            let previous = self.items[self.current].stack;
             self.current = index;
             self.controls.pose = None;
             self.controls.armor_set &= self.items[index].has_set();
-            if !consumable_stack(self.items[index].stack) {
+            let stack = self.items[index].stack;
+            if !consumable_stack(stack) {
                 self.controls.meal = None;
+            } else if let Some(progress) = &mut self.controls.meal {
+                // Keep the same elapsed tick when comparing different meal lengths.
+                let elapsed = *progress * meal_ticks(previous.id) as f32;
+                *progress = (elapsed / meal_ticks(stack.id) as f32).min(1.);
             }
             self.controls.state = None;
             self.controls.grip = false;
@@ -835,7 +841,7 @@ impl Studio {
             let mut active = self.controls.meal.is_some();
             let action = match stack.id {
                 335 => "Drink milk",
-                373 => "Drink",
+                373 | 620 => "Drink",
                 _ => "Eat",
             };
             if ui.checkbox(&mut active, action).changed() {
@@ -856,9 +862,10 @@ impl Studio {
                 {
                     self.playing = false;
                 }
+                let duration = meal_ticks(stack.id);
                 ui.label(format!(
-                    "Tick {} / {MEAL_TICKS}",
-                    (*progress * MEAL_TICKS as f32).round() as u64
+                    "Tick {} / {duration}",
+                    (*progress * duration as f32).round() as u64
                 ));
                 return;
             }
@@ -1174,7 +1181,8 @@ impl Studio {
             self.elapsed = self.elapsed.fract();
             match self.selected {
                 View::Hand | View::Explorer if let Some(t) = &mut self.controls.meal => {
-                    *t = (*t + dt * 20. / MEAL_TICKS as f32).fract();
+                    let duration = meal_ticks(self.items[self.current].stack.id);
+                    *t = (*t + dt * 20. / duration as f32).fract();
                 }
                 View::Model | View::Explorer => self.controls.yaw += dt * 0.8,
                 View::Hand => self.controls.swing = (self.controls.swing + dt * 1.4).fract(),
@@ -1421,6 +1429,12 @@ mod tests {
         let progress = studio.controls.meal;
         studio.focus_key("335:0").unwrap();
         assert_eq!(studio.controls.meal, progress);
+        studio.controls.meal = Some(0.5);
+        studio.focus_key("620:0").unwrap();
+        assert_eq!(studio.controls.meal, Some(16. / 40.));
+        studio.controls.meal = Some(39. / 40.);
+        studio.focus_key("335:0").unwrap();
+        assert_eq!(studio.controls.meal, Some(1.));
         assert!(
             studio
                 .preview(Preview {

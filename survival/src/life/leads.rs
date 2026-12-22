@@ -104,6 +104,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Body::Creature(k) => (k, 1.),
         Body::Young(Horse) => (Horse, 0.7),
         Body::Young(GlowSquid) => (GlowSquid, 0.625),
+        Body::Young(Bee) => (Bee, 0.5),
         Body::Young(k) => (k, 0.58),
         Body::SaddledPig => (Pig, 1.),
         Body::Vehicle(VehicleKind::Boat, _) => {
@@ -115,6 +116,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
         GlowSquid => 0.55,
+        Bee => 0.25,
         Cow | Sheep | Mooshroom => 1.12,
         Horse => 1.32,
         SnowGolem => 1.45,
@@ -142,6 +144,14 @@ impl Life {
             if self.leads[i].holder == holder {
                 self.unclip(i, recover);
             }
+        }
+    }
+
+    pub(super) fn unclip_bee(&mut self, id: u64) {
+        let bee = Subject::Mob(id);
+        self.release_at(Anchor::Other(bee), true);
+        if let Some(i) = self.on_lead(bee) {
+            self.unclip(i, true);
         }
     }
 
@@ -363,7 +373,7 @@ impl Life {
         }
         let ends: BTreeMap<_, _> = entities
             .iter()
-            .filter(|e| e.health > 0)
+            .filter(|e| e.health > 0 && (viewer.item_set.supports_apiary() || !e.bee()))
             .filter_map(neck)
             .collect();
         let others: BTreeMap<_, _> = others.into_iter().collect();

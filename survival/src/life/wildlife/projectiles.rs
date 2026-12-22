@@ -8,7 +8,8 @@ pub(super) enum Action {
     Blast(u64, Cell, u8),
     Strike(u64, Mob),
     Sting(Mob, Mob),
-    Missile(Point, Point, bool),
+    Missile(Point, Point, bool, u64),
+    BeeSting(u64, u64),
     NetherShot(Point, Point, u16),
 }
 
@@ -63,7 +64,7 @@ impl Brain {
             let speed = if arrow { 0.55 } else { 0.5 };
             let mut velocity = direction.map(|d| d * speed);
             velocity[1] += 0.004 * (len / speed - 1.).max(0.);
-            actions.push(Action::Missile(start, velocity, arrow));
+            actions.push(Action::Missile(start, velocity, arrow, me.id));
             self.next_attack = s.now + if arrow { 50 } else { 35 };
         } else if len > 1.5 {
             let origin = std::array::from_fn(|axis| start[axis] + direction[axis] * 1.3);
@@ -96,6 +97,15 @@ impl Life {
             .filter_map(|e| Mob::snapshot(e, &self.environment, night, self.time))
             .filter(|me| me.threat)
             .collect();
+        let bees = if self.apiary.shooters.is_empty() {
+            Vec::new()
+        } else {
+            self.entities
+                .iter()
+                .filter(|e| e.health > 0 && e.bee())
+                .filter_map(|e| Mob::snapshot(e, &self.environment, night, self.time))
+                .collect::<Vec<_>>()
+        };
         let mut hits = Vec::new();
         let mut knots = Vec::new();
         for e in &mut self.entities {
@@ -144,23 +154,39 @@ impl Life {
                     && dist(above(m.at, 0.8), e.at) < 0.65
                     && clear_line(w, e.at, above(m.at, 0.8))
             }) {
-                hits.push((target.id, arrow));
+                hits.push((target.id, arrow, None));
+                e.health = 0;
+            } else if arrow && !bees.is_empty()
+                && let Some(&shooter)=self.apiary.shooters.get(&e.id)
+                // Keep the same actor contact test and priority as tick_contacts.
+                && !players.iter().any(|p|p.active && dist(above(p.feet,1.),e.at)<1.)
+                && let Some((_,id))=bees.iter().filter_map(|m|{
+                    let direction=std::array::from_fn(|i|e.at[i]-start[i]);
+                    let fraction=combat::contact(start,direction,m.at,m.radius(),m.height())?;
+                    (fraction<=1.).then_some((fraction,m.id))
+                }).min_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            {
+                hits.push((id, true, Some(shooter)));
                 e.health = 0;
             }
         }
         for post in knots {
             self.cut_knot(post);
         }
-        for (id, arrow) in hits {
+        for (id, arrow, shooter) in hits {
             if let Some(e) = self
                 .entities
                 .iter_mut()
                 .find(|e| e.id == id && e.health > 0)
             {
-                e.health = e
-                    .health
-                    .saturating_sub(self.alchemy.damage(e, if arrow { 4 } else { 2 }));
-                if e.health == 0 && arrow {
+                let damage = self.alchemy.damage(e, if arrow { 4 } else { 2 });
+                e.health = e.health.saturating_sub(damage);
+                if let Some(shooter) = shooter {
+                    if e.health > 0 && damage > 0 {
+                        let point = e.at;
+                        self.alarmed_by_mob(point, shooter);
+                    }
+                } else if e.health == 0 && arrow {
                     let point = e.at;
                     let disc = 2256 + (mix(w.seed() ^ self.time ^ id) % 11) as u16;
                     self.drop_stack(point, Stack::one(disc));
@@ -193,8 +219,13 @@ impl Life {
                     self.apply_blast(w, blast);
                 }
                 Action::Egg(point) => self.drop_stack(point, Stack::one(344)),
-                Action::Missile(point, velocity, arrow) => {
+                Action::BeeSting(bee, target) => self.sting_attacker(w, bee, target),
+                Action::Missile(point, velocity, arrow, shooter) => {
                     self.entity(point, Body::Missile { velocity, arrow }, 1);
+                    if arrow && !self.apiary.flight.is_empty() {
+                        let id = self.entities.last().unwrap().id;
+                        self.apiary.shooters.insert(id, shooter);
+                    }
                 }
                 Action::NetherShot(point, direction, item) => {
                     self.throw_item(point, direction, item, None);

@@ -36,7 +36,19 @@ pub struct Info {
     pub player: Player,
 }
 impl Info {
+    fn check_apiaries(&self) -> io::Result<()> {
+        if !rustcraft_survival::life::Life::valid_apiaries(
+            std::iter::once((self.explorer.journey.dimension, &self.life))
+                .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
+            [&self.explorer],
+        ) {
+            return Err(io::Error::other("Invalid bee home custody"));
+        }
+        Ok(())
+    }
+
     fn check_animals(&self) -> io::Result<()> {
+        self.check_apiaries()?;
         if std::iter::once(&self.life)
             .chain(self.other_life.values())
             .all(|life| life.valid_horses() && life.valid_fish())
@@ -315,11 +327,12 @@ impl Slot {
             World::with_generator(world.seed(), travel.dest.generator_for(home))
         });
         self.parked.insert(old, std::mem::replace(world, next));
-        let next_life = self
+        let mut next_life = self
             .info
             .other_life
             .remove(&travel.dest)
             .unwrap_or_default();
+        next_life.bring_homes(life.take_homes(actor));
         self.info
             .other_life
             .insert(old, std::mem::replace(life, next_life));
@@ -600,6 +613,7 @@ pub struct Save {
 impl Save {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn write(&self) -> io::Result<()> {
+        self.info.check_apiaries()?;
         let index = self.path.join("player.json");
         let old = match File::open(&index) {
             Ok(f) => {

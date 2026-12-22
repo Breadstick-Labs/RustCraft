@@ -53,6 +53,7 @@ impl Creature {
         use Creature::*;
         match self {
             Horse => horses::food(id),
+            Bee => matches!(id, 37 | 38 | 192 | 194 | 196),
             Sheep => matches!(id, 296 | 124),
             Chicken => matches!(id, 296 | 295 | 361 | 362),
             Pig => matches!(id, 296 | crate::alchemy::CARROT),
@@ -126,6 +127,56 @@ impl Life {
     ) -> bool {
         let soil = at(w, h);
         let kind = crate::equipment(id).kind;
+        if soil.bee_home() && id == 374 {
+            let survival = a.mode != crate::progress::Mode::Creative;
+            let honey = Stack::one(620);
+            if !a.item_set.supports_apiary()
+                || soil.honey() != Some(5)
+                || !a.pack.items.belt[aim.slot].is_some_and(|s| s.valid() && s.meta == 0)
+            {
+                return true;
+            }
+            // As at a water source, keep Creative glass and only create
+            // one sample. A full bag must not consume a ready home.
+            let sample = if survival {
+                None
+            } else {
+                let mut items = a.pack.items.clone();
+                if items
+                    .belt
+                    .iter()
+                    .chain(&items.bag)
+                    .flatten()
+                    .any(|s| s.id == 620)
+                    || items.insert(honey).is_some()
+                {
+                    return true;
+                }
+                Some(items)
+            };
+            if self.take_honey(w, h, survival.then_some(a.owner)).is_some() {
+                if let Some(items) = sample {
+                    a.pack.items = items;
+                } else {
+                    self.exchange_bottle(a, aim, honey);
+                }
+                a.journal.use_item(id);
+                a.interaction.last_sound = Some((self.time, ActionSound::DrawWater));
+                out.changed = Some(h);
+            }
+            return true;
+        }
+        if soil.bee_home() && kind == crate::EquipmentKind::Shears {
+            let survival = a.mode != crate::progress::Mode::Creative;
+            if a.item_set.supports_apiary() && self.shear_home(w, h, survival.then_some(a.owner)) {
+                if survival {
+                    crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                }
+                a.journal.use_item(id);
+                out.changed = Some(h);
+            }
+            return true;
+        }
         let garden = a.item_set.supports_gardens();
         if garden && soil.berries() && self.change(w, h, Block::cave_vine(soil.cave_age(), false)) {
             self.drop_stack(center(h), Stack::one(199));
@@ -328,10 +379,22 @@ impl Life {
         target: Option<Cell>,
         held: u16,
     ) -> Option<Creature> {
+        self.feeding_target_stack(w, player, target, Stack::one(held))
+    }
+
+    pub fn feeding_target_stack(
+        &self,
+        w: &mut World,
+        player: &rustcraft_voxel::player::Player,
+        target: Option<Cell>,
+        item: Stack,
+    ) -> Option<Creature> {
+        let held = item.id;
         use Creature::*;
-        if ![Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse]
-            .into_iter()
-            .any(|k| k.accepts_food(held))
+        if !wildlife::bees::food(item)
+            && ![Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse]
+                .into_iter()
+                .any(|k| k.accepts_food(held))
         {
             return None;
         }
@@ -347,6 +410,9 @@ impl Life {
             Body::SaddledPig => Creature::Pig,
             _ => return None,
         };
+        if kind == Bee {
+            return wildlife::bees::food(item).then_some(kind);
+        }
         kind.accepts_food(held).then_some(kind)
     }
 
@@ -512,7 +578,13 @@ impl Life {
         if kind == Creature::Horse {
             return true;
         }
-        if kind.accepts_food(held) {
+        let edible = if kind == Creature::Bee {
+            a.item_set.supports_apiary()
+                && a.pack.items.belt[slot].is_some_and(wildlife::bees::food)
+        } else {
+            kind.accepts_food(held)
+        };
+        if edible {
             self.feed(a, slot, i, kind, held);
             return true;
         }

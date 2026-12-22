@@ -57,7 +57,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     let tuning = 1. + 0.094 * noise(&mut seed);
     let pitch = tuning * if young { 1.39 } else { 1. };
     let pace = (1. + 0.105 * noise(&mut seed)) * if young { 0.81 } else { 1. };
-    if sound == Sound::Motion {
+    if sound == Sound::Motion && kind != Bee {
         return stride(voice, gain, pitch);
     }
 
@@ -79,6 +79,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Pufferfish => (314., [208., 772., 162.], [705., 1690.], 0.56),
         TropicalFish => (173., [427., 940., 562.], [1250., 2240.], 0.71),
         GlowSquid => return glow::render(voice, gain),
+        Bee => return super::bee::render(voice, gain),
         Squid => (362., [158., 378., 504.], [480., 1040.], 0.55),
         SnowGolem => (241., [395., 268., 155.], [1160., 3340.], 0.95),
         Zombie => (666., [76., 105., 64.], [494., 1100.], 0.34),

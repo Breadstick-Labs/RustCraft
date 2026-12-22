@@ -67,6 +67,12 @@ impl HarvestRoll {
                 base
             };
         }
+        if silk && let Some(level) = material.honey() {
+            return Some(Stack {
+                meta: u64::from(level),
+                ..Stack::one(block)
+            });
+        }
         if material.nether_vine() != 0 {
             let chance = [33, 55, 77, 100][usize::from(spells.level(35).min(3))];
             return if base.is_some() || silk || self.plant % 100 < chance {

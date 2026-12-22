@@ -31,6 +31,8 @@ fn flammable(b: Block) -> bool {
                     | 171
                     | 204
                     | 205
+                    | 236
+                    | 237
         ) || b.stalk().is_some()
             || b.garden().is_some_and(|m| m.burns)
             || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
@@ -283,6 +285,10 @@ pub struct Environment {
     changed: BTreeSet<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) detached: Vec<(Cell, Stack)>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) grown_nests: BTreeSet<Cell>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) burned_homes: BTreeSet<Cell>,
     // Controls keep their mounting face in the machine registry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) lost_supports: Vec<Cell>,
@@ -677,7 +683,9 @@ impl Environment {
         for (i, q) in nearby.into_iter().enumerate() {
             let candidate = get(w, q);
             let spark = r.rotate_left(i as u32 * 7);
-            let catches = if candidate.stalk().is_some() {
+            let catches = if candidate.bee_home() {
+                spark % 300 < if candidate.launch_id() == 236 { 30 } else { 5 }
+            } else if candidate.stalk().is_some() {
                 spark % 300 < 60
             } else {
                 spark % 12 < 2
@@ -693,7 +701,15 @@ impl Environment {
                 } else {
                     roll.is_multiple_of(3)
                 };
-                self.set(w, t, q, if burned_out { Block::Air } else { Block::Fire });
+                let untouched = candidate == Block::BeeNestSouth && w.edited_block(q).is_none();
+                if self.set(w, t, q, if burned_out { Block::Air } else { Block::Fire })
+                    && candidate.bee_home()
+                {
+                    if untouched {
+                        self.grown_nests.insert(q);
+                    }
+                    self.burned_homes.insert(q);
+                }
             }
         }
         self.pending.schedule(t + 30 + r % 10, p);
@@ -823,6 +839,33 @@ pub(crate) fn mix(mut x: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn apiary_fire_before_activation_and_save_before_drain_release_exactly_one_colony() {
+        let p = [-1730, 78, 704];
+        let source = [-1730, 78, 705];
+        let mut w = World::new(3905553);
+        let mut l = crate::life::Life::default();
+        assert_eq!(get(&mut w, p), Block::BeeNestSouth);
+        assert!(w.edited_block(p).is_none());
+        w.set(source[0], source[1] - 1, source[2], Block::Netherrack);
+        w.set(source[0], source[1], source[2], Block::Fire);
+        for t in 1..=120 {
+            l.environment.burn(&mut w, t, source);
+            if !get(&mut w, p).bee_home() {
+                break;
+            }
+        }
+        assert!(!get(&mut w, p).bee_home());
+        let saved = serde_json::to_vec(&l).unwrap();
+        let mut l: crate::life::Life = serde_json::from_slice(&saved).unwrap();
+        l.tick(&mut w, &[]);
+        let bees = l.entities.iter().filter(|e| e.bee()).count();
+        assert!((2..=3).contains(&bees));
+        assert_eq!(l.bee_count(p), 0);
+        l.tick(&mut w, &[]);
+        assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), bees);
+    }
+
     #[test]
     fn hot_signs_can_start_a_flame_but_never_feed_one() {
         let mut w = World::new(65);

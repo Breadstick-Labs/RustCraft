@@ -39,6 +39,7 @@ impl Record {
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
+        self.info.check_apiaries()?;
         let info = &self.info;
         let details = format!(
             "{:?}  ·  Day {}",

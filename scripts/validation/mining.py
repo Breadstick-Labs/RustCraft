@@ -102,6 +102,8 @@ def copper_timing(material, variant, tool):
 def fixture_timing(material, tool):
     if material == 214:
         hardness = 5
+    elif material in (236, 237):
+        hardness = 0.3 if material == 236 else 0.6
     elif material in (63, 68, 212, 213):
         hardness = 1
     else:
@@ -110,6 +112,28 @@ def fixture_timing(material, tool):
     effective = tool.endswith(kind)
     speed = SPEED[tool.split("_")[0]] if effective else 1
     return hardness, speed, effective or material != 214
+
+
+def validate_apiary(cases):
+    """Compare the 48 unoccupied homes across pick, hand, axe, Silk Touch and pistons."""
+    homes = {key: row for key, row in cases["state"].items() if row["material"] in (236, 237)}
+    measured = cases.get("apiary_harvest", {})
+    require("apiary_harvest", measured.keys(), homes.keys())
+    expected = {(item + face + (str(level) if level else "")): (material, level)
+                for material, item in ((236, "BeeNest"), (237, "Beehive"))
+                for face in ("", "East", "South", "West") for level in range(6)}
+    require("bee poses", (home["name"] for home in homes.values()), expected.keys())
+    for key, home in homes.items():
+        material, level = expected[home["name"]]
+        plain = dict(id=material, count=1, meta={"material": 0})
+        regular = [plain] if material == 237 else []
+        enchanted = [dict(plain, meta={"material": level})]
+        expect(home, f"state/{key}", material=material, pick=plain)
+        expect(cases["piston"][key], f"piston/{key}", response="stop")
+        expect(cases["harvest"][key], f"harvest/{key}", tool=279,
+               ticks=2 if material == 236 else 3, drops=regular)
+        expect(measured[key], f"apiary_harvest/{key}", level=level, hand=regular,
+               hand_ticks=9 if material == 236 else 18, silk=enchanted)
 
 
 def validate_state_times(cases):
@@ -131,12 +155,12 @@ def validate_state_times(cases):
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
             dry = _ground_ticks(state, name, cases["tools"]) if material and not protected else None
-            if material in (63, 68, 72, 206, 207, 208, 212, 213, 214):
+            if material in (63, 68, 72, 206, 207, 208, 212, 213, 214, 236, 237):
                 hardness, speed, collect = fixture_timing(material, name)
                 expect(state, label, hardness=hardness)
                 expect(trial, ref, speed=speed, harvestable=collect)
                 if _ticks(hardness, speed, collect) != dry:
-                    raise ValueError(f"{ref} switch, chain or sign timing changed")
+                    raise ValueError(f"{ref} fixture timing changed")
             if material in (64, 85, 96, 107, 203, 204, 205):
                 hardness = 3 if material in (64, 96) else 1 if material == 203 else 2
                 tier, _, kind = name.partition("_")

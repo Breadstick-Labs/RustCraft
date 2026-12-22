@@ -358,7 +358,8 @@ pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> b
         [0, 0, 1 | -1] => (2, 0, 1),
         _ => return false,
     };
-    let shape = at(base, neighbors, true);
+    // Honey retains full attachment faces despite its inset collision box.
+    let shape = at(base, neighbors, base != Block::HoneyBlock);
     if shape.full() {
         return true;
     }
@@ -679,6 +680,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([2, 5, 0], [14, 16, 2]);
             shape.add([2, 5, 14], [14, 16, 16]);
         }
+        238 if collision => shape.add([1, 0, 1], [15; 3]),
         _ => shape.add([0; 3], [16; 3]),
     }
     for _ in 0..block.rotation() {

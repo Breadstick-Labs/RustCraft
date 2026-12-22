@@ -43,6 +43,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
         602 => 736,
+        620 => 917, // The honey bottle follows the bee egg.
         603..=606 => 784 + u32::from(s.id - 603),
         228 if s.meta < 8 => 788 + s.meta as u32 % 4,
         324 if (1..=12).contains(&s.meta) => 576 + s.meta as u32 - 1,
@@ -550,7 +551,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         370 => materials::tear(c),
         371 => materials::nugget(c),
         372 => harvest::wart(c),
-        373 | 374 | 580 => bottles::draw(c, s, false),
+        373 | 374 | 580 | 620 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
         583..=591 => elixirs::ingredient(c, id),
         375 => food::spider_eye(c),
@@ -565,6 +566,37 @@ fn draw(c: &mut Sprite, s: Stack) {
         602 => aquatic::glow_ink(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}
+    }
+}
+
+#[test]
+fn honey_bottle_keeps_its_fluid_when_the_cork_is_removed() {
+    let stack = Stack::one(620);
+    let [x, y] = origin(stack);
+    assert_eq!(y + x / 16, 917);
+    assert_eq!(
+        origin(Stack {
+            meta: 127,
+            ..Stack::one(383)
+        }),
+        [x - 16, y]
+    );
+    let sealed = image::imageops::crop_imm(sheet(), x, y, 16, 16).to_image();
+    let open = open_bottle(stack);
+    assert_eq!(sealed[(7, 1)][3], 255);
+    assert_eq!(open[(7, 1)][3], 0);
+    assert_eq!(sealed[(7, 10)].0, [246, 153, 25, 255]);
+    for row in 5..16 {
+        for col in 0..16 {
+            assert_eq!(open[(col, row)], sealed[(col, row)]);
+        }
+    }
+    for other in [373, 374, 580] {
+        let [u, v] = origin(Stack::one(other));
+        assert_ne!(
+            sealed,
+            image::imageops::crop_imm(sheet(), u, v, 16, 16).to_image()
+        );
     }
 }
 

@@ -59,12 +59,14 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         (23, Generator::LushCavesWilderness),
         (24, Generator::Reefs),
         (25, Generator::ReefsWilderness),
+        (26, Generator::Apiaries),
+        (27, Generator::ApiariesWilderness),
     ] {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Reefs);
-    assert_eq!(Generator::WILDERNESS, Generator::ReefsWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Apiaries);
+    assert_eq!(Generator::WILDERNESS, Generator::ApiariesWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -72,6 +74,8 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         Generator::BambooWilderness,
         Generator::LushCaves,
         Generator::LushCavesWilderness,
+        Generator::Reefs,
+        Generator::ReefsWilderness,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {

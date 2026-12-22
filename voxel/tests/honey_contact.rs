@@ -1,0 +1,168 @@
+use glam::Vec3;
+use rustcraft_voxel::{
+    Block::{self, Air, Glass, HoneyBlock, SlimeBlock, Stone},
+    World, lighting,
+    machines::Machines,
+    player::{Player, move_pickup, occupied_cells, selection_bounds, standing_on, support},
+    shape::{self, Bounds},
+};
+
+const CELL: [i32; 3] = [8, 116, 8];
+const FULL: Bounds = Bounds {
+    min: [0; 3],
+    max: [16; 3],
+};
+
+#[test]
+fn honey_collision_and_seams() {
+    let body = shape::resolve(HoneyBlock, CELL, true, |_| HoneyBlock);
+    assert_eq!(
+        body.parts(),
+        &[Bounds {
+            min: [1, 0, 1],
+            max: [15; 3],
+        }]
+    );
+    // A narrow vertical probe straddles either shared edge, not either body.
+    for axis in [0, 2] {
+        for direction in [-1., 1.] {
+            let mut center = Vec3::splat(0.5);
+            center[axis] += direction * 0.5;
+            let mut shift = Vec3::ZERO;
+            shift[axis] = direction;
+            for local in [center, center - shift] {
+                let panel = body.parts()[0];
+                assert!(!panel.overlaps(local - Vec3::splat(0.06), local + Vec3::splat(0.06)));
+                assert!(panel.overlaps(local - Vec3::splat(0.07), local + Vec3::splat(0.07)));
+            }
+        }
+    }
+}
+
+#[test]
+fn landing_and_footprint() {
+    let mut w = World::new(32);
+    w.set(8, 116, 8, HoneyBlock);
+    for y in 117..=120 {
+        w.set(8, y, 8, Air);
+    }
+    let mut p = Player::new(32);
+    p.relocate([8.5, 117.5, 8.5]);
+    for _ in 0..16 {
+        p.step(&mut w, Default::default(), false, 0.05);
+        if p.grounded() {
+            break;
+        }
+    }
+    assert!(p.grounded());
+    assert_eq!(p.feet, [8.5, 116.9375, 8.5]);
+    assert_eq!(standing_on(&mut w, CELL), Some(p.feet));
+    assert_eq!(support(&mut w, p.feet), Some(HoneyBlock));
+    assert!(occupied_cells(p.feet).any(|q| q == CELL));
+    assert!(!p.obstructed_by_edit(&w));
+    p.feet[1] -= 0.01;
+    assert!(p.obstructed_by_edit(&w));
+}
+
+#[test]
+fn side_sweeps_stop_at_inset() {
+    let mut w = World::new(32);
+    w.set(8, 116, 8, HoneyBlock);
+    for axis in [0, 2] {
+        for sign in [-1., 1.] {
+            let mut at = [8.5, 116.25, 8.5];
+            let mut velocity = [0.; 3];
+            at[axis] += sign;
+            velocity[axis] = -sign;
+            move_pickup(&mut w, &mut at, &mut velocity);
+            // 7/16 half-width plus the item's 2/16 radius.
+            assert_eq!(at[axis], 8.5 + sign * 9. / 16.);
+            assert_eq!(velocity[axis], 0.);
+        }
+    }
+}
+
+#[test]
+fn selection_and_visual_stay_full() {
+    let mut w = World::new(32);
+    for z in 8..=11 {
+        w.set(8, 116, z, Air);
+    }
+    w.set(8, 116, 8, HoneyBlock);
+    assert_eq!(lighting::opacity(HoneyBlock), 1);
+    assert!(shape::item(HoneyBlock).full());
+    assert!(shape::resolve(HoneyBlock, CELL, false, |_| Air).full());
+    assert_eq!(selection_bounds(&mut w, CELL), Some(FULL));
+    // This ray is inside the visible left margin, outside the collision body.
+    let mut p = Player::new(32);
+    p.relocate([8.03125, 115., 11.5]);
+    p.yaw = 0.;
+    p.pitch = 0.;
+    let (hit, local) = p.target_local(&mut w).unwrap();
+    assert_eq!(hit.cell.to_array(), CELL);
+    assert_eq!(local[0], 0.03125);
+    assert_eq!(local[2], 1.);
+}
+
+#[test]
+fn cube_and_attachment_controls() {
+    let mut w = World::new(32);
+    for b in [Stone, SlimeBlock, Glass] {
+        w.set(8, 116, 8, b);
+        assert_eq!(shape::at(b, [Air; 4], true).parts(), &[FULL]);
+        assert_eq!(standing_on(&mut w, CELL), Some([8.5, 117., 8.5]));
+    }
+    for axis in 0..3 {
+        for sign in [-1, 1] {
+            let mut offset = [0; 3];
+            offset[axis] = sign;
+            assert!(shape::full_face(HoneyBlock, offset));
+        }
+    }
+    assert!(shape::supports_trail(HoneyBlock, Block::RedstoneWire));
+    let wall = |cap| {
+        shape::wall_stack(
+            CELL,
+            |p| match p {
+                [8, 117, 8] => cap,
+                [7 | 9, 116, 8] => Stone,
+                _ => Air,
+            },
+            |_, _| {},
+        )
+    };
+    assert_ne!(wall(Stone), wall(Air));
+    assert_eq!(wall(HoneyBlock), wall(Stone));
+}
+
+#[test]
+fn repeater_through_passive_block() {
+    // Slime is optically transparent and does not relay.
+    for (bridge, expected) in [(Stone, 15), (Glass, 0), (SlimeBlock, 0), (HoneyBlock, 0)] {
+        let mut w = World::new(44);
+        let mut m = Machines::default();
+        for (x, b) in [
+            (13, Block::Lever),
+            (14, Block::Repeater),
+            (15, bridge),
+            (16, Block::Tideglass),
+        ] {
+            w.set(x, 115, 8, Stone);
+            w.set(x, 116, 8, b);
+            m.edit(&mut w, [x, 116, 8], [1., 0., 0.], [0, -1, 0]);
+        }
+        let receiver = [16, 116, 8];
+        m.tick(&mut w, 0);
+        assert_eq!(m.adjacent(&mut w, receiver), 0);
+        for (start, driver, output) in [(1, 15, expected), (5, 0, 0)] {
+            assert!(m.interact(&mut w, [13, 116, 8], start));
+            for tick in start..=start + 3 {
+                m.tick(&mut w, tick);
+            }
+            assert_eq!(m.signal([14, 116, 8]), driver, "{bridge:?}");
+            assert_eq!(m.adjacent(&mut w, receiver), output, "{bridge:?}");
+            assert_eq!(m.signal(receiver), output, "{bridge:?}");
+            assert_eq!(w.get(16, 116, 8), Block::tideglass(output), "{bridge:?}");
+        }
+    }
+}

@@ -539,6 +539,44 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if stack == Stack::one(374)
+                        && direction != [0; 3]
+                        && self.take_honey(w, at, None).is_some()
+                    {
+                        let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
+                        let honey = Stack::one(620);
+                        let limit = crate::item(honey.id).unwrap().limit;
+                        if !self
+                            .machines
+                            .load_dispenser(w, dispenser, honey.id, 0, limit)
+                        {
+                            self.drop_stack(loose_outlet(w, at, direction), honey);
+                        }
+                        continue;
+                    }
+                    if stack.id == 359
+                        && stack.valid()
+                        && direction != [0; 3]
+                        && super::at(w, at).bee_home()
+                    {
+                        let mut tool = Some(stack);
+                        if self.shear_home(w, at, None) {
+                            crate::use_tool(&mut tool, self.time);
+                        }
+                        let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
+                        if let Some(remaining) = tool
+                            && !self.machines.load_dispenser(
+                                w,
+                                dispenser,
+                                remaining.id,
+                                remaining.meta,
+                                1,
+                            )
+                        {
+                            self.drop_stack(loose_outlet(w, at, direction), remaining);
+                        }
+                        continue;
+                    }
                     if stack == Stack::one(603) && direction != [0; 3] {
                         let block = super::at(w, at);
                         if self.wax_copper(w, at, block) {
@@ -574,6 +612,9 @@ impl Life {
             self.prepare_chest(w.seed(), p, Some(source));
         }
         for (&p, &block) in &blast.broken {
+            if block.bee_home() {
+                self.release_lost_home(w, p, blast.wild_nests.contains(&p));
+            }
             if block.configured_spawner() {
                 self.spawner_ticks.remove(&p);
                 self.recovery.cages.remove(&p);
@@ -1092,8 +1133,9 @@ impl Life {
                     if let Some(def) = crate::item(s.id)
                         && s.valid()
                         && a.item_set.allows(s)
+                        && self.exact_home(s)
                         && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
-                        && !free
+                        && (!free || s.hive_bees().is_some_and(|n| n > 0))
                     {
                         consume(hand);
                     }

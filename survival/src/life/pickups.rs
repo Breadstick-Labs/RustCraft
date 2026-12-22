@@ -194,7 +194,10 @@ impl Motions {
             let Some(def) = crate::item(stack.id) else {
                 continue;
             };
-            if stack.count == 0 || stack.count >= def.limit {
+            if stack.count == 0
+                || stack.count >= def.limit
+                || stack.hive_bees().is_some_and(|n| n > 0)
+            {
                 continue;
             }
             // A toss is private to its delay group until it becomes public.

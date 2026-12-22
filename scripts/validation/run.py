@@ -136,6 +136,7 @@ def validate_content(cases, items, recipes):
               or 182 <= item <= 201 or 203 <= item <= 208 or 214 <= item <= 217
               or item in (210, 211, 408, 452, 600, 601, 602)
               or 218 <= item <= 229 or 603 <= item <= 606
+              or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
               or (item in (323, 324) and count > 1)
@@ -392,21 +393,29 @@ def validate_meal_cues(cases):
     # A release at the exact end can finish the serving. An earlier
     # release suppresses the cue due on that tick.
     rows = cases.get("meal_cue", {})
+    durations = dict.fromkeys(cases["food"], 32)
+    durations.update({"335": 32, "620": 40})
     require("meal_cue", rows.keys(),
-            (f"{item}/{release}" for item in (*cases["food"], "335") for release in range(1, 34)))
+            (f"{item}/{release}" for item, hold in durations.items() for release in range(1, hold + 2)))
     for key, row in rows.items():
         item, released = key.split("/")
         tick = int(released)
-        milk = item == "335"
-        finished = tick >= 32
-        sounds = [[t, "Sip" if milk else "Bite"] for t in (8, 16, 24) if t < tick]
+        drink = item in {"335", "620"}
+        duration = durations[item]
+        finished = tick >= duration
+        sounds = [[t, "Sip" if drink else "Bite"] for t in range(duration // 4, duration, duration // 4)
+                  if t < tick]
         if finished:
-            sounds.append([32, "Gulp" if milk else "Finish"])
-        serving = cases["food"].get(item)
-        container = 325 if milk else serving["container"]
-        expect(row, f"meal_cue/{key}", item=int(item), sounds=sounds, active=min(tick, 32),
-               cutoffs=[16] * len(sounds), replays=36,
-               food_gain=serving["food_gain"] if finished and not milk else 0,
+            sounds.append([duration, "Gulp" if drink else "Finish"])
+        if item == "335":
+            container, gain = 325, 0
+        elif item == "620":
+            container, gain = 374, 6
+        else:
+            serving = cases["food"][item]
+            container, gain = serving["container"], serving["food_gain"]
+        expect(row, f"meal_cue/{key}", item=int(item), sounds=sounds, active=min(tick, duration),
+               cutoffs=[16] * len(sounds), replays=36, food_gain=gain if finished else 0,
                in_hand=container if finished else int(item), completed=finished)
 
 
@@ -578,7 +587,7 @@ def validate_species(cases, world):
     aliases = {"PigZombie": "Pigman", "LavaSlime": "MagmaCube", "EnderDragon": "Dragon",
                "MushroomCow": "Mooshroom", "SnowMan": "SnowGolem"}
     # Preserve the frozen launch records. New animals use their own spawn egg metadata.
-    roster = {"Horse": 100, "TropicalFish": 121, "Cod": 122, "Salmon": 123, "Pufferfish": 124, "GlowSquid": 125}
+    roster = {"Horse": 100, "TropicalFish": 121, "Cod": 122, "Salmon": 123, "Pufferfish": 124, "GlowSquid": 125, "Bee": 127}
     for row in world:
         if row["registry"] == "entity" and row["launch_role"] == "reachable mob type":
             name = row["reference_name"]
@@ -670,6 +679,7 @@ def validate(cases):
             require(f"tools/{key}/{field}", result[field].keys(), tool_names)
     validate_mining(cases, registry["states"])
     mining.validate_state_times(cases)
+    mining.validate_apiary(cases)
     require("craft", cases["craft"].keys(), map(str, range(registry["recipes"])))
     # Workshop rows with an existing key refine the pinned recipe in place.
     recipes_by_key = {}

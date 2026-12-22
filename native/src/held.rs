@@ -406,7 +406,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         let contact = elbow - lower * Vec3::Y * 4.3;
         wrist = contact
             + (-lower * Vec3::Z * offset).lerp(Vec3::new(-2.65, 0.90 - 0.16 * bite, -1.58), weight);
-        let face = if matches!(stack.id, 335 | 373) {
+        let face = if matches!(stack.id, 335 | 373 | 620) {
             Quat::from_rotation_y(0.28)
                 * Quat::from_rotation_x(0.37 + 0.22 * bite)
                 * Quat::from_rotation_z(0.18)
@@ -906,9 +906,9 @@ mod tests {
         }
     }
 
-    const MEALS: [u16; 24] = [
+    const MEALS: [u16; 25] = [
         260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 373, 375,
-        515, 516, 517, 518, 584, 585,
+        515, 516, 517, 518, 584, 585, 620,
     ];
 
     #[test]
@@ -918,9 +918,11 @@ mod tests {
                 let held = Some(Stack::one(id));
                 let mut equip = Equip::default();
                 let hand = equip.view(held, None, 0., Vec2::ZERO, aspect, None);
-                for tick in 0..=32 {
+                let duration = rustcraft_survival::life::meal_ticks(id);
+                for tick in 0..=duration {
                     let mut mesh = Vec::new();
-                    hand.eating(id, tick as f32 / 32.).vertices(&mut mesh);
+                    hand.eating(id, tick as f32 / duration as f32)
+                        .vertices(&mut mesh);
                     let (lo, hi) = projected_extents(&mesh, aspect);
                     assert!(
                         hi.max_element() >= 1. && lo.x < 1. && lo.y < 1.,

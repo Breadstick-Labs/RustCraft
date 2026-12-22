@@ -218,6 +218,22 @@ fn creature_surface(
             local.z += 0.022 * cos(phase + flipper * 0.64);
             local.y += 0.028 * sin(phase + flipper * 0.64);
         }
+    } else if joint >= 48u && joint <= 51u {
+        // Each pair of wings sweeps as a rigid fan around its roots.
+        // Seven cycles per second, with smooth sub-tick interpolation.
+        let phase = stride + (camera.range_data.y - 1.) * 0.31415927;
+        let unit = select(1., 0.5, joint >= 50u) / 32.;
+        if (joint & 1u) != 0u {
+            let side = sign(pos.x);
+            let hinge = vec2(4. * side, 15.) * unit;
+            let offset = pos.xy - hinge;
+            let angle = side * (0.47 + 0.68 * sin(7. * phase));
+            let c = cos(angle);
+            let s = sin(angle);
+            local.x = hinge.x + offset.x*c - offset.y*s;
+            local.y = hinge.y + offset.x*s + offset.y*c;
+        }
+        local.y += 0.72 * unit * sin(phase);
     } else if mantle {
         // The eight arms rotate around their own sockets. All pieces of
         // one arm share the same transform, including the luminous tip.
@@ -541,7 +557,8 @@ fn copper(tile: u32) -> bool {
 
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
-        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile);
+        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
+        || (tile >= 1696u && tile <= 1706u);
 }
 
 fn block_color(
@@ -571,7 +588,7 @@ fn block_color(
         uv = clamp(vec2(width, 1. - reach), vec2(0.001), vec2(0.999));
     }
     let shoots = garden(tile) && tile <= 867u;
-    let slime = garden(tile) && tile >= 868u;
+    let gel = (garden(tile) && tile >= 868u) || (tile >= 1704u && tile <= 1706u);
     if (id == 59u || shoots) && (s.tile & MINIATURE) == 0u {
         uv.y -= 1. / 16.;
     }
@@ -622,6 +639,8 @@ fn block_color(
     } else if copper(tile) {
         let index = tile - 1480u;
         origin = vec2<i32>(i32(index % 16u) * 16, 1264 + i32(index / 16u) * 16);
+    } else if tile >= 1696u && tile <= 1706u {
+        origin = vec2<i32>(i32(tile - 1696u) * 16, 1296);
     } else if masonry(tile) {
         let index = tile - 499u - select(0u, 3u, tile >= 512u);
         origin = vec2<i32>(i32(index) * 16, 416);
@@ -651,7 +670,7 @@ fn block_color(
     // the painted frame and glints there, like clear glass.
     let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
     let stained = blend && dyed_glass;
-    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && slime);
+    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && gel);
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
     if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
@@ -675,7 +694,7 @@ fn block_color(
         mix(s.color * tint, vec3<f32>(face), glint),
         (s.tile & VARIANT_TINT) != 0u,
     );
-    let weight = select(texel.a, 1., slime);
+    let weight = select(texel.a, 1., gel);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
     if tile == 186u && texel.r - texel.b > 0.35 {
         let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));

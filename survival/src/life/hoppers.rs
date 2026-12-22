@@ -43,6 +43,12 @@ fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Hopp
 }
 
 impl Network {
+    pub(super) fn stacks(&self) -> impl Iterator<Item = Stack> + '_ {
+        self.cells
+            .values()
+            .flat_map(|h| h.slots.iter().flatten().copied())
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }

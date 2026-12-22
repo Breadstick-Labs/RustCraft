@@ -39,6 +39,7 @@ impl Creature {
             | Self::Pig
             | Self::Squid
             | Self::GlowSquid
+            | Self::Bee
             | Self::Ghast => 10,
             Self::Sheep | Self::Wolf | Self::Silverfish => 8,
             Self::Chicken | Self::SnowGolem => 4,

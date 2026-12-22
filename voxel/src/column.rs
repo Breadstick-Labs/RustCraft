@@ -1,3 +1,4 @@
+mod honey;
 mod sources;
 use crate::{Block, ChestSource};
 use std::sync::Arc;
@@ -67,6 +68,8 @@ pub struct Column {
     // A single optional pointer per column. Sources are rebuilt by the
     // saved generator, while item stacks live in the simulation save.
     chests: Option<Arc<Vec<(u16, ChestSource)>>>,
+    nests: Option<Arc<honey::Nests>>,
+    pollen: Option<Arc<Vec<u16>>>,
 }
 
 fn ticks(block: Block) -> u16 {
@@ -80,6 +83,8 @@ impl Column {
             plants: [0; HEIGHT / WIDTH],
             sources: Default::default(),
             chests: None,
+            nests: None,
+            pollen: None,
         }
     }
 
@@ -145,6 +150,43 @@ impl Column {
         }
     }
 
+    /// A search visits flowering cells, never a prism of solid voxels.
+    pub fn flowers(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.pollen.iter().flat_map(|v| v.iter()).map(move |&cell| {
+            let index = usize::from(cell);
+            [
+                pos.x * WIDTH as i32 + (index % WIDTH) as i32,
+                (index / (WIDTH * WIDTH)) as i32,
+                pos.z * WIDTH as i32 + (index / WIDTH) as i32 % WIDTH as i32,
+            ]
+        })
+    }
+
+    /// Only the tree generator creates this marker. Save edits take
+    /// precedence, even when a player replaces the original with a new nest.
+    pub(crate) fn place_nest(&mut self, x: usize, y: usize, z: usize) {
+        if self.set(x, y, z, Block::BeeNestSouth) {
+            let local = ((y * WIDTH + z) * WIDTH + x) as u16;
+            Arc::make_mut(self.nests.get_or_insert_with(Arc::default))
+                .wild
+                .push(local);
+        }
+    }
+
+    pub fn bee_nests(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.nests
+            .iter()
+            .flat_map(|v| v.wild.iter())
+            .map(move |&cell| {
+                let index = usize::from(cell);
+                [
+                    pos.x * WIDTH as i32 + (index % WIDTH) as i32,
+                    (index / (WIDTH * WIDTH)) as i32,
+                    pos.z * WIDTH as i32 + (index / WIDTH % WIDTH) as i32,
+                ]
+            })
+    }
+
     pub(crate) fn place_chest(&mut self, x: usize, y: usize, z: usize, source: ChestSource) {
         self.set(x, y, z, Block::Chest);
         let slots = Arc::make_mut(self.chests.get_or_insert_with(Arc::default));
@@ -174,6 +216,22 @@ impl Column {
         {
             let key = ((y * WIDTH + z) * WIDTH + x) as u16;
             Arc::make_mut(slots).retain(|&(at, _)| at != key);
+        }
+        if old.bee_home() || block.bee_home() {
+            honey::update(
+                &mut self.nests,
+                ((y * WIDTH + z) * WIDTH + x) as u16,
+                old,
+                block,
+            );
+        }
+        if old.bee_plant() != block.bee_plant() {
+            let local = ((y * WIDTH + z) * WIDTH + x) as u16;
+            if block.bee_plant() {
+                Arc::make_mut(self.pollen.get_or_insert_with(Arc::default)).push(local);
+            } else if let Some(cells) = &mut self.pollen {
+                Arc::make_mut(cells).retain(|&v| v != local);
+            }
         }
         self.sources.update(x, y, z, old, block);
         self.plants[y / WIDTH] = self.plants[y / WIDTH] - ticks(old) + ticks(block);

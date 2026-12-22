@@ -75,10 +75,14 @@ fn exercise(recipe: &Recipe, indexes: impl Iterator<Item = usize>) -> bool {
         count: item(out.id).unwrap().limit,
         ..out
     };
-    let mut cursor = Some(full);
-    assert_eq!(grid.take_result(true, &mut cursor), None);
-    assert_eq!(cursor, Some(full));
-    assert_eq!(grid.slots, original);
+    let mut blocked = crate::Pack {
+        grid: grid.clone(),
+        cursor: Some(full),
+        ..Default::default()
+    };
+    assert_eq!(blocked.take_result(true, None), None);
+    assert_eq!(blocked.cursor, Some(full));
+    assert_eq!(blocked.grid.slots, original);
     let mut pack = Inventory {
         belt: [Some(full); 9],
         bag: [Some(full); 27],
@@ -93,7 +97,11 @@ fn exercise(recipe: &Recipe, indexes: impl Iterator<Item = usize>) -> bool {
     for (left, ingredient) in grid.slots.into_iter().zip(original) {
         assert_eq!(
             left,
-            ingredient.filter(|s| s.id == 335).map(|_| Stack::one(325))
+            ingredient.and_then(|s| match s.id {
+                335 => Some(Stack::one(325)),
+                620 => Some(Stack::one(374)),
+                _ => None,
+            })
         );
     }
     portable

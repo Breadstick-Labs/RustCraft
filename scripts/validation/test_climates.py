@@ -15,10 +15,10 @@ class LocalWeather(TestCase):
                 for gen in ("Uplands", "UplandsWilderness", "Launch", "LaunchWilderness",
                             "EmeraldHighlands", "EmeraldHighlandsWilderness", "MasonVillages",
                             "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                            "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness"):
-                    if name == "WarmOcean" and not gen.startswith("Reefs"):
+                            "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Apiaries", "ApiariesWilderness"):
+                    if name == "WarmOcean" and not gen.startswith(("Reefs", "Apiaries")):
                         continue
-                    if not gen.startswith(("Woodlands", "Quarry", "Bamboo", "LushCaves", "Reefs")) and name in (
+                    if not gen.startswith(("Woodlands", "Quarry", "Bamboo", "LushCaves", "Reefs", "Apiaries")) and name in (
                             "Savanna", "CherryGrove", "Jungle", "DarkForest", "DappledForest",
                             "MangroveSwamp", "PaleGarden"):
                         continue
@@ -31,7 +31,7 @@ class LocalWeather(TestCase):
                                  Thunder=dict(open=kind, covered=False)))
         for name in ("End", "Nether", "NetherGroves", "NetherQuarry", "Uplands", "EmeraldHighlands",
                      "MasonVillages", "Woodlands", "WoodlandsWilderness", "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                     "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness"):
+                     "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Apiaries", "ApiariesWilderness"):
             rains = name not in ("End", "Nether", "NetherGroves", "NetherQuarry")
             clocks[name] = dict(seed=79, tick=250000, sky="Rain" if rains else "Clear",
                                 precipitation="Rain" if rains else None)
@@ -62,6 +62,10 @@ class LocalWeather(TestCase):
             (sites, "Reefs/WarmOcean", "sky", {}),
             (sites, "ReefsWilderness/WarmOcean", "x", 0),
             (clocks, "Reefs", "sky", "Clear"),
+            (sites, "Apiaries/Jungle", "sky", {}),
+            (sites, "ApiariesWilderness/PaleGarden", "x", 0),
+            (clocks, "Apiaries", "sky", "Clear"),
+            (clocks, "ApiariesWilderness", "sky", "Clear"),
             (sites, "Bamboo/Jungle", "sky", {}),
             (sites, "BambooWilderness/PaleGarden", "x", 0),
             (sites, "QuarryWilderness/PaleGarden", "x", 0),
@@ -84,7 +88,7 @@ class LocalWeather(TestCase):
         rows = {}
         for gen in ("Uplands", "EmeraldHighlands", "MasonVillages", "Woodlands", "WoodlandsWilderness",
                     "Quarry", "QuarryWilderness", "Bamboo", "BambooWilderness",
-                    "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Nether", "NetherGroves", "NetherQuarry"):
+                    "LushCaves", "LushCavesWilderness", "Reefs", "ReefsWilderness", "Apiaries", "ApiariesWilderness", "Nether", "NetherGroves", "NetherQuarry"):
             for floor in ("Stone", "Water", "Air"):
                 rows[f"{gen}/{floor}"] = dict(material=79, water=floor != "Air" and not gen.startswith("Nether"))
         cases = dict(ice=rows)
@@ -94,6 +98,8 @@ class LocalWeather(TestCase):
                                 ("LushCavesWilderness/Air", "water", True),
                                 ("ReefsWilderness/Air", "water", True),
                                 ("Reefs/Stone", "water", False),
+                                ("Apiaries/Stone", "water", False),
+                                ("ApiariesWilderness/Air", "water", True),
                                 ("Bamboo/Stone", "water", False),
                                 ("BambooWilderness/Air", "water", True),
                                 ("QuarryWilderness/Water", "material", 1),

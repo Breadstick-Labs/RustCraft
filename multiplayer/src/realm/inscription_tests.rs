@@ -111,6 +111,7 @@ fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_sid
     assert!(crate::supports_glow_ink(crate::GLOW_SQUID_PROTOCOL));
     assert!(crate::supports_glow_ink(crate::CORAL_PROTOCOL));
     assert!(crate::supports_glow_ink(crate::COPPER_PROTOCOL));
+    assert!(crate::supports_glow_ink(crate::APIARY_PROTOCOL));
     let boards = (scene, f.furnishings.signs.inscriptions(&f.explorer));
     let lit = postcard::to_allocvec(&(&boards, f.furnishings.signs.glowing_faces()))?;
     assert!(lit.starts_with(&bytes));

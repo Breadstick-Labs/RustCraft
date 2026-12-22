@@ -1,6 +1,7 @@
 use crate::climate::{Biome, SEA_LEVEL, field, hash};
 use crate::sites;
 
+mod apiary;
 mod bamboo;
 mod emeralds;
 mod garden;
@@ -161,7 +162,14 @@ fn ground(
     s
 }
 
-fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64) {
+fn forest(
+    generator: Generator,
+    seed: u64,
+    column: &mut Column,
+    x0: i64,
+    z0: i64,
+    colonies: &mut apiary::Colonies,
+) {
     use Block::*;
     // An acacia's bend and the extra row of a 2x2 trunk can take a
     // crown one cell farther than a launch tree on either axis.
@@ -179,7 +187,8 @@ fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64
             }
             let s = generator.base_surface(seed, ax, az);
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
-            if generator.has_woodlands() && woodlands::stand(column, seed, [x0, z0], [ax, az], s, h)
+            if generator.has_woodlands()
+                && woodlands::stand(column, seed, [x0, z0], [ax, az], s, h, colonies)
             {
                 continue;
             }
@@ -300,6 +309,7 @@ fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64
                     }
                 }
             }
+            colonies.offer([ax, az], s.biome, s.height + 1, top);
         }
     }
 }
@@ -331,7 +341,8 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     if generator.has_quarry() {
         crate::quarry::overworld(generator, seed, pos, &mut column, &surfaces);
     }
-    forest(generator, seed, &mut column, x0, z0);
+    let mut colonies = apiary::Colonies::new(generator, seed, [x0, z0]);
+    forest(generator, seed, &mut column, x0, z0, &mut colonies);
     if generator.structures() {
         sites::place(seed, pos, &mut column, generator);
     }
@@ -344,6 +355,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     if generator.has_reefs() {
         reefs::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
+    colonies.place(&mut column);
     column.compact();
     column
 }

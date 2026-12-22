@@ -174,6 +174,8 @@ impl Brain {
                 Wolf => self.wolf(w, s),
                 Squid => self.squid(w, s),
                 GlowSquid => self.glow_plan(w, s),
+                // Pollinators use a separate flight controller.
+                Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
                 Zombie | Skeleton | Spider | CaveSpider | Creeper | Silverfish | Slime
@@ -318,6 +320,12 @@ impl Life {
         else {
             return;
         };
+        if struck.kind == Creature::Bee {
+            if self.entities.iter().any(|e| e.id == id && e.health > 0) {
+                self.bee_alarm(struck.at, owner);
+            }
+            return;
+        }
         let (range, duration) = match struck.kind {
             Creature::Pigman => (16., 600),
             Creature::Wolf if struck.owner.is_none() => (12., 400),

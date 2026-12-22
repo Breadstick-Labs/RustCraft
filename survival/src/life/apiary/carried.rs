@@ -1,0 +1,257 @@
+//! A portable inhabited home cannot be stacked, split, rebuilt from a
+//! palette index or placed twice. Empty hives carry just their honey level.
+use super::*;
+
+fn origin(ticket: u64) -> Option<Dimension> {
+    match ticket & 3 {
+        0 => Some(Dimension::Overworld),
+        1 => Some(Dimension::Nether),
+        2 => Some(Dimension::End),
+        _ => None,
+    }
+}
+
+fn stack(id: u16, level: u8, count: usize, ticket: u64) -> Stack {
+    Stack {
+        id,
+        meta: u64::from(level) | (count as u64) << 3 | ticket << 5,
+        count: 1,
+    }
+}
+
+impl Parcel {
+    fn item(&self, ticket: u64) -> Stack {
+        stack(self.home.id, self.level, self.home.residents.len(), ticket)
+    }
+}
+
+impl Apiary {
+    // Keep the origin in the ticket, not the destination. Outward and
+    // return crossings preserve identity even if both layers issued #1.
+    pub(super) fn seal(&mut self, dim: Dimension, home: Home, level: u8) -> Stack {
+        if home.residents.is_empty() {
+            return stack(home.id, level, 0, 0);
+        }
+        debug_assert!(self.issued < MAX_ISSUED);
+        self.issued += 1;
+        let ticket = self.issued << 2
+            | match dim {
+                Dimension::Overworld => 0,
+                Dimension::Nether => 1,
+                Dimension::End => 2,
+            };
+        let parcel = Parcel { home, level };
+        let item = parcel.item(ticket);
+        self.packed.insert(ticket, parcel);
+        item
+    }
+}
+
+fn ticket(s: Stack) -> Option<u64> {
+    s.hive_bees().filter(|&n| n > 0).map(|_| s.meta >> 5)
+}
+
+fn possessions(actor: &Explorer) -> impl Iterator<Item = Stack> + '_ {
+    let pack = &actor.pack;
+    pack.items
+        .belt
+        .iter()
+        .chain(&pack.items.bag)
+        .chain(&pack.grid.slots)
+        .chain(&actor.gear.armor)
+        .flatten()
+        .copied()
+        .chain(pack.cursor)
+}
+
+#[must_use = "restore the portable homes in the destination life"]
+pub struct MovingHomes(Vec<(u64, Parcel)>);
+
+impl Life {
+    /// Called after a successful gate check and before publishing the
+    /// arrival, never on a denied trip or an ordinary disconnection.
+    pub fn take_homes(&mut self, actor: &Explorer) -> MovingHomes {
+        let mut homes = Vec::new();
+        if !self.apiary.packed.is_empty() {
+            for item in possessions(actor) {
+                if let Some(id) = ticket(item)
+                    && self.exact_home(item)
+                    && let Some(home) = self.apiary.packed.remove(&id)
+                {
+                    homes.push((id, home));
+                }
+            }
+        }
+        MovingHomes(homes)
+    }
+
+    pub fn bring_homes(&mut self, homes: MovingHomes) {
+        for (id, home) in homes.0 {
+            // Save admission and the issuing dimension prevent collisions.
+            self.apiary.packed.entry(id).or_insert(home);
+        }
+    }
+
+    pub(in crate::life) fn exact_home(&self, item: Stack) -> bool {
+        item.hive_bees().is_none()
+            || item.valid()
+                && ticket(item).is_none_or(|id| {
+                    self.apiary
+                        .packed
+                        .get(&id)
+                        .is_some_and(|parcel| parcel.item(id) == item)
+                })
+    }
+
+    /// Call after changing the voxel, before releasing the hand.
+    pub(in crate::life) fn unpack_home(&mut self, p: Cell, item: Stack) {
+        if item.hive_bees().is_none() {
+            return;
+        }
+        let home = if let Some(id) = ticket(item) {
+            self.apiary
+                .packed
+                .remove(&id)
+                .expect("checked occupied home")
+                .home
+        } else {
+            Home::empty(item.id)
+        };
+        self.apiary.homes.insert(p, home);
+    }
+
+    /// Restore custody after the survival action, before Creative could
+    /// replace a spent payload with its original hand snapshot.
+    pub(in crate::life) fn retired_home(&self, item: Stack) -> bool {
+        ticket(item).is_some_and(|id| !self.apiary.packed.contains_key(&id))
+    }
+
+    /// Creative replacement and a despawn are genuine deletions.
+    pub(in crate::life) fn discard_home(&mut self, item: Stack) {
+        self.apiary.discard(item);
+    }
+
+    fn physical_stacks(&self) -> impl Iterator<Item = Stack> + '_ {
+        let loose = self.entities.iter().filter_map(|e| match e.body {
+            Body::Drop(s) => Some(s),
+            _ => None,
+        });
+        let stations = self
+            .furnaces
+            .iter()
+            .flat_map(|(_, f)| [f.input, f.fuel, f.output])
+            .flatten()
+            .chain(self.brewing.iter().flat_map(|(_, s)| s.contents()));
+        let stored = self
+            .environment
+            .chests
+            .values()
+            .flatten()
+            .flatten()
+            .copied()
+            .chain(self.hoppers.stacks())
+            .chain(self.environment.detached.iter().map(|&(_, item)| item));
+        let raw = self
+            .machines
+            .stored_stacks()
+            .chain(self.fleet.stored_stacks())
+            .map(|(id, meta, count)| Stack { id, meta, count });
+        loose.chain(stations).chain(stored).chain(raw)
+    }
+
+    /// Check all dimensions together at the save boundary. Looking only
+    /// at one would mistake an offline traveller's home for an orphan.
+    pub fn valid_apiaries<'a>(
+        layers: impl IntoIterator<Item = (Dimension, &'a Self)>,
+        players: impl IntoIterator<Item = &'a Explorer>,
+    ) -> bool {
+        let mut issued = BTreeMap::new();
+        let mut holders = BTreeSet::new();
+        let mut expected = BTreeMap::new();
+        for (dimension, life) in layers {
+            let apiary = &life.apiary;
+            if apiary.issued > MAX_ISSUED
+                || !life
+                    .environment
+                    .grown_nests
+                    .iter()
+                    .chain(&life.environment.burned_homes)
+                    .copied()
+                    .all(in_bounds)
+                || issued.insert(dimension, apiary.issued).is_some()
+                || !apiary.homes.iter().all(|(&p, h)| in_bounds(p) && h.valid())
+            {
+                return false;
+            }
+            let mut bees = BTreeSet::new();
+            for e in &life.entities {
+                if e.bee()
+                    && (e.id == 0
+                        || e.id > life.next_id
+                        || !bees.insert(e.id)
+                        || !apiary.flight.get(&e.id).is_some_and(|f| f.valid(e)))
+                {
+                    return false;
+                }
+            }
+            if bees.len() != apiary.flight.len() || !life.valid_attackers() {
+                return false;
+            }
+            for (&id, parcel) in &apiary.packed {
+                if id >> 2 == 0
+                    || id >> 2 > MAX_ISSUED
+                    || origin(id).is_none()
+                    || !parcel.home.valid()
+                    || parcel.home.residents.is_empty()
+                    || parcel.level > 5
+                    || expected.insert(id, (dimension, parcel.item(id))).is_some()
+                {
+                    return false;
+                }
+            }
+            if !life
+                .physical_stacks()
+                .all(|s| custody(&mut holders, &expected, dimension, s))
+            {
+                return false;
+            }
+        }
+        if expected.keys().any(|&id| {
+            issued
+                .get(&origin(id).unwrap())
+                .is_none_or(|serial| *serial < id >> 2)
+        }) {
+            return false;
+        }
+        for actor in players {
+            if !possessions(actor)
+                .all(|s| custody(&mut holders, &expected, actor.journey.dimension, s))
+            {
+                return false;
+            }
+        }
+        expected.len() == holders.len()
+    }
+}
+
+fn custody(
+    seen: &mut BTreeSet<u64>,
+    expected: &BTreeMap<u64, (Dimension, Stack)>,
+    dim: Dimension,
+    s: Stack,
+) -> bool {
+    if s.hive_bees().is_none() {
+        return true;
+    }
+    s.valid() && ticket(s).is_none_or(|id| expected.get(&id) == Some(&(dim, s)) && seen.insert(id))
+}
+
+impl Apiary {
+    pub(in crate::life) fn discard(&mut self, item: Stack) {
+        if let Some(id) = ticket(item)
+            && self.packed.get(&id).is_some_and(|p| p.item(id) == item)
+        {
+            self.packed.remove(&id);
+        }
+    }
+}

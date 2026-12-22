@@ -73,7 +73,7 @@ impl Tiles {
                         || b.is_copper_addition()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
-                        || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235)
+                        || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235..=238)
                         || crate::textures::timber::selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
@@ -82,6 +82,7 @@ impl Tiles {
                     b if b.launch_id() == 117 => "terrain::brewing",
                     b if b.launch_id() == 210 => "textures::hopper",
                     b if b.coral().is_some() => "textures::reef",
+                    b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
@@ -110,9 +111,10 @@ impl Tiles {
                 221 => Some(["Shaft", "Tip", "Rim"]),
                 117 => Some(["Side", "Arms", "Stone"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
+                236 | 237 => Some(["Entrance", "Lid", "Side"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 180 => Some(["Shoots", "Shoots", "Shoots"]),
-                181 => Some(["Side", "Top", "Base"]),
+                181 | 238 => Some(["Side", "Top", "Base"]),
                 54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
                 64 | 71 | 228 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 | 228 => Some(["Lower", "Upper", "Edge"]),
@@ -153,7 +155,7 @@ fn automatic(block: Block) -> Block {
     if block == Block::Bed {
         block.facing([0., 0., -1.])
     } else {
-        block.placed()
+        crate::item_art::item_pose(block).placed()
     }
 }
 
@@ -259,7 +261,7 @@ impl State {
             || self.block.chain_axis().is_some()
             || matches!(
                 self.block.launch_id(),
-                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229
+                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -307,7 +309,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     || block.chain_axis().is_some()
                     || matches!(
                         block.launch_id(),
-                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229
+                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237
                     ) {
                     " "
                 } else {
@@ -436,6 +438,21 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 if !coral.wet() && block.can_waterlog() {
                     search.push_str(" dry");
                 }
+            } else if let Some(face) = block.hive_face() {
+                let (short, label) = match face {
+                    [0, 0, -1] => ("N", "north"),
+                    [0, 0, 1] => ("S", "south"),
+                    [-1, 0, 0] => ("W", "west"),
+                    _ => ("E", "east"),
+                };
+                let level = block.honey().unwrap();
+                caption.push_str(&format!(" {short} {level}/5"));
+                search.push_str(&format!(" entrance {label} honey {level}"));
+                search.push_str(match level {
+                    0 => " empty",
+                    5 => " full ready",
+                    _ => " filling",
+                });
             } else if let Some(face) = block.outlet() {
                 let (short, label) = match face {
                     [0, -1, 0] => ("D", "down"),
@@ -843,6 +860,96 @@ mod tests {
     }
 
     #[test]
+    fn honey_block_and_bottle_do_not_borrow_a_stair_or_fallback_sprite() {
+        let entries = items();
+        let find = |key: &str| entries.iter().find(|e| e.key == key).unwrap();
+        let honey = find("238:0");
+        assert_eq!(honey.block, Some(Block::HoneyBlock));
+        assert_eq!(honey.tiles.terrain, Some([60, 61, 62]));
+        assert_eq!(honey.tiles.sprite, None);
+        assert!(honey.matches("terrain:60"));
+        assert!(!honey.matches("terrain:202"));
+        let bottle = find("620:0");
+        assert_eq!(bottle.block, None);
+        assert_eq!(bottle.tiles.sprite, Some(917));
+        assert!(bottle.matches("sprite:917"));
+        assert!(!bottle.matches("sprite:255"));
+    }
+
+    #[test]
+    fn apiary_inventory_carried_and_default_model_face_the_viewer() {
+        use crate::item_art::item_pose;
+        use std::f32::consts::FRAC_PI_2;
+        let entries = items();
+        for &block in Block::ALL {
+            if !block.bee_home() {
+                assert_eq!(item_pose(block), block);
+                continue;
+            }
+            let id = block.launch_id();
+            let level = block.honey().unwrap();
+            let item = entries.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+            let display = item_pose(block);
+            assert_eq!(display.honey(), Some(level));
+            assert_eq!(display.hive_face(), Some([0, 0, 1]));
+            assert_eq!(item.placed(), display.with_honey(0));
+            assert_eq!(item.block, Block::from_launch_id(id));
+            assert_eq!(crate::terrain::face_index(display, 2, true), 0);
+            assert_eq!(crate::terrain::face_index(display, 0, true), 2);
+            // The drawn entrance follows the wrist through full turns.
+            let front = crate::textures::apiary::selector(display, 0);
+            for (turn, (axis, sign)) in [(2, 1.), (0, -1.), (2, -1.), (0, 1.)]
+                .into_iter()
+                .enumerate()
+            {
+                for code in [0, (4 << 5) | (1 << 3)] {
+                    let stack = Stack {
+                        meta: code | u64::from(level),
+                        ..item.stack
+                    };
+                    let mut vertices = Vec::new();
+                    crate::avatars::miniature(
+                        &mut vertices,
+                        [0.; 3],
+                        turn as f32 * FRAC_PI_2,
+                        stack,
+                    );
+                    let entrance: Vec<_> = vertices
+                        .iter()
+                        .filter(|v| crate::terrain::tile_index(v.tile) == front)
+                        .collect();
+                    assert_eq!(entrance.len(), 6);
+                    assert!(
+                        entrance
+                            .iter()
+                            .all(|v| (v.pos[axis] - sign * 0.14).abs() < 0.0001)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn apiary_faces_and_levels_are_distinct_searchable_pose_names() {
+        let entries = items();
+        let rows = states(&entries);
+        let mut captions = std::collections::BTreeSet::new();
+        for row in rows.iter().filter(|row| row.block.bee_home()) {
+            let block = row.block;
+            let level = block.honey().unwrap();
+            assert_eq!(
+                entries[row.item.unwrap()].stack,
+                Stack::one(block.launch_id())
+            );
+            assert!(captions.insert(row.caption.clone()));
+            assert!(row.caption.ends_with(&format!(" {level}/5")));
+            assert!(row.matches(&format!("honey {level}"), &entries));
+            assert_eq!(row.matches("ready", &entries), level == 5);
+        }
+        assert_eq!(captions.len(), 48);
+    }
+
+    #[test]
     fn every_outlet_and_power_state_has_a_distinct_caption_and_search_identity() {
         let entries = items();
         let cases = states(&entries);
@@ -962,6 +1069,21 @@ mod tests {
                 };
                 assert_eq!(tiles.procedural, Some("textures::reef"));
                 assert_eq!(tiles.terrain, Some([source; 3]), "{block:?}");
+            } else if block == Block::HoneyBlock {
+                assert_eq!(tiles.procedural, Some("textures::apiary"));
+                assert_eq!(tiles.terrain, Some([60, 61, 62]));
+                assert_eq!(tiles.roles, Some(["Side", "Top", "Base"]));
+            } else if block.bee_home() {
+                assert_eq!(tiles.procedural, Some("textures::apiary"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some(if block.launch_id() == 236 {
+                        [51, 52, 53]
+                    } else {
+                        [15, 16, 17]
+                    })
+                );
+                assert_eq!(tiles.roles, Some(["Entrance", "Lid", "Side"]));
             } else if block.launch_id() == 210 {
                 assert_eq!(tiles.procedural, Some("textures::hopper"));
                 assert_eq!(tiles.terrain, Some([126, 127, 128]));

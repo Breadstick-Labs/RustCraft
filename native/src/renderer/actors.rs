@@ -1,5 +1,6 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+mod bees;
 #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
 mod capture;
 mod collections;
@@ -726,6 +727,15 @@ impl Actors {
                 rustcraft_survival::fish::Fish::Pufferfish(p) => p.width() * 0.47,
                 _ => 0.19,
             },
+            CreatureModel::Adult(Creature::Bee, _) | CreatureModel::Young(Creature::Bee, _) => {
+                // Reuse the per-resident 20-tick phase, even while hovering.
+                instance.swim(frame.tick, entity.id);
+                if matches!(entity.body, Body::Young(_)) {
+                    0.12
+                } else {
+                    0.24
+                }
+            }
             CreatureModel::Adult(Creature::GlowSquid, _)
             | CreatureModel::Young(Creature::GlowSquid, _) => {
                 instance.pulse(frame.tick, entity.id, entity.dark_ticks() == 0);

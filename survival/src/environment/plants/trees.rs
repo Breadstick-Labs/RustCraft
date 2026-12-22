@@ -180,12 +180,176 @@ impl Environment {
         if occupants.blocks_plan(&edits) {
             return false;
         }
+        let nest = nest_site(w, t, p, sapling, tree.height, &edits, occupants);
         for (q, block) in edits {
             self.set(w, t, q, block);
+        }
+        if let Some(q) = nest
+            && get(w, q) == Block::Air
+            && self.set(w, t, q, Block::BeeNestSouth)
+        {
+            self.grown_nests.insert(q);
         }
         if square.is_some() && sapling == Block::SpruceSapling {
             self.podzol(w, t, p);
         }
         true
+    }
+}
+
+/// The flower tag used for tree growth includes waterlogged propagules.
+/// Nectar gathering has its own dry-plant requirement.
+fn nest_site(
+    w: &mut World,
+    t: u64,
+    p: Cell,
+    sapling: Block,
+    height: i32,
+    edits: &[(Cell, Block)],
+    occupants: FarmOccupants<'_>,
+) -> Option<Cell> {
+    use Block::*;
+    let rate = match sapling {
+        Sapling | BirchSapling | CherrySapling => 20,
+        MangrovePropagule => 100,
+        _ => return None,
+    };
+    let draw = roll(w.seed() ^ 0xf047_ebb5, t, p);
+    if !draw.is_multiple_of(rate) {
+        return None;
+    }
+    if sapling != MangrovePropagule
+        && !(-2..=2).any(|x| {
+            (-2..=2).any(|z| {
+                get(w, add(p, [x, 0, z]))
+                    .with_waterlogged(false)
+                    .bee_plant()
+            })
+        })
+    {
+        return None;
+    }
+    let planned = |w: &mut World, cell: Cell| {
+        edits
+            .iter()
+            .rev()
+            .find_map(|&(q, b)| (q == cell).then_some(b))
+            .unwrap_or_else(|| get(w, cell))
+    };
+    let first = if draw >> 63 != 0 { 1 } else { -1 };
+    for [dx, dz] in [[first, 0], [-first, 0], [0, 1]] {
+        for dy in (0..height).rev() {
+            let q = add(p, [dx, dy, dz]);
+            if planned(w, q) == Air
+                && planned(w, add(q, [0, 0, 1])) == Air
+                && planned(w, add(q, [0, 1, 0])).natural_leaves()
+                && !occupants.blocks(q, BeeNestSouth)
+            {
+                return Some(q);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod apiary {
+    use super::*;
+    use crate::life::Life;
+    use Block::*;
+    use rustcraft_voxel::Generator;
+    const BASE: Cell = [-1, 108, 15];
+
+    fn plot(generator: Generator, sapling: Block, flower: Option<(Block, Cell)>) -> World {
+        let mut w = World::with_generator(18, generator);
+        for x in -5..=4 {
+            for z in 11..=19 {
+                for y in 107..=119 {
+                    w.set(x, y, z, if y == 107 { Grass } else { Air });
+                }
+            }
+        }
+        w.set(BASE[0], BASE[1], BASE[2], sapling);
+        if let Some((b, d)) = flower {
+            let [x, y, z] = add(BASE, d);
+            w.set(x, y, z, b);
+        }
+        w
+    }
+
+    #[test]
+    fn apiary_saplings_require_same_height_flower_at_most_two_away_except_mangrove() {
+        for (sapling, flower, expected) in [
+            (Sapling, Some((Flower, [2, 0, 2])), true),
+            (BirchSapling, Some((FloweringAzalea, [-2, 0, 2])), true),
+            (CherrySapling, Some((Rose, [2, 0, -2])), true),
+            (Sapling, Some((CherryLeaves, [2, 0, 0])), true),
+            (Sapling, Some((FloweringAzaleaLeaves, [0, 0, -2])), true),
+            (Sapling, Some((SporeBlossom, [-1, 0, 0])), true),
+            (
+                Sapling,
+                Some((MangrovePropagule.with_waterlogged(true), [-2, 0, 1])),
+                true,
+            ),
+            (Sapling, Some((Rose, [3, 0, 0])), false),
+            (Sapling, Some((Flower, [2, -1, 2])), false),
+            (Sapling, Some((Azalea, [1, 0, 0])), false),
+            (Sapling, None, false),
+            (BirchSapling, None, false),
+            (CherrySapling, None, false),
+            (SpruceSapling, Some((Rose, [2, 0, -2])), false),
+            (MangrovePropagule, None, true),
+        ] {
+            let mut w = plot(Generator::LushCaves, sapling, flower);
+            let tick = (0..)
+                .find(|t| roll(w.seed() ^ 0xf047_ebb5, *t, BASE).is_multiple_of(100))
+                .unwrap();
+            let mut env = Environment::default();
+            assert!(
+                env.grow_tree(&mut w, tick, BASE, sapling, Default::default()),
+                "{sapling:?} {flower:?}"
+            );
+            assert_eq!(
+                !env.grown_nests.is_empty(),
+                expected,
+                "{sapling:?} {flower:?}"
+            );
+            assert!(env.grown_nests.len() <= 1);
+        }
+    }
+
+    #[test]
+    fn apiary_growth_keeps_historical_generators_and_the_pending_colony_through_reload() {
+        for g in [
+            Generator::Launch,
+            Generator::Woodlands,
+            Generator::LushCavesWilderness,
+            Generator::NetherQuarry,
+            Generator::End,
+            Generator::Apiaries,
+        ] {
+            let mut w = plot(g, BirchSapling, Some((Flower, [2, 0, 2])));
+            let tick = (0..)
+                .find(|t| roll(w.seed() ^ 0xf047_ebb5, *t, BASE).is_multiple_of(20))
+                .unwrap();
+            let mut l = Life::default();
+            assert!(
+                l.environment
+                    .grow_tree(&mut w, tick, BASE, BirchSapling, Default::default())
+            );
+            let &nest = l.environment.grown_nests.first().unwrap();
+            assert_eq!(get(&mut w, nest), BeeNestSouth);
+            let mut buf = Vec::new();
+            w.snapshot().write_to(&mut buf).unwrap();
+            let mut w = World::from_bytes(&buf).unwrap();
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            l.tick(&mut w, &[]);
+            assert_eq!(w.generator(), g);
+            assert!((2..=3).contains(&l.bee_count(nest)));
+            let n = l.bee_count(nest);
+            l.tick(&mut w, &[]);
+            assert_eq!(l.bee_count(nest), n);
+            assert!(l.environment.grown_nests.is_empty());
+        }
     }
 }

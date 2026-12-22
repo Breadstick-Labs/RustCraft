@@ -99,14 +99,17 @@ impl Life {
         if (infected
             || matches!(
                 kind,
-                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse | GlowSquid
+                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse | GlowSquid | Bee
             ))
             && held.valid()
+            && actor.item_set.allows(held)
             && from_meta(held.meta)
                 .is_some_and(|egg| egg.kind == kind && infected == egg.infected())
             && self.may_spawn(kind)
             && let Some(feet) = (if kind == GlowSquid {
                 self.glow_baby_site(w, child)
+            } else if kind == Bee {
+                self.bee_baby_site(w, child)
             } else {
                 self.newborn_landing(w, child, [parent.at; 2])
             })

@@ -291,7 +291,7 @@ fn inspect_grips(
             let crop = imageops::crop_imm(&scene, 0, 0, width + OBSERVER, height);
             imageops::replace(&mut pixels, &*crop, 0, i64::from(height) * row as i64);
             let observer = imageops::crop_imm(&scene, width, 0, OBSERVER, height).to_image();
-            let mut meal = json!({"sheet": sheet, "row": row, "tick": MEAL_TICKS / 2,
+            let mut meal = json!({"sheet": sheet, "row": row, "tick": meal_ticks(entry.stack.id) / 2,
                 "sha256": {"explorer": hex::encode(Sha256::digest(observer.as_raw()))}});
             for (i, frame) in frames(&scene).iter_mut().enumerate() {
                 let ratio = HAND_FRAMES[i].0;

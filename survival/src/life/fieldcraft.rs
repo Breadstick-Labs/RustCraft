@@ -64,8 +64,8 @@ impl Life {
         let free = a.mode == crate::progress::Mode::Creative;
         match cmd {
             Command::Toss => {
-                if let Some(mut s) = held {
-                    if !free {
+                if let Some(mut s) = held.filter(|&s| self.exact_home(s)) {
+                    if !free || s.hive_bees().is_some_and(|n| n > 0) {
                         consume(&mut a.pack.items.belt[aim.slot]);
                     }
                     s.count = 1;
@@ -80,7 +80,9 @@ impl Life {
                 {
                     let block = at(w, p);
                     if let Some(stack) = crate::placement::pick(block) {
-                        a.pack.items.belt[aim.slot] = Some(stack);
+                        if let Some(old) = a.pack.items.belt[aim.slot].replace(stack) {
+                            self.discard_home(old);
+                        }
                     }
                 }
             }

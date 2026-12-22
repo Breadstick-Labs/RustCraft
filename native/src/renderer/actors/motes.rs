@@ -120,6 +120,7 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
     dust.blossoms(frame.world);
+    super::bees::append(&mut dust, frame);
 }
 
 #[test]

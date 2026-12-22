@@ -7,6 +7,35 @@ import mining
 
 
 class BreakTimes(unittest.TestCase):
+    def test_homes_have_distinct_tools_and_retain_honey_only_with_silk(self):
+        cases = dict(state={}, piston={}, harvest={}, apiary_harvest={})
+        for item, name, ticks, hardness, axe in [(236, "BeeNest", 9, 0.3, 2), (237, "Beehive", 18, 0.6, 3)]:
+            self.assertEqual(mining.fixture_timing(item, "hand"), (hardness, 1, True))
+            self.assertEqual(mining.fixture_timing(item, "gold_axe"), (hardness, 12, True))
+            self.assertEqual(mining.fixture_timing(item, "diamond_pick"), (hardness, 1, True))
+            base = dict(id=item, meta={"material": 0}, count=1)
+            drop = [] if item == 236 else [base]
+            for face in ("", "West", "East", "South"):
+                for level in range(6):
+                    key = name + face + (str(level) if level else "")
+                    cases["state"][key] = dict(name=key, material=item, pick=base)
+                    cases["piston"][key] = dict(response="stop")
+                    cases["harvest"][key] = dict(tool=279, ticks=axe, drops=drop)
+                    cases["apiary_harvest"][key] = dict(level=level, hand_ticks=ticks, hand=drop,
+                                                         silk=[dict(base, meta={"material": level})])
+        mining.validate_apiary(cases)
+        for group, pose, what, bad in [
+            ("piston", "BeehiveWest", "response", "move"),
+            ("harvest", "BeeNestEast", "drops", [base]),
+            ("apiary_harvest", "BeeNestSouth5", "silk", []),
+            ("apiary_harvest", "Beehive5", "silk", [base]),
+            ("apiary_harvest", "BeehiveWest4", "hand", []),
+        ]:
+            wrong = copy.deepcopy(cases)
+            wrong[group][pose][what] = bad
+            with self.assertRaisesRegex(ValueError, what):
+                mining.validate_apiary(wrong)
+
     def test_rod_grade_and_comb_and_torch_harvest(self):
         for meta in range(8):
             for tool in mining.TOOLS.values():

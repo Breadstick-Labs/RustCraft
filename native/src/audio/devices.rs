@@ -1,7 +1,7 @@
 //! Mix one short buffer per group of confirmed device transitions.
 use super::{Audio, Cue, TAU};
 use rustcraft_voxel::{
-    machines::{DeviceEvent, DeviceSound},
+    machines::{ApiarySound, DeviceEvent, DeviceSound},
     wood::Sound,
 };
 
@@ -93,6 +93,13 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
         CoralFall(false) => (336., -72., 117, 0.39),
         CopperHinge { hatch: true, open } => hinge(open, 457., 218, 0.30),
         CopperHinge { hatch: false, open } => hinge(open, 318., 358, 0.36),
+        Apiary(kind) => match kind {
+            ApiarySound::Enter => (334., -198., 204, 0.24),
+            ApiarySound::Exit => (154., 185., 173, 0.19),
+            ApiarySound::Shear => (592., -198., 112, 0.77),
+            ApiarySound::Work => (196., 44., 312, 0.34),
+            ApiarySound::Drip => (810., 485., 91, 0.12),
+        },
         CopperFall(group) => match group {
             rustcraft_voxel::CopperSound::Stone => (343., -88., 132, 0.49),
             rustcraft_voxel::CopperSound::Deepslate => (227., -64., 153, 0.53),
@@ -233,6 +240,11 @@ mod tests {
             ChainFall,
             CoralFall(true),
             CoralFall(false),
+            Apiary(ApiarySound::Enter),
+            Apiary(ApiarySound::Exit),
+            Apiary(ApiarySound::Shear),
+            Apiary(ApiarySound::Work),
+            Apiary(ApiarySound::Drip),
             CopperFall(rustcraft_voxel::CopperSound::Stone),
             CopperFall(rustcraft_voxel::CopperSound::Deepslate),
             CopperFall(rustcraft_voxel::CopperSound::Copper),

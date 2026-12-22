@@ -89,13 +89,18 @@ For fish, switch from **Turntable** to **Swim** and press Space to repeat a 20-f
 
 For a glow squid, choose **Adult** or **Young**. Switch to **Swim** to see all eight arms open and close over 40 frames. Use **Night** to compare **Glow**, **Dim** and **Ink**. The selected appearance stays fixed as the model moves.
 
-The 41 rows cover **415 starting previews** when you count every age, region, job and coat. The fish controls open up thousands of further combinations.
+For a bee, switch between **Adult** and **Young**, then turn on **Hover**. Scrub a few frames from the side to compare the two wings. Choose **Nectar** to mark the abdomen. **Angry** changes the eyes, and **Spent** removes the stinger. The two ages and all six markings are available in shot scripts.
+
+Search for a hive or nest in the item viewer. The placed state shows the entrance direction and honey level. Search for **ready** to find the level 5 fronts. The first five levels share a dry entrance.
+
+The 42 rows cover **427 starting previews** when you count every age, region, job, coat and bee marking. The fish controls open up thousands of further combinations.
 
 | Actors | Previews |
 | --- | --- |
 | Villagers and zombie villagers | 112 each. Each of seven regions has 15 adult roles and one child. |
 | Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
 | Glow squid | Two ages. The three lighting and ink choices share those models. |
+| Bee | 12 across two ages, calm, angry and spent appearances with and without nectar. |
 | 19 other species | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
 | Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
 | Fish | Four species. Tropical fish have 22 named presets within 3,072 pattern and color combinations. |
@@ -225,7 +230,7 @@ python3 -B scripts/validation/item_report.py target/studio/baseline \
 
 For example, `#301` links to both the cake block (`92:0`) and its picked item (`354:0`). Each stack links back to all matching states. The optional check rejects failed probes, version differences, mismatched registry keys or state names, and missing variants, picks, recipe outputs or reachable bottles. It permits extra variants from the Creative palette. The page records the simulation revision. Builds from separate commits can pass if the version and catalogs match.
 
-Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 79 previews include 23 foods, milk and 55 drinkable bottles, including older labels restored from saves. The 63 splash bottles and 49 lingering bottles launch on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
+Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 80 previews cover 23 foods, milk, a honey bottle and 55 drinkable potions, including older labels restored from saves. The honey bottle reaches its midpoint at tick 20 of 40. The other servings reach it at tick 16 of 32. The 63 splash bottles and 49 lingering bottles launch on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
 
 The bottle opens during the sip. Its inventory and pickup remain sealed. If the simulation records completed meals and bottle use, `--simulation` also checks that each held action has a preview at its midpoint and that thrown bottles have none.
 

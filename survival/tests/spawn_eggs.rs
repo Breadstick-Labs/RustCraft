@@ -26,7 +26,9 @@ fn aim() -> Aim {
 #[test]
 fn eggs_and_the_empty_cage_are_available_to_creative_players() {
     let found: Vec<_> = creative::search("spawn egg").collect();
-    assert_eq!(found.len(), 28);
+    assert_eq!(found.len(), 29);
+    assert_eq!(labels::name(Some(egg(127))), "Bee Spawn Egg");
+    assert!(found.iter().any(|(_, stack, _)| stack.meta == 127));
     assert_eq!(item(383).unwrap().limit, 64);
     assert_eq!(labels::name(Some(egg(91))), "Sheep Spawn Egg");
     let index = creative::PALETTE
@@ -400,5 +402,64 @@ fn slime_and_magma_cube_eggs_use_both_existing_sizes() {
             }
         }
         assert_eq!(sizes, [true, true]);
+    }
+}
+
+// Spawn Egg §Usage. A matching adult or young target gets the baby route.
+// A species mismatch must not pass through the animal to the pad behind it.
+#[test]
+fn apiary_egg_chooses_an_adult_in_open_air_and_a_child_at_either_age() {
+    use rustcraft_survival::ItemSet;
+    let mut w = World::new(64);
+    w.set(0, 115, 0, Block::Stone);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(egg(127));
+    l.act(&mut w, &mut a, aim(), false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt[0], None);
+    assert_eq!(l.entities.len(), 1);
+    assert!(matches!(l.entities[0].body, Body::Creature(Creature::Bee)));
+    w.set(0, 115, 0, Block::Air);
+    for body in [Body::Creature(Creature::Bee), Body::Young(Creature::Bee)] {
+        for (tier, mode, meta, child) in [
+            (ItemSet::Current, Mode::Survival, 127, true),
+            (ItemSet::Current, Mode::Creative, 127, true),
+            (ItemSet::Copper, Mode::Survival, 127, false),
+            (ItemSet::Current, Mode::Survival, 91, false),
+        ] {
+            let mut l = Life::default();
+            l.entity([0.5, 116., 0.5], body, 10);
+            let mut a = Explorer::default();
+            a.item_set = tier;
+            a.mode = mode;
+            let held = Stack {
+                count: 2,
+                ..egg(meta)
+            };
+            a.pack.items.belt[0] = Some(held);
+            let target = Aim {
+                feet: [0.5, 116., 3.5],
+                direction: [0., -0.49, -1.],
+                hit: None,
+                ..aim()
+            };
+            l.act(&mut w, &mut a, target, false, Some(Command::Use));
+            let count = if child && mode == Mode::Survival {
+                1
+            } else {
+                2
+            };
+            assert_eq!(
+                a.pack.items.belt[0],
+                Some(Stack { count, ..egg(meta) }),
+                "{body:?} {mode:?} {meta}"
+            );
+            assert_eq!(l.entities.len(), 1 + usize::from(child));
+            if child {
+                assert!(matches!(l.entities[1].body, Body::Young(Creature::Bee)));
+                assert_eq!((l.entities[1].health, l.entities[1].fleece), (10, 0));
+                assert_ne!(l.entities[1].id, l.entities[0].id);
+            }
+        }
     }
 }

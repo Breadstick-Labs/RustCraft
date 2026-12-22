@@ -1,5 +1,7 @@
 //! Non-humanoid creatures. Author in local texels, looking along -Z. The
 //! instance renderer supplies position, heading, light and damage tint.
+mod bees;
+pub(super) use bees::bee;
 mod classic;
 mod crawlers;
 mod elementals;
