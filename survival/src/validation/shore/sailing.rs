@@ -254,3 +254,38 @@ fn a_full_fleet_refuses_another_launch_without_billing_the_player() {
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(333)));
     assert_eq!(l.fleet.views().count(), 1024);
 }
+
+#[test]
+fn chest_boats_launch_board_and_retain_cargo_through_reload() {
+    for id in 621..=631 {
+        let (mut w, mut l, mut a, mut p) = canal(Stone);
+        a.pack.items.belt[0] = Some(Stack::one(id));
+        use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
+        let v = l.fleet.views().next().expect("placed chest boat");
+        assert_eq!(v.kind.item(), id);
+        p.sneaking = true;
+        use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
+        assert_eq!(l.viewer_storage(&a).unwrap().len(), 27);
+        a.pack.cursor = Some(Stack::one(264));
+        use_item(
+            &mut w,
+            &mut l,
+            &mut a,
+            &p,
+            Some(Command::Click(crate::Slot::Chest(26), false)),
+        );
+        assert!(a.pack.cursor.is_none());
+        l.close(&mut a, p.feet);
+        p.sneaking = false;
+        assert!(
+            use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use))
+                .teleport
+                .is_some()
+        );
+        let mut restored: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert_eq!(
+            restored.fleet.break_vehicle(v.id),
+            vec![(264, 0, 1), (id, 0, 1)]
+        );
+    }
+}

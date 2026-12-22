@@ -189,7 +189,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         let (hit, local_y) = player.target_height(w)?;
         height = local_y;
         Some(hit)
-    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 374)) {
+    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 621..=641 | 374)) {
         player.target_surface(w)
     } else if held.is_some_and(|s| s.id == 383) {
         // Target ordinary surfaces first. An open body of water or lava
@@ -219,7 +219,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         Some(b) if b.is_wall() => wall_edit(w, b, adjacent).map(Edit::Wall),
         _ => None,
     };
-    let boat_top = (held.is_some_and(|s| s.id == 333) && material.is_water())
+    let boat_top = (held.is_some_and(|s| matches!(s.id, 333 | 621..=641)) && material.is_water())
         .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
     let destination = if let Some(Edit::Slab(slab)) = edit {
         slab.at
@@ -273,7 +273,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         | 210
         | 211
         | 214..=229
-        | 235..=238
+        | 235..=241
         | 251..=253 => stack.id,
         _ => return None,
     };

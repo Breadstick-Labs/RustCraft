@@ -157,7 +157,9 @@ pub(crate) fn digging_with(
         46 => (0, Tool::None, 0, 46),
         49 => (5000, Tool::Pick, 4, 49),
         50 | 223 => (0, Tool::None, 0, block),
-        54 => (250, Tool::Axe, 0, 54),
+        54 | 239 => (250, Tool::Axe, 0, block),
+        240 => (2250, Tool::Pick, 1, 49),
+        241 => (300, Tool::Pick, 1, block),
         56 => (300, Tool::Pick, 3, 264),
         142 => (300, Tool::Pick, 3, 388),
         143 => (450, Tool::Pick, 3, 388),
@@ -340,7 +342,7 @@ pub(crate) fn digging_with(
                 || material.slab().is_some()
                 || (drop == block
                     && (material.is_quarry()
-                        || matches!(block, 6 | 157 | 158 | 218..=221 | 226..=229)))
+                        || matches!(block, 6 | 157 | 158 | 218..=221 | 226..=229 | 241)))
             {
                 u64::from(material.variant())
             } else {
@@ -350,6 +352,7 @@ pub(crate) fn digging_with(
                 21 | 73 | 74 | 80 | 82 => 4,
                 47 | 103 => 3,
                 89 => 2,
+                240 => 8,
                 218 if drop == 604 => 2,
                 198 => material.litter_count()?,
                 _ if material.is_double_slab() => 2,

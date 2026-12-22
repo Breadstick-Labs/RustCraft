@@ -139,10 +139,14 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         return if positive { 1 } else { 2 };
     }
     let front = match block.launch_id() {
-        23 | 54 | 86 | 91 | 95 => Some([0, 0, 1]),
+        54 | 239..=241 => Some(block.chest_front()),
+        23 | 86 | 91 | 95 => Some([0, 0, 1]),
         236 | 237 => block.hive_face(),
         _ => block.furnace_front(),
     };
+    if block.is_chest() && block.chest_side() != 0 && block.chest_front()[axis] == -direction {
+        return 3; // continuous back panel
+    }
     if front.is_some_and(|v| v[axis] != direction) {
         2
     } else {
@@ -194,6 +198,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_chest() && (block.launch_id() != 54 || block.chest_side() != 0) {
+        return pack_tile(crate::textures::chests::tile(block, face));
+    }
     if let Some(coral) = block.coral() {
         return pack_tile(crate::textures::reef::selector(coral));
     }
@@ -278,6 +285,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         // Preserve the pack's iron grain, but give the narrow links a
         // darker finish than the polished block or pressure plate.
         214 => return VARIANT_TINT | source_tile(Block::IronBlock, face),
+        239..=241 => return 54 * 3 + face.min(2),
         236..=238 => return crate::textures::apiary::source(block, face),
         154..=158 => {
             return crate::textures::canopy::ground_source(
@@ -633,7 +641,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
             26 | 34
                 | 50
                 | 52
-                | 54
+                | 54 | 239..=241
                 | 64
                 | 65
                 | 71

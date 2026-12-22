@@ -204,6 +204,8 @@ pub enum Effect {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Machines {
+    #[serde(skip)]
+    chest_viewers: HashMap<Cell, u32>,
     #[serde(with = "node_table")]
     nodes: HashMap<Cell, Node>,
     dirty: BTreeSet<Cell>,
@@ -296,7 +298,22 @@ impl Machines {
             self.wake(p);
         }
     }
+    pub fn chest_viewer(&mut self, p: Cell, opened: bool) {
+        let count = self.chest_viewers.entry(p).or_default();
+        *count = if opened {
+            count.saturating_add(1)
+        } else {
+            count.saturating_sub(1)
+        };
+        if *count == 0 {
+            self.chest_viewers.remove(&p);
+        }
+        self.wake(p);
+    }
     pub fn signal(&self, p: Cell) -> u8 {
+        if let Some(count) = self.chest_viewers.get(&p) {
+            return (*count).min(15) as u8;
+        }
         self.nodes.get(&p).map_or(0, |n| n.signal)
     }
     /// Render directly from the saved queue, including short chained fuses.
@@ -730,6 +747,9 @@ impl Machines {
     }
 
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
+        if self.chest_viewers.contains_key(&q) && read(w, q).launch_id() == 239 {
+            return self.signal(q);
+        }
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
                 55 | 69 | 70 | 72 | 77 | 28 | 221 => return node.signal,

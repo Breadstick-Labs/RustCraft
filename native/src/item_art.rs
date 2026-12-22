@@ -322,6 +322,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let hoppers = crate::textures::hopper::row(pixels);
     let reef = crate::textures::reef::sheet(pixels);
     let copper = crate::textures::copper::inventory_sheet(pixels);
+    let chests = crate::textures::chests::sheet(pixels);
     let apiary = crate::textures::apiary::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
@@ -369,6 +370,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&hoppers, index)
             } else if let Some(index) = crate::textures::reef::index(tile) {
                 (&reef, index)
+            } else if let Some(index) = crate::textures::chests::index(tile) {
+                (&chests, index)
             } else if let Some(index) = crate::textures::apiary::index(tile) {
                 (&apiary, index)
             } else if let Some(index) = crate::terrain::brewing::index(tile) {
@@ -1624,5 +1627,46 @@ fn copper_panel_tile_groups_preserve_all_older_and_later_addresses() {
     }
     for extra in 0..=128 {
         assert_eq!(panel_slot(AFTER_PANELS + extra), DOORS + 384 + extra);
+    }
+}
+
+pub(crate) fn chest_wood(id: u16) -> [u8; 3] {
+    [
+        [164, 114, 64],
+        [104, 68, 39],
+        [212, 195, 132],
+        [174, 105, 74],
+        [193, 94, 51],
+        [72, 45, 28],
+        [135, 55, 46],
+        [231, 162, 161],
+        [216, 211, 196],
+        [187, 157, 80],
+        [204, 181, 66],
+    ][usize::from(id.saturating_sub(621).min(10))]
+}
+
+#[test]
+fn chest_inventory_and_held_models_cover_both_packs() {
+    for look in crate::textures::Look::ALL {
+        let (_, visible) = icon_pixels(&look.terrain());
+        for id in [54, 95, 239, 240, 241, 342].into_iter().chain(621..=631) {
+            for meta in 0..if id == 241 { 8 } else { 1 } {
+                let stack = Stack { id, meta, count: 1 };
+                assert!(stack.valid(), "{stack:?}");
+                if id < 256 {
+                    let block = rustcraft_voxel::Block::from_item(id, meta).unwrap();
+                    assert!(visible[block as usize], "{stack:?}");
+                } else {
+                    let [x, y] = sprites::origin(stack);
+                    assert!(
+                        (x..x + 16).any(|i| (y..y + 16).any(|j| sprites::sheet()[(i, j)][3] != 0))
+                    );
+                }
+                let mut model = Vec::new();
+                crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
+                assert!(!model.is_empty(), "{stack:?}");
+            }
+        }
     }
 }

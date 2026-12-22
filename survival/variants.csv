@@ -1280,3 +1280,36 @@ slot,id,meta,key,variant_name
 1255,383,127,bee_spawn_egg,
 1256,238,0,honey_block,
 1257,620,0,honey_bottle,
+1258,239,0,trapped_chest,
+1259,240,0,ender_chest,
+1260,241,0,copper_chest,
+1261,241,1,exposed_copper_chest,Exposed Copper Chest
+1262,241,2,weathered_copper_chest,Weathered Copper Chest
+1263,241,3,oxidized_copper_chest,Oxidized Copper Chest
+1264,241,4,waxed_copper_chest,Waxed Copper Chest
+1265,241,5,waxed_exposed_copper_chest,Waxed Exposed Copper Chest
+1266,241,6,waxed_weathered_copper_chest,Waxed Weathered Copper Chest
+1267,241,7,waxed_oxidized_copper_chest,Waxed Oxidized Copper Chest
+1268,95,0,locked_chest,
+1269,621,0,oak_chest_boat,
+1270,622,0,spruce_chest_boat,
+1271,623,0,birch_chest_boat,
+1272,624,0,jungle_chest_boat,
+1273,625,0,acacia_chest_boat,
+1274,626,0,dark_oak_chest_boat,
+1275,627,0,mangrove_chest_boat,
+1276,628,0,cherry_chest_boat,
+1277,629,0,pale_oak_chest_boat,
+1278,630,0,poplar_chest_boat,
+1279,631,0,bamboo_chest_raft,
+1280,632,0,spruce_boat,
+1281,633,0,birch_boat,
+1282,634,0,jungle_boat,
+1283,635,0,acacia_boat,
+1284,636,0,dark_oak_boat,
+1285,637,0,mangrove_boat,
+1286,638,0,cherry_boat,
+1287,639,0,pale_oak_boat,
+1288,640,0,poplar_boat,
+1289,641,0,bamboo_raft,
+1290,642,0,tripwire_hook,

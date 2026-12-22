@@ -140,6 +140,12 @@ pub enum Command {
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(default)]
+    ender: [Option<Stack>; 27],
+    #[serde(skip)]
+    personal: bool,
+    #[serde(skip)]
+    trap: [Option<Cell>; 2],
     /// Unsupported pickups remain in the world for a compatible player.
     /// Recomputed per connection. Never inherited by a save or another client.
     #[serde(skip)]
@@ -582,6 +588,9 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        if old.launch_id() != b.launch_id() {
+            self.split_chest(w, p, old);
+        }
         if old.bee_home() && old.launch_id() != b.launch_id() {
             self.release_lost_home(w, p, wild);
         }
@@ -888,6 +897,10 @@ impl Life {
         self.close(actor, feet);
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
+        for p in std::mem::take(&mut actor.trap).into_iter().flatten() {
+            self.machines.chest_viewer(p, false)
+        }
+        actor.personal = false;
         actor.window = None;
         actor.sign_back = false;
         actor.gear.stand = None;

@@ -156,11 +156,21 @@ pub enum VehicleKind {
     ChestCart,
     FurnaceCart,
     HopperCart { enabled: bool },
+    ChestBoat(u16),
+    WoodBoat(u16),
 }
 impl VehicleKind {
+    pub fn boat(self) -> bool {
+        matches!(self, Self::Boat | Self::WoodBoat(_) | Self::ChestBoat(_))
+    }
+    pub fn fixed_slots(self) -> bool {
+        matches!(self, Self::ChestBoat(_)) || self.hopper()
+    }
     pub fn from_item(id: u16) -> Option<Self> {
         match id {
             333 => Some(Self::Boat),
+            632..=641 => Some(Self::WoodBoat(id)),
+            621..=631 => Some(Self::ChestBoat(id)),
             328 => Some(Self::Cart),
             342 => Some(Self::ChestCart),
             343 => Some(Self::FurnaceCart),
@@ -171,6 +181,7 @@ impl VehicleKind {
     pub fn item(self) -> u16 {
         match self {
             Self::Boat => 333,
+            Self::ChestBoat(id) | Self::WoodBoat(id) => id,
             Self::Cart => 328,
             Self::ChestCart => 342,
             Self::FurnaceCart => 343,
@@ -219,7 +230,7 @@ impl Fleet {
         p: Cell,
         look: Point,
     ) -> Option<u64> {
-        let at = if kind == VehicleKind::Boat {
+        let at = if kind.boat() {
             let at = boat_position(w, p);
             boat::room(w, at, false)?;
             at
@@ -233,10 +244,7 @@ impl Fleet {
         };
         if self.crafts.len() >= 1024
             || self.views().any(|v| {
-                d2(v.at, at) < 0.65
-                    || kind == VehicleKind::Boat
-                        && v.kind == VehicleKind::Boat
-                        && boat::close(v.at, at)
+                d2(v.at, at) < 0.65 || kind.boat() && v.kind.boat() && boat::close(v.at, at)
             })
         {
             return None;
@@ -260,7 +268,9 @@ impl Fleet {
             eject: false,
             hurt: 0,
             fuel: 0,
-            cargo: if kind.hopper() {
+            cargo: if matches!(kind, VehicleKind::ChestBoat(_)) {
+                vec![cargo::EMPTY; 27]
+            } else if kind.hopper() {
                 vec![cargo::EMPTY; 5]
             } else {
                 vec![]
@@ -287,7 +297,15 @@ impl Fleet {
     /// Only the ticket holder can steer or release this seat, even after a disconnect.
     pub fn board(&mut self, id: u64, time: u64) -> Option<u64> {
         let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
-        if v.rider.is_some() || !matches!(v.view.kind, VehicleKind::Boat | VehicleKind::Cart) {
+        if v.rider.is_some()
+            || !matches!(
+                v.view.kind,
+                VehicleKind::Boat
+                    | VehicleKind::WoodBoat(_)
+                    | VehicleKind::ChestBoat(_)
+                    | VehicleKind::Cart
+            )
+        {
             return None;
         }
         self.next = self.next.checked_add(1)?;
@@ -331,7 +349,7 @@ impl Fleet {
         }
         for v in &mut self.crafts {
             let at = v.view.at;
-            if v.view.kind != VehicleKind::Boat
+            if !v.view.kind.boat()
                 && v.rider.is_none()
                 && v.fuel == 0
                 && PressureBody::Player.overlaps(feet, PressureBody::Cart, at)
@@ -375,7 +393,7 @@ impl Fleet {
         if item == 0 || limit == 0 {
             return false;
         }
-        if v.view.kind.hopper() {
+        if v.view.kind.fixed_slots() {
             // Automation scans physical slots from left to right, including gaps.
             for slot in &mut v.cargo {
                 if *slot == cargo::EMPTY {
@@ -414,7 +432,7 @@ impl Fleet {
             .crafts
             .iter_mut()
             .find(|v| v.view.id == id && v.view.kind.has_storage())?;
-        if cart.view.kind.hopper() {
+        if cart.view.kind.fixed_slots() {
             return cargo::take(&mut cart.cargo, accept);
         }
         crate::machines::take_cargo(&mut cart.cargo, accept)
@@ -437,7 +455,7 @@ impl Fleet {
             v.cargo
                 .iter()
                 .copied()
-                .filter(|s| !v.view.kind.hopper() || *s != cargo::EMPTY)
+                .filter(|s| !v.view.kind.fixed_slots() || *s != cargo::EMPTY)
         })
     }
     /// Cargo is stored outside the survival inventory. Apply its save
@@ -456,7 +474,7 @@ impl Fleet {
     ) -> Result<(), E> {
         for vehicle in &mut self.crafts {
             for (id, meta, count) in &mut vehicle.cargo {
-                if vehicle.view.kind.hopper() && (*id, *meta, *count) == cargo::EMPTY {
+                if vehicle.view.kind.fixed_slots() && (*id, *meta, *count) == cargo::EMPTY {
                     continue;
                 }
                 *meta = migrate(*id, *meta, *count)?;
@@ -488,7 +506,7 @@ impl Fleet {
             return vec![];
         };
         let mut v = self.crafts.swap_remove(i);
-        if v.view.kind.hopper() {
+        if v.view.kind.fixed_slots() {
             v.cargo.retain(|s| *s != cargo::EMPTY);
         }
         v.cargo.push((v.view.kind.item(), 0, 1));
@@ -527,7 +545,7 @@ impl Fleet {
     ) {
         let mut boats: Vec<_> = self
             .views()
-            .filter(|v| v.kind == VehicleKind::Boat)
+            .filter(|v| v.kind.boat())
             .map(|v| (v.id, v.at))
             .collect();
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
@@ -542,7 +560,7 @@ impl Fleet {
                 v.rider = None
             }
             let p = cell(v.view.at);
-            if v.view.kind == VehicleKind::Boat {
+            if v.view.kind.boat() {
                 v.sail(w, &mut boats, &mut uproot);
             } else {
                 let level = [p[1], p[1] - 1, p[1] + 1]
@@ -637,7 +655,7 @@ impl Fleet {
         // Sample the position visible at the end of this step, including
         // bends, stops and parked vehicles outside the motion radius.
         for v in self.views() {
-            let body = if v.kind == VehicleKind::Boat {
+            let body = if v.kind.boat() {
                 PressureBody::Boat
             } else {
                 PressureBody::Cart
@@ -646,7 +664,7 @@ impl Fleet {
         }
         for (id, p, d) in pushers {
             for v in &mut self.crafts {
-                if v.view.id != id && v.view.kind != VehicleKind::Boat && d2(v.view.at, p) < 2.2 {
+                if v.view.id != id && !v.view.kind.boat() && d2(v.view.at, p) < 2.2 {
                     v.speed = v.speed.max(FURNACE_SPEED);
                     v.dir = d;
                 }

@@ -67,6 +67,9 @@ impl HarvestRoll {
                 base
             };
         }
+        if silk && block == 240 && base.is_some() {
+            return crate::placement::pick(material);
+        }
         if silk && let Some(level) = material.honey() {
             return Some(Stack {
                 meta: u64::from(level),

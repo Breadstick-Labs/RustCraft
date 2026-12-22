@@ -1870,11 +1870,55 @@ with_boards! {{
     BeeSpawner = Spawner => [];
     HoneyBlock = 238 => [];
     ;
+    TrappedChest = 239 => [], EnderChest = 240 => [],
+    CopperChest = 241 => [
+        ExposedCopperChest, WeatheredCopperChest, OxidizedCopperChest, WaxedCopperChest,
+        WaxedExposedCopperChest, WaxedWeatheredCopperChest, WaxedOxidizedCopperChest
+    ];
+    ChestPose0 = Chest => [
+        ChestPose1, ChestPose2, ChestPose3, ChestPose4, ChestPose5, ChestPose6, ChestPose7,
+        ChestPose8, ChestPose9, ChestPose10, ChestPose11
+    ],
+    TrappedChestPose0 = TrappedChest => [
+        TrappedChestPose1, TrappedChestPose2, TrappedChestPose3, TrappedChestPose4,
+        TrappedChestPose5, TrappedChestPose6, TrappedChestPose7, TrappedChestPose8,
+        TrappedChestPose9, TrappedChestPose10, TrappedChestPose11
+    ],
+    EnderChestPose0 = EnderChest => [
+        EnderChestPose1, EnderChestPose2, EnderChestPose3
+    ],
+    CopperChestPose0 = CopperChest => [
+        CopperChestPose1, CopperChestPose2, CopperChestPose3, CopperChestPose4,
+        CopperChestPose5, CopperChestPose6, CopperChestPose7, CopperChestPose8,
+        CopperChestPose9, CopperChestPose10, CopperChestPose11, CopperChestPose12,
+        CopperChestPose13, CopperChestPose14, CopperChestPose15, CopperChestPose16,
+        CopperChestPose17, CopperChestPose18, CopperChestPose19, CopperChestPose20,
+        CopperChestPose21, CopperChestPose22, CopperChestPose23, CopperChestPose24,
+        CopperChestPose25, CopperChestPose26, CopperChestPose27, CopperChestPose28,
+        CopperChestPose29, CopperChestPose30, CopperChestPose31, CopperChestPose32,
+        CopperChestPose33, CopperChestPose34, CopperChestPose35, CopperChestPose36,
+        CopperChestPose37, CopperChestPose38, CopperChestPose39, CopperChestPose40,
+        CopperChestPose41, CopperChestPose42, CopperChestPose43, CopperChestPose44,
+        CopperChestPose45, CopperChestPose46, CopperChestPose47, CopperChestPose48,
+        CopperChestPose49, CopperChestPose50, CopperChestPose51, CopperChestPose52,
+        CopperChestPose53, CopperChestPose54, CopperChestPose55, CopperChestPose56,
+        CopperChestPose57, CopperChestPose58, CopperChestPose59, CopperChestPose60,
+        CopperChestPose61, CopperChestPose62, CopperChestPose63, CopperChestPose64,
+        CopperChestPose65, CopperChestPose66, CopperChestPose67, CopperChestPose68,
+        CopperChestPose69, CopperChestPose70, CopperChestPose71, CopperChestPose72,
+        CopperChestPose73, CopperChestPose74, CopperChestPose75, CopperChestPose76,
+        CopperChestPose77, CopperChestPose78, CopperChestPose79, CopperChestPose80,
+        CopperChestPose81, CopperChestPose82, CopperChestPose83, CopperChestPose84,
+        CopperChestPose85, CopperChestPose86, CopperChestPose87, CopperChestPose88,
+        CopperChestPose89, CopperChestPose90, CopperChestPose91, CopperChestPose92,
+        CopperChestPose93, CopperChestPose94, CopperChestPose95
+    ];
 }
 
 mod activator;
 mod apiary;
 mod bamboo;
+mod chest;
 mod coral;
 pub use coral::{Coral, CoralForm};
 mod copper;
@@ -1964,6 +2008,9 @@ impl Block {
         } else {
             0
         };
+        if self.is_chest() {
+            return self.chest_pose((turn as u8 + 2) % 4, 0);
+        }
         if let Some(stair) = self.stair() {
             return stair.block(turn as u8, stair.upper, stair.wet);
         }
@@ -2168,6 +2215,9 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if self.is_chest() {
+            return self.chest_finish();
+        }
         if let Some(coral) = self.coral() {
             return coral.variant();
         }
@@ -2458,6 +2508,7 @@ impl Block {
         }
         match self {
             Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
+            b if b.launch_id() == 240 => 7,
             Self::Waylamp | Self::HallCoffer => 12,
             Self::Fire
             | Self::Lava

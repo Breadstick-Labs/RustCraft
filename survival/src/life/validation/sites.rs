@@ -108,7 +108,7 @@ fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
 }
 
 #[test]
-fn both_lids_must_be_clear_before_either_inventory_exists() {
+fn both_lids_must_be_clear_before_access_to_preserved_site_loot() {
     for (seed, p, source) in SITES {
         for (side, dx, dz) in [
             ("west", -1, 0),
@@ -129,6 +129,8 @@ fn both_lids_must_be_clear_before_either_inventory_exists() {
                 let place = Aim {
                     hit: Some((below, q)),
                     can_place: true,
+                    // Place alongside, with the site first in viewer order.
+                    direction: if dx != 0 { [0., 0., -1.] } else { [1., 0., 0.] },
                     ..aim(q)
                 };
                 assert_eq!(
@@ -144,7 +146,10 @@ fn both_lids_must_be_clear_before_either_inventory_exists() {
                 restart(&mut w, &mut life);
                 command(&mut life, &mut w, &mut a, clicked, Command::Use);
                 assert!(matches!(a.station, Station::Closed));
-                assert!(life.chest(p).is_none() && life.chest(q).is_none());
+                // Joining edits the site cell, so the original generator loot is
+                // captured before the write and still inaccessible under a lid.
+                assert_eq!(life.chest(p), Some(&loot));
+                assert!(life.chest(q).is_none());
                 w.set(far[0], y + 1, far[2], Block::Glass);
                 command(&mut life, &mut w, &mut a, clicked, Command::Use);
                 assert!(matches!(a.station,Station::Chest(at) if at==clicked));

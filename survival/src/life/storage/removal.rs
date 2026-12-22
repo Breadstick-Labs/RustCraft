@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 25 | 54 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213
+        23 | 25 | 54 | 239..=241 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213
     )
 }
 
@@ -32,7 +32,14 @@ impl Life {
         if block == Block::Air {
             self.windows.ids.remove(&p);
         }
-        if block != Block::Chest
+        if !block.is_chest()
+            && let Some(pair) = self.windows.pairs.remove(&p)
+        {
+            for cell in pair.into_iter().flatten() {
+                self.windows.pairs.remove(&cell);
+            }
+        }
+        if !block.is_chest()
             && let Some(store) = self.environment.chests.remove(&p)
         {
             self.windows.ids.remove(&p);
@@ -90,7 +97,7 @@ impl Life {
             for &p in self.environment.chests.keys() {
                 // An unedited structure chest is still a valid inventory.
                 if let Some(b) = w.edited_block(p)
-                    && b != Block::Chest
+                    && !b.is_chest()
                 {
                     stale.push((p, b));
                 }

@@ -215,7 +215,7 @@ impl Desktop {
         let local_chest = if self.online.playing {
             None
         } else {
-            self.life.storage_view(&self.explorer.station)
+            self.life.viewer_storage(&self.explorer)
         };
         let chest = if self.online.playing {
             self.remote.chest.as_deref()

@@ -76,7 +76,7 @@ impl Fleet {
         let Some(boat) = self
             .crafts
             .iter_mut()
-            .find(|b| b.view.id == id && b.view.kind == VehicleKind::Boat && b.rider.is_none())
+            .find(|b| b.view.id == id && b.view.kind.boat() && b.rider.is_none())
         else {
             return;
         };
@@ -93,7 +93,7 @@ impl Fleet {
 
     pub fn boat_over(&self, [x, y, z]: Cell) -> bool {
         self.views().any(|v| {
-            v.kind == VehicleKind::Boat
+            v.kind.boat()
                 && v.at[1].floor() as i32 == y
                 && (v.at[0] - (x as f32 + 0.5)).abs() < 0.5 + HALF_WIDTH
                 && (v.at[2] - (z as f32 + 0.5)).abs() < 0.5 + HALF_WIDTH
@@ -103,9 +103,7 @@ impl Fleet {
     /// Terrain may have changed since launch. Do not issue a ticket if
     /// this passenger would already be inside a solid block.
     pub fn board_boat(&mut self, w: &mut World, id: u64, time: u64) -> Option<(u64, Point)> {
-        let boat = self
-            .views()
-            .find(|v| v.id == id && v.kind == VehicleKind::Boat)?;
+        let boat = self.views().find(|v| v.id == id && v.kind.boat())?;
         room(w, boat.at, false)?;
         Some((self.board(id, time)?, seat(boat.at)))
     }
@@ -116,7 +114,7 @@ impl Fleet {
         let boat = self
             .crafts
             .iter()
-            .find(|v| v.rider == Some(ticket) && v.view.kind == VehicleKind::Boat)?;
+            .find(|v| v.rider == Some(ticket) && v.view.kind.boat())?;
         let at = boat.view.at;
         let [x, y, z] = cell(at);
         let mut sides = CARDINAL;

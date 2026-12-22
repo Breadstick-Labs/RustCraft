@@ -57,6 +57,14 @@ impl Environment {
         if old == next || super::get(w, p) != old {
             return false;
         }
+        if let Some((other, expected)) = old.chest_partner(p) {
+            let Some((_, mate)) = next.chest_partner(p) else {
+                return false;
+            };
+            if super::get(w, other) != expected || !self.set(w, t, other, mate) {
+                return false;
+            }
+        }
         if let Some((other, expected)) = old.door_partner(p) {
             let Some((q, new_top)) = next.door_partner(p) else {
                 return false;

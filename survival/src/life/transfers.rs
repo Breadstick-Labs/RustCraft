@@ -276,10 +276,13 @@ impl Life {
     pub(super) fn shared_slot<R>(
         &mut self,
         station: &Station,
+        personal: bool,
+        ender: &mut [Option<Stack>; 27],
         i: u8,
         edit: impl FnOnce(&mut Option<Stack>) -> R,
     ) -> Option<R> {
         match *station {
+            Station::Chest(_) if personal => ender.get_mut(i as usize).map(edit),
             Station::Chest(p) => self.storage_slot(p, i).map(edit),
             Station::Hopper(p) => self.hoppers.slot(p, i).map(edit),
             Station::HopperCart(id) => self.edit_cart_slot(id, i, edit),
@@ -289,7 +292,7 @@ impl Life {
 
     fn slot_value(&mut self, actor: &mut Explorer, address: Slot) -> Option<Option<Stack>> {
         if let Slot::Chest(i) = address {
-            self.shared_slot(&actor.station, i, |s| *s)
+            self.shared_slot(&actor.station, actor.personal, &mut actor.ender, i, |s| *s)
         } else {
             self.slot(actor, address).copied()
         }
@@ -298,7 +301,10 @@ impl Life {
     // Called only after slot_value succeeded in this same gesture.
     fn set_slot(&mut self, actor: &mut Explorer, address: Slot, stack: Option<Stack>) {
         if let Slot::Chest(i) = address {
-            self.shared_slot(&actor.station, i, |s| *s = stack).unwrap()
+            self.shared_slot(&actor.station, actor.personal, &mut actor.ender, i, |s| {
+                *s = stack
+            })
+            .unwrap()
         } else {
             *self.slot(actor, address).unwrap() = stack
         }
@@ -484,6 +490,9 @@ impl Life {
                     targets.push(crate::stonecutting::INPUT)
                 }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
+                Station::HopperCart(id) if self.fleet.chest_boat_slots(id).is_some() => {
+                    targets.extend((0..27).map(Slot::Chest))
+                }
                 Station::Hopper(_) | Station::HopperCart(_) => {
                     targets.extend((0..5).map(Slot::Chest))
                 }

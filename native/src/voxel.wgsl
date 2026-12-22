@@ -558,7 +558,7 @@ fn copper(tile: u32) -> bool {
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
         || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
-        || (tile >= 1696u && tile <= 1706u);
+        || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u);
 }
 
 fn block_color(
@@ -639,6 +639,9 @@ fn block_color(
     } else if copper(tile) {
         let index = tile - 1480u;
         origin = vec2<i32>(i32(index % 16u) * 16, 1264 + i32(index / 16u) * 16);
+    } else if tile >= 1712u && tile < 1789u {
+        let index = tile - 1712u;
+        origin = vec2<i32>(i32(index % 16u) * 16, i32(textureDimensions(atlas).y) - 80 + i32(index / 16u) * 16);
     } else if tile >= 1696u && tile <= 1706u {
         origin = vec2<i32>(i32(tile - 1696u) * 16, 1296);
     } else if masonry(tile) {

@@ -45,11 +45,17 @@ impl Life {
             }
             Station::Chest(_) | Station::Hopper(_) | Station::HopperCart(_) => {
                 if let Slot::Chest(index) = slot {
-                    self.shared_slot(&actor.station, index, |dest| {
-                        let before = *dest;
-                        Pack::transfer_for(actor.item_set, &mut actor.pack.cursor, dest, right);
-                        actor.journal.withdrawn(before, *dest);
-                    });
+                    self.shared_slot(
+                        &actor.station,
+                        actor.personal,
+                        &mut actor.ender,
+                        index,
+                        |dest| {
+                            let before = *dest;
+                            Pack::transfer_for(actor.item_set, &mut actor.pack.cursor, dest, right);
+                            actor.journal.withdrawn(before, *dest);
+                        },
+                    );
                 } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
                     actor
                         .pack
@@ -133,9 +139,25 @@ impl Life {
                 return true;
             }
             match at(world, target).launch_id() {
-                54 => {
-                    if self.open_storage(world, target) {
+                54 | 239..=241 => {
+                    if player.is_some_and(|p| p.sneaking) && held.is_some() {
+                        return false;
+                    }
+                    let personal = at(world, target).launch_id() == 240;
+                    let accessible = if personal {
+                        self.accessible_halves(world, target).is_some()
+                    } else {
+                        self.open_storage(world, target)
+                    };
+                    if accessible {
+                        actor.personal = personal;
                         actor.station = Station::Chest(target);
+                        if at(world, target).launch_id() == 239 {
+                            actor.trap = self.halves(target);
+                            for p in actor.trap.into_iter().flatten() {
+                                self.machines.chest_viewer(p, true)
+                            }
+                        }
                     }
                     return true;
                 }
@@ -238,10 +260,10 @@ impl Life {
         p: Cell,
         shape: &rustcraft_voxel::shape::Shape,
     ) -> bool {
-        use rustcraft_voxel::{machines::PressureBody, vehicles::VehicleKind};
+        use rustcraft_voxel::machines::PressureBody;
         occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
             || self.fleet.views().any(|v| {
-                let body = if v.kind == VehicleKind::Boat {
+                let body = if v.kind.boat() {
                     PressureBody::Boat
                 } else {
                     PressureBody::Cart
@@ -363,7 +385,6 @@ impl Life {
             crate::placement::prepare(world, material, (target, position), aim.direction, local)
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
-            && (block != Block::Chest || Self::can_pair(world, position))
             && (!matches!(
                 block.launch_id(),
                 64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237
@@ -386,6 +407,9 @@ impl Life {
             && !expands_into_body(world, position, block)
             && self.change(world, position, block)
         {
+            if matches!(block.launch_id(), 54 | 239 | 241) && !player.is_some_and(|p| p.sneaking) {
+                self.join_chest(world, position, block);
+            }
             // A bed occupies both cells, but the caller consumes only one item.
             if let Some((head, pillow)) = block.bed_partner(position) {
                 self.change(world, head, pillow);

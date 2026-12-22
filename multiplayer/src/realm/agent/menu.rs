@@ -135,7 +135,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
                 "hopper"
             };
             for (i, item) in life
-                .storage_view(&actor.station)
+                .viewer_storage(actor)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
