@@ -458,8 +458,14 @@ pub struct Patch {
     /// Merge these cells into the column. First delivery includes all edits.
     pub cells: Vec<(u16, u16)>,
 }
+
+pub type Frame = ProtocolFrame<()>;
+type PersonalStorage = [Option<rustcraft_survival::Stack>; 27];
+
+/// Postcard is positional. A unit writes zero bytes for the original protocol.
+/// The chest extension already shipped with 27 slots just before the explorer.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct Frame {
+pub struct ProtocolFrame<P> {
     /// Sent alongside the base frame only after both ends opt in.
     #[serde(skip)]
     pub collections: Vec<rustcraft_survival::life::Collection>,
@@ -489,6 +495,7 @@ pub struct Frame {
     pub player: Player,
     pub peers: Vec<Peer>,
     pub patches: Vec<Patch>,
+    pub(crate) personal_storage: P,
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
     /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
@@ -507,30 +514,75 @@ pub struct Frame {
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
 }
 
-type VillageSnapshot = (
-    Frame,
+type VillageSnapshot<P> = (
+    ProtocolFrame<P>,
     Vec<rustcraft_survival::life::Collection>,
     Vec<rustcraft_survival::life::LeadView>,
     rustcraft_survival::life::recovery::VillageView,
 );
 
-type HorseSnapshot = (
-    (VillageSnapshot, bool),
+type HorseSnapshot<P> = (
+    (VillageSnapshot<P>, bool),
     rustcraft_survival::life::horses::HorseView,
 );
-type FishSnapshot = (HorseSnapshot, rustcraft_survival::life::schools::FishView);
-type QuarrySnapshot = (
-    FishSnapshot,
+type FishSnapshot<P> = (
+    HorseSnapshot<P>,
+    rustcraft_survival::life::schools::FishView,
+);
+type QuarrySnapshot<P> = (
+    FishSnapshot<P>,
     Vec<rustcraft_survival::life::villagers::MasonOrders>,
 );
 
-type ElixirSnapshot = (QuarrySnapshot, rustcraft_survival::life::ElixirView);
-type StandSnapshot = (ElixirSnapshot, rustcraft_survival::life::BrewingView);
-type GlowSnapshot = (InscriptionSnapshot, Vec<([i32; 3], [bool; 2])>);
-type InscriptionSnapshot = (
-    StandSnapshot,
+type ElixirSnapshot<P> = (QuarrySnapshot<P>, rustcraft_survival::life::ElixirView);
+type StandSnapshot<P> = (ElixirSnapshot<P>, rustcraft_survival::life::BrewingView);
+type GlowSnapshot<P> = (InscriptionSnapshot<P>, Vec<([i32; 3], [bool; 2])>);
+type InscriptionSnapshot<P> = (
+    StandSnapshot<P>,
     rustcraft_survival::furnishings::InscriptionView,
 );
+
+impl<P> ProtocolFrame<P> {
+    // Change only the negotiated prefix. Move the arrays and vectors intact.
+    fn with_storage<T>(self, personal_storage: T) -> ProtocolFrame<T> {
+        ProtocolFrame {
+            personal_storage,
+            collections: self.collections,
+            leads: self.leads,
+            village: self.village,
+            horses: self.horses,
+            fish: self.fish,
+            elixirs: self.elixirs,
+            brewing: self.brewing,
+            interaction: self.interaction,
+            mining_cell: self.mining_cell,
+            placement: self.placement,
+            field_actions: self.field_actions,
+            furnishings: self.furnishings,
+            encounter: self.encounter,
+            generator: self.generator,
+            chat: self.chat,
+            tick: self.tick,
+            player: self.player,
+            peers: self.peers,
+            patches: self.patches,
+            explorer: self.explorer,
+            entities: self.entities,
+            courting: self.courting,
+            clock: self.clock,
+            simulation_clock: self.simulation_clock,
+            blast_effects: self.blast_effects,
+            notes: self.notes,
+            devices: self.devices,
+            light: self.light,
+            furnace: self.furnace,
+            open_chests: self.open_chests,
+            chest: self.chest,
+            weather: self.weather,
+            lightning: self.lightning,
+        }
+    }
+}
 
 impl Frame {
     /// The item set belongs to this connection. It is omitted from the
@@ -540,23 +592,35 @@ impl Frame {
         self
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn chest_frame(self) -> ProtocolFrame<PersonalStorage> {
+        let storage = *self.explorer.ender_slots();
+        self.with_storage(storage)
+    }
+
     pub fn with_chests(
-        (snapshot, lids): (GlowSnapshot, Vec<rustcraft_survival::life::OpenChest>),
+        (snapshot, lids): (
+            GlowSnapshot<PersonalStorage>,
+            Vec<rustcraft_survival::life::OpenChest>,
+        ),
     ) -> Option<Self> {
-        let mut frame = Self::with_glow_ink(snapshot)?;
+        let mut frame = ProtocolFrame::with_glow_ink(snapshot)?;
         if lids.len() > MAX_PEERS + 1 || lids.len() > frame.peers.len() + 1 {
             return None;
         }
         frame.open_chests = lids;
-        Some(frame)
+        frame.explorer.restore_ender_slots(frame.personal_storage);
+        Some(frame.with_storage(()))
     }
+}
 
-    pub fn with_glow_ink((snapshot, glow): GlowSnapshot) -> Option<Self> {
+impl<P> ProtocolFrame<P> {
+    pub fn with_glow_ink((snapshot, glow): GlowSnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_inscriptions(snapshot)?;
         frame.furnishings.signs.receive_glow(glow).then_some(frame)
     }
 
-    pub fn with_inscriptions((snapshot, signs): InscriptionSnapshot) -> Option<Self> {
+    pub fn with_inscriptions((snapshot, signs): InscriptionSnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_stand(snapshot)?;
         if !frame
             .explorer
@@ -567,7 +631,7 @@ impl Frame {
         Some(frame)
     }
 
-    pub fn with_stand((snapshot, brewing): StandSnapshot) -> Option<Self> {
+    pub fn with_stand((snapshot, brewing): StandSnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_elixirs(snapshot)?;
         if !brewing.apply(
             &mut frame.explorer,
@@ -609,7 +673,7 @@ impl Frame {
         Some(frame)
     }
 
-    pub fn with_elixirs((snapshot, elixirs): ElixirSnapshot) -> Option<Self> {
+    pub fn with_elixirs((snapshot, elixirs): ElixirSnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_quarry(snapshot)?;
         if !elixirs.valid(&frame.entities, frame.peers.len(), frame.simulation_clock) {
             return None;
@@ -620,7 +684,7 @@ impl Frame {
         Some(frame)
     }
 
-    pub fn with_quarry((snapshot, orders): QuarrySnapshot) -> Option<Self> {
+    pub fn with_quarry((snapshot, orders): QuarrySnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_fish(snapshot)?;
         if orders.len() > rustcraft_survival::life::Life::VIEW_LIMIT
             || !orders.windows(2).all(|pair| pair[0].id < pair[1].id)
@@ -632,7 +696,7 @@ impl Frame {
         Some(frame)
     }
 
-    pub fn with_fish((snapshot, fish): FishSnapshot) -> Option<Self> {
+    pub fn with_fish((snapshot, fish): FishSnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_horses(snapshot)?;
         if !fish.valid(&frame.entities) {
             return None;
@@ -641,7 +705,7 @@ impl Frame {
         Some(frame)
     }
 
-    pub fn with_horses((snapshot, horses): HorseSnapshot) -> Option<Self> {
+    pub fn with_horses((snapshot, horses): HorseSnapshot<P>) -> Option<Self> {
         let mut frame = Self::with_emeralds(snapshot)?;
         if !horses.valid(&frame.entities, &frame.explorer, frame.peers.len()) {
             return None;
@@ -650,13 +714,13 @@ impl Frame {
         Some(frame)
     }
 
-    pub fn with_emeralds((snapshot, home): (VillageSnapshot, bool)) -> Option<Self> {
+    pub fn with_emeralds((snapshot, home): (VillageSnapshot<P>, bool)) -> Option<Self> {
         let mut frame = Self::with_village(snapshot)?;
         frame.explorer.journey.home_emeralds = home;
         (frame.explorer.journey.emerald_market(frame.generator) == home).then_some(frame)
     }
 
-    pub fn with_village((frame, events, leads, village): VillageSnapshot) -> Option<Self> {
+    pub fn with_village((frame, events, leads, village): VillageSnapshot<P>) -> Option<Self> {
         if !village.valid() {
             return None;
         }

@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 916);
+    assert_eq!(RECIPES.len(), 945);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -53,6 +53,10 @@ fn recipe_book_matches_player_actions() {
         (227, 12),
         (228, 5),
         (229, 5),
+        (239, 1),
+        (240, 1),
+        (241, 5),
+        (642, 1),
         (604, 1),
         (605, 3),
         (606, 1),
@@ -208,6 +212,17 @@ fn each_log_makes_four_matching_planks_without_mixing_inventory_stacks() {
 
 #[test]
 fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_output() {
+    // Boat species use separate item IDs. Bamboo makes a raft and
+    // neither nether wood has a boat. Mixed boards must stay in the grid.
+    fn boat_for(species: u16) -> Option<Stack> {
+        let id = match species {
+            0 => 333,
+            1..=9 => 631 + species,
+            12 => 641,
+            _ => return None,
+        };
+        Some(Stack::one(id))
+    }
     let mut uses = 0;
     let mut hives = 0;
     for recipe in RECIPES {
@@ -224,6 +239,10 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             assert_eq!((recipe.width, recipe.height), (3, 3));
             assert_eq!(recipe.inputs, [planks, honeycomb, planks].as_flattened());
         }
+        let boat = matches!(recipe.output.id, 333 | 632..=641);
+        if boat {
+            assert_eq!((recipe.width, recipe.height, boards), (3, 2, 5));
+        }
         // Exhaust the original three-species combinations and cover every
         // added species both on its own and mixed with each other species.
         let original = (0..3u16.pow(boards as u32)).map(|n| (n, None));
@@ -238,7 +257,9 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 }
                 let slot = i.checked_div(width).map_or(i, |row| row * 3 + i % width);
                 let material = if id == 5 {
-                    if matches!(
+                    if boat {
+                        assert_eq!(boat_for(meta as u16), Some(recipe.output));
+                    } else if matches!(
                         recipe.output.id,
                         138 | 141 | 85 | 107 | 96 | 323 | 324 | 72 | 206
                     ) {
@@ -255,13 +276,19 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 };
                 grid.slots[slot] = Some(stack(id, material, 1));
             }
-            if matches!(recipe.output.id, 85 | 107 | 96 | 323 | 324 | 72 | 206) {
+            if boat || matches!(recipe.output.id, 85 | 107 | 96 | 323 | 324 | 72 | 206) {
                 let mut materials = grid.slots.iter().flatten().filter(|s| s.id == 5);
                 let first = materials.next().unwrap().meta;
-                let expected = materials.all(|s| s.meta == first).then_some(Stack {
-                    meta: first,
-                    ..recipe.output
-                });
+                let expected = if !materials.all(|s| s.meta == first) {
+                    None
+                } else if boat {
+                    boat_for(first as u16)
+                } else {
+                    Some(Stack {
+                        meta: first,
+                        ..recipe.output
+                    })
+                };
                 let original = grid.slots;
                 assert_eq!(grid.collect(true, &mut Inventory::default()), expected);
                 assert_eq!(
@@ -300,5 +327,6 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
         }
     }
     assert_eq!(hives, 1);
-    assert_eq!(uses, 63 - 5 + 7 * 13 + 2 + hives);
+    // The original 152 layouts, ten additional boat types and the tripwire hook.
+    assert_eq!(uses, 152 + 10 + 1);
 }

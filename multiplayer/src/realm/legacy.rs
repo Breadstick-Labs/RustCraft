@@ -1428,3 +1428,37 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
     assert_eq!(count, 425 + 1024);
     Ok(())
 }
+
+#[test]
+fn personal_storage_stays_in_saves_and_only_in_negotiated_chest_frames() -> Result<()> {
+    use crate::wire::ProtocolFrame;
+    type Slots = [Option<Stack>; 27];
+
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let mut frame = realm.frame(&id, &mut Baseline::default())?;
+    let base = postcard::to_allocvec(&frame)?;
+    let mut slots = [None; 27];
+    slots[26] = Some(Stack::one(1));
+    frame.explorer.restore_ender_slots(slots);
+    let saved = serde_json::to_vec(&frame.explorer)?;
+    let loaded: Explorer = serde_json::from_slice(&saved)?;
+    assert_eq!(loaded.ender_slots(), &slots);
+    assert_eq!(postcard::to_allocvec(&frame)?, base);
+    let (legacy, rest) = postcard::take_from_bytes::<Frame>(&base)?;
+    assert!(rest.is_empty());
+    assert_eq!(legacy.explorer.ender_slots(), &[None; 27]);
+
+    let extended = postcard::to_allocvec(&frame.chest_frame())?;
+    assert_eq!(
+        extended.len(),
+        base.len() + postcard::to_allocvec(&slots)?.len()
+    );
+    let (owner, rest) = postcard::take_from_bytes::<ProtocolFrame<Slots>>(&extended)?;
+    assert!(rest.is_empty());
+    assert_eq!(owner.personal_storage, slots);
+    assert_eq!(owner.tick, legacy.tick);
+    Ok(())
+}
