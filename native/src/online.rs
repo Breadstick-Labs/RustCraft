@@ -219,6 +219,9 @@ pub struct Online {
     notice: String,
 }
 impl Online {
+    pub(crate) fn runtime(&self) -> &Runtime {
+        &self.rt
+    }
     pub fn new(folder: &Path) -> Self {
         let base = folder;
         Self {

@@ -112,6 +112,11 @@ impl Operators {
         self.permissions = next;
         Ok(())
     }
+    pub fn pending(&self, id: &Id) -> bool {
+        self.sessions
+            .get(id)
+            .is_some_and(|session| !session.messages.is_empty())
+    }
     pub fn drained(&mut self, id: &Id) -> Vec<String> {
         self.sessions
             .get_mut(id)

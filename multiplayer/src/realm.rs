@@ -41,6 +41,8 @@ mod glow_tests;
 mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod guests;
 #[cfg(test)]
 mod hopper_tests;
 #[cfg(test)]
@@ -390,27 +392,16 @@ impl<S> Simulation<S> {
                 (rgba.len() == crate::SKIN_BYTES).then(|| (Sha256::digest(&rgba).into(), rgba));
         }
     }
-    pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
-        let p = self.online.get(id).context("Unknown player")?;
-        let dim = self.explorers[id].journey.dimension;
-        let layer = &self.layers[&dim];
-        let c = center(&p.player);
-        let patches = baseline.patches(layer, dim, c);
-        let skins = &mut baseline.skins;
-        let observers = self
-            .online
-            .iter()
-            .filter(|(k, v)| {
-                *k != id
-                    && self.explorers[*k].journey.dimension == dim
-                    && nearby(center(&v.player), c)
-            })
-            .take(crate::MAX_PEERS);
-        let peers = observers
-            .clone()
+    fn peer_views<'a>(
+        &self,
+        observers: impl Iterator<Item = (&'a Id, &'a Connected)>,
+        time: u64,
+        skins: &mut [Option<[u8; 32]>; crate::MAX_PEERS],
+    ) -> Vec<Peer> {
+        observers
             .enumerate()
             .map(|(i, (key, v))| Peer {
-                gesture: self.explorers[key].interaction.gesture(layer.life.time),
+                gesture: self.explorers[key].interaction.gesture(time),
                 armor: self.explorers[key]
                     .gear
                     .armor
@@ -431,7 +422,44 @@ impl<S> Simulation<S> {
                 feet: v.player.feet,
                 yaw: v.player.yaw,
             })
-            .collect();
+            .collect()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn local_peers(&self, id: &Id, baseline: &mut Baseline) -> Vec<Peer> {
+        let c = center(&self.online[id].player);
+        let dim = self.explorers[id].journey.dimension;
+        let skins = &mut baseline.skins;
+        let observers = self
+            .online
+            .iter()
+            .filter(|(k, v)| {
+                *k != id
+                    && self.explorers[*k].journey.dimension == dim
+                    && nearby(center(&v.player), c)
+            })
+            .take(crate::MAX_PEERS);
+
+        self.peer_views(observers, self.layers[&dim].life.time, skins)
+    }
+
+    pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
+        let p = self.online.get(id).context("Unknown player")?;
+        let dim = self.explorers[id].journey.dimension;
+        let layer = &self.layers[&dim];
+        let c = center(&p.player);
+        let patches = baseline.patches(layer, dim, c);
+        let skins = &mut baseline.skins;
+        let observers = self
+            .online
+            .iter()
+            .filter(|(k, v)| {
+                *k != id
+                    && self.explorers[*k].journey.dimension == dim
+                    && nearby(center(&v.player), c)
+            })
+            .take(crate::MAX_PEERS);
+        let peers = self.peer_views(observers.clone(), layer.life.time, skins);
         let explorer = self
             .explorers
             .get(id)

@@ -128,11 +128,9 @@ impl<S> Simulation<S> {
                 .insert(*id);
         }
         for (&dim, layer) in &mut self.layers {
-            let ids: std::collections::BTreeSet<Id> =
-                members.get(&dim).cloned().unwrap_or_default();
-            if ids.is_empty() {
+            let Some(ids) = members.get(&dim) else {
                 continue;
-            }
+            };
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 p.input = p.pending.sample();
                 // Expire held controls, but keep simulating gravity between requests.
@@ -172,7 +170,7 @@ impl<S> Simulation<S> {
                     .control_carts(actor, &p.player, p.input.movement.map(f32::from));
             }
             if layer.life.rules.pvp {
-                crate::realm::pvp::melee(&mut self.online, &mut self.explorers, &ids, layer);
+                crate::realm::pvp::melee(&mut self.online, &mut self.explorers, ids, layer);
             }
             layer
                 .life
@@ -318,7 +316,7 @@ impl<S> Simulation<S> {
                     .iter_mut()
                     .filter_map(|(id, a)| ids.contains(id).then_some(a)),
             );
-            for id in &ids {
+            for id in ids {
                 let actor = self.explorers.get_mut(id).expect("connected explorer");
                 let player = &mut self.online.get_mut(id).unwrap().player;
                 if let Some(feet) = actor.take_wake_position() {

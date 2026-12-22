@@ -14,7 +14,7 @@ pub(super) fn enabled() -> bool {
     }
 }
 
-fn ticks(elapsed: &mut f32, dt: f32) -> u32 {
+pub(super) fn ticks(elapsed: &mut f32, dt: f32) -> u32 {
     let step = rustcraft_net::TICK_DURATION.as_secs_f32();
     *elapsed += dt.clamp(0., 0.1);
     let count = ((*elapsed + 1e-7) / step).floor() as u32;
@@ -48,7 +48,7 @@ impl Desktop {
         }
     }
 
-    fn embedded_tick(&mut self, ctx: &egui::Context) {
+    pub(super) fn embedded_tick(&mut self, ctx: &egui::Context) {
         let start = self.player.feet;
         let dim = self.explorer.journey.dimension;
         let before = input::locked(&self.explorer);

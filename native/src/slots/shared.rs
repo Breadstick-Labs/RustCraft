@@ -1,0 +1,335 @@
+//! Native-only upgrade. The legacy decoder requires top-level name and
+//! player fields. Nest them so it cannot silently discard the guest roster.
+use super::*;
+use rustcraft_net::Guests;
+use uuid::Uuid;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Sharing {
+    pub host_id: String,
+    pub guests: Guests,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope<I = Info, S = Sharing> {
+    version: u32,
+    slot: I,
+    sharing: S,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    #[serde(default)]
+    version: Option<u32>,
+    #[serde(default)]
+    checkpoint: Option<bool>,
+}
+
+fn header(bytes: &[u8]) -> io::Result<Header> {
+    let header = serde_json::from_slice::<Header>(bytes)?;
+    if header.version.is_some_and(|v| v != 1) {
+        return Err(io::Error::other("Unsupported shared world version"));
+    }
+    Ok(header)
+}
+
+impl Sharing {
+    pub(super) fn new(tick: u64) -> Self {
+        Self {
+            host_id: Uuid::new_v4().to_string(),
+            guests: Guests {
+                tick,
+                ..Default::default()
+            },
+        }
+    }
+
+    pub(super) fn validate(&self, info: &Info) -> io::Result<()> {
+        if Uuid::parse_str(&self.host_id)
+            .map(|id| id.to_string())
+            .ok()
+            .as_ref()
+            != Some(&self.host_id)
+        {
+            return Err(io::Error::other("Invalid host identity"));
+        }
+        self.guests
+            .validate(&info.explorer)
+            .map_err(io::Error::other)?;
+        for guest in &self.guests.records {
+            let dim = guest.explorer.journey.dimension;
+            if dim != info.explorer.journey.dimension && !info.other_life.contains_key(&dim) {
+                return Err(io::Error::other("Missing guest dimension"));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn decode(mut reader: impl io::Read) -> io::Result<Info> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    if header(&bytes)?.version.is_none() {
+        return Ok(serde_json::from_slice(&bytes)?);
+    }
+    let Envelope {
+        mut slot, sharing, ..
+    }: Envelope = serde_json::from_slice(&bytes)?;
+    sharing.validate(&slot)?;
+    slot.sharing = Some(Box::new(sharing));
+    Ok(slot)
+}
+
+pub(super) fn previous(bytes: &[u8]) -> io::Result<Option<bool>> {
+    let h = header(bytes)?;
+    if h.version.is_some() {
+        return Ok(decode(bytes)?.checkpoint);
+    }
+    Ok(h.checkpoint)
+}
+
+pub(super) fn publish(path: &Path, info: &Info) -> io::Result<()> {
+    if let Some(sharing) = info.sharing.as_deref() {
+        sharing.validate(info)?;
+        write_metadata(
+            path,
+            &Envelope {
+                version: 1,
+                slot: info,
+                sharing,
+            },
+        )
+    } else {
+        write_metadata(path, info)
+    }
+}
+
+pub(super) fn rename(path: &Path, name: &str) -> io::Result<()> {
+    let bytes = fs::read(path.join("player.json"))?;
+    let mut raw: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let slot = if header(&bytes)?.version.is_some() {
+        decode(&bytes[..])?;
+        &mut raw["slot"]
+    } else {
+        &mut raw
+    };
+    if !slot["name"].is_string() {
+        return Err(io::Error::other("Invalid world metadata"));
+    }
+    slot["name"] = name.into();
+    write_metadata(path, &raw)
+}
+
+impl Slot {
+    // Caller holds the only lock and has drained any pending save. Publish
+    // an independently openable private copy in the same worlds folder.
+    pub(crate) fn upgrade(&mut self, world: &World, tick: u64) -> io::Result<()> {
+        self.upgrade_with(world, tick, |backup| backup.commit())
+    }
+    fn upgrade_with(
+        &mut self,
+        world: &World,
+        tick: u64,
+        write_backup: impl FnOnce(&mut Save) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.info.sharing.is_some() {
+            return Ok(());
+        }
+        let sharing = Sharing::new(tick);
+        sharing.validate(&self.info)?;
+        self.save(world)?;
+        let folder = self
+            .path
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing world folder"))?;
+        let stage = tempfile::tempdir_in(&self.path)?;
+        let mut backup = self.snapshot(world);
+        backup.path = stage.path().to_owned();
+        backup.info.name = format!("{} (before sharing)", self.info.name);
+        write_backup(&mut backup)?;
+        {
+            let (verified, active) = Slot::open(backup.path.clone())?;
+            if verified.info.sharing.is_some()
+                || verified.parked.len() != self.parked.len()
+                || active.seed() != world.seed()
+                || active.generator() != world.generator()
+                || verified.info.explorer.owner != self.info.explorer.owner
+            {
+                return Err(io::Error::other("Could not verify pre-share backup"));
+            }
+            for (&dim, other) in &self.parked {
+                if !verified
+                    .parked
+                    .get(&dim)
+                    .is_some_and(|w| w.seed() == other.seed() && w.generator() == other.generator())
+                {
+                    return Err(io::Error::other("Could not verify backup dimension"));
+                }
+            }
+        }
+        fs::rename(stage.path(), folder.join(Uuid::new_v4().to_string()))?;
+        let mut upgraded = self.snapshot(world);
+        upgraded.info.sharing = Some(Box::new(sharing));
+        upgraded.commit()?;
+        self.info.sharing = upgraded.info.sharing;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_net::Guest;
+    use rustcraft_survival::Stack;
+    use rustcraft_voxel::Block;
+
+    fn legacy_slot(root: &Path) -> io::Result<(Slot, World)> {
+        let (mut slot, mut world) = Slot::create(root, "Home".into(), 74)?;
+        slot.info.explorer.owner = 37;
+        slot.info.explorer.pack.items.belt[5] = Some(Stack::one(264));
+        world.set(-17, 91, 0, Block::Stone);
+        for dim in [Dimension::Nether, Dimension::End] {
+            let mut w = World::with_generator(world.seed(), dim.generator_for(world.generator()));
+            w.set(-17, 91, 0, Block::Glass);
+            slot.parked.insert(dim, w);
+            slot.info.other_life.insert(dim, Default::default());
+        }
+        slot.save(&world)?;
+        Ok((slot, world))
+    }
+
+    #[test]
+    fn upgrade_round_trips_three_layers_guests_bans_and_separate_private_backup() -> io::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let (mut slot, world) = legacy_slot(dir.path())?;
+        let source = slot.path.clone();
+        let index = source.join("player.json");
+        let old = fs::read(&index)?;
+        assert!(serde_json::from_slice::<Info>(&old).is_ok());
+        assert!(header(&old)?.version.is_none());
+        slot.upgrade(&world, 162)?;
+        assert!(Slot::open(source.clone()).is_err());
+        let mut explorer = slot.info.explorer.clone();
+        explorer.owner = 38;
+        explorer.journey.dimension = Dimension::End;
+        explorer.pack.items.belt[5] = Some(Stack::one(17));
+        let shared = slot.info.sharing.as_mut().unwrap();
+        shared.guests.records.push(Guest {
+            key: [4; 32],
+            player: slot.info.player,
+            explorer,
+        });
+        shared.guests.banned.insert([8; 32]);
+        let original_id = shared.host_id.clone();
+        slot.save(&world)?;
+        drop(slot);
+        let upgraded = fs::read(&index)?;
+        assert!(serde_json::from_slice::<Info>(&upgraded).is_err());
+        assert_eq!(header(&upgraded)?.version, Some(1));
+        Slot::rename(&source, "Renamed")?;
+        let entries = list(dir.path())?;
+        assert_eq!(entries.len(), 2);
+        let backup = entries
+            .iter()
+            .find(|(_, i)| i.name == "Home (before sharing)")
+            .unwrap();
+        let (mut before, mut active) = Slot::open(backup.0.clone())?;
+        assert!(before.info.sharing.is_none());
+        assert_eq!(before.info.explorer.owner, 37);
+        assert_eq!(
+            before.info.explorer.pack.items.belt[5],
+            Some(Stack::one(264))
+        );
+        assert_eq!(active.get(-17, 91, 0), Block::Stone);
+        assert_eq!(before.parked.len(), 2);
+        for other in before.parked.values_mut() {
+            assert_eq!(other.get(-17, 91, 0), Block::Glass);
+        }
+        let (mut reopened, world) = Slot::open(source.clone())?;
+        assert_eq!(reopened.info.name, "Renamed");
+        let plan = reopened.plan_copy(&profile_folder(dir.path()), "Copy")?;
+        reopened.save_as(&world, plan)?;
+        let path = reopened.path.clone();
+        drop(reopened);
+        let (copy, _) = Slot::open(path)?;
+        let copied = copy.info.sharing.unwrap();
+        assert_ne!(original_id, copied.host_id);
+        assert!(copied.guests.banned.contains(&[8; 32]));
+        assert_eq!(copied.guests.tick, 162);
+        let guest = &copied.guests.records[0];
+        assert_eq!((guest.key, guest.explorer.owner), ([4; 32], 38));
+        assert_eq!(guest.explorer.pack.items.belt[5], Some(Stack::one(17)));
+        let (original, _) = Slot::open(source)?;
+        assert_eq!(original.info.sharing.unwrap().host_id, original_id);
+        Ok(())
+    }
+
+    #[test]
+    fn disk_full_or_unreadable_backup_prevents_upgrade_and_retry_is_safe() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (mut slot, world) = legacy_slot(dir.path())?;
+        for write in [false, true] {
+            assert!(
+                slot.upgrade_with(&world, 20, |_| if write {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::StorageFull.into())
+                })
+                .is_err()
+            );
+            assert!(slot.info.sharing.is_none());
+            assert_eq!(list(dir.path())?.len(), 1);
+            assert!(
+                decode(File::open(slot.path.join("player.json"))?)?
+                    .sharing
+                    .is_none()
+            );
+        }
+        slot.upgrade(&world, 21)?;
+        assert_eq!(list(dir.path())?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_stages_never_publish_and_unknown_versions_are_read_only() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (mut slot, mut world) = legacy_slot(dir.path())?;
+        slot.upgrade(&world, 22)?;
+        let path = slot.path.clone();
+        let index = path.join("player.json");
+        let committed = fs::read(&index)?;
+        world.set(-17, 91, 0, Block::Glass);
+        slot.info.explorer.pack.items.belt[5] = None;
+        for stop in 0..4 {
+            let mut writes = 0;
+            let err = slot
+                .snapshot(&world)
+                .commit_with(|| {
+                    if writes == stop {
+                        return Err(io::ErrorKind::StorageFull.into());
+                    }
+                    writes += 1;
+                    Ok(())
+                })
+                .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::StorageFull);
+            assert_eq!(fs::read(&index)?, committed);
+        }
+        drop(slot);
+        let (slot, mut restored) = Slot::open(path.clone())?;
+        assert_eq!(restored.get(-17, 91, 0), Block::Stone);
+        assert_eq!(slot.info.explorer.pack.items.belt[5], Some(Stack::one(264)));
+        let mut future: serde_json::Value = serde_json::from_slice(&committed)?;
+        future["version"] = 99.into();
+        let future = serde_json::to_vec(&future)?;
+        fs::write(&index, &future)?;
+        assert!(slot.save(&restored).is_err());
+        drop(slot);
+        assert!(Slot::rename(&path, "New").is_err());
+        assert!(Slot::open(path).is_err());
+        assert_eq!(fs::read(index)?, future);
+        Ok(())
+    }
+}

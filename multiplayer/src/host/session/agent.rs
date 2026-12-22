@@ -8,14 +8,14 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{
-    sync::{Mutex, watch},
+    sync::{RwLock, watch},
     time,
 };
 
 pub(super) async fn serve(
     conn: &quinn::Connection,
     session: &watch::Sender<()>,
-    state: &Mutex<GameHost>,
+    state: &RwLock<GameHost>,
     id: Id,
     tick: &mut watch::Receiver<u64>,
     tx: &mut quinn::SendStream,
@@ -42,7 +42,7 @@ pub(super) async fn serve(
 
 async fn play(
     session: &watch::Sender<()>,
-    state: &Mutex<GameHost>,
+    state: &RwLock<GameHost>,
     id: Id,
     tick: &mut watch::Receiver<u64>,
     action: &Action,
@@ -51,7 +51,7 @@ async fn play(
     // Each sample is consumed once. Some held actions also need a release tick.
     for n in 0..=action.ticks() {
         {
-            let mut host = state.lock().await;
+            let mut host = state.write().await;
             ensure!(host.active(&id, session), "Session ended");
             if !host.realm.agent_input(&id, action, n)? {
                 break;
@@ -63,7 +63,7 @@ async fn play(
         }
         tick.changed().await.context("World stopped")?;
     }
-    let mut host = state.lock().await;
+    let mut host = state.write().await;
     ensure!(host.active(&id, session), "Session ended");
     let mut view = host.realm.agent_view(&id, action)?;
     view["chat"] = json!(host.take_chat(&id));

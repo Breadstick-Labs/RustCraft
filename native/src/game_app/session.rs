@@ -132,6 +132,15 @@ impl Desktop {
         } else {
             None
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(driver) = &mut self.embedded
+            && let Some(shared) = &slot.info.sharing
+            && let Err(e) = driver.restore_guests(&self.explorer, &shared.guests)
+        {
+            self.error = e.to_string();
+            self.embedded = None;
+            return;
+        }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.journal.seen_goals = self.explorer.journal.bits();
         self.confirm_delete = false;
@@ -183,8 +192,15 @@ impl Desktop {
         );
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn update_slot(&mut self) {
         if let Some(slot) = &mut self.slot {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(driver) = &self.embedded
+                && let Some(shared) = &mut slot.info.sharing
+            {
+                driver.checkpoint_guests(&mut shared.guests);
+            }
             slot.info.player = self.player;
             slot.info.life = self.life.clone();
             slot.info.explorer = self.explorer.clone();
@@ -195,9 +211,14 @@ impl Desktop {
         if self.saves.worker.is_some() {
             return;
         }
-        self.update_slot();
         if let Some(slot) = self.slot.as_ref() {
-            let save = slot.snapshot(&self.world);
+            let save = slot.live_snapshot(
+                &self.world,
+                self.player,
+                &self.life,
+                &self.explorer,
+                self.embedded.as_deref(),
+            );
             #[cfg(target_arch = "wasm32")]
             let worker = save.write();
             #[cfg(not(target_arch = "wasm32"))]
@@ -250,7 +271,13 @@ impl Desktop {
         #[cfg(not(target_arch = "wasm32"))]
         let ready = self.saves.worker.as_ref().is_some_and(|j| j.is_finished());
         if ready && !self.finish_save() {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.detach_guests();
             self.pause(ctx);
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sharing() {
             return;
         }
         if self

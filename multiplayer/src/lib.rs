@@ -15,6 +15,8 @@ mod operators;
 mod realm;
 #[cfg(not(target_arch = "wasm32"))]
 pub use realm::checkpoint::backup::{backup_world, restore_world};
+#[cfg(not(target_arch = "wasm32"))]
+pub use realm::guests::{Guest, Guests};
 pub use realm::{
     Simulation,
     embedded::{Embedded, SlotState},

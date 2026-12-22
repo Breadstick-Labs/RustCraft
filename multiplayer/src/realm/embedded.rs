@@ -6,7 +6,13 @@ use super::simulation::Tick;
 use super::*;
 use std::mem::swap;
 
-pub struct Embedded(LocalSession);
+pub struct Embedded {
+    pub(super) local: LocalSession,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) banned: std::collections::BTreeSet<Id>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) sharing: Option<crate::host::sharing::Sharing>,
+}
 
 /// The sole set of mutable save data. No terrain serialization, cloning
 /// of worlds, or second writer on the local path.
@@ -43,7 +49,13 @@ impl SlotState<'_> {
         }
         let mut placeholder = Explorer::default();
         placeholder.mode = self.explorer.mode;
-        Ok(Embedded(LocalSession::new(sim, *self.player, placeholder)?))
+        Ok(Embedded {
+            local: LocalSession::new(sim, *self.player, placeholder)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            banned: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            sharing: None,
+        })
     }
 
     fn exchange(&mut self, sim: &mut Simulation, active: Dimension) {
@@ -60,11 +72,43 @@ impl SlotState<'_> {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn stop_sharing(&mut self, driver: &mut Embedded) {
+        if let Some(mut share) = driver.sharing.take() {
+            let active = self.explorer.journey.dimension;
+            let sim = &mut driver.local.simulation;
+            self.exchange(sim, active);
+            share.close(sim);
+            self.exchange(sim, active);
+        }
+    }
+
     pub fn advance(&mut self, driver: &mut Embedded) -> Tick {
         let active = self.explorer.journey.dimension;
-        let sim = &mut driver.0.simulation;
+        let sim = &mut driver.local.simulation;
         self.exchange(sim, active);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(share) = &mut driver.sharing {
+            share.prepare(sim, &driver.banned);
+        }
         let tick = sim.advance_with_stream(Some(active));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(share) = &mut driver.sharing {
+            share.finish(sim, &OWNER);
+            // A guest can be the first to enter another dimension. Adopt its
+            // live data before the next snapshot, even if the owner stays put.
+            for actor in sim.explorers.values() {
+                let dim = actor.journey.dimension;
+                if dim != active && !self.parked.contains_key(&dim) {
+                    let layer = sim.layers.get_mut(&dim).unwrap();
+                    self.parked.insert(
+                        dim,
+                        World::with_generator(layer.world.seed(), layer.world.generator()),
+                    );
+                    self.other_life.insert(dim, Life::default());
+                }
+            }
+        }
         self.exchange(sim, active);
         let dest = self.explorer.journey.dimension;
         if dest != active {
@@ -94,10 +138,10 @@ impl Embedded {
         id == OWNER
     }
     pub fn submit(&mut self, input: Input) -> Result<u64> {
-        self.0.submit(input)
+        self.local.submit(input)
     }
     pub fn suspend(&mut self) {
-        self.0.suspend();
+        self.local.suspend();
     }
 }
 

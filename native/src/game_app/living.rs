@@ -320,7 +320,15 @@ impl Desktop {
             previous,
             &self.life.collections(&self.explorer, self.player.feet),
         );
-        self.action_sounds(previous, &[], true);
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut peers = self
+            .embedded
+            .as_mut()
+            .map(|driver| driver.take_peers())
+            .unwrap_or_default();
+        #[cfg(target_arch = "wasm32")]
+        let mut peers = Vec::new();
+        self.action_sounds(previous, &peers, true);
         if self.gameplay_audio() {
             self.audio.brewing(
                 &self.life.brewing_view(&self.explorer, self.player.feet),
@@ -340,11 +348,11 @@ impl Desktop {
             );
         }
         self.mining_feedback(self.explorer.mining_cell());
-        let avatar = self.self_avatar();
+        peers.extend(self.self_avatar());
 
         let entities = self.life.visible(p);
         self.wildlife_sounds(&entities);
-        self.upload_actors(avatar.as_slice(), &entities);
+        self.upload_actors(&peers, &entities);
         self.saves.dirty = true;
     }
 }

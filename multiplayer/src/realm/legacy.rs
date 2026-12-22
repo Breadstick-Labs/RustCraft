@@ -219,18 +219,30 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl Realm {
+impl<S> Simulation<S> {
     pub(crate) fn check_legacy(&self, id: &Id, items: ItemSet) -> Result<()> {
         ensure!(
-            items != ItemSet::Original || !self.settings().generator.has_emeralds(),
+            items != ItemSet::Original
+                || !self.layers[&Dimension::Overworld]
+                    .world
+                    .generator()
+                    .has_emeralds(),
             "Update RustCraft to join. This world requires emerald support."
         );
         ensure!(
-            !self.settings().generator.has_mason_houses() || items.allows(Stack::one(149)),
+            !self.layers[&Dimension::Overworld]
+                .world
+                .generator()
+                .has_mason_houses()
+                || items.allows(Stack::one(149)),
             "Update RustCraft to join. This world requires stonecutter support."
         );
         ensure!(
-            items.supports_timber() || !self.settings().generator.has_woodlands(),
+            items.supports_timber()
+                || !self.layers[&Dimension::Overworld]
+                    .world
+                    .generator()
+                    .has_woodlands(),
             "Update RustCraft to join. This world requires woodland support."
         );
         // A fence cannot represent a wall's wider center, lowered gates
@@ -317,6 +329,12 @@ impl Realm {
             "Update RustCraft to join. Your saved inventory includes newer items."
         );
         Ok(())
+    }
+
+    pub(crate) fn placement_warning(&self, id: &Id) -> bool {
+        self.online
+            .get(id)
+            .is_some_and(|p| p.placement_warning.is_some())
     }
 
     pub(crate) fn take_placement_warning(&mut self, id: &Id) -> Option<&'static str> {

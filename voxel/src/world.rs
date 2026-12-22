@@ -301,6 +301,28 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_snapshot_detaches_the_index_once_and_only_changed_columns() {
+        let mut world = World::new(75);
+        world.set(0, 119, 0, Block::Glass);
+        world.set(-1, 119, 0, Block::Glass);
+        let frozen = world.snapshot();
+        let mut before = Vec::new();
+        frozen.write_to(&mut before).unwrap();
+        let original = Arc::as_ptr(&world.edits);
+        let neighbor = ChunkPos::at(-1, 0);
+        let column = Arc::as_ptr(&world.edits[&neighbor]);
+        world.set(0, 119, 0, Block::Stone);
+        let detached = Arc::as_ptr(&world.edits);
+        assert_ne!(original, detached);
+        world.set(1, 119, 0, Block::Stone);
+        assert_eq!(detached, Arc::as_ptr(&world.edits));
+        assert_eq!(column, Arc::as_ptr(&world.edits[&neighbor]));
+        let mut after = Vec::new();
+        frozen.write_to(&mut after).unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
     fn open_sky_can_skip_a_light_solve_but_shade_and_emitters_still_count() {
         let mut w = World::new(9472);
         let p = [-1, 119, 16];
