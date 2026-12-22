@@ -244,6 +244,16 @@ fn selected_vehicle_references_are_verified_on_the_receiving_peer() -> Result<()
     assert!(decode(&f)?.is_none());
     f.chest.as_mut().unwrap()[4] = None;
     assert!(decode(&f)?.is_some());
+
+    // A chest boat uses the same vehicle window with a different slot count.
+    let mut boat = decode(&f)?.unwrap();
+    boat.entities[i].body =
+        Body::Vehicle(rustcraft_voxel::vehicles::VehicleKind::ChestBoat(621), 0.);
+    assert!(decode(&boat)?.is_none());
+    boat.chest = Some(vec![None; 27]);
+    assert!(decode(&boat)?.is_some());
+    boat.entities[i].at[0] += 7.;
+    assert!(decode(&boat)?.is_none());
     f.legacy_view(crate::wire::item_set(GARDEN_PROTOCOL), &mut false);
     assert_eq!(cart_visible(&f, cart), Some(342));
     assert_eq!(f.explorer.station, Station::Closed);

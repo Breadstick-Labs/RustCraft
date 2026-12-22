@@ -21,6 +21,7 @@ pub(super) struct RemoteView {
     action_clock: Option<u64>,
     pub offset: Vec3,
     pub furnace: Option<Furnace>,
+    pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
     pub courting: Vec<u64>,
@@ -447,6 +448,7 @@ impl Desktop {
         );
         self.remote.mining_cell = frame.mining_cell;
         self.remote.furnace = frame.furnace;
+        self.remote.open_chests = frame.open_chests;
         self.remote.chest = frame.chest;
         self.remote.light = frame.light;
         for (cell @ [x, y, z], before) in swings {

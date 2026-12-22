@@ -63,6 +63,13 @@ pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
 
+/// Public lid state, independent of the private inventory contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OpenChest {
+    Block(Cell),
+    Vehicle(u64),
+}
+
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Station {
     #[default]
@@ -146,6 +153,8 @@ pub struct Explorer {
     personal: bool,
     #[serde(skip)]
     trap: [Option<Cell>; 2],
+    #[serde(skip)]
+    cart_lid: Option<(u64, u64)>,
     /// Unsupported pickups remain in the world for a compatible player.
     /// Recomputed per connection. Never inherited by a save or another client.
     #[serde(skip)]
@@ -864,7 +873,7 @@ impl Life {
         // vehicles must not evict it before an inspecting peer can verify it.
         let priority = |e: &Entity| {
             let selected = matches!(station, Station::HopperCart(id) if *id == e.id)
-                && matches!(e.body, Body::Vehicle(k, _) if k.hopper());
+                && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots());
             (!selected, self.view_priority(feet, e))
         };
         let mut stream = self.view_candidates(feet);

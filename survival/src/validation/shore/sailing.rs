@@ -266,6 +266,10 @@ fn chest_boats_launch_board_and_retain_cargo_through_reload() {
         p.sneaking = true;
         use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
         assert_eq!(l.viewer_storage(&a).unwrap().len(), 27);
+        assert_eq!(
+            l.open_chest(&a),
+            Some(crate::life::OpenChest::Vehicle(v.id))
+        );
         a.pack.cursor = Some(Stack::one(264));
         use_item(
             &mut w,
@@ -276,6 +280,7 @@ fn chest_boats_launch_board_and_retain_cargo_through_reload() {
         );
         assert!(a.pack.cursor.is_none());
         l.close(&mut a, p.feet);
+        assert_eq!(l.open_chest(&a), None);
         p.sneaking = false;
         assert!(
             use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use))

@@ -10,6 +10,7 @@ struct View {
     box_min: vec4<f32>,    // world bounds, or local XZ for a sign
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
+    lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -367,6 +368,24 @@ fn column(
     let tile = (material & 511u) | ((material & 512u) << 9u)
         | ((material & 0x3000u) << 18u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
+    // Rotate about the lower rear edge of the lid. Keep the unposed position for
+    // texture projection so the grain and clasp stay fixed to the lid.
+    if (material & 0x8000u) != 0u {
+        for (var i = 0u; i < 64u; i += 2u) {
+            let center = camera.lids[i];
+            if center.w == 0. { break; }
+            let hinge = camera.lids[i + 1u];
+            let rel = pos - center.xyz;
+            let depth = dot(rel.xz, hinge.xy);
+            let lateral = dot(rel.xz, vec2(-hinge.y, hinge.x));
+            if abs(rel.y) < 0.5 && abs(depth) < 0.5 && abs(lateral) < center.w {
+                let arm = vec2(depth + 0.4375, rel.y);
+                let delta = arm * (hinge.w - 1.) + vec2(-arm.y, arm.x) * hinge.z;
+                out.clip = project_world(pos + vec3(hinge.x * delta.x, delta.y, hinge.y * delta.x));
+                break;
+            }
+        }
+    }
     out.ambient = 1. - 0.115 * f32(shade);
     return out;
 }
