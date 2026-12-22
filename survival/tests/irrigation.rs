@@ -1290,34 +1290,77 @@ fn a_sticky_stroke_rechecks_corner_faces_and_drops_only_the_unseated_button() {
 #[test]
 fn placing_a_dry_rail_or_coral_restarts_only_the_blocked_outlet() {
     use Block::*;
+    check_placed_outlets(&[Stone, Rail, DeadTubeCoral, DeadBrainCoralFan, Torch]);
+}
+
+#[test]
+fn pressure_plates_signs_ladders_and_reeds_hold_back_a_pending_wave() {
+    use Block::*;
+    check_placed_outlets(&[
+        StonePlate,
+        WoodPlate,
+        SprucePressurePlate,
+        PolishedBlackstonePressurePlate,
+        LightWeightedPressurePlate,
+        HeavyWeightedPressurePlate,
+        StandingSign,
+        WallSign,
+        Ladder,
+        SugarCane,
+        Sunreed,
+        MangrovePropagule,
+        SmallDripleaf,
+        CopperTorch,
+    ]);
+}
+
+fn check_placed_outlets(blocks: &[Block]) {
+    use Block::*;
     let mut arrivals = Vec::new();
-    for block in [Stone, Rail, DeadTubeCoral, DeadBrainCoralFan, Torch] {
+    for &block in blocks {
         for reopen in [false, true] {
             let (mut w, mut life) = channel();
             let mut builder = Explorer::default();
+            if block == SugarCane {
+                w.set(16, 109, 0, Dirt);
+                w.set(16, 109, 1, Water);
+            } else if matches!(block, MangrovePropagule | SmallDripleaf) {
+                w.set(16, 109, 0, Clay);
+            }
             assert!(life.change(&mut w, [15, 110, 0], Water));
             advance(&mut life, &mut w, 2);
-            // Both outlets have a wave due at 5. Place on the floor across
-            // the chunk edge, leaving the opposite outlet undisturbed.
+            // Both outlets have a wave due at 5. Place across the chunk
+            // edge, leaving the opposite outlet undisturbed.
+            let target = if matches!(block, Ladder | WallSign) {
+                [16.5, 110.5, -0.1]
+            } else {
+                [16.5, 110., 0.5]
+            };
             builder.pack.items.belt[0] = Some(rustcraft_survival::placement::pick(block).unwrap());
             use_at(
                 &mut w,
                 &mut life,
                 &mut builder,
                 [16.5, 111., 1.5],
-                [16.5, 110., 0.5],
+                target,
                 0,
             );
             assert_eq!(builder.pack.items.belt[0], None, "{block:?}");
-            assert_eq!(w.get(16, 110, 0), block);
+            let placed = w.get(16, 110, 0);
+            if matches!(block, Ladder | WallSign | StandingSign | SmallDripleaf) {
+                assert_eq!(placed.launch_id(), block.launch_id(), "{block:?}");
+                assert!(!placed.is_waterlogged());
+            } else {
+                assert_eq!(placed, block);
+            }
             advance(&mut life, &mut w, 1);
-            assert_eq!(w.get(16, 110, 0), block);
+            assert_eq!(w.get(16, 110, 0), placed);
             if reopen {
                 assert!(life.change(&mut w, [16, 110, 0], Air));
             }
             // A torch washes away. It never obstructed the first wave.
             let due = match (block, reopen) {
-                (Torch, _) => Some(5),
+                (Torch | CopperTorch, _) => Some(5),
                 (_, true) => Some(8),
                 (_, false) => None,
             };
@@ -1329,7 +1372,7 @@ fn placing_a_dry_rail_or_coral_restarts_only_the_blocked_outlet() {
                 if outlet.is_water() {
                     first.get_or_insert(life.time);
                 } else {
-                    assert_eq!(outlet, if reopen { Air } else { block });
+                    assert_eq!(outlet, if reopen { Air } else { placed });
                 }
             }
             if first != due {
@@ -1340,5 +1383,134 @@ fn placing_a_dry_rail_or_coral_restarts_only_the_blocked_outlet() {
     assert!(
         arrivals.is_empty(),
         "block, reopen, arrival, due {arrivals:?}"
+    );
+}
+
+#[test]
+fn mining_a_plate_on_the_last_tick_before_a_wave_restarts_the_delay() {
+    use Block::*;
+    use rustcraft_survival::placement::{pick, target};
+    use rustcraft_voxel::player::Player;
+
+    let outlet = [16, 110, 0];
+    let mut failures = Vec::new();
+    for (plate, tool) in [
+        (StonePlate, 278),
+        (LightWeightedPressurePlate, 278),
+        (HeavyWeightedPressurePlate, 278),
+        (PolishedBlackstonePressurePlate, 278),
+        (WoodPlate, 279),
+        (SprucePressurePlate, 279),
+    ] {
+        // A late removal leaves the plate intact across the original
+        // deadline. Its ordinary refill checks the control path first.
+        for first_swing in [6_u64, 3] {
+            let (mut w, mut life) = channel();
+            let mut actor = Explorer::default();
+            let mut player = Player::in_world(&w);
+            player.relocate([16.5, 111., 1.5]);
+            player.slot = 0;
+            let item = pick(plate).unwrap();
+            let tool_stack = Stack::one(tool);
+            actor.pack.items.belt[0] = Some(item);
+            actor.pack.items.belt[1] = Some(tool_stack);
+            assert!(life.machines.is_empty());
+            // This is the only host-injected change. Both placement
+            // and removal below go through the ordinary player actions.
+            assert!(life.change(&mut w, [15, 110, 0], Water));
+            let _ = life.take_changes();
+            let removed_at = first_swing + 1;
+            let due = removed_at + 5;
+            let mut first = None;
+            for tick in 1..=due + 1 {
+                player.step(&mut w, Default::default(), false, 0.05);
+                assert!(player.grounded(), "{plate:?} t{tick}");
+                let _ = life.tick_players(&mut w, [(&actor, &player)]);
+                assert_eq!(life.time, tick);
+                assert_eq!(w.get(14, 110, 0).is_water(), tick >= 5, "{plate:?} t{tick}");
+                if tick == 2 || tick == first_swing || tick == removed_at {
+                    let mining = tick != 2;
+                    player.slot = usize::from(mining);
+                    let [x, y, z] = player.eye().to_array();
+                    let (dx, dy, dz) = (16.5 - x, 110. - y, 0.5 - z);
+                    player.yaw = dx.atan2(-dz);
+                    player.pitch = dy.atan2(dx.hypot(dz));
+                    let hand = actor.pack.items.belt[player.slot];
+                    let ray = target(&mut w, &player, hand).expect("channel in reach");
+                    if mining {
+                        assert_eq!(ray.hit.0, outlet, "{plate:?} t{tick}");
+                        assert_eq!(hand, Some(tool_stack));
+                    } else {
+                        assert_eq!(ray.destination, outlet);
+                        assert_eq!(hand, Some(item));
+                    }
+                    let aim = Aim {
+                        feet: player.feet,
+                        direction: player.forward().into(),
+                        slot: player.slot,
+                        hit: Some(ray.hit),
+                        can_place: ray.clear_of(&player),
+                    };
+                    let cmd = if mining {
+                        (tick == first_swing).then_some(Command::Attack)
+                    } else {
+                        Some(Command::Use)
+                    };
+                    let action = life.act_from(&mut w, &mut actor, aim, mining, cmd, Some(&player));
+                    if tick == first_swing {
+                        assert_eq!(action.changed, None);
+                        assert_eq!(actor.mining_cell(), Some(outlet));
+                        assert!(actor.progress > 0. && actor.progress < 1.);
+                    } else {
+                        assert_eq!(action.changed, Some(outlet), "{plate:?} t{tick}");
+                    }
+                    assert_eq!(actor.pack.items.belt[0], None);
+                    if tick == removed_at {
+                        assert_eq!(actor.mining_cell(), None);
+                        assert_eq!(actor.journal.mined.get(&plate.launch_id()), Some(&1));
+                        assert_eq!(
+                            actor.pack.items.belt[1],
+                            Some(Stack {
+                                meta: 1,
+                                ..tool_stack
+                            })
+                        );
+                        let loose: Vec<_> = life
+                            .entities
+                            .iter()
+                            .filter_map(|e| match e.body {
+                                Body::Drop(s) => Some(s),
+                                _ => None,
+                            })
+                            .collect();
+                        assert_eq!(loose, [item]);
+                    }
+                }
+                let _ = life.take_changes();
+                let seen = w.get(16, 110, 0);
+                if (2..removed_at).contains(&tick) {
+                    assert_eq!(seen, plate, "{plate:?} t{tick}");
+                    assert!(!life.machines.is_empty());
+                    assert_eq!(life.machines.signal(outlet), 0);
+                } else {
+                    assert!(life.machines.is_empty(), "{plate:?} t{tick}");
+                    if seen.is_water() {
+                        assert!(tick > removed_at);
+                        first.get_or_insert(tick);
+                    } else {
+                        assert_eq!(seen, Air, "{plate:?} t{tick}");
+                    }
+                }
+            }
+            if first_swing == 6 {
+                assert_eq!(first, Some(12), "late {plate:?}");
+            } else if first != Some(due) {
+                failures.push((plate, removed_at, first, due));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "mined plate, removed, arrival, due {failures:?}"
     );
 }

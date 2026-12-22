@@ -359,8 +359,11 @@ impl Life {
         } else {
             [0.5; 3]
         };
+        // Pistons extend toward the placer. Pass the same physical direction
+        // to terrain and circuit registration, including on a steep diagonal.
+        let direction = crate::placement::placement_direction(material, aim.direction);
         if let Some((block, support)) =
-            crate::placement::prepare(world, material, (target, position), aim.direction, local)
+            crate::placement::prepare(world, material, (target, position), direction, local)
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
@@ -405,7 +408,7 @@ impl Life {
             if block == Block::Pumpkin {
                 self.construct_golem(world, position);
             }
-            self.machines.edit(world, position, aim.direction, support);
+            self.machines.edit(world, position, direction, support);
             if block.circuit_id() == 50 {
                 self.torches.insert(position);
             }

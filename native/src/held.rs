@@ -674,7 +674,7 @@ mod tests {
     #[test]
     fn held_models_keep_volume_and_stay_in_front_of_the_camera() {
         for id in [
-            0, 1, 35, 44, 53, 261, 267, 270, 278, 279, 260, 264, 346, 359, 373,
+            0, 1, 29, 33, 34, 36, 35, 44, 53, 261, 267, 270, 278, 279, 260, 264, 346, 359, 373,
         ] {
             for swing in [0., 0.25, 0.5, 0.75, 1.] {
                 let mesh = model((id != 0).then_some(Stack::one(id)), swing, 1.);

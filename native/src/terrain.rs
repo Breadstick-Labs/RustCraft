@@ -1654,6 +1654,32 @@ mod tests {
     }
 
     #[test]
+    fn piston_head_mesh_has_a_full_outer_plate_and_a_narrow_rod() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        for direction in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
+            let head = Block::piston_head(direction.as_ivec3().to_array());
+            world.set(-512, 124, 512, head);
+            let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+            let normals: Vec<_> = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| (102..105).contains(&(q[0].material & 511)))
+                .map(|q| {
+                    let [a, b, c, _] = q.map(|v| Vec3::from(v.position()));
+                    (b - a).cross(c - a)
+                })
+                .collect();
+            assert!(normals.contains(&direction), "{head:?} {normals:?}");
+            assert!(
+                normals.contains(&(-direction / 16.)),
+                "{head:?} {normals:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_outlet_or_piston_head_faces_the_direction_of_the_pulse_on_all_six_axes() {
         let mut world = World::with_generator(9472, Generator::End);
         let p = ChunkPos::at(-512, 512);
