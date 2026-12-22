@@ -29,11 +29,6 @@ pub struct ActionResult {
     pub teleport: Option<[f32; 3]>,
 }
 
-enum Event {
-    Change(Change),
-    Action(ActionResult),
-}
-
 impl Simulation {
     /// Start a fresh in-memory world. Loading a save is an adapter concern.
     pub fn new(
@@ -76,15 +71,15 @@ impl<S> Simulation<S> {
     /// Compile out the local event sink instead of building unused views.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn step(&mut self) {
-        self.drive(|_| {});
+        self.drive(|_| {}, |_| {});
     }
 
     pub fn advance(&mut self) -> Tick {
         let mut tick = Tick::default();
-        self.drive(|event| match event {
-            Event::Change(change) => tick.changes.push(change),
-            Event::Action(result) => tick.actions.push(result),
-        });
+        self.drive(
+            |change| tick.changes.push(change),
+            |action| tick.actions.push(action),
+        );
         tick.tick = self.tick;
         tick.changes.sort_unstable();
         tick.changes.dedup();
@@ -100,7 +95,7 @@ impl<S> Simulation<S> {
         tick
     }
 
-    fn drive(&mut self, mut report: impl FnMut(Event)) {
+    fn drive(&mut self, mut change: impl FnMut(Change), mut action: impl FnMut(ActionResult)) {
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
@@ -234,14 +229,14 @@ impl<S> Simulation<S> {
                         .life
                         .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player));
                 if cmd.is_some() || edit.is_some() || outcome.changed.is_some() {
-                    report(Event::Action(ActionResult {
+                    action(ActionResult {
                         id,
                         dimension: dim,
                         command: cmd,
                         changed: outcome.changed,
                         field_action: outcome.field_action,
                         teleport: outcome.teleport,
-                    }));
+                    });
                 }
                 // A successful use, including a change to sign ink, need not
                 // alter a terrain cell. Any edit hint must still match the ray.
@@ -265,10 +260,10 @@ impl<S> Simulation<S> {
                             p.placement = Some((layer.life.time, block.state_id()));
                         }
                     }
-                    report(Event::Change(Change {
+                    change(Change {
                         dimension: dim,
                         chunk: ChunkPos::at(pos[0], pos[2]),
-                    }));
+                    });
                     layer.revision += 1;
                     layer
                         .revisions
@@ -320,10 +315,10 @@ impl<S> Simulation<S> {
                     .validate_station(&mut layer.world, actor, player.feet);
             }
             for [x, _, z] in layer.life.take_changes() {
-                report(Event::Change(Change {
+                change(Change {
                     dimension: dim,
                     chunk: ChunkPos::at(x, z),
-                }));
+                });
                 layer.revision += 1;
                 layer.revisions.insert(ChunkPos::at(x, z), layer.revision);
             }
@@ -383,13 +378,13 @@ impl<S> Simulation<S> {
             for dx in -1..=1 {
                 for dz in -1..=1 {
                     layer.revision += 1;
-                    report(Event::Change(Change {
+                    change(Change {
                         dimension: travel.dest,
                         chunk: ChunkPos {
                             x: center.x + dx,
                             z: center.z + dz,
                         },
-                    }));
+                    });
                     layer.revisions.insert(
                         ChunkPos {
                             x: center.x + dx,
