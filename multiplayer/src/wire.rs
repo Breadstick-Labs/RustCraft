@@ -269,7 +269,11 @@ impl Input {
 #[derive(Default)]
 pub struct InputBuffer {
     latest: Input,
-    edges: std::collections::VecDeque<Input>,
+    edges: std::collections::VecDeque<(u64, Input, bool)>,
+    sequence: u64,
+    pub(crate) applied: u64,
+    tap: Option<[i8; 2]>,
+    jump: bool,
 }
 
 impl From<Input> for InputBuffer {
@@ -282,37 +286,89 @@ impl From<Input> for InputBuffer {
 }
 
 impl InputBuffer {
+    const LIMIT: usize = 64;
+
     /// One sample followed by neutral controls, even if the controller stops reading.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pulse(&mut self, sample: Input) {
-        self.edges.push_back(sample);
-        self.latest = sample.released();
+        self.enqueue(sample, true);
     }
 
     pub fn push(&mut self, sample: Input) {
-        if sample.command.is_some()
+        self.enqueue(sample, false);
+    }
+
+    /// Sequence numbers are assigned by the receiving session, never decoded
+    /// from a packet. Held values coalesce. An edge retains its own aim.
+    pub(crate) fn enqueue(&mut self, sample: Input, pulse: bool) -> u64 {
+        self.sequence = self.sequence.wrapping_add(1);
+        let mut held = sample;
+        let press = matches!(sample.edit, Some(Edit::Mine(_)))
+            && !matches!(self.latest.edit, Some(Edit::Mine(_)));
+        if pulse
+            || press
+            || sample.command.is_some()
             || matches!(sample.edit, Some(Edit::Place(_)))
             || self.latest.slot != sample.slot
         {
-            if self.edges.len() == 64 {
+            let edge = if self.edges.len() >= Self::LIMIT {
                 self.edges.clear();
-                self.edges.push_back(Input {
+                self.tap = None;
+                self.jump = false;
+                held = sample.released();
+                Input {
                     command: Some(rustcraft_survival::life::Command::CancelWeapon),
-                    ..sample
-                });
+                    ..held
+                }
             } else {
-                self.edges.push_back(sample);
-            }
+                sample
+            };
+            self.edges.push_back((self.sequence, edge, pulse));
         }
+        if pulse {
+            self.latest = held.released();
+            return self.sequence;
+        }
+        if held.movement != [0, 0] {
+            self.tap = Some(held.movement);
+        }
+        self.jump |= held.jump;
         self.latest = Input {
             command: None,
-            edit: sample.edit.filter(|e| matches!(e, Edit::Mine(_))),
-            ..sample
+            edit: held.edit.filter(|e| matches!(e, Edit::Mine(_))),
+            ..held
+        };
+        self.sequence
+    }
+
+    pub(crate) fn reset(&mut self, latest: Input) {
+        *self = Self {
+            latest,
+            sequence: self.sequence,
+            applied: self.sequence,
+            ..Default::default()
         };
     }
 
     pub fn sample(&mut self) -> Input {
-        self.edges.pop_front().unwrap_or(self.latest)
+        let (sequence, mut input, pulse) =
+            self.edges
+                .pop_front()
+                .unwrap_or((self.sequence, self.latest, false));
+        self.applied = sequence;
+        if pulse {
+            return input;
+        }
+        let tap = self.tap.take().unwrap_or_default();
+        input.movement = if self.latest.movement == [0, 0] {
+            tap
+        } else {
+            self.latest.movement
+        };
+        input.jump = std::mem::take(&mut self.jump) || self.latest.jump;
+        input.descend = self.latest.descend;
+        input.sprint = self.latest.sprint;
+        input
     }
 }
 #[derive(Serialize, Deserialize)]

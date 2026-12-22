@@ -69,6 +69,7 @@ mod replay;
 mod replication;
 #[cfg(test)]
 mod rest_tests;
+pub mod session;
 #[cfg(test)]
 mod shore_tests;
 pub(crate) mod simulation;
@@ -110,6 +111,27 @@ struct Connected {
 }
 
 impl Connected {
+    fn new(name: String, player: Player, input_at: u64) -> Self {
+        let input = Input {
+            yaw: player.yaw,
+            pitch: player.pitch,
+            slot: player.slot as u8,
+            ..Default::default()
+        };
+        Self {
+            name,
+            player,
+            input,
+            input_at,
+            pending: input.into(),
+            skin: None,
+            placement: None,
+            field_actions: Vec::new(),
+            wake_requested: false,
+            placement_warning: None,
+        }
+    }
+
     /// Discard old-world commands without changing where the player is
     /// looking or which stack is equipped on the first idle tick.
     fn relocate(&mut self, feet: [f32; 3]) {
@@ -123,7 +145,7 @@ impl Connected {
             slot: self.player.slot as u8,
             ..Default::default()
         };
-        self.pending = crate::InputBuffer::from(self.input);
+        self.pending.reset(self.input);
         self.wake_requested = false;
     }
 }
@@ -189,7 +211,6 @@ impl Realm {
     }
 }
 impl<S> Simulation<S> {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(
@@ -215,7 +236,6 @@ impl<S> Simulation<S> {
         };
         Ok(format!("Gave {given} of item {key}"))
     }
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
         let destination = self
             .online
@@ -248,8 +268,7 @@ impl<S> Simulation<S> {
         session.relocate(destination);
         Ok(())
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn configure(&mut self, patch: crate::host::RuleOptions) {
+    pub fn configure(&mut self, patch: session::RuleOptions) {
         for layer in self.layers.values_mut() {
             patch.apply(&mut layer.life.rules);
         }
@@ -304,31 +323,8 @@ impl<S> Simulation<S> {
                 .validate_station(&mut layer.world, actor, player.feet);
         }
 
-        self.online.insert(
-            id,
-            Connected {
-                skin: None,
-                name,
-                player,
-                input: Input {
-                    yaw: player.yaw,
-                    pitch: player.pitch,
-                    slot: player.slot as u8,
-                    ..Default::default()
-                },
-                pending: crate::InputBuffer::from(Input {
-                    yaw: player.yaw,
-                    pitch: player.pitch,
-                    slot: player.slot as u8,
-                    ..Default::default()
-                }),
-                input_at: self.tick,
-                wake_requested: false,
-                placement_warning: None,
-                placement: None,
-                field_actions: Vec::new(),
-            },
-        );
+        self.online
+            .insert(id, Connected::new(name, player, self.tick));
         Ok((
             Arrival {
                 seed: layer.world.seed(),
@@ -361,6 +357,9 @@ impl<S> Simulation<S> {
         }
     }
     pub fn input(&mut self, id: &Id, input: Input) -> Result<()> {
+        self.submit(id, input).map(|_| ())
+    }
+    fn submit(&mut self, id: &Id, input: Input) -> Result<u64> {
         ensure!(
             input.yaw.is_finite()
                 && input.pitch.is_finite()
@@ -375,9 +374,9 @@ impl<S> Simulation<S> {
         // Keep the wake edge even if a neutral packet supersedes motion before step().
         p.wake_requested |=
             self.explorers[id].interaction.resting() && (input.movement != [0, 0] || input.jump);
-        p.pending.push(input);
+        let sequence = p.pending.enqueue(input, false);
         p.input_at = self.tick;
-        Ok(())
+        Ok(sequence)
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_skin(&mut self, id: Id, rgba: Vec<u8>) {

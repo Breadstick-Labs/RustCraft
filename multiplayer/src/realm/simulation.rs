@@ -12,6 +12,7 @@ pub struct Tick {
 }
 pub struct PlayerView {
     pub id: Id,
+    pub sequence: u64,
     pub dimension: Dimension,
     pub player: Player,
 }
@@ -22,6 +23,7 @@ pub struct Change {
 }
 pub struct ActionResult {
     pub id: Id,
+    pub sequence: u64,
     pub dimension: Dimension,
     pub command: Option<Command>,
     pub changed: Option<[i32; 3]>,
@@ -88,6 +90,7 @@ impl<S> Simulation<S> {
             .iter()
             .map(|(&id, p)| PlayerView {
                 id,
+                sequence: p.pending.applied,
                 dimension: self.explorers[&id].journey.dimension,
                 player: p.player,
             })
@@ -231,6 +234,7 @@ impl<S> Simulation<S> {
                 if cmd.is_some() || edit.is_some() || outcome.changed.is_some() {
                     action(ActionResult {
                         id,
+                        sequence: p.pending.applied,
                         dimension: dim,
                         command: cmd,
                         changed: outcome.changed,
