@@ -1,11 +1,19 @@
-# Deliver RustCraft from main
+# Deliver RustCraft
 
-The [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub release, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
+On `main`, the [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub release, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
+
+## Development preview
+
+Every push to `issue/validation-1.5.0`, including a documentation change, rebuilds the browser game and website at the pushed commit. The `preview` job uploads `preview-site` for one day. The `deploy-preview` job uses the `rustcraft-preview` environment to replace the [preview site](https://rustcraft-preview.breadsticklabs.com/) and its [browser game](https://rustcraft-preview.breadsticklabs.com/play/). This leaves the stable site, GitHub releases and server images unchanged.
+
+Check both jobs on the **push** run for the intended commit. Pull request checks run separately. To verify the deployment, compare `/`, `/play/` and `/play/engine/rustcraft_bg.wasm` with the corresponding files in that run’s artifact. Browser saves belong to the site where you played. A world saved on the preview stays in that browser profile on the preview domain.
+
+For a manual preview, choose a non-main branch in **Actions → RustCraft → Run workflow**, or specify the source branch in `preview_branch`. Running on `main` with that field empty selects the production workflow.
 
 ## First deployment
 
 1. Make sure the repository can run GitHub Actions and its policy permits the publishing job to write contents and packages. The workflow requests those permissions only for the publication job. It uses the built-in `GITHUB_TOKEN`. No separate release token is needed.
-2. In Cloudflare, confirm that the `rustcraft` Worker belongs to this project and serves the custom domain `rustcraft.breadsticklabs.com`. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist`, name the Worker `rustcraft` and connect the custom domain. Public preview URLs are disabled in [wrangler.jsonc](../site/wrangler.jsonc).
+2. In Cloudflare, confirm that the `rustcraft` Worker belongs to this project and serves the custom domain `rustcraft.breadsticklabs.com`. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist`, name the Worker `rustcraft` and connect the custom domain. [wrangler.jsonc](../site/wrangler.jsonc) disables public preview URLs for this production Worker. The development preview uses a separate Worker.
 3. In **Settings → Access management → Account API tokens**, create a custom policy. Select **Specified Workers → rustcraft** and grant only **Individual Workers → Editor**. A [per-Worker token](https://developers.cloudflare.com/workers/authorization/workers/) can deploy updates to that existing Worker. No DNS permissions are needed.
 4. In the GitHub repository, create the `rustcraft-site` environment. Under **Deployment branches and tags**, select **Selected branches and tags** and add just the `main` branch. Add the two environment secrets below and set the environment variable `RUSTCRAFT_SITE_URL` to the public Worker origin. The commands prompt for secret values. Never commit them.
 5. Push to `main` or choose **Actions → RustCraft → Run workflow → main**. The site is public. Its download links respect GitHub access controls.

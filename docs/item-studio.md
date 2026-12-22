@@ -150,6 +150,10 @@ Compare the [door, gate and fence families](farming.md#grow-bamboo-and-build-a-g
 
 Compare the [lush cave plants](farming.md#find-a-lush-cave) with their inventory art. Try `./rustcraft-studio preview 196:0 blossom.png` for the spore blossom and `./rustcraft-studio preview 199:0 berries.png` for the glow berries that start a cave vine.
 
+To inspect the [seed 0 reef](farming.md#visit-a-coral-reef), enter `#5798` in **Placed states**. This north-facing bubble coral fan is underwater. Search `217:2` to compare its floor and wall positions, wet and dry. All ten states share one inventory stack. Search `bubble_coral_wall_fan` to narrow the results to wall mounts. Studio lists `textures::reef` as the source of the procedural art.
+
+The Studio archive includes [Fields and flowing water](farming.md) and its flood harvester picture. Extract the whole archive to keep the picture beside the guide. Links from that guide to the main controls, server instructions and Millwater Reach open online.
+
 To inspect a cobblestone wall, run `./rustcraft-studio preview 150:1 post.png` and `./rustcraft-studio preview 150:1 joints.png wall`. Try `row-x`, `corner` or `cross` in place of `wall`. The variants from `150:0` to `150:8` use brick, cobblestone, End stone brick, mossy cobblestone, mossy stone brick, Nether brick, red Nether brick, sandstone and stone brick. Each uses the corresponding block faces in your texture pack. Cut one block into one wall at a stonecutter, or arrange six matching blocks in two full rows at a crafting table for six walls. Posts and sides change when you build next to them or add a block above.
 
 To inspect the [stone available to masons](villagers.md#sell-stone-to-a-mason), run `./rustcraft-studio preview 173:3 joints.png corner` for a polished deepslate wall, or `./rustcraft-studio preview 178:0 button.png` for a polished blackstone button. Select its mounted and pressed states in Studio. Quarry faces combine the pack's stone, sand or Nether textures with the finish of each rock. Nether Quartz uses `sprite:288`, separate from the block of quartz and its cut forms.

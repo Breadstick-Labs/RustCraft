@@ -4,6 +4,10 @@ The [review ledger](item-audit-1.5.0.csv) covers **699 unique keys** in 137 grou
 
 Use `ID:meta` for a stack and `#N` for a state in [RustCraft Studio](../item-studio.md). The number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire. One stack key covers the day and night cards.
 
+## Scope of the review
+
+The ledger records an earlier 1.5.0 build. Its totals cover the cases exported at that time. Later additions include 30 coral stacks and 130 placed states. To inspect them, start with the [bubble coral fan](../item-studio.md#test-a-terrain-pack) and [compare fresh exports](../item-studio.md#compare-a-change) in both looks. The earlier verdicts apply only to the views listed below.
+
 ## Results
 
 The review found no outstanding visual blockers in the sampled views on Apple M2 Pro with Metal. Of the original 690 keys, 304 stacks and 161 states changed in at least one shared view. This includes all 150 stacks and 13 states marked **Fix**. Shared rendering changes can affect many cases. Use the notes to identify what changed for each family.

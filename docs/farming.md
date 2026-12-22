@@ -1,6 +1,6 @@
 # Fields and flowing water
 
-Try **seed 64** in a new RustCraft 1.4 Survival world. Press **F3** on a keyboard to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
+For [coral reefs](#visit-a-coral-reef), start a new RustCraft 1.5 world with **seed 0**. For the farm sites below, use a Survival world created in RustCraft 1.4 with **seed 64**. Press **F3** on a keyboard to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
 
 | Look for | X, Y, Z | What to take |
 | --- | --- | --- |
@@ -58,6 +58,22 @@ A loose item floats in still water, resting just below the waterline with its to
 **Cane.** Grow a two-block stalk on the bank of a flowing channel. Put a piston behind the upper section, pointing across the bank toward the water. Pulse the piston to cut the top into the stream. Keep the root and its water supply in place. If the cane is already three blocks high, check the bank for a second cutting.
 
 **Cactus.** Put sand level with the channel and plant a cactus. Set a fence on the far side of the cactus, one block above the existing tip and one block sideways. Keep the cell directly above the cactus empty. When a new tip grows beside the fence it breaks off toward the stream. Collect downstream before loose items disappear.
+
+## Visit a coral reef
+
+In a new world with **seed 0**, swim to **X 125, Z −97** and dive to **Y 58**. Look for a bubble coral fan growing on a wall. This spot works with structures on or off. Older worlds keep their original seafloor, even beyond the places you have explored.
+
+Warm oceans have five kinds of coral: tube, brain, bubble, fire and horn. Use a **Silk Touch pickaxe** to collect plants, fans and blocks intact. An ordinary pickaxe gives you a dead coral block and leaves no drop from a plant or fan.
+
+Place a plant on a full top face. A fan can also attach to the side of a block. Place either in a water source to keep the water there. Keep living coral in water or touching water on at least one face. Dry coral dies after a few seconds, even if you save and return. Adding water afterward cannot revive it.
+
+## Fish from the bank
+
+Use a fishing rod to cast into water. When the float dips, use the rod again to reel in. Rain reaching the float shortens the wait. Glass keeps the rain off, and heavy shade slows the catch.
+
+Switching directly between rods keeps the line out. Dropping the rod, selecting another kind of item or switching to an empty slot ends your cast. Other players keep their lines. With **Luck** active, one possible catch is ten ink sacs. Craft them into black dye or use one to remove the glow from a sign.
+
+A rod with one use left burns as long as a fresh one: 300 ticks (15 seconds). Feed two rods to a furnace in succession to smelt three blocks of cobblestone into stone.
 
 ## Find a lush cave
 

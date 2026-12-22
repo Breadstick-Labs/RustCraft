@@ -10,7 +10,9 @@ RustCraft is a first-person voxel game for desktop and WebAssembly, written in R
 
 ## In this checkout
 
-Start a **RustCraft 1.5** world with seed **64** and [explore the Uplands](docs/uplands.md). Head southwest to a birch grove, follow a frozen river or climb above the spruce trees to the snow line. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
+Start a **RustCraft 1.5** world with seed **0** and [visit a coral reef](docs/farming.md#visit-a-coral-reef) at **125, 58, −97**. Look for a bubble coral fan on the wall. Take a Silk Touch pickaxe to bring it home and keep it in water.
+
+For a walk on land, [explore the Uplands](docs/uplands.md) in a world created in 1.4 with seed **64**. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
 
 Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain. Aim at Tideglass to see the exact signal strength in a circuit.
 
@@ -20,7 +22,9 @@ Use a bed at night or during a thunderstorm. Rest takes just over five seconds. 
 
 Watch the belt for Hunger after eating raw chicken or rotten flesh. Drink milk to clear active effects. Feed an injured tame wolf meat to help it recover, or bring shorn sheep to grass so their wool can grow back.
 
-Try [a flood harvester](docs/farming.md). Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
+Try [a flood harvester](docs/farming.md#build-a-flood-harvester). Send a stream across a row of golden wheat and press the button again to return the water to the dispenser. Loose items float in a still pool. Open **Pause** to see or copy your world seed.
+
+When [fishing](docs/farming.md#fish-from-the-bank), switch directly to another rod to keep your line out. Selecting an empty slot or another kind of item ends the cast. A worn rod still gives a furnace 15 seconds of fuel.
 
 Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
 
@@ -68,7 +72,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two clear, level blocks and aim at the mattress to use it. Click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Builds before 1.4 cannot read Uplands terrain. Builds before 1.5 cannot read saves containing a partly eaten cake or an active Hunger effect.
+**Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md#keep-and-manage-your-world) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for naturally generated reefs. [Joining a new world](docs/server.md) requires a client with reef support, even with structures off. Builds before 1.4 cannot read Uplands terrain. Builds before 1.5 cannot read saves containing a partly eaten cake or an active Hunger effect.
 
 ## Make a film with RustCraft Studio
 
