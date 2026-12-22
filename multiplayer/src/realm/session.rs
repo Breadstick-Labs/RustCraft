@@ -5,16 +5,16 @@ use super::*;
 use std::collections::VecDeque;
 
 const HISTORY: usize = 64;
-const OWNER: Id = [0; 32];
+pub(super) const OWNER: Id = [0; 32];
 
 pub struct LocalSession {
-    simulation: Simulation,
+    pub(super) simulation: Simulation,
     history: VecDeque<Tick>,
 }
 
 /// Keep a cursor per consumer. A new consumer starts from a complete view.
 #[derive(Default)]
-pub struct Cursor(Option<u64>);
+pub struct Cursor(Option<(u64, u64)>);
 
 pub struct Updates<'a> {
     pub tick: u64,
@@ -73,7 +73,13 @@ impl LocalSession {
         let s = &self.simulation;
         let explorer = &s.explorers[&OWNER];
         let layer = &s.layers[&explorer.journey.dimension];
-        let lag = cursor.0.replace(s.tick).map(|t| s.tick.wrapping_sub(t));
+        // Even a round trip between reads invalidates old-world cues.
+        let epoch = s.online[&OWNER].epoch;
+        let lag = cursor
+            .0
+            .replace((epoch, s.tick))
+            .filter(|&(e, _)| e == epoch)
+            .map(|(_, t)| s.tick.wrapping_sub(t));
         let baseline = lag.is_none_or(|n| n > self.history.len() as u64);
         let count = if baseline { 0 } else { lag.unwrap() as usize };
         Updates {
@@ -151,6 +157,40 @@ mod tests {
         let mut actor = Explorer::default();
         actor.mode = mode;
         LocalSession::new(s, player, actor)
+    }
+
+    #[test]
+    fn respawn_discards_queued_input_and_rebases_slow_readers() -> Result<()> {
+        let mut session = local(Mode::Survival)?;
+        let mut cursor = Cursor::default();
+        session.read(&mut cursor);
+        session
+            .simulation
+            .explorers
+            .get_mut(&OWNER)
+            .unwrap()
+            .vitals
+            .health = 0;
+        session.advance();
+        for command in [Command::Respawn, Command::Inventory] {
+            session.submit(Input {
+                command: Some(command),
+                ..Default::default()
+            })?;
+        }
+        session.advance();
+        let update = session.read(&mut cursor);
+        assert!(update.explorer.vitals.health > 0);
+        assert!(update.baseline && update.events.count() == 0);
+        assert!(
+            session
+                .advance()
+                .actions
+                .iter()
+                .all(|a| !matches!(a.command, Some(Command::Inventory)))
+        );
+        assert!(!session.read(&mut cursor).baseline);
+        Ok(())
     }
 
     #[test]

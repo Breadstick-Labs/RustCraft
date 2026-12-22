@@ -1722,11 +1722,16 @@ mod tests {
             let front = u32::from(id) * 3;
             world.set(-512, 124, 512, b);
             let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
-            let fronts = mesh
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|q| u32::from(q[0].material & 511) == front);
+            let fronts = mesh.as_chunks::<4>().0.iter().filter(|q| {
+                // The hinged lid uses a separate atlas from the pickup.
+                let material = q[0].material;
+                let tile = u32::from((material & 511) | ((material >> 3) & 1536));
+                if b.is_chest() {
+                    material & (1 << 15) != 0 && tile == crate::textures::chests::tile(b, 0)
+                } else {
+                    tile == front
+                }
+            });
             assert_eq!(fronts.count(), 1, "{b:?}");
             let mut vertices = Vec::new();
             crate::avatars::miniature(

@@ -17,6 +17,7 @@ mod realm;
 pub use realm::checkpoint::backup::{backup_world, restore_world};
 pub use realm::{
     Simulation,
+    embedded::{Embedded, SlotState},
     session::{Cursor, LocalSession, RuleOptions, Updates},
     simulation::{ActionResult, Change, PlayerView, Tick},
 };

@@ -73,12 +73,18 @@ impl<S> Simulation<S> {
     /// Compile out the local event sink instead of building unused views.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn step(&mut self) {
-        self.drive(|_| {}, |_| {});
+        self.drive(None, |_| {}, |_| {});
     }
 
     pub fn advance(&mut self) -> Tick {
+        self.advance_with_stream(None)
+    }
+
+    // The local terrain streamer owns eviction for its visible layer.
+    pub(super) fn advance_with_stream(&mut self, streamed: Option<Dimension>) -> Tick {
         let mut tick = Tick::default();
         self.drive(
+            streamed,
             |change| tick.changes.push(change),
             |action| tick.actions.push(action),
         );
@@ -98,7 +104,12 @@ impl<S> Simulation<S> {
         tick
     }
 
-    fn drive(&mut self, mut change: impl FnMut(Change), mut action: impl FnMut(ActionResult)) {
+    fn drive(
+        &mut self,
+        streamed: Option<Dimension>,
+        mut change: impl FnMut(Change),
+        mut action: impl FnMut(ActionResult),
+    ) {
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
@@ -276,8 +287,10 @@ impl<S> Simulation<S> {
                 if let Some(feet) = outcome.teleport {
                     if matches!(cmd, Some(Command::Respawn)) {
                         p.player = Player::in_world(&layer.world);
+                        p.relocate(feet);
+                    } else {
+                        p.player.relocate(feet);
                     }
-                    p.player.relocate(feet);
                 }
                 if actor.vitals.health > 0
                     && let Some(travel) = outcome
@@ -326,7 +339,7 @@ impl<S> Simulation<S> {
                 layer.revision += 1;
                 layer.revisions.insert(ChunkPos::at(x, z), layer.revision);
             }
-            if self.tick.is_multiple_of(20) {
+            if self.tick.is_multiple_of(20) && streamed != Some(dim) {
                 let centers: Vec<_> = self
                     .online
                     .iter()

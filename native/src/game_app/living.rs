@@ -284,6 +284,16 @@ impl Desktop {
             self.input.reset_commands();
             self.reset_scene();
         }
+        self.present_survival(ctx, before, was_alive, p);
+    }
+
+    pub(super) fn present_survival(
+        &mut self,
+        ctx: &egui::Context,
+        before: bool,
+        was_alive: bool,
+        p: [f32; 3],
+    ) {
         if self.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
             && self.explorer.vitals.health == 0
             && was_alive

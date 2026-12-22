@@ -372,7 +372,15 @@ impl Desktop {
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
         {
-            camera_offset(previous, self.player.feet, self.elapsed)
+            camera_offset(
+                previous,
+                self.player.feet,
+                if self.embedded.is_some() {
+                    self.elapsed / 3.
+                } else {
+                    self.elapsed
+                },
+            )
         } else {
             glam::Vec3::ZERO
         };

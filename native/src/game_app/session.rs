@@ -99,7 +99,7 @@ impl Saves {
 
 impl Desktop {
     pub(super) fn enter(&mut self, ctx: &egui::Context, result: io::Result<(Slot, World)>) {
-        let (slot, mut world) = match result {
+        let (mut slot, mut world) = match result {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.error = error.to_string();
@@ -113,6 +113,25 @@ impl Desktop {
         if recovered {
             self.explorer.reset_fall();
         }
+        self.embedded = if super::embedded::enabled() {
+            match slot
+                .state(
+                    &mut world,
+                    &mut self.life,
+                    &mut self.player,
+                    &mut self.explorer,
+                )
+                .open()
+            {
+                Ok(driver) => Some(Box::new(driver)),
+                Err(error) => {
+                    self.error = error.to_string();
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         self.encounter = self.life.encounter.view(self.player.feet);
         self.journal.seen_goals = self.explorer.journal.bits();
         self.confirm_delete = false;
@@ -242,6 +261,7 @@ impl Desktop {
         } else if self.saves.leaving && self.saves.worker.is_none() {
             self.saves.leaving = false;
             self.slot = None;
+            self.embedded = None;
             self.menu = Menu::Title;
         }
     }
