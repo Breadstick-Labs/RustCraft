@@ -362,16 +362,18 @@ impl Environment {
         {
             return false;
         }
-        if crop == Block::Carrots {
+        if matches!(crop, Block::Carrots | Block::Wheat | Block::Wheat0) {
             let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
                 15
             } else {
                 0
             };
-            return w.light_at(p, sky) >= 8 && self.set(w, t, p, crop);
-        }
-        if matches!(crop, Block::Wheat | Block::Wheat0) {
-            return self.set(w, t, p, Block::Wheat0);
+            let seedling = if crop == Block::Wheat {
+                Block::Wheat0
+            } else {
+                crop
+            };
+            return w.light_at(p, sky) >= 8 && self.set(w, t, p, seedling);
         }
         if !self.set(w, t, p, crop) {
             return false;
@@ -416,12 +418,9 @@ impl Environment {
             let below = add(p, [0, -1, 0]);
             return get(w, below) == Block::Air && self.set(w, t, below, Block::sprout(0, false));
         }
-        if let Some(age @ 0..=6) = b.carrot_age() {
+        if let Some(age @ 0..=6) = b.crop_age() {
             let grow = 2 + (plants::roll(w.seed(), t ^ u64::from(age), p) % 4) as u8;
             return self.ripen(w, p, (age + grow).min(7));
-        }
-        if matches!(b.wheat_age(), Some(0..=6)) {
-            return self.ripen(w, p, 7);
         }
         if matches!(b, Block::PumpkinStem | Block::MelonStem)
             && let Some(stage) = self.crops.get_mut(&p)
@@ -951,9 +950,10 @@ mod tests {
                 }
             }
             w.set(x, y - 1, z, Block::Farmland);
+            w.set(x + 1, y + 1, z, Block::Glowstone);
             assert!(env.plant(&mut w, 0, [x, y, z], Block::Wheat));
         }
-        w.set(1, 86, 0, Block::Glowstone);
+        w.set(21, 86, 0, Block::Air);
         for t in 1..=300_000 {
             env.tick_plants(&mut w, t, 6000, &[[0.5, 85., 0.5]]);
             if get(&mut w, fields[0]) == Block::Wheat {

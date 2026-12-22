@@ -414,21 +414,37 @@ fn fertilizer_only_costs_a_dose_when_a_supported_plant_advances() {
         let (mut w, mut life, mut a) = garden();
         w.set(15, 109, 0, soil);
         a.pack.items.belt[0] = Some(Stack::one(id));
+        if id == 295 {
+            w.set(16, 110, 0, Block::Glowstone);
+        }
         assert_eq!(use_on(&mut w, &mut life, &mut a, [15, 109, 0]), Some(BASE));
+        if id == 295 {
+            w.set(16, 110, 0, Block::Air);
+            assert_eq!(w.get(15, 110, 0), Block::Wheat0);
+        }
         let meal = Stack {
             meta: 15,
             ..Stack::one(351)
         };
-        for first in [true, false] {
+        let dose = |w: &mut World, life: &mut Life, a: &mut Explorer, accepts: bool| {
             a.pack.items.belt[0] = Some(meal);
-            let accepts = id != 372 && first;
-            assert_eq!(
-                use_on(&mut w, &mut life, &mut a, BASE),
-                accepts.then_some(BASE)
-            );
+            assert_eq!(use_on(w, life, a, BASE), accepts.then_some(BASE));
             assert_eq!(a.pack.items.belt[0], (!accepts).then_some(meal));
-            reload(&mut w, &mut life);
+            reload(w, life);
+        };
+        if id == 295 {
+            for n in 1..=4 {
+                dose(&mut w, &mut life, &mut a, true);
+                if w.get(15, 110, 0) == Block::Wheat {
+                    assert!(n >= 2);
+                    break;
+                }
+            }
+            assert_eq!(w.get(15, 110, 0), Block::Wheat);
+        } else {
+            dose(&mut w, &mut life, &mut a, id != 372);
         }
+        dose(&mut w, &mut life, &mut a, false);
     }
 }
 

@@ -47,7 +47,17 @@ fn planting_needs_a_clear_supported_destination_below_the_build_limit() {
                         can_place,
                         hit: Some((hit, p)),
                     };
+                    // Light the destination from the side opposite the clicked block.
+                    let lamp_x = p[0] + if face[0] < 0 { -1 } else { 1 };
+                    let lamp = (crop == Wheat0 && p[1] < HEIGHT as i32).then(|| {
+                        let previous = world.get(lamp_x, p[1], p[2]);
+                        world.set(lamp_x, p[1], p[2], Glowstone);
+                        previous
+                    });
                     let out = life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+                    if let Some(previous) = lamp {
+                        world.set(lamp_x, p[1], p[2], previous);
+                    }
                     let ok = can_place && (face == UP || bed) && old == Air && p[1] < HEIGHT as i32;
                     assert_eq!(out.changed, ok.then_some(p), "{name} {item} {face:?} {y}");
                     assert_eq!(actor.pack.items.belt[0], (!ok).then_some(Stack::one(item)));

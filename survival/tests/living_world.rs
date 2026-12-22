@@ -105,10 +105,16 @@ fn shared_chest_transactions_and_seed_to_wheat_work_via_player_actions() {
     a.pack.items.belt[0] = Some(Stack {
         id: 351,
         meta: 15,
-        count: 1,
+        count: 4,
     });
     let plant = aim(0, [1, 112, 2], [1, 113, 2]);
-    l.act(&mut w, &mut a, plant, false, Some(Command::Use));
+    for _ in 0..4 {
+        l.act(&mut w, &mut a, plant, false, Some(Command::Use));
+        if w.get(1, 112, 2) == Block::Wheat {
+            break;
+        }
+    }
+    assert_eq!(w.get(1, 112, 2), Block::Wheat);
     l.act(&mut w, &mut a, plant, true, None);
     assert!(
         l.entities

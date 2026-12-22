@@ -442,7 +442,13 @@ fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
         w.set(x, 109, 0, Block::Farmland);
         assert!(life.environment.plant(&mut w, 0, [x, 110, 0], Block::Wheat));
         if x % 2 == 1 {
-            assert!(life.environment.fertilize(&mut w, [x, 110, 0]));
+            for _ in 0..4 {
+                assert!(life.environment.fertilize(&mut w, [x, 110, 0]));
+                if w.get(x, 110, 0) == Block::Wheat {
+                    break;
+                }
+            }
+            assert_eq!(w.get(x, 110, 0), Block::Wheat);
         }
     }
     assert!(life.machines.interact(&mut w, button, 0));
@@ -1026,7 +1032,7 @@ fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
         (2, 326, 1, 0),
         (3, 290, 1, 0),
         (4, 295, 7, 0),
-        (5, 351, 7, 15),
+        (5, 351, 28, 15),
     ] {
         farmer.pack.items.belt[slot] = Some(Stack { id, count, meta });
     }
@@ -1058,14 +1064,19 @@ fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
             4,
         );
         assert_eq!(w.get(x, 110, 0), Block::Wheat0);
-        use_at(
-            &mut w,
-            &mut life,
-            &mut farmer,
-            bank,
-            [center, 110.04, 0.5],
-            5,
-        );
+        for _ in 0..4 {
+            use_at(
+                &mut w,
+                &mut life,
+                &mut farmer,
+                bank,
+                [center, 110.04, 0.5],
+                5,
+            );
+            if w.get(x, 110, 0) == Block::Wheat {
+                break;
+            }
+        }
         assert_eq!(w.get(x, 110, 0), Block::Wheat);
     }
     let button = [10.5, 110.06, 0.5];

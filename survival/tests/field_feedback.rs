@@ -86,15 +86,23 @@ fn field_feedback_till_and_fertilize_once_even_for_metadata_only_stems() {
             hit: Some((plant, [0, 118, -2])),
             ..AIM
         };
+        let mut meals = if crop == Block::Wheat0 { 5 } else { 2 };
         actor.pack.items.belt[0] = Some(Stack {
             meta: 15,
-            count: 2,
+            count: meals,
             ..Stack::one(351)
         });
-        assert_eq!(
-            use_on(&mut life, &mut world, &mut actor, aim),
-            Some(FieldAction::Grow)
-        );
+        for _ in 0..4 {
+            assert_eq!(
+                use_on(&mut life, &mut world, &mut actor, aim),
+                Some(FieldAction::Grow)
+            );
+            meals -= 1;
+            assert_eq!(actor.pack.items.belt[0].unwrap().count, meals);
+            if crop != Block::Wheat0 || world.get(0, 117, -2) == Block::Wheat {
+                break;
+            }
+        }
         assert_eq!(
             world.get(0, 117, -2),
             if crop == Block::Wheat0 {
@@ -104,6 +112,6 @@ fn field_feedback_till_and_fertilize_once_even_for_metadata_only_stems() {
             }
         );
         assert_eq!(use_on(&mut life, &mut world, &mut actor, aim), None);
-        assert_eq!(actor.pack.items.belt[0].unwrap().count, 1);
+        assert_eq!(actor.pack.items.belt[0].unwrap().count, meals);
     }
 }

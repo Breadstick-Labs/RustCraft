@@ -178,7 +178,7 @@ fn field_feedback_tracks_only_the_owner_across_repeated_and_skipped_replies() ->
     let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
     assert_eq!(l.world.get(0, 116, -2), Block::Farmland);
     l.world.set(0, 115, -2, Block::Farmland);
-    l.life.change(&mut l.world, SITE, Block::Wheat0);
+    l.life.change(&mut l.world, SITE, Block::Wheat5);
     let fertilize = Input {
         slot: 2,
         pitch: -0.57,
@@ -188,6 +188,7 @@ fn field_feedback_tracks_only_the_owner_across_repeated_and_skipped_replies() ->
     for _ in 0..2 {
         r.input(&A, fertilize)?;
         r.step();
+        assert_eq!(r.explorers[&A].pack.items.belt[2].unwrap().count, 1);
     }
     let till = (tick + 1, FieldAction::Till);
     let grow = (tick + 2, FieldAction::Grow);

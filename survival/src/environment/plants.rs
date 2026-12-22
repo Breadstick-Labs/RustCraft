@@ -734,10 +734,15 @@ mod tests {
         let p = [15, 110, 0];
         let mut env = Environment::default();
         w.set(15, 109, 0, Block::Farmland);
-        assert!(env.plant(&mut w, 0, p, Block::Wheat));
+        w.set(22, 110, 0, Block::Torch);
+        assert_eq!(w.light_at(p, 0), 7);
+        assert!(!env.plant(&mut w, 0, p, Block::Wheat));
         for (x, expected) in [(21, 8), (20, 9)] {
             w.set(x, 110, 0, Block::Torch);
             assert_eq!(w.light_at(p, 0), expected);
+            if expected == 8 {
+                assert!(env.plant(&mut w, 0, p, Block::Wheat));
+            }
             for t in 1..=500 {
                 env.plant_tick(&mut w, t, 18000, p);
             }

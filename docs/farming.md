@@ -21,7 +21,9 @@ The shore and desert coordinates work with structures on or off. If you created 
 
 Till bare grass or dirt from above or from the side. Aim at the top face or a wall beside the empty planting space. Wheat, pumpkin and melon need farmland. A dry, empty plot eventually turns back to dirt. A planted plot stays tilled through a dry spell.
 
-Give each pumpkin or melon stem good light and leave space beside it over dirt, grass, mycelium or farmland. Harvest the fruit to let that stem produce again. Fruit growing on tilled ground packs it back into dirt. Bone meal ripens wheat and stems in one use. A ripe stem still needs time and room for its fruit.
+Wheat needs light level 8 or higher to plant and 9 or higher to grow naturally. Each use of bone meal advances wheat by two to five stages, up to maturity. Ripe wheat uses no bone meal.
+
+Give each pumpkin or melon stem good light and leave space beside it over dirt, grass, mycelium or farmland. Harvest the fruit to let that stem produce again. Fruit growing on tilled ground packs it back into dirt. Bone meal ripens a stem in one use. A ripe stem still needs time and room for its fruit.
 
 Nether wart needs soul sand and grows even in darkness in any dimension. Bone meal has no effect. Stay nearby while the plants grow. A harvest takes about 34 minutes on average and the wait varies by plant.
 

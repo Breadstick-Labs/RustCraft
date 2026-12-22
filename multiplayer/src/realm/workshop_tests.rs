@@ -74,7 +74,13 @@ fn workshop() -> Layer {
         life.environment
             .plant(&mut world, 0, [1, 110, 10], Block::Wheat)
     );
-    assert!(life.environment.fertilize(&mut world, [1, 110, 10]));
+    for _ in 0..4 {
+        assert!(life.environment.fertilize(&mut world, [1, 110, 10]));
+        if world.get(1, 110, 10) == Block::Wheat {
+            break;
+        }
+    }
+    assert_eq!(world.get(1, 110, 10), Block::Wheat);
     life.change(&mut world, [-2, 110, 10], Block::Water);
     life.change(&mut world, SOURCE, Block::Water);
     for _ in 0..20 {

@@ -440,11 +440,7 @@ impl Desktop {
                     },
                 );
                 if (-3..=3).contains(&x) {
-                    let p = [x, y, z];
-                    self.life
-                        .environment
-                        .plant(&mut self.world, self.life.time, p, Wheat);
-                    self.life.environment.fertilize(&mut self.world, p);
+                    self.life.change(&mut self.world, [x, y, z], Wheat);
                 }
             }
             self.life

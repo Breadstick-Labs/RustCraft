@@ -139,7 +139,9 @@ fn wet_ground_dries_over_seven_checks_and_only_fallow_dry_ground_reverts() {
     let soil = [15, 109, 0];
     w.set(15, 109, 0, Farmland);
     w.set(19, 109, 4, WaterFlow7);
+    w.set(16, 110, 0, Glowstone);
     assert!(env.plant(&mut w, 0, ROOT, Wheat));
+    w.set(16, 110, 0, Air);
     env.plant_tick(&mut w, 1, 0, soil);
     w.set(19, 109, 4, Air);
     reload(&mut w, &mut env);
