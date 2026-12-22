@@ -80,6 +80,34 @@ fn machine_slot_rules_and_player_smelt_credit_survive_automatic_extraction() {
 }
 
 #[test]
+fn side_feed_preserves_worn_rods_when_fuel_is_full_after_reload() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::Furnace);
+    let side = offset(UP, [1, 0, 0]);
+    put(&mut l, &mut w, side, Block::HopperWest);
+    let pick = stack(257, 1);
+    let rod = Some(Stack {
+        meta: 63,
+        ..Stack::one(346)
+    });
+    *slots(&mut l, side) = [pick, rod, rod, None, None];
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.forge(UP).fuel, rod);
+    assert_eq!(l.hopper(side).unwrap(), &[pick, None, rod, None, None]);
+
+    reload(&mut l, &mut w);
+    // The side hopper and the furnace straddle a chunk boundary.
+    assert_eq!(at(&mut w, side), Block::HopperWest);
+    assert_eq!(at(&mut w, UP), Block::Furnace);
+    step(&mut l, &mut w, 8);
+    assert_eq!(delay(&l, side), 0);
+    assert_eq!(l.hopper(side).unwrap(), &[pick, None, rod, None, None]);
+    assert_eq!(l.hopper(P).unwrap(), &[None; 5]);
+    let f = l.furnace_at(UP).unwrap();
+    assert_eq!((f.input, f.fuel, f.output), (None, rod, None));
+}
+
+#[test]
 fn locked_drain_finishes_a_complete_paid_batch_and_releases_exactly_one_awaiting_bottle() {
     let (mut l, mut w) = scene();
     let top = offset(UP, [0, 1, 0]);
