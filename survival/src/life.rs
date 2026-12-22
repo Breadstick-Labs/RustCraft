@@ -1764,10 +1764,9 @@ impl Life {
                 Some(Command::CreativeSlot(i)) if matches!(a.station, Station::Pack) => {
                     if let Some(stack) = a.item_set.palette(i as usize)
                         && let Some(slot) = a.pack.items.belt.get_mut(aim.slot)
+                        && let Some(old) = slot.replace(stack)
                     {
-                        if let Some(old) = slot.replace(stack) {
-                            self.discard_home(old);
-                        }
+                        self.discard_home(old);
                     }
                     return Outcome::default();
                 }

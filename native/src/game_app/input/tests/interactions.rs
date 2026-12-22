@@ -123,6 +123,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (518, 1),
         (584, 6),
         (585, 3),
+        (620, 6),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -135,7 +136,11 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
             let mut s = Session::with_stack(id, 1);
             let edge = |s: &mut Session, pressed| match action {
                 "touch" => {
-                    let label = if id == 335 { "Drink" } else { "Eat" };
+                    let label = if matches!(id, 335 | 620) {
+                        "Drink"
+                    } else {
+                        "Eat"
+                    };
                     assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), label);
                     s.input.touch_meal(&s.explorer, 0, pressed);
                     s.frame(vec![]);
@@ -152,7 +157,8 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                 );
             }
             edge(&mut s, true);
-            for t in 0..MEAL_TICKS {
+            let duration = if id == 620 { 40 } else { MEAL_TICKS };
+            for t in 0..duration {
                 for _ in 0..t % 4 {
                     s.frame(vec![]);
                 }
@@ -171,22 +177,20 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
             let container = match id {
                 282 => Some(281),
                 335 => Some(325),
+                620 => Some(374),
                 _ => None,
             };
             assert_eq!(s.explorer.pack.items.belt[0], container.map(Stack::one));
             assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
             if id != 335 {
                 assert_eq!(s.explorer.journal.used[&id], 1);
-                assert_eq!(
-                    s.explorer.interaction.message(s.life.time),
-                    Some(Feedback::Ate(id, points))
-                );
-            } else {
-                assert_eq!(
-                    s.explorer.interaction.message(s.life.time),
-                    Some(Feedback::Drank)
-                );
             }
+            let feedback = match id {
+                335 => Feedback::Drank,
+                620 => Feedback::FinishedBottle,
+                _ => Feedback::Ate(id, points),
+            };
+            assert_eq!(s.explorer.interaction.message(s.life.time), Some(feedback));
         }
     }
 }

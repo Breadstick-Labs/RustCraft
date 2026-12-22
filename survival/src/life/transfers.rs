@@ -202,10 +202,9 @@ impl Life {
             {
                 if let Some(stack) = actor.item_set.palette(index as usize)
                     && let Some(place) = actor.pack.items.belt.get_mut(usize::from(slot))
+                    && let Some(old) = place.replace(stack)
                 {
-                    if let Some(old) = place.replace(stack) {
-                        self.discard_home(old);
-                    }
+                    self.discard_home(old);
                 }
             }
             Command::CreativePick(index, secondary)

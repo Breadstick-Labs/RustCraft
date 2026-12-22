@@ -492,7 +492,7 @@ impl Life {
         for e in fallen {
             self.finish_creature(w, e, 0);
         }
-        self.clean_shooters();
+        self.clean_attackers();
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();

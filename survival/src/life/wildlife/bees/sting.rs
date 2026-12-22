@@ -183,13 +183,31 @@ impl Life {
             })
     }
 
-    pub(in crate::life::wildlife) fn clean_shooters(&mut self) {
-        if self.apiary.shooters.is_empty() {
+    pub(in crate::life::wildlife) fn clean_attackers(&mut self) {
+        // Peaceful despawns and void deaths bypass ordinary loot. A sleeping
+        // bee cannot notice the loss itself before the next checkpoint.
+        let mut missing: BTreeSet<_> = self
+            .apiary
+            .flight
+            .values()
+            .filter_map(Forager::attacker)
+            .collect();
+        if self.apiary.shooters.is_empty() && missing.is_empty() {
             return;
         }
         let mut live = BTreeSet::new();
         for e in &self.entities {
-            if e.health > 0
+            if e.health == 0 {
+                continue;
+            }
+            if !missing.is_empty()
+                && missing.contains(&e.id)
+                && !e.bee()
+                && e.collision_body().is_some()
+            {
+                missing.remove(&e.id);
+            }
+            if !self.apiary.shooters.is_empty()
                 && matches!(
                     e.body,
                     Body::Missile { arrow: true, .. } | Body::Creature(Creature::Skeleton)
@@ -201,5 +219,19 @@ impl Life {
         self.apiary
             .shooters
             .retain(|shot, source| live.contains(shot) && live.contains(source));
+        if missing.is_empty() {
+            return;
+        }
+        // Multiple attackers can disappear together on a difficulty change.
+        // Refresh the saved pursuit and the visible anger bit in one pass.
+        for e in &mut self.entities {
+            if e.bee()
+                && let Some(f) = self.apiary.flight.get_mut(&e.id)
+                && f.attacker().is_some_and(|id| missing.contains(&id))
+            {
+                f.pursuit = None;
+                e.fleece = f.appearance();
+            }
+        }
     }
 }

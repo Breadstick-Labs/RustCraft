@@ -1585,7 +1585,9 @@ mod tests {
                         v.translucent(),
                         matches!(i / 3, 8 | 9)
                             || (868..=870).contains(&i)
-                            || tint != 0 && matches!(i / 3, 20 | 102)
+                            || (1704..=1706).contains(&i)
+                            || tint != 0 && matches!(i / 3, 20 | 102),
+                        "selector {i} tint {tint} ao {ao}"
                     );
                 }
             }

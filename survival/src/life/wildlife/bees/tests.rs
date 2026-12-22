@@ -114,8 +114,10 @@ fn apiary_capacity_refusal_preserves_every_live_attribute_and_consumes_no_dose()
     assert_eq!(l.alchemy.active(ids[3], Effect::Poison).unwrap().ticks, 86);
     assert_eq!(l.environment.cooldown[&ids[3]], 195);
     assert!(l.alchemy.active(ids[0], Effect::Poison).is_none());
-    let mut a = Explorer::default();
-    a.item_set = crate::ItemSet::Copper;
+    let a = Explorer {
+        item_set: crate::ItemSet::Copper,
+        ..Default::default()
+    };
     assert!(!l.remove_home(&mut w, HOME, Block::Beehive, &a, true));
     assert_eq!(snapshots, serde_json::to_string(&l).unwrap());
 }
@@ -268,7 +270,7 @@ fn apiary_skeleton_arrows_survive_reload_respect_original_targets_and_forget_dea
             assert!(l.apiary.shooters.is_empty());
         }
         l.step_missiles(&mut w, &players);
-        l.clean_shooters();
+        l.clean_attackers();
         assert!(l.valid_attackers());
         let target = l.entities.iter().find(|e| e.id == bee).unwrap();
         match case {
@@ -631,4 +633,56 @@ fn apiary_pollination_needs_nectar_home_and_reach_and_caps_at_ten() {
     assert_eq!(w.get(1, 112, 16), Block::wheat(3));
     assert_eq!(w.get(1, 110, 16), Block::wheat(0));
     assert_eq!(f.pollinated, 10);
+}
+
+#[test]
+fn apiary_sleeping_bees_forget_removed_monsters_before_save() {
+    use crate::travel::Dimension;
+
+    let mut w = World::new(31);
+    let mut l = Life::default();
+    l.rules.difficulty = Difficulty::Normal;
+    l.entity(NEAR, Body::Creature(Creature::Skeleton), 20);
+    let shooter = l.entities[0].id;
+    l.entity(above(NEAR, 1.), Body::Creature(Creature::Bee), 10);
+    l.alarmed_by_mob(NEAR, shooter);
+    // The other bee is pursuing a player whose number matches the creature.
+    let far = [42.5, 112., 14.5];
+    l.entity(far, Body::Creature(Creature::Bee), 10);
+    l.bee_alarm(far, shooter);
+    let valid = |life: &Life| Life::valid_apiaries([(Dimension::Overworld, life)], []);
+    assert!(valid(&l));
+    assert!(bees(&l).all(|e| e.fleece & ANGRY != 0));
+
+    // Neither bee takes a turn. The target remains valid until it despawns.
+    l.tick(&mut w, &[]);
+    assert!(valid(&l));
+    assert!(bees(&l).all(|e| e.fleece & ANGRY != 0));
+    l.rules.difficulty = Difficulty::Peaceful;
+    l.tick(&mut w, &[]);
+    assert!(!l.entities.iter().any(|e| e.id == shooter));
+    assert!(valid(&l), "sleeping bee still targets a removed monster");
+    let restored: Life = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+    assert!(valid(&restored));
+    let angry: Vec<_> = bees(&restored).map(|e| e.fleece & ANGRY != 0).collect();
+    assert_eq!(angry, [false, true]);
+}
+
+#[test]
+fn apiary_void_loss_retires_the_attack_without_loot() {
+    let mut w = World::new(31);
+    let mut l = Life::default();
+    l.rules.difficulty = Difficulty::Normal;
+    l.entity(NEAR, Body::Creature(Creature::Skeleton), 20);
+    l.entity(above(NEAR, 1.), Body::Creature(Creature::Bee), 10);
+    l.alarmed_by_mob(NEAR, l.entities[0].id);
+    assert!(l.valid_attackers());
+    assert!(bees(&l).any(|e| e.fleece & ANGRY != 0));
+    l.entities[0].at[1] = -65.;
+    l.entities[0].health = 0;
+    l.wildlife_step(&mut w, &[]);
+    assert!(l.valid_attackers(), "void death left a stale attack");
+    assert_eq!(l.entities.len(), 1);
+    assert!(l.entities[0].bee());
+    assert_eq!(l.entities[0].fleece & ANGRY, 0);
 }

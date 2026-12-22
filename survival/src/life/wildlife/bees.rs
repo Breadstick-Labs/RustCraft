@@ -49,10 +49,10 @@ impl Forager {
     }
 
     fn appearance(&self) -> u8 {
-        u8::from(self.nectar) * NECTAR
-            | u8::from(self.pursuit.is_some()) * ANGRY
-            | u8::from(self.spent != 0) * SPENT
-            | u8::from(self.hover != 0) * FORAGING
+        (u8::from(self.nectar) * NECTAR)
+            | (u8::from(self.pursuit.is_some()) * ANGRY)
+            | (u8::from(self.spent != 0) * SPENT)
+            | (u8::from(self.hover != 0) * FORAGING)
     }
 
     pub(in crate::life) fn valid(&self, e: &Entity) -> bool {

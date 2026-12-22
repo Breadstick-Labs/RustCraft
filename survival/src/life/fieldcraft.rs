@@ -79,10 +79,10 @@ impl Life {
                     && dist(center(p), aim.feet) < 36.
                 {
                     let block = at(w, p);
-                    if let Some(stack) = crate::placement::pick(block) {
-                        if let Some(old) = a.pack.items.belt[aim.slot].replace(stack) {
-                            self.discard_home(old);
-                        }
+                    if let Some(stack) = crate::placement::pick(block)
+                        && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
+                    {
+                        self.discard_home(old);
                     }
                 }
             }

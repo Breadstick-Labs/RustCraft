@@ -56,8 +56,8 @@ fn apiary_materials_and_cage_have_unambiguous_saved_identities() {
 fn apiary_mixed_plank_recipe_requires_the_full_comb_row() {
     for variant in 0..12 {
         let mut grid = CraftGrid::default();
-        for i in 0..9 {
-            grid.slots[i] = Some(if (3..6).contains(&i) {
+        for (i, slot) in grid.slots.iter_mut().enumerate() {
+            *slot = Some(if (3..6).contains(&i) {
                 Stack::one(603)
             } else {
                 stack(5, (variant + i as u64) % 12)
