@@ -273,8 +273,8 @@ impl Machines {
                 if block == Block::Air || Self::displaced(block) {
                     break (block != Block::Air).then_some((q, block));
                 }
-                if block == Block::SlimeBlock {
-                    if !self.move_slime(w, p, true, time, push) {
+                if matches!(block, Block::SlimeBlock | Block::HoneyBlock) {
+                    if !self.move_assembly(w, p, true, time, push) {
                         return false;
                     }
                     self.write(w, head, Block::piston_head(d));
@@ -326,10 +326,10 @@ impl Machines {
                 // never sticks to the retracting head.
                 let block = read(w, from);
                 if block.launch_id() != 235 && self.movable(from, block) {
-                    if block == Block::SlimeBlock {
+                    if matches!(block, Block::SlimeBlock | Block::HoneyBlock) {
                         // A blocked pull leaves the assembly in place. The
                         // piston itself can always retract its head.
-                        self.move_slime(w, p, false, time, push);
+                        self.move_assembly(w, p, false, time, push);
                     } else if block.launch_id() == 171 && d == [0, 1, 0] {
                         // A downward pull releases the carpet as an item.
                         self.write(w, from, Block::Air);

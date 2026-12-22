@@ -1692,6 +1692,10 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
   expect(speed.ticks).toBeLessThanOrEqual(3600)
 })
 
+test('a short tap keeps honey and a full drink returns one glass bottle', async ({ page }) => {
+  expect(await drinkAtFullFood(page, 'honey', 620, { material: 0 })).toEqual([])
+})
+
 for (const [name, id] of [['water', 373], ['milk', 335]]) {
   test('a full player can finish ' + name + ' and keep the empty container', async ({ page }) => {
     expect(await drinkAtFullFood(page, name, id, 0)).toEqual([])

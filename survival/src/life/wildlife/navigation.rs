@@ -55,6 +55,8 @@ impl Navigation {
             e.at = drift(w, me, plan, stride);
             return;
         }
+        let traction = rustcraft_voxel::player::honey_factor(w, e.at);
+        let stride = stride * traction;
         let cube = matches!(me.kind, Creature::Slime | Creature::MagmaCube);
         let mut ground = floor_here(w, me);
         // A taut vertical rope suspends a mob. Clamp both the upward
@@ -71,7 +73,7 @@ impl Navigation {
         }
         if cube && ground.is_some() && self.vertical <= 0. && s.now >= self.jump_at && stride > 0. {
             let fiery = me.kind == Creature::MagmaCube;
-            self.vertical = if fiery { 0.32 } else { 0.24 };
+            self.vertical = traction * if fiery { 0.32 } else { 0.24 };
             self.jump_at = s.now + if fiery { 28 } else { 20 } + s.draw(w) % 10;
         }
         if self.vertical > 0. {

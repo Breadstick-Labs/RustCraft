@@ -38,8 +38,19 @@ fn apiary_ready_entrances_stay_visible_in_every_orientation_and_pack() -> Result
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn apiary_honeycomb_and_wax_supply_have_distinct_slots_and_models() -> Result<()> {
-    gallery(&[(236, 0), (237, 0), (383, 127), (603, 0), (222, 0)], false)
+fn apiary_honey_products_have_distinct_slots_and_models() -> Result<()> {
+    gallery(
+        &[
+            (236, 0),
+            (237, 0),
+            (383, 127),
+            (603, 0),
+            (222, 0),
+            (238, 0),
+            (620, 0),
+        ],
+        false,
+    )
 }
 
 fn gallery(identities: &[(u16, u64)], show_homes: bool) -> Result<()> {
@@ -68,7 +79,7 @@ fn gallery(identities: &[(u16, u64)], show_homes: bool) -> Result<()> {
             let icon = slot(Some(stack))?;
             assert!(icon != slot(None)?, "{name} {id} blank inventory");
             assert!(!seen.contains(&icon), "{name} {id} inventory");
-            if show_homes || matches!(id, 222 | 603) {
+            if show_homes || matches!(id, 222 | 603 | 238 | 620) {
                 capture(&format!("{name}-{id}-Icon"), &icon)?;
             }
             seen.push(icon);
@@ -80,7 +91,28 @@ fn gallery(identities: &[(u16, u64)], show_homes: bool) -> Result<()> {
                 };
                 let picture = draw(Some(entry))?;
                 assert_ne!(picture, draw(None)?, "{name} {id} {view:?}");
-                if show_homes || matches!(id, 222 | 603) {
+                if id == 620 && matches!(view, View::Hand | View::Explorer) {
+                    let mut prior = picture.clone();
+                    // Each sip repeats after ten ticks. Sample the lift,
+                    // opposite points in a full sip, then the return.
+                    for tick in [5_u8, 15, 20, 35] {
+                        let controls = Controls {
+                            meal: Some(f32::from(tick) / 40.),
+                            ..Default::default()
+                        };
+                        assert_eq!(
+                            explorer(stack, controls).gesture.meal_tick,
+                            Some(tick * 4 / 5)
+                        );
+                        let sip = images.scene(&state, |target| {
+                            stage.render(target, Some(entry), view, controls)
+                        })?;
+                        assert_ne!(sip, prior, "{name} {view:?} frozen at tick {tick}");
+                        capture(&format!("{name}-{id}-{view:?}-{tick}"), &sip)?;
+                        prior = sip;
+                    }
+                }
+                if show_homes || matches!(id, 222 | 603 | 238 | 620) {
                     capture(&format!("{name}-{id}-{view:?}"), &picture)?;
                 }
             }

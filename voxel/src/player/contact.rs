@@ -44,6 +44,7 @@ pub struct Contact {
     pub climbing: bool,
     pub web: bool,
     pub(super) swimming: bool,
+    pub(super) honey_side: bool,
 }
 
 impl Contact {
@@ -146,6 +147,14 @@ pub fn body_contact(
                         result.water |= top > p.y + EPS;
                         result.swimming |= floor <= p.y + 0.5 && top > p.y + 0.5;
                     }
+                    238 if p.y < y as f32 + 15. / 16. - EPS => {
+                        // The controller stops one partial step short of
+                        // the inset collision face. Allow the visible rim.
+                        let dx = (p.x - (x as f32 + 0.5)).abs();
+                        let dz = (p.z - (z as f32 + 0.5)).abs();
+                        let face = radius + 7. / 16.;
+                        result.honey_side |= dx.max(dz) >= face - EPS && dx.min(dz) < face - EPS;
+                    }
                     118 => {
                         if let Some(water) = crate::shape::cauldron_water(b) {
                             let at = p - Vec3::new(x as f32, y as f32, z as f32);
@@ -191,6 +200,8 @@ pub struct Descent {
     pub peak: Option<f32>,
     pub interrupted: bool,
     pub touchdown: Option<(f32, bool)>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub honey_landing: bool,
     pub wet: bool,
     pub sneaking: bool,
 }

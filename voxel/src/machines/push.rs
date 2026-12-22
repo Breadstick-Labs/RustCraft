@@ -264,7 +264,16 @@ impl Stroke {
         if from.cmpgt(to).any() {
             return Some(feet);
         }
-        let mut contact = false;
+        // A rider stands on the inset top of the *source*. Its feet
+        // need not intersect the destination, especially on a pull.
+        let source = p.floor().as_ivec3();
+        let dest = source + self.delta;
+        let mut contact = self.destinations.is_some()
+            && self.delta.y == 0
+            && self.changes(dest)
+            && self.head != Some(dest)
+            && (p.y - source.y as f32 - 15. / 16.).abs() < 0.0001
+            && read(w, source.to_array()) == Block::HoneyBlock;
         for x in from.x..=to.x {
             for y in from.y..=to.y {
                 for z in from.z..=to.z {

@@ -223,9 +223,14 @@ fn apiary_full_bag_harvest_spends_one_use_and_only_fire_immediately_below_is_saf
 }
 
 #[test]
-fn apiary_powered_shears_pay_once_keep_residents_and_do_not_spend_when_unready() {
+fn apiary_powered_harvest_keeps_residents_and_pays_once_across_reload() {
     for id in [236, 237] {
-        for (level, damage, expected) in [(4, 17, Some(17)), (5, 0, Some(1)), (5, 237, None)] {
+        for (level, tool, damage, expected) in [
+            (4, 359, 17, Some((359, 17))),
+            (5, 359, 0, Some((359, 1))),
+            (5, 359, 237, None),
+            (5, 374, 0, Some((620, 0))),
+        ] {
             let mut w = World::new(915);
             let mut l = Life {
                 time: 10,
@@ -247,7 +252,7 @@ fn apiary_powered_shears_pay_once_keep_residents_and_do_not_spend_when_unready()
                 l.machines.edit(&mut w, q, [0., 0., -1.], [0, -1, 0]);
             }
             assert_eq!(Stack::one(359).durability().unwrap().total, 238);
-            assert!(l.machines.load_dispenser(&mut w, outlet, 359, damage, 1));
+            assert!(l.machines.load_dispenser(&mut w, outlet, tool, damage, 1));
             l.machines.interact(&mut w, switch, 0);
             for tick in 0..8 {
                 l.tick(&mut w, &[[15.5, 110., 18.5]]);
@@ -266,12 +271,9 @@ fn apiary_powered_shears_pay_once_keep_residents_and_do_not_spend_when_unready()
                     .iter()
                     .filter(|e| matches!(e.body,Body::Drop(s) if s.id==603&&s.count==3))
                     .count(),
-                usize::from(level == 5)
+                usize::from(level == 5 && tool == 359)
             );
-            assert_eq!(
-                l.machines.take_dispenser_if(outlet, |_, _| true),
-                expected.map(|n| (359, n))
-            );
+            assert_eq!(l.machines.take_dispenser_if(outlet, |_, _| true), expected);
             assert_eq!(l.machines.take_dispenser_if(outlet, |_, _| true), None);
         }
     }
