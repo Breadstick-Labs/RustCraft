@@ -3,7 +3,6 @@
 //! Inventory art can look different from the in-world model.
 #[cfg(not(target_arch = "wasm32"))]
 mod bench;
-#[cfg(not(target_arch = "wasm32"))]
 mod display;
 mod fish;
 mod horse;
@@ -11,8 +10,7 @@ use super::*;
 use anyhow::{Context, Result, bail, ensure};
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use bench::Workbench;
-#[cfg(not(target_arch = "wasm32"))]
-use display::Display;
+pub(super) use display::Display;
 use rustcraft_survival::{
     dragon::Dragon,
     encounter,
@@ -562,19 +560,30 @@ impl Actor {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn listing() -> serde_json::Value {
     use serde_json::json;
     let mut mobs = Vec::new();
     let mut projectiles = Vec::new();
     for actor in Actor::all() {
+        let mut row = json!({"name":actor.name(),"key":actor.key()});
+        #[cfg(target_arch = "wasm32")]
+        {
+            row["title"] = json!(actor.title());
+        }
         if actor.is_mob() {
-            let mut row = json!({
-                "name":actor.name(),"key":actor.key(),
-                "young":matches!(actor,Actor::Mob(Mob::Creature{..})),
-                "fleece":matches!(actor,Actor::Mob(Mob::Creature{kind:Creature::Sheep,..})),
-                "walk":actor.walks()
-            });
+            row["young"] = json!(matches!(actor, Actor::Mob(Mob::Creature { .. })));
+            row["fleece"] = json!(matches!(
+                actor,
+                Actor::Mob(Mob::Creature {
+                    kind: Creature::Sheep,
+                    ..
+                })
+            ));
+            row["walk"] = json!(actor.walks());
+            #[cfg(target_arch = "wasm32")]
+            if row["fleece"] == true {
+                row["colors"] = json!(rustcraft_survival::fish::COLORS);
+            }
             if let Actor::Mob(Mob::Fish(fish)) = actor {
                 fish::properties(fish, &mut row);
             }
@@ -610,7 +619,7 @@ pub(super) fn listing() -> serde_json::Value {
             }
             mobs.push(row);
         } else {
-            projectiles.push(json!({"name":actor.name(),"key":actor.key()}));
+            projectiles.push(row);
         }
     }
     json!({"format":1,"size":display::SIZE,"frames":display::FRAMES,"fps":20,"mobs":mobs,"projectiles":projectiles})

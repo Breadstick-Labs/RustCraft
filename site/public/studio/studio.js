@@ -1,8 +1,12 @@
 import { cleanup, createCache } from './cache.js'
-import { configuration, encode } from './video.js'
+import { catalog } from './catalog.js'
+import { configuration, encode, format } from './video.js'
 
 const $ = id => document.getElementById(id)
-const canvas = document.querySelector('canvas')
+const canvas = document.querySelector('#scripts canvas')
+const tabs = document.querySelectorAll('.workspaces button')
+const inspectors = new Map()
+let active = 'scripts'
 const progress = document.querySelector('progress')
 const source = $('source')
 const seek = $('seek')
@@ -22,6 +26,7 @@ function status(text, error = false) {
 
 function controls() {
   const busy = !progress.hidden
+  for (const button of tabs) button.disabled = busy || !examples
   for (const id of ['prev', 'next', 'play', 'shots', 'seek']) $(id).disabled = !film || busy
   $('play').disabled ||= shown < 0
   $('play').textContent = playing ? 'Pause' : 'Play'
@@ -169,7 +174,8 @@ async function apply(index = seek.valueAsNumber) {
     configuration(info).then(result => {
       if (film !== info) return
       config = result
-      $('codec').textContent = config ? '' : 'WebM encoding is unavailable for this browser or size.'
+      $('video').textContent = config ? 'Save ' + format(config[0]) : 'Save video'
+      $('codec').textContent = config ? '' : 'Video encoding is unavailable for this browser or size.'
       controls()
     })
     await show(Math.min(index, info.length - 1))
@@ -178,17 +184,61 @@ async function apply(index = seek.valueAsNumber) {
   }
 }
 
-function download(blob, name) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+// An encoder can finish long after the original tap. Keep a real link and a
+// fresh share gesture available even if the mobile download manager declines.
+function dismiss() {
+  const link = $('download')
+  if (link.href) URL.revokeObjectURL(link.href)
+  link.removeAttribute('href')
+  link.onclick = $('share').onclick = null
+  $('delivery').hidden = true
+}
+$('dismiss').onclick = dismiss
+
+function download(blob, name, onSave) {
+  dismiss()
+  const link = $('download')
+  const note = $('delivery-note')
+  note.textContent = name + ' is ready.'
+  link.href = URL.createObjectURL(blob)
+  link.hidden = false
+  link.download = name
+  link.onclick = onSave || null
+  $('delivery').hidden = false
+  $('share').hidden = true
+  try {
+    const files = [new File([blob], name, { type: blob.type })]
+    if (navigator.share && navigator.canShare?.({ files })) {
+      $('share').hidden = false
+      $('share').onclick = async () => {
+        try {
+          await navigator.share({ files })
+          onSave?.()
+        } catch (error) {
+          if (error.name !== 'AbortError') note.textContent = 'Sharing failed. Use Download to save ' + name + '.'
+        }
+      }
+    }
+  } catch { /* Some browsers restrict file sharing. The link still works. */ }
+  if (matchMedia('(pointer: coarse)').matches) {
+    note.textContent += $('share').hidden ? ' Tap Download to save it.' : ' Tap Download or Share file.'
+    $('delivery').scrollIntoView({ block: 'nearest' })
+  } else link.click()
+}
+
+async function saveModel(model, name) {
+  try { download(await png(model), name) }
+  catch (error) {
+    dismiss()
+    $('delivery-note').textContent = error.message
+    $('download').hidden = true
+    $('delivery').hidden = false
+  }
 }
 
 function png(target) {
   return new Promise((resolve, reject) => target.toBlob(
-    blob => blob ? resolve(blob) : reject(Error('PNG capture failed.')), 'image/png'))
+    blob => blob ? resolve(blob) : reject(Error('PNG capture failed. Close other tabs to free memory and try again.')), 'image/png'))
 }
 
 async function run(video) {
@@ -204,9 +254,10 @@ async function run(video) {
   target.width = canvas.width
   target.height = canvas.height
   let partial
+  let operation = video ? 'Encoding ' : 'Preparing '
   async function frame(i) {
     signal.throwIfAborted()
-    status((video ? 'Encoding ' : 'Preparing ') + (i + 1) + ' of ' + count)
+    status(operation + (i + 1) + ' of ' + count)
     await render(target, i, signal)
     signal.throwIfAborted()
     progress.value = i + 1
@@ -214,10 +265,14 @@ async function run(video) {
   }
   try {
     if (video) {
-      const movie = await encode(config, count, frame, signal)
+      const movie = await encode(config, count, frame, signal, codec => {
+        operation = 'Retrying with ' + (codec === 'webp' ? 'VP8 frames' : codec) + ' · '
+        progress.value = 0
+      })
       signal.throwIfAborted()
-      download(movie, filename.slice(0, -5) + '.webm')
-      status('WebM ready')
+      const type = movie.type === 'video/mp4' ? 'MP4' : 'WebM'
+      download(movie, filename.slice(0, -5) + '.' + type.toLowerCase())
+      status(type + ' ready')
     } else {
       partial = await createCache()
       for (let i = 0; i < count; i++) {
@@ -288,9 +343,12 @@ $('file').onchange = async event => {
   }
 }
 $('save').onclick = () => {
-  download(new Blob([source.value], { type: 'text/plain;charset=utf-8' }), filename)
-  saved = source.value
-  controls()
+  const text = source.value
+  const draft = original
+  download(new Blob([text], { type: 'text/plain;charset=utf-8' }), filename, () => {
+    if (original === draft) saved = text
+    controls()
+  })
 }
 $('png').onclick = async () => {
   const index = shown
@@ -337,6 +395,31 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = true
   }
 })
-window.addEventListener('pagehide', () => { stop(); discard(); controls() })
+for (const button of tabs) {
+  button.onclick = () => {
+    const key = button.getAttribute('aria-controls')
+    if (active === key) return
+    if (active === 'scripts' && playing) {
+      stop()
+      position(shown)
+      controls()
+      status('Paused')
+    }
+    inspectors.get(active)?.pause()
+    $(active).hidden = true
+    $(key).hidden = false
+    active = key
+    for (const tab of tabs) tab.setAttribute('aria-pressed', tab === button)
+    if (key === 'scripts') return
+    if (!inspectors.has(key)) inspectors.set(key, catalog($(key), request, saveModel))
+    inspectors.get(key).resume()
+  }
+}
+window.addEventListener('pagehide', () => {
+  inspectors.get(active)?.pause()
+  stop()
+  discard()
+  controls()
+})
 cleanup().catch(() => {}) // Private browsing can deny storage. On-demand playback still works.
 apply(0)

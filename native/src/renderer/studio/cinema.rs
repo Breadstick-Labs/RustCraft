@@ -17,6 +17,8 @@ mod packs;
 pub(super) use packs::Library;
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(target_arch = "wasm32")]
+mod inspector;
 mod reader;
 mod render;
 mod script;

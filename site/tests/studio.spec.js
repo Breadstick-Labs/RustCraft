@@ -28,7 +28,7 @@ test('Studio is optional and isolated from the player', async ({ page }) => {
 test.describe('Browser Studio', () => {
   test.skip(!bundled, 'No Studio bundle in a site-only build')
   const ready = page => expect(page.locator('#png')).toBeEnabled({ timeout: 90000 })
-  const pixels = page => page.locator('canvas').evaluate(c => c.toDataURL())
+  const pixels = page => page.locator('#scripts canvas').evaluate(c => c.toDataURL())
   async function seek(page, n) {
     await page.locator('#seek').evaluate((el, frame) => {
       el.value = frame
@@ -203,9 +203,16 @@ camera 0,2,4 | 0,1,0 | 60`
     await page.evaluate(() => {
       IDBObjectStore.prototype.add = () => { throw new DOMException('Storage full', 'QuotaExceededError') }
       VideoEncoder.prototype.configure = () => { throw Error('Encoder unavailable') }
+      const toBlob = HTMLCanvasElement.prototype.toBlob
+      HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+        if (type === 'image/webp') return done(null)
+        toBlob.call(this, done, type, quality)
+      }
     })
     await page.locator('#prepare').click()
     await expect(page.locator('#status')).toContainText('Storage full', { timeout: 60000 })
+    await page.locator('#apply').click()
+    await ready(page)
     await page.locator('#video').click()
     await expect(page.locator('#status')).toContainText('Encoder unavailable')
     await page.evaluate(() => { window.VideoEncoder = undefined })
@@ -256,5 +263,158 @@ camera 0,2,4 | 0,1,0 | 60`
         read.onsuccess = () => resolve(read.result)
       }
     }))).toBe('untouched')
+  })
+
+  test('browse all stack types and placed states without touching the draft', async ({ page }) => {
+    await page.goto('/studio/')
+    await ready(page)
+    const draft = (await page.locator('#source').inputValue()) + '// unsaved work'
+    await page.locator('#source').fill(draft)
+    await page.getByRole('button', { name: 'Items', exact: true }).click()
+    const item = page.locator('#items')
+    const search = item.getByRole('searchbox')
+    const filter = item.getByLabel('Catalog filter')
+    const image = item.locator('[data-id=model]')
+    const preview = () => expect(item.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
+    await preview()
+    await expect(item.locator('[data-id=count]')).toHaveText(/1 of \d{3,}/)
+    expect(await item.locator('.results canvas').first().evaluate(c =>
+      new Set(c.getContext('2d').getImageData(0, 0, 32, 32).data).size)).toBeGreaterThan(5)
+    const firstRow = item.locator('.results button').first()
+    await firstRow.click()
+    await page.keyboard.press('ArrowDown')
+    await expect(item.locator('[data-id=count]')).toHaveText(/2 of /)
+    await search.fill('35')
+    await expect(item.locator('[data-id=count]')).toHaveText('1 of 16')
+    await search.fill('35:9')
+    await preview()
+    await expect(item.locator('[data-id=key]')).toHaveText('35:9')
+    const first = await image.evaluate(c => c.toDataURL())
+    await item.getByLabel('View', { exact: true }).selectOption('2')
+    await preview()
+    expect(await image.evaluate(c => c.toDataURL()) !== first).toBe(true)
+    await item.getByLabel('Aspect').selectOption('9:16')
+    await preview()
+    expect(await sharp(await download(page, '#items [data-id=save]')).metadata()).toMatchObject({ width: 144, height: 256 })
+    await page.locator('#dismiss').click()
+    await search.fill('#301')
+    await preview()
+    await expect(filter).toHaveValue('States')
+    await expect(item.locator('[data-id=key]')).toContainText('#301')
+    await search.fill('#0')
+    await preview()
+    await expect(item.locator('[data-id=key]')).toContainText('#0')
+    await search.fill('')
+    await expect(item.locator('[data-id=count]')).toHaveText(/1 of \d{4,}/)
+    await filter.selectOption('Meals')
+    await preview()
+    await expect(item.locator('[data-id=count]')).toHaveText('1 of 80')
+    await item.getByLabel('View', { exact: true }).selectOption('3')
+    await item.getByLabel('Eat / drink').check()
+    await preview()
+    await search.fill('not-a-stack')
+    await expect(item.getByText('No matches')).toBeVisible()
+    await item.getByRole('searchbox').fill('')
+    await preview()
+    await page.getByRole('button', { name: 'Scripts', exact: true }).click()
+    await expect(page.locator('#source')).toHaveValue(draft)
+    await expect(page.locator('#png')).toBeDisabled()
+  })
+
+  test('inspect mobs, variant controls and projectiles, then resume the shot', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 780 })
+    await page.goto('/studio/')
+    await ready(page)
+    await seek(page, 13)
+    await page.getByRole('button', { name: 'Actors', exact: true }).click()
+    const actors = page.locator('#actors')
+    const search = actors.getByRole('searchbox')
+    const filter = actors.getByLabel('Catalog filter')
+    const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
+    const snapshot = () => actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 42')
+    await filter.selectOption('mobs')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 32')
+    await search.fill('Ender Dragon')
+    await preview()
+    await expect(actors.locator('[data-id=key]')).toHaveText('mob:Dragon')
+    await search.fill('mob:Sheep')
+    await preview()
+    const adult = await snapshot()
+    await actors.getByLabel('Young').check()
+    await actors.getByLabel('Wool').selectOption('Blue')
+    await actors.getByLabel('Motion').selectOption('walk')
+    await actors.getByLabel('View', { exact: true }).selectOption('side')
+    await preview()
+    expect(await snapshot() !== adult).toBe(true)
+    await actors.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect(actors.getByLabel('Animation frame')).not.toHaveValue('0')
+    await actors.getByRole('button', { name: 'Pause' }).click()
+    await preview()
+    await search.fill('bee')
+    await actors.getByLabel('Appearance').selectOption('nectar angry')
+    await actors.getByLabel('Motion').selectOption('hover')
+    await actors.getByLabel('Look').selectOption('storybook')
+    await actors.getByLabel('Night').check()
+    await preview()
+    expect(await sharp(await download(page, '#actors [data-id=save]')).metadata()).toMatchObject({ width: 640, height: 480 })
+    await page.locator('#dismiss').click()
+    await search.fill('tropical fish')
+    await actors.getByLabel('Preset').selectOption('Custom')
+    await actors.getByLabel('Accent').selectOption('Red')
+    await preview()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+    await search.fill('')
+    await filter.selectOption('projectiles')
+    await preview()
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 10')
+    await expect(actors.locator('[data-id=key]')).toContainText('projectile:')
+    await page.getByRole('button', { name: 'Scripts', exact: true }).click()
+    await expect(page.locator('#seek')).toHaveValue('13')
+    await page.locator('#next').click()
+    await ready(page)
+    await expect(page.locator('#seek')).toHaveValue('14')
+  })
+
+  test('mobile save survives a failing encoder and delivers a timed movie on a fresh tap', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.addInitScript(() => {
+      const match = window.matchMedia.bind(window)
+      window.matchMedia = q => q === '(pointer: coarse)' ? { matches: true } : match(q)
+      window.VideoEncoder = class {
+        static async isConfigSupported() { return { supported: true } }
+        constructor({ error }) { this.error = error }
+        configure() {}
+        encode() { this.error(new DOMException('Generic error', 'EncodingError')) }
+        flush() { return Promise.reject(Error('Encoder closed')) }
+        close() {}
+      }
+      navigator.canShare = () => true
+      navigator.share = async ({ files }) => { window.sharedFile = files[0].name }
+    })
+    await page.goto('/studio/')
+    await ready(page)
+    await open(page)
+    await page.locator('#video').click()
+    await expect(page.locator('#status')).toHaveText('WebM ready', { timeout: 90000 })
+    await page.locator('#share').click()
+    expect(await page.evaluate(() => window.sharedFile)).toBe('test.webm')
+    const video = await download(page, '#download')
+    const decoded = await page.evaluate(async data => {
+      const { Input, ALL_FORMATS, BufferSource, VideoSampleSink } = await import('/studio/mediabunny.mjs')
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(bytes) })
+      const track = await input.getPrimaryVideoTrack()
+      const sink = new VideoSampleSink(track)
+      let count = 0
+      for await (const sample of sink.samples()) { count++; sample.close() }
+      return { count, codec: track.codec, duration: await input.computeDuration() }
+    }, video.toString('base64'))
+    expect(decoded).toMatchObject({ count: 6, codec: 'vp8' })
+    expect(decoded.duration).toBeCloseTo(.25, 2)
+    await page.locator('#png').click()
+    await expect(page.locator('#download')).toHaveAttribute('download', /\.png$/)
+    expect(await sharp(await download(page, '#download')).metadata()).toMatchObject({ width: 320, height: 180 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   })
 })

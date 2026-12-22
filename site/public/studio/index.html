@@ -22,6 +22,57 @@
     </div>
   </header>
   <main class="shell">
+    <nav class="workspaces row" aria-label="Studio workspaces">
+      <button aria-pressed="false" aria-controls="items" disabled>Items</button>
+      <button aria-pressed="false" aria-controls="actors" disabled>Actors</button>
+      <button aria-pressed="true" aria-controls="scripts">Scripts</button>
+    </nav>
+    <section id="items" aria-label="Items" hidden></section>
+    <section id="actors" aria-label="Actors" hidden></section>
+    <template id="inspector">
+      <div class="catalog-grid">
+        <div class="panel library">
+          <div class="filters">
+            <select aria-label="Catalog filter" data-id="filter"></select>
+            <input type="search" aria-label="Search catalog" data-id="query" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="results" data-id="rows" aria-label="Search results"></div>
+          <div class="row pages">
+            <button data-id="prev" aria-label="Previous result">←</button>
+            <output data-id="count"></output>
+            <button data-id="next" aria-label="Next result">→</button>
+          </div>
+        </div>
+        <section class="panel viewer" aria-label="Inspector">
+          <div class="row bar">
+            <h2 data-id="title">Loading catalog…</h2>
+            <code data-id="key"></code>
+            <span class="spacer"></span>
+            <select data-id="look" aria-label="Look"><option value="classic">Classic</option><option value="storybook">Storybook</option></select>
+            <label><input type="checkbox" data-id="night"> Night</label>
+          </div>
+          <div class="screen">
+            <canvas data-id="model" aria-label="Model preview" width="640" height="480" hidden></canvas>
+            <p data-id="message" role="status"></p>
+          </div>
+          <div class="row bar">
+            <button data-id="play" class="button primary">Play</button>
+            <input type="range" data-id="frame" min="0" max="79" value="0" aria-label="Animation frame">
+            <output data-id="number"></output>
+            <button data-id="save" disabled>Save PNG</button>
+          </div>
+          <div class="row bar camera">
+            <select data-id="view" aria-label="View"></select>
+            <label>Zoom <input type="range" data-id="zoom" min="-65" max="85" value="0"></label>
+            <button data-id="reset">Reset view</button>
+          </div>
+          <div class="row bar variants" data-id="variants"></div>
+          <div data-id="info" class="row bar details"></div>
+        </section>
+      </div>
+      <p class="note">Drag the preview to orbit. Use the arrow keys to browse results. Save PNG captures the current view at preview size.</p>
+    </template>
+    <section id="scripts" aria-label="Scripts">
     <div class="row tools">
       <label for="examples" class="eyebrow">Examples</label>
       <select id="examples" disabled><option>Loading…</option></select>
@@ -75,6 +126,13 @@
     </section>
     <p class="note">Preview exports keep the longer side at 640 pixels or less. Video is silent. <span id="codec"></span>
       Download your script before leaving. Drafts stay in this tab.</p>
+    </section>
+    <div id="delivery" class="panel row bar" hidden>
+      <span id="delivery-note" role="status"></span>
+      <a id="download" class="button primary">Download</a>
+      <button id="share" hidden>Share file</button>
+      <button id="dismiss" aria-label="Dismiss download">×</button>
+    </div>
     <noscript>Enable JavaScript to run Studio.</noscript>
   </main>
 </body>

@@ -1,11 +1,41 @@
 //! Enumerate stacks by their game identity. Wear, counts and enchantments
 //! change slot overlays, not the underlying model.
+use super::consumable_stack;
 use crate::{item_art, terrain};
 use rustcraft_survival::{
     ITEMS, RECIPES, SMELTING, Stack, alchemy, creative, item, labels, placement,
 };
 use rustcraft_voxel::Block;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Deserialize))]
+pub(super) enum Filter {
+    #[default]
+    All,
+    Armor,
+    Blocks,
+    States,
+    Items,
+    Creative,
+    Meals,
+    Extra,
+}
+
+impl Filter {
+    pub(super) fn includes(self, entry: &Entry) -> bool {
+        match self {
+            Self::All => true,
+            Self::States => false, // Serialized states have their own list.
+            Self::Armor => entry.tiles.worn.is_some(),
+            Self::Blocks => entry.stack.id < 256,
+            Self::Items => entry.stack.id >= 256,
+            Self::Creative => entry.creative,
+            Self::Meals => consumable_stack(entry.stack),
+            Self::Extra => !entry.creative,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct Entry {

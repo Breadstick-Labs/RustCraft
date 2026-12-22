@@ -7,6 +7,7 @@ mod cinema;
 mod export;
 #[cfg(not(target_arch = "wasm32"))]
 mod pack;
+mod readback;
 #[cfg(test)]
 mod tests;
 #[cfg(not(target_arch = "wasm32"))]

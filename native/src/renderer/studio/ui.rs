@@ -14,33 +14,7 @@ const PANEL_MARGIN: i8 = 14;
 const NAME_OFFSET: f32 = 42.;
 const NAME_SIZE: f32 = 14.;
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Filter {
-    #[default]
-    All,
-    Armor,
-    Blocks,
-    States,
-    Items,
-    Creative,
-    Meals,
-    Extra,
-}
-
-impl Filter {
-    fn includes(self, entry: &Entry) -> bool {
-        match self {
-            Self::All => true,
-            Self::States => false, // Serialized states have their own list.
-            Self::Armor => entry.tiles.worn.is_some(),
-            Self::Blocks => entry.stack.id < 256,
-            Self::Items => entry.stack.id >= 256,
-            Self::Creative => entry.creative,
-            Self::Meals => consumable_stack(entry.stack),
-            Self::Extra => !entry.creative,
-        }
-    }
-}
+use catalog::Filter;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Tab {

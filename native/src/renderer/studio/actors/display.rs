@@ -28,8 +28,8 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Display {
-    pub actor: Actor,
+pub(in crate::renderer::studio) struct Display {
+    pub(super) actor: Actor,
     pub yaw: f32,
     pub pitch: f32,
     pub zoom: f32,
@@ -45,7 +45,7 @@ pub(super) struct Display {
 }
 
 impl Display {
-    pub fn new(actor: Actor) -> Self {
+    pub(super) fn new(actor: Actor) -> Self {
         let [yaw, pitch] = angles(actor)[0].1;
         Self {
             actor,
@@ -388,6 +388,7 @@ impl Display {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn image(self, stage: &mut Stage) -> Result<image::RgbaImage> {
         let model = self.stage(stage);
         let state = stage.state.clone();
@@ -395,7 +396,7 @@ impl Display {
     }
 }
 
-pub(super) struct Model {
+pub(in crate::renderer::studio) struct Model {
     pub(super) center: Vec3,
     pub(super) radius: f32,
     pub size: Vec3,

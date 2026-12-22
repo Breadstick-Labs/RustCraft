@@ -6,14 +6,22 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.init) {
       await init()
-      self.postMessage(JSON.parse(examples()))
+      const list = JSON.parse(examples())
+      studio = new Studio(list[0][1])
+      self.postMessage(list)
+    } else if ('filter' in data) {
+      self.postMessage(JSON.parse(studio.search(data.filter, data.query)))
+    } else if ('detail' in data) {
+      self.postMessage(JSON.parse(studio.detail(data.states, data.detail)))
     } else if ('source' in data) {
-      if (studio) studio.apply(data.source)
-      else studio = new Studio(data.source)
+      studio.apply(data.source)
       self.postMessage(JSON.parse(studio.info()))
     } else {
       if (!navigator.gpu) throw Error('WebGPU is unavailable. Try a WebGPU browser with hardware acceleration.')
-      const pixels = await studio.frame(data.frame)
+      let pixels
+      if (data.icons) pixels = await studio.icons(data.states, Uint32Array.from(data.icons), data.storybook)
+      else if (data.inspect) pixels = await studio.inspect(JSON.stringify(data.inspect))
+      else pixels = await studio.frame(data.frame)
       self.postMessage(pixels, [pixels.buffer])
     }
   } catch (error) {

@@ -1,0 +1,361 @@
+// The worker owns the desktop registries and WebGPU. Keep independent selection
+// state for each tab, and only request frames for the visible inspector.
+const items = {
+  All: 'All stacks', Blocks: 'Blocks', States: 'Placed states', Items: 'Items only',
+  Armor: 'Wearable armor', Meals: 'Food and drinks', Creative: 'Creative palette', Extra: 'Outside Creative',
+}
+const actors = { All: 'All actors', mobs: 'Mobs', projectiles: 'Projectiles' }
+const sizes = [[448, 252], [320, 240], [144, 256], [448, 192]]
+const pageSize = 40
+
+function options(select, names) {
+  select.replaceChildren(...Object.entries(names).map(([key, label]) => new Option(label, key)))
+}
+
+function field(parent, title, values, value) {
+  const label = document.createElement('label')
+  const control = document.createElement(values ? 'select' : 'input')
+  if (values) {
+    options(control, Array.isArray(values) ? Object.fromEntries(values.map(v => [v, v])) : values)
+    if (value !== undefined) control.value = value
+  } else control.type = 'checkbox'
+  label.append(title + ' ', control)
+  parent.append(label)
+  return control
+}
+
+function actorControls(parent, actor) {
+  const choice = (label, values) => values && field(parent, label, values)
+  const young = actor.young && field(parent, 'Young')
+  const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
+    ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
+  const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
+  for (const key of ['walk', 'swim', 'hover', 'curing']) {
+    if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
+  }
+  const motion = field(parent, 'Motion', motions)
+  const scenery = field(parent, 'Stage', { '': 'Isolated', field: 'Field' })
+  const selects = {
+    biome: choice('Region', actor.biomes), job: choice('Job', actor.professions),
+    coat: choice('Coat', actor.coats), marking: choice('Marking', actor.markings),
+    armor: choice('Armor', actor.armor && { '': 'None', ...Object.fromEntries(actor.armor.map(s => [s, s])) }),
+    size: choice('Size', actor.sizes), puff: choice('Inflation', actor.puffs),
+  }
+  const saddle = actor.saddle && field(parent, 'Saddle')
+  const tint = actor.armor && field(parent, 'Leather dye')
+  if (tint) {
+    tint.type = 'color'
+    tint.value = '#9f5734'
+  }
+  const shorn = actor.fleece && field(parent, 'Shorn')
+  const dye = actor.fleece && field(parent, 'Wool', actor.colors)
+  const preset = actor.presets && field(parent, 'Preset', [...actor.presets, 'Custom'])
+  const pattern = choice('Pattern', actor.patterns)
+  const base = pattern && field(parent, 'Base', actor.colors)
+  const accent = pattern && field(parent, 'Accent', actor.colors, actor.colors[7])
+  return () => {
+    const args = [motion.value, scenery.value].filter(Boolean)
+    if (young?.checked) args.push('young')
+    if (appearance?.value) args.push(...appearance.value.split(' '))
+    for (const [key, control] of Object.entries(selects)) {
+      if (!control) continue
+      control.disabled = !!young?.checked && (key === 'job' || key === 'armor')
+      if (!control.disabled && control.value) args.push(key, control.value)
+    }
+    if (saddle) {
+      tint.parentElement.hidden = selects.armor.disabled || selects.armor.value !== 'Leather'
+      if (!tint.parentElement.hidden) args.push('tint', tint.value.slice(1))
+      saddle.disabled = !!young.checked
+      if (saddle.checked && !saddle.disabled) args.push('saddle')
+    }
+    if (dye) {
+      dye.disabled = shorn.checked
+      args.push('dye', String(dye.selectedIndex))
+      if (shorn.checked) args.push('shorn')
+    }
+    if (preset) {
+      for (const control of [pattern, base, accent]) control.disabled = preset.value !== 'Custom'
+      if (pattern.disabled) args.push('preset', preset.value)
+      else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
+    }
+    return { actor: actor.key, args }
+  }
+}
+
+export function catalog(root, request, save) {
+  const isActor = root.id === 'actors'
+  root.append(document.getElementById('inspector').content.cloneNode(true))
+  const ui = Object.fromEntries([...root.querySelectorAll('[data-id]')].map(el => [el.dataset.id, el]))
+  const { filter, query, model, rows, frame, variants, view, info } = ui
+  let matches, selected, listing, params, pin, task, playing = false
+  let yaw = 0, pitch = 0
+  let iconPage, iconData, paintedPage
+  options(filter, isActor ? actors : items)
+  options(view, isActor ? { '': 'Angle', front: 'Front', side: 'Side', back: 'Back', iso: 'Iso' }
+    : { 0: 'Placed / model', 1: 'Ground pickup', 2: 'First person', 3: 'Explorer' })
+  query.placeholder = isActor ? 'Mob or projectile…' : 'Name, 35:9, #301…'
+
+  function pause() {
+    task?.abort()
+    playing = false
+    ui.play.textContent = 'Play'
+  }
+  function begin() {
+    task?.abort()
+    task = new AbortController()
+    ui.save.disabled = true
+    return task.signal
+  }
+  function message(text) {
+    model.hidden = true
+    ui.message.textContent = text
+    ui.message.hidden = false
+    ui.save.disabled = true
+  }
+  function error(reason, signal) {
+    if (signal.aborted) return
+    pause()
+    message(reason.message || String(reason))
+  }
+  function jump(key, scope) {
+    query.value = key
+    filter.value = scope
+    search()
+  }
+  function link(label, action) {
+    const button = document.createElement('button')
+    button.textContent = label
+    button.onclick = action
+    info.append(button)
+    return button
+  }
+  function itemControls(row, { item, block, tiles, layouts }) {
+    const states = filter.value === 'States'
+    const layout = layouts.length && field(variants, 'Layout', ['solo', ...layouts])
+    const underside = block && field(variants, 'Underside')
+    const grip = block && item && field(variants, 'Grip model')
+    const ratio = field(variants, 'Aspect', ['16:9', '4:3', '9:16', '21:9'])
+    const armor = item?.armor && field(variants, 'Matching set')
+    const pose = item?.pose && field(variants, item.pose)
+    const meal = item?.meal && field(variants, 'Eat / drink')
+    if (meal) meal.onchange = () => {
+      if (meal.checked) frame.value = item.meal / 2
+    }
+    if (block && !states) link('Placed states', () => jump(item.key, 'States'))
+    if (states && item) link('Stack ' + item.key, () => jump(item.key, 'All'))
+    if (block) link('Pin ' + block, () => {
+      pin = block
+      view.value = '2'
+      jump(item?.key || '', 'All')
+    })
+    if (pin) link('Unpin ' + pin, () => { pin = null; select(selected) })
+    if (item) {
+      info.append('Stack limit ' + item.limit + (item.durability ? ' · Durability ' + item.durability : '') +
+        (item.fuel ? ' · Fuel ticks ' + item.fuel : '') + (item.creative ? ' · Creative' : ' · Outside Creative'))
+      for (const [kind, ids] of Object.entries({
+        sprite: [tiles.sprite, tiles.worn], terrain: [...(tiles.terrain || []), ...Object.values(tiles.parts || {}).flat(), tiles.water],
+        variant: tiles.variant || [],
+      })) {
+        for (const n of new Set(ids)) {
+          if (n != null) link(kind + ':' + n, () => jump(kind + ':' + n, 'All'))
+        }
+      }
+    }
+    for (const option of view.options) option.disabled = !item && option.value !== '0'
+    if (!item) view.value = '0'
+    return () => {
+      const mode = Number(view.value)
+      for (const control of [layout, underside, grip]) if (control) control.parentElement.hidden = mode !== 0
+      ratio.parentElement.hidden = mode !== 2
+      if (armor) armor.parentElement.hidden = mode !== 3
+      if (meal) meal.parentElement.hidden = mode < 2
+      if (pose) pose.parentElement.hidden = mode !== 2
+      return {
+        states, index: row.index, view: mode, ratio: ratio.selectedIndex, pin,
+        grip: !!grip?.checked, underside: !!underside?.checked, layout: layout?.value || '',
+        armor: !!armor?.checked, pose: !!pose?.checked, meal: !!meal?.checked,
+      }
+    }
+  }
+
+  async function draw() {
+    if (!params || root.hidden) return
+    const signal = begin()
+    try {
+      if (!isActor) await icons(signal)
+      signal.throwIfAborted()
+      do {
+        const start = performance.now()
+        const opts = params()
+        if (isActor && view.value) opts.args.push(view.value)
+        const inspect = { ...opts, yaw, pitch, zoom: ui.zoom.valueAsNumber / 100,
+          look: ui.look.value, night: ui.night.checked, frame: frame.valueAsNumber }
+        ui.number.textContent = inspect.frame + ' / 79'
+        const bytes = await request({ inspect }, signal)
+        signal.throwIfAborted()
+        const [w, h] = opts.view === 2 ? sizes[opts.ratio] : [640, 480]
+        if (model.width !== w || model.height !== h) { model.width = w; model.height = h }
+        model.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer), w, h), 0, 0)
+        model.hidden = false
+        ui.message.hidden = true
+        ui.save.disabled = playing
+        if (!playing) return
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, 50 - (performance.now() - start))))
+        signal.throwIfAborted()
+        frame.value = (inspect.frame + 1) % 80
+      } while (playing)
+    } catch (reason) { error(reason, signal) }
+  }
+  async function icons(signal) {
+    const first = Math.floor(selected / pageSize) * pageSize
+    const indices = matches.slice(first, first + pageSize).map(r => r.index)
+    const states = filter.value === 'States'
+    const storybook = ui.look.value === 'storybook'
+    const page = JSON.stringify([states, storybook, indices])
+    if (paintedPage === page) return
+    if (iconPage !== page) {
+      const bytes = await request({ icons: indices, states, storybook }, signal)
+      signal.throwIfAborted()
+      iconPage = page
+      iconData = new Uint8ClampedArray(bytes.buffer)
+    }
+    paintedPage = page
+    rows.querySelectorAll('canvas').forEach((icon, i) => {
+      const offset = i * 32 * 32 * 4
+      icon.getContext('2d').putImageData(new ImageData(iconData.subarray(offset, offset + 4096), 32, 32), 0, 0)
+    })
+  }
+  function results() {
+    const focused = rows.contains(document.activeElement)
+    rows.replaceChildren()
+    paintedPage = null
+    ui.count.textContent = (matches.length ? selected + 1 : 0) + ' of ' + matches.length
+    ui.next.disabled = ui.prev.disabled = matches.length < 2
+    const first = Math.floor(selected / pageSize) * pageSize
+    const page = (label, index) => {
+      const button = document.createElement('button')
+      button.textContent = label
+      button.onclick = () => select(index)
+      rows.append(button)
+    }
+    if (first) page('↑ Previous results', first - 1)
+    matches.slice(first, first + pageSize).forEach(({ title, name, key }, offset) => {
+      const button = document.createElement('button')
+      const code = document.createElement('code')
+      code.textContent = key
+      if (!isActor) {
+        const icon = document.createElement('canvas')
+        icon.width = icon.height = 32
+        icon.setAttribute('aria-hidden', 'true')
+        button.append(icon)
+      }
+      button.append(title || name, code)
+      button.setAttribute('aria-pressed', offset + first === selected)
+      button.onclick = () => select(offset + first)
+      rows.append(button)
+    })
+    if (first + pageSize < matches.length) page('More results ↓', first + pageSize)
+    const active = rows.querySelector('[aria-pressed=true]')
+    if (active) {
+      if (focused) active.focus({ preventScroll: true })
+      const top = active.offsetTop
+      if (top < rows.scrollTop || top + active.offsetHeight > rows.scrollTop + rows.clientHeight) rows.scrollTop = top
+    }
+  }
+  async function select(index) {
+    pause()
+    const signal = begin()
+    selected = index
+    params = null
+    variants.replaceChildren()
+    info.replaceChildren()
+    results()
+    const row = matches[index]
+    ui.title.textContent = row?.title || row?.name || 'No matches'
+    ui.key.textContent = row?.key || ''
+    ui.play.disabled = true
+    message(row ? 'Loading preview…' : 'Try a different name or filter.')
+    if (!row) return
+    try {
+      if (isActor) params = actorControls(variants, row)
+      else {
+        const detail = await request({ detail: row.index, states: filter.value === 'States' }, signal)
+        signal.throwIfAborted()
+        params = itemControls(row, detail)
+        if (filter.value !== 'States') ui.title.textContent = detail.item.name
+      }
+      ui.play.disabled = false
+      draw()
+    } catch (reason) { error(reason, signal) }
+  }
+  async function search() {
+    pause()
+    params = null
+    const signal = begin()
+    ui.prev.disabled = ui.next.disabled = ui.play.disabled = true
+    rows.replaceChildren()
+    message('Searching…')
+    const text = query.value.trim()
+    try {
+      if (isActor) {
+        listing ??= await request({ filter: 'Actors', query: '' }, signal)
+        signal.throwIfAborted()
+        const list = listing[filter.value] || [...listing.mobs, ...listing.projectiles]
+        const normalize = s => s.toLowerCase().replaceAll(' ', '')
+        const term = normalize(text)
+        matches = list.filter(a => normalize(a.key).includes(term) || normalize(a.title).includes(term))
+      } else {
+        if (text.startsWith('#')) filter.value = 'States'
+        const found = await request({ filter: filter.value, query: text }, signal)
+        signal.throwIfAborted()
+        matches = found.map(([index, name, key]) => ({ index, name, key }))
+      }
+      rows.scrollTop = 0
+      select(0)
+    } catch (reason) { error(reason, signal) }
+  }
+  function reset() {
+    yaw = pitch = 0
+    ui.zoom.value = frame.value = 0
+    draw()
+  }
+  query.oninput = search
+  filter.onchange = () => {
+    if (query.value.startsWith('#')) query.value = ''
+    search()
+  }
+  ui.prev.onclick = () => select((selected + matches.length - 1) % matches.length)
+  ui.next.onclick = () => select((selected + 1) % matches.length)
+  variants.onchange = ui.night.onchange = ui.zoom.oninput = draw
+  ui.look.onchange = draw
+  ui.reset.onclick = model.ondblclick = reset
+  view.onchange = () => { yaw = pitch = 0; draw() }
+  frame.oninput = () => { pause(); draw() }
+  ui.play.onclick = () => {
+    playing = !playing
+    ui.play.textContent = playing ? 'Pause' : 'Play'
+    draw()
+  }
+  ui.save.onclick = () => save(model, matches[selected].key.replace(/[^a-z0-9-]+/gi, '-') + '-' + frame.value + '.png')
+  model.onpointerdown = e => model.setPointerCapture(e.pointerId)
+  model.onpointermove = e => {
+    if (!model.hasPointerCapture(e.pointerId)) return
+    yaw -= e.movementX * .012
+    pitch = Math.max(-1.45, Math.min(1.45, pitch + e.movementY * .01))
+    draw()
+  }
+  model.onwheel = e => {
+    e.preventDefault()
+    ui.zoom.value = ui.zoom.valueAsNumber - e.deltaY * .1
+    draw()
+  }
+  root.onkeydown = e => {
+    if (e.target.matches('input,select') || ui.next.disabled) return
+    if (['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault()
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ui.prev.click()
+      else ui.next.click()
+    }
+  }
+  return { pause, resume: () => params ? draw() : search() }
+}

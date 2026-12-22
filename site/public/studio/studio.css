@@ -30,7 +30,7 @@ textarea {
 #hint, .note { padding: .9rem 1rem }
 code, #status.error { color: var(--color-copper) }
 .screen { flex: 1; display: grid; place-items: center; background: #050b12; aspect-ratio: 16/9; min-height: 0; position: relative }
-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+.screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
 #empty { color: var(--color-mist); padding: 1rem; text-align: center }
 .studio-timeline { margin-top: 1rem; padding: 1rem }
 #seek { display: block; width: 100%; margin: .7rem 0; height: 24px; cursor: pointer }
@@ -56,4 +56,57 @@ input, progress { accent-color: var(--color-copper) }
   .tools { padding: .9rem 0 }
   .studio-timeline .spacer { display: none }
   #mode { width: 100% }
+}
+
+[hidden] { display: none !important }
+.workspaces { margin-top: 1rem; gap: .25rem; border-bottom: 1px solid var(--color-line) }
+.workspaces button:not(.button) {
+  border: 0; border-bottom: 3px solid transparent; color: var(--color-mist);
+  font-size: 1.05rem; padding: .7rem 1.25rem;
+}
+.workspaces button[aria-pressed=true]:not(.button) {
+  background: var(--color-ridge); color: var(--color-parchment); border-bottom-color: var(--color-copper)
+}
+.catalog-grid { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(0, 2.3fr); gap: 1rem; margin-top: 1rem }
+.library { display: flex; flex-direction: column; align-self: start }
+.filters { padding: .8rem; display: grid; gap: .65rem; grid-template-columns: minmax(0,1fr) }
+.filters input { padding: .65rem; border: 1px solid #51677d; background: #080f19; width: 100% }
+.results { height: clamp(22rem, 55vh, 42rem); overflow-y: auto; position: relative; overscroll-behavior: contain }
+.results button:not(.button) {
+  text-align: left; width: 100%; border: 0; border-top: 1px solid var(--color-line); padding: .65rem 1rem;
+  overflow-wrap: anywhere; outline-offset: -4px;
+}
+.results button[aria-pressed=true]:not(.button) { background: #28394b; box-shadow: inset 4px 0 var(--color-copper) }
+.results canvas { float: left; width: 32px; height: 32px; margin: .25rem .75rem 0 0; image-rendering: pixelated }
+.results code { display: block; font-size: .78rem; color: var(--color-mist); font-weight: 400 }
+.pages { padding: .75rem; justify-content: space-between }
+.viewer h2 { font-size: 1.3rem; overflow-wrap: anywhere }
+.viewer .screen { aspect-ratio: auto; height: clamp(18rem, 50vh, 36rem) }
+.viewer canvas { cursor: grab; touch-action: none }
+.viewer canvas:active { cursor: grabbing }
+.viewer [data-id=message] { max-width: 34rem; text-align: center; padding: 1rem; color: var(--color-mist); overflow-wrap: anywhere }
+.viewer [data-id=frame] { flex: 1; min-width: 4rem; width: 0 }
+.viewer input[type=range] { vertical-align: middle; height: 36px }
+.viewer output, .pages output { font: .82rem var(--font-mono) }
+.viewer label { display: flex; gap: .4rem; align-items: center; max-width: 100% }
+.viewer label input[type=checkbox] { width: 1.1rem; height: 1.1rem }
+.viewer .bar + .bar { border-top: 1px solid var(--color-line) }
+.camera, .variants, .details { color: var(--color-mist); font-size: .94rem; column-gap: 1rem }
+.viewer select { min-width: 0; color: var(--color-parchment) }
+.viewer button, .viewer label { overflow-wrap: anywhere }
+.viewer .bar:empty, .viewer .variants:not(:has(> :not([hidden]))) { display: none }
+.details button:not(.button) { font: .8rem var(--font-mono); padding: .35rem .55rem }
+#delivery { position: sticky; bottom: .5rem; z-index: 1; border-color: var(--color-copper); box-shadow: 0 5px 20px #0008 }
+#delivery span { flex: 1; overflow-wrap: anywhere }
+#delivery a { width: auto; padding: .5rem 1rem; min-height: 40px }
+@media (max-width: 800px) {
+  .catalog-grid { grid-template-columns: minmax(0,1fr); gap: .7rem; margin-top: .7rem }
+  .results { height: 8.75rem }
+  .filters { grid-template-columns: 40% minmax(0,1fr); padding: .55rem }
+  .pages { padding: .4rem .6rem }
+  .viewer .screen { height: clamp(13rem, 64vw, 24rem) }
+  .workspaces button:not(.button) { flex: 1; padding: .55rem .35rem }
+  .viewer .bar { gap: .55rem; padding: .65rem }
+  .viewer [data-id=frame] { min-width: 3rem }
+  #delivery span { flex-basis: 100% }
 }
