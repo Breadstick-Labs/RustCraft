@@ -132,6 +132,7 @@ impl Desktop {
 
     pub(super) fn neutral_ticks(&mut self, ctx: &egui::Context, dt: f32) {
         // pause() or chat released held input. Never sample UI clicks.
+        self.preview_feet = None;
         for _ in 0..super::embedded::ticks(&mut self.elapsed, dt) {
             self.embedded_tick(ctx);
         }

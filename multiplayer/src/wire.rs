@@ -358,24 +358,40 @@ impl InputBuffer {
         };
     }
 
-    pub fn sample(&mut self) -> Input {
-        let (sequence, mut input, pulse) =
+    // Both the camera and simulation look at the same next edge. Only
+    // sample() advances the queue and acknowledges the input.
+    pub(crate) fn preview(&self) -> Input {
+        let (_, mut input, pulse) =
             self.edges
-                .pop_front()
+                .front()
+                .copied()
                 .unwrap_or((self.sequence, self.latest, false));
-        self.applied = sequence;
-        if pulse {
-            return input;
+        if !pulse {
+            input.movement = if self.latest.movement == [0, 0] {
+                self.tap.unwrap_or_default()
+            } else {
+                self.latest.movement
+            };
+            input.jump = self.jump || self.latest.jump;
+            input.descend = self.latest.descend;
+            input.sprint = self.latest.sprint;
         }
-        let tap = self.tap.take().unwrap_or_default();
-        input.movement = if self.latest.movement == [0, 0] {
-            tap
-        } else {
-            self.latest.movement
-        };
-        input.jump = std::mem::take(&mut self.jump) || self.latest.jump;
-        input.descend = self.latest.descend;
-        input.sprint = self.latest.sprint;
+        input
+    }
+
+    pub fn sample(&mut self) -> Input {
+        let input = self.preview();
+        let (sequence, pulse) = self
+            .edges
+            .pop_front()
+            .map_or((self.sequence, false), |(sequence, _, pulse)| {
+                (sequence, pulse)
+            });
+        self.applied = sequence;
+        if !pulse {
+            self.tap = None;
+            self.jump = false;
+        }
         input
     }
 }

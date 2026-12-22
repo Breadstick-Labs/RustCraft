@@ -105,6 +105,7 @@ pub struct Desktop {
     elapsed: f32,
     last: Instant,
     previous_feet: Option<[f32; 3]>,
+    preview_feet: Option<[f32; 3]>,
     stride: view::Stride,
 
     online: crate::online::Online,
@@ -228,6 +229,7 @@ impl Desktop {
             elapsed: 0.,
             last: Instant::now(),
             previous_feet: None,
+            preview_feet: None,
             stride: Default::default(),
 
             online,

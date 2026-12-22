@@ -140,6 +140,19 @@ impl Embedded {
     pub fn submit(&mut self, input: Input) -> Result<u64> {
         self.local.submit(input)
     }
+    /// Visual endpoint only. Collision queries can warm terrain, but the
+    /// step runs on a copy and never applies effort or executes commands.
+    pub fn preview_feet(
+        &self,
+        world: &mut World,
+        mut player: Player,
+        actor: &Explorer,
+    ) -> Option<[f32; 3]> {
+        let input = self.local.simulation.online[&OWNER].pending.preview();
+        input.step_player(world, &mut player, actor)?;
+        Some(player.feet)
+    }
+
     pub fn suspend(&mut self) {
         self.local.suspend();
     }
@@ -200,8 +213,21 @@ mod tests {
                     driver.submit(sample)?;
                     sample = Input::default();
                 }
+                let before = postcard::to_allocvec(&*slot.explorer)?;
+                let predicted = driver.preview_feet(slot.world, *slot.player, slot.explorer);
+                assert_eq!(
+                    predicted,
+                    driver.preview_feet(slot.world, *slot.player, slot.explorer)
+                );
+                assert_eq!(before, postcard::to_allocvec(&*slot.explorer)?);
                 host.step();
                 let tick = slot.advance(&mut driver);
+                if t < 10 {
+                    assert_eq!(predicted, Some(slot.player.feet));
+                }
+                if t == 20 {
+                    assert!(predicted.is_none());
+                }
                 assert_eq!(tick.tick, host.tick);
                 let peer = &host.explorers[&id];
                 assert_eq!(host.online[&id].player.feet, slot.player.feet);
