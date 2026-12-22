@@ -429,5 +429,25 @@ fn large_world_admission_is_independent_of_the_visible_roster() -> Result<()> {
             .map(|p| &p.name)
             .eq(local.iter().map(|p| &p.name))
     );
+    // The position cache also has to notice changes between ticks.
+    let mut key = [1; 32];
+    key[..4].copy_from_slice(&(crate::MAX_PLAYERS - 1).to_be_bytes());
+    sim.leave(&key);
+    assert_eq!(
+        sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,
+        "Guest32"
+    );
+    sim.admit_guest(key, "Returned".into(), crate::MAX_PLAYERS)?;
+    sim.teleport_to(key, OWNER)?;
+    assert_eq!(
+        sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,
+        "Returned"
+    );
+    sim.online.get_mut(&key).unwrap().player.feet[0] += 512.;
+    sim.step();
+    assert_eq!(
+        sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,
+        "Guest32"
+    );
     Ok(())
 }

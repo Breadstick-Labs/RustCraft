@@ -101,6 +101,16 @@ pub struct Baseline {
     chunks: HashMap<ChunkPos, replication::SentColumn>,
 }
 
+// A compact snapshot for crowded servers. Build it at most once across
+// all concurrent readers of a tick. Invalidate on membership changes
+// and console teleports, which can also occur between steps.
+struct Location {
+    id: Id,
+    dim: Dimension,
+    chunk: ChunkPos,
+    feet: [f32; 3],
+}
+
 struct Connected {
     epoch: u64,
     skin: Option<([u8; 32], Vec<u8>)>,
@@ -190,6 +200,7 @@ pub struct Simulation<S = ()> {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     storage: S,
     online: BTreeMap<Id, Connected>,
+    locations: std::sync::OnceLock<Vec<Location>>,
     offline: BTreeMap<Id, Player>,
     #[cfg(test)]
     trial: Option<stress::Trial>,
@@ -275,6 +286,7 @@ impl<S> Simulation<S> {
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.relocate(destination);
+        self.locations.take();
         Ok(())
     }
     pub fn configure(&mut self, patch: session::RuleOptions) {
@@ -332,6 +344,7 @@ impl<S> Simulation<S> {
                 .validate_station(&mut layer.world, actor, player.feet);
         }
 
+        self.locations.take();
         self.online
             .insert(id, Connected::new(name, player, self.tick));
         Ok((
@@ -347,6 +360,7 @@ impl<S> Simulation<S> {
     }
     pub fn leave(&mut self, id: &Id) {
         if let Some(mut p) = self.online.remove(id) {
+            self.locations.take();
             p.player.reconcile_launch(None);
             let actor = self.explorers.entry(*id).or_default();
             let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
@@ -434,27 +448,50 @@ impl<S> Simulation<S> {
         let feet = self.online[id].player.feet;
         let c = center(&self.online[id].player);
         let dim = self.explorers[id].journey.dimension;
-        let mut peers: Vec<_> = self
-            .online
-            .iter()
-            .filter(|(k, v)| {
-                *k != id
-                    && nearby(center(&v.player), c)
-                    && self.explorers[*k].journey.dimension == dim
-            })
-            .collect();
-        if peers.len() > crate::MAX_PEERS {
-            let distance = |other: &Connected| {
-                let [x, y, z] = other.player.feet;
-                (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2)
-            };
-            peers.select_nth_unstable_by(crate::MAX_PEERS, |(a, p), (b, q)| {
-                distance(p).total_cmp(&distance(q)).then_with(|| a.cmp(b))
-            });
-            peers.truncate(crate::MAX_PEERS);
-            peers.sort_unstable_by_key(|&(key, _)| key);
+        if self.online.len() <= crate::MAX_PEERS + 1 {
+            return self
+                .online
+                .iter()
+                .filter(|(k, v)| {
+                    *k != id
+                        && nearby(center(&v.player), c)
+                        && self.explorers[*k].journey.dimension == dim
+                })
+                .collect();
         }
-        peers
+        let locations = self.locations.get_or_init(|| {
+            self.online
+                .iter()
+                .map(|(&id, v)| Location {
+                    id,
+                    dim: self.explorers[&id].journey.dimension,
+                    chunk: center(&v.player),
+                    feet: v.player.feet,
+                })
+                .collect()
+        });
+        // Score each candidate once, without walking the full explorer
+        // tree for every observer. Ties and final slot order use stable IDs.
+        let mut nearest = Vec::with_capacity(locations.len());
+        for other in locations {
+            if other.dim == dim && other.id != *id && nearby(other.chunk, c) {
+                let [x, y, z] = other.feet;
+                let distance =
+                    (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2);
+                nearest.push((distance, &other.id));
+            }
+        }
+        if nearest.len() > crate::MAX_PEERS {
+            nearest.select_nth_unstable_by(crate::MAX_PEERS, |a, b| {
+                a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1))
+            });
+            nearest.truncate(crate::MAX_PEERS);
+            nearest.sort_unstable_by_key(|&(_, key)| key);
+        }
+        nearest
+            .into_iter()
+            .map(|(_, key)| (key, &self.online[key]))
+            .collect()
     }
 
     #[cfg(not(target_arch = "wasm32"))]

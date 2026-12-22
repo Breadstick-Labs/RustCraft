@@ -60,6 +60,7 @@ impl Simulation {
             explorers: Default::default(),
             tick: 0,
             storage: (),
+            locations: Default::default(),
             online: Default::default(),
             offline: Default::default(),
             #[cfg(test)]
@@ -110,6 +111,7 @@ impl<S> Simulation<S> {
         mut change: impl FnMut(Change),
         mut action: impl FnMut(ActionResult),
     ) {
+        self.locations.take();
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();

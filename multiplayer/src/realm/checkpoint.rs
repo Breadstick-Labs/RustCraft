@@ -248,6 +248,7 @@ impl Realm {
                 folder: folder.into(),
                 _lock: lock,
             },
+            locations: Default::default(),
             online: BTreeMap::new(),
             offline: state.players,
             #[cfg(test)]

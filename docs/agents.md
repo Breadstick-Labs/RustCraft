@@ -76,7 +76,7 @@ For a group, run one server and one process per player. This example reserves ei
 ./rustcraft-agent --name Lin --join 127.0.0.1:45210
 ```
 
-For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CODE` in each agent's environment to the invite from the world's `join-code` file. You can also set the same environment variable on the server instead of using `--private`. Stop the server with `stop` in its console. The host supports up to 32 total players.
+For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CODE` in each agent's environment to the invite from the world's `join-code` file. You can also set the same environment variable on the server instead of using `--private`. Stop the server with `stop` in its console. The host accepts a configured capacity of up to 1,024 players, including agents. Each client sees up to 32 nearby players. Test the expected workload before choosing a capacity.
 
 To verify a direct connection, get the 64 hex characters after `certificate` in the server startup line through a trusted channel. Add `--fingerprint HEX` alongside `--join` in the command or MCP argument list, replacing `HEX` with that value. The agent checks the certificate before sending the invite. Without this option, make the first connection on a trusted network. A persistent profile remembers the certificate for that address and port. If it changes, confirm the replacement with the host before supplying its new fingerprint. Temporary profiles start with no remembered certificates.
 
