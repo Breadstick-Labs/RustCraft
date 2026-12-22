@@ -159,6 +159,92 @@ fn check(r: &Realm, caught: bool, ground_at: Option<u64>, counts: [u16; 2]) -> R
 }
 
 #[test]
+fn lucky_ink_catch_follows_the_anglers_item_set_across_restart() -> Result<()> {
+    use crate::{HOPPER_PROTOCOL, INSCRIPTION_PROTOCOL, wire::item_set};
+    use rustcraft_survival::{
+        ItemSet,
+        alchemy::{Delivery, Effect, Formula, Grade, Kind},
+    };
+
+    let older = item_set(HOPPER_PROTOCOL);
+    let newer = item_set(INSCRIPTION_PROTOCOL);
+    for (angler, viewer, lucky, id, count) in [
+        (older, newer, true, 351, 10),
+        (newer, older, false, 518, 1),
+        (newer, older, true, 601, 10),
+        (ItemSet::Current, older, true, 601, 10),
+    ] {
+        let reward = Stack { id, meta: 0, count };
+        assert!(reward.valid() && angler.allows(reward));
+        let dir = tempfile::tempdir()?;
+        let terrain = dir.path().join("dock.rcvox");
+        World::with_generator(10445, rustcraft_voxel::Generator::LushCaves).save(&terrain)?;
+        let connect = |import: Option<&Path>| -> Result<Realm> {
+            let mut r = Realm::open(dir.path(), "10445", import)?;
+            for (id, name, tier) in [(ANGLER, "Angler", angler), (VIEWER, "Viewer", viewer)] {
+                if tier != ItemSet::Current {
+                    r.check_legacy(&id, tier)?;
+                }
+                r.join(id, name.into(), 2)?;
+                r.set_item_set(id, tier);
+            }
+            Ok(r)
+        };
+        let mut r = connect(Some(&terrain))?;
+        dock(&mut r, false);
+        let actor = r.explorers.get_mut(&ANGLER).unwrap();
+        if lucky {
+            let luck = Formula::find(Kind::Luck, Grade::Base).unwrap();
+            actor.gear.effects.extend(luck.doses(Delivery::Drink));
+        }
+        let mut expected = actor.pack.items.clone();
+        expected.belt[0].as_mut().unwrap().meta = 1;
+
+        // The first cast on this seed rolls the ten-sac junk entry with Luck I.
+        reel(&mut r)?;
+        let bite = line(&r)?;
+        assert_eq!(bite, 443);
+        while r.layers[&Dimension::Overworld].life.time + 1 < bite {
+            r.step();
+        }
+        assert_eq!(
+            r.explorers[&ANGLER].gear.active(Effect::Luck),
+            lucky.then_some(0)
+        );
+        reel(&mut r)?;
+        assert_eq!(r.layers[&Dimension::Overworld].life.time, bite);
+
+        let check_catch = |r: &Realm, ground: bool| {
+            let life = &r.layers[&Dimension::Overworld].life;
+            assert!(life.furnishings.lines.is_empty());
+            let mut drops = life.entities.iter().filter_map(|e| match e.body {
+                Body::Drop(s) => Some(s),
+                _ => None,
+            });
+            assert_eq!(drops.next(), ground.then_some(reward), "{angler:?}");
+            assert!(drops.next().is_none());
+            let mut pack = expected.clone();
+            if !ground {
+                pack.belt[1] = Some(reward);
+            }
+            assert_eq!(r.explorers[&ANGLER].pack.items, pack);
+            assert_eq!(r.explorers[&VIEWER].pack.items, Default::default());
+        };
+        check_catch(&r, true);
+        for _ in 0..9 {
+            r.step();
+        }
+        r.checkpoint().write()?;
+        drop(r);
+        let mut r = connect(None)?;
+        check_catch(&r, true);
+        r.step();
+        check_catch(&r, false);
+    }
+    Ok(())
+}
+
+#[test]
 fn both_clients_see_one_catch_only_inside_the_bite_window() -> Result<()> {
     for (offset, caught) in [(-1, false), (0, true), (17, true), (18, false)] {
         for full in [false, true] {

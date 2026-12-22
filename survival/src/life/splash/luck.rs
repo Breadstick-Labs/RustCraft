@@ -25,7 +25,15 @@ impl Alchemy {
         {
             let open =
                 self.closed_water.remove(&a.owner) != Some(line.cast) && open_water(w, line.float);
-            return draw(roll, 1 + amp.min(2), open);
+            let stack = draw(roll, 1 + amp.min(2), open);
+            // Keep the legacy black dye reward for anglers who cannot receive ink sacs.
+            if (stack.id, stack.meta, stack.count) == (351, 0, 10) {
+                let ink = Stack { id: 601, ..stack };
+                if a.item_set.allows(ink) {
+                    return ink;
+                }
+            }
+            return stack;
         }
         crate::fish::catch(roll)
     }
@@ -159,6 +167,76 @@ mod validation {
             "Luck/weights",
             json!({"pools":totals,"supported_junk":11,"supported_treasure":[329]}),
         );
+    }
+    #[test]
+    fn luck_black_dye_becomes_ink_sac_only_when_allowed() {
+        // The reproduced host roll reaches the ten-black-dye bucket in both
+        // pool shapes (detail % 90 = 89); the plain no-Luck catch is puffer.
+        let roll = 10_397_392_594_134_697_396;
+        let dye = Stack {
+            id: 351,
+            meta: 0,
+            count: 10,
+        };
+        let ink = Stack {
+            id: 601,
+            meta: 0,
+            count: 10,
+        };
+        let plain = Stack {
+            id: 518,
+            meta: 0,
+            count: 1,
+        };
+        assert_eq!(draw(roll, 1, true), dye);
+        assert_eq!(draw(roll, 1, false), dye);
+        assert_eq!(crate::fish::catch(roll), plain);
+        let line = FishingLine {
+            hand: [0.5, 111., 0.5],
+            float: FLOAT,
+            cast: 31,
+            nibble: 443,
+        };
+        for (tier, expected) in [
+            (crate::ItemSet::Current, ink),
+            (crate::ItemSet::Inscriptions, ink),
+            (crate::ItemSet::Hoppers, dye),
+        ] {
+            let mut a = Explorer {
+                owner: 77,
+                item_set: tier,
+                ..Default::default()
+            };
+            let mut alchemy = Alchemy::default();
+            let mut open = pool();
+            assert_eq!(
+                alchemy.retrieve(&mut open, &a, line, roll),
+                plain,
+                "{tier:?} without Luck"
+            );
+            for d in Formula::find(Kind::Luck, Grade::Base)
+                .unwrap()
+                .doses(Delivery::Drink)
+            {
+                a.apply(d);
+            }
+            assert_eq!(a.gear.active(Effect::Luck), Some(0));
+            assert_eq!(tier.allows(ink), expected == ink);
+            assert_eq!(
+                alchemy.retrieve(&mut open, &a, line, roll),
+                expected,
+                "{tier:?}"
+            );
+            let mut closed = pool();
+            closed.set(2, 109, -2, Block::FlowingWater);
+            assert!(open_water(&mut open, FLOAT));
+            assert!(!open_water(&mut closed, FLOAT));
+            assert_eq!(
+                alchemy.retrieve(&mut closed, &a, line, roll),
+                expected,
+                "{tier:?} closed"
+            );
+        }
     }
     #[test]
     fn treasure_requires_an_unbroken_open_water_cast_even_through_a_reload() {
