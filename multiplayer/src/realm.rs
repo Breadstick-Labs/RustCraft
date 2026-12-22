@@ -542,6 +542,7 @@ impl<S> Simulation<S> {
             }
         }
         Ok(Frame {
+            personal_storage: (),
             open_chests,
             elixirs,
             brewing: layer.life.brewing_view(&explorer, p.player.feet),

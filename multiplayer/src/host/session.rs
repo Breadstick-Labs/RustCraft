@@ -288,6 +288,19 @@ pub(super) async fn send_frame(
     if items != rustcraft_survival::ItemSet::Current {
         frame.legacy_view(items, warned);
     }
+    if protocol == wire::CHEST_PROTOCOL {
+        send_snapshot(link, frame.chest_frame(), protocol, items).await
+    } else {
+        send_snapshot(link, frame, protocol, items).await
+    }
+}
+
+async fn send_snapshot<P: serde::Serialize + Sync>(
+    link: &mut Link,
+    frame: wire::ProtocolFrame<P>,
+    protocol: u32,
+    items: rustcraft_survival::ItemSet,
+) -> Result<()> {
     if wire::supports_emeralds(protocol) {
         let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
         let terrain = (snapshot, frame.explorer.journey.home_emeralds);

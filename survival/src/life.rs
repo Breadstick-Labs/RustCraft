@@ -147,7 +147,9 @@ pub enum Command {
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
-    #[serde(default)]
+    // The base protocol predates personal storage. The chest extension
+    // carries these slots separately, in their original position on the wire.
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
     ender: [Option<Stack>; 27],
     #[serde(skip)]
     personal: bool,
@@ -519,6 +521,15 @@ fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
 impl Explorer {
+    /// Only for the owning connection's negotiated chest snapshot.
+    pub fn ender_slots(&self) -> &[Option<Stack>; 27] {
+        &self.ender
+    }
+
+    pub fn restore_ender_slots(&mut self, slots: [Option<Stack>; 27]) {
+        self.ender = slots;
+    }
+
     pub fn editing_back(&self) -> bool {
         matches!(self.station, Station::Sign(_)) && self.sign_back
     }
