@@ -79,37 +79,7 @@ impl HostConsole {
         self.0.lock().await.command(None, command, 0)
     }
 }
-#[derive(Clone, Copy, Default)]
-pub struct RuleOptions {
-    pub difficulty: Option<rustcraft_survival::Difficulty>,
-    pub spawn_animals: Option<bool>,
-    pub spawn_monsters: Option<bool>,
-    pub pvp: Option<bool>,
-    pub advance_time: Option<bool>,
-    pub sleep_percentage: Option<u8>,
-}
-impl RuleOptions {
-    pub(crate) fn apply(self, rules: &mut rustcraft_survival::rules::ServerRules) {
-        if let Some(v) = self.difficulty {
-            rules.difficulty = v;
-        }
-        if let Some(v) = self.spawn_animals {
-            rules.spawn_animals = v;
-        }
-        if let Some(v) = self.spawn_monsters {
-            rules.spawn_monsters = v;
-        }
-        if let Some(v) = self.advance_time {
-            rules.advance_time = v;
-        }
-        if let Some(v) = self.sleep_percentage {
-            rules.sleep_percentage = v;
-        }
-        if let Some(v) = self.pvp {
-            rules.pvp = v;
-        }
-    }
-}
+pub use crate::RuleOptions;
 /// Effective values after loading a checkpoint and applying startup overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldSettings {
