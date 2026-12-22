@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Build browser game and website together
+      - name: Build and verify the game, Studio and preview website
         run: |
           export RUSTCRAFT_BUILD_SHA=$(git rev-parse HEAD)
           rustup target add wasm32-unknown-unknown
@@ -50,6 +50,10 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           test -s dist/play/index.html
+          test -s dist/studio/engine/studio_bg.wasm
+          test ! -e dist/play/engine/studio
+          npx --no-install playwright install --only-shell chromium
+          npm run test:browser -- studio.spec.js
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-site
@@ -80,7 +84,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           npx wrangler deploy
-          echo '[Preview website](https://rustcraft-preview.breadsticklabs.com/) · [Play in browser](https://rustcraft-preview.breadsticklabs.com/play/)' >> "$GITHUB_STEP_SUMMARY"
+          echo '[Preview website](https://rustcraft-preview.breadsticklabs.com/) · [Play in browser](https://rustcraft-preview.breadsticklabs.com/play/) · [Studio](https://rustcraft-preview.breadsticklabs.com/studio/)' >> "$GITHUB_STEP_SUMMARY"
 
 
   changes:
@@ -287,11 +291,17 @@ jobs:
           version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"$/\1/p' native/Cargo.toml)
           cargo install --locked --root target/tools --version "=$version" wasm-bindgen-cli
           cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native --bin rustcraft-studio --features item-studio -- -D warnings
           ./scripts/build-web.sh
           cargo build --locked --profile desktop -p rustcraft-net --bin rustcraft-server
           mkdir -p dist
-          tar -czf dist/RustCraft-web.tar.gz LICENSE -C target/web rustcraft.js rustcraft_bg.wasm snippets
+          tar -czf dist/RustCraft-web.tar.gz LICENSE -C target/web rustcraft.js rustcraft_bg.wasm snippets studio
           tar -xOzf dist/RustCraft-web.tar.gz LICENSE | cmp - LICENSE
+          # Run the website checks on the same extracted files used by release deployment.
+          mv target/web "$RUNNER_TEMP/web-original"
+          mkdir target/web
+          tar -xzf dist/RustCraft-web.tar.gz -C target/web
+          test -s target/web/studio/studio_bg.wasm
       - run: npm run check
       - run: npm run test:browser:ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

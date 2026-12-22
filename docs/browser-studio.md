@@ -37,7 +37,7 @@ Preview requires WebGPU in a module worker on HTTPS or localhost. **Retry** rest
 
 ## Verification
 
-Run the [web build and browser tests](delivery.md) or select `npm run test:browser -- studio.spec.js` in `site/` after building. The Studio module lives in `target/web/studio/` and is included in the development preview. The release workflow currently archives only the player. Site builds omit the workspace and launch link when that module is absent. The site copies the [Mediabunny muxer](https://www.npmjs.com/package/mediabunny/v/1.66.8) and its MPL 2.0 license locally. Only WebM export loads the muxer.
+Run the [web build and browser tests](delivery.md) or select `npm run test:browser -- studio.spec.js` in `site/` after building. The Studio module lives in `target/web/studio/` and ships in the web archive. Site builds omit the workspace and launch link when that module is absent. The site copies the [Mediabunny muxer](https://www.npmjs.com/package/mediabunny/v/1.66.8) and its MPL 2.0 license locally. Only WebM export loads the muxer.
 
 All eight desktop examples parsed and produced preview pixels in Chromium. These checks sample the renderer and do not establish identical output on every GPU.
 
