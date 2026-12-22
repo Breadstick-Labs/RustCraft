@@ -73,8 +73,9 @@ impl Motions {
         // Loose stacks float up through still water; a running stream
         // accelerates them even along the floor, including the last
         // shallow cell.
-        let current = w.water_current(item.at, 0.25);
-        if let Some(flow) = current {
+        let contact = w.water_contact(item.at, 0.25);
+        if let Some(water) = contact {
+            let flow = water.flow;
             for axis in 0..3 {
                 v[axis] += flow[axis] * 0.014;
             }
@@ -92,7 +93,9 @@ impl Motions {
                     let surface = if above.water_level().is_some() {
                         w.water_surface([at[0], (y + 1) as f32, at[2]])
                     } else {
-                        w.water_surface([at[0], y as f32, at[2]])
+                        water
+                            .surface
+                            .unwrap_or_else(|| w.water_surface([at[0], y as f32, at[2]]))
                     };
                     let dy = surface - BUOY_DRAFT - at[1];
                     if dy > BUOY_BAND {
@@ -117,7 +120,7 @@ impl Motions {
         // A flowing sheet can lift a grounded stack over the 1/16-block
         // lip between tilled soil and the collection channel. Retry only
         // the clipped distance, respecting both headroom and solid walls.
-        if grounded && current.is_some() && item.at[1].fract() == 15. / 16. {
+        if grounded && contact.is_some() && item.at[1].fract() == 15. / 16. {
             let mut step = [0., 1. / 16., 0.];
             for axis in [0, 2] {
                 if requested[axis] != 0. && v[axis] == 0. {
@@ -148,15 +151,15 @@ impl Motions {
                 z.floor() as i32,
             ) == Block::Ice
         {
-            if current.is_some() { 0.91 } else { 0.96 }
-        } else if current.is_some() {
+            if contact.is_some() { 0.91 } else { 0.96 }
+        } else if contact.is_some() {
             0.8
         } else if grounded {
             0.55
         } else {
             0.98
         };
-        v[1] *= if current.is_some() { 0.8 } else { 0.98 };
+        v[1] *= if contact.is_some() { 0.8 } else { 0.98 };
         for i in [0, 2] {
             v[i] *= drag;
             if v[i].abs() < 0.005 {
@@ -430,6 +433,27 @@ mod tests {
         advance_ticks(&mut life, &mut w, 0, 100);
         assert_eq!(life.entities[0].at, rest);
         assert!(life.pickups.0.is_empty());
+    }
+
+    #[test]
+    fn flotation_uses_the_overhead_cell_or_samples_a_missing_waterline() {
+        for (lower, upper, y) in [
+            // Contact near the floor skips the immersion surface test.
+            (Block::Water, Block::Air, 110. + 1. / 128.),
+            // The lower surface alone would leave this drop at rest.
+            (Block::Water, Block::FlowingWater, 110.875),
+            // Feet below the stream, with the box reaching into it.
+            (Block::Farmland, Block::FlowingWater, 110. + 15. / 16.),
+        ] {
+            let (mut w, mut life) = pool();
+            for x in 14..=16 {
+                w.set(x, 110, 0, lower);
+                w.set(x, 111, 0, upper);
+            }
+            life.drop_stack([15.75, y, 0.375], Stack::one(4));
+            advance_ticks(&mut life, &mut w, 0, 1);
+            assert_eq!(life.entities[0].at, [15.75, y + BUOY_LIFT, 0.375]);
+        }
     }
 
     #[test]

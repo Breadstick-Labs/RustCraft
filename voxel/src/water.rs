@@ -196,6 +196,15 @@ pub(crate) fn intersection(
     nearest.map(|t| (t, 1))
 }
 
+/// Contact with water, including a still pool with no current.
+#[derive(Clone, Copy, Debug)]
+pub struct Contact {
+    pub flow: [f32; 3],
+    /// The exact waterline at the feet, when the immersion check sampled it.
+    /// Near the floor or in water reached only above the feet there is no sample.
+    pub surface: Option<f32>,
+}
+
 impl World {
     /// Surface Y for a position inside a known water cell.
     pub fn water_surface(&mut self, [x, y, z]: [f32; 3]) -> f32 {
@@ -205,7 +214,11 @@ impl World {
     }
 
     /// Air above a shallow stream must not cause fog, drowning or swimming.
-    pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
+    pub fn medium(&mut self, at: [f32; 3]) -> Block {
+        self.sample_medium(at).0
+    }
+
+    fn sample_medium(&mut self, [x, y, z]: [f32; 3]) -> (Block, Option<f32>) {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
         if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214))
@@ -221,7 +234,7 @@ impl World {
                 .iter()
                 .any(|b| (0..3).all(|i| (b.min[i]..b.max[i]).contains(&local[i])))
             {
-                return block.with_waterlogged(false);
+                return (block.with_waterlogged(false), None);
             }
         }
         if let Some(stair) = block.stair()
@@ -232,7 +245,7 @@ impl World {
                 + 2 * usize::from(z - z.floor() >= 0.5)
                 + 4 * usize::from(y - y.floor() >= 0.5);
             if stair.octants(around) & (1 << octant) != 0 {
-                return block.with_waterlogged(false);
+                return (block.with_waterlogged(false), None);
             }
         }
         if block.is_waterlogged()
@@ -242,24 +255,31 @@ impl World {
                 block.is_upper_slab()
             }
         {
-            return block.with_waterlogged(false);
+            return (block.with_waterlogged(false), None);
         }
         let b = block.water_material();
         if !b.is_water() || y - y.floor() < 1. / 64. {
-            return b;
+            return (b, None);
         }
-        if y < self.water_surface([x, y, z]) {
-            b
+        let surface = self.water_surface([x, y, z]);
+        if y < surface {
+            (b, Some(surface))
         } else {
-            Block::Air
+            (Block::Air, None)
         }
     }
 
     /// A stationary pool still counts as contact. Include the portion above
     /// partial blocks such as farmland, where feet rest below the water cell.
     pub fn water_current(&mut self, feet: [f32; 3], height: f32) -> Option<[f32; 3]> {
+        self.water_contact(feet, height).map(|water| water.flow)
+    }
+
+    /// Share the immersion sample with callers that also need buoyancy.
+    pub fn water_contact(&mut self, feet: [f32; 3], height: f32) -> Option<Contact> {
         let [x, mut y, z] = feet.map(|f| f.floor() as i32);
-        let level = if let Some(level) = self.medium(feet).water_level() {
+        let (medium, surface) = self.sample_medium(feet);
+        let level = if let Some(level) = medium.water_level() {
             level
         } else if feet[1] + height > (y + 1) as f32 {
             y += 1;
@@ -304,7 +324,10 @@ impl World {
         if (level == 8 && !below.is_solid()) || below == Block::FallingWater {
             flow.y = -6.;
         }
-        Some(flow.normalize_or_zero().to_array())
+        Some(Contact {
+            flow: flow.normalize_or_zero().to_array(),
+            surface,
+        })
     }
 }
 
@@ -346,6 +369,7 @@ mod tests {
                 let foot = [x, h - 0.001, -0.5];
                 let air = [x, h + 0.001, -0.5];
                 assert!(w.medium(foot).is_water());
+                assert_eq!(w.water_contact(foot, 0.25).unwrap().surface, Some(h));
                 assert_eq!(w.water_current(foot, 0.25), Some([1., 0., 0.]));
                 assert_eq!(w.medium(air), Block::Air);
                 assert_eq!(w.water_current(air, 0.25), None);
@@ -354,6 +378,26 @@ mod tests {
         let lip = w.water_surface([3.999, 110., -0.5]) - 110.;
         assert!((0.02..0.1).contains(&lip));
         assert_eq!(w.water_current([4., 110., -0.5], 0.25), None);
+    }
+
+    #[test]
+    fn a_surface_sample_belongs_only_to_the_immersed_feet_cell() {
+        let mut w = stream();
+        let at = |y| [-0.375, y, -0.625];
+        w.set(-1, 110, -1, Block::WetSlab);
+        assert!(w.water_contact(at(110.25), 0.25).is_none());
+        let wet = w.water_contact(at(110.75), 0.25).unwrap();
+        assert_eq!(wet.surface, Some(110. + SOURCE_HEIGHT));
+
+        w.set(-1, 110, -1, Block::Water);
+        let low = w.water_contact(at(110. + 1. / 128.), 0.25).unwrap();
+        assert_eq!(low.surface, None);
+
+        w.set(-1, 110, -1, Block::Farmland);
+        w.set(-1, 111, -1, Block::FlowingWater);
+        let feet = at(110. + 15. / 16.);
+        assert_eq!(w.medium(feet), Block::Farmland);
+        assert_eq!(w.water_contact(feet, 0.25).unwrap().surface, None);
     }
 
     #[test]
