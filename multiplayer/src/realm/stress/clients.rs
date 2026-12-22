@@ -251,7 +251,23 @@ async fn connect(
 ) -> Result<Vec<(Connection, Arrival)>> {
     // A sequential ramp to 1024 can exceed the first player's normal
     // idle deadline. Model small waves of joins without relaxing timeouts.
-    let mut clients = Vec::with_capacity(players.total);
+    let (ready, _) = tokio::sync::watch::channel(());
+    let mut waiting = JoinSet::new();
+    let mut park = |(i, (mut client, arrival)): (usize, (Connection, Arrival))| {
+        let mut signal = ready.subscribe();
+        waiting.spawn(async move {
+            // Established clients keep playing while the last clients
+            // connect. Finish an exchange before installing the fixture.
+            loop {
+                tokio::select! {
+                    _ = signal.changed() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
+                client.exchange(Input::default()).await?;
+            }
+            Ok::<_, anyhow::Error>((i, (client, arrival)))
+        });
+    };
     let mut joins = JoinSet::new();
     for i in 0..players.total {
         let profile = root.join(i.to_string());
@@ -283,10 +299,15 @@ async fn connect(
             Ok::<_, anyhow::Error>((i, session))
         });
         if joins.len() == 16 {
-            clients.push(joins.join_next().await.unwrap()??);
+            park(joins.join_next().await.unwrap()??);
         }
     }
     while let Some(join) = joins.join_next().await {
+        park(join??);
+    }
+    ready.send_replace(());
+    let mut clients = Vec::with_capacity(players.total);
+    while let Some(join) = waiting.join_next().await {
         clients.push(join??);
     }
     clients.sort_unstable_by_key(|(i, _)| *i);
