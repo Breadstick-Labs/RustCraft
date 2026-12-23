@@ -71,7 +71,7 @@ impl Lids {
         let blocks = self
             .tracks
             .iter()
-            .filter(|t| matches!(t.key, OpenChest::Block(_)));
+            .filter(|t| matches!(t.key, OpenChest::Block(_)) && (!t.block.is_barrel() || t.open));
         for (entry, track) in data.iter_mut().zip(blocks) {
             *entry = chest::transform(track.block, track.center, track.angle());
         }
@@ -103,7 +103,10 @@ impl Desktop {
         };
         let locate = |key| match key {
             OpenChest::Block(p) => {
-                let block = self.world.loaded_block(p).filter(|b| b.is_chest())?;
+                let block = self
+                    .world
+                    .loaded_block(p)
+                    .filter(|b| b.is_chest() || b.is_barrel())?;
                 Some((block, center(p, block)))
             }
             OpenChest::Vehicle(id) => {
@@ -130,6 +133,53 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn barrels_only_show_open_caps_while_watched_and_never_drive_the_chest_hinge() {
+        let a = OpenChest::Block([-1, 65, -16]);
+        let b = OpenChest::Block([0, 65, -16]);
+        let chest = OpenChest::Block([1, 65, -16]);
+        let mut lids = Lids::default();
+        let mut cues = Vec::new();
+        let locate = |key| {
+            let OpenChest::Block(at) = key else {
+                return None;
+            };
+            let block = if key == chest {
+                Block::Chest
+            } else {
+                Block::Barrel
+            };
+            Some((block, center(at, block)))
+        };
+        for (keys, owners) in [
+            (&[a, a, b, chest][..], &[-0.5, 0.5][..]),
+            (&[a, chest][..], &[-0.5][..]),
+            (&[chest][..], &[][..]),
+        ] {
+            lids.advance(keys, 0.05, locate, |block, _, open| {
+                cues.push((block, open))
+            });
+            let transforms = lids.blocks();
+            for (i, x) in owners.iter().enumerate() {
+                assert_eq!(transforms[i], [[*x, 65.5, -15.5, -1.], [0.; 4]]);
+            }
+            let index = owners.len();
+            assert_eq!(transforms[index][0], [1.5, 65.5, -15.5, 0.5]);
+            assert!(transforms[index][1][2] > 0.);
+            assert_eq!(transforms[index + 1], [[0.; 4]; 2]);
+        }
+        assert_eq!(
+            cues,
+            [
+                (Block::Barrel, true),
+                (Block::Barrel, true),
+                (Block::Chest, true),
+                (Block::Barrel, false),
+                (Block::Barrel, false)
+            ]
+        );
+    }
 
     #[test]
     fn chest_lids_share_one_hinge_and_one_sound_until_the_last_viewer_leaves() {

@@ -242,11 +242,13 @@ impl Surface {
             | 247 => Self::Wood,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
-            4176 | 4177 | 4246 | 4247 => Self::Wood,
+            4176 | 4177 | 4246 | 4247 | 4250 => Self::Wood,
             4200..=4216 => Self::Wax,
             8..=11 | 4229 => Self::Water,
             4231 => Self::Dirt,
             4234..=4239 => Self::Glass,
+            4248 | 4249 => Self::Sulfur,
+            4251 | 4252 => Self::Stone,
             4232 => Self::Cloth,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
@@ -375,7 +377,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246 | 4247)
+    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4252)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -955,6 +957,9 @@ mod tests {
                 4232 => Surface::Cloth,
                 4233 => Surface::of(Block::Fire),
                 4234..=4239 => Surface::Glass,
+                4248 | 4249 => Surface::Sulfur,
+                4250 => Surface::Wood,
+                4251 | 4252 => Surface::Stone,
                 4154..=4158 | 4171 => Surface::PackedIce,
                 4159..=4162 => Surface::Snow,
                 4172 => Surface::BlueIce,

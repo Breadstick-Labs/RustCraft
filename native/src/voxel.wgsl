@@ -434,6 +434,7 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         for (var i = 0u; i < 64u; i += 2u) {
             let center = camera.lids[i];
             if center.w == 0. { break; }
+            if center.w < 0. { continue; }
             let hinge = camera.lids[i + 1u];
             let rel = pos - center.xyz;
             let depth = dot(rel.xz, hinge.xy);
@@ -641,7 +642,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2441u);
+        || (tile >= 1929u && tile < 2505u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -659,7 +660,20 @@ fn block_color(
     dist: f32,
     blend: bool,
 ) -> vec4<f32> {
-    let tile = s.tile & TILE_MASK;
+    var tile = s.tile & TILE_MASK;
+    // Barrel mouths swap only for a viewer of this specific cell. Merged
+    // faces can cover several neighboring barrels. Locate the owner per pixel.
+    if tile == 2474u && (s.tile & MINIATURE) == 0u {
+        let owner = floor(s.pos - normal * 0.01) + vec3(0.5);
+        for (var i = 0u; i < 64u; i += 2u) {
+            let center = camera.lids[i];
+            if center.w == 0. { break; }
+            if center.w < 0. && all(center.xyz == owner) {
+                tile = 2476u;
+                break;
+            }
+        }
+    }
     let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
@@ -780,7 +794,7 @@ fn block_color(
         fade = fract(frame);
     } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2441u {
+    } else if tile >= 1929u && tile < 2505u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

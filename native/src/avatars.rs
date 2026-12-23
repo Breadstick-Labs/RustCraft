@@ -374,6 +374,8 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
         // whole plant portrait in a hand, a dropped stack and a slot.
         let face = crate::textures::meadow::icon(b.launch_id())
             .or_else(|| crate::textures::geodes::icon(b.launch_id()))
+            .or_else(|| crate::textures::sulfur::icon(b.launch_id()))
+            .or_else(|| crate::textures::staves::icon(b.launch_id()))
             .map(crate::terrain::pack_tile)
             .unwrap_or_else(|| crate::terrain::face_tile(b, 0));
         face | crate::terrain::MINIATURE

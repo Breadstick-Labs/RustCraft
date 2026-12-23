@@ -88,6 +88,8 @@ impl Tiles {
                 ])
             } else if block.is_some_and(|b| b.launch_id() == 247) {
                 BTreeMap::from([("Eye", faces(Block::IronBlock))])
+            } else if block == Some(Block::LavaCauldron) {
+                BTreeMap::from([("Lava", faces(Block::Lava))])
             } else if block.is_some_and(|b| b.powder_level().is_some()) {
                 BTreeMap::from([("Powder snow", faces(Block::PowderSnow))])
             } else if let Some(plant) = block.and_then(Block::potted_plant) {
@@ -108,7 +110,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4252)
                         || crate::textures::earth::selector(b).is_some()
                         || b.coral().is_some()
                         || b.is_copper_addition()
@@ -129,6 +131,8 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
                     b if matches!(b.launch_id(), 4234..=4239) => "textures::geodes",
+                    b if matches!(b.launch_id(), 4248..=4249) => "textures::sulfur",
+                    b if matches!(b.launch_id(), 4250..=4252) => "textures::staves",
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
@@ -407,6 +411,40 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
+                } else if block == Block::LavaCauldron {
+                    caption.push_str("  Lava");
+                    search.push_str(" lava cauldron full");
+                } else if block.is_barrel() {
+                    let side = ["North", "East", "South", "West", "Up", "Down"][block.barrel_turn() as usize];
+                    let lid = if block.barrel_open() {
+                        "Open"
+                    } else {
+                        "Closed"
+                    };
+                    caption.push_str(&format!("  {side} {lid}"));
+                    search.push_str(&format!(" {side} {lid}").to_lowercase());
+                } else if let Some((hanging, shape)) = block.spike_profile() {
+                    let tip = if hanging { "Down" } else { "Up" };
+                    let width = ["Tip", "Joined", "Frustum", "Middle", "Base"][shape as usize];
+                    caption.push_str(&format!("  {tip} {width}"));
+                    search.push_str(&format!(" {tip} {width}").to_lowercase());
+                    if hanging {
+                        search.push_str(" hanging");
+                    }
+                    if shape == 1 {
+                        search.push_str(" tip_merge");
+                    }
+                } else if block.launch_id() == 4248 {
+                    let phase = match block {
+                        Block::WetPotentSulfur => "Submerged",
+                        Block::DormantPotentSulfur => "Dormant",
+                        Block::EruptingPotentSulfur => "Erupting",
+                        Block::ContinuousPotentSulfur => "Continuous",
+                        _ => "Dry",
+                    };
+                    caption.push_str(&format!("  {phase}"));
+                    search.push(' ');
+                    search.push_str(&phase.to_lowercase());
                 } else if block.is_campfire() {
                     let heat = if block.campfire_lit() { "Lit" } else { "Cold" };
                     let signal = if block.campfire_signal() { " Signal" } else { "" };
@@ -436,7 +474,12 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
-                caption.push_str(&format!(" · {side}"));
+                if block.is_campfire() {
+                    caption.push(' ');
+                    caption.push_str(&side[..1]);
+                } else {
+                    caption.push_str(&format!(" · {side}"));
+                }
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
             } else if matches!(block.launch_id(), 64 | 96 | 107 | 228 | 229) {
@@ -1454,6 +1497,16 @@ mod tests {
             } else if block.is_campfire() {
                 assert_eq!(tiles.terrain, Some([51, 52, 52]));
                 assert_eq!(tiles.procedural, Some("textures::hearth"));
+            } else if matches!(block.launch_id(), 4248..=4249) {
+                let sources =
+                    [0, 1, 2].map(|face| crate::textures::sulfur::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::sulfur"));
+            } else if matches!(block.launch_id(), 4250..=4252) {
+                let sources =
+                    [0, 1, 2].map(|face| crate::textures::staves::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::staves"));
             } else if block.candle().is_some() {
                 assert_eq!(tiles.terrain, Some([150, 151, 151]));
                 assert_eq!(tiles.procedural, Some("textures::candles"));

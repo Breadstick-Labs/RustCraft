@@ -556,6 +556,26 @@ mod tests {
     }
 
     #[test]
+    fn lava_cauldron_has_a_recessed_opaque_surface() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        world.set(-513, 122, 512, Block::LavaCauldron);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        assert!(!mesh.iter().any(ColumnVertex::translucent));
+        let mut corners = 0;
+        for vertex in &mesh {
+            if vertex.material & 511 == face_tile(Block::Lava, 1) as u16 {
+                corners += 1;
+                let [x, y, z] = vertex.position();
+                assert_eq!(y, 122.875);
+                assert_eq!((x + 512.5).abs(), 0.375);
+                assert_eq!((z - 512.5).abs(), 0.375);
+            }
+        }
+        assert_eq!(corners, 4);
+    }
+
+    #[test]
     fn powder_snow_covers_the_basin_and_never_enters_the_water_pass() {
         let mut world = World::with_generator(64, Generator::End);
         let pos = ChunkPos::at(-513, 512);

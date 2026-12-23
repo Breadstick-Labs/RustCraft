@@ -2,7 +2,7 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, powder,
-    prism, purpur, straw, volcanic,
+    prism, purpur, staves, straw, sulfur, volcanic,
 };
 
 const _: () = {
@@ -32,10 +32,14 @@ const _: () = {
     assert!(geodes::TOP == currents::TOP + currents::HEIGHT);
     assert!(hearth::FIRST == geodes::FIRST + geodes::HEIGHT);
     assert!(hearth::TOP == geodes::TOP + geodes::HEIGHT);
+    assert!(sulfur::FIRST == hearth::FIRST + hearth::HEIGHT);
+    assert!(sulfur::TOP == hearth::TOP + hearth::HEIGHT);
+    assert!(staves::FIRST == sulfur::FIRST + sulfur::HEIGHT);
+    assert!(staves::TOP == sulfur::TOP + sulfur::HEIGHT);
 };
-pub(crate) const END: u32 = hearth::TOP + hearth::HEIGHT;
+pub(crate) const END: u32 = staves::TOP + staves::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 13] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 15] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -50,6 +54,8 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 13] {
         (currents::TOP, currents::sheet(pack)),
         (geodes::TOP, geodes::sheet(pack)),
         (hearth::TOP, hearth::sheet(pack)),
+        (sulfur::TOP, sulfur::sheet(pack)),
+        (staves::TOP, staves::sheet(pack)),
     ]
 }
 
@@ -68,6 +74,8 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| currents::index(tile).map(|slot| (10, slot)))
         .or_else(|| geodes::index(tile).map(|slot| (11, slot)))
         .or_else(|| hearth::index(tile).map(|slot| (12, slot)))
+        .or_else(|| sulfur::index(tile).map(|slot| (13, slot)))
+        .or_else(|| staves::index(tile).map(|slot| (14, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
@@ -80,6 +88,8 @@ pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
         .or_else(|| amber::selector(id, face))
         .or_else(|| currents::selector(id, face))
         .or_else(|| geodes::selector(id, face))
+        .or_else(|| sulfur::selector(id, face))
+        .or_else(|| staves::selector(id, face))
         .or_else(|| {
             hearth::icon(id)
                 .map(|_| [hearth::BARK, hearth::ALONG_X, hearth::END][face.min(2) as usize])
@@ -98,6 +108,8 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         4229..=4233 => currents::source(id, face),
         4234..=4239 => geodes::source(id, face),
         4246 | 4247 => hearth::source(id, face),
+        4248..=4249 => sulfur::source(id, face),
+        4250..=4252 => staves::source(id, face),
         _ => unreachable!(),
     }
 }
@@ -114,6 +126,8 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         4229..=4233 => currents::pigment(id),
         4234..=4239 => geodes::pigment(id),
         4246 | 4247 => [134, 86, 53],
+        4248..=4249 => sulfur::pigment(id),
+        4250..=4252 => staves::pigment(id),
         _ => unreachable!(),
     }
 }

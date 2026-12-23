@@ -15,6 +15,10 @@ pub(crate) fn center(p: [i32; 3], block: Block) -> Vec3 {
 }
 
 pub(crate) fn transform(block: Block, center: Vec3, angle: f32) -> [[f32; 4]; 2] {
+    if block.is_barrel() {
+        // Negative width selects the open end cap without moving a hinge.
+        return [center.extend(-1.).to_array(), [0.; 4]];
+    }
     let [x, _, z] = block.chest_front();
     let (sin, cos) = angle.sin_cos();
     let width = if block.chest_side() == 0 { 0.5 } else { 1. };

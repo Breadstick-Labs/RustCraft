@@ -382,6 +382,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
         b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
         Block::PowderSnow => "Powder Snow".into(),
+        Block::LavaCauldron => "Lava Cauldron".to_owned(),
         b if let Some(level) = b.powder_level() => format!("Powder Snow Cauldron · {level}/3"),
         b if let Some(level) = b.cauldron_level() => format!("Cauldron · {level}/3"),
         b if b.carrot_age() == Some(7) => "Ripe carrots".into(),

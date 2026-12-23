@@ -782,7 +782,7 @@ mod tests {
                 assert!(top.y < 0.865, "{name} at {aspect} too low at {top:?}");
             }
         }
-        assert_eq!(count, 97);
+        assert_eq!(count, 98); // Includes the resin brick slab.
         assert_eq!(copper, [1; 8]);
     }
 

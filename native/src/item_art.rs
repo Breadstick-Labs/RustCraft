@@ -186,7 +186,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
         4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
-        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246 | 4247 => {
+        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246..=4252 => {
             crate::textures::finishes::pigment(id)
         }
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
@@ -443,6 +443,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
             // Cropping a paired flower to its lower cell hides the blossom.
             let tile = crate::textures::meadow::icon(block.launch_id())
                 .or_else(|| crate::textures::geodes::icon(block.launch_id()))
+                .or_else(|| crate::textures::sulfur::icon(block.launch_id()))
+                .or_else(|| crate::textures::staves::icon(block.launch_id()))
                 .or_else(|| crate::textures::hearth::icon(block.launch_id()))
                 .or_else(|| crate::textures::candles::icon(block.launch_id()))
                 .unwrap_or_else(|| crate::terrain::tile_index(packed));

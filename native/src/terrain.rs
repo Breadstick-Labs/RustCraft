@@ -125,6 +125,16 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if block.is_barrel() {
+        let front = block.barrel_front();
+        return match front[axis] * if positive { 1 } else { -1 } {
+            1 => 1,
+            -1 => 2,
+            // A north/south barrel runs down the V axis on horizontal faces.
+            _ if axis == 1 && front[2] != 0 => 3,
+            _ => 0,
+        };
+    }
     if block.is_straw_bed() {
         // The three inventory faces show the side, top and cut end.
         // Reserve the fourth selector for the underside in the world.
@@ -236,6 +246,30 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_barrel() {
+        let [x, y, z] = block.barrel_front();
+        let slot = match face {
+            1 if block.barrel_open() => 3,
+            1 | 2 => face,
+            3 if z > 0 => 5,
+            3 => 0,
+            _ if y < 0 => 5,
+            _ if x + z > 0 => 4,
+            _ if x + z < 0 => 6,
+            _ => 0,
+        };
+        return pack_tile(crate::textures::staves::FIRST + slot);
+    }
+    if let Some((hanging, thickness)) = block.sulfur_spike() {
+        return pack_tile(crate::textures::sulfur::spike(
+            hanging,
+            thickness,
+            block.is_waterlogged(),
+        ));
+    }
+    if let Some((hanging, thickness)) = block.pointed_dripstone() {
+        return pack_tile(crate::textures::staves::spike(hanging, thickness));
+    }
     let block = block.infested_host().unwrap_or(block);
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
@@ -381,7 +415,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246 | 4247)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -587,7 +621,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if matches!(b.launch_id(), 4111..=4121) => {
             crate::textures::prism::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246 | 4247) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -713,6 +747,65 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
 }
 
 #[test]
+fn every_barrel_has_one_openable_end_one_base_and_four_stave_faces() {
+    use crate::textures::staves::FIRST;
+    for turn in 0..6 {
+        let shut = Block::Barrel.barrel_pose(turn, false);
+        let open = Block::Barrel.barrel_pose(turn, true);
+        let mut counts = [0u8; 3];
+        for (axis, direction) in shut.barrel_front().into_iter().enumerate() {
+            for positive in [false, true] {
+                let tile =
+                    |block| tile_index(face_tile(block, face_index(block, axis, positive))) - FIRST;
+                let (a, b) = (tile(shut), tile(open));
+                match direction * if positive { 1 } else { -1 } {
+                    1 => {
+                        assert_eq!((a, b), (1, 3));
+                        counts[0] += 1;
+                    }
+                    -1 => {
+                        assert_eq!((a, b), (2, 2));
+                        counts[1] += 1;
+                    }
+                    _ => {
+                        assert_eq!(a, b);
+                        assert!(matches!(a, 0 | 4..=6));
+                        counts[2] += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(counts, [1, 1, 4]);
+    }
+}
+
+#[test]
+fn tapered_spikes_preserve_tip_direction_width_and_mineral_in_the_atlas() {
+    let mut tiles = std::collections::BTreeSet::new();
+    for wet in [false, true] {
+        for hanging in [false, true] {
+            for width in 0..5 {
+                let stone = Block::dripstone(hanging, width, wet);
+                let sulfur = Block::spike(hanging, width, wet);
+                for block in [stone, sulfur] {
+                    assert!(plant(block));
+                    let tile = tile_index(face_tile(block, 0));
+                    assert_eq!(tile, tile_index(face_tile(block, 1)));
+                    let expected = if block == stone {
+                        crate::textures::staves::spike(hanging, width)
+                    } else {
+                        crate::textures::sulfur::spike(hanging, width, wet)
+                    };
+                    assert_eq!(tile, expected);
+                    tiles.insert(tile);
+                }
+            }
+        }
+    }
+    assert_eq!(tiles.len(), 30);
+}
+
+#[test]
 fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
     for face in 0..3 {
         let mut previous = 0;
@@ -737,6 +830,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 // Thin cutouts need two diagonals, each visible from both sides.
 pub(crate) const fn plant(b: Block) -> bool {
     b.is_meadow()
+        || b.spike_profile().is_some()
         || b.amethyst_facing().is_some()
         || matches!(
             b.launch_id(),
@@ -1139,7 +1233,9 @@ pub fn mesh_column(
                             };
                             models::append(out, pos, p, block, &read, &field, &mut walls);
                             if let Some(bounds) = rustcraft_voxel::shape::cauldron_contents(block) {
-                                let (pool, fill) = if block.powder_level().is_some() {
+                                let (pool, fill) = if block == Block::LavaCauldron {
+                                    (&mut mesh, Block::Lava)
+                                } else if block.powder_level().is_some() {
                                     (&mut mesh, Block::PowderSnow)
                                 } else {
                                     (&mut translucent, Block::Water)

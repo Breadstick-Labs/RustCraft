@@ -439,19 +439,22 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
 
 #[test]
 fn a_held_pointer_fills_once_through_the_cauldron_opening_but_never_through_a_cover() {
-    for (item, level, covered, hand, after) in [
-        (374, 1, true, 374, 1),
-        (374, 1, false, 373, 0),
-        (373, 2, false, 374, 3),
-        (373, 3, false, 373, 3),
-        (325, 3, false, 326, 0),
-        (326, 1, false, 326, 1),
-        (327, 2, false, 327, 2),
+    for (item, before, covered, hand, after) in [
+        (374, Block::cauldron(1), true, 374, Block::cauldron(1)),
+        (374, Block::cauldron(1), false, 373, Block::Cauldron),
+        (373, Block::cauldron(2), false, 374, Block::CauldronFull),
+        (373, Block::CauldronFull, false, 373, Block::CauldronFull),
+        (325, Block::CauldronFull, false, 326, Block::Cauldron),
+        (326, Block::cauldron(1), false, 326, Block::cauldron(1)),
+        (327, Block::cauldron(2), false, 325, Block::LavaCauldron),
+        (325, Block::LavaCauldron, true, 325, Block::LavaCauldron),
+        (325, Block::LavaCauldron, false, 327, Block::Cauldron),
+        (374, Block::LavaCauldron, false, 374, Block::LavaCauldron),
     ] {
         let mut s = Session::with_stack(item, 1);
         s.player.relocate([0.5, 119.82, -1.5]);
         s.player.pitch = -1.54;
-        s.world.set(0, 116, -2, Block::cauldron(level));
+        s.world.set(0, 116, -2, before);
         if covered {
             s.world.set(0, 118, -2, Block::Stone);
         }
@@ -462,9 +465,17 @@ fn a_held_pointer_fills_once_through_the_cauldron_opening_but_never_through_a_co
         }
         s.frame(vec![secondary(false)]);
         s.tick();
-        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(hand)));
+        assert_eq!(
+            s.explorer.pack.items.belt[0],
+            Some(Stack::one(hand)),
+            "{item} {before:?} covered={covered}"
+        );
         assert!(!s.explorer.interaction.eating());
-        assert_eq!(s.world.get(0, 116, -2), Block::cauldron(after));
+        assert_eq!(
+            s.world.get(0, 116, -2),
+            after,
+            "{item} {before:?} covered={covered}"
+        );
     }
 }
 
