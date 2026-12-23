@@ -386,6 +386,11 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
     if face == 3 && block.timber_axis() == Some(2) {
         // The fourth face of a Z beam is the upright block's bark.
         block.attached([0, 1, 0]).unwrap() as usize * 3
+    } else if face == 3 && block.is_barrel() {
+        // The top grain of a horizontal barrel is already baked on the
+        // side of an upright (north) or inverted (south) barrel.
+        let turn = if block.barrel_front()[2] > 0 { 5 } else { 4 };
+        icon_tile(block.barrel_pose(turn, false), 0)
     } else if face == 3 && matches!(block.launch_id(), 4291..=4293) {
         CRAFT_EXTRAS + usize::from(block.launch_id() - 4291)
     } else if face == 3 && matches!(block.launch_id(), 4394..=4397) {
@@ -741,6 +746,7 @@ impl BlockIcon {
             return (slot % 5) as usize;
         }
         (0..if self.block.timber_axis() == Some(2)
+            || (self.block.is_barrel() && self.block.barrel_front()[2] != 0)
             || matches!(self.block.launch_id(), 4291..=4293 | 4394..=4397)
             || self.block.automation().is_some()
         {

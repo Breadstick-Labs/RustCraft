@@ -79,6 +79,36 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
 }
 
 #[test]
+fn barrel_icon_top_follows_the_world_grain() {
+    use crate::{terrain, textures::Look};
+    for look in Look::ALL {
+        let ctx = egui::Context::default();
+        install(&ctx, &look.terrain());
+        for open in [false, true] {
+            for (turn, vertical) in [(0, Block::BarrelUp), (2, Block::BarrelDown)] {
+                let block = Block::Barrel.barrel_pose(turn, open);
+                let icon = block_icon(&ctx, block).unwrap();
+                let top = terrain::face_tile(block, 3);
+                assert_eq!(icon.face(top), 3);
+                assert_eq!(top, terrain::face_tile(vertical, 0));
+                assert_eq!(icon_tile(block, 3), icon_tile(vertical, 0));
+                assert_eq!(icon.texture, block_icon(&ctx, vertical).unwrap().texture);
+            }
+        }
+        let square = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(64.));
+        let vertices = draw(&ctx, square, Stack::one(4250));
+        let [_, _, top] = vertices.as_chunks::<4>().0 else {
+            unreachable!()
+        };
+        let expected = block_icon(&ctx, Block::BarrelDown)
+            .unwrap()
+            .uv(0, 0., 0., 16., 16.);
+        assert_eq!(top[0].uv, expected.left_top());
+        assert_eq!(top[2].uv, expected.right_bottom());
+    }
+}
+
+#[test]
 fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
     let square = Rect::from_min_size(egui::pos2(11., 4.), egui::Vec2::splat(36.));
     for look in crate::textures::Look::ALL {

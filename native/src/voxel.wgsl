@@ -886,7 +886,8 @@ fn block_color(
     // Barrel mouths swap only for a viewer of this specific cell. Merged
     // faces can cover several neighboring barrels. Locate the owner per pixel.
     if tile == 2474u && (s.tile & MINIATURE) == 0u {
-        let owner = floor(s.pos - normal * 0.01) + vec3(0.5);
+        // As in material(), the screen-space derivative normal points inward.
+        let owner = floor(s.pos + normal * 0.01) + vec3(0.5);
         for (var i = 0u; i < 64u; i += 2u) {
             let center = camera.lids[i];
             if center.w == 0. { break; }

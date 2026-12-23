@@ -2,6 +2,56 @@ use super::*;
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn barrel_lids_only_open_the_watched_cell() -> anyhow::Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state, &Art::default());
+    let mut life = Life::default();
+    life.time = 6000;
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for turn in 0..6 {
+            let block = Block::Barrel.barrel_pose(turn, false);
+            let [x, y, z] = block.barrel_front();
+            // Place the second barrel to camera right, touching the first.
+            let cells = [[8, Y + 5, 8], [8 + z + y.abs(), Y + 5, 8 - x]];
+            for [a, b, c] in cells {
+                stage.world.set(a, b, c, block);
+            }
+            mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+            let centers = cells.map(|cell| chest::center(cell, block));
+            let focus = (centers[0] + centers[1]) * 0.5;
+            let mut eye = focus + Vec3::from(block.barrel_front().map(|n| n as f32)) * 3.;
+            if y != 0 {
+                eye.z += 0.2; // Keep the view off the camera's vertical axis.
+            }
+            // Reuse the same closed terrain mesh for all three frames.
+            stage.gpu.lids = Default::default();
+            let closed = elixirs::actors_from(&mut stage, &life, None, focus, eye)?;
+            for (i, center) in centers.into_iter().enumerate() {
+                stage.gpu.lids[0] = chest::transform(block, center, 0.);
+                let opened = elixirs::actors_from(&mut stage, &life, None, focus, eye)?;
+                let mut changed = [0usize; 2];
+                for (u, v, pixel) in opened.enumerate_pixels() {
+                    if pixel != closed.get_pixel(u, v) {
+                        changed[usize::from(u >= opened.width() / 2)] += 1;
+                    }
+                }
+                assert!(
+                    changed[i] > 500 && changed[1 - i] == 0,
+                    "{look:?} {block:?} viewing {i} changed {changed:?} pixels"
+                );
+            }
+            for [a, b, c] in cells {
+                stage.world.set(a, b, c, Block::Air);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn chest_lids_rotate_in_the_world_pass() -> anyhow::Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
