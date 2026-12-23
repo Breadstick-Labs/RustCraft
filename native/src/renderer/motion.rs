@@ -84,15 +84,22 @@ impl Arrows {
         }
         let offset = shot.velocity.normalize_or_zero() * 1.18;
         let eye = Vec3::from(listener) + Vec3::Y * 1.62;
-        // Avoid pushing a shaft through a near wall or into the camera.
-        for i in 0..=10 {
-            let p = shot.at + offset * (i as f32 / 10.);
-            if eye.distance_squared(p) < 0.36
-                || world
-                    .loaded_block(p.floor().as_ivec3().to_array())
-                    .is_none_or(|b| b.is_solid())
-            {
-                return Vec3::ZERO;
+        let nearest = ((eye - shot.at).dot(offset) / offset.length_squared()).clamp(0., 1.);
+        if eye.distance_squared(shot.at + nearest * offset) < 0.36 {
+            return Vec3::ZERO;
+        }
+        // A short diagonal can clip a corner between any two samples.
+        // Conservatively require a clear box (at most twelve cells).
+        let end = shot.at + offset;
+        let lo = shot.at.min(end).floor().as_ivec3();
+        let hi = shot.at.max(end).floor().as_ivec3();
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    if world.loaded_block([x, y, z]).is_none_or(|b| b.is_solid()) {
+                        return Vec3::ZERO;
+                    }
+                }
             }
         }
         shot.launch = offset;
@@ -792,4 +799,35 @@ fn arrow_tail_starts_at_the_bow_and_never_interpolates_backwards() {
     e.at[0] = start[0] + velocity.x;
     let blend = shots.offset(&e, velocity, 1, 2, observer).unwrap();
     assert!((blend[0] + 0.42).abs() < 0.001);
+}
+
+#[test]
+fn launch_leaves_a_grazing_arrow_at_the_authoritative_point() {
+    use rustcraft_voxel::{Block, World};
+    let mut world = World::new(64);
+    let start = [4.55, 92.64, 4.53];
+    let observer = [9., 91., 4.];
+    let v = Vec3::new(1., 0., 1.).normalize() * 1.6;
+    let mut life = rustcraft_survival::life::Life::default();
+    life.entity(
+        start,
+        Body::Missile {
+            arrow: true,
+            velocity: v.into(),
+        },
+        1,
+    );
+    let arrow = life.entities.pop().unwrap();
+    for x in 4..=5 {
+        for z in 4..=5 {
+            world.set(x, 92, z, Block::Air);
+        }
+    }
+    let mut shots = Arrows::default();
+    shots.offset(&arrow, v, 0, 21, observer);
+    // Only 0.028 blocks of this segment lie inside the wall.
+    world.set(5, 92, 4, Block::Stone);
+    assert_eq!(shots.launch(arrow.id, observer, &world), Vec3::ZERO);
+    world.set(5, 92, 4, Block::Air);
+    assert!((shots.launch(arrow.id, observer, &world).length() - 1.18).abs() < 1e-5);
 }

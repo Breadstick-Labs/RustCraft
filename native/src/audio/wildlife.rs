@@ -182,7 +182,7 @@ impl Audio {
             self.play(cue, level);
             for i in 0..self.wildlife.volley.len() {
                 let (shot, gain, pan) = self.wildlife.volley[i];
-                self.play(Cue::Positioned(shot, pan), gain);
+                self.play(Cue::Positioned(shot, pan), gain * volume.min(1.));
             }
         }
         if fresh && let Some((pitch, level)) = self.wildlife.rolling.mix(now) {
@@ -326,7 +326,7 @@ impl Nearby {
                 // A late snapshot may cross release, but an old follow-through
                 // must be silent on join, unmute, teleport or reappearance.
                 (Skeleton | Stray | Bogged, _, Strike(age))
-                    if e.health > 0 && (age == 0 || u64::from(age) < elapsed) =>
+                    if e.health > 0 && u64::from(age) < elapsed =>
                 {
                     Some(Sound::Release)
                 }
@@ -392,7 +392,7 @@ impl Nearby {
                 seed,
             };
             if sound == Sound::Release {
-                let gain = gain * volume.min(1.);
+                // Rank all shots at the same precision as the principal slot.
                 let slot = self
                     .volley
                     .partition_point(|(v, g, _)| (*g, v.seed) > (gain, seed));

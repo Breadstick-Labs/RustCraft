@@ -54,6 +54,12 @@ fn volleys_keep_the_nearest_releases_in_stereo_without_a_backlog() {
     }
     mobs.reverse();
     let view = VillageView::default();
+    let drawing: Vec<_> = mobs
+        .iter()
+        .cloned()
+        .map(|m| m.with_mob_pose(Draw(19), 0., 0., false))
+        .collect();
+    assert!(scene.sample(&drawing, 19, [0.; 3], 1., &view).is_none());
     let (voice, level) = scene.sample(&mobs, 20, [0.; 3], 1., &view).unwrap();
     assert_eq!(voice.sound, Sound::Release);
     assert!(scene.pan < -0.8);
@@ -90,5 +96,42 @@ fn bowstrings_snap_in_the_first_tick_with_a_quieter_tail() {
         assert!((24 * 25..24 * 50).contains(&onset));
         let power = |s: &[f32]| s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32;
         assert!(power(&samples[..2400]) > 8. * power(&samples[2400..]));
+    }
+}
+
+#[test]
+fn reloading_on_the_exact_release_tick_never_replays_the_shot() {
+    for kind in [Skeleton, Stray, Bogged] {
+        let (tx, rx) = mpsc::sync_channel(8);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        let view = VillageView::default();
+        let mob = resident(Body::Creature(kind));
+        let draw = mob.clone().with_mob_pose(Draw(19), 0., 0., false);
+        let shot = mob.with_mob_pose(Strike(0), 0., 0., false);
+        for (tick, e) in [(20, &draw), (21, &shot)] {
+            audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], 1., &view);
+        }
+        assert!(matches!(
+            rx.try_recv().unwrap().cue,
+            Cue::Wildlife(Voice {
+                sound: Sound::Release,
+                ..
+            })
+        ));
+        audio.reset_wildlife();
+        for (tick, volume, e) in [
+            (21, 1., &shot),
+            (60, 1., &draw),
+            (61, 0., &shot),
+            (62, 1., &shot),
+            (70, 1., &draw),
+            (79, 1., &shot),
+        ] {
+            audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], volume, &view);
+        }
+        assert!(rx.try_recv().is_err());
     }
 }
