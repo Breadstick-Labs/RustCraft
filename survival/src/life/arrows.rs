@@ -138,6 +138,31 @@ pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Co
 
 impl Life {
     pub(super) fn tick_lodged(&mut self, w: &World) {
+        // A player contact belongs to exactly one live world step. If the
+        // defender left before its turn, retire that shaft and its payload.
+        if !self.arrow_flights.is_empty() {
+            let mut live = std::collections::BTreeSet::new();
+            for e in &mut self.entities {
+                if e.arrow_sample().is_none() || e.health == 0 {
+                    continue;
+                }
+                if self
+                    .arrow_flights
+                    .get(&e.id)
+                    .is_some_and(|f| f.pending.is_some())
+                {
+                    e.health = 0;
+                    self.throwers.remove(&e.id);
+                    self.drawn_arrows.remove(&e.id);
+                    self.arrow_starts.remove(&e.id);
+                    self.alchemy.payloads.remove(&e.id);
+                    self.apiary.shooters.remove(&e.id);
+                } else {
+                    live.insert(e.id);
+                }
+            }
+            self.arrow_flights.retain(|id, _| live.contains(id));
+        }
         let mut released = Vec::new();
         self.lodged_arrows.retain_mut(|shot| {
             let e = &shot.arrow;

@@ -8,21 +8,8 @@ pub(super) fn melee(
     members: &BTreeSet<Id>,
     layer: &mut Layer,
 ) {
-    let active: Vec<_> = members
-        .iter()
-        .filter(|id| actors[*id].vitals.health > 0)
-        .map(|id| (actors[id].owner, online[id].player.feet))
-        .collect();
-    for (owner, damage, coating) in layer.life.hit_arrows(&mut layer.world, &active) {
-        if let Some(id) = members.iter().find(|id| actors[*id].owner == owner) {
-            layer.life.hit_player_arrow(
-                actors.get_mut(id).unwrap(),
-                online[id].player.feet,
-                damage,
-                coating,
-            );
-        }
-    }
+    // Arrow hits are resolved with terrain, creatures and shields in the
+    // world step using this same membership snapshot.
     for &source in members {
         let player = &online[&source];
         let actor = &actors[&source];
@@ -119,6 +106,80 @@ pub(super) fn melee(
 mod tests {
     use super::*;
     use rustcraft_voxel::Block;
+    #[test]
+    fn world_resolves_pvp_before_the_wall_and_the_raised_shield_only_once() -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, life::combat::SHIELD};
+        for (pvp, guard, expected) in [(false, false, 20), (true, true, 20), (true, false, 13)] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Archers", None)?;
+            let a = [1; 32];
+            let b = [2; 32];
+            realm.join(a, "One".into(), 2)?;
+            realm.join(b, "Two".into(), 2)?;
+            realm.configure(crate::host::RuleOptions {
+                pvp: Some(pvp),
+                difficulty: Some(rustcraft_survival::Difficulty::Normal),
+                ..Default::default()
+            });
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in 0..=4 {
+                for y in 109..=114 {
+                    layer.world.set(
+                        x,
+                        y,
+                        0,
+                        if y == 109 || x == 3 {
+                            Block::Stone
+                        } else {
+                            Block::Air
+                        },
+                    );
+                }
+            }
+            for (id, x) in [(a, 0.5), (b, 2.5)] {
+                realm
+                    .online
+                    .get_mut(&id)
+                    .unwrap()
+                    .player
+                    .relocate([x, 110., 0.5]);
+            }
+            if guard {
+                realm.explorers.get_mut(&b).unwrap().pack.items.belt[0] = Some(Stack::one(SHIELD));
+                realm.input(
+                    &b,
+                    Input {
+                        yaw: -std::f32::consts::FRAC_PI_2,
+                        command: Some(Command::Use),
+                        ..Default::default()
+                    },
+                )?;
+            }
+            for _ in 0..6 {
+                realm.step();
+            }
+            let owner = realm.explorers[&a].owner;
+            realm
+                .layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .life
+                .throw_item([0.5, 111., 0.5], [5., 0., 0.], 262, Some(owner));
+            for _ in 0..8 {
+                realm.step();
+                assert_eq!(realm.explorers[&a].vitals.health, 20);
+                assert_eq!(
+                    realm.explorers[&b].vitals.health, expected,
+                    "pvp {pvp}, guard {guard}"
+                );
+                if guard {
+                    assert_eq!(realm.explorers[&b].pack.items.belt[0].unwrap().meta, 8);
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn host_rules_limit_melee_reach_and_survive_restart() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;

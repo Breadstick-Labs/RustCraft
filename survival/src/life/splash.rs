@@ -50,10 +50,6 @@ pub(super) struct Alchemy {
     sprays: Vec<Spray>,
     #[serde(skip)]
     ice_hits: Vec<ice::Hit>,
-    // Dispenser impacts are resolved when the actor steps, after
-    // projectiles have already updated velocity for the next tick.
-    #[serde(skip)]
-    pub(super) dispenser_damage: Vec<(u64, u8)>,
     #[serde(skip)]
     flashes: Vec<(u64, Point, Stack)>,
     affected: BTreeMap<u64, Vec<Dose>>,

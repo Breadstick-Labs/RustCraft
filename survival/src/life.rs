@@ -465,8 +465,12 @@ pub struct Life {
     pub entities: Vec<Entity>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lodged_arrows: Vec<arrows::Lodged>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    mob_arrows: std::collections::BTreeMap<u64, arrows::flight::Flight>,
+    #[serde(
+        default,
+        alias = "mob_arrows",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    arrow_flights: std::collections::BTreeMap<u64, arrows::flight::Flight>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     leads: Vec<leads::Link>,
     // Only the host advances loose items. Clients see their ordinary positions.
@@ -994,6 +998,14 @@ impl Life {
         let residents = self
             .entities
             .iter()
+            .filter(move |e| {
+                e.arrow_sample().is_none()
+                    || (e.health > 0
+                        && !self
+                            .arrow_flights
+                            .get(&e.id)
+                            .is_some_and(|f| f.pending.is_some()))
+            })
             .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
             .map(|e| (None, e))
             .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
@@ -1629,68 +1641,64 @@ impl Life {
                 }
                 continue;
             }
-            if let Body::Missile {
-                arrow: true,
-                velocity,
-            } = e.body
-            {
-                let Some(flight) = self.mob_arrows.get_mut(&e.id) else {
+            if let Some((velocity, _)) = e.arrow_sample() {
+                let Some(flight) = self.arrow_flights.get_mut(&e.id) else {
                     continue;
                 };
-                if e.health == 0 || !flight.ready || flight.pending != Some((self.time, a.owner)) {
+                let Some(velocity) = flight
+                    .claim(
+                        self.time,
+                        a.owner,
+                        player.is_none().then_some(feet),
+                        e.at,
+                        velocity,
+                    )
+                    .filter(|_| e.health > 0)
+                else {
                     continue;
-                }
-                flight.ready = false;
-                flight.pending = None;
-                let damage = arrows::flight::damage(velocity, self.rules.difficulty);
+                };
+                let damage = match e.body {
+                    Body::Thrown { .. } => combat::arrow_damage(
+                        velocity,
+                        self.drawn_arrows.get(&e.id).is_some_and(|d| d.0),
+                        self.time ^ e.id,
+                    ),
+                    _ => arrows::flight::damage(velocity, self.rules.difficulty),
+                };
                 if a.guard_hit(self.time, velocity, damage) {
                     flight.deflected = Some(a.owner);
-                    e.body = Body::Missile {
-                        arrow: true,
-                        velocity: velocity.map(|v| -0.1 * v),
-                    };
+                    if let Body::Missile {
+                        velocity: outgoing, ..
+                    }
+                    | Body::Thrown {
+                        velocity: outgoing, ..
+                    } = &mut e.body
+                    {
+                        *outgoing = velocity.map(|v| -0.1 * v);
+                    }
                     continue;
                 }
-                if damage > 0 {
-                    a.arrow_hit(damage, None);
-                    if let Some(coating) = flight.coating() {
-                        a.apply(coating);
+                let coating = self.alchemy.payloads.remove(&e.id);
+                if damage > 0 && a.vitals.health > 0 {
+                    let health = a.vitals.health;
+                    a.arrow_hit(damage, coating);
+                    if a.vitals.health < health {
+                        if let Some(dose) = flight.coating() {
+                            a.apply(dose);
+                        }
+                        if let Some((source, _)) = flight.source {
+                            attacker = Some(source);
+                        }
                     }
                     a.vitals.fatal(FatalHit::Arrow);
                 }
-                self.mob_arrows.remove(&e.id);
+                self.arrow_flights.remove(&e.id);
                 self.apiary.shooters.remove(&e.id);
+                self.throwers.remove(&e.id);
+                self.arrow_starts.remove(&e.id);
+                self.drawn_arrows.remove(&e.id);
                 e.health = 0;
                 continue;
-            }
-            if matches!(e.body, Body::Thrown { item: 262, .. })
-                && !self.throwers.contains_key(&e.id)
-                && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
-                && e.health > 0
-            {
-                let damage = match e.body {
-                    Body::Thrown { velocity, .. } => self
-                        .alchemy
-                        .dispenser_damage
-                        .iter()
-                        .find_map(|&(id, damage)| (id == e.id).then_some(damage))
-                        .unwrap_or_else(|| combat::arrow_damage(velocity, false, 0)),
-                    _ => 4,
-                };
-                if let Some((velocity, _)) = e.arrow_sample()
-                    && a.guard_hit(self.time, velocity, damage)
-                {
-                    if let Body::Missile { velocity, .. } | Body::Thrown { velocity, .. } =
-                        &mut e.body
-                    {
-                        *velocity = velocity.map(|v| -0.1 * v);
-                    }
-                    continue;
-                }
-                a.arrow_hit(damage, self.alchemy.payloads.remove(&e.id));
-                a.vitals.fatal(FatalHit::Arrow);
-                self.apiary.shooters.remove(&e.id);
-                e.health = 0;
             }
             let before = a.vitals.health;
             if e.bee() {

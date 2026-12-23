@@ -57,7 +57,9 @@ pub(super) struct Observer {
     helmet: u16,
     pub(super) active: bool,
     pub(super) vulnerable: bool,
+    pub(super) position_only: bool,
     visibility: f32,
+    archer_visibility: f32,
 }
 
 impl Observer {
@@ -72,7 +74,9 @@ impl Observer {
             helmet: 0,
             active: true,
             vulnerable: true,
+            position_only: true,
             visibility: 1.,
+            archer_visibility: 1.,
         }
     }
 
@@ -89,7 +93,10 @@ impl Observer {
             bee_lure: actor.pack.items.belt[player.slot].is_some_and(bees::food),
             active,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
+            position_only: false,
             visibility: actor.gear.visibility(player.sneaking),
+            archer_visibility: actor.gear.visibility(false)
+                * if player.sneaking { 0.8 } else { 1. },
         }
     }
 }

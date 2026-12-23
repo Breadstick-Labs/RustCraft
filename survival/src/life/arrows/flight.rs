@@ -1,4 +1,4 @@
-//! Mob arrows share the authority's collision snapshot. The world picks the
+//! Arrows share the authority's collision snapshot. The world picks the
 //! first contact. Only that defender can consume it on their actor step.
 use super::*;
 use crate::alchemy::{Dose, Effect};
@@ -10,11 +10,45 @@ pub(in crate::life) struct Flight {
     // Save the consumed segment but never arm it again on load.
     #[serde(skip)]
     pub ready: bool,
+    // Position-only worlds may present a defender for the first time via
+    // tick_actor. Keep this unclaimed segment exclusively for that API.
+    #[serde(skip)]
+    pub anonymous: Option<(u64, Point)>,
     pub pending: Option<(u64, u64)>,
     pub deflected: Option<u64>,
 }
 
 impl Flight {
+    pub fn claim(
+        &mut self,
+        now: u64,
+        owner: u64,
+        anonymous_feet: Option<Point>,
+        at: Point,
+        velocity: Point,
+    ) -> Option<Point> {
+        if self.deflected == Some(owner) {
+            return None;
+        }
+        let incoming = if self.pending.is_some() {
+            if !self.ready || self.pending != Some((now, owner)) {
+                return None;
+            }
+            velocity
+        } else {
+            let feet = anonymous_feet?;
+            let (tick, incoming) = self.anonymous?;
+            let start = std::array::from_fn(|i| at[i] - incoming[i]);
+            if tick != now || combat::contact(start, incoming, feet, 0.3, 1.8)? > 1. {
+                return None;
+            }
+            incoming
+        };
+        self.anonymous = None;
+        self.ready = false;
+        self.pending = None;
+        Some(incoming)
+    }
     pub fn coating(self) -> Option<Dose> {
         let (effect, ticks) = match self.source?.1 {
             Creature::Stray => (Effect::Slowness, 600),
@@ -69,10 +103,34 @@ impl Sweep {
         ) else {
             return;
         };
+        self.consider(who, t);
+    }
+
+    /// Intersect a spherical target without replacing it by a larger box.
+    pub fn sphere(&mut self, who: BodyHit, center: Point, radius: f32) {
+        let rel: Point = std::array::from_fn(|i| self.start[i] - center[i]);
+        let dot = |x: Point, y: Point| x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+        let c = dot(rel, rel) - (radius + self.padding).powi(2);
+        if c <= 0. {
+            self.consider(who, 0.);
+            return;
+        }
+        let a = dot(self.velocity, self.velocity);
+        let b = dot(rel, self.velocity);
+        let d = b * b - a * c;
+        if a > 0. && b < 0. && d >= 0. {
+            self.consider(who, c / (-b + d.sqrt()));
+        }
+    }
+
+    fn consider(&mut self, who: BodyHit, t: f32) {
         if t < self.end || (t == self.end && self.hit.map_or(!self.solid, |old| who < old)) {
             self.hit = Some(who);
             self.end = t;
         }
+    }
+    pub fn fraction(&self) -> f32 {
+        self.end
     }
     pub fn point(&self) -> Point {
         std::array::from_fn(|i| self.start[i] + self.velocity[i] * self.end)

@@ -126,7 +126,6 @@ impl Life {
             .iter()
             .any(|e| matches!(e.body, Body::Missile { .. }))
         {
-            self.mob_arrows.clear();
             return;
         }
         let night = self.night();
@@ -134,9 +133,13 @@ impl Life {
             .entities
             .iter()
             .filter(|e| e.health > 0)
-            .filter_map(|e| Mob::snapshot(e, &self.environment, night, self.time))
+            .filter_map(|e| {
+                Some((
+                    Mob::snapshot(e, &self.environment, night, self.time)?,
+                    e.lid(),
+                ))
+            })
             .collect();
-        let mut flying = std::mem::take(&mut self.mob_arrows);
         let mut hits = Vec::new();
         let mut knots = Vec::new();
         for e in &mut self.entities {
@@ -147,7 +150,7 @@ impl Life {
             else {
                 continue;
             };
-            let mut flight = flying.remove(&e.id).unwrap_or_else(|| Flight {
+            let mut flight = self.arrow_flights.remove(&e.id).unwrap_or_else(|| Flight {
                 source: self
                     .apiary
                     .shooters
@@ -157,7 +160,8 @@ impl Life {
             });
             // An unconsumed contact means its avatar left before taking
             // its turn. Never replay the shot on a later actor or tick.
-            if e.age > 1200
+            let lifetime = if arrow { 1200 } else { 100 };
+            if e.age > lifetime
                 || e.health == 0
                 || flight.pending.is_some()
                 || velocity.iter().any(|d| !d.is_finite() || d.abs() > 8.)
@@ -167,7 +171,7 @@ impl Life {
             }
             if !active(e.at, players) {
                 if arrow {
-                    self.mob_arrows.insert(e.id, flight);
+                    self.arrow_flights.insert(e.id, flight);
                 }
                 continue;
             }
@@ -190,7 +194,7 @@ impl Life {
                     sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
                 }
             }
-            for &m in &bodies {
+            for &(m, lid) in &bodies {
                 if arrow {
                     if flight.source.is_some_and(|(id, _)| id == m.id) {
                         continue;
@@ -198,7 +202,7 @@ impl Life {
                     if m.kind == Creature::Bee
                         && !bodies
                             .iter()
-                            .any(|b| flight.source.is_some_and(|(id, _)| b.id == id))
+                            .any(|(b, _)| flight.source.is_some_and(|(id, _)| b.id == id))
                     {
                         continue;
                     }
@@ -206,6 +210,9 @@ impl Life {
                     continue;
                 }
                 sweep.test(BodyHit::Creature(m.id), m.at, m.radius(), m.height());
+                if let Some(lid) = lid {
+                    sweep.test(BodyHit::Creature(m.id), lid, 0.5, 1.);
+                }
             }
             e.at = sweep.point();
             if let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
@@ -217,7 +224,27 @@ impl Life {
                 Some(BodyHit::Player(owner)) => {
                     flight.ready = true;
                     flight.pending = Some((self.time, owner));
-                    self.mob_arrows.insert(e.id, flight);
+                    self.arrow_flights.insert(e.id, flight);
+                }
+                Some(BodyHit::Creature(id))
+                    if arrow
+                        && bodies.iter().any(|(m, lid)| {
+                            m.id == id && m.kind == Creature::Shulker && lid.is_none()
+                        }) =>
+                {
+                    // Leave room for the next tick's widening contact margin.
+                    let speed = velocity
+                        .iter()
+                        .map(|v| v.abs())
+                        .fold(0.0_f32, f32::max)
+                        .max(0.001);
+                    let before = (sweep.fraction() - 0.051 / speed).max(0.);
+                    e.at = std::array::from_fn(|i| start[i] + velocity[i] * before);
+                    e.body = Body::Missile {
+                        velocity: arrows::flight::advance(w, e.at, velocity.map(|v| -0.1 * v)),
+                        arrow,
+                    };
+                    self.arrow_flights.insert(e.id, flight);
                 }
                 Some(BodyHit::Creature(id)) => {
                     hits.push((id, arrow, flight, velocity));
@@ -240,7 +267,7 @@ impl Life {
                 }
                 None => {
                     if arrow {
-                        self.mob_arrows.insert(e.id, flight);
+                        self.arrow_flights.insert(e.id, flight);
                         velocity = arrows::flight::advance(w, start, velocity);
                     } else {
                         velocity[1] -= 0.008;
@@ -273,13 +300,35 @@ impl Life {
                     continue;
                 }
             }
+            if arrow && me.kind == Creature::Enderman {
+                Brain::dodge(&mut self.brains, e, self.time);
+                continue;
+            }
             let amount = if arrow {
                 combat::arrow_damage(velocity, false, 0)
             } else {
                 3
             };
-            let raw = combat::creature_hit(&mut self.creature_recovery, id, self.time, amount);
-            let damage = self.alchemy.damage(e, raw);
+            let (raw, fresh) =
+                combat::creature_impact(&mut self.creature_recovery, id, self.time, amount);
+            let raw = self.recovery.protect(id, raw);
+            let raw = self
+                .horses
+                .get_mut(&id)
+                .map_or(raw, |h| h.physical_damage(raw));
+            let damage = self.alchemy.damage(e, e.shell_damage(raw));
+            if arrow && fresh && damage > 0 {
+                let [x, _, z] = velocity;
+                let scale = 0.4 / x.hypot(z).max(0.001);
+                Brain::hit_motion(
+                    &mut self.brains,
+                    w,
+                    e,
+                    self.time,
+                    [x * scale, z * scale],
+                    damage >= e.health,
+                );
+            }
             e.health = e.health.saturating_sub(damage);
             if !arrow || damage == 0 {
                 continue;
@@ -395,7 +444,7 @@ impl Life {
                     self.entity(point, Body::Missile { velocity, arrow }, 1);
                     if arrow {
                         let id = self.entities.last().unwrap().id;
-                        self.mob_arrows.insert(
+                        self.arrow_flights.insert(
                             id,
                             arrows::flight::Flight {
                                 source: Some((shooter, kind)),

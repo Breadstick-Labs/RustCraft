@@ -1,5 +1,6 @@
 use super::*;
 use crate::alchemy::ICE_BALL;
+use arrows::flight::{BodyHit, Sweep};
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     vehicles::VehicleKind,
@@ -34,6 +35,7 @@ pub(super) fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Poin
 // The rider's projectile starts close enough to hit its own mount.
 #[derive(Clone, Copy)]
 struct ProjectileTarget {
+    id: u64,
     feet: Point,
     horse: Option<(bool, Option<u64>)>,
     glow_size: f32,
@@ -55,6 +57,7 @@ impl ProjectileTarget {
             )
         });
         Self {
+            id: e.id,
             feet: e.at,
             horse,
             shell: matches!(e.body, Body::Creature(Creature::Shulker)),
@@ -63,30 +66,31 @@ impl ProjectileTarget {
             glow_size: if e.glow_squid() { e.glow_size() } else { 0. },
         }
     }
-    fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+    fn test(self, sweep: &mut Sweep, shooter: Option<u64>) {
+        let who = BodyHit::Creature(self.id);
         if self.bullet {
-            return dist(self.feet, point) <= wildlife::sentries::BULLET_RADIUS.powi(2);
+            sweep.sphere(who, self.feet, wildlife::sentries::BULLET_RADIUS);
+        } else if self.shell {
+            for p in std::iter::once(self.feet).chain(self.lid) {
+                sweep.test(who, p, 0.5, 1.);
+            }
+        } else if self.glow_size > 0. {
+            sweep.test(who, self.feet, self.glow_size * 0.5, self.glow_size);
+        } else if let Some((young, rider)) = self.horse {
+            if rider.is_none() || rider != shooter {
+                sweep.test(who, self.feet, horses::radius(young), horses::height(young));
+            }
+        } else {
+            // Preserve the spherical interaction volume of the existing bow.
+            let [x, y, z] = self.feet;
+            sweep.sphere(who, [x, y + 0.6, z], 0.95);
         }
-        if self.shell {
-            return std::iter::once(self.feet).chain(self.lid).any(|p| {
-                (p[1]..=p[1] + 1.).contains(&point[1])
-                    && [0, 2].into_iter().all(|i| (point[i] - p[i]).abs() <= 0.5)
-            });
-        }
-        if self.glow_size > 0. {
-            return (self.feet[1]..=self.feet[1] + self.glow_size).contains(&point[1])
-                && [0, 2]
-                    .into_iter()
-                    .all(|i| (self.feet[i] - point[i]).abs() <= self.glow_size * 0.5);
-        }
-        if let Some((young, rider)) = self.horse {
-            return (rider.is_none() || rider.as_ref() != shooter)
-                && (self.feet[1]..=self.feet[1] + horses::height(young)).contains(&point[1])
-                && [0, 2]
-                    .into_iter()
-                    .all(|axis| (self.feet[axis] - point[axis]).abs() <= horses::radius(young));
-        }
-        dist([self.feet[0], self.feet[1] + 0.6, self.feet[2]], point) <= 0.95
+    }
+
+    fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+        let mut sweep = Sweep::new(point, [0.; 3], 0, None);
+        self.test(&mut sweep, shooter.copied());
+        sweep.hit.is_some()
     }
 }
 
@@ -138,8 +142,29 @@ impl Life {
         }
         self.next_id
     }
-    /// Remove a player-fired arrow on its first intersected live player this tick.
-    /// Ray tests use the same dimensions as the physical avatar; a wall stops the ray.
+    fn arrow_targets(&self) -> Vec<ProjectileTarget> {
+        if !self
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
+        {
+            return Vec::new();
+        }
+        self.entities
+            .iter()
+            .filter(|e| {
+                e.health > 0
+                    && matches!(
+                        e.body,
+                        Body::Creature(_) | Body::Young(_) | Body::ShulkerBullet { .. }
+                    )
+            })
+            .map(|e| ProjectileTarget::new(e, &self.horses))
+            .collect()
+    }
+
+    /// Compatibility entry for callers settling PvP separately. A regular
+    /// world tick includes PvP in its shared sweep and handles shield use.
     pub fn hit_arrows(
         &mut self,
         world: &mut World,
@@ -148,6 +173,7 @@ impl Life {
         if !self.rules.pvp {
             return Vec::new();
         }
+        let targets = self.arrow_targets();
         let mut hits = Vec::new();
         for e in &mut self.entities {
             let Body::Thrown {
@@ -157,51 +183,43 @@ impl Life {
             else {
                 continue;
             };
-            if e.health == 0 {
-                continue;
-            }
             let Some(owner) = self.throwers.get(&e.id).copied() else {
                 continue;
             };
-            let mut nearest: Option<(f32, u64)> = None;
+            if e.health == 0
+                || self
+                    .arrow_flights
+                    .get(&e.id)
+                    .is_some_and(|f| f.pending.is_some())
+            {
+                continue;
+            }
+            let wall = arrows::contact(world, e.at, velocity);
+            let mut sweep = Sweep::new(e.at, velocity, 0, wall.as_ref());
             for &(who, feet) in people {
-                if who == owner {
-                    continue;
-                }
-                let mut enter = 0f32;
-                let mut leave = 1f32;
-                for i in 0..3 {
-                    let low = feet[i] - if i == 1 { 0. } else { 0.3 };
-                    let high = feet[i] + if i == 1 { 1.8 } else { 0.3 };
-                    if velocity[i].abs() < 0.00001 {
-                        if !(low..=high).contains(&e.at[i]) {
-                            leave = -1.;
-                            break;
-                        }
-                    } else {
-                        let a = (low - e.at[i]) / velocity[i];
-                        let b = (high - e.at[i]) / velocity[i];
-                        enter = enter.max(a.min(b));
-                        leave = leave.min(a.max(b));
-                    }
-                }
-                if enter <= leave && nearest.is_none_or(|(best, _)| enter < best) {
-                    nearest = Some((enter, who));
+                if who != owner
+                    && !self
+                        .arrow_flights
+                        .get(&e.id)
+                        .is_some_and(|f| f.deflected == Some(who))
+                {
+                    sweep.test(BodyHit::Player(who), feet, 0.3, 1.8);
                 }
             }
-            if let Some((along, who)) = nearest {
-                let blocked =
-                    arrows::contact(world, e.at, velocity).is_some_and(|hit| hit.fraction <= along);
-                if !blocked {
-                    e.health = 0;
-                    self.throwers.remove(&e.id);
-                    let critical = self.drawn_arrows.remove(&e.id).is_some_and(|arrow| arrow.0);
-                    hits.push((
-                        who,
-                        combat::arrow_damage(velocity, critical, self.time ^ e.id),
-                        self.alchemy.payloads.remove(&e.id),
-                    ));
-                }
+            for target in &targets {
+                target.test(&mut sweep, Some(owner));
+            }
+            if let Some(BodyHit::Player(who)) = sweep.hit {
+                e.health = 0;
+                self.throwers.remove(&e.id);
+                self.arrow_starts.remove(&e.id);
+                self.arrow_flights.remove(&e.id);
+                let critical = self.drawn_arrows.remove(&e.id).is_some_and(|arrow| arrow.0);
+                hits.push((
+                    who,
+                    combat::arrow_damage(velocity, critical, self.time ^ e.id),
+                    self.alchemy.payloads.remove(&e.id),
+                ));
             }
         }
         self.entities.retain(|e| e.health > 0);
@@ -807,7 +825,6 @@ impl Life {
     ) {
         self.impacts.clear();
         self.alchemy.clear_ice_hits();
-        self.alchemy.dispenser_damage.clear();
         self.drawn_arrows
             .retain(|id, _| self.throwers.contains_key(id));
         self.creature_recovery
@@ -819,25 +836,7 @@ impl Life {
         let mut impacts = Vec::new();
         let mut shattered = Vec::new();
         let bodies = self.projectile_targets();
-        let targets: Vec<_> = if self
-            .entities
-            .iter()
-            .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
-        {
-            self.entities
-                .iter()
-                .filter(|e| {
-                    e.health > 0
-                        && matches!(
-                            e.body,
-                            Body::Creature(_) | Body::Young(_) | Body::ShulkerBullet { .. }
-                        )
-                })
-                .map(|e| ProjectileTarget::new(e, &self.horses))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let targets = self.arrow_targets();
         for projectile in &mut self.entities {
             let Body::Thrown { mut velocity, item } = projectile.body else {
                 continue;
@@ -884,53 +883,81 @@ impl Life {
                     .is_some_and(|arrow| arrow.0),
                 self.time ^ projectile.id,
             );
+            let mut arrow_target = None;
             if item == 262 {
-                // Resolve the first solid face, including partial shapes.
-                // Keep existing creature and boss samples strictly in front of it.
+                let shooter = self.throwers.get(&projectile.id).copied();
+                let flight = self
+                    .arrow_flights
+                    .get(&projectile.id)
+                    .copied()
+                    .unwrap_or_default();
+                if flight.pending.is_some() {
+                    continue;
+                }
                 wall = arrows::contact(w, start, velocity);
-                let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
-                let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
-                for n in 1..=steps {
-                    let t = n as f32 / steps as f32;
-                    if let Some(hit) = &wall
-                        && t >= hit.fraction
+                let mut sweep = Sweep::new(start, velocity, 0, wall.as_ref());
+                for target in &targets {
+                    target.test(&mut sweep, shooter);
+                }
+                for p in observers {
+                    // Position-only simulations have no stable PvP owner.
+                    if !p.vulnerable
+                        || (p.position_only
+                            && projectile.age == 0
+                            && combat::contact(start, [0.; 3], p.feet, 0.3, 1.8).is_some())
+                        || flight.deflected == Some(p.owner)
+                        || shooter.is_some_and(|owner| {
+                            !self.rules.pvp || p.position_only || p.owner == owner
+                        })
                     {
-                        dest = hit.at;
-                        break;
+                        continue;
                     }
-                    let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                    if let Some(target) = targets
-                        .iter()
-                        .find(|p| p.touches(point, self.throwers.get(&projectile.id)))
-                    {
-                        if target.shell && target.lid.is_none() {
-                            // Bounce from the last clear sample. Keep the
-                            // arrow's identity, payload and pickup rights.
-                            let prior = (n - 1) as f32 / steps as f32;
-                            dest = std::array::from_fn(|i| start[i] + velocity[i] * prior);
-                            velocity = velocity.map(|d| -0.1 * d);
-                        } else {
-                            dest = point;
+                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                }
+                dest = wall.as_ref().map_or(dest, |h| h.at);
+                if let Some(hit) = sweep.hit {
+                    dest = sweep.point();
+                    wall = None;
+                    arrow_target = Some(hit);
+                }
+                // The dragon has a multipart collision model. Clip its
+                // existing samples at the first ordinary intersection.
+                if let Some(dragon) = self.encounter.dragon.as_mut() {
+                    let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+                    let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
+                    for n in 1..=steps {
+                        let t = n as f32 / steps as f32;
+                        if t >= sweep.fraction() && (wall.is_some() || arrow_target.is_some()) {
+                            break;
                         }
-                        wall = None;
-                        break;
-                    }
-                    if self.encounter.dragon.as_mut().is_some_and(|d| {
-                        d.hit_at(
+                        let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
+                        if dragon.hit_at(
                             w.seed(),
                             point,
-                            if d.perched() {
+                            if dragon.perched() {
                                 0
                             } else {
                                 u16::from(arrow_damage)
                             },
-                        )
-                    }) {
-                        dest = point;
-                        boss_hit = true;
-                        wall = None;
-                        break;
+                        ) {
+                            dest = point;
+                            boss_hit = true;
+                            arrow_target = None;
+                            wall = None;
+                            break;
+                        }
                     }
+                }
+                if let Some(BodyHit::Creature(id)) = arrow_target
+                    && targets
+                        .iter()
+                        .any(|t| t.id == id && t.shell && t.lid.is_none())
+                {
+                    // Restart just outside the shell on the return path.
+                    let t = (sweep.fraction() - 0.001).max(0.);
+                    dest = std::array::from_fn(|i| start[i] + velocity[i] * t);
+                    velocity = velocity.map(|d| -0.1 * d);
+                    arrow_target = None;
                 }
             }
             let ice_hit = if ice {
@@ -1058,18 +1085,21 @@ impl Life {
             } else {
                 projectile.at = dest;
                 if item == 262 {
-                    if !self.throwers.contains_key(&projectile.id) {
-                        self.alchemy
-                            .dispenser_damage
-                            .push((projectile.id, arrow_damage));
-                    }
-                    let drag = if at(w, cell(dest)).is_water() {
-                        0.6
+                    if let Some(BodyHit::Player(owner)) = arrow_target {
+                        let flight = self.arrow_flights.entry(projectile.id).or_default();
+                        flight.pending = Some((self.time, owner));
+                        flight.ready = true;
                     } else {
-                        0.99
-                    };
-                    velocity = velocity.map(|v| v * drag);
-                    velocity[1] -= 0.05;
+                        if !self.throwers.contains_key(&projectile.id)
+                            && observers.iter().all(|p| p.position_only)
+                        {
+                            self.arrow_flights
+                                .entry(projectile.id)
+                                .or_default()
+                                .anonymous = Some((self.time, velocity));
+                        }
+                        velocity = arrows::flight::advance(w, dest, velocity);
+                    }
                 } else if !ice && bottle.is_none() && !matches!(item, 51 | 377) {
                     velocity[1] -= 0.025;
                 }
@@ -1083,6 +1113,7 @@ impl Life {
                 blocked,
                 boss_hit,
                 arrow_damage,
+                arrow_target,
                 lodged,
                 ice,
                 ice_hit,
@@ -1104,8 +1135,19 @@ impl Life {
                 self.drop_pot(p, shell, true);
             }
         }
-        for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged, ice, ice_hit) in
-            impacts
+        for (
+            id,
+            item,
+            start,
+            dest,
+            blocked,
+            boss_hit,
+            arrow_damage,
+            arrow_target,
+            lodged,
+            ice,
+            ice_hit,
+        ) in impacts
         {
             let mut alarm = None;
             let mut vegetable = None;
@@ -1122,7 +1164,7 @@ impl Life {
                         if item == 262
                             && e.health > 0
                             && matches!(e.body, Body::ShulkerBullet { .. })
-                            && ProjectileTarget::new(e, &self.horses).touches(dest, None)
+                            && arrow_target == Some(BodyHit::Creature(e.id))
                         {
                             e.health = 0;
                             return true;
@@ -1135,6 +1177,10 @@ impl Life {
                         }
                         if let Some(contact) = ice_hit {
                             if contact.creature() != Some(e.id) {
+                                return false;
+                            }
+                        } else if item == 262 {
+                            if arrow_target != Some(BodyHit::Creature(e.id)) {
                                 return false;
                             }
                         } else if !ProjectileTarget::new(e, &self.horses)
@@ -1254,7 +1300,8 @@ impl Life {
                     });
             // If another shot killed the first target in this same step,
             // the ice ball still shatters at the recorded intersection.
-            let hit = hit || ice_hit.is_some();
+            let hit =
+                hit || ice_hit.is_some() || matches!(arrow_target, Some(BodyHit::Creature(_)));
             if cut.is_none()
                 && let Some(contact) = ice_hit
             {
@@ -1270,6 +1317,7 @@ impl Life {
                 self.alchemy.payloads.remove(&id);
             }
             if hit || blocked {
+                self.arrow_flights.remove(&id);
                 let owner = self.throwers.remove(&id);
                 self.machines
                     .vibrate(w, cell(dest), self.time, 2, owner.is_some());

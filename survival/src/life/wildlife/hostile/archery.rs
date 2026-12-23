@@ -4,7 +4,7 @@ use super::*;
 
 const DRAW: u8 = crate::life::signals::BOW_DRAW_TICKS;
 const MEMORY: u64 = 60;
-const REACH: f32 = 20.;
+const REACH: f32 = 16.;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Bow {
@@ -127,7 +127,7 @@ impl Brain {
             };
             p.active
                 && p.vulnerable
-                && dist(me.at, p.feet) < (REACH * disguise * p.visibility).max(2.).powi(2)
+                && dist(me.at, p.feet) <= (REACH * disguise * p.archer_visibility).max(2.).powi(2)
         });
         players
             .map(Mark::player)

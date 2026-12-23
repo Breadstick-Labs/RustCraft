@@ -464,7 +464,13 @@ fn every_mounted_head_drops_the_portable_item_after_a_blast() {
 #[test]
 fn wearing_the_matching_head_halves_initial_detection_range() {
     for (kind, head) in [(Creeper, 4320), (Skeleton, 4324), (Zombie, 4326)] {
-        for (worn, range, detected) in [(head, 9, true), (head, 10, false), (4321, 10, true)] {
+        let half = if kind == Skeleton { 8 } else { 9 };
+        for (worn, range, detected) in [
+            (head, half, true),
+            (head, half + 1, false),
+            (head, 10, false),
+            (4321, 10, true),
+        ] {
             let (mut life, mut w) = arena();
             let (mut actor, p) = player(41, 0);
             actor.gear.armor[0] = Some(Stack::one(worn));
