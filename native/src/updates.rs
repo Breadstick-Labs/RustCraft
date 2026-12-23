@@ -148,12 +148,12 @@ impl Updates {
                 let text = RichText::new(format!("RustCraft {VERSION}   ·   {label}"))
                     .size(14.)
                     .color(if accent {
-                        Color32::from_rgb(255, 218, 140)
+                        crate::game_app::theme::GOLD
                     } else {
-                        Color32::WHITE
+                        crate::game_app::theme::PAPER
                     });
                 if ui
-                    .add(egui::Button::new(text).fill(Color32::from_black_alpha(170)))
+                    .add(egui::Button::new(text).fill(crate::game_app::theme::NIGHT))
                     .clicked()
                 {
                     self.open = true;
@@ -168,7 +168,7 @@ impl Updates {
     fn panel(&mut self, ui: &mut egui::Ui) {
         crate::game_app::heading(ui, "Client updates");
         ui.colored_label(
-            Color32::from_rgb(199, 197, 211),
+            crate::game_app::theme::HINT,
             format!("Installed · RustCraft {VERSION}"),
         );
         ui.separator();
@@ -278,7 +278,7 @@ impl Updates {
 
 fn link(text: &str) -> RichText {
     RichText::new(text)
-        .color(Color32::from_rgb(255, 211, 136))
+        .color(crate::game_app::theme::GOLD)
         .underline()
 }
 

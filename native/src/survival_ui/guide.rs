@@ -5,8 +5,7 @@ use super::{
 };
 use egui::{Button, FontId, Rect, RichText, ScrollArea, Sense, Ui, Vec2, vec2};
 
-const GOLD: Color32 = Color32::from_rgb(255, 211, 136);
-const CREAM: Color32 = Color32::from_rgb(255, 241, 216);
+use crate::game_app::theme::{GOLD, PAPER as CREAM};
 
 struct Page {
     item: usize,
@@ -204,11 +203,11 @@ fn item_row(ui: &mut Ui, stack: Stack, label: &str, caption: &str) -> bool {
     let hover = response.hovered() || response.has_focus();
     painter.rect_filled(
         rect,
-        2.,
+        0.,
         if hover {
-            Color32::from_rgb(102, 70, 61)
+            crate::game_app::theme::SELECTED
         } else {
-            Color32::from_rgb(49, 50, 69)
+            crate::game_app::theme::NIGHT
         },
     );
     crate::game_app::control_edges(&response, ui);

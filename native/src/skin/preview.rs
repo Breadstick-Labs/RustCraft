@@ -31,7 +31,7 @@ impl Wardrobe {
     ) {
         let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         ui.painter()
-            .rect_filled(r, 0., egui::Color32::from_rgb(20, 21, 35));
+            .rect_filled(r, 0., crate::game_app::theme::NIGHT);
         let offset = ui
             .ctx()
             .pointer_hover_pos()

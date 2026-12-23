@@ -72,7 +72,7 @@ pub(super) fn craft_arrow(ui: &egui::Ui, center: egui::Pos2, side: f32) {
         ui.painter().rect_filled(
             egui::Rect::from_min_size(at, egui::vec2((width - left) * unit, unit)),
             0.,
-            Color32::from_rgb(239, 180, 105),
+            crate::game_app::theme::GOLD,
         );
     }
 }
@@ -129,7 +129,7 @@ pub(super) fn recipes(ui: &mut egui::Ui) -> bool {
                 egui::RichText::new("Recipes")
                     .strong()
                     .size(15.)
-                    .color(Color32::from_rgb(255, 223, 166)),
+                    .color(crate::game_app::theme::GOLD),
             ),
         );
         crate::game_app::control_edges(&response, ui);
@@ -334,7 +334,7 @@ pub(super) fn panel(
                                     egui::RichText::new(title)
                                         .size(18.)
                                         .strong()
-                                        .color(Color32::from_rgb(255, 229, 179)),
+                                        .color(crate::game_app::theme::PAPER),
                                 )
                                 .wrap(),
                             );
@@ -349,7 +349,7 @@ pub(super) fn panel(
                                 egui::RichText::new(title)
                                     .size(18.)
                                     .strong()
-                                    .color(Color32::from_rgb(255, 229, 179)),
+                                    .color(crate::game_app::theme::PAPER),
                             );
                         } else {
                             crate::game_app::heading(ui, title);

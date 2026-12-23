@@ -291,7 +291,7 @@ fn page(ctx: &Context, id: Id, galley: &egui::Galley, rows: usize) -> LayoutJob 
 fn paint(response: &Response, tip: &Description) -> bool {
     let ctx = &response.ctx;
     let style = ctx.style();
-    let frame = Frame::popup(&style).fill(Color32::from_rgb(10, 14, 24));
+    let frame = Frame::popup(&style).fill(crate::game_app::theme::NIGHT);
     let screen = ctx.screen_rect().shrink(3.);
     let font = egui::TextStyle::Body.resolve(&style);
     let row = ctx.fonts(|fonts| fonts.row_height(&font));
