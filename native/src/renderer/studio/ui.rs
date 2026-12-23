@@ -821,7 +821,7 @@ impl Studio {
             self.selected = View::Model;
             self.controls.underside = false;
         }
-        let wearable = entry.tiles.worn.is_some();
+        let wearable = entry.wearable();
         let has_set = entry.has_set();
         let creative = entry.creative;
         let block = self

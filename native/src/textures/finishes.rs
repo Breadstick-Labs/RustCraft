@@ -1,8 +1,8 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, powder,
-    prism, purpur, staves, straw, sulfur, volcanic,
+    RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, orchard,
+    powder, prism, purpur, staves, straw, sulfur, volcanic,
 };
 
 const _: () = {
@@ -36,10 +36,12 @@ const _: () = {
     assert!(sulfur::TOP == hearth::TOP + hearth::HEIGHT);
     assert!(staves::FIRST == sulfur::FIRST + sulfur::HEIGHT);
     assert!(staves::TOP == sulfur::TOP + sulfur::HEIGHT);
+    assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
+    assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = staves::TOP + staves::HEIGHT;
+pub(crate) const END: u32 = orchard::TOP + orchard::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 15] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 16] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -56,6 +58,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 15] {
         (hearth::TOP, hearth::sheet(pack)),
         (sulfur::TOP, sulfur::sheet(pack)),
         (staves::TOP, staves::sheet(pack)),
+        (orchard::TOP, orchard::sheet(pack)),
     ]
 }
 
@@ -76,6 +79,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| hearth::index(tile).map(|slot| (12, slot)))
         .or_else(|| sulfur::index(tile).map(|slot| (13, slot)))
         .or_else(|| staves::index(tile).map(|slot| (14, slot)))
+        .or_else(|| orchard::index(tile).map(|slot| (15, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

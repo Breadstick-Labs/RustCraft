@@ -182,6 +182,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
         4187..=4199 => crate::textures::meadow::pigment(id),
         4200..=4216 => crate::textures::candles::pigment(id),
+        4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),
         4096..=4102 => crate::textures::resources::pigment(id),
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
@@ -736,7 +737,7 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
     if block.is_barrel() {
         block.barrel_pose(2, false)
-    } else if block.bee_home() {
+    } else if block.bee_home() || block.launch_id() == 4256 {
         block.facing([0., 0., -1.])
     } else {
         block

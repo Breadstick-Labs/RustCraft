@@ -246,6 +246,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         part.max[2 - axis] - part.min[2 - axis]
     };
     match block.launch_id() {
+        4254 if part.min[1] >= 12 => 3,
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),

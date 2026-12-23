@@ -27,6 +27,44 @@ fn window_icons_are_distinct_transparent_marks() {
 }
 
 #[test]
+fn orchard_portraits_and_pumpkin_follow_the_real_equipment_slots() {
+    use crate::textures::orchard;
+    for id in 657..=661 {
+        let [u, v] = item_art::sprite_origin(Stack::one(id));
+        assert_eq!((v / 16) * 16 + u / 16, 968 + u32::from(id - 657));
+        let tile = orchard::icon(id).unwrap();
+        for x in 0..16 {
+            for y in 0..16 {
+                assert_eq!(
+                    item_art::sprite_sheet()[(u + x, v + y)],
+                    orchard::portrait(tile, x, y)
+                );
+            }
+        }
+    }
+    let mut peer = explorer(Stack::one(4256), Controls::default());
+    assert_eq!(peer.armor, [4256, 0, 0, 0]);
+    for (yaw, pitch, sneak) in [(0., 0., false), (1.24, 0.35, true)] {
+        peer.yaw = yaw;
+        peer.pitch = pitch;
+        peer.sneak = sneak;
+        let mut mesh = vec![];
+        crate::avatars::append_peer(&mut mesh, &peer, 0, 0.5);
+        let face = mesh
+            .iter()
+            .filter(|v| terrain::tile_index(v.tile) == orchard::FIRST + 15)
+            .collect::<Vec<_>>();
+        assert_eq!(face.len(), 6);
+        let neck = Vec3::from(peer.feet) + Vec3::Y * (if sneak { 22. } else { 24. }) * (1.8 / 32.);
+        let rotation = Quat::from_rotation_y(-yaw) * Quat::from_rotation_x(pitch);
+        for v in face {
+            let local = rotation.inverse() * (Vec3::from(v.pos) - neck);
+            assert!((local.z + 5. * 1.8 / 32.).abs() < 0.0001);
+        }
+    }
+}
+
+#[test]
 fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
     for id in (298..=317).chain([588]) {
         let mut peer = explorer(Stack::one(id), Controls::default());
@@ -115,7 +153,10 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert!(seen.contains(&199));
     assert!(seen.contains(&620));
     assert!(seen.contains(&656));
-    assert_eq!(seen.len(), 81);
+    for id in [657, 659, 660, 661] {
+        assert!(seen.contains(&id));
+    }
+    assert_eq!(seen.len(), 85);
 }
 
 #[test]
@@ -316,6 +357,14 @@ fn lookup_reaches_every_state_through_one_stack() {
                 Block::Water
             };
             assert_eq!(found.block, Some(parent), "{block:?}");
+        } else if matches!(block.launch_id(), 4273 | 4274) {
+            let (seed, straight) = if block.launch_id() == 4273 {
+                (362, Block::MelonStem)
+            } else {
+                (361, Block::PumpkinStem)
+            };
+            assert_eq!(found.stack, Stack::one(seed));
+            assert_eq!(found.block, Some(straight));
         } else {
             assert_eq!(
                 found

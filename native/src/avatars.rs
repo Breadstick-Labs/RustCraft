@@ -130,6 +130,22 @@ fn append_explorer(
                 + body * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
         });
     }
+    if p.armor[0] == 4256 {
+        // Fit the full cube over both skin layers. The carved front looks
+        // down local -Z and turns about the same neck joint as the face.
+        let start = vertices.len();
+        miniature_block(
+            vertices,
+            [0.; 3],
+            0.,
+            rustcraft_voxel::Block::CarvedPumpkin,
+            None,
+        );
+        for v in &mut vertices[start..] {
+            let local = Vec3::from(v.pos) * (10. / 0.28) + Vec3::Y * 4.;
+            v.pos = (Vec3::from(p.feet) + head * (neck + nod * local) * scale).to_array();
+        }
+    }
     use worn::Finish::*;
     let mut plate = |slot: usize,
                      center: [f32; 3],

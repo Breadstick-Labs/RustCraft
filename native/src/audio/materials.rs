@@ -71,6 +71,8 @@ enum Surface {
     PackedMud,
     MudBrick,
     Grass,
+    Bramble,
+    Crop,
     Leaves,
     Sand,
     Gravel,
@@ -242,7 +244,7 @@ impl Surface {
             | 247 => Self::Wood,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
-            4176 | 4177 | 4246 | 4247 | 4250 => Self::Wood,
+            4176 | 4177 | 4246 | 4247 | 4250 | 4254 | 4256 | 4273 | 4274 => Self::Wood,
             4200..=4216 => Self::Wax,
             8..=11 | 4229 => Self::Water,
             4231 => Self::Dirt,
@@ -250,6 +252,8 @@ impl Surface {
             4248 | 4249 => Self::Sulfur,
             4251 | 4252 => Self::Stone,
             4232 => Self::Cloth,
+            4253 => Self::Bramble,
+            4255 => Self::Crop,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
             17 | 151..=154 => Self::Bark,
@@ -276,6 +280,8 @@ impl Surface {
     fn voice(self) -> (f32, f32, f32, f32, f32) {
         match self {
             Self::Garden(sound) => garden::voice(sound),
+            Self::Bramble => (394., 0.19, 0.016, 0.58, 1.22),
+            Self::Crop => (249., 0.16, 0.018, 0.41, 1.19),
             // A hollow, dry click and a heavy alloy with a low, damped ring.
             Self::Bone => (628., 0.52, 0.012, 0.39, 0.77),
             Self::Netherite => (264., 0.41, 0.043, 0.26, 0.91),
@@ -352,12 +358,21 @@ impl Noise {
 
 pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<f32> {
     let block = block.infested_host().unwrap_or(block);
-    let surface = Surface::of(block);
+    // Fruit stems share the woody fracture, but planting sounds like a
+    // crop. Footsteps and light hits on soft foliage rustle like grass.
+    let surface = match (Surface::of(block), hit) {
+        (Surface::Bramble | Surface::Crop, Impact::Step | Impact::Tap) => Surface::Grass,
+        (Surface::Wood, Impact::Place) if matches!(block.launch_id(), 4273 | 4274) => Surface::Crop,
+        (other, _) => other,
+    };
     let (pitch, ring, decay, color, grit) = surface.voice();
     let hanging = matches!(block.launch_id(), 212 | 213);
     let gain = gain
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).0,
+            (Surface::Bramble, Impact::Place | Impact::Break) => 0.8,
+            (Surface::Crop, Impact::Place) => 0.45,
+            (Surface::Crop, Impact::Break) => 0.9,
             (Surface::Bone, Impact::Place | Impact::Break) => 0.9,
             (Surface::Netherite, Impact::Place | Impact::Break) => 0.95,
             (Surface::PackedMud, _) => 0.3,
@@ -377,11 +392,12 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4252)
+    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
+            (Surface::Crop, Impact::Place) if variant & 1 == 1 => 0.96,
             (Surface::PackedMud, Impact::Step) => 0.95,
             (Surface::PackedMud | Surface::MudBrick, Impact::Tap) => 0.5,
             (Surface::PackedMud | Surface::MudBrick, Impact::Place | Impact::Break) => 0.8,
@@ -963,6 +979,9 @@ mod tests {
                 4154..=4158 | 4171 => Surface::PackedIce,
                 4159..=4162 => Surface::Snow,
                 4172 => Surface::BlueIce,
+                4253 => Surface::Bramble,
+                4254 | 4256 | 4273 | 4274 => Surface::Wood,
+                4255 => Surface::Crop,
                 _ => continue,
             };
             assert!(Surface::of(b) == expected, "{b:?}");

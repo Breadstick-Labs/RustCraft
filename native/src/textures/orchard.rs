@@ -5,7 +5,8 @@ pub(crate) const FIRST: u32 = 2505;
 pub(crate) const TOP: u32 = 2208;
 pub(crate) const HEIGHT: u32 = 32;
 pub(crate) const STEM: u32 = FIRST + 14;
-const LAST: u32 = 26;
+pub(crate) const LEAVES_TILE: u32 = FIRST + 31;
+const LAST: u32 = 31;
 
 const BUSH: u16 = 4253;
 const POD: u16 = 4254;
@@ -35,6 +36,26 @@ pub(crate) fn pumpkin_top(turn: u8) -> u32 {
     FIRST + [16, 24, 25, 26][usize::from(turn)]
 }
 
+pub(crate) fn tile(block: rustcraft_voxel::Block, face: u32) -> Option<u32> {
+    match block.launch_id() {
+        BUSH => Some(berry(block.sweet_berry_age().unwrap())),
+        POD if face == 3 => Some(STEM),
+        POD => Some(cocoa(block.cocoa_age().unwrap(), face)),
+        CROP => Some(potato(block.potato_age().unwrap())),
+        CARVED if face == 1 => Some(pumpkin_top(block.plant_turn().unwrap())),
+        // Inventory projection stores front, crown and flank. Reserve
+        // the fourth selector for the underside of the world model.
+        CARVED if face == 2 => selector(CARVED, 3),
+        CARVED if face == 3 => selector(CARVED, 2),
+        4273 | 4274 => {
+            // The X and Z projection axes both increase with world coordinates.
+            let positive = matches!(block.plant_turn(), Some(1 | 2));
+            Some(FIRST + 27 + 2 * u32::from(block.launch_id() - 4273) + u32::from(positive))
+        }
+        id => selector(id, face),
+    }
+}
+
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
     match id {
         BUSH => Some(berry(3)),
@@ -58,6 +79,8 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         POD | 658 => 17 * 3,
         CROP | 659..=661 => 59 * 3,
         CARVED => 86 * 3 + face.min(2),
+        4273 => 105 * 3,
+        4274 => 104 * 3,
         _ => unreachable!(),
     }
 }
@@ -68,6 +91,8 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         POD => [167, 89, 39],
         CROP => [105, 144, 48],
         CARVED => [205, 101, 24],
+        4273 => [142, 154, 53],
+        4274 => [189, 133, 39],
         657 => [189, 34, 56],
         658 => [112, 63, 40],
         659 => [209, 149, 68],
@@ -162,6 +187,44 @@ const HARVEST: Drawing = &[
     b".121109..10921..",
     b"...79876..79876.",
     b"..687776.687776.",
+];
+
+// Fruit-bearing stems have one bent leader and a short perpendicular
+// spray. The bend terminates at the fruit wall, ten texels above grade.
+const MELON: Drawing = &[
+    b".......34.......",
+    b"....34523.......",
+    b"43233212........",
+    b"23321.21........",
+    b"11....32........",
+    b"......23........",
+    b"......123.......",
+    b".......32.......",
+    b".......21.......",
+    b".......21.......",
+    b".......10.......",
+];
+const PUMPKIN: Drawing = &[
+    b"...4355.........",
+    b"..431234........",
+    b"343...23........",
+    b"22.....32.......",
+    b".......32.......",
+    b".......21.......",
+    b"......321.......",
+    b"......23........",
+    b"......12........",
+    b".......21.......",
+    b".......10.......",
+];
+const TENDRIL: Drawing = &[
+    b".........54.....",
+    b".........32.....",
+    b"......4.21......",
+    b".....53221......",
+    b"......110.......",
+    b".......10.......",
+    b".......10.......",
 ];
 
 const CLUSTER: Drawing = &[
@@ -279,6 +342,9 @@ fn cutout(slot: u32, x: u32, y: u32) -> Option<usize> {
         21 => RAW,
         22 => BAKED,
         23 => BLIGHT,
+        27 | 28 => MELON,
+        29 | 30 => PUMPKIN,
+        31 => TENDRIL,
         _ => unreachable!(),
     };
     let row = (y as usize).checked_sub(16 - rows.len())?;
@@ -394,6 +460,10 @@ fn palette(slot: u32, story: bool) -> &'static [u32] {
         (9 | 12, true) => &[0x4d2530, 0x75422c, 0x97612e, 0xc88d4e, 0xeeb75d, 0xffea96],
         (10 | 13, false) => &[0x552416, 0x81391a, 0xaa5227, 0xc9712b, 0xe19045, 0xfac47a],
         (10 | 13, true) => &[0x541c2a, 0x822824, 0xb54623, 0xd85e24, 0xf88e36, 0xffce70],
+        (27 | 28 | 31, false) => &[0x344126, 0x526428, 0x889a31, 0xb6be49, 0xdeda62, 0xfbec92],
+        (27 | 28 | 31, true) => &[0x273633, 0x465a21, 0x779835, 0xc0c740, 0xf2df52, 0xffefa0],
+        (29 | 30, false) => &[0x653b1b, 0x895321, 0xbb7e29, 0xde9c38, 0xf9c54d, 0xffe596],
+        (29 | 30, true) => &[0x49282a, 0x803c1a, 0xc97021, 0xeb9625, 0xffcc54, 0xffecad],
         (20, false) => &[
             0x301b17, 0x48241c, 0x683424, 0x834c31, 0xa86b45, 0xc88a59, 0xe9af77,
         ],
@@ -427,11 +497,23 @@ fn palette(slot: u32, story: bool) -> &'static [u32] {
     }
 }
 
+// Like other harvested items, the shared sprite sheet is pack independent.
+pub(crate) fn portrait(tile: u32, x: u32, y: u32) -> Rgba<u8> {
+    let slot = tile - FIRST;
+    let Some(i) = cutout(slot, x, y) else {
+        return Rgba([0; 4]);
+    };
+    let [_, r, g, b] = palette(slot, false)[i].to_be_bytes();
+    Rgba([r, g, b, 255])
+}
+
 fn parent(slot: u32) -> u32 {
     match slot {
         0..=3 | 19 => source(BUSH, 0),
         4..=7 | 21..=23 => source(CROP, 0),
         8..=14 | 20 => source(POD, 0),
+        27 | 28 | 31 => source(4273, 0),
+        29 | 30 => source(4274, 0),
         15 => source(CARVED, 0),
         17 | 18 => source(CARVED, 2),
         _ => source(CARVED, 1),
@@ -448,6 +530,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         for x in 0..16 {
             for y in 0..16 {
                 let (u, v) = match slot {
+                    28 | 30 => (15 - x, y),
                     24 => (y, 15 - x),
                     25 => (15 - x, 15 - y),
                     26 => (15 - y, x),
@@ -499,7 +582,7 @@ mod tests {
     #[test]
     fn atlas_reserves_distinct_tiles_for_each_drawing_and_pack() {
         assert_eq!(index(FIRST - 1), None);
-        assert_eq!(index(FIRST + 27), None);
+        assert_eq!(index(FIRST + 32), None);
         for id in [656, 662, 4252, 4257] {
             assert_eq!(selector(id, 0), None);
             assert_eq!(icon(id), None);
@@ -518,14 +601,10 @@ mod tests {
             assert_eq!(art.dimensions(), (256, 32));
             for slot in 0..32 {
                 let tile: Vec<_> = (0..256).map(|i| art[at(slot, i % 16, i / 16)]).collect();
-                if slot > 26 {
-                    assert!(tile.iter().all(|p| p.0 == [0; 4]));
-                    continue;
-                }
                 assert!(tile.iter().all(|p| p[3] == 255 || p.0 == [0; 4]));
                 let count = tile.iter().filter(|p| p[3] != 0).count();
                 match slot {
-                    0..=7 => assert!((1..256).contains(&count)),
+                    0..=7 | 27..=31 => assert!((1..256).contains(&count)),
                     19..=23 => assert!((65..180).contains(&count)),
                     _ => assert_eq!(count, 256),
                 }

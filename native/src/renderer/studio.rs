@@ -622,7 +622,7 @@ impl Exhibit {
         // Mesh both halves together, then leave the floor clear for pickups.
         let at = [8, y, 8];
         let support = match block.launch_id() {
-            59 | 104 | 105 | 180 => Block::Farmland,
+            59 | 104 | 105 | 180 | 4255 | 4273 | 4274 => Block::Farmland,
             81 => Block::Sand,
             111 => Block::Water,
             115 => Block::SoulSand,
@@ -672,7 +672,20 @@ impl Exhibit {
         if let Some([x, _, z]) = hook_wall {
             world.set(8 + x, y, 8 + z, Block::Stone);
         }
-        let partner = block.bed_partner(at).or_else(|| block.chest_partner(at));
+        let partner = block
+            .bed_partner(at)
+            .or_else(|| block.chest_partner(at))
+            .or_else(|| {
+                let other = match block.launch_id() {
+                    4254 => Block::JungleLog,
+                    4273 => Block::Melon,
+                    4274 => Block::Pumpkin,
+                    _ => return None,
+                };
+                let [x, z] =
+                    [[0, -1], [1, 0], [0, 1], [-1, 0]][usize::from(block.plant_turn().unwrap())];
+                Some(([8 + x, y, 8 + z], other))
+            });
         if let Some(([x, y, z], other)) = partner {
             world.set(x, y, z, other);
         }
@@ -938,8 +951,8 @@ impl Stage {
 
 fn explorer(stack: Stack, controls: Controls) -> Peer {
     let mut armor = [0; 4];
-    let wearable = item_art::armor_tile(stack.id).is_some();
-    if stack.id == rustcraft_survival::alchemy::SHELL {
+    let wearable = stack.id == 4256 || item_art::armor_tile(stack.id).is_some();
+    if matches!(stack.id, 4256 | rustcraft_survival::alchemy::SHELL) {
         armor[0] = stack.id;
     } else if wearable {
         let slot = (stack.id - 298) % 4;
@@ -1022,6 +1035,22 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         if b.is_chest() {
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
+        }
+        if matches!(b.launch_id(), 4254 | 4256 | 4273 | 4274) {
+            let angle = f32::from(b.plant_turn().unwrap()) * std::f32::consts::FRAC_PI_2;
+            yaw -= angle;
+            match b.launch_id() {
+                4256 => yaw += std::f32::consts::PI,
+                4254 => {
+                    focus += Quat::from_rotation_y(-angle) * Vec3::new(0., 0.08, -0.23);
+                    distance = 1.95;
+                }
+                _ => {
+                    focus += Quat::from_rotation_y(-angle) * Vec3::new(0., -0.08, -0.43);
+                    yaw += 0.51;
+                    distance = 3.4;
+                }
+            }
         }
         if b.launch_id() == 247 {
             let [x, _, z] = b.support().unwrap();

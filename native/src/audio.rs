@@ -318,6 +318,15 @@ impl Audio {
         let hit = if placed { Impact::Place } else { Impact::Break };
         self.play(Cue::Contact(hit, block), gain);
     }
+    pub fn block_change(&mut self, before: Block, after: Block, gain: f32) {
+        if before == Block::Pumpkin && after.launch_id() == 4256 {
+            self.play(Cue::Action(ActionSound::Shear), gain);
+        } else if after == Block::Air {
+            self.edit(false, before, gain);
+        } else {
+            self.edit(true, after, gain);
+        }
+    }
     pub fn mine(&mut self, block: Block, gain: f32) {
         self.play(Cue::Contact(Impact::Tap, block), gain);
     }
@@ -567,6 +576,20 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
         tx: Some(tx),
         ..Default::default()
     };
+    for turn in 0..4 {
+        let carved = Block::carved_pumpkin(turn);
+        audio.block_change(Block::Pumpkin, carved, 0.);
+        assert!(rx.try_recv().is_err());
+        audio.block_change(Block::Pumpkin, carved, 1.);
+        assert!(matches!(
+            rx.try_recv().unwrap().cue,
+            Cue::Action(ActionSound::Shear)
+        ));
+        audio.block_change(Block::Air, carved, 1.);
+        assert!(matches!(rx.try_recv().unwrap().cue, Cue::Contact(Impact::Place,b) if b == carved));
+        audio.block_change(carved, Block::Air, 1.);
+        assert!(matches!(rx.try_recv().unwrap().cue, Cue::Contact(Impact::Break,b) if b == carved));
+    }
     for action in [
         FieldAction::BreakIce([1, 2, 3]),
         FieldAction::Till,

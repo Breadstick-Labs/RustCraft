@@ -114,13 +114,8 @@ impl Desktop {
             self.audio.campfire_change(before, after, self.prefs.sound);
             return;
         }
-        let placed = after != Block::Air;
-        self.audio.edit(
-            placed,
-            if placed { after } else { before },
-            self.prefs.sound,
-        );
-        if !placed {
+        self.audio.block_change(before, after, self.prefs.sound);
+        if after == Block::Air {
             self.break_effect(cell, before);
         }
     }

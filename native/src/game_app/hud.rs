@@ -9,6 +9,53 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::Block;
 
+// Stepped eye sockets leave the crosshair and action target clear.
+// A narrow amber bevel separates the cut rind from the dark interior.
+fn pumpkin_mask(ctx: &egui::Context) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("pumpkin-mask"),
+    ));
+    let screen = ctx.screen_rect();
+    let step = screen.size() / 16.;
+    let rows = [
+        "################",
+        "################",
+        "###..######..###",
+        "##....####....##",
+        "#......##......#",
+        "#..............#",
+        "#..............#",
+        "##............##",
+        "####........####",
+        "#######..#######",
+        "###..######..###",
+        "##.....##.....##",
+        "###..........###",
+        "#####..##..#####",
+        "################",
+        "################",
+    ];
+    let mut mask = egui::Mesh::default();
+    for (y, row) in rows.iter().enumerate() {
+        for (x, mark) in row.bytes().enumerate() {
+            if mark == b'#' {
+                let pos = screen.min + egui::vec2(x as f32 * step.x, y as f32 * step.y);
+                let edge = rows
+                    .get(y + 1)
+                    .is_some_and(|below| below.as_bytes()[x] == b'.');
+                let color = if edge {
+                    Color32::from_rgba_unmultiplied(103, 49, 12, 201)
+                } else {
+                    Color32::from_rgba_unmultiplied(29, 13, 10, 230)
+                };
+                mask.add_colored_rect(egui::Rect::from_min_size(pos, step), color);
+            }
+        }
+    }
+    painter.add(mask);
+}
+
 fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
     let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
         return;
@@ -70,6 +117,14 @@ impl Desktop {
         }
         if self.sleep_hud(ctx) {
             return;
+        }
+        if !self.hide_hud
+            && self.view_mode == ViewMode::FirstPerson
+            && self.explorer.gear.armor[0].is_some_and(|s| s.id == 4256)
+            && self.explorer.vitals.health > 0
+            && matches!(self.explorer.station, Station::Closed)
+        {
+            pumpkin_mask(ctx);
         }
         let hit = self.explorer.vitals.hurt_phase();
         if hit > 0. {
@@ -385,6 +440,14 @@ fn material(block: Block) -> Option<(Stack, String)> {
         Block::LavaCauldron => "Lava Cauldron".to_owned(),
         b if let Some(level) = b.powder_level() => format!("Powder Snow Cauldron · {level}/3"),
         b if let Some(level) = b.cauldron_level() => format!("Cauldron · {level}/3"),
+        b if b.potato_age() == Some(7) => "Ripe potatoes".into(),
+        b if b.potato_age().is_some() => "Growing potatoes".into(),
+        b if b.cocoa_age() == Some(2) => "Ripe cocoa".into(),
+        b if b.cocoa_age().is_some() => "Growing cocoa".into(),
+        b if matches!(b.sweet_berry_age(), Some(2 | 3)) => "Ripe sweet berries".into(),
+        b if b.sweet_berry_age().is_some() => "Sweet berry bush".into(),
+        b if b.launch_id() == 4273 => "Attached melon stem".into(),
+        b if b.launch_id() == 4274 => "Attached pumpkin stem".into(),
         b if b.carrot_age() == Some(7) => "Ripe carrots".into(),
         b if b.carrot_age().is_some() => "Growing carrots".into(),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
@@ -494,6 +557,19 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
                 "Growing carrots"
             }
         );
+    }
+    for (b, id, description) in [
+        (Block::cocoa(0, 1), 658, "Growing cocoa"),
+        (Block::cocoa(3, 2), 658, "Ripe cocoa"),
+        (Block::potatoes(7), 659, "Ripe potatoes"),
+        (Block::potatoes(6), 659, "Growing potatoes"),
+        (Block::sweet_berry_bush(1), 657, "Sweet berry bush"),
+        (Block::sweet_berry_bush(2), 657, "Ripe sweet berries"),
+        (Block::AttachedMelonStem, 362, "Attached melon stem"),
+        (Block::AttachedPumpkinStem, 361, "Attached pumpkin stem"),
+        (Block::CarvedPumpkinSouth, 4256, "Carved Pumpkin"),
+    ] {
+        assert_eq!(material(b), Some((Stack::one(id), description.into())));
     }
     assert_eq!(label(Block::SlimeBlock), "Slime Block");
     for slices in 1..=6 {

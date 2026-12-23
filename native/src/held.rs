@@ -250,6 +250,24 @@ impl Hand {
         let tack = self
             .stack
             .is_some_and(|s| matches!(s.id,417..=419|512..=514) || (s.id == 383 && s.meta == 100));
+        // Grip the base of the produce, leaving the cluster and the split
+        // baked skin readable above the lower edge on narrow screens.
+        let produce = self
+            .stack
+            .is_some_and(|s| matches!(s.id, 657..=661 | 86 | 4256));
+        if let Some(stack) = self.stack.filter(|_| produce) {
+            if matches!(stack.id, 86 | 4256) {
+                pose = Pose::new([15.4, -6.25, -24.], [0.01, -0.48, -0.03], 0.665);
+            } else {
+                pose.wrist.x = 17.;
+                pose.wrist.y = match stack.id {
+                    657 => -8.,
+                    658 => -6.5,
+                    _ => -8.5,
+                };
+                pose.size = 0.96;
+            }
+        }
         if tack {
             // Keep the egg's blaze and the full width of the breastplate visible.
             // Anchor the lower edge in the palm, even on portrait screens.
@@ -318,7 +336,11 @@ impl Hand {
             ) || rustcraft_voxel::Block::from_item(s.id, s.meta)
                 .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture || tack { 1. / 1.6 } else { 0.5 };
+        let edge = if fixture || tack || produce {
+            1. / 1.6
+        } else {
+            0.5
+        };
         // A bite slides inward but keeps contact with the lower edge. If
         // its Y anchor also slides to zero, the food floats in portrait.
         let bottom = if self.meal.is_some() { 1. } else { anchor };
@@ -743,6 +765,20 @@ mod tests {
     }
 
     #[test]
+    fn orchard_harvests_stay_in_the_palm_across_screen_sizes() {
+        for id in [86, 657, 658, 659, 660, 661, 4256] {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(Stack::one(id)), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.6 && hi.x < 0.99 && lo.y < 0.88 && (1.0..1.09).contains(&hi.y),
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn horse_egg_and_armor_show_their_whole_width_and_keep_contact_at_the_base() {
         for id in [383, 512, 513, 417, 418, 419, 514] {
             let stack = Stack {
@@ -934,9 +970,9 @@ mod tests {
         }
     }
 
-    const MEALS: [u16; 25] = [
+    const MEALS: [u16; 29] = [
         260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 373, 375,
-        515, 516, 517, 518, 584, 585, 620,
+        515, 516, 517, 518, 584, 585, 620, 657, 659, 660, 661,
     ];
 
     #[test]

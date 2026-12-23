@@ -173,8 +173,24 @@ pub(super) fn append(
     // Bamboo uses world coordinates so a plant imported at a signed
     // chunk edge has the same offset as its ray target and collision.
     let shoot;
+    let pod;
     let shape;
-    let parts = if block.launch_id() == 203 {
+    let parts = if let Some(age) = block.cocoa_age() {
+        // The ray target covers just the pod. Two short segments bridge
+        // the gap from its shoulder to the supporting jungle trunk.
+        let stem = |mut min: [u8; 3], mut max: [u8; 3]| {
+            for _ in 0..block.plant_turn().unwrap() {
+                (min[0], min[2], max[0], max[2]) = (16 - max[2], min[0], 16 - min[2], max[0]);
+            }
+            Bounds { min, max }
+        };
+        pod = [
+            walls.shape_at(p, block, read).parts()[0],
+            stem([7, 12, 2 + age], [9, 14, 4 + age]),
+            stem([7, 14, 0], [9, 16, 4 + age]),
+        ];
+        &pod[..]
+    } else if block.launch_id() == 203 {
         let target = shape::resolve(block, base, false, |_| Block::Air).parts()[0];
         let center = [0, 2].map(|i| (target.min[i] + target.max[i]) / 2);
         let (thick, stage, _) = block.stalk().unwrap_or((false, 3, true));

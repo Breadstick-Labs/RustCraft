@@ -52,6 +52,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         249 => 955,
         653..=655 => 956 + u32::from(s.id - 653),
         656 => 941,
+        657..=661 => 968 + u32::from(s.id - 657),
         644..=646 => 942 + u32::from(s.id - 644),
         647 => 949,
         648..=652 => 950 + u32::from(s.id - 648),
@@ -135,6 +136,15 @@ pub(crate) fn dyed_tack(stack: Stack) -> Option<image::RgbaImage> {
 }
 
 fn rasterize(sheet: &mut image::RgbaImage, s: Stack) {
+    if let Some(index) = crate::textures::orchard::icon(s.id) {
+        let [ox, oy] = origin(s);
+        for y in 0..16 {
+            for x in 0..16 {
+                sheet[(ox + x, oy + y)] = crate::textures::orchard::portrait(index, x, y);
+            }
+        }
+        return;
+    }
     let mut canvas = Sprite::default();
     draw(&mut canvas, s);
     paint(sheet, origin(s), &canvas, tool(s.id).is_some());

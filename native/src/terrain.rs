@@ -135,6 +135,20 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
             _ => 0,
         };
     }
+    if block.launch_id() == 4256 {
+        if axis == 1 {
+            return if positive { 1 } else { 3 };
+        }
+        let mut facing = [0, 0, -1];
+        for _ in 0..block.plant_turn().unwrap() {
+            facing = [-facing[2], 0, facing[0]];
+        }
+        return if facing[axis] == if positive { 1 } else { -1 } {
+            0
+        } else {
+            2
+        };
+    }
     if block.is_straw_bed() {
         // The three inventory faces show the side, top and cut end.
         // Reserve the fourth selector for the underside in the world.
@@ -271,6 +285,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
         return pack_tile(crate::textures::staves::spike(hanging, thickness));
     }
     let block = block.infested_host().unwrap_or(block);
+    if let Some(tile) = crate::textures::orchard::tile(block, face) {
+        return pack_tile(tile);
+    }
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
             block.launch_id(),
@@ -383,6 +400,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     let block = block.infested_host().unwrap_or(block);
+    if matches!(block.launch_id(), 4253..=4256 | 4273 | 4274) {
+        return crate::textures::orchard::source(block.launch_id(), face);
+    }
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
     }
@@ -584,6 +604,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => {
+            crate::textures::orchard::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
         b if b.is_garden() => match b.launch_id() {
             182..=184 => [0.48, 0.32, 0.21],
             185 => [0.66, 0.51, 0.26],
@@ -834,7 +857,7 @@ pub(crate) const fn plant(b: Block) -> bool {
         || b.amethyst_facing().is_some()
         || matches!(
             b.launch_id(),
-            6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250 | 4233
+            6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250 | 4233 | 4253 | 4255 | 4273 | 4274
         )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -881,8 +904,39 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
     let mut tile = face_tile(block, 0);
     let mut color = color(block, 1, true);
+    if matches!(block.launch_id(), 4273 | 4274) {
+        // Match the bent leader to its neighbor and cross it with the leaf
+        // spray. Both faces meet farmland one texel below the cell.
+        let along_x = block.plant_turn().unwrap() % 2 == 1;
+        for (across, material, height) in [
+            (along_x, tile, 10.),
+            (
+                !along_x,
+                pack_tile(crate::textures::orchard::LEAVES_TILE),
+                6.,
+            ),
+        ] {
+            for i in [0, 1, 2, 3, 3, 2, 1, 0] {
+                let t = f32::from(i == 1 || i == 2);
+                let (x, z) = if across { (t, 0.5) } else { (0.5, t) };
+                let y = if i >= 2 { height } else { -1. };
+                out.push(ColumnVertex::new(
+                    [
+                        base[0] as f32 + x,
+                        base[1] as f32 + y / 16.,
+                        base[2] as f32 + z,
+                    ],
+                    color,
+                    material,
+                    light,
+                    0,
+                ));
+            }
+        }
+        return;
+    }
     let mut y = [0., 1.];
-    if let Some(age) = block.carrot_age() {
+    if let Some(age) = block.carrot_age().or(block.potato_age()) {
         y = [-1. / 16., crate::textures::garden::carrot_top(age)];
     } else if let Some(age) = block.wheat_age() {
         // Meet the lowered farmland surface. Green blades gradually reach
@@ -893,7 +947,7 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
             color = [0.12 + f32::from(age) * 0.073, 0.48, 0.08];
         }
     }
-    if block.carrot_age().is_some() {
+    if block.carrot_age().is_some() || block.potato_age().is_some() {
         // Two short rows of roots. Each root meets its perpendicular
         // fronds at a quarter or three quarters of the cell, so the
         // patch stays full even when viewed straight down a row.
@@ -974,7 +1028,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229 | 247..=249 | 254
+                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229 | 247..=249 | 254 | 4254
         )
 }
 pub(crate) mod brewing;
@@ -1423,6 +1477,81 @@ mod tests {
             }
             assert_eq!(faces, [opaque_faces, glass_faces], "{next:?}");
         }
+    }
+
+    #[test]
+    fn orchard_poses_reach_the_right_neighbor_and_match_growth() {
+        use crate::textures::orchard;
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-517, 516);
+        let (x, y, z) = (-517, 110, 516);
+        let mut count = 0;
+        for &b in Block::ALL {
+            if !matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) {
+                continue;
+            }
+            count += 1;
+            world.set(x, y, z, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut slots = [const { Vec::new() }; 32];
+            for v in mesh {
+                let word = u32::from(v.material);
+                let tile = (word & 511) | ((word >> 3) & 3584);
+                if let Some(slot) = orchard::index(tile) {
+                    let [a, h, c] = v.position();
+                    slots[slot as usize].push(
+                        [a - x as f32, h - y as f32, c - z as f32]
+                            .map(|n| (n * 16.).round() as i32),
+                    );
+                }
+            }
+            let turn = usize::from(b.plant_turn().unwrap_or_default());
+            let (axis, edge) = [(2, 0), (0, 16), (2, 16), (0, 0)][turn];
+            match b.launch_id() {
+                4253 => assert_eq!(slots[usize::from(b.sweet_berry_age().unwrap())].len(), 16),
+                4254 => {
+                    let age = usize::from(b.cocoa_age().unwrap());
+                    let pod = rustcraft_voxel::shape::at(b, [Block::Air; 4], false).parts()[0];
+                    let sides = &slots[8 + age];
+                    assert_eq!(sides.len(), 16, "{b:?}");
+                    for i in 0..3 {
+                        let coord = sides.iter().map(|p| p[i]);
+                        assert_eq!(coord.clone().min(), Some(i32::from(pod.min[i])));
+                        assert_eq!(coord.max(), Some(i32::from(pod.max[i])));
+                    }
+                    assert_eq!(slots[11 + age].len(), 8);
+                    assert!(slots[14].iter().any(|p| p[axis] == edge), "{b:?}");
+                }
+                4255 => {
+                    let age = usize::from(b.potato_age().unwrap());
+                    let rows = &slots[[4, 4, 5, 5, 6, 6, 6, 7][age]];
+                    assert_eq!(rows.len(), 32);
+                    let top = [3, 3, 5, 5, 8, 8, 8, 9][age];
+                    assert!(rows.iter().all(|p| p[1] == -1 || p[1] == top));
+                }
+                4256 => {
+                    assert_eq!(slots[15].len(), 4, "{b:?}");
+                    assert!(slots[15].iter().all(|p| p[axis] == edge), "{b:?}");
+                    assert_eq!(slots[[16, 24, 25, 26][turn]].len(), 4);
+                    assert_eq!((slots[17].len(), slots[18].len()), (4, 12));
+                }
+                _ => {
+                    let bend = if b.launch_id() == 4273 { 27 } else { 29 };
+                    let stem = &slots[bend + usize::from(edge == 16)];
+                    assert_eq!((stem.len(), slots[31].len()), (8, 8));
+                    assert!(
+                        stem.iter()
+                            .all(|p| p[2 - axis] == 8 && matches!(p[1], -1 | 10))
+                    );
+                    assert!(
+                        slots[31]
+                            .iter()
+                            .all(|p| p[axis] == 8 && matches!(p[1], -1 | 6))
+                    );
+                }
+            }
+        }
+        assert_eq!(count, 36);
     }
 
     #[test]

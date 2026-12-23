@@ -248,20 +248,17 @@ pub(super) fn pumpkin(lit: bool, face: u32, x: u32, y: u32) -> Rgb {
             _ => [212, 110, 28],
         };
     }
-    if face == 0
+    if lit
+        && face == 0
         && matches!(
             (u, y),
             (3..=4, 4) | (3..=5, 5..=6) | (2, 9) | (2..=4, 10) | (4..=7, 11) | (6, 10)
         )
     {
-        return if lit {
-            if matches!(y, 6 | 11) {
-                [255, 182, 48]
-            } else {
-                [255, 241, 152]
-            }
+        return if matches!(y, 6 | 11) {
+            [255, 182, 48]
         } else {
-            [70, 37, 25]
+            [255, 241, 152]
         };
     }
     match (u, v) {
