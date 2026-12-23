@@ -27,6 +27,8 @@ struct SavedFleet<T> {
     crafts: T,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rowing: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    passengers: Vec<(u64, u64, u64)>,
 }
 
 impl Serialize for Fleet {
@@ -42,7 +44,18 @@ impl Serialize for Fleet {
                 }
             }
         }
+        let passengers: Vec<_> = self
+            .crafts
+            .iter()
+            .filter_map(|v| v.passenger.map(|(ticket, time)| (v.view.id, ticket, time)))
+            .collect();
+        if !serializer.is_human_readable() && !passengers.is_empty() {
+            return Err(serde::ser::Error::custom(
+                "second seats require a world checkpoint",
+            ));
+        }
         SavedFleet {
+            passengers,
             next: self.next,
             crafts: &self.crafts,
             rowing,
@@ -61,6 +74,7 @@ impl<'de> Deserialize<'de> for Fleet {
         let SavedFleet {
             next,
             mut crafts,
+            passengers,
             rowing,
         } = if de.is_human_readable() {
             SavedFleet::deserialize(de)?
@@ -70,6 +84,7 @@ impl<'de> Deserialize<'de> for Fleet {
                 next,
                 crafts,
                 rowing: Vec::new(),
+                passengers: Vec::new(),
             }
         };
         let mut pending: HashSet<_> = rowing.iter().copied().collect();
@@ -126,6 +141,22 @@ impl<'de> Deserialize<'de> for Fleet {
                 }
                 v.push = v.dir;
             }
+        }
+        for (id, ticket, time) in passengers {
+            let v = crafts
+                .iter_mut()
+                .find(|v| v.view.id == id)
+                .ok_or_else(|| D::Error::custom("unknown passenger vehicle"))?;
+            if v.view.kind.seat_count() != 2
+                || v.rider.is_none()
+                || v.passenger.is_some()
+                || ticket <= id
+                || ticket > next
+                || !ids.insert(ticket)
+            {
+                return Err(D::Error::custom("invalid passenger ticket"));
+            }
+            v.passenger = Some((ticket, time));
         }
         if !pending.is_empty() {
             return Err(D::Error::custom("invalid rowing seat"));

@@ -103,6 +103,7 @@ impl Fleet {
         let distance = dx.hypot(dz);
         if distance > 2.5 {
             boat.dir = [dx / distance, dz / distance];
+            boat.view.yaw = dx.atan2(dz);
             boat.speed = ((distance - 2.5) * 0.10).min(0.3);
         } else {
             boat.speed *= 0.75;
@@ -123,7 +124,15 @@ impl Fleet {
     pub fn board_boat(&mut self, w: &mut World, id: u64, time: u64) -> Option<(u64, Point)> {
         let boat = self.views().find(|v| v.id == id && v.kind.boat())?;
         room(w, boat.at, false)?;
-        Some((self.board(id, time)?, seat(boat.at)))
+        let ticket = self.board(id, time)?;
+        let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
+        if v.mob_driver && v.passenger.is_some() {
+            v.passenger = Some((v.rider.replace(ticket)?, time));
+            v.mob_driver = false;
+            v.last_ridden = time;
+        }
+        let index = v.index(ticket)?;
+        Some((ticket, boat.seat(index)?))
     }
 
     /// Prefer a nearby bank in the direction of view. In open water,
@@ -132,7 +141,7 @@ impl Fleet {
         let boat = self
             .crafts
             .iter()
-            .find(|v| v.rider == Some(ticket) && v.view.kind.boat())?;
+            .find(|v| v.index(ticket).is_some() && v.view.kind.boat())?;
         let at = boat.view.at;
         let [x, y, z] = cell(at);
         let mut sides = CARDINAL;
@@ -160,14 +169,45 @@ impl Vehicle {
         mut uproot: impl FnMut(&mut World, Cell),
     ) {
         let [x, y, z] = cell(self.view.at);
-        if self.view.at[1] == y as f32
-            && let Some(friction) = w.get(x, y - 1, z).ice_friction()
-        {
+        let ice = (self.view.at[1] == y as f32)
+            .then(|| w.get(x, y - 1, z).ice_friction())
+            .flatten();
+        let drag = ice.unwrap_or(0.9);
+        let [side, forward] = self.oars.take().unwrap_or_else(|| {
+            if rowing {
+                self.view.yaw = self.dir[0].atan2(self.dir[1]);
+            }
+            [0., if rowing { 1. } else { 0. }]
+        });
+        self.turn = self.turn * drag - side.to_radians();
+        self.view.yaw = (self.view.yaw + self.turn).rem_euclid(std::f32::consts::TAU);
+        self.paddles = match forward > 0. {
+            true => 0x30,
+            _ if side > 0. => 0x10,
+            _ if side < 0. => 0x20,
+            _ => 0,
+        };
+        let thrust = if forward > 0. {
+            forward * 0.04
+        } else if forward < 0. {
+            forward * 0.005
+        } else {
+            side.abs() * 0.005
+        };
+        let (sin, cos) = self.view.yaw.sin_cos();
+        let vx = self.dir[0] * self.speed + sin * thrust;
+        let vz = self.dir[1] * self.speed + cos * thrust;
+        self.speed = vx.hypot(vz);
+        if self.speed > 0.00001 {
+            self.dir = [vx / self.speed, vz / self.speed];
+        } else {
+            self.speed = 0.;
+        }
+        if let Some(friction) = ice {
             // At 20 Hz a 0.04 impulse balances drag at 40 or 72.73 m/s.
             // Sweep in increments shorter than a hull radius, checking even
             // a one-cell gap, another boat or a low ceiling along the run.
-            let speed =
-                (self.speed + if rowing { 0.04 } else { 0. }).clamp(0., 0.04 / (1. - friction));
+            let speed = self.speed.min(0.04 / (1. - friction));
             let steps = (speed / 0.34).ceil() as usize;
             for _ in 0..steps {
                 let at = self.view.at;
@@ -191,14 +231,14 @@ impl Vehicle {
                     return;
                 }
                 if floor.is_water() {
-                    self.speed = speed.min(0.34) * 0.975;
+                    self.speed = speed.min(0.4) * 0.9;
                     return;
                 }
             }
             self.speed = speed * friction;
             return;
         }
-        self.speed = (self.speed + if rowing { 0.018 } else { 0. }).min(0.34);
+        self.speed = self.speed.min(0.4);
         let at = self.view.at;
         let flow = w.water_current(at, 0.).unwrap_or_default();
         let next = [
@@ -224,7 +264,7 @@ impl Vehicle {
         }
         let dest = waterline(w, [next[0], level as f32, next[2]]);
         if dest == at || self.move_boat(w, boats, dest, &mut uproot) {
-            self.speed *= 0.975;
+            self.speed *= drag;
         }
     }
 
@@ -335,5 +375,143 @@ mod tests {
                 None
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod seating {
+    use super::*;
+
+    #[test]
+    fn controlling_oars_turn_independently_and_coast_then_reverse() {
+        let mut w = World::new(61);
+        for x in -5..=5 {
+            for z in -20..=20 {
+                w.set(x, 115, z, Block::Water);
+            }
+        }
+        let mut fleet = Fleet::default();
+        let id = fleet
+            .launch(
+                &mut w,
+                VehicleKind::WoodBoat(641),
+                [0, 115, 0],
+                [0., 0., -1.],
+            )
+            .unwrap();
+        let (a, front) = fleet.board_boat(&mut w, id, 0).unwrap();
+        let (b, _) = fleet.board_boat(&mut w, id, 0).unwrap();
+        let mut machines = Machines::default();
+        for t in 0..55 {
+            let axes = match t {
+                0..=19 => [0., 1.],
+                20..=22 => [1., 0.],
+                23..=32 => [0., 0.],
+                _ => [0., -1.],
+            };
+            fleet.control_boat(a, axes, t);
+            fleet.control_boat(b, [-1., 1.], t);
+            fleet.steer(a, [1., 0., 0.], true, t).unwrap();
+            fleet.steer(b, [1., 0., 0.], true, t).unwrap();
+            let before = fleet.crafts[0].view;
+            fleet.tick(&mut w, &mut machines, &[front], t);
+            let hull = fleet.crafts[0].view;
+            assert!(!fleet.rowing(b));
+            assert_eq!(fleet.rowing(a), t <= 22);
+            match t {
+                0 => assert!((before.at[2] - hull.at[2] - 0.04).abs() < 0.0001),
+                19 => {
+                    assert!((hull.at[0] - 0.5).abs() < 0.001);
+                    assert!((before.at[2] - hull.at[2] - 0.35137).abs() < 0.0001);
+                }
+                20 => {
+                    assert!(hull.yaw < before.yaw);
+                    assert_eq!(fleet.occupied_views().next().unwrap().1, 0x52);
+                }
+                25 => assert!(hull.at[2] < before.at[2]),
+                54 => assert!(hull.at[2] > before.at[2]),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn continuous_submersion_ejects_both_seats_only_after_three_seconds() {
+        let mut w = World::new(61);
+        w.set(0, 115, 0, Block::Water);
+        let mut fleet = Fleet::default();
+        let id = fleet
+            .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., -1.])
+            .unwrap();
+        let (a, front) = fleet.board_boat(&mut w, id, 0).unwrap();
+        let (b, _) = fleet.board_boat(&mut w, id, 0).unwrap();
+        w.set(0, 116, 0, Block::Water);
+        w.set(0, 117, 0, Block::Stone);
+        for t in 1..=60 {
+            fleet.steer(a, [0.; 3], false, t).unwrap();
+            fleet.steer(b, [0.; 3], false, t).unwrap();
+            fleet.tick(&mut w, &mut Machines::default(), &[front], t);
+            assert_eq!(fleet.rider_kind(a).is_some(), t < 60);
+            assert_eq!(fleet.rider_kind(b).is_some(), t < 60);
+        }
+    }
+
+    #[test]
+    fn each_vehicle_allows_only_its_own_seats() {
+        for item in (621..=641).chain([333, 328, 342, 343, 408]) {
+            let kind = VehicleKind::from_item(item).unwrap();
+            let count = match item {
+                333 | 632..=641 => 2,
+                328 | 621..=631 => 1,
+                _ => 0,
+            };
+            assert_eq!(kind.seat_count(), count);
+            let view = VehicleView {
+                id: 1,
+                kind,
+                at: [1., 2., 3.],
+                yaw: std::f32::consts::FRAC_PI_2,
+            };
+            for i in 0..=2 {
+                assert_eq!(view.seat(i).is_some(), i < count);
+            }
+            if count == 2 {
+                assert!(view.seat(0).unwrap()[0] > 1. && view.seat(1).unwrap()[0] < 1.);
+            }
+        }
+    }
+
+    #[test]
+    fn rear_ticket_cannot_steer_or_release_the_driver_and_promotes_on_expiry() {
+        let mut w = World::new(61);
+        for x in -2..=2 {
+            for z in -2..=2 {
+                w.set(x, 115, z, Block::Water);
+            }
+        }
+        let mut fleet = Fleet::default();
+        let id = fleet
+            .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., 1.])
+            .unwrap();
+        let (a, front) = fleet.board_boat(&mut w, id, 0).unwrap();
+        let (b, rear) = fleet.board_boat(&mut w, id, 0).unwrap();
+        assert_ne!(front, rear);
+        assert!(fleet.board(id, 0).is_none());
+        assert!(
+            fleet
+                .target_except([0.5, 116., -1.], [0., 0., 1.], 4., Some(b))
+                .is_none()
+        );
+        fleet.steer(a, [1., 0., 0.], true, 0).unwrap();
+        fleet.steer(b, [-1., 0., 0.], true, 1).unwrap();
+        assert_eq!(fleet.crafts[0].push, [1., 0.]);
+        fleet.dismount(b);
+        assert_eq!(fleet.crafts[0].rider, Some(a));
+        let c = fleet.board(id, 2).unwrap();
+        assert!(fleet.steer(b, [1., 0., 0.], true, 3).is_none());
+        fleet.tick(&mut w, &mut Machines::default(), &[front], 6);
+        assert_eq!(fleet.crafts[0].rider, Some(c));
+        assert!(fleet.rider_kind(a).is_none());
+        assert_eq!(fleet.occupied_views().next().unwrap().1 & 3, 1);
     }
 }

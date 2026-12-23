@@ -160,6 +160,21 @@ pub enum VehicleKind {
     WoodBoat(u16),
 }
 impl VehicleKind {
+    pub fn seat_count(self) -> usize {
+        match self {
+            Self::Boat | Self::WoodBoat(_) => 2,
+            Self::Cart | Self::ChestBoat(_) => 1,
+            _ => 0,
+        }
+    }
+    /// Height of the rider's hip joint relative to the model origin.
+    pub fn seat_hip(self, _index: usize) -> f32 {
+        match self {
+            Self::WoodBoat(641) | Self::ChestBoat(631) => 0.30,
+            Self::Cart => 0.34,
+            _ => 0.39,
+        }
+    }
     pub fn boat(self) -> bool {
         matches!(self, Self::Boat | Self::WoodBoat(_) | Self::ChestBoat(_))
     }
@@ -189,12 +204,32 @@ impl VehicleKind {
         }
     }
 }
+/// Distance from the simulation seat anchor to a seated player's eye.
+pub const SEATED_EYE: f32 = 1.285 - 0.45;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct VehicleView {
     pub id: u64,
     pub kind: VehicleKind,
     pub at: Point,
     pub yaw: f32,
+}
+impl VehicleView {
+    /// Simulation feet, shared by stage direction and live riders. The bow
+    /// points down local +Z. Cargo occupies the back of a chest boat.
+    pub fn seat(self, index: usize) -> Option<Point> {
+        if index >= self.kind.seat_count() {
+            return None;
+        }
+        let z = match self.kind {
+            VehicleKind::Cart => 0.,
+            VehicleKind::ChestBoat(_) => 0.24,
+            _ if index == 0 => 0.22,
+            _ => -0.38,
+        };
+        let [x, y, w] = self.at;
+        Some([x + z * self.yaw.sin(), y + 0.45, w + z * self.yaw.cos()])
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Vehicle {
@@ -205,12 +240,25 @@ struct Vehicle {
     #[serde(skip)]
     push: [f32; 2],
     #[serde(skip)]
+    oars: Option<[f32; 2]>,
+    #[serde(skip)]
+    turn: f32,
+    #[serde(skip)]
+    paddles: u8,
+    #[serde(skip)]
+    submerged: u8,
+    #[serde(skip)]
     eject: bool,
     #[serde(skip)]
     hurt: u8,
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
+    // Human-readable checkpoints append a separate passenger table.
+    #[serde(skip)]
+    passenger: Option<(u64, u64)>,
+    #[serde(skip)]
+    mob_driver: bool,
     last_ridden: u64,
 }
 #[derive(Debug, Clone, Default)]
@@ -219,7 +267,41 @@ pub struct Fleet {
     crafts: Vec<Vehicle>,
 }
 
+impl Vehicle {
+    fn index(&self, ticket: u64) -> Option<usize> {
+        if self.rider == Some(ticket) {
+            Some(0)
+        } else if self.passenger.is_some_and(|(id, _)| id == ticket) {
+            Some(1)
+        } else {
+            None
+        }
+    }
+    fn release_driver(&mut self) {
+        self.mob_driver = false;
+        self.oars = None;
+        self.paddles = 0;
+        self.rider = self.passenger.take().map(|(id, time)| {
+            self.last_ridden = time;
+            id
+        });
+        self.push = [0.; 2];
+    }
+}
 impl Fleet {
+    pub fn occupied_views(&self) -> impl Iterator<Item = (VehicleView, u8)> + '_ {
+        self.crafts.iter().map(|v| {
+            (
+                v.view,
+                (u8::from(v.rider.is_some()) + u8::from(v.passenger.is_some()))
+                    | if v.view.kind.boat() && v.rider.is_some() {
+                        0x40 | v.paddles
+                    } else {
+                        0
+                    },
+            )
+        })
+    }
     pub fn views(&self) -> impl Iterator<Item = VehicleView> + '_ {
         self.crafts.iter().map(|v| v.view)
     }
@@ -268,6 +350,10 @@ impl Fleet {
             dir,
             speed: 0.,
             push: [0.; 2],
+            oars: None,
+            turn: 0.,
+            paddles: 0,
+            submerged: 0,
             eject: false,
             hurt: 0,
             fuel: 0,
@@ -279,13 +365,27 @@ impl Fleet {
                 vec![]
             },
             rider: None,
+            passenger: None,
+            mob_driver: false,
             last_ridden: 0,
         });
         Some(self.next)
     }
     /// Pick the closest unobstructed craft in the aimed ray.
     pub fn target(&self, eye: Point, look: Point, reach: f32) -> Option<VehicleView> {
-        self.views()
+        self.target_except(eye, look, reach, None)
+    }
+    pub fn target_except(
+        &self,
+        eye: Point,
+        look: Point,
+        reach: f32,
+        ticket: Option<u64>,
+    ) -> Option<VehicleView> {
+        self.crafts
+            .iter()
+            .filter(|v| ticket.is_none_or(|id| v.index(id).is_none()))
+            .map(|v| v.view)
             .filter_map(|v| {
                 let d = [v.at[0] - eye[0], v.at[1] + 0.32 - eye[1], v.at[2] - eye[2]];
                 let depth = d.iter().zip(look).map(|(a, b)| a * b).sum::<f32>();
@@ -297,44 +397,95 @@ impl Fleet {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
     }
-    /// Only the ticket holder can steer or release this seat, even after a disconnect.
+    /// Claim in boarding order. Boarding the back seat never cancels a stroke.
     pub fn board(&mut self, id: u64, time: u64) -> Option<u64> {
         let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
-        if v.rider.is_some()
-            || !matches!(
-                v.view.kind,
-                VehicleKind::Boat
-                    | VehicleKind::WoodBoat(_)
-                    | VehicleKind::ChestBoat(_)
-                    | VehicleKind::Cart
-            )
-        {
+        if v.passenger.is_some() || usize::from(v.rider.is_some()) >= v.view.kind.seat_count() {
             return None;
         }
         self.next = self.next.checked_add(1)?;
-        v.rider = Some(self.next);
-        v.eject = false;
-        v.last_ridden = time;
-        v.push = [0.; 2];
-        v.rider
+        if v.rider.is_some() {
+            v.passenger = Some((self.next, time));
+        } else {
+            v.rider = Some(self.next);
+            v.eject = false;
+            v.last_ridden = time;
+            v.push = [0.; 2];
+        }
+        Some(self.next)
+    }
+    /// Only an empty boat or a boat with a non-player controller can
+    /// pick up another mob. A moving ordinary cart can pick up one mob.
+    pub fn pickup_candidates(&self) -> impl Iterator<Item = VehicleView> + '_ {
+        self.crafts
+            .iter()
+            .filter(|v| match v.view.kind {
+                VehicleKind::Cart => v.rider.is_none() && !v.eject && v.speed.abs() > 0.1,
+                _ => {
+                    v.view.kind.boat()
+                        && (v.rider.is_none()
+                            || (v.mob_driver
+                                && v.passenger.is_none()
+                                && v.view.kind.seat_count() == 2))
+                }
+            })
+            .map(|v| v.view)
+    }
+    pub fn follow_mob(&mut self, ticket: u64, time: u64) -> Option<Point> {
+        let v = self.crafts.iter_mut().find(|v| v.index(ticket).is_some())?;
+        let i = v.index(ticket)?;
+        if i == 0 {
+            v.last_ridden = time;
+            v.mob_driver = true;
+        } else {
+            v.passenger = Some((ticket, time));
+        }
+        v.view.seat(i)
     }
     pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
         self.crafts
             .iter()
-            .find(|v| v.rider == Some(ticket))
+            .find(|v| v.index(ticket).is_some())
             .map(|v| v.view.kind)
     }
     pub fn dismount(&mut self, ticket: u64) {
-        if let Some(v) = self.crafts.iter_mut().find(|v| v.rider == Some(ticket)) {
-            v.rider = None;
-            v.push = [0.; 2];
+        if let Some(v) = self.crafts.iter_mut().find(|v| v.index(ticket).is_some()) {
+            if v.rider == Some(ticket) {
+                v.release_driver();
+            } else {
+                v.passenger = None;
+            }
+        }
+    }
+    /// Applied paddle state belongs to the driver, never the second seat.
+    pub fn rowing(&self, ticket: u64) -> bool {
+        self.crafts
+            .iter()
+            .any(|v| v.rider == Some(ticket) && v.view.kind.boat() && v.paddles != 0)
+    }
+    /// Keep the bow independent of camera yaw. Only the controlling seat
+    /// supplies impulses and only a world tick consumes a sample.
+    pub fn control_boat(&mut self, ticket: u64, axes: [f32; 2], time: u64) {
+        if let Some(v) = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.rider == Some(ticket) && v.view.kind.boat())
+        {
+            v.last_ridden = time;
+            v.oars = Some(axes.map(|a| if a.is_finite() { a.clamp(-1., 1.) } else { 0. }));
         }
     }
     pub fn steer(&mut self, ticket: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
-        let v = self.crafts.iter_mut().find(|v| v.rider == Some(ticket))?;
+        let v = self.crafts.iter_mut().find(|v| v.index(ticket).is_some())?;
+        if v.rider != Some(ticket) {
+            v.passenger = Some((ticket, time));
+            return v.view.seat(1);
+        }
         v.last_ridden = time;
         if v.view.kind == VehicleKind::Cart {
             v.push = if forward { [look[0], look[2]] } else { [0.; 2] };
+        } else if v.oars.is_some() {
+            return v.view.seat(0);
         } else if forward {
             let len = look[0].hypot(look[2]).max(0.001);
             v.dir = [look[0] / len, look[2] / len];
@@ -342,7 +493,7 @@ impl Fleet {
         } else {
             v.push = [0.; 2];
         }
-        Some([v.view.at[0], v.view.at[1] + 0.45, v.view.at[2]])
+        v.view.seat(0)
     }
     /// Transfer actual walking displacement only while closing on a cart.
     /// Reject teleports and stationary overlap, including a recent dismount.
@@ -545,17 +696,33 @@ impl Fleet {
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
         let mut pushers = vec![];
         for v in &mut self.crafts {
-            let push = std::mem::take(&mut v.push);
+            let mut push = std::mem::take(&mut v.push);
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
             }
             v.hurt = v.hurt.saturating_sub(1);
-            if time.saturating_sub(v.last_ridden) > 5 {
-                v.rider = None
+            if v.passenger.is_some_and(|(_, t)| time.saturating_sub(t) > 5) {
+                v.passenger = None;
+            }
+            if v.rider.is_some() && time.saturating_sub(v.last_ridden) > 5 {
+                v.release_driver();
+                push = [0.; 2];
             }
             let p = cell(v.view.at);
             if v.view.kind.boat() {
+                let [x, y, z] = p;
+                if w.get(x, y + 1, z).is_water() {
+                    v.submerged = v.submerged.saturating_add(1);
+                    if v.submerged >= 60 {
+                        v.passenger = None;
+                        v.release_driver();
+                        push = [0.; 2];
+                    }
+                } else {
+                    v.submerged = 0;
+                }
                 v.sail(w, &mut boats, push != [0.; 2], &mut uproot);
+                continue;
             } else {
                 let level = [p[1], p[1] - 1, p[1] + 1]
                     .into_iter()

@@ -57,6 +57,7 @@ mod loot;
 mod maps;
 mod mechanisms;
 mod passage;
+mod passengers;
 mod village;
 pub(crate) use village::BONE_MEAL;
 pub use village::{BookView, Manuscript, Reading};
@@ -506,6 +507,8 @@ pub struct Life {
         deserialize_with = "cargo::deserialize_fleet"
     )]
     pub fleet: rustcraft_voxel::vehicles::Fleet,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    passengers: std::collections::BTreeMap<u64, u64>,
     #[serde(default)]
     atlas: rustcraft_voxel::maps::Atlas,
     #[serde(skip)]
@@ -590,7 +593,7 @@ pub struct Life {
     #[serde(skip)]
     horse_steps: std::collections::BTreeMap<u64, (u64, horses::RideStep)>,
 }
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ride {
     Craft(u64),
     Pig(u64),
@@ -1025,10 +1028,11 @@ impl Life {
             })
             .chain(
                 self.fleet
-                    .views()
-                    .filter(move |v| dist(v.at, feet) < 96. * 96.)
-                    .map(|v| Entity {
-                        fleece: 0,
+                    .occupied_views()
+                    .filter(move |(v, _)| dist(v.at, feet) < 96. * 96.)
+                    .map(|(v, occupied)| Entity {
+                        // Body-specific visual data, like wool colour on sheep.
+                        fleece: occupied,
                         id: v.id,
                         at: v.at,
                         body: Body::Vehicle(v.kind, v.yaw),
@@ -1046,6 +1050,12 @@ impl Life {
             // A busy farm must never evict the seat beneath the viewer.
             Body::Creature(Creature::Horse)
                 if e.health > 0 && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
+            {
+                0
+            }
+            Body::Vehicle(..) if e.fleece & 3 != 0 => 0,
+            Body::Creature(_) | Body::Young(_) | Body::SaddledPig
+                if self.passengers.contains_key(&e.id) =>
             {
                 0
             }
@@ -1261,6 +1271,7 @@ impl Life {
             observers.iter().filter(|o| o.active).map(|o| o.feet),
             observers,
         );
+        self.ride_passengers(w, players);
         self.reactions(w, observers);
         for feet in &mut self.growth_players {
             *feet = w.after_push(*feet);

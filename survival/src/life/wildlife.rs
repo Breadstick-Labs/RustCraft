@@ -381,6 +381,9 @@ impl Life {
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
+            if self.passengers.contains_key(&me.id) {
+                continue;
+            }
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
             let work = if matches!(
                 me.kind,

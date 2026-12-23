@@ -66,6 +66,22 @@ impl Fleet {
             .crafts
             .iter_mut()
             .find(|v| v.rider == Some(ticket) && v.eject)?;
+        cart.eject = false;
+        cart.rider = None;
+        cart.push = [0.; 2];
+        Some(Self::cart_exit(w, cart).unwrap_or(cart.view.at))
+    }
+
+    pub fn rider_exit(&self, w: &mut World, ticket: u64, look: Point) -> Option<Point> {
+        let v = self.crafts.iter().find(|v| v.index(ticket).is_some())?;
+        if v.view.kind.boat() {
+            self.boat_exit(w, ticket, look)
+        } else {
+            Self::cart_exit(w, v)
+        }
+    }
+
+    fn cart_exit(w: &mut World, cart: &Vehicle) -> Option<Point> {
         let [x, y, z] = cell(cart.view.at);
         let [dx, dz] = cart.dir;
         let [dx, dz] = if dx.abs() > dz.abs() {
@@ -84,9 +100,6 @@ impl Fleet {
             [0, -1],
             [0, 1],
         ];
-        cart.eject = false;
-        cart.rider = None;
-        cart.push = [0.; 2];
         for [right, front] in sides {
             let u = x + front * dx - right * dz;
             let v = z + front * dz + right * dx;
@@ -98,7 +111,7 @@ impl Fleet {
                 }
             }
         }
-        Some(cart.view.at)
+        None
     }
 
     /// The transient damage accumulator recovers between attacks. Older
