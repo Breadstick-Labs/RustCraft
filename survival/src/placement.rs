@@ -403,7 +403,7 @@ pub fn block(stack: Stack) -> Option<Block> {
 }
 
 pub(crate) fn placement_direction(block: Block, look: [f32; 3]) -> [f32; 3] {
-    if block.automation().is_some() {
+    if block.automation().is_some() || block.jigsaw().is_some() {
         // Keep the horizontal look component for vertical crafter rotation.
         return look.map(|v| -v);
     }

@@ -53,7 +53,7 @@ fn every_registered_state_persists_and_has_a_consistent_pick_result() {
         let picked = actor.pack.items.belt[0];
         if matches!(
             block.launch_id(),
-            0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 | 4389..=4393
+            0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 | 4389..=4398
         ) {
             assert!(picked.is_none(), "{block:?}");
         } else {

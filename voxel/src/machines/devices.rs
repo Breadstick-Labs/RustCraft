@@ -264,6 +264,7 @@ impl Machines {
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && b.launch_id() != 4389
             && !b.is_hall_fixture()
+            && !Block::is_logic_item(b.launch_id())
             && !b.sculk_listener()
             && !b.is_chest()
             && !b.is_furnace()

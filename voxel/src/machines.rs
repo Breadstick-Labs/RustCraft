@@ -85,7 +85,8 @@ impl Block {
 
     pub(crate) fn aimed_device(self, look: [f32; 3]) -> Option<Self> {
         match self.launch_id() {
-            4377 | 4378 => {
+            4394..=4396 => Some(self.command_pose(NEIGHBORS[aim_index(look)], false)),
+            4377 | 4378 | 4397 => {
                 let front = NEIGHBORS[aim_index(look)];
                 let horizontal = NEIGHBORS[aim_index([look[0], 0., look[2]])];
                 let top = if front[1] == 1 {
@@ -93,7 +94,11 @@ impl Block {
                 } else {
                     horizontal
                 };
-                Some(self.automation_pose(front, top, false, false))
+                Some(if self.launch_id() == 4397 {
+                    Self::jigsaw_pose(front, top)
+                } else {
+                    self.automation_pose(front, top, false, false)
+                })
             }
             4284 => Some(Self::comparator(
                 NEIGHBORS[aim_index([look[0], 0., look[2]])],

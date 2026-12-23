@@ -116,6 +116,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4285 => return Some(Block::Slab),
             4286 | 4377 => return Some(Block::Dispenser),
             4378 => return Some(Block::CraftingTable),
+            4394..=4398 => return Some(Block::Bedrock),
             4287 => return Some(Block::Wool),
             4288 => return Some(Block::GoldBlock),
             4289 => return Some(Block::Cauldron),
@@ -2733,4 +2734,161 @@ fn passage_old_palettes_receive_only_familiar_blocks() {
     ] {
         assert_eq!(proxy(b, ItemSet::Chest), Some(fallback));
     }
+}
+
+#[test]
+fn logic_poses_are_read_only_solid_proxies_for_older_clients() {
+    let mut world = World::new(30);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let p = [0, 116, 0];
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((p, [0, 116, 1])),
+        can_place: true,
+    };
+    let mut checked = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| Block::is_logic_item(b.launch_id()))
+    {
+        world.set(0, 116, 0, b);
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        for items in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
+            actor.item_set = items;
+            assert_eq!(proxy(b, items), Some(Block::Bedrock));
+            for cmd in [
+                Command::Use,
+                Command::Attack,
+                Command::RepeatUse,
+                Command::PickBlock,
+            ] {
+                let (mine, cmd) = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert!(!mine && cmd.is_none());
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 52);
+}
+
+#[test]
+fn logic_operator_queue_restart_and_live_aim() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    use rustcraft_survival::progress::Mode;
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let id = [8; 32];
+    let guest = [7; 32];
+    ops.joined(id, "Maker".into());
+    ops.joined(guest, "Other".into());
+    let program = "/logic command repeat unconditional always night";
+    assert!(ops.run(Some(id), program, 0).is_err());
+    assert!(ops.run(None, "give Maker 4394", 0).is_err());
+    ops.run(None, "op Maker", 0)?;
+    assert!(ops.run(Some(id), "/give Other 4397", 50).is_err());
+    let mut r = Realm::open_with_rules(dir.path(), "99", None, Mode::Creative, true)?;
+    r.join(id, "Maker".into(), 3)?;
+    let (Action::Give(player, item), _) = ops.run(Some(id), "/give Maker 4394", 100)? else {
+        panic!()
+    };
+    r.give(player, item)?;
+    let actor = r.explorers.get_mut(&id).unwrap();
+    assert!(actor.pack.items.belt.contains(&Some(item)));
+    let slot = actor
+        .pack
+        .items
+        .belt
+        .iter()
+        .position(|s| *s == Some(item))
+        .unwrap() as u8;
+    r.online.get_mut(&id).unwrap().relocate([0.5, 115., 2.5]);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 114, 2, Block::Stone);
+    layer.world.set(0, 116, -1, Block::Stone);
+    let place = Input {
+        slot,
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    let wire = postcard::to_allocvec(&place)?;
+    r.input(&id, postcard::from_bytes(&wire)?)?;
+    ops.run(None, "deop Maker", 150)?;
+    r.refresh_logic_access(|p| ops.is_operator(p));
+    r.step();
+    let block = |r: &mut Realm| {
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(0, 116, 0)
+    };
+    assert_eq!(block(&mut r), Block::Air);
+    ops.run(None, "op Maker", 200)?;
+    r.input(&id, postcard::from_bytes(&wire)?)?;
+    r.refresh_logic_access(|p| ops.is_operator(p));
+    r.step();
+    assert_eq!(block(&mut r), Block::CommandBlock);
+    let (Action::Logic(who, edit), _) = ops.run(Some(id), program, 250)? else {
+        panic!()
+    };
+    assert_eq!(who, id);
+    // A nearer obstruction appearing before application takes precedence.
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(0, 116, 1, Block::Stone);
+    assert!(r.edit_logic(who, edit).is_err());
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(0, 116, 1, Block::Air);
+    assert!(r.edit_logic(who, edit)?.contains("armed"));
+    r.step();
+    r.step();
+    assert_eq!(block(&mut r), Block::RepeatingCommandBlock);
+    assert_eq!(r.layers[&Dimension::Overworld].life.world_time(), 13000);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "99", None)?;
+    r.join(id, "Maker".into(), 3)?;
+    r.set_time(1000);
+    for _ in 0..3 {
+        r.step();
+    }
+    assert_eq!(block(&mut r), Block::RepeatingCommandBlock);
+    assert!(!r.layers[&Dimension::Overworld].life.night());
+    assert!(
+        r.edit_logic(
+            who,
+            rustcraft_survival::life::logic::Edit::parse("inspect").unwrap()
+        )?
+        .contains("inactive")
+    );
+    r.explorers.get_mut(&id).unwrap().mode = Mode::Survival;
+    assert!(r.edit_logic(who, edit).is_err());
+    assert!(r.give(id, item).is_err());
+    for (i, bad) in [
+        "mode 1",
+        "save 0 1 1",
+        "save 4 4 5",
+        "save 1 1 1 extra",
+        "connect 9",
+        "command impulse unconditional power stop",
+        "command repeat conditional always day extra",
+        "inspect 0 116 0",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(
+            ops.run(Some(id), &format!("/logic {bad}"), 300 + 50 * i as u64)
+                .is_err()
+        );
+    }
+    Ok(())
 }

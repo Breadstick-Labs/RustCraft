@@ -329,6 +329,7 @@ impl Life {
             players,
             wildlife::piston_contacts(&mut self.entities),
         );
+        self.step_logic(w);
         // Use this tick's sampled signal, including a lever toggled by hand.
         self.environment
             .advance_leaves(w, self.time, &mut self.machines);

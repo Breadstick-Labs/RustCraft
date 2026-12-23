@@ -141,6 +141,8 @@ impl Population {
 }
 
 struct Connected {
+    // Host-owned capability. Never decoded from player input or a save.
+    logic_access: bool,
     epoch: u64,
     skin: Option<([u8; 32], Vec<u8>)>,
     name: String,
@@ -169,6 +171,7 @@ impl Connected {
             ..Default::default()
         };
         Self {
+            logic_access: false,
             epoch: 0,
             name,
             player,
@@ -271,8 +274,43 @@ impl Realm {
     }
 }
 impl<S> Simulation<S> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn refresh_logic_access(&mut self, authorized: impl Fn(&Id) -> bool) {
+        for (id, connection) in &mut self.online {
+            connection.logic_access = authorized(id);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn edit_logic(
+        &mut self,
+        id: Id,
+        edit: rustcraft_survival::life::logic::Edit,
+    ) -> Result<String> {
+        let player = &self.online.get(&id).context("Player is offline")?.player;
+        let actor = &self.explorers[&id];
+        let dimension = actor.journey.dimension;
+        let occupants: Vec<_> = self
+            .online
+            .iter()
+            .filter(|(key, _)| self.explorers[*key].journey.dimension == dimension)
+            .map(|(_, c)| c.player.feet)
+            .collect();
+        let layer = self.layers.get_mut(&dimension).unwrap();
+        layer
+            .life
+            .edit_logic(&mut layer.world, actor, player, &occupants, edit)
+            .map_err(anyhow::Error::msg)
+    }
+
     pub(crate) fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
+        ensure!(
+            !rustcraft_voxel::Block::is_logic_item(item.id)
+                || (item.valid()
+                    && self.explorers[&id].mode == rustcraft_survival::progress::Mode::Creative),
+            "Logic blocks require Creative mode"
+        );
         ensure!(
             !item.has_payload() && item.hive_bees().is_none_or(|_| item.valid()),
             "Cannot create an occupied home by id"

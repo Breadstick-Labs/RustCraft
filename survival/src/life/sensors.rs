@@ -40,6 +40,7 @@ impl Life {
             .into_iter()
             .map(|(q, b)| {
                 let level = match b.launch_id() {
+                    4394..=4396 => self.logic.output(q, b),
                     4377 | 4378 => self.automation.get(&q).map_or(0, |device| {
                         let contents = device.slots.iter().flatten();
                         if device.crafter {

@@ -3211,6 +3211,28 @@ with_boards! {{
         WetLight0, WetLight1, WetLight2, WetLight3, WetLight4, WetLight5, WetLight6, WetLight7,
         WetLight8, WetLight9, WetLight10, WetLight11, WetLight12, WetLight13, WetLight14
     ];
+    CommandBlock = 4394 => [];
+    CommandBlock1 = CommandBlock => [
+        CommandBlock2, CommandBlock3, CommandBlock4, CommandBlock5, CommandBlock6,
+        CommandBlock7, CommandBlock8, CommandBlock9, CommandBlock10, CommandBlock11
+    ];
+    ChainCommandBlock = 4395 => [];
+    ChainCommandBlock1 = ChainCommandBlock => [
+        ChainCommandBlock2, ChainCommandBlock3, ChainCommandBlock4, ChainCommandBlock5, ChainCommandBlock6,
+        ChainCommandBlock7, ChainCommandBlock8, ChainCommandBlock9, ChainCommandBlock10, ChainCommandBlock11
+    ];
+    RepeatingCommandBlock = 4396 => [];
+    RepeatingCommandBlock1 = RepeatingCommandBlock => [
+        RepeatingCommandBlock2, RepeatingCommandBlock3, RepeatingCommandBlock4, RepeatingCommandBlock5, RepeatingCommandBlock6,
+        RepeatingCommandBlock7, RepeatingCommandBlock8, RepeatingCommandBlock9, RepeatingCommandBlock10, RepeatingCommandBlock11
+    ];
+    Jigsaw = 4397 => [];
+    Jigsaw1 = Jigsaw => [
+        Jigsaw2, Jigsaw3, Jigsaw4, Jigsaw5, Jigsaw6,
+        Jigsaw7, Jigsaw8, Jigsaw9, Jigsaw10, Jigsaw11
+    ];
+    StructureBlock = 4398 => [];
+    StructureSave = StructureBlock => [StructureLoad, StructureCorner];
 }
 
 impl Block {
@@ -3455,7 +3477,7 @@ impl Block {
     /// These stacks require a grant. Ordinary Creative and pick block
     /// must never mint them from a world cell or a palette index.
     pub const fn is_operator_item(id: u16) -> bool {
-        matches!(id, 4389..=4391)
+        matches!(id, 4389..=4391) || Self::is_logic_item(id)
     }
 
     /// The caller also checks Creative mode before rendering markers.
@@ -3683,7 +3705,7 @@ impl Block {
                 _ => None,
             };
         }
-        if matches!(id, 4392 | 4393) {
+        if matches!(id, 4392 | 4393) || Self::is_logic_item(id) && metadata != 0 {
             return None;
         }
         if matches!(id, 4337..=4353) {

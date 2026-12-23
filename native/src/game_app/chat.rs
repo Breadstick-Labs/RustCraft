@@ -74,6 +74,14 @@ impl Chat {
     }
 }
 impl Desktop {
+    pub(super) fn private_commands(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sharing() {
+            return false;
+        }
+        !self.online.playing && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
+    }
+
     pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
         let was_open = self.chat.open;
         if !was_open
@@ -137,13 +145,29 @@ impl Desktop {
                     });
             });
         if submit || close {
+            let private = self.private_commands();
+            let mut reply = None;
             self.chat.finish(close, |text| {
+                if private {
+                    let result = self.life.owner_logic(
+                        &mut self.world,
+                        &mut self.explorer,
+                        &self.player,
+                        &text,
+                    );
+                    self.saves.dirty |= result.is_ok();
+                    reply = Some(result.unwrap_or_else(String::from));
+                    return true;
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(driver) = &mut self.embedded {
                     return driver.chat(&text);
                 }
                 self.online.chat(text)
             });
+            if let Some(message) = reply {
+                self.chat.receive(&[message]);
+            }
             if self.chat.open {
                 ctx.memory_mut(|m| m.request_focus(Chat::field_id()));
             } else {

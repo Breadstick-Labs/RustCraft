@@ -48,6 +48,7 @@ pub use automation::crafter_result;
 mod inscriptions;
 mod interactions;
 mod leads;
+pub mod logic;
 pub use leads::LeadView;
 mod legacy;
 mod loot;
@@ -205,6 +206,9 @@ pub enum Command {
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    /// Set only for the duration of one authenticated host action.
+    #[serde(skip)]
+    logic_access: bool,
     #[serde(skip)]
     pub books: BookView,
     // The base protocol predates personal storage. The chest extension
@@ -389,6 +393,8 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(default, skip_serializing_if = "logic::Logic::empty")]
+    logic: logic::Logic,
     #[serde(
         default,
         skip_serializing_if = "std::collections::BTreeMap::is_empty",
@@ -738,6 +744,9 @@ impl Life {
         let wild = old == Block::BeeNestSouth && w.edited_block(p).is_none();
         if !self.environment.set(w, self.time, p, b) {
             return false;
+        }
+        if Block::is_logic_item(old.launch_id()) {
+            self.logic.forget(p);
         }
         if old == Block::WetConduit {
             self.conduit_targets.remove(&p);

@@ -44,7 +44,7 @@ fn resistance(block: Block) -> f32 {
     if matches!(block.launch_id(), 4318 | 4319) {
         return 50.;
     }
-    if block.is_hall_fixture() {
+    if block.is_hall_fixture() || Block::is_logic_item(block.launch_id()) {
         return 3_600_000.0;
     }
     if !block.is_waterlogged()

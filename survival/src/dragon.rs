@@ -256,7 +256,8 @@ impl Dragon {
                 for wy in y - 1..=y + 2 {
                     for wz in z - 3..=z + 3 {
                         let block = world.get(wx, wy, wz);
-                        if !matches!(block.launch_id(), 4389 | 4390)
+                        if !Block::is_logic_item(block.launch_id())
+                            && !matches!(block.launch_id(), 4389 | 4390)
                             && !matches!(
                                 block,
                                 Block::Air

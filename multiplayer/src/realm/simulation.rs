@@ -255,10 +255,15 @@ impl<S> Simulation<S> {
                     (mine, cmd)
                 };
                 let before_blasts = layer.life.blasts().len();
-                let outcome =
+                let outcome = if p.logic_access {
                     layer
                         .life
-                        .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player));
+                        .operator_action(&mut layer.world, actor, aim, mine, cmd, &p.player)
+                } else {
+                    layer
+                        .life
+                        .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player))
+                };
                 if cmd.is_some() || edit.is_some() || outcome.changed.is_some() {
                     action(ActionResult {
                         id,

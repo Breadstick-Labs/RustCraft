@@ -63,3 +63,72 @@ impl Block {
         }
     }
 }
+
+impl Block {
+    pub const fn is_logic_item(id: u16) -> bool {
+        matches!(id, 4394..=4398)
+    }
+
+    pub fn command(self) -> Option<(Face, bool)> {
+        let base = match self.launch_id() {
+            4394 => Self::CommandBlock,
+            4395 => Self::ChainCommandBlock,
+            4396 => Self::RepeatingCommandBlock,
+            _ => return None,
+        };
+        let pose = self as usize - base as usize;
+        let front = match pose % 6 {
+            4 => UP,
+            5 => DOWN,
+            side => SIDES[side],
+        };
+        Some((front, pose >= 6))
+    }
+
+    pub fn command_pose(self, front: Face, conditional: bool) -> Self {
+        let base = match self.launch_id() {
+            4394 => Self::CommandBlock,
+            4395 => Self::ChainCommandBlock,
+            4396 => Self::RepeatingCommandBlock,
+            _ => return self,
+        };
+        let pose = match front {
+            UP => 4,
+            DOWN => 5,
+            _ => SIDES.iter().position(|&d| d == front).unwrap_or(0),
+        };
+        Self::ALL[base as usize + pose + 6 * usize::from(conditional)]
+    }
+
+    pub fn jigsaw(self) -> Option<(Face, Face)> {
+        if self.launch_id() != 4397 {
+            return None;
+        }
+        let pose = self as usize - Self::Jigsaw as usize;
+        Some(match pose {
+            0..4 => (SIDES[pose], UP),
+            4..8 => (UP, SIDES[pose - 4]),
+            _ => (DOWN, SIDES[pose - 8]),
+        })
+    }
+
+    pub fn jigsaw_pose(front: Face, top: Face) -> Self {
+        let side = |v| SIDES.iter().position(|&d| d == v).unwrap_or(0);
+        let pose = match front {
+            UP => 4 + side(top),
+            DOWN => 8 + side(top),
+            _ => side(front),
+        };
+        Self::ALL[Self::Jigsaw as usize + pose]
+    }
+
+    /// Data, Save, Load, Corner in order.
+    pub fn structure_mode(self) -> Option<u8> {
+        (self.launch_id() == 4398).then(|| self.pose(Self::StructureSave))
+    }
+
+    pub const fn structure(mode: u8) -> Self {
+        assert!(mode < 4);
+        Self::StructureBlock.at_pose(Self::StructureSave, mode)
+    }
+}

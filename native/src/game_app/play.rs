@@ -65,6 +65,11 @@ impl Desktop {
             self.neutral_ticks(ctx, dt);
             return;
         }
+        if self.private_commands() && self.chat_controls(ctx) {
+            // Private play pauses while the owner types. Shared worlds above
+            // continue simulating with neutral input for the owner.
+            return;
+        }
         if self.online.playing && self.chat_controls(ctx) {
             self.send_network_input(FrameInput::default());
             return;

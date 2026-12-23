@@ -41,6 +41,7 @@ impl LocalSession {
             OWNER,
             Connected::new("Owner".into(), player, simulation.tick),
         );
+        simulation.online.get_mut(&OWNER).unwrap().logic_access = true;
         simulation.explorers.insert(OWNER, explorer);
         Ok(Self {
             simulation,

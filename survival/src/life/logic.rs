@@ -1,0 +1,546 @@
+//! Operator-only tools. Maps can describe settings, never grant permission to
+//! execute them. Only an explicit, authenticated configuration arms a block.
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_COMMANDS: usize = 64;
+const SIDE: i32 = 4;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+enum Effect {
+    Day,
+    Night,
+}
+
+/// Validated before the host resolves the target. No text enters Life or a save.
+#[derive(Clone, Copy, Debug)]
+pub struct Edit(Action);
+
+#[derive(Clone, Copy, Debug)]
+enum Action {
+    Command(Block, bool, bool, Option<Effect>),
+    Mode(Block),
+    Save(Cell),
+    Detect,
+    Load,
+    Connect,
+    Inspect,
+}
+
+impl Edit {
+    pub fn help(input: &str) -> Option<&'static str> {
+        match input {
+            "" | "help" => Some(
+                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear · mode data|save|load|corner · save X Y Z (1–4 above) · detect · load · connect · inspect · help items",
+            ),
+            "help items" => Some(
+                "Creative operators use /give Name 4394–4398 (solo /give @s 4394). No pick or block drops. Empty-hand Use toggles condition, turns a jigsaw or cycles mode. Set commands again after reload.",
+            ),
+            _ => None,
+        }
+    }
+
+    pub fn parse(input: &str) -> Option<Self> {
+        if input.len() > 128 || input.chars().any(char::is_control) {
+            return None;
+        }
+        let words: Vec<_> = input.split_ascii_whitespace().collect();
+        let size = |s: &str| match s.as_bytes() {
+            [n @ b'1'..=b'4'] => Some(i32::from(n - b'0')),
+            _ => None,
+        };
+        Some(Self(match words.as_slice() {
+            ["command", kind, condition, power, effect] => Action::Command(
+                match *kind {
+                    "impulse" => Block::CommandBlock,
+                    "repeat" => Block::RepeatingCommandBlock,
+                    "chain" => Block::ChainCommandBlock,
+                    _ => return None,
+                },
+                match *condition {
+                    "conditional" => true,
+                    "unconditional" => false,
+                    _ => return None,
+                },
+                match *power {
+                    "always" => true,
+                    "power" => false,
+                    _ => return None,
+                },
+                match *effect {
+                    "day" => Some(Effect::Day),
+                    "night" => Some(Effect::Night),
+                    "clear" => None,
+                    _ => return None,
+                },
+            ),
+            ["mode", mode] => Action::Mode(match *mode {
+                "save" => Block::StructureSave,
+                "load" => Block::StructureLoad,
+                "corner" => Block::StructureCorner,
+                "data" => Block::StructureBlock,
+                _ => return None,
+            }),
+            ["save", x, y, z] => Action::Save([size(x)?, size(y)?, size(z)?]),
+            ["detect"] => Action::Detect,
+            ["load"] => Action::Load,
+            ["connect"] => Action::Connect,
+            ["inspect"] => Action::Inspect,
+            _ => return None,
+        }))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Program {
+    state: u16,
+    effect: Effect,
+    always: bool,
+    success: bool,
+    #[serde(skip)]
+    armed: bool,
+    #[serde(skip)]
+    powered: bool,
+    #[serde(skip)]
+    pending: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Logic {
+    #[serde(
+        serialize_with = "crate::environment::entries::serialize",
+        deserialize_with = "restore"
+    )]
+    programs: BTreeMap<Cell, Program>,
+    #[serde(deserialize_with = "restore_piece")]
+    piece: Vec<(Cell, u16)>,
+}
+
+fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Program>, D::Error> {
+    let mut programs = BTreeMap::new();
+    for (p, program) in Vec::<(Cell, Program)>::deserialize(d)? {
+        if programs.len() >= MAX_COMMANDS
+            || !saved_cell(p[1])
+            || p[0].unsigned_abs() >= 16_000_000
+            || p[2].unsigned_abs() >= 16_000_000
+            || Block::from_state_id(program.state)
+                .and_then(Block::command)
+                .is_none()
+            || programs.insert(p, program).is_some()
+        {
+            return Err(serde::de::Error::custom("Invalid command block record"));
+        }
+    }
+    Ok(programs)
+}
+
+// Exact block states only. Never clone a container, actor, redstone device,
+// command, protected tile or any block with separate metadata.
+fn building_material(b: Block) -> bool {
+    matches!(
+        b.launch_id(),
+        1 | 3..=5 | 17 | 20 | 24 | 35 | 41 | 42 | 45 | 47 | 49 | 89 | 98 | 159 | 4397
+    )
+}
+
+fn restore_piece<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(Cell, u16)>, D::Error> {
+    let piece = Vec::<(Cell, u16)>::deserialize(d)?;
+    let mut seen = BTreeSet::new();
+    for &(offset, state) in &piece {
+        if !offset.iter().all(|i| (0..SIDE).contains(i))
+            || !seen.insert(offset)
+            || !Block::from_state_id(state).is_some_and(building_material)
+        {
+            return Err(serde::de::Error::custom("Invalid structure piece"));
+        }
+    }
+    Ok(piece)
+}
+
+fn shift(a: Cell, b: Cell, sign: i32) -> Cell {
+    std::array::from_fn(|i| a[i] + sign * b[i])
+}
+
+impl Logic {
+    pub(super) fn empty(&self) -> bool {
+        self.programs.is_empty() && self.piece.is_empty()
+    }
+
+    pub(super) fn forget(&mut self, p: Cell) {
+        self.programs.remove(&p);
+    }
+
+    pub(super) fn output(&self, p: Cell, b: Block) -> u8 {
+        u8::from(
+            self.programs
+                .get(&p)
+                .is_some_and(|c| c.state == b.state_id() && c.success),
+        )
+    }
+
+    fn condition(&self, w: &mut World, p: Cell, front: Cell, conditional: bool) -> bool {
+        let rear = shift(p, front, -1);
+        !conditional || self.output(rear, at(w, rear)) > 0
+    }
+}
+
+fn can_edit(actor: &Explorer) -> bool {
+    actor.mode == crate::progress::Mode::Creative
+        && actor.item_set == crate::ItemSet::Current
+        && actor.vitals.health > 0
+        && actor.station == Station::Closed
+        && actor.mount.is_none()
+}
+
+impl Life {
+    /// Private single-player only. Dedicated hosts use Operators::run and
+    /// never accept an owner flag, target player or target cell from a client.
+    pub fn owner_logic(
+        &mut self,
+        w: &mut World,
+        actor: &mut Explorer,
+        player: &Player,
+        text: &str,
+    ) -> Result<String, &'static str> {
+        if !can_edit(actor) || text.len() > 256 || text.chars().any(char::is_control) {
+            return Err("Use one line as a Creative owner");
+        }
+        let text = text.trim();
+        let (verb, rest) = text.split_once(' ').unwrap_or((text, ""));
+        let rest = rest.trim();
+        match verb {
+            "/help" | "/?" => Ok(
+                "Use /give @s 4394 to get a command block. See /logic help and /logic help items."
+                    .into(),
+            ),
+            "/give" => {
+                let token = rest.strip_prefix("@s ").ok_or("Use /give @s 4394")?;
+                let id = token
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|&id| Block::is_logic_item(id) && token == id.to_string())
+                    .ok_or("Use /give @s with an ID from 4394 to 4398")?;
+                let item = Stack::one(id);
+                if !item.valid() || actor.pack.items.insert_for(actor.item_set, item).is_some() {
+                    return Err("Make room in your inventory");
+                }
+                Ok(format!("Gave 1 of item {id}"))
+            }
+            "/logic" => {
+                if let Some(help) = Edit::help(rest) {
+                    return Ok(help.into());
+                }
+                let edit = Edit::parse(rest).ok_or("Invalid edit. Use /logic help")?;
+                self.edit_logic(w, actor, player, &[], edit)
+            }
+            _ => Err("Use /help for Creative commands"),
+        }
+    }
+
+    /// Host capability, deliberately separate from the serializable Command enum.
+    pub fn operator_action(
+        &mut self,
+        w: &mut World,
+        actor: &mut Explorer,
+        aim: Aim,
+        mining: bool,
+        cmd: Option<Command>,
+        player: &Player,
+    ) -> Outcome {
+        actor.logic_access = can_edit(actor);
+        let out = self.act_from(w, actor, aim, mining, cmd, Some(player));
+        actor.logic_access = false;
+        out
+    }
+
+    pub(super) fn cycle_logic(&mut self, w: &mut World, p: Cell, b: Block) -> bool {
+        let next = if let Some((face, conditional)) = b.command() {
+            b.command_pose(face, !conditional)
+        } else if let Some(mode) = b.structure_mode() {
+            Block::structure((mode + 1) % 4)
+        } else if let Some((front, top)) = b.jigsaw() {
+            let turn = |[x, y, z]: Cell| [-z, y, x];
+            Block::jigsaw_pose(turn(front), turn(top))
+        } else {
+            return false;
+        };
+        // Preserve the settings, but never arm a dormant imported program.
+        let old = self
+            .logic
+            .programs
+            .get(&p)
+            .filter(|c| c.state == b.state_id())
+            .cloned();
+        if !self.change(w, p, next) {
+            return false;
+        }
+        if let Some(mut c) = old {
+            c.state = next.state_id();
+            c.pending = None;
+            c.success = false;
+            self.logic.programs.insert(p, c);
+        }
+        true
+    }
+
+    /// Called only after authenticating the operator. Target and all affected
+    /// cells are derived here, never accepted as coordinates from the client.
+    pub fn edit_logic(
+        &mut self,
+        w: &mut World,
+        actor: &Explorer,
+        player: &Player,
+        players: &[Point],
+        edit: Edit,
+    ) -> Result<String, &'static str> {
+        if !can_edit(actor) {
+            return Err("Use a current Creative client with hands free of menus");
+        }
+        let p = player
+            .target(w)
+            .ok_or("Aim at a logic block")?
+            .cell
+            .to_array();
+        let b = at(w, p);
+        match edit.0 {
+            Action::Command(kind, conditional, always, effect) => {
+                let (front, _) = b.command().ok_or("Aim at a command block")?;
+                if effect.is_some()
+                    && self.logic.programs.len() >= MAX_COMMANDS
+                    && !self.logic.programs.contains_key(&p)
+                {
+                    return Err("Clear an existing command first");
+                }
+                let next = kind.command_pose(front, conditional);
+                self.change(w, p, next);
+                self.logic.forget(p);
+                if let Some(effect) = effect {
+                    self.logic.programs.insert(
+                        p,
+                        Program {
+                            state: next.state_id(),
+                            effect,
+                            always,
+                            success: false,
+                            armed: true,
+                            powered: false,
+                            pending: None,
+                        },
+                    );
+                }
+            }
+            Action::Mode(next) if b.structure_mode().is_some() => {
+                self.change(w, p, next);
+            }
+            Action::Save(size) if b == Block::StructureSave => {
+                self.capture(w, shift(p, [0, 1, 0], 1), size)?;
+            }
+            Action::Detect if b == Block::StructureSave => {
+                let origin = shift(p, [1; 3], 1);
+                let mut found = None;
+                for size in cells([SIDE; 3]) {
+                    let size = shift(size, [1; 3], 1);
+                    if at(w, shift(origin, size, 1)) == Block::StructureCorner
+                        && found.replace(size).is_some()
+                    {
+                        return Err("Multiple opposite corners");
+                    }
+                }
+                self.capture(
+                    w,
+                    origin,
+                    found.ok_or("Set one Corner across the interior on positive X, Y and Z")?,
+                )?;
+            }
+            Action::Load if b == Block::StructureLoad => {
+                self.stamp(w, shift(p, [0, 1, 0], 1), players, player.feet)?;
+            }
+            Action::Connect => {
+                let (front, top) = b.jigsaw().ok_or("Aim at a jigsaw block")?;
+                let opposite = Block::jigsaw_pose(front.map(|v| -v), top);
+                let &(join, _) = self
+                    .logic
+                    .piece
+                    .iter()
+                    .find(|(_, state)| *state == opposite.state_id())
+                    .ok_or("Save a piece with an opposing, aligned jigsaw first")?;
+                self.stamp(w, shift(shift(p, front, 1), join, -1), players, player.feet)?;
+            }
+            Action::Inspect if Block::is_logic_item(b.launch_id()) => {}
+            _ => return Err("Wrong block or mode. Use /logic help"),
+        }
+        let now = at(w, p);
+        if let Some((front, conditional)) = now.command() {
+            let settings = self
+                .logic
+                .programs
+                .get(&p)
+                .filter(|c| c.state == now.state_id())
+                .map_or_else(
+                    || "empty".into(),
+                    |c| {
+                        format!(
+                            "{:?}, {}, {}, success {}",
+                            c.effect,
+                            if c.always { "always" } else { "power" },
+                            if c.armed { "armed" } else { "inactive" },
+                            u8::from(c.success)
+                        )
+                    },
+                );
+            Ok(format!(
+                "{} facing {front:?}, conditional {conditional}, {settings}",
+                now.launch_id()
+            ))
+        } else {
+            Ok(format!("{now:?}, {} saved cells", self.logic.piece.len()))
+        }
+    }
+
+    fn capture(&mut self, w: &mut World, origin: Cell, size: Cell) -> Result<(), &'static str> {
+        let mut piece = Vec::new();
+        for offset in cells(size) {
+            let q = shift(origin, offset, 1);
+            if !w.contains_y(q[1]) {
+                return Err("Piece outside world");
+            }
+            let b = at(w, q);
+            if matches!(b.launch_id(), 0 | 4391..=4393) {
+                continue;
+            }
+            if !building_material(b) {
+                return Err("Only basic building materials and jigsaws can be saved");
+            }
+            piece.push((offset, b.state_id()));
+        }
+        if piece.is_empty() {
+            return Err("Empty piece");
+        }
+        self.logic.piece = piece;
+        Ok(())
+    }
+
+    fn stamp(
+        &mut self,
+        w: &mut World,
+        origin: Cell,
+        players: &[Point],
+        user: Point,
+    ) -> Result<(), &'static str> {
+        if self.logic.piece.is_empty() {
+            return Err("Save a piece first");
+        }
+        let occupants = FarmOccupants {
+            players,
+            entities: &self.entities,
+            user: Some(user),
+        };
+        let mut plan = Vec::new();
+        for &(offset, state) in &self.logic.piece {
+            let q = shift(origin, offset, 1);
+            let b = Block::from_state_id(state).ok_or("Invalid piece")?;
+            if !w.contains_y(q[1])
+                || at(w, q) != Block::Air
+                || self.placement_blocked(
+                    occupants,
+                    q,
+                    &rustcraft_voxel::shape::at(b, [Block::Air; 4], true),
+                )
+            {
+                return Err("Placement obstructed");
+            }
+            plan.push((q, b));
+        }
+        for (q, b) in plan {
+            self.change(w, q, b);
+            self.machines.edit(w, q, [0., 0., 1.], [0, -1, 0]);
+        }
+        Ok(())
+    }
+
+    pub(super) fn step_logic(&mut self, w: &mut World) {
+        if self.logic.programs.is_empty() {
+            return;
+        }
+        let mut due = Vec::new();
+        self.logic.programs.retain(|&p, c| {
+            !c.armed
+                || w.loaded_block(p)
+                    .or_else(|| w.edited_block(p))
+                    .is_some_and(|b| b.state_id() == c.state)
+        });
+        // Sample the whole circuit before dispatch. BTreeMap gives stable
+        // ordering, and the queue carries no work past the next tick.
+        for (&p, c) in &self.logic.programs {
+            if !c.armed || w.loaded_block(p).is_none() {
+                continue;
+            }
+            let b = at(w, p);
+            if b.launch_id() == 4395 {
+                continue;
+            }
+            let (front, conditional) = b.command().unwrap();
+            let active = c.always || self.machines.adjacent(w, p) > 0;
+            let repeat = b.launch_id() == 4396;
+            let satisfied = self.logic.condition(w, p, front, conditional);
+            let next = (active && (repeat || !c.powered)).then_some(satisfied);
+            due.push((
+                p,
+                active,
+                next,
+                c.pending
+                    .filter(|_| !repeat || active)
+                    .map(|previous| if repeat { satisfied } else { previous }),
+            ));
+        }
+        let mut visited = BTreeSet::new();
+        for (p, active, next, pending) in due {
+            let c = self.logic.programs.get_mut(&p).unwrap();
+            c.pending = next;
+            c.powered = active;
+            if let Some(success) = pending {
+                self.run_program(p, success);
+                let mut q = p;
+                loop {
+                    let (front, _) = at(w, q).command().unwrap();
+                    q = shift(q, front, 1);
+                    let Some(b) = w.loaded_block(q).filter(|b| b.launch_id() == 4395) else {
+                        break;
+                    };
+                    let Some(chain) = self.logic.programs.get(&q).filter(|c| c.armed) else {
+                        break;
+                    };
+                    if !visited.insert(q) {
+                        break;
+                    }
+                    if chain.always || self.machines.adjacent(w, q) > 0 {
+                        let (face, conditional) = b.command().unwrap();
+                        let success = self.logic.condition(w, q, face, conditional);
+                        self.run_program(q, success);
+                    }
+                }
+            }
+        }
+    }
+
+    fn run_program(&mut self, p: Cell, success: bool) {
+        let c = self.logic.programs.get_mut(&p).unwrap();
+        c.success = success;
+        if success {
+            let hour = match c.effect {
+                Effect::Day => 1000,
+                Effect::Night => 13000,
+            };
+            self.set_world_time(hour);
+        }
+    }
+}
+
+fn cells([width, height, depth]: Cell) -> impl Iterator<Item = Cell> {
+    (0..width).flat_map(move |x| (0..height).flat_map(move |y| (0..depth).map(move |z| [x, y, z])))
+}
+
+#[cfg(test)]
+mod tests;

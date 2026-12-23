@@ -34,6 +34,7 @@ pub(crate) enum Action {
     Stop,
     Kick(Id),
     Give(Id, rustcraft_survival::Stack),
+    Logic(Id, rustcraft_survival::life::logic::Edit),
     Teleport(Id, Id),
     Time(u64),
 }
@@ -78,7 +79,7 @@ impl Operators {
             sessions: BTreeMap::new(),
         })
     }
-    fn is_operator(&self, id: &Id) -> bool {
+    pub(crate) fn is_operator(&self, id: &Id) -> bool {
         self.permissions.operators.contains(id) || self.startup.operators.contains(id)
     }
     pub fn admit(&self, id: &Id) -> Result<()> {
@@ -205,7 +206,7 @@ impl Operators {
         let admin = source.is_none_or(|id| self.is_operator(&id));
         let line = |s: String| Ok((Action::None, s));
         match verb.to_ascii_lowercase().as_str() {
-            "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
+            "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, logic, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
             "list" => line(self.sessions.iter().map(|(id,s)| format!("{} [{}]", s.name, hex::encode(id))).collect::<Vec<_>>().join(" · ")),
             "tell" | "w" | "msg" => {
                 let (query, message) = rest.split_once(' ').context("Use /tell <player> <message>")?;
@@ -225,10 +226,19 @@ impl Operators {
                 let time = match time { "day" => 1000, "night" => 13000, _ => time.parse::<u64>().context("Use /time set <day|night|ticks>")? };
                 Ok((Action::Time(time), format!("Set world time to {time}")))
             }
+            "logic" => {
+                use rustcraft_survival::life::logic::Edit;
+                if let Some(help) = Edit::help(rest) {
+                    return line(help.into());
+                }
+                let edit = Edit::parse(rest).context("Invalid edit. Use /logic help")?;
+                Ok((Action::Logic(source.context("Aim at a block in game")?, edit), String::new()))
+            }
             "give" => {
                 let mut args = rest.split_whitespace();
                 let target = self.target(args.next().context("Use /give <player> <item id> [count]")?)?;
                 let mut item = gift(args.next().context("Missing item ID")?)?;
+                ensure!(!rustcraft_voxel::Block::is_logic_item(item.id) || self.is_operator(&target), "Logic blocks require an operator recipient");
                 let count = args.next().unwrap_or("1").parse::<u8>()?;
                 ensure!((1..=64).contains(&count) && args.next().is_none(), "Use a count from 1 to 64");
                 item.count = count;

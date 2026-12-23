@@ -113,7 +113,8 @@ impl Life {
             (selected, face.furnace_state(false))
         };
         let creative = actor.mode == crate::progress::Mode::Creative;
-        if mined_block.is_hall_fixture()
+        if Block::is_logic_item(mined_block.launch_id()) && !actor.logic_access
+            || mined_block.is_hall_fixture()
             || mined_block.launch_id() == 4390
                 && !(tool_id == 4390 && held.is_some_and(|s| actor.item_set.allows(s)))
             || mined_block.is_shulker_box() && actor.item_set != crate::ItemSet::Current

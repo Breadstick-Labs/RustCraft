@@ -270,13 +270,13 @@ impl Desktop {
             .map(|([x, y, z], _)| self.world.get(x, y, z))
             .unwrap_or(Block::Air);
         let order = crate::audio::stonecutter::Order::active(&self.explorer);
-        let result = self.life.act_from(
+        let result = self.life.operator_action(
             &mut self.world,
             &mut self.explorer,
             aim,
             self.input.mine_held || matches!(cmd, Some(Command::Attack)),
             cmd,
-            Some(&self.player),
+            &self.player,
         );
         if !self.life.blasts().is_empty() {
             self.blast_feedback(
