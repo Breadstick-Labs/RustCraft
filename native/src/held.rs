@@ -564,6 +564,27 @@ mod tests {
     }
 
     #[test]
+    fn held_and_dropped_meadow_plants_show_the_whole_inventory_silhouette() {
+        for id in 4187..=4199 {
+            let stack = Stack::one(id);
+            let icon = crate::textures::meadow::icon(id).unwrap();
+            for swing in [0., 0.5, 1.] {
+                let mut drop = Vec::new();
+                crate::avatars::miniature(&mut drop, [1., 2., 3.], swing, stack);
+                assert_eq!(drop.len(), 12, "{id}");
+                for mesh in [drop, model(Some(stack), swing, 1.)] {
+                    let tiles: Vec<_> = mesh
+                        .iter()
+                        .map(|v| crate::terrain::tile_index(v.tile))
+                        .filter(|&tile| crate::textures::meadow::index(tile).is_some())
+                        .collect();
+                    assert_eq!(tiles, [icon; 12], "{id}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn held_and_dropped_masonry_keep_the_high_tile_bits() {
         for (stack, tile) in [
             (Stack::one(136), 512),

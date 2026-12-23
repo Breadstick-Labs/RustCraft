@@ -516,7 +516,9 @@ impl Stack {
                 | 240
                 | 242..=246
                 | 249
-                | 621..=652
+                | 621..=642
+                | 644..=652
+                | 656
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,

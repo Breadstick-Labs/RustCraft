@@ -100,6 +100,17 @@ fn one_dried_kelp_block_smelts_twenty_raw_metals_but_not_their_blocks() {
 
 #[test]
 fn resource_stacks_have_canonical_keys_and_stay_out_of_legacy_palettes() {
+    let worn_rod = Stack {
+        meta: 1,
+        ..Stack::one(643)
+    };
+    assert!(worn_rod.valid());
+    assert!(ItemSet::Current.allows(worn_rod));
+    assert!(!worn_rod.requires_block_palette());
+    assert_eq!(
+        serde_json::from_value::<Stack>(serde_json::to_value(worn_rod).unwrap()).unwrap(),
+        worn_rod
+    );
     let blocks = RESOURCES.map(|(id, key, _, _)| (id, key));
     let materials = [
         (656, "dried_kelp"),

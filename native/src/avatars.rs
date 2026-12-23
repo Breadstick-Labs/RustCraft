@@ -365,7 +365,12 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     let [u, v] = crate::item_art::sprite_origin(s).map(|n| n as f32);
     let right = Vec3::new(yaw.cos(), 0., yaw.sin()) * 0.41;
     let tile = block.map_or(480, |b| {
-        crate::terrain::face_tile(b, 0) | crate::terrain::MINIATURE
+        // A tall plant's lower block contains only the stem. Use the same
+        // whole plant portrait in a hand, a dropped stack and a slot.
+        let face = crate::textures::meadow::icon(b.launch_id())
+            .map(crate::terrain::pack_tile)
+            .unwrap_or_else(|| crate::terrain::face_tile(b, 0));
+        face | crate::terrain::MINIATURE
     });
     for side in [1., -1.] {
         for (a, b) in [(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)] {
