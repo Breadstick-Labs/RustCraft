@@ -21,6 +21,7 @@ enum Section {
 #[serde(default)]
 pub struct Preferences {
     pub field_of_view: f32,
+    pub fov_effects: f32,
     pub sensitivity: f32,
     pub controller: crate::game_app::gamepad::Settings,
     pub gui_scale: f32,
@@ -101,6 +102,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             field_of_view: 70.,
+            fov_effects: 1.,
             sensitivity: 1.,
             controller: Default::default(),
             gui_scale: 1.,
@@ -194,6 +196,7 @@ impl Preferences {
             .unwrap_or_default();
         s.controller.validate();
         s.packs = crate::textures::installed(root);
+        s.fov_effects = s.fov_effects.clamp(0., 1.);
         s.field_of_view = s.field_of_view.clamp(45., 110.);
         s.sensitivity = s.sensitivity.clamp(0.15, 3.);
         s.view_chunks = s.view_chunks.clamp(4, 12);
@@ -400,6 +403,8 @@ impl Preferences {
                 .suffix("°")
                 .text("Field of view"),
         );
+        ui.add(percentage(&mut self.fov_effects, 0.0..=1.0, "FOV effects"))
+            .on_hover_text("Widen the view when sprinting or flying. Set to 0% for a fixed view.");
         ui.add(percentage(
             &mut self.gui_scale,
             0.75..=1.75,
@@ -606,6 +611,7 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
     assert_eq!(prefs.section, Section::Packs);
     assert_eq!(prefs.look, Look::Classic);
     assert!(prefs.waiting.is_none() && prefs.texture_pack.is_empty());
+    assert_eq!(prefs.fov_effects, 1.);
     assert_eq!(prefs.view_chunks, 8);
     assert_eq!(prefs.music, Preferences::default().music);
 }
@@ -621,6 +627,8 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     assert!(!prefs.vsync);
     assert!(prefs.clouds && prefs.view_bobbing);
     assert_eq!(prefs.look, Look::Classic);
+    assert_eq!(prefs.fov_effects, 1.);
+    prefs.fov_effects = 0.35;
     prefs.look = Look::Storybook;
     prefs.clouds = false;
     prefs.view_bobbing = false;
@@ -633,6 +641,7 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     prefs.save(root.path()).unwrap();
     let restored = Preferences::load(root.path());
     assert_eq!(restored.look, Look::Storybook);
+    assert_eq!(restored.fov_effects, 0.35);
     assert_eq!(restored.view_chunks, 12);
     assert_eq!(restored.world_resolution, 75);
     assert!(restored.vsync);

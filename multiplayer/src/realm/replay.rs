@@ -1,4 +1,4 @@
-//! Per-tick golden trace recorded against d15dd80, before extracting the host loop.
+//! Host trace from d15dd80, updated from tick 5 for the 4.317 blocks/s walk speed.
 use super::*;
 use rustcraft_survival::{Stack, life::Body};
 use rustcraft_voxel::Block;

@@ -17,23 +17,23 @@ fn exhaustion(a: &Explorer) -> f64 {
 fn food_follows_steps_and_liftoffs_instead_of_buttons() {
     // Horizontal millimeters and thousandths of one exhaustion point.
     for (case, ticks, mm, cost, jumps) in [
-        ("walk", 20, 4400, 0, 0),
-        ("sneak", 20, 1320, 0, 0),
+        ("walk", 20, 4317, 0, 0),
+        ("sneak", 20, 1295, 0, 0),
         ("wall", 20, 0, 0, 0),
         ("sprint_wall", 20, 0, 0, 0),
-        ("slide", 20, 4045, 404, 0),
-        ("sprint", 20, 5720, 572, 0),
-        ("diagonal", 20, 5720, 572, 0),
-        ("slow_floor", 20, 2860, 286, 0),
-        ("hungry", 20, 4400, 0, 0),
-        ("meal", 20, 880, 0, 0),
-        ("creative", 20, 5720, 0, 0),
-        ("hardcore", 20, 5720, 572, 0),
+        ("slide", 20, 3968, 397, 0),
+        ("sprint", 20, 5612, 561, 0),
+        ("diagonal", 20, 5612, 561, 0),
+        ("slow_floor", 20, 2806, 281, 0),
+        ("hungry", 20, 4317, 0, 0),
+        ("meal", 20, 863, 0, 0),
+        ("creative", 20, 5612, 0, 0),
+        ("hardcore", 20, 5612, 561, 0),
         ("jump", 1, 0, 50, 1),
-        ("sprint_jump", 1, 286, 200, 1),
+        ("sprint_jump", 1, 409, 200, 1),
         ("held_jump", 20, 0, 100, 2),
         ("blocked_jump", 20, 0, 0, 0),
-        ("fall", 20, 5720, 0, 0),
+        ("fall", 20, 5612, 0, 0),
         ("swim", 20, 2800, 28, 0),
         ("fast_swim", 20, 3640, 36, 0),
         ("rise", 20, 0, 30, 0),
@@ -347,4 +347,54 @@ fn a_vertical_current_counts_only_water_motion_and_stops_against_the_floor() {
     }
     assert_eq!(p.feet, [0.5, 109., 0.5]);
     assert_eq!(exhaustion(&a), balance);
+}
+
+#[test]
+fn creative_flight_sprint_only_boosts_horizontal_motion() {
+    let mut world = World::with_generator(77, Generator::End);
+    let mut actor = Explorer::default();
+    actor.mode = Mode::Creative;
+    actor.flying = true;
+    let mut player = Player::new(77);
+    player.relocate([0.5, 150., 0.5]);
+    for (direction, run, speed) in [
+        ([0., 1.], false, 10.9),
+        ([0., 1.], true, 21.6),
+        ([1., 1.], true, 21.6),
+        ([0., 1.], false, 10.9),
+    ] {
+        let start = player.feet;
+        for _ in 0..crate::life::PHYSICS_HZ as usize {
+            let step = actor.move_player(&mut world, &mut player, direction, true, false, run);
+            assert_eq!(step.sprint, run);
+            step.apply(&mut actor);
+        }
+        let [x, y, z] = player.feet;
+        assert!(((x - start[0]).hypot(z - start[2]) - speed).abs() < 0.001);
+        assert!((y - start[1] - 7.5).abs() < 0.001);
+        assert_eq!(exhaustion(&actor), 0.);
+    }
+}
+
+#[test]
+fn repeated_sprint_jumps_carry_momentum_without_stacking() {
+    let mut world = World::with_generator(77, Generator::End);
+    for z in -80..=1 {
+        world.set(0, 115, z, Stone);
+    }
+    let actor = Explorer::default();
+    let mut player = Player::new(77);
+    player.relocate([0.5, 116., 0.5]);
+    player.yaw = 0.;
+    let mut jumps = 0;
+    for _ in 0..600 {
+        let step = actor.move_player(&mut world, &mut player, [0., 1.], true, false, true);
+        if player.grounded() {
+            jumps += 1;
+        }
+        assert!(step.sprint);
+    }
+    let speed = (0.5 - player.feet[2]) / 10.;
+    assert!((speed - 7.127).abs() < 0.03, "{speed}");
+    assert!(jumps >= 14);
 }

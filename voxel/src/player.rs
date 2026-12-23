@@ -12,6 +12,7 @@ use glam::{IVec3, Mat4, Vec2, Vec3};
 pub use pickup::{can_collect, move_pickup};
 use serde::{Deserialize, Serialize};
 
+const WALK_SPEED: f32 = 4.317;
 pub(crate) const HALF: f32 = 0.29;
 pub(crate) const HEIGHT: f32 = 1.8;
 pub const BUILD: [Block; 7] = [
@@ -68,6 +69,7 @@ enum Ray {
 #[derive(Debug, Clone, Copy)]
 pub struct Motion {
     pub speed: f32,
+    pub sprint: bool,
     pub jump_speed: f32,
     pub slow_falling: bool,
     pub weaving: bool,
@@ -76,6 +78,7 @@ impl Default for Motion {
     fn default() -> Self {
         Self {
             speed: 1.,
+            sprint: false,
             jump_speed: 8.3,
             slow_falling: false,
             weaving: false,
@@ -160,8 +163,7 @@ impl Player {
         self.feet = next;
     }
 
-    /// The ordinary walk and jump retain the original prediction path.
-    /// A rebound also carries its vertical velocity through a correction.
+    /// Sprint jumps and rebounds carry their velocity through corrections.
     pub fn launch_velocity(&self) -> Option<[f32; 3]> {
         self.launch.map(|[x, z]| [x, self.velocity, z])
     }
@@ -272,20 +274,20 @@ impl Player {
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.)
             * control.speed
             * if web {
-                if control.weaving { 2.2 } else { 1.1 }
+                WALK_SPEED * if control.weaving { 0.5 } else { 0.25 }
             } else if wet {
                 2.8
             } else if traction < 1. {
-                4.4 * traction
+                WALK_SPEED * traction
             } else {
                 match world.get(
                     p.x.floor() as i32,
                     (p.y - 0.2).floor() as i32,
                     p.z.floor() as i32,
                 ) {
-                    Block::SoulSand => 2.2,
-                    Block::SlimeBlock if !self.sneaking => 1.76,
-                    _ => 4.4,
+                    Block::SoulSand => WALK_SPEED * 0.5,
+                    Block::SlimeBlock if !self.sneaking => WALK_SPEED * 0.4,
+                    _ => WALK_SPEED,
                 }
             };
         // A fresh spawn or a removed floor can disagree with the last
@@ -294,6 +296,12 @@ impl Player {
             || (jump || input != Vec2::ZERO) && support(world, self.feet).is_some();
         if jump && supported {
             self.velocity = control.jump_speed * traction;
+            // Carry the takeoff direction through turns using the same swept,
+            // drag-limited velocity as rebounds. Never stack consecutive boosts.
+            if control.sprint && !wet && !web && !ladder && traction == 1. {
+                let boost = forward * 2.65;
+                self.launch = Some([boost.x, boost.z]);
+            }
             self.grounded = false;
         }
         self.velocity = if web {
@@ -440,6 +448,18 @@ impl Player {
         }
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
+        self.fly_with_sprint(world, input, vertical, false, dt);
+    }
+
+    pub fn fly_with_sprint(
+        &mut self,
+        world: &mut World,
+        input: Vec2,
+        vertical: f32,
+        sprint: bool,
+        dt: f32,
+    ) {
+        let speed = if sprint { 21.6 } else { 10.9 };
         self.resolve_overlap(world);
         self.launch = None;
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
@@ -449,7 +469,7 @@ impl Player {
         self.move_by(
             world,
             start,
-            (motion * 10.9 + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
+            (motion * speed + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
             false,
         );
         self.sample_motion(Vec3::from(self.feet) - start, dt);

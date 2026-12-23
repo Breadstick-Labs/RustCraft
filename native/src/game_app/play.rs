@@ -95,6 +95,9 @@ impl Desktop {
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
         }
+        self.fov.sprinting =
+            self.explorer
+                .sprinting(self.input.sprint, frame.walk.y, self.input.descend);
         if self.input.pad.look != Vec2::ZERO
             && !input::locked(&self.explorer)
             && !self.explorer.interaction.resting()

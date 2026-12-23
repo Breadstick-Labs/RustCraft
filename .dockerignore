@@ -30,3 +30,5 @@
 !voxel/build.rs
 !voxel/garden.csv
 !voxel/src/**/*.rs
+!voxel/src/templates/pieces.txt
+!voxel/src/templates/states.txt

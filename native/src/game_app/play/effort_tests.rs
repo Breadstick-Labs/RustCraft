@@ -60,10 +60,10 @@ fn ten_seconds_match_the_predicted_route_through_the_last_sprint_step() {
         }
         assert_eq!(
             (steps, l.time, a.vitals.food, slowed),
-            (600, 200, 6, Some(420)),
+            (600, 200, 6, Some(429)),
             "{fps}"
         );
-        assert!((cost(&a) - 0.004).abs() < 0.0001);
+        assert!((cost(&a) - 0.0126515).abs() < 0.0001);
         let result = (p.feet, cost(&a));
         assert_eq!(*reference.get_or_insert(result), result);
     }
@@ -78,7 +78,7 @@ fn a_single_sprinting_substep_costs_the_same_in_each_part_of_a_tick() {
             step.apply(&mut a);
         }
         l.tick_avatar(&mut w, &mut a, &mut p, true);
-        assert!((0.5 - p.feet[2] - 0.242).abs() < 0.00001);
-        assert!((cost(&a) - 0.572 / 60.).abs() < 1e-7);
+        assert!((0.5 - p.feet[2] - 0.237435).abs() < 0.00001);
+        assert!((cost(&a) - 0.56121 / 60.).abs() < 1e-7);
     }
 }

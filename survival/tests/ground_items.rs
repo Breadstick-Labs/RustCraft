@@ -87,7 +87,7 @@ fn a_toss_while_looking_down_stays_out_of_the_pack() {
 }
 
 #[test]
-fn creative_keeps_the_held_stack_and_can_recover_a_toss_after_two_seconds() {
+fn creative_spends_one_item_and_can_recover_it_after_two_seconds() {
     let (mut world, mut life, mut actor) = field();
     actor.mode = Mode::Creative;
     let full = Some(Stack {
@@ -96,13 +96,13 @@ fn creative_keeps_the_held_stack_and_can_recover_a_toss_after_two_seconds() {
     });
     actor.pack.items.belt[0] = full;
     toss_held(&mut world, &mut life, &mut actor, FEET, [0., -1., 0.]);
-    assert_eq!(actor.pack.items.belt[0], full);
+    assert_eq!(actor.pack.items.belt[0].unwrap().count, 63);
     advance(&mut world, &mut life, &mut actor, FEET, 39);
     assert!(actor.pack.items.belt[1].is_none());
     assert_eq!(log(&life)[1], 110.);
     advance(&mut world, &mut life, &mut actor, FEET, 1);
     assert_eq!(actor.pack.items.belt[0], full);
-    assert_eq!(actor.pack.items.belt[1], Some(Stack::one(17)));
+    assert!(actor.pack.items.belt[1].is_none());
     assert!(
         !life
             .entities
@@ -299,4 +299,33 @@ fn a_toss_clips_to_the_ceiling_and_the_connected_arm_of_a_thin_pane() {
     rustcraft_voxel::player::move_pickup(&mut world, &mut at, &mut velocity);
     assert_eq!(at, [-0.125, 111.75, -0.3125]);
     assert_eq!(velocity, [0.; 3]);
+}
+
+#[test]
+fn creative_cannot_toss_a_sixth_arrow_after_looting_five() {
+    let (mut world, mut life, mut actor) = field();
+    actor.mode = Mode::Creative;
+    life.drop_stack(
+        FEET,
+        Stack {
+            count: 5,
+            ..Stack::one(262)
+        },
+    );
+    advance(&mut world, &mut life, &mut actor, FEET, 10);
+    assert_eq!(actor.pack.items.belt[0].unwrap().count, 5);
+    for _ in 0..6 {
+        toss_held(&mut world, &mut life, &mut actor, FEET, [0., 0., -1.]);
+    }
+    assert!(actor.pack.items.belt[0].is_none());
+    assert_eq!(
+        life.entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if s.id == 262 => Some(s.count),
+                _ => None,
+            })
+            .sum::<u8>(),
+        5
+    );
 }

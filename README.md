@@ -64,7 +64,7 @@ In Creative, press **E** to browse the catalog. Search by name or numeric item I
 
 With a Creative stack on the cursor, click an empty slot to move it there. To keep the original stack, drag across multiple slots. Left-drag shares the stack evenly (at least one per slot), right-drag adds one per slot and middle-drag fills each slot to its limit.
 
-Press **Q** or tap **Drop** to toss one item. Walk over it after two seconds to pick it up in any mode. Creative keeps the original stack, so a recovered item may go into another slot. Anything that won't fit stays on the ground.
+Press **Q** or tap **Drop** to toss one item from the selected stack, even in Creative. Walk over it after two seconds to pick it up. Anything that won't fit stays on the ground.
 
 Middle-click a block to pick its inventory form in Creative. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster.
 
@@ -129,7 +129,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | W, A, S, D and mouse | Move and look around |
 | Space | Jump or swim upward |
 | Shift | Crouch at a ledge or descend during Creative flight |
-| Ctrl + forward, or double-tap forward | Sprint while sufficiently fed |
+| Ctrl + forward, or double-tap forward | Sprint while sufficiently fed, or fly faster in Creative |
 | Primary mouse button | Hold to mine a block or click to attack |
 | F | Hold to eat the selected food or drink milk, water or a potion |
 | Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
@@ -160,7 +160,7 @@ Choose **Open world** to see your most recent saves first. Use **Browse** to sel
 - In a solo game, press **Esc → Save As**. Name the copy, choose **Browse** for a one-time location, then **Save copy**. If the name matches an existing world there, check its path before choosing **Replace world**. Future autosaves follow the copy. To find it, use **Open world → Browse** or the **Save As folder** shortcut.
 - If a drive is unavailable, reconnect it or choose another location. Keep each world’s whole folder together when backing it up. Two clients cannot write the same world at once. Set `RUSTCRAFT_DATA_DIR` for a portable profile.
 
-Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
+Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **FOV effects** adjusts how much the view widens during sprinting and Creative flight. Set it to 0% to keep the field of view fixed. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
 
 ## Multiplayer
 

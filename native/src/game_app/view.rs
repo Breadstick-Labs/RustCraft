@@ -37,6 +37,48 @@ fn projection_reaches_both_limits_in_tall_worlds() {
 }
 
 #[derive(Default)]
+pub(super) struct FovEffect {
+    pub sprinting: bool,
+    extra: f32,
+}
+
+impl FovEffect {
+    pub fn advance(&mut self, flying: bool, dt: f32) {
+        // Halve the remaining change every 50 ms, independently of display Hz.
+        let flight = if flying { 1.1 } else { 1. };
+        let sprint = if self.sprinting { 1.15 } else { 1. };
+        let target = flight * sprint - 1.;
+        self.extra += (target - self.extra) * (1. - (-20. * dt).exp2());
+    }
+
+    fn degrees(&self, base: f32, strength: f32) -> f32 {
+        base * (1. + self.extra * strength)
+    }
+}
+
+#[test]
+fn fov_eases_at_the_same_rate_across_displays_and_respects_strength() {
+    for fps in [30, 60, 120, 240] {
+        let mut effect = FovEffect {
+            sprinting: true,
+            ..Default::default()
+        };
+        for _ in 0..fps / 10 {
+            effect.advance(false, 1. / fps as f32);
+        }
+        assert!((effect.degrees(70., 1.) - 77.875).abs() < 0.001);
+        effect.advance(true, 1.);
+        assert!((effect.degrees(70., 1.) - 88.55).abs() < 0.001);
+        assert_eq!(effect.degrees(90., 0.), 90.);
+        effect.sprinting = false;
+        effect.advance(true, 1.);
+        assert!((effect.degrees(70., 0.5) - 73.5).abs() < 0.001);
+        effect.advance(false, 1.);
+        assert!((effect.degrees(70., 1.) - 70.).abs() < 0.001);
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Stride {
     phase: f32,
     weight: f32,
@@ -311,6 +353,7 @@ impl Desktop {
         self.preview_feet = None;
         self.remote = Default::default();
         self.stride = Default::default();
+        self.fov = Default::default();
         self.equip = Default::default();
         self.scene = Scene::default();
         self.renderer
@@ -530,7 +573,9 @@ impl Desktop {
 
     pub(super) fn view_matrix(&self, eye: glam::Vec3, look: glam::Vec3, aspect: f32) -> glam::Mat4 {
         let projection = glam::Mat4::perspective_rh(
-            self.prefs.field_of_view.to_radians(),
+            self.fov
+                .degrees(self.prefs.field_of_view, self.prefs.fov_effects)
+                .to_radians(),
             aspect.max(0.1),
             0.05,
             far_plane(

@@ -106,6 +106,9 @@ impl Life {
         }
         if creative {
             actor.reset_mining();
+            if crate::equipment(tool_id).kind == crate::EquipmentKind::Sword {
+                return;
+            }
             if mined_block != Block::Air
                 && self.remove_block(
                     world,

@@ -160,6 +160,38 @@ fn physical_arrows_can_be_recovered_and_creative_arrows_cannot_duplicate_stacks(
 }
 
 #[test]
+fn creative_swords_protect_blocks_but_still_damage_creatures() {
+    let mut actor = Explorer::default();
+    actor.mode = Mode::Creative;
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    let cell = [3, 113, 0];
+    world.set(3, 113, 0, Block::Stone);
+    let target = Aim {
+        hit: Some((cell, [2, 113, 0])),
+        ..aim(0)
+    };
+    for sword in [268, 272, 267, 283, 276] {
+        actor.pack.items.belt[0] = Some(Stack::one(sword));
+        for cmd in [Some(Command::Attack), None] {
+            let out = life.act(&mut world, &mut actor, target, true, cmd);
+            assert_eq!(out.changed, None);
+            assert_eq!(world.get(3, 113, 0), Block::Stone);
+        }
+    }
+    actor.pack.items.belt[0] = None;
+    assert_eq!(
+        life.act(&mut world, &mut actor, target, true, None).changed,
+        Some(cell)
+    );
+
+    actor.pack.items.belt[0] = Some(Stack::one(267));
+    life.entity([2.5, 113., 0.5], Body::Creature(Creature::Cow), 20);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(life.entities[0].health, 14);
+}
+
+#[test]
 fn sword_guards_until_released_and_monsters_recover_between_accepted_hits() {
     let mut actor = Explorer::default();
     let mut life = Life::default();

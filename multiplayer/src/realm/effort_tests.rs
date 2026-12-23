@@ -81,7 +81,7 @@ fn agents_and_clients_pay_for_the_same_accepted_steps_across_a_midair_rejoin() -
         }
         assert_eq!(observed[2].2, 0);
         assert_eq!(observed[3].2, 1);
-        assert!((observed[3].1 - 0.2858).abs() < 1e-6);
+        assert!((observed[3].1 - 0.2841815).abs() < 1e-6);
         assert_eq!(observed.last().unwrap().2, 2);
         if reference.is_empty() {
             reference = observed;
@@ -101,7 +101,7 @@ fn a_release_timeout_a_menu_and_a_relocation_do_not_extend_a_sprint() -> Result<
         r.step();
     }
     let cost = spent(&r.explorers[&A]);
-    assert!((cost - 0.143).abs() < 1e-6);
+    assert!((cost - 0.1403025).abs() < 1e-6);
     r.explorers.get_mut(&A).unwrap().station = Station::Pack;
     for z in [-1., -14.] {
         let feet = [0.5, 116., z];
@@ -202,11 +202,11 @@ fn an_active_meal_slows_forward_input_and_only_the_next_tick_can_sprint() -> Res
         r.step();
     }
     assert_eq!(r.explorers[&A].vitals.food, 11);
-    assert!((START[2] - r.online[&A].player.feet[2] - 1.408).abs() < 0.0001);
+    assert!((START[2] - r.online[&A].player.feet[2] - 1.38144).abs() < 0.0001);
     assert_eq!(spent(&r.explorers[&A]), 0.);
     r.input(&A, walk())?;
     r.step();
-    assert!((spent(&r.explorers[&A]) - 0.0286).abs() < 1e-6);
+    assert!((spent(&r.explorers[&A]) - 0.0280605).abs() < 1e-6);
     Ok(())
 }
 
