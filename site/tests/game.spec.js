@@ -1550,9 +1550,11 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
         await page.mouse.click(555, y)
         await frames(page)
         await page.keyboard.press('ControlOrMeta+a')
+        await frames(page)
         await page.evaluate(text => navigator.clipboard.writeText(text), value)
         await page.keyboard.press('ControlOrMeta+v')
-        await frames(page)
+        // Let the canvas process the paste before the next click transfers focus.
+        await frames(page, 12)
       }
       await page.mouse.click(745, 504)
       await screen(page, 'online')
