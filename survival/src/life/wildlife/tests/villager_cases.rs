@@ -96,7 +96,7 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
         while !mix(w.seed() ^ (wild.next_id + 1).rotate_left(17)).is_multiple_of(10) {
             wild.next_id += 1;
         }
-        wild.spawn_local(&mut w, [x, floor, z], 1, false);
+        assert!(wild.village_resident(&mut w, [x, floor + 1, z]));
         let resident = &wild.entities[0];
         let green = Outfit {
             origin,

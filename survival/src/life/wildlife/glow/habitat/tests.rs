@@ -70,7 +70,9 @@ fn dark_water_only_and_cold_queries_never_generate_neighboring_terrain() {
 
 #[test]
 fn independent_underground_groups_include_children_and_can_finish_past_the_quota() {
-    for (seed, x, z, count, babies) in [(11, -30, 0, 4, 1), (34, 2, 30, 5, 1), (47, 19, 21, 6, 2)] {
+    for (seed, x, z, count, babies) in
+        [(11, -30, 0, 4, 1), (129, -27, -7, 5, 1), (47, 19, 21, 6, 2)]
+    {
         let mut w = chamber(seed, x, z);
         let mut l = Life::default();
         l.rules.spawn_monsters = false;
@@ -92,13 +94,16 @@ fn independent_underground_groups_include_children_and_can_finish_past_the_quota
         assert!(l.entities.iter().filter(|e| e.glow_squid()).all(|e| {
             e.health == 10 && !in_radius(e.at, HOME, 24.) && habitat(&mut w, cell(e.at))
         }));
-        let here = ChunkPos::at(x, z);
-        assert_eq!(l.can_start(&w, &[HOME], here), count < 5);
+        let here = [x, 30, z];
+        let can_start =
+            |p: &[Point], cell| Area::new(&w, p).room(&l, &w, cell, Category::Underground);
+        let cap = |p: &[Point]| Area::new(&w, p).limit(Category::Underground);
+        assert_eq!(can_start(&[HOME], here), count < 5);
         let far = [1000., 30., 1000.];
         // A distant active player can admit a group despite a crowded
         // first player. A second local player cannot double the quota.
-        assert_eq!(l.can_start(&w, &[HOME, far], here), count < 5);
-        assert!(l.can_start(&w, &[HOME, far], ChunkPos::at(1000, 1000)));
+        assert_eq!(can_start(&[HOME, far], here), count < 5);
+        assert!(can_start(&[HOME, far], [1000, 30, 1000]));
         assert_eq!(cap(&[HOME, HOME]), 5);
         assert_eq!(cap(&[HOME, far]), 10);
         l.spawn_creature(HOME, GlowSquid);
@@ -115,5 +120,19 @@ fn a_nearby_player_excludes_an_entire_seeded_group() {
     let mut w = chamber(11, -30, 0);
     let mut l = Life::default();
     l.underground_school(&mut w, &[HOME, [-29.5, 30., 0.5]], HOME, mix(11));
+    assert!(l.glow_squids.is_empty());
+}
+
+#[test]
+fn dark_water_outside_the_underground_population_table_is_cage_only() {
+    let mut w = chamber(34, 2, 30);
+    assert_eq!(
+        w.habitat(2, 30, 30),
+        rustcraft_voxel::climate::Habitat::SulfurCaves
+    );
+    assert!(dark_water(&mut w, [2, 30, 30]));
+    assert!(!habitat(&mut w, [2, 30, 30]));
+    let mut l = Life::default();
+    l.underground_school(&mut w, &[HOME], HOME, mix(34));
     assert!(l.glow_squids.is_empty());
 }

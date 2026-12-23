@@ -3,7 +3,7 @@ use crate::{
     Stack,
     dragon::{Dragon, Phase},
     eyes::{FlyingEye, InsertResult, PortalEyes},
-    life::{Aim, Body, Cell, Collected, Command, Creature, Explorer, Life, Point},
+    life::{Aim, Cell, Collected, Command, Creature, Explorer, Life, Point},
 };
 use rustcraft_voxel::{Block, World};
 use serde::{Deserialize, Serialize};
@@ -131,33 +131,6 @@ impl Life {
             self.encounter.portal = Some(PortalEyes::for_world(w));
         }
         if w.generator().is_end() {
-            if self.rules.allows_monsters()
-                && self.time.is_multiple_of(100)
-                && self.entities.len() < 128
-            {
-                let n = self.time / 100;
-                let p = players[n as usize % players.len()];
-                let angle = ((w.seed().wrapping_add(n * 29) % 360) as f32).to_radians();
-                let x = (p[0] + angle.sin() * 28.).floor() as i32;
-                let z = (p[2] + angle.cos() * 28.).floor() as i32;
-                if let Some(pos) = (32..105).rev().find_map(|y| {
-                    if w.get(x, y, z) != Block::EndStone || w.get(x, y + 1, z) != Block::Air {
-                        return None;
-                    }
-                    self.spawn_position(w, [x, y + 1, z], Creature::Enderman)
-                }) && self
-                    .entities
-                    .iter()
-                    .filter(|e| {
-                        matches!(e.body, Body::Creature(Creature::Enderman))
-                            && distance(e.at, p) < 64. * 64.
-                    })
-                    .count()
-                    < 12
-                {
-                    self.spawn_creature(pos, Creature::Enderman);
-                }
-            }
             let dragon = self
                 .encounter
                 .dragon
@@ -702,7 +675,7 @@ mod tests {
         assert_eq!(
             life.entities
                 .iter()
-                .filter(|e| matches!(e.body,Body::Drop(s) if s.id==122))
+                .filter(|e| matches!(e.body,crate::life::Body::Drop(s) if s.id==122))
                 .count(),
             1
         );

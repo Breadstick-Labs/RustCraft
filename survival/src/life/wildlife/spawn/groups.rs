@@ -1,0 +1,330 @@
+//! Validate the whole body and the actual biome for each member. A valid
+//! leader is never a clearance certificate for the rest of the group.
+use super::*;
+use crate::fish::{Fish, Puff};
+use Creature::*;
+use rustcraft_voxel::climate::Habitat;
+
+#[derive(Clone, Copy)]
+pub(super) struct Pack {
+    pub(super) category: Category,
+    pub(super) group: habitat::Group,
+    pub(super) site: Cell,
+    pub(super) roll: u64,
+}
+
+fn fortress(w: &World, [x, y, z]: Cell) -> bool {
+    // Legacy terrain has no structure bounding boxes. Require an intact
+    // section of the brick floor, not a single placed brick.
+    w.generator().is_nether()
+        && w.loaded_block([x, y - 1, z]) == Some(Block::NetherBricks)
+        && (-2..=2)
+            .flat_map(|dx| (-2..=2).map(move |dz| [x + dx, y - 1, z + dz]))
+            .filter(|&p| w.loaded_block(p) == Some(Block::NetherBricks))
+            .take(5)
+            .count()
+            == 5
+}
+
+fn density_allows(life: &Life, w: &World, region: Habitat, kind: Creature, pos: Point) -> bool {
+    let Some((charge, limit)) = habitat::density(region, kind) else {
+        return true;
+    };
+    let mut energy = 0.;
+    for e in &life.entities {
+        let (Body::Creature(other) | Body::Young(other)) = e.body else {
+            continue;
+        };
+        let [x, y, z] = cell(e.at);
+        if e.health == 0 || w.loaded_block([x, y, z]).is_none() {
+            continue;
+        }
+        if let Some((source, _)) = habitat::density(w.habitat(x, y, z), other) {
+            energy += source * charge / dist(pos, e.at).sqrt();
+            if energy > limit {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn soil(kind: Creature, support: Block, y: i32) -> bool {
+    match kind {
+        Mooshroom => support == Block::Mycelium,
+        Frog => matches!(
+            support,
+            Block::Grass | Block::Mud | Block::MangroveRoots | Block::MuddyMangroveRoots
+        ),
+        Wolf => matches!(
+            support,
+            Block::Grass | Block::CoarseDirt | Block::Podzol | Block::Snow
+        ),
+        Turtle => y <= 66 && incubation::sand(support),
+        _ => support == Block::Grass,
+    }
+}
+
+impl Life {
+    pub(in crate::life::wildlife) fn natural_position(
+        &self,
+        kind: Creature,
+        w: &mut World,
+        site: Cell,
+        draw: u64,
+    ) -> Option<Point> {
+        let [x, y, z] = site;
+        if !(w.min_y() + 1..w.max_y() - 1).contains(&y) {
+            return None;
+        }
+        let floor = w.get(x, y - 1, z);
+        match Category::of(kind)? {
+            Category::Underground => return None, // Separate dark-water schools.
+            Category::Monster => {
+                if !self.monster_site(w, kind, site, draw) {
+                    return None;
+                }
+            }
+            Category::Animal => {
+                if !self.rules.spawn_animals
+                    || !soil(kind, floor, y)
+                    || w.light_at(site, (self.daylight() * 15.).round() as u8) < 9
+                {
+                    return None;
+                }
+            }
+            Category::Fish | Category::Squid => {
+                if !self.rules.spawn_animals || !Life::water_column(w, site, kind) {
+                    return None;
+                }
+                return Some([x as f32 + 0.5, y as f32, z as f32 + 0.5]);
+            }
+        }
+        self.spawn_position(w, site, kind)
+    }
+
+    pub(in crate::life::wildlife) fn admit_natural(
+        &mut self,
+        w: &World,
+        pos: Point,
+        kind: Creature,
+        draw: u64,
+    ) {
+        self.spawn_with_fleece(pos, kind, draw);
+        if kind == Frog {
+            self.entities.last_mut().unwrap().fleece = frogs::variant(w, pos);
+        }
+        if kind.monster() || kind == Squid {
+            self.wild_since.insert(self.next_id, self.time);
+        }
+    }
+
+    fn monster_site(&self, w: &mut World, kind: Creature, p: Cell, roll: u64) -> bool {
+        let [x, y, z] = p;
+        if !self.rules.allows_monsters() {
+            return false;
+        }
+        if w.generator().is_end() {
+            return kind == Enderman && w.light_at(p, 0) == 0;
+        }
+        if w.generator().is_nether() {
+            return match kind {
+                MagmaCube | Blaze => true,
+                Ghast => roll.is_multiple_of(20),
+                Pigman => w.get(x, y - 1, z) != Block::NetherWartBlock,
+                _ => w.light_at(p, 0) <= 7,
+            };
+        }
+        if kind == Slime {
+            let pocket = mix((x.div_euclid(16) as u64)
+                ^ w.seed()
+                ^ (z.div_euclid(16) as u64).rotate_left(17))
+            .is_multiple_of(10);
+            if y < 40 && pocket {
+                return roll.is_multiple_of(10);
+            }
+            let moon = [4, 3, 2, 1, 0, 1, 2, 3][(self.world_time() / DAY % 8) as usize];
+            return (51..=69).contains(&y)
+                && matches!(w.habitat(x, y, z), Habitat::Swamp | Habitat::MangroveSwamp)
+                && roll % 8 < moon
+                && w.light_at(p, (self.daylight() * 15.).round() as u8) <= ((roll >> 8) % 8) as u8;
+        }
+        if (kind == Husk || kind == Stray && w.habitat(x, y, z) != Habitat::IceCaves)
+            && !terrain::exposed(w, center(p))
+        {
+            return false;
+        }
+        if w.light_at(p, 0) != 0 || self.illuminated(w, p) {
+            return false;
+        }
+        let sky = (self.daylight() * 15.).round() as u8;
+        w.light_at(p, sky) <= (roll % 8) as u8
+    }
+}
+
+impl Pack {
+    pub(super) fn choose(w: &World, site: Cell, category: Category, roll: u64) -> Option<Self> {
+        let [x, y, z] = site;
+        let mut region = w.habitat(x, y, z);
+        if category == Category::Fish && region == Habitat::Ocean && !w.generator().has_watersheds()
+        {
+            // Earlier worlds share one ocean surface key across four
+            // regional schools. Keep those waters fishable on reload.
+            region = match rustcraft_voxel::climate::ocean_zone(w.seed(), x.into(), z.into()) {
+                0 => Habitat::ColdOcean,
+                1 => Habitat::Ocean,
+                2 => Habitat::LukewarmOcean,
+                _ => Habitat::WarmOcean,
+            };
+        }
+        if region == Habitat::Beach
+            && w.generator() != rustcraft_voxel::Generator::Trials
+            && !w.generator().has_watersheds()
+            && category == Category::Animal
+        {
+            return None;
+        }
+        let group = habitat::select(region, category, fortress(w, site), roll)?;
+        Some(Self {
+            category,
+            group,
+            site,
+            roll,
+        })
+    }
+
+    pub(super) fn place(self, life: &mut Life, w: &mut World, area: &Area) -> bool {
+        area.room(life, w, self.site, self.category) && self.place_members(life, w, area)
+    }
+
+    pub(super) fn place_members(self, life: &mut Life, w: &mut World, area: &Area) -> bool {
+        let kind = self.group.kind;
+        let herd = horses::Herd::new(self.roll);
+        let count = if kind == Horse {
+            usize::from(herd.size)
+        } else {
+            self.group.count(mix(self.roll))
+        };
+        let [x, y, z] = self.site;
+        let mut seats = Vec::with_capacity(count);
+        let mut draw = self.roll;
+        // A shoreline can be only one block wide. Explore both directions
+        // along that contour, keeping enough space for the widest adult.
+        let attempts = if kind == Turtle { 25 } else { count * 4 };
+        for n in 0..attempts {
+            if n == 1 && seats.is_empty() {
+                return false;
+            }
+            draw = mix(draw.wrapping_add(1));
+            let shift = |i: u32| {
+                if n == 0 {
+                    0
+                } else {
+                    ((draw >> i) % 6) as i32 - ((draw >> (i + 8)) % 6) as i32
+                }
+            };
+            let (sx, sz) = if kind == Turtle && n != 0 {
+                let i = (n - 1) as i32;
+                let along = if i % 6 < 3 { 2 + i / 12 } else { -2 - i / 12 };
+                let across = [-1, 0, 1][n % 3];
+                if i % 12 < 6 {
+                    (x + along, z + across)
+                } else {
+                    (x + across, z + along)
+                }
+            } else {
+                (x + shift(0), z + shift(16))
+            };
+            if !population::ready(w, sx, sz) {
+                continue;
+            }
+            let site = if n == 0 || matches!(self.category, Category::Fish | Category::Squid) {
+                [sx, y, sz]
+            } else {
+                let Some(p) = support(w, sx, sz, y - 2, y + 2) else {
+                    continue;
+                };
+                p
+            };
+            if n != 0
+                && Self::choose(w, site, self.category, self.roll).is_none_or(|other| {
+                    other.group.kind != kind || other.group.infected != self.group.infected
+                })
+            {
+                continue;
+            }
+            if !area.allows(center(site)) {
+                continue;
+            }
+            let Some(pos) = life.natural_position(kind, w, site, draw) else {
+                continue;
+            };
+            if !area.allows(pos) {
+                continue;
+            }
+            let region = w.habitat(sx, site[1], sz);
+            if !density_allows(life, w, region, kind, pos) {
+                continue;
+            }
+            let mut mob = Mob::unowned(kind, pos, false);
+            let variant = match kind {
+                TropicalFish if self.roll.is_multiple_of(10) => draw - draw % 10,
+                TropicalFish => self.roll,
+                _ => draw,
+            };
+            let fish = Fish::draw(kind, variant);
+            if let Some(fish) = fish {
+                mob.appearance = if kind == Pufferfish {
+                    Puff::Full as u8
+                } else {
+                    fish.appearance()
+                };
+            }
+            if !life.spawn_room(w, mob)
+                || seats
+                    .iter()
+                    .any(|&q| mob.overlaps(Mob::unowned(kind, q, false)))
+            {
+                continue;
+            }
+            if matches!(kind, Horse | Turtle) {
+                seats.push(pos);
+                if seats.len() < count {
+                    continue;
+                }
+                break;
+            }
+            if let Some(fish) = fish {
+                life.fish_arrival(pos, fish, 3, false);
+            } else if self.group.infected {
+                life.spawn_hatchling(w, recovery::infected(pos, draw), draw);
+            } else {
+                life.admit_natural(w, pos, kind, draw);
+            }
+            seats.push(pos);
+            if seats.len() == count {
+                break;
+            }
+        }
+        if matches!(kind, Horse | Turtle) {
+            if seats.len() < 2 || kind == Horse && seats.len() < count {
+                return false;
+            }
+            for (i, pos) in seats.iter().copied().enumerate() {
+                let roll = mix(self.roll ^ (i as u64 + 1).rotate_left(27));
+                if kind == Horse {
+                    let (coat, young) = herd.member(roll);
+                    life.horse_arrival(pos, young, coat, horses::Traits::wild(roll));
+                } else {
+                    let body = if roll.is_multiple_of(20) {
+                        Body::Young(kind)
+                    } else {
+                        Body::Creature(kind)
+                    };
+                    life.entity(pos, body, kind.max_hp());
+                }
+            }
+        }
+        !seats.is_empty()
+    }
+}

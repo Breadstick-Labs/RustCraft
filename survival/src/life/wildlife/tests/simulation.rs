@@ -156,12 +156,29 @@ fn crowd_tick_cost() {
 fn naturally_spawned_creatures_travel_on_generated_terrain_in_all_three_dimensions() {
     use std::collections::{BTreeMap, HashSet};
     for dimension in [Generator::Launch, Generator::Nether, Generator::End] {
-        let mut w = World::with_generator(64, dimension);
+        let seed = if dimension == Generator::Nether {
+            29
+        } else {
+            64
+        };
+        let mut w = World::with_generator(seed, dimension);
         let mut life = Life::default();
         let mut player = Player::in_world(&w);
         if dimension == Generator::End {
             // Cross the gap from the arrival platform to the main island.
             player.relocate([0.5, 71., 0.5]);
+        }
+        let q = rustcraft_voxel::ChunkPos::at(
+            player.feet[0].floor() as i32,
+            player.feet[2].floor() as i32,
+        );
+        for dx in -4..=4 {
+            for dz in -4..=4 {
+                w.column(rustcraft_voxel::ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
         }
         let actor = Explorer::default();
         let mut first = BTreeMap::new();

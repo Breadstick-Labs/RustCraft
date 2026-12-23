@@ -317,54 +317,6 @@ impl Life {
             });
         &mut self.brewing[index].1
     }
-    pub(super) fn nether_spawn(&mut self, w: &mut World, players: &[Point]) {
-        if !w.generator().is_nether()
-            || players.is_empty()
-            || !(self.time == 1 || self.time.is_multiple_of(120))
-        {
-            return;
-        }
-        let turn = self.time / 120;
-        let player = players[turn as usize % players.len()];
-        let p = cell(player);
-        let i = turn / players.len() as u64;
-        let (x, z) = (
-            p[0] + if i & 1 == 0 { 6 } else { -6 },
-            p[2] + if i & 2 == 0 { 5 } else { -5 },
-        );
-        if self.entities.len() >= 240 || !self.rules.allows_monsters() {
-            return;
-        }
-        if i.is_multiple_of(3) {
-            self.spawn_from_cage(w, player, i);
-        }
-        let Some(y) = ((p[1] - 12).max(w.min_y() + 4)..=(p[1] + 12).min(w.max_y() - 5))
-            .filter(|&y| at(w, [x, y - 1, z]) != Block::Air && at(w, [x, y, z]) == Block::Air)
-            .min_by_key(|y| y.abs_diff(p[1]))
-        else {
-            return;
-        };
-        let fortress = at(w, [x, y - 1, z]) == Block::NetherBricks
-            && (-2..=2)
-                .flat_map(|dx| (-2..=2).map(move |dz| [dx, dz]))
-                .filter(|[dx, dz]| w.get(x + dx, y - 1, z + dz) == Block::NetherBricks)
-                .take(5)
-                .count()
-                == 5;
-        let k = if fortress && i.is_multiple_of(2) {
-            Creature::Blaze
-        } else {
-            [Creature::Ghast, Creature::Pigman, Creature::MagmaCube][i as usize % 3]
-        };
-        if self.entities.len() < 240
-            && !self.entities.iter().any(|e| {
-                matches!(e.body,Body::Creature(c) if c==k) && dist(e.at, center([x, y, z])) < 36.
-            })
-            && let Some(feet) = self.spawn_position(w, [x, y, z], k)
-        {
-            self.spawn_creature(feet, k);
-        }
-    }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
         self.tick_body_effects(a, feet, false, false);
     }

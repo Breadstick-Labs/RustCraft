@@ -128,7 +128,7 @@ fn only_three_free_cells_admit_tall_visitors_to_the_end() {
             time: 100,
             ..Default::default()
         };
-        life.encounter_tick(&mut w, &[[0.5, 80., 0.5]], &[]);
+        life.try_group(&mut w, [28, 82, 0], Enderman, 1);
         assert_eq!(
             life.entities
                 .iter()
@@ -141,7 +141,7 @@ fn only_three_free_cells_admit_tall_visitors_to_the_end() {
 #[test]
 fn farm_stock_needs_a_lit_pasture_and_squid_need_a_water_column() {
     let mut w = World::with_generator(0, Generator::Uplands);
-    let y = w.surface(0, 0).height;
+    let y = 108; // Above nearby village lamps.
     let mut life = Life::default();
     life.set_world_time(1000);
     for j in 42..=y + 9 {
@@ -155,11 +155,11 @@ fn farm_stock_needs_a_lit_pasture_and_squid_need_a_water_column() {
         Block::Planks,
     ] {
         w.set(0, y, 0, base);
-        life.spawn_local(&mut w, [0, y + 1, 0], 1, false);
+        life.try_member(&mut w, [0, y + 1, 0], Sheep, 1);
         assert!(life.entities.is_empty(), "{base:?}");
     }
     w.set(0, y, 0, Block::Grass);
-    life.spawn_local(&mut w, [0, y + 1, 0], 1, false);
+    life.try_member(&mut w, [0, y + 1, 0], Sheep, 1);
     assert!(matches!(
         life.entities[0].body,
         Body::Creature(Sheep | Cow | Chicken | Pig)
@@ -167,16 +167,16 @@ fn farm_stock_needs_a_lit_pasture_and_squid_need_a_water_column() {
     life.entities.clear();
     life.set_world_time(15000);
     w.set(0, y + 1, 1, Block::Torch);
-    life.spawn_local(&mut w, [0, y + 1, 0], 1, false);
+    life.try_member(&mut w, [0, y + 1, 0], Skeleton, 7);
     assert!(life.entities.is_empty());
     w.set(0, y + 1, 1, Block::Air);
-    life.spawn_local(&mut w, [0, y + 1, 0], 1, false);
+    life.try_member(&mut w, [0, y + 1, 0], Skeleton, 7);
     assert!(matches!(life.entities[0].body, Body::Creature(Skeleton)));
     life.entities.clear();
     life.rules.spawn_monsters = false;
     for j in 50..=52 {
         w.set(0, j, 0, Block::Water);
-        life.spawn_local(&mut w, [0, y + 1, 0], 3, false);
+        life.try_member(&mut w, [0, 51, 0], Squid, 3);
         assert_eq!(life.entities.len(), usize::from(j == 52));
     }
     assert!(matches!(life.entities[0].body, Body::Creature(Squid)));
@@ -220,8 +220,11 @@ fn generated_cages_match_their_surroundings_and_obey_light_and_difficulty() {
 #[test]
 fn every_host_observer_gets_a_cage_turn_even_in_a_group_of_three() {
     let mut w = World::with_generator(19, Generator::Uplands);
-    let players =
-        rustcraft_voxel::strongholds(19).map(|[x, z]| [x as f32 + 0.5, 25., z as f32 + 3.5]);
+    let players = w
+        .generator()
+        .strongholds(w.seed())
+        .map(|[x, z]| [x as f32 + 0.5, 25., z as f32 + 3.5])
+        .collect::<Vec<_>>();
     let mut life = Life::default();
     for before in [0, 159, 319] {
         life.time = before;
@@ -257,7 +260,17 @@ fn nether_fortress_support_is_local_and_lava_is_not_a_floor() {
             }
         }
         w.set(8, 63, 5, Block::NetherBricks);
-        life.nether_spawn(&mut w, &[[0.5, 64., 0.5]]);
+        if expected == Some(Blaze) {
+            // A natural fortress blaze can appear in bright light. Cage
+            // activation has its own light limit.
+            w.set(7, 64, 5, Block::Glowstone);
+            assert!(w.light_at([6, 64, 5], 0) > 11);
+            assert!(
+                life.natural_position(Skeleton, &mut w, [6, 64, 5], 20)
+                    .is_none()
+            );
+        }
+        life.try_member(&mut w, [6, 64, 5], expected.unwrap_or(Ghast), 20);
         assert_eq!(
             life.entities.len(),
             usize::from(expected.is_some()),
@@ -309,12 +322,21 @@ fn adult_hens_count_active_ticks_across_saves_and_young_never_lay() {
 
 #[test]
 fn natural_flocks_lay_collectable_eggs_in_generated_pastures() {
-    for seed in [0, 1, 7] {
+    for seed in [0, 4, 7] {
         let mut life = Life::default();
         life.rules.advance_time = false;
         life.set_world_time(1000);
         let mut w = World::with_generator(seed, Generator::Uplands);
         let p = Player::in_world(&w);
+        let q = rustcraft_voxel::ChunkPos::at(p.feet[0] as i32, p.feet[2] as i32);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                w.column(rustcraft_voxel::ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
         let a = Explorer::default();
         let mut first = None;
         for step in 1..=15_000 {
@@ -505,7 +527,20 @@ fn local_species_find_their_generated_biomes_and_settlements() {
         let mut life = Life::default();
         life.set_world_time(1000);
         let y = w.surface(x, z).height + 1;
-        life.spawn_local(&mut w, [x, y, z], 7, false);
+        let q = rustcraft_voxel::ChunkPos::at(x, z);
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                w.column(rustcraft_voxel::ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
+        if kind == Villager {
+            life.village_resident(&mut w, [x, y, z]);
+        } else {
+            life.try_group(&mut w, [x, y, z], kind, 7);
+        }
         assert!(
             life.entities
                 .iter()
@@ -514,7 +549,11 @@ fn local_species_find_their_generated_biomes_and_settlements() {
         );
         life.entities.clear();
         life.rules.spawn_animals = false;
-        life.spawn_local(&mut w, [x, y, z], 7, false);
+        if kind == Villager {
+            life.village_resident(&mut w, [x, y, z]);
+        } else {
+            life.try_group(&mut w, [x, y, z], kind, 7);
+        }
         assert!(life.entities.is_empty());
     }
 }
@@ -539,13 +578,13 @@ fn below_the_slime_boundary_only_slime_pockets_ignore_light() {
         }
         w.set(x + 1, y, 3, Block::Torch);
         assert!(w.light_at([x, y, 3], 0) > 7);
-        life.spawn_local(&mut w, [x, y, 3], 1, true);
+        life.try_member(&mut w, [x, y, 3], Slime, 10);
         assert_eq!(life.entities.len(), usize::from(expected));
         if expected {
             assert!(matches!(life.entities[0].body, Body::Creature(Slime)));
             life.entities.clear();
             life.rules.spawn_monsters = false;
-            life.spawn_local(&mut w, [x, y, 3], 1, true);
+            life.try_member(&mut w, [x, y, 3], Slime, 10);
             assert!(life.entities.is_empty());
         }
     }

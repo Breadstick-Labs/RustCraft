@@ -97,10 +97,6 @@ impl Entity {
     }
 }
 
-pub(super) fn natural(roll: u64) -> bool {
-    mix(roll ^ 0xd463_1b49).is_multiple_of(20)
-}
-
 pub(super) fn infected(at: Point, roll: u64) -> Mob {
     Mob {
         infected: true,

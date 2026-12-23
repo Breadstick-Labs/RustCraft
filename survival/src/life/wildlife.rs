@@ -332,26 +332,9 @@ impl Life {
     }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.horse_steps.clear();
-        if !self.glow_squids.is_empty() && self.time.is_multiple_of(20) && !players.is_empty() {
+        self.retire_wildlife(w, players);
+        if !self.glow_squids.is_empty() && !players.is_empty() {
             self.retire_glow_squids(players);
-        }
-        if !self.swimmers.is_empty() && !players.is_empty() {
-            // Bucket releases are permanent. Remove only distant wild
-            // swimmers, leaving no loot or unowned behavior records.
-            self.entities.retain(|e| {
-                if self.swimmers.get(&e.id).is_some_and(|fish| fish.wild())
-                    && (!active(e.at, players)
-                        || self.time.is_multiple_of(20)
-                            && e.age > 600
-                            && mix(e.id ^ self.time.rotate_left(35)).is_multiple_of(40)
-                            && players.iter().all(|p| dist(p.feet, e.at) >= 40. * 40.))
-                {
-                    self.swimmers.remove(&e.id);
-                    self.brains.remove(&e.id);
-                    return false;
-                }
-                true
-            });
         }
         self.city_residents(w, players);
         self.shulker_bullets(w, players);
@@ -987,6 +970,7 @@ impl Life {
             .map(|e| e.id)
             .collect();
         self.flowers.prune(self.time, &living);
+        self.wild_since.retain(|id, _| living.contains(id));
         self.apiary.flight.retain(|id, _| living.contains(id));
         self.horses.retain(|id, _| living.contains(id));
         self.swimmers.retain(|id, _| living.contains(id));

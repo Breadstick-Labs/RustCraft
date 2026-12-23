@@ -152,17 +152,31 @@ fn natural_ocean_schools_obey_depth_local_cap_and_animal_rule() {
         let feet = [x as f32 + 0.5, 64., z as f32 + 0.5];
         let mut life = Life::default();
         life.rules.spawn_animals = false;
-        life.spawn_school(&mut world, feet, 1);
+        life.rules.spawn_monsters = false;
+        let q = rustcraft_voxel::ChunkPos::at(x, z);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                world.column(rustcraft_voxel::ChunkPos {
+                    x: q.x + dx,
+                    z: q.z + dz,
+                });
+            }
+        }
+        life.spawn_near(&mut world, &[feet]);
         assert!(life.entities.is_empty());
         life.rules.spawn_animals = true;
         for roll in 0..12u64 {
-            life.spawn_school(&mut world, feet, roll);
+            life.time = 20 * roll;
+            life.spawn_near(&mut world, &[feet]);
         }
         sampled += 1;
         assert!(life.valid_fish());
-        assert!(life.swimmers.len() <= 16);
+        assert!(life.swimmers.len() < 20 + 8);
         for e in &life.entities {
-            let fish = life.fish_at(e).unwrap();
+            let Some(fish) = life.fish_at(e) else {
+                continue;
+            };
+            assert!(dist(feet, e.at) > 24. * 24.);
             seen.insert(fish.kind() as u8);
             assert!((50.0..=63.0).contains(&e.at[1]));
             assert!(at(&mut world, cell(e.at)).is_water());

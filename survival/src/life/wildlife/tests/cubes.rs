@@ -211,7 +211,7 @@ fn wild_frogs_need_light_and_habitat_and_keep_their_coats() {
         }
         let p = [x, y + 1, z];
         life.rules.spawn_animals = false;
-        life.spawn_local(&mut w, p, 5, false);
+        life.try_group(&mut w, p, Frog, 5);
         assert!(life.entities.is_empty());
         life.rules.spawn_animals = true;
         for i in x - 6..=x + 6 {
@@ -219,7 +219,7 @@ fn wild_frogs_need_light_and_habitat_and_keep_their_coats() {
                 w.set(i, y + 10, j, Block::Stone);
             }
         }
-        life.spawn_local(&mut w, p, 5, false);
+        life.try_group(&mut w, p, Frog, 5);
         assert!(life.entities.is_empty());
         for i in x - 6..=x + 6 {
             for j in z - 6..=z + 6 {
@@ -227,10 +227,10 @@ fn wild_frogs_need_light_and_habitat_and_keep_their_coats() {
             }
         }
         w.set(x, y, z, Block::Stone);
-        life.spawn_local(&mut w, p, 5, false);
+        life.try_group(&mut w, p, Frog, 5);
         assert!(life.entities.is_empty());
         w.set(x, y, z, ground);
-        life.spawn_local(&mut w, p, 5, false);
+        life.try_group(&mut w, p, Frog, 5);
         assert!((2..=5).contains(&life.entities.len()), "{biome:?}");
         for e in resume(&life).entities {
             assert!(matches!(e.body, Body::Creature(Frog)));
