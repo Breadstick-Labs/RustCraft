@@ -436,7 +436,8 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308)
+    let standard_pitch = block.is_head()
+        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -673,7 +674,7 @@ mod tests {
                 let expected = match block.launch_id() {
                     244..=246 => &brick,
                     247 => &wood,
-                    248 | 249 => &stone,
+                    248 | 249 | 4320..=4326 => &stone,
                     _ => continue,
                 };
                 assert!(&play(block) == expected, "{block:?}");

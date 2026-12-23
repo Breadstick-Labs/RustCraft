@@ -84,6 +84,7 @@ pub(crate) fn append(
     view: &Appearance,
     ornate: bool,
     moving: bool,
+    tick: u64,
 ) {
     let base = if view.tack.saddle.is_some() {
         seat(ornate)
@@ -117,7 +118,7 @@ pub(crate) fn append(
         swing: peer.swing,
     };
     let start = out.len();
-    append_explorer(out, &local, layer, 0., 0., true);
+    append_explorer(out, &local, layer, 0., 0., true, moving.then_some(tick));
     for v in &mut out[start..] {
         v.pos = (waist + lean * (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT))).to_array();
     }

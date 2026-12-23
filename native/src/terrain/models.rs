@@ -266,11 +266,13 @@ pub(super) fn append(
                         continue;
                     }
                 }
-                if plane == if positive { 16 } else { 0 } {
+                // A rotated carving and its hinged parts may expose any face.
+                if !block.is_head() && plane == if positive { 16 } else { 0 } {
                     let neighbor = read(outside);
                     // Cutout materials retain the surface behind their holes.
                     if visibility::solid(neighbor)
                         || partial_block(neighbor)
+                            && !neighbor.is_head()
                             && (neighbor == block
                                 || matches!(block.launch_id(), 101 | 226)
                                     && matches!(neighbor.launch_id(), 101 | 226)
@@ -298,7 +300,8 @@ pub(super) fn append(
                     {
                         continue;
                     }
-                } else if !(block.launch_id() == 4288 && axis != 1)
+                } else if !block.is_head()
+                    && !(block.launch_id() == 4288 && axis != 1)
                     && covered(part, parts, axis, positive, plane)
                 {
                     continue;
@@ -312,7 +315,10 @@ pub(super) fn append(
                 let face = part_face(material, part, axis, positive);
                 let tile = part_tile(material, part, face);
                 let facing = positive != inward;
-                let rgb = color(material, axis, facing);
+                let mut rgb = color(material, axis, facing);
+                if let Some(head) = block.head() {
+                    rgb = super::heads::tint(head, part, rgb);
+                }
                 let order = if facing { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                 let shade = if inward || pressed { 2 } else { 0 };
                 for i in order {

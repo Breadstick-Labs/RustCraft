@@ -432,6 +432,35 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     let tile = (material & 511u) | ((material & 512u) << 9u)
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
+    // Preserve local axes for texture projection. A carving's unposed
+    // mesh fits strictly inside the XZ cell, even at the tips of the ears.
+    let carving = out.tile & TILE_MASK;
+    if carving >= 3209u && carving < 3244u {
+        var p = fract(pos) * 16. - vec3(8., 0., 8.);
+        let turn = f32(rgba.r & 15u) * 0.3926990817;
+        let flags = rgba.g & 15u;
+        let joint = flags >> 2u;
+        let tick = select(0., camera.realm.y * 24000., (flags & 2u) != 0u);
+        if joint == 1u {
+            let angle = 0.22 * (1. - cos(tick * 0.62831853));
+            let arm = p.yz - vec2(3., 3.);
+            p = vec3(p.x, vec2(3., 3.) + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle));
+        } else if joint >= 2u {
+            let side = select(-1., 1., joint == 3u);
+            let phase = tick * select(0.62831853, 0.78539816, joint == 3u);
+            let angle = side * (0.32 - 0.47 * (1. - cos(phase)));
+            let pivot = vec2(side * 5., 5.);
+            let arm = p.xy - pivot;
+            p = vec3(pivot + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle), p.z);
+        }
+        if (flags & 1u) != 0u {
+            p.y += 4.;
+            p.z -= select(4., 3., carving >= 3214u && carving < 3219u);
+        }
+        let xz_rotated = p.xz * cos(turn) + vec2(-p.z, p.x) * sin(turn);
+        let posed = vec3(xz_rotated.x + 8., p.y, xz_rotated.y + 8.);
+        out.clip = project_world(floor(pos) + posed / 16.);
+    }
     // The two strips hang from one fixed rail. Share the displacement
     // along the fold, including when viewed from the back. Cloth faces
     // carry their horizontal normal in RG, unlike the timber beside them.
@@ -707,7 +736,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3209u);
+        || (tile >= 1929u && tile < 3257u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -879,7 +908,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3209u {
+    } else if tile >= 1929u && tile < 3257u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

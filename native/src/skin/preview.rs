@@ -72,6 +72,15 @@ impl Wardrobe {
         for v in &mut model {
             v.pos = (tilt * Vec3::from(v.pos)).to_array();
         }
+        // Fit tall horn tips above the ranger while keeping the feet
+        // and held item aligned with the rest of the portrait.
+        let projected_height = if armor[0] == 4321 {
+            2.46
+        } else if matches!(armor[0], 4320..=4326) {
+            2.2
+        } else {
+            2.1
+        };
         let mut faces: Vec<_> = model
             .as_chunks::<6>()
             .0
@@ -88,6 +97,19 @@ impl Wardrobe {
         let block = held
             .and_then(crate::item_art::model_block)
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
+        let worn = rustcraft_voxel::Block::from_launch_id(armor[0])
+            .filter(|b| b.is_head())
+            .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
+        let material_block = |face: &[crate::terrain::Vertex; 6]| {
+            let tile = crate::terrain::tile_index(face[0].tile);
+            if crate::textures::heads::index(tile)
+                .is_some_and(|slot| 4320 + slot as u16 / 5 == armor[0])
+            {
+                worn.as_ref()
+            } else {
+                block.as_ref()
+            }
+        };
         let sprites = crate::item_art::sprite_texture(ui.ctx()).id();
         let texture =
             |face: &[crate::terrain::Vertex; 6]| match crate::terrain::tile_index(face[0].tile) {
@@ -110,7 +132,7 @@ impl Wardrobe {
                     || crate::textures::finishes::index(tile).is_some()
                     || crate::terrain::stonecutter::index(tile).is_some() =>
                 {
-                    block.as_ref().map(|b| b.texture)
+                    material_block(face).map(|b| b.texture)
                 }
                 _ => None,
             };
@@ -120,15 +142,15 @@ impl Wardrobe {
             for face in run {
                 let points = [0, 5, 2, 1].map(|i| {
                     let [x, y, _] = face[i].pos;
-                    r.center() - egui::vec2(x, y) * (r.height() / 2.1)
+                    r.center() - egui::vec2(x, y) * (r.height() / projected_height)
                 });
-                if let Some(block) = &block
+                if let Some(block) = material_block(face)
                     && material == Some(block.texture)
                 {
                     // Miniature UVs in the terrain shader start at bottom left.
                     let [bl, tl, tr, br] = points;
                     let side = block.face(face[0].tile);
-                    let shade = [220, 255, 155, 220][side];
+                    let shade = [220, 255, 155, 220, 155][side];
                     let uv = block.uv(side, 0., 0., 16., 16.);
                     if let Some(stack) =
                         held.filter(|s| s.meta != 0 && (4257..=4272).contains(&s.id))

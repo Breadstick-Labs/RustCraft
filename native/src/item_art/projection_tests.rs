@@ -631,8 +631,20 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
 fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
     let mut seen = std::collections::BTreeMap::new();
     let mut panel_aliases = 0;
+    let mut head_aliases = 0;
+    let mut reserved = std::collections::BTreeSet::new();
     for &b in Block::ALL {
-        for face in 0..3 {
+        if let Some(head) = b.head()
+            && b == head.base
+        {
+            // Keep subsequent materials at their original addresses. A
+            // carving uses five adjacent slots in its forty pose triplets.
+            let start = (FIRST_SIGN + SIGN_GROUPS + panel_slot(b as usize) - AFTER_SIGNS) * 3 + 16;
+            let faces = icon_tile(b, 0)..icon_tile(b, 0) + 5;
+            assert!(faces.start >= start && faces.end <= start + 40 * 3);
+            reserved.extend((start..start + 40 * 3).filter(|i| !faces.contains(i)));
+        }
+        for face in 0..if b.is_head() { 5 } else { 3 } {
             let tile = icon_tile(b, face);
             if (b as usize) < Block::IronChain as usize {
                 assert_eq!(tile, b as usize * 3 + face);
@@ -654,6 +666,15 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                         "{a:?} {b:?} {face}"
                     );
                     panel_aliases += 1;
+                } else if let (Some(first), Some(next)) = (a.head(), b.head()) {
+                    assert_ne!(first, next);
+                    assert_eq!(first.base, next.base);
+                    assert_eq!(
+                        crate::terrain::face_tile(a, face as u32),
+                        crate::terrain::face_tile(b, face as u32),
+                        "{a:?} {b:?} {face}"
+                    );
+                    head_aliases += 1;
                 } else {
                     assert!(a.is_inscription_addition() && a.is_sign());
                     assert!(b.is_inscription_addition() && b.is_sign());
@@ -685,8 +706,14 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
     }
     // Three faces per duplicate. Doors have two copies, hatches four.
     assert_eq!(panel_aliases, 3 * (256 + 3 * 128));
-    assert_eq!(seen.len(), ICON_TILES);
-    assert!(seen.keys().copied().eq(0..ICON_TILES));
+    assert_eq!(head_aliases, 7 * 39 * 5);
+    assert_eq!(reserved.len(), 7 * (40 * 3 - 5));
+    assert_eq!(seen.len() + reserved.len(), ICON_TILES);
+    assert!(
+        seen.keys()
+            .copied()
+            .eq((0..ICON_TILES).filter(|i| !reserved.contains(i)))
+    );
     let custom = image::RgbaImage::from_fn(256, 384, |x, y| {
         image::Rgba([
             (x % 16) as u8,

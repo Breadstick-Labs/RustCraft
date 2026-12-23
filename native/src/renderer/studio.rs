@@ -718,6 +718,9 @@ impl Exhibit {
                 let turn = block.workshop_pose().unwrap().1;
                 Some([[0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]][usize::from(turn)])
             }
+            4320..=4326 => block.head().filter(|h| h.wall).map(|h| {
+                [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][usize::from(h.rotation / 4)]
+            }),
             75 | 76 | 247 | 4304 => block.support(),
             _ if block.banner().is_some_and(|b| b.wall) => block.support(),
             _ => None,
@@ -1046,8 +1049,9 @@ impl Stage {
 
 fn explorer(stack: Stack, controls: Controls) -> Peer {
     let mut armor = [0; 4];
-    let wearable = stack.id == 4256 || item_art::armor_tile(stack.id).is_some();
-    if matches!(stack.id, 4256 | rustcraft_survival::alchemy::SHELL) {
+    let trophy = Block::from_launch_id(stack.id).is_some_and(Block::is_head);
+    let wearable = trophy || stack.id == 4256 || item_art::armor_tile(stack.id).is_some();
+    if trophy || matches!(stack.id, 4256 | rustcraft_survival::alchemy::SHELL) {
         armor[0] = stack.id;
     } else if wearable {
         let slot = u16::from(
@@ -1134,6 +1138,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
     let (mut focus, distance, mut yaw, mut pitch) = match view {
         View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
         View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),
+        View::Explorer if block.is_some_and(|b| b.launch_id() == 4321) => {
+            (FEET + Vec3::Y, 3.65, 2.65, 0.14)
+        }
         View::Explorer => (FEET + Vec3::Y * 0.92, 3.5, 2.65, 0.14),
         View::Hand => (FEET + Vec3::Y * 1.32, 1., 0., 0.3),
     };
@@ -1146,6 +1153,21 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         if b.is_chest() {
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
+        }
+        if let Some(head) = b.head() {
+            pitch = 0.27;
+            distance = if matches!(b.launch_id(), 4321 | 4322) {
+                1.84
+            } else {
+                1.45
+            };
+            if head.wall {
+                let angle = -(head.rotation as f32) * std::f32::consts::TAU / 16.;
+                yaw += angle;
+                focus -= Quat::from_rotation_y(angle) * Vec3::Z * 0.20;
+            } else {
+                focus.y -= if b.launch_id() == 4321 { 0.13 } else { 0.21 };
+            }
         }
         if let Some((_, large)) = b.shelf() {
             let [x, _, z] = b.support().unwrap();

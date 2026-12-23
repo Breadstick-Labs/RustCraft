@@ -7,6 +7,7 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
+        4320..=4326 => super::heads::parts(block),
         50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],
             [_, 4, 12] => &WALL_TORCHES[1],
@@ -414,6 +415,8 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
                 2
             }
         }
+        // The exposed jaw lining should not repeat the nostrils above it.
+        4321 if part.min == [5, 2, 11] && axis == 1 => 4,
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),

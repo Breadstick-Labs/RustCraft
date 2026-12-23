@@ -125,6 +125,15 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if block.is_head() {
+        return match (axis, positive) {
+            (2, true) => 0,
+            (1, true) => 1,
+            (2, false) => 3,
+            (1, false) => 4,
+            _ => 2,
+        };
+    }
     if let Some((face, _, _)) = block.vault_state() {
         if axis == 1 {
             return if positive { 1 } else { 3 };
@@ -307,6 +316,9 @@ fn slab_surface(block: Block) -> Block {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if block.is_head() {
+        return pack_tile(crate::textures::heads::selector(block.launch_id(), face));
+    }
     // Selectors depend only on the material state and face. Packs and looks
     // replace pixels in those slots. Rotated beams and glaze use slot three.
     use std::sync::OnceLock;
@@ -491,6 +503,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_head() {
+        return crate::textures::heads::source(block.launch_id(), face);
+    }
     if matches!(block.launch_id(), 4317..=4319) {
         return crate::textures::relic::source(block.launch_id());
     }
@@ -734,6 +749,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.is_head() => {
+            crate::textures::heads::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
         b if b.is_banner() => {
             FLEECE[usize::from(b.banner().unwrap().color)].map(|v| f32::from(v) / 255.)
         }
@@ -1153,7 +1171,8 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 pub(crate) const fn partial_block(b: Block) -> bool {
-    b.is_aquatic_plant()
+    b.is_head()
+        || b.is_aquatic_plant()
         || b.is_upper_slab()
         || b.stair().is_some()
         || b.is_wall()
@@ -1202,6 +1221,7 @@ pub(crate) mod brewing;
 pub(crate) mod candles;
 pub(crate) mod chests;
 mod details;
+pub(crate) mod heads;
 pub(crate) mod hearth;
 mod lush;
 mod meadow;

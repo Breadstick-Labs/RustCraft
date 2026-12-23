@@ -201,7 +201,19 @@ impl Actors {
         for (i, (peer, &layer)) in frame.peers.iter().zip(layers).enumerate() {
             let (last, stride) = self.capture.poses[i];
             let start = vertices.len();
-            avatars::append_peer(&mut vertices, peer, layer, stride);
+            if peer.gesture.bed.is_none() && last != peer.feet {
+                avatars::append_explorer(
+                    &mut vertices,
+                    peer,
+                    layer,
+                    stride,
+                    peer.yaw,
+                    false,
+                    Some(frame.tick),
+                );
+            } else {
+                avatars::append_peer(&mut vertices, peer, layer, stride);
+            }
             if let Some((head, _)) = peer.gesture.bed {
                 columns.illuminate(&mut vertices[start..], head.map(|v| v as f32 + 0.5));
             } else {

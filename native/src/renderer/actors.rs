@@ -701,13 +701,34 @@ impl Actors {
                 .and_then(|h| h.animals.iter().find(|m| m.rider == Some(passenger)));
             if let Some(view) = horse {
                 gait.look = Default::default();
-                avatars::rider::append(vertices, peer, layer, view, self.ornate, moving);
-            } else if staged || peer.gesture.bed.is_some() {
+                avatars::rider::append(
+                    vertices,
+                    peer,
+                    layer,
+                    view,
+                    self.ornate,
+                    moving,
+                    frame.tick,
+                );
+            } else if peer.gesture.bed.is_some() {
                 gait.look = Default::default();
                 avatars::append_peer(vertices, peer, layer, stride);
             } else {
-                let body = gait.look.sample(peer, moving, frame.tick);
-                avatars::append_standing(vertices, peer, layer, stride, body);
+                let body = if staged {
+                    gait.look = Default::default();
+                    peer.yaw
+                } else {
+                    gait.look.sample(peer, moving, frame.tick)
+                };
+                avatars::append_explorer(
+                    vertices,
+                    peer,
+                    layer,
+                    stride,
+                    body,
+                    false,
+                    (moving && last != peer.feet).then_some(frame.tick),
+                );
             }
             if let Some((head, _)) = peer.gesture.bed {
                 // This pose is already fixed to a world cell. A walking

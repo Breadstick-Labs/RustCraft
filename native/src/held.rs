@@ -280,6 +280,11 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        if self.stack.is_some_and(|s| matches!(s.id, 4320..=4326)) {
+            // Lift the face above the wrist. The horns and ears reach
+            // well beyond the common eight-unit selection box.
+            pose = Pose::new([14.2, -10.1, -24.], [0.01, -0.35, -0.08], 0.83);
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4309..=4316)) {
             // Lift the head and the moving arms clear of the screen edge.
             // A shallower yaw exposes both eyes and the projecting nose.
@@ -857,6 +862,23 @@ mod tests {
                     lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
                     "{name} at {aspect}: {lo:?}..{hi:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn trophy_grips_show_the_face_in_portrait_and_landscape() {
+        for id in 4320..=4326 {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(Stack::one(id)), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.85 && hi.x < 1.0,
+                    "{id} {aspect} {lo:?} {hi:?}"
+                );
+                assert!(mesh.iter().all(|v| {
+                    crate::textures::heads::index(crate::terrain::tile_index(v.tile)).is_some()
+                }));
             }
         }
     }

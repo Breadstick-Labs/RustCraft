@@ -63,18 +63,19 @@ pub(crate) fn append_standing(
     stride: f32,
     body_yaw: f32,
 ) {
-    append_explorer(vertices, p, layer, stride, body_yaw, false);
+    append_explorer(vertices, p, layer, stride, body_yaw, false, None);
 }
 
 // Reuse the same skin, active arms, gestures and equipment while riding.
 // The seated rig supplies the folded legs and each hand left on the reins.
-fn append_explorer(
+pub(crate) fn append_explorer(
     vertices: &mut Vec<Vertex>,
     p: &Peer,
     layer: u32,
     stride: f32,
     body_yaw: f32,
     seated: bool,
+    walk_tick: Option<u64>,
 ) {
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
@@ -83,9 +84,17 @@ fn append_explorer(
     let (hand, left) = crate::held::arm_angles(p, stride);
     let neck = Vec3::Y * (24. - crouch);
     let nod = glam::Quat::from_rotation_x(p.pitch);
-    skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], |v| {
-        Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
-    });
+    if let Some(block) = rustcraft_voxel::Block::from_launch_id(p.armor[0]).filter(|b| b.is_head())
+    {
+        crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
+            let local = (v - Vec3::new(8., 0., 8.)) * Vec3::new(-1.15, 1.15, -1.15);
+            Vec3::from(p.feet) + head * (neck + nod * local) * scale
+        });
+    } else {
+        skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], |v| {
+            Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
+        });
+    }
     for (center, size, origin, outer, pivot, angle) in [
         ([0., 18., 0.], [8., 12., 4.], [16, 16], [16, 32], 18., 0.),
         ([6., 18., 0.], [4., 12., 4.], [40, 16], [40, 32], 23., hand),
@@ -300,6 +309,18 @@ pub(crate) fn miniature_block(
         scale
     };
     let turn = glam::Quat::from_rotation_y(-yaw);
+    if b.is_head() {
+        let scale = scale
+            * if matches!(b.launch_id(), 4321 | 4322) {
+                1.15
+            } else {
+                1.65
+            };
+        crate::terrain::heads::portable(out, b, None, |v| {
+            Vec3::from(at) + turn * (v - center) * scale
+        });
+        return;
+    }
     if b.campfire_lit() {
         crate::terrain::hearth::miniature(out, b, at, turn, scale);
     }

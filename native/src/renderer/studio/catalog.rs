@@ -111,7 +111,7 @@ impl Tiles {
                     }
                 })
                 .filter(|&b| {
-                    crate::machine_art::special(b)
+                    b.is_head() || crate::machine_art::special(b)
                         || b.is_banner()
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
@@ -142,6 +142,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4284..=4287) => "textures::sensors",
                     b if matches!(b.launch_id(), 4288..=4290) => "textures::village",
                     b if matches!(b.launch_id(), 4301..=4304) => "textures::wild_growth",
+                    b if b.is_head() => "textures::heads",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -200,6 +201,7 @@ impl Tiles {
                 4317 => Some(["Side", "Crown", "Socket"]),
                 4318 => Some(["Bars", "Hatch", "Base"]),
                 4319 => Some(["Lock", "Hatch", "Bars"]),
+                4320..=4326 => Some(["Face", "Crown", "Temple"]),
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
@@ -381,6 +383,7 @@ impl State {
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
+            || self.block.is_head()
             || self.block.is_sign()
             || self.block.is_banner()
             || self.block.chain_axis().is_some()
@@ -560,7 +563,16 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if let Some((turn, ominous, phase)) = block.vault_state() {
+                if let Some(head) = block.head() {
+                    let turn = [
+                        "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
+                        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                    ][usize::from(head.rotation)];
+                    let mount = if head.wall { "Wall" } else { "Floor" };
+                    let power = if head.powered { "Powered" } else { "Idle" };
+                    caption.push_str(&format!("  {mount} {turn} {power}"));
+                    search.push_str(&format!(" {mount} {turn} {power}").to_lowercase());
+                } else if let Some((turn, ominous, phase)) = block.vault_state() {
                     let face = ["North", "East", "South", "West"][turn as usize];
                     let kind = if ominous { "Ominous " } else { "" };
                     let state = ["Inactive", "Active", "Unlocking", "Ejecting"][phase as usize];
@@ -724,7 +736,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else if !matches!(block.launch_id(), 4275 | 4318 | 4319) {
+                } else if !matches!(block.launch_id(), 4275 | 4318 | 4319 | 4320..=4326) {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }
@@ -1683,6 +1695,28 @@ mod tests {
     }
 
     #[test]
+    fn trophy_poses_share_one_wearable_item_per_carving() {
+        let items = items();
+        let states = states(&items);
+        let mut seen = std::collections::HashSet::new();
+        for row in states.iter().filter(|e| e.block.is_head()) {
+            let stack = Stack::one(row.block.launch_id());
+            let item = &items[row.item.unwrap()];
+            assert_eq!(item.stack, stack);
+            assert_eq!(item.placed(), Some(row.block.head().unwrap().base));
+            assert_eq!(row.list_name(&items), &item.name);
+            assert_eq!(row.tiles.procedural, Some("textures::heads"));
+            assert!(row.caption.contains(if row.block.head().unwrap().wall {
+                "Wall"
+            } else {
+                "Floor"
+            }));
+            assert!(seen.insert((stack.id, row.caption.split_once(' ').unwrap().1)));
+        }
+        assert_eq!(seen.len(), 280);
+    }
+
+    #[test]
     fn pots_list_their_contents_while_preserving_the_vessel_key() {
         let rows = items();
         let poses = states(&rows);
@@ -2029,6 +2063,9 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::pale::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources));
                 assert_eq!(tiles.procedural, Some("textures::pale"));
+            } else if block.is_head() {
+                assert_eq!(tiles.procedural, Some("textures::heads"));
+                assert_eq!(tiles.roles, Some(["Face", "Crown", "Temple"]));
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));

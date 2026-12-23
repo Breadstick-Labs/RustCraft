@@ -26,6 +26,7 @@ pub(crate) mod geodes;
 mod geology;
 pub(crate) mod glaze;
 mod grove;
+pub(crate) mod heads;
 pub(crate) mod hearth;
 pub(crate) mod hopper;
 pub(crate) mod joinery;

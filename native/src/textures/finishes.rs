@@ -2,8 +2,8 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, crafts, currents, effigy, fixtures, forge, frost, geodes,
-    hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism, purpur, relic,
-    sensors, staves, straw, sulfur, village, volcanic, wild_growth,
+    heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism, purpur,
+    relic, sensors, staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -40,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(heads::TOP == relic::TOP + relic::HEIGHT);
+    assert!(heads::FIRST == relic::FIRST + relic::HEIGHT);
     assert!(relic::TOP == effigy::TOP + effigy::HEIGHT);
     assert!(relic::FIRST == effigy::FIRST + effigy::HEIGHT);
     assert!(effigy::TOP == pale::TOP + pale::HEIGHT);
@@ -64,9 +66,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = relic::TOP + relic::HEIGHT;
+pub(crate) const END: u32 = heads::TOP + heads::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 28] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 29] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -96,6 +98,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 28] {
         (pale::TOP, pale::sheet(pack)),
         (effigy::TOP, effigy::sheet(pack)),
         (relic::TOP, relic::sheet(pack)),
+        (heads::TOP, heads::sheet(pack)),
     ]
 }
 
@@ -129,6 +132,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| pale::index(tile).map(|slot| (25, slot)))
         .or_else(|| effigy::index(tile).map(|slot| (26, slot)))
         .or_else(|| relic::index(tile).map(|slot| (27, slot)))
+        .or_else(|| heads::index(tile).map(|slot| (28, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

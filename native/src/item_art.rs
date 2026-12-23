@@ -27,7 +27,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         4233 => return Stack::one(51),
         _ => {}
     }
-    if block.bee_home() || block.is_banner() || block.loom_turn().is_some() {
+    if block.bee_home() || block.is_head() || block.is_banner() || block.loom_turn().is_some() {
         return Stack::one(id);
     }
     if (rustcraft_survival::item(id).is_none()
@@ -159,6 +159,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         return block_color(host.launch_id(), host.variant().into());
     }
     match id {
+        4320..=4326 => crate::textures::heads::pigment(id),
         2 | 6 | 18 | 31 | 59 | 81 | 83 | 103..=106 | 111 => [89, 145, 69],
         3 | 17 | 25 | 54 | 58 | 60 | 64 | 72 | 84 | 85 | 96 | 107 => WOOD,
         5 if matches!(meta, 1..=11) => {
@@ -331,6 +332,18 @@ fn icon_texel(tile: u32, x: u32, y: u32) -> (u32, u32) {
 }
 
 fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
+    // A worn carving can expose its nape and underside. Borrow two
+    // slots from the next identical pose and keep all five on one page.
+    if let Some(head) = block.head() {
+        let first =
+            (FIRST_SIGN + SIGN_GROUPS + panel_slot(head.base as usize) - AFTER_SIGNS) * 3 + 16;
+        let shift = if icon_address(first).0 == icon_address(first + 4).0 {
+            0
+        } else {
+            3
+        };
+        return first + shift + face;
+    }
     if face == 3 && block.timber_axis() == Some(2) {
         // The fourth face of a Z beam is the upright block's bark.
         block.attached([0, 1, 0]).unwrap() as usize * 3
@@ -445,6 +458,12 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
                 continue;
             }
         }
+        if let Some(head) = block.head()
+            && block != head.base
+        {
+            visible[id] = visible[head.base as usize];
+            continue;
+        }
         let canonical = panel_source(id);
         if canonical != id {
             visible[id] = visible[canonical];
@@ -465,7 +484,14 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
             matches!(block.launch_id(), 35 | 147 | 148 | 171)
                 .then(|| block_color(block.launch_id(), block.variant().into()))
         };
-        for face in 0..if four_faces { 4 } else { 3 } {
+        let count = if block.is_head() {
+            5
+        } else if four_faces {
+            4
+        } else {
+            3
+        };
+        for face in 0..count {
             let packed = crate::terrain::face_tile(block, face);
             // Cropping a paired flower to its lower cell hides the blossom.
             let tile = block
@@ -651,6 +677,11 @@ impl BlockIcon {
         if let Some((_, turn)) = crate::textures::glaze::decode(tile) {
             return turn as usize;
         }
+        if self.block.is_head()
+            && let Some(slot) = crate::textures::heads::index(tile)
+        {
+            return (slot % 5) as usize;
+        }
         (0..if self.block.timber_axis() == Some(2) || matches!(self.block.launch_id(), 4291..=4293)
         {
             4
@@ -662,7 +693,7 @@ impl BlockIcon {
     }
 
     pub fn uv(&self, face: usize, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        let tile = if face < 3 {
+        let tile = if face < 3 || self.block.is_head() {
             self.first + face as u32
         } else {
             // Fourth faces can be noncontiguous within this page.
@@ -702,6 +733,9 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         4284 | 4285 => egui::vec2((x - z) * 0.46, (x + z) * 0.26 - y * 0.62),
         4288 => egui::vec2(x * 0.71 - z * 0.36, x * 0.12 + z * 0.27 - y * 0.71),
         4289 => egui::vec2((x - z) * 0.46, (x + z) * 0.24 - y * 0.46),
+        4321 => egui::vec2(x * 0.94 - z * 0.6, x * 0.17 + z * 0.26 - y * 0.94),
+        4322 => egui::vec2(x * 0.81 - z * 0.46, x * 0.16 + z * 0.28 - y * 1.1),
+        4320 | 4323..=4326 => egui::vec2(x * 1.26 - z * 0.56, x * 0.18 + z * 0.32 - y * 1.29),
         // Separate the rails from the post, and retain the egg's taper.
         85 | 107 => egui::vec2(x * 0.40 - z * 0.72, (x + z) * 0.23 - y * 0.65),
         113 | 150 | 166 | 173 | 177 => {
@@ -1543,6 +1577,40 @@ fn ore_inventory_and_world_share_all_27_faces_in_both_looks() {
             }
         }
         assert_eq!(seen, [true; 27]);
+    }
+}
+
+#[test]
+fn trophy_portraits_share_all_five_projected_faces_with_the_world() {
+    use crate::textures::{Look, heads};
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let pixels = heads::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        for &b in rustcraft_voxel::Block::ALL.iter().filter(|b| b.is_head()) {
+            assert!(visible[b as usize]);
+            let icon = BlockIcon::for_test(b);
+            let first = icon_tile(b.head().unwrap().base, 0);
+            for face in 0..5 {
+                let tile = crate::terrain::face_tile(b, face);
+                assert_eq!(icon.face(tile), face as usize);
+                let dest = icon_tile(b, face as usize);
+                assert_eq!(dest, first + face as usize);
+                assert_eq!(icon_address(dest).0, icon_address(first).0);
+                if b != b.head().unwrap().base {
+                    continue;
+                }
+                let slot = heads::index(crate::terrain::tile_index(tile)).unwrap();
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&pages, dest as u32, x, y),
+                            pixels[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 
