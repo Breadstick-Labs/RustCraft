@@ -561,6 +561,7 @@ impl Life {
             Feedback::Fed
         };
         if matches!(note, Feedback::Healed | Feedback::Grew | Feedback::Fed) {
+            self.affection.insert(id, self.time + 16);
             consume(&mut a.pack.items.belt[slot]);
             a.journal.use_item(held);
         }
@@ -661,6 +662,7 @@ impl Life {
                     self.environment.owner.insert(id, a.owner);
                     self.environment.angry.remove(&id);
                     self.brains.remove(&id);
+                    self.affection.insert(id, self.time + 24);
                     a.interaction.tell(Feedback::Tamed, self.time);
                 } else {
                     a.interaction.tell(Feedback::Taming, self.time);

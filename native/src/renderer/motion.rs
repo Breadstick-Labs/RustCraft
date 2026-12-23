@@ -81,6 +81,28 @@ pub(super) struct Instance {
 }
 
 impl Instance {
+    // Bits 14..=23 are free outside horse motion. Keep bit 13 intact
+    // for glow squid. The pose is per instance, never a mesh cache key.
+    pub fn react(&mut self, e: &Entity) {
+        use rustcraft_survival::life::{Creature, MobSignal::*};
+        if let Some(yaw) = e.aim_yaw() {
+            self.facing = [yaw.sin(), yaw.cos()];
+        }
+        let (mode, n): (u32, u8) = match e.mob_signal() {
+            Fuse(n) => (1, n),
+            Strike(n) if matches!(e.body, Body::Creature(Creature::Skeleton)) => (5, n),
+            Strike(n) => (2, n),
+            Draw(n) => (3, n),
+            Defeat(n) => (4, n),
+            Flee => {
+                self.stride *= 1.45;
+                return;
+            }
+            _ => return,
+        };
+        self.lighting |= mode << 14 | u32::from(n) << 17;
+    }
+
     /// A condition changes the displayed pose, never the movement heading
     /// saved for the following tick.
     pub fn turn(&mut self, radians: f32) {
@@ -247,8 +269,10 @@ impl Motion {
             heading = Vec2::from_angle(angle).rotate(heading).normalize_or_zero();
             phase = (phase + distance * 6.) % std::f32::consts::TAU;
         }
-        let flash_until = if health < last.health {
-            time.saturating_add(4)
+        let flash_until = if warp || last.flash_until > time.saturating_add(8) {
+            0
+        } else if health < last.health {
+            time.saturating_add(8)
         } else {
             last.flash_until
         };

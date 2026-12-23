@@ -330,3 +330,113 @@ fn glow_squid_invisibility_hides_the_body_but_leaves_crystals_and_ink() -> Resul
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn mob_combat_frames_in_both_packs() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let mut world = rustcraft_voxel::World::new(151);
+    for x in 4..13 {
+        for z in 4..15 {
+            world.set(x, Y - 1, z, Block::Stone);
+            for y in Y..=Y + 3 {
+                world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    let feet = FEET.to_array();
+    let mut live = Life::default();
+    live.entity(feet, Body::Creature(Creature::Creeper), 20);
+    for _ in 0..26 {
+        live.tick(&mut world, &[(FEET + Vec3::Z * 2.).to_array()]);
+    }
+    let primed = live.visible(feet).remove(0);
+    assert_eq!(
+        primed.mob_signal(),
+        rustcraft_survival::life::MobSignal::Fuse(26)
+    );
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for (i, kind) in [
+            Creature::Creeper,
+            Creature::Creeper,
+            Creature::Spider,
+            Creature::Zombie,
+            Creature::Skeleton,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut l = Life::default();
+            l.entity(feet, Body::Creature(kind), 20);
+            if i == 1 {
+                l.entities[0].body = Body::ChargedCreeper;
+            }
+            stage.gpu.actors.clear();
+            l.time = 100 + i as u64 * 40;
+            let _ = actors(&mut stage, &l, None, 4.)?;
+            let normal = actors(&mut stage, &l, None, 4.)?;
+            let name = format!("{}-{i}-{kind:?}", look.name());
+            capture(&name, &normal)?;
+            if kind == Creature::Creeper {
+                let body = l.entities[0].body;
+                l.entities[0] = primed.clone();
+                l.entities[0].body = body;
+                l.time += 1;
+                let warning = actors(&mut stage, &l, None, 4.)?;
+                assert!(changed(&normal, &warning) > 100);
+                capture(&format!("{name}-fuse"), &warning)?;
+            } else {
+                use rustcraft_survival::life::{Explorer, MobSignal};
+                let mut scene = Life::default();
+                scene.set_world_time(15_000);
+                scene.rules.spawn_animals = false;
+                scene.rules.spawn_monsters = false;
+                scene.entity(feet, Body::Creature(kind), 20);
+                let mut actor = Explorer::default();
+                let target =
+                    (FEET + Vec3::Z * if kind == Creature::Skeleton { 5. } else { 1. }).to_array();
+                let mut struck = false;
+                let mut drawn_frame = None;
+                for _ in 0..60 {
+                    scene.tick(&mut world, &[target]);
+                    scene.tick_actor(&mut world, &mut actor, target, false);
+                    let mut pose = scene.visible(feet).remove(0);
+                    let label = match pose.mob_signal() {
+                        MobSignal::Strike(2) => {
+                            struck = true;
+                            "strike"
+                        }
+                        MobSignal::Draw(12) => "draw",
+                        _ => continue,
+                    };
+                    // Center the subject so movement alone cannot pass the comparison.
+                    pose.at = feet;
+                    l.entities[0] = pose;
+                    l.time += 1;
+                    let attack = actors(&mut stage, &l, None, 4.)?;
+                    assert!(changed(&normal, &attack) > 50);
+                    capture(&format!("{name}-{label}"), &attack)?;
+                    if label == "draw" {
+                        drawn_frame = Some(attack);
+                    } else if kind != Creature::Skeleton {
+                        break;
+                    } else if let Some(draw) = drawn_frame.as_ref() {
+                        assert!(changed(draw, &attack) > 50);
+                        break;
+                    } else {
+                        struck = false;
+                    }
+                }
+                assert!(struck, "{kind:?}");
+            }
+            l.entities[0].health = 14;
+            l.time += 1;
+            let hit = actors(&mut stage, &l, None, 4.)?;
+            capture(&format!("{name}-hit"), &hit)?;
+            assert!(changed(&normal, &hit) > 100);
+        }
+    }
+    Ok(())
+}

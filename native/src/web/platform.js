@@ -43,13 +43,20 @@ export function volumes(lake, music) {
   if (!lake) title.pause()
   else if (active && title.paused) title.play().catch(() => {})
 }
-export function play_samples(samples, rate, music) {
+export function play_samples(samples, rate, music, pan) {
   if (!audio) return
   const buffer = audio.createBuffer(1, samples.length, rate)
   buffer.copyToChannel(samples, 0)
   const source = audio.createBufferSource()
   source.buffer = buffer
-  source.connect(music ? ambient : mix)
+  if (pan && audio.createStereoPanner) {
+    const node = audio.createStereoPanner()
+    node.pan.value = pan
+    source.connect(node)
+    node.connect(mix)
+  } else {
+    source.connect(music ? ambient : mix)
+  }
   source.start()
 }
 

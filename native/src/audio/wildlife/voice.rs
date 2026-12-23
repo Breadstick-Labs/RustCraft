@@ -54,6 +54,24 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         sound,
         mut seed,
     } = voice;
+    if matches!(sound, Sound::Hiss | Sound::Release) {
+        let hiss = sound == Sound::Hiss;
+        let frames = if hiss { 16800 } else { 4800 };
+        let mut band = Band::new(if hiss { 4200. } else { 1850. }, 1450.);
+        return (0..frames)
+            .map(|i| {
+                let t = i as f32 / frames as f32;
+                let air = band.sample(noise(&mut seed));
+                let env = (t * 50.).min(1.) * (1. - t);
+                let wave = if hiss {
+                    air * 0.48
+                } else {
+                    0.28 * air + 0.18 * (TAU * t * (67. - 26. * t)).sin()
+                };
+                gain * env * wave.clamp(-0.65, 0.65)
+            })
+            .collect();
+    }
     let tuning = 1. + 0.094 * noise(&mut seed);
     let pitch = tuning * if young { 1.39 } else { 1. };
     let pace = (1. + 0.105 * noise(&mut seed)) * if young { 0.81 } else { 1. };

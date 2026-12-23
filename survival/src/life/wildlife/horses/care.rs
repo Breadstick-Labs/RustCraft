@@ -144,6 +144,7 @@ impl Life {
             Feed::Ate if e.age > previous => a.interaction.tell(Feedback::Grew, self.time),
             Feed::Ate => {}
         }
+        self.affection.insert(id, self.time + 16);
         if a.mode != Mode::Creative {
             consume(&mut a.pack.items.belt[slot]);
         }

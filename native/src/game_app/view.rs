@@ -323,6 +323,7 @@ impl Desktop {
                 self.player.feet,
                 self.prefs.sound,
             );
+            self.audio.listener_yaw(self.player.yaw);
             self.audio.wildlife(
                 entities,
                 self.life.time,
@@ -512,6 +513,10 @@ impl Desktop {
         );
         // Roll around the sight line so the crosshair still points at the target.
         let mut roll = self.walking_motion().x * 0.006;
+        if self.prefs.view_bobbing && self.view_mode == ViewMode::FirstPerson {
+            let impact = self.explorer.vitals.hurt_phase();
+            roll += 0.065 * (impact * 1.7).sin() * impact;
+        }
         if self.prefs.view_bobbing
             && self.view_mode == ViewMode::FirstPerson
             && let Some(dose) = self

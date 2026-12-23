@@ -71,6 +71,36 @@ impl Desktop {
         if self.sleep_hud(ctx) {
             return;
         }
+        let hit = self.explorer.vitals.hurt_phase();
+        if hit > 0. {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Middle,
+                egui::Id::new("damage"),
+            ));
+            let screen = ctx.screen_rect();
+            painter.rect_filled(
+                screen,
+                0.,
+                egui::Color32::from_rgba_unmultiplied(220, 12, 8, (hit * 32.) as u8),
+            );
+            let width = screen.height().min(screen.width()) * 0.014;
+            for i in 0..8 {
+                painter.rect_stroke(
+                    screen.shrink(width * i as f32),
+                    0.,
+                    egui::Stroke::new(
+                        width,
+                        egui::Color32::from_rgba_unmultiplied(
+                            232,
+                            24,
+                            10,
+                            (hit * (8 - i) as f32 * 12.) as u8,
+                        ),
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
         boss_bar(ctx, self.encounter.dragon.as_ref());
         if self.hide_hud
             && matches!(self.explorer.station, Station::Closed)

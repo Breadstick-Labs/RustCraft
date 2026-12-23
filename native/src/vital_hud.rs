@@ -1,7 +1,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use rustcraft_survival::life::Explorer;
 
-fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
+fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, flash: bool, scale: f32) {
     let shape: &[[f32; 2]] = if heart {
         &[
             [0., 2.],
@@ -41,11 +41,17 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
         let filled = value.saturating_sub(i * 2).min(2);
         p.add(egui::Shape::convex_polygon(
             polygon.clone(),
-            Color32::from_rgb(56, 43, 42),
+            if flash {
+                Color32::from_rgb(247, 170, 161)
+            } else {
+                Color32::from_rgb(56, 43, 42)
+            },
             Stroke::new(1.3_f32, Color32::from_black_alpha(235)),
         ));
         if filled > 0 {
-            let fill = if heart {
+            let fill = if flash {
+                Color32::WHITE
+            } else if heart {
                 Color32::from_rgb(220, 76, 67)
             } else {
                 Color32::from_rgb(205, 137, 70)
@@ -113,12 +119,14 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
         egui::pos2(r.left() + 2., y),
         actor.vitals.health,
         true,
+        matches!((actor.vitals.hurt_phase() * 10.).round() as u8, 8..=10 | 3..=5),
         scale,
     );
     meter(
         p,
         egui::pos2(r.right() - 140. * scale, y),
         actor.vitals.food,
+        false,
         false,
         scale,
     );

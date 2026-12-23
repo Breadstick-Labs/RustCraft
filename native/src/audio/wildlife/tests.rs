@@ -53,7 +53,7 @@ fn roster_only_reacts_to_known_transitions() {
             assert!(listen(&mut scene, &e, tick).is_none());
         }
         e.health = 0;
-        let expected = (kind != Creeper).then_some(Sound::Lost);
+        let expected = Some(Sound::Lost);
         assert_eq!(listen(&mut scene, &e, 8).map(|s| s.sound), expected);
         assert!(listen(&mut scene, &e, 9).is_none());
         assert!(
@@ -92,7 +92,7 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
                 events.push(v.sound);
             }
         }
-        let silent = matches!(kind, Creeper | Enderman | Blaze | Ghast);
+        let silent = matches!(kind, Enderman | Blaze | Ghast);
         assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
     }
 }
@@ -571,6 +571,46 @@ fn apiary_six_short_voices_are_deterministic_bounded_and_distinct() {
                 unique,
                 !young || !matches!(sound, Sound::Sting | Sound::Pollinate)
             );
+        }
+    }
+}
+
+#[test]
+fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
+    for charged in [false, true] {
+        let mut l = Life::default();
+        let mut world = World::new(7);
+        world.set(1, 118, 0, Block::Stone);
+        let feet = [0.5, 119., 0.5];
+        l.entity([1.5, 119., 0.5], Body::Creature(Creeper), 20);
+        let mut scene = Nearby::default();
+        for tick in 1..=9 {
+            if tick == 5 {
+                scene.yaw = std::f32::consts::PI;
+            }
+            l.tick(
+                &mut world,
+                &[if (5..9).contains(&tick) {
+                    [11.5, 119., 0.5]
+                } else {
+                    feet
+                }],
+            );
+            let mut e = l.visible(feet).remove(0);
+            if charged {
+                e.body = Body::ChargedCreeper;
+            }
+            let cue = scene.sample(&[e], tick, feet, 1., &VillageView::default());
+            if tick == 1 || tick == 9 {
+                let (v, gain) = cue.unwrap();
+                assert_eq!(v.sound, Sound::Hiss);
+                assert_eq!(scene.pan > 0., tick == 1);
+                let samples = render(v, gain);
+                assert!(samples.iter().all(|s| s.abs() < 1.));
+                assert!(samples.iter().any(|s| s.abs() > 0.05));
+            } else {
+                assert!(cue.is_none());
+            }
         }
     }
 }

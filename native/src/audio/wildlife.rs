@@ -25,6 +25,8 @@ enum Sound {
     Lost,
     Treatment,
     Recovered,
+    Release,
+    Hiss,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +38,7 @@ pub(super) struct Voice {
 }
 
 struct Track {
+    signal: rustcraft_survival::life::MobSignal,
     kind: Creature,
     at: Vec3,
     health: u8,
@@ -52,6 +55,8 @@ pub(super) struct Nearby {
     residents: HashMap<u64, Track>,
     rolling: super::freight::Rolling,
     next_motion: u64,
+    yaw: f32,
+    pan: f32,
     next_voice: u64,
     next_idle: u64,
 }
@@ -74,7 +79,7 @@ impl Track {
         // The simulation shows a defeated body briefly. A missing ID can
         // just as easily mean a crowded snapshot or a change of distance.
         if health == 0 {
-            return (before > 0 && self.kind != Creeper).then_some(Sound::Lost);
+            return (before > 0).then_some(Sound::Lost);
         }
         if health < before {
             self.idle = now.saturating_add(130 + u64::from(draw(id, now) % 128));
@@ -122,7 +127,7 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Ghast | Creeper | Enderman | GlowSquid => return None,
+            Blaze | Ghast | Enderman | GlowSquid => return None,
             Slime | MagmaCube => {
                 let lift = if self.kind == Slime { 0.24 } else { 0.32 };
                 return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
@@ -151,6 +156,10 @@ impl Audio {
         self.wildlife = Nearby::default();
     }
 
+    pub fn listener_yaw(&mut self, yaw: f32) {
+        self.wildlife.yaw = yaw;
+    }
+
     pub fn wildlife(
         &mut self,
         entities: &[Entity],
@@ -164,6 +173,7 @@ impl Audio {
             let cue = match voice.sound {
                 Sound::Treatment => Cue::Ignite,
                 Sound::Recovered => Cue::Grow,
+                _ if self.wildlife.pan.abs() > 0.01 => Cue::Positioned(voice, self.wildlife.pan),
                 _ => Cue::Wildlife(voice),
             };
             self.play(cue, level);
@@ -232,6 +242,7 @@ impl Nearby {
             };
             let first = || Track {
                 treating,
+                signal: Default::default(),
                 inflation: e.fleece,
                 kind,
                 at,
@@ -293,12 +304,22 @@ impl Nearby {
             // inflection and next due time instead of drifting each call.
             let due = track.idle;
             let heard = track.listen(now, at, e.health, e.id);
-            let Some(sound) = change.or(heard) else {
+            use rustcraft_survival::life::MobSignal::{Fuse, Strike};
+            let old = std::mem::replace(&mut track.signal, e.mob_signal());
+            let warning = match (kind, old, track.signal) {
+                (Creeper, Fuse(_), Fuse(_)) | (Skeleton, Strike(_), Strike(_)) => None,
+                (Creeper, _, Fuse(_)) => Some(Sound::Hiss),
+                (Skeleton, _, Strike(_)) => Some(Sound::Release),
+                _ => None,
+            };
+            let Some(sound) = warning.or(change).or(heard) else {
                 continue;
             };
             // Consume every transition, even when another resident gets
             // the slot. A crowded pasture never builds a backlog of calls.
             let (range, level) = match sound {
+                Sound::Hiss => (16., 1.),
+                Sound::Release => (16., 0.8),
                 Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
                 Sound::Motion | Sound::Alarm if kind == Bee && now >= self.next_motion => {
                     let motion = 1.2 * track.stride.min(0.5);
@@ -313,7 +334,12 @@ impl Nearby {
                 Sound::Pollinate if now >= self.next_idle => (12., 0.8),
                 Sound::Sting if now >= self.next_voice => (16., 1.),
                 Sound::Hurt | Sound::Lost if kind == Bee && now >= self.next_voice => (16., 0.4),
-                Sound::Motion if now >= self.next_motion => (9., 0.27),
+                Sound::Motion if now >= self.next_motion => match kind {
+                    Zombie | Spider | Skeleton | CaveSpider | Creeper | Pigman | Silverfish => {
+                        (13., 0.48)
+                    }
+                    _ => (9., 0.27),
+                },
                 Sound::Idle if now >= self.next_idle => {
                     (16., if kind == GlowSquid { 1. } else { 0.62 })
                 }
@@ -330,6 +356,9 @@ impl Nearby {
             }
             let gain = level * (1. - d2.sqrt() / range);
             if gain > 0. && chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
+                let delta = at - listener;
+                let (s, c) = self.yaw.sin_cos();
+                self.pan = 0.84 * (delta.x * c + delta.z * s) / delta.x.hypot(delta.z).max(0.5);
                 chosen = Some((
                     Voice {
                         kind,
@@ -344,6 +373,7 @@ impl Nearby {
         self.residents.retain(|_, t| t.tick == now);
         let (voice, gain) = chosen?;
         match voice.sound {
+            Sound::Hiss | Sound::Release => {}
             Sound::Motion | Sound::Alarm | Sound::Inflate | Sound::Deflate => {
                 self.next_motion = now.saturating_add(5)
             }
