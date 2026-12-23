@@ -1,6 +1,7 @@
 use super::*;
 use crate::ItemSet;
 
+mod capacity;
 mod generated;
 mod payout;
 

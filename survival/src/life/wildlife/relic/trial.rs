@@ -1,4 +1,5 @@
 use super::*;
+use rustcraft_voxel::ChunkPos;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Wave {
@@ -85,15 +86,26 @@ impl Life {
             }
             2 => {
                 let (interval, total, cap) = limits(cage, ominous, wave.players.len() - 1);
-                wave.living
-                    .retain(|id| self.entities.iter().any(|e| e.id == *id && e.health > 0));
+                let due = wave.spawned < total && self.time >= wave.next;
+                let mut concurrent = 0;
+                // Unloaded mobs still belong to the encounter and must die
+                // before payout. Only resident mobs occupy simultaneous slots.
+                wave.living.retain(|id| {
+                    let Some(e) = self.entities.iter().find(|e| e.id == *id && e.health > 0) else {
+                        return false;
+                    };
+                    if due {
+                        let [x, _, z] = cell(e.at);
+                        concurrent += usize::from(w.loaded(ChunkPos::at(x, z)).is_some());
+                    }
+                    true
+                });
                 if wave.spawned >= total && wave.living.is_empty() {
                     phase = 3;
                     wave.next = self.time + 40;
                     wave.cooldown = self.time + 36000;
                     wave.reward = draw(p, w.seed(), self.time);
-                } else if wave.spawned < total && wave.living.len() < cap && self.time >= wave.next
-                {
+                } else if due && concurrent < cap {
                     // A blocked attempt waits the full interval. Reopening
                     // one space must not trigger a per-tick search.
                     wave.next = self.time + interval;
