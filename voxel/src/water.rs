@@ -24,7 +24,7 @@ impl Block {
             || (self.launch_id() == 4308 && self.state_id() >= Self::WetResinClump.state_id())
             || matches!(self.scaffolding(), Some((_, _, true)))
             || matches!(self.dried_ghast_state(), Some((_, _, true)))
-            || matches!(self, Self::WetHeavyCore)
+            || matches!(self, Self::WetHeavyCore | Self::WetConduit)
             || self.wet_pot()
             || self.wet_wood_shelf()
             || self.wet_activator()

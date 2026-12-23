@@ -8,7 +8,15 @@ pub(crate) struct Index(BTreeMap<ChunkPos, BTreeMap<u32, Block>>);
 
 impl Index {
     pub(crate) fn set(&mut self, pos: ChunkPos, index: u32, block: Block) {
-        if block.indexed_device() {
+        self.update(pos, index, block, block.indexed_device());
+    }
+
+    pub(crate) fn channel(&mut self, pos: ChunkPos, index: u32, block: Block) {
+        self.update(pos, index, block, matches!(block.launch_id(), 4380 | 4381));
+    }
+
+    fn update(&mut self, pos: ChunkPos, index: u32, block: Block, insert: bool) {
+        if insert {
             self.0.entry(pos).or_default().insert(index, block);
         } else if let Some(entries) = self.0.get_mut(&pos) {
             entries.remove(&index);
@@ -40,26 +48,59 @@ impl World {
     /// Visit just the surrounding nine columns. The caller checks precise
     /// distance to the player's feet for activation or display.
     pub fn spawners_near(&self, feet: [f32; 3]) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
-        let center = ChunkPos::at(feet[0].floor() as i32, feet[2].floor() as i32);
-        (center.x - 1..=center.x + 1).flat_map(move |x| {
-            (center.z - 1..=center.z + 1).flat_map(move |z| {
-                self.spawners
-                    .0
-                    .get(&ChunkPos { x, z })
-                    .into_iter()
-                    .flat_map(move |entries| {
-                        entries.iter().map(move |(&i, &block)| {
-                            let i = i as usize;
-                            let at = [
-                                x * WIDTH as i32 + (i % WIDTH) as i32,
-                                self.min_y() + (i / (WIDTH * WIDTH)) as i32,
-                                z * WIDTH as i32 + (i / WIDTH % WIDTH) as i32,
-                            ];
-                            (at, block)
-                        })
-                    })
-            })
+        self.devices_near(feet, &self.spawners, 1)
+    }
+
+    /// Player-built beacons and conduits in the surrounding six chunks each way.
+    pub fn channels_near(&self, feet: [f32; 3]) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
+        self.devices_near(feet, &self.channels, 6)
+    }
+
+    /// Renderer query across the resident world, independent of the
+    /// simulation radius. Exclude remote edits for unloaded chunks.
+    pub fn loaded_channels(&self) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
+        self.channels
+            .0
+            .iter()
+            .filter(|(pos, _)| self.loaded(**pos).is_some())
+            .flat_map(|(&pos, entries)| self.device_cells(pos, entries))
+    }
+
+    fn device_cells<'a>(
+        &'a self,
+        pos: ChunkPos,
+        entries: &'a BTreeMap<u32, Block>,
+    ) -> impl Iterator<Item = ([i32; 3], Block)> + 'a {
+        entries.iter().map(move |(&i, &block)| {
+            let i = i as usize;
+            let at = [
+                pos.x * WIDTH as i32 + (i % WIDTH) as i32,
+                self.min_y() + (i / (WIDTH * WIDTH)) as i32,
+                pos.z * WIDTH as i32 + (i / WIDTH % WIDTH) as i32,
+            ];
+            (at, block)
         })
+    }
+
+    fn devices_near<'a>(
+        &'a self,
+        feet: [f32; 3],
+        index: &'a Index,
+        radius: i32,
+    ) -> impl Iterator<Item = ([i32; 3], Block)> + 'a {
+        let center = ChunkPos::at(feet[0].floor() as i32, feet[2].floor() as i32);
+        (center.x - radius..=center.x + radius)
+            .take_while(move |_| !index.0.is_empty())
+            .flat_map(move |x| {
+                (center.z - radius..=center.z + radius).flat_map(move |z| {
+                    let pos = ChunkPos { x, z };
+                    index
+                        .0
+                        .get(&pos)
+                        .into_iter()
+                        .flat_map(move |entries| self.device_cells(pos, entries))
+                })
+            })
     }
 }
 

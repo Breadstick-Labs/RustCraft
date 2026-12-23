@@ -321,7 +321,7 @@ fn structure_overlap_preserves_the_author_of_each_surviving_chest() {
         let slots = if let Some(source) = source {
             assert!(life.open_storage(&mut w, p));
             let mut expected = Life::default();
-            expected.prepare_chest(seed, p, Some(source));
+            expected.prepare_chest(seed, w.generator(), p, Some(source));
             assert_eq!(life.chest(p), expected.chest(p));
             let len = life.chest_view(p).unwrap().len();
             assert_eq!(len, if seed == 17884 { 54 } else { 27 });

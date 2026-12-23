@@ -144,6 +144,16 @@ impl Gear {
             .iter()
             .find(|d| d.effect == e && d.ticks > 0)
             .map(|d| d.amplifier)
+            .or_else(|| {
+                (matches!(
+                    e,
+                    Effect::WaterBreathing | Effect::NightVision | Effect::Haste
+                ) && self
+                    .effects
+                    .iter()
+                    .any(|d| d.effect == Effect::ConduitPower && d.ticks > 0))
+                .then_some(0)
+            })
     }
     pub fn armor_enchantment(&self, id: u8) -> u8 {
         self.armor

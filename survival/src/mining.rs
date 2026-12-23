@@ -171,6 +171,8 @@ pub(crate) fn digging_with(
         4374 => (0, Tool::None, 0, 0),
         4375 => (50, Tool::None, 0, block),
         4376 => (50, Tool::None, 0, 0),
+        4380 => (300, Tool::None, 0, block),
+        4381 => (300, Tool::Pick, 0, block),
         4371 => (0, Tool::None, 0, crate::orchard::TORCHFLOWER_SEEDS),
         4301 => (40, Tool::Axe, 0, block),
         4302 => (40, Tool::Axe, 0, 650),

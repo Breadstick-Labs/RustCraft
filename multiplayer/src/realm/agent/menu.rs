@@ -136,7 +136,7 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
                 ));
             }
         }
-        Station::Stonecutter(_) => slots.push((
+        Station::Beacon(_) | Station::Stonecutter(_) => slots.push((
             "input".into(),
             rustcraft_survival::stonecutting::INPUT,
             pack.grid.slots[0],
@@ -226,6 +226,26 @@ pub(super) fn panel(
         Station::Horse(_) => "horse",
         Station::Pack => "inventory",
         Station::Table(_) => "table",
+        Station::Beacon(p) => {
+            let info = rustcraft_survival::channel::beacon(world, p);
+            let mut choices = Vec::new();
+            for (s, suffix) in ["", " II", " + Regeneration"].iter().enumerate() {
+                for (i, name) in ["Speed", "Haste", "Resistance", "Jump Boost", "Strength"]
+                    .iter()
+                    .enumerate()
+                {
+                    if info.permits(i as u8 + 1, s as u8) {
+                        choices.push(
+                            json!({"index": s * 5 + i + 1, "name": format!("{name}{suffix}")}),
+                        );
+                    }
+                }
+            }
+            result["tier"] = json!(info.tier);
+            result["actions"] = json!(["click", "choose", "close"]);
+            result["choices"] = json!(choices);
+            "beacon"
+        }
         Station::Loom(_) | Station::Cartography(..) => {
             result["actions"] = json!(["click", "choose", "close"]);
             if let Station::Cartography(_, info) = actor.station {

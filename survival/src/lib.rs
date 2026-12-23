@@ -1,3 +1,4 @@
+pub mod channel;
 mod crafting;
 pub mod creative;
 pub mod dragon;

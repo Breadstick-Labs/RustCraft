@@ -664,6 +664,9 @@ impl Life {
 
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
         for entity in &mut self.entities {
+            if matches!(entity.body, Body::Drop(s) if s.id == 689) {
+                continue;
+            }
             let damage = blast.damage(w, entity.at);
             let damage = self
                 .horses
@@ -676,12 +679,13 @@ impl Life {
         // A removed generated chest can have contents before its first
         // open. The world already contains the removal edit at this point.
         for (&p, &source) in &blast.site_chests {
-            self.prepare_chest(w.seed(), p, Some(source));
+            self.prepare_chest(w.seed(), w.generator(), p, Some(source));
         }
         for &p in &blast.site_pots {
             self.prepare_trial_pot(w.seed(), p);
         }
         for (&p, &block) in &blast.broken {
+            self.conduit_targets.remove(&p);
             self.environment.remove_pale_state(p, block);
             if block.heart().is_some() {
                 let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, p);
@@ -709,7 +713,9 @@ impl Life {
                         Stack::one(4328)
                     },
                 );
-            } else if block.is_shulker_box() && !self.shulker_filled(p) {
+            } else if matches!(block.launch_id(), 4380 | 4381)
+                || block.is_shulker_box() && !self.shulker_filled(p)
+            {
                 self.drop_stack(center(p), Stack::one(block.launch_id()));
             }
             if block.bee_home() {

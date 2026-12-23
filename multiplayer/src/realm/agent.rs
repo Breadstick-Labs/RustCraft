@@ -107,6 +107,22 @@ fn command(
                 target: Target::Cursor,
             }))
         }
+        Choose if let Station::Beacon(at) = actor.station => {
+            let expected = actor.pack.grid.slots[0].context("Insert a payment first")?;
+            ensure!((1..=15).contains(&index), "Choose a valid power");
+            let primary = (index as u8 - 1) % 5 + 1;
+            let secondary = (index as u8 - 1) / 5;
+            ensure!(
+                rustcraft_survival::channel::beacon(world, at).permits(primary, secondary),
+                "Choose an available power"
+            );
+            Some(Command::Beacon {
+                at,
+                expected,
+                primary,
+                secondary,
+            })
+        }
         Choose if matches!(actor.station, Station::Workshop(..)) => {
             ensure!(index == 1, "Choose result 1");
             let offer = actor

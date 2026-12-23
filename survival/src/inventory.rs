@@ -355,7 +355,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and item-set guards.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 644..=671 | 675..=688 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 644..=671 | 675..=691 | FIRST_EXTENDED_BLOCK..)
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -535,7 +535,7 @@ impl Stack {
                 | 644..=662
                 | 675..=677
                 | 680..=681
-                | 683..=688
+                | 683..=691
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,

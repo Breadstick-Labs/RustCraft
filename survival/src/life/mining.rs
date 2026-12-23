@@ -184,8 +184,14 @@ impl Life {
         {
             *mining = start;
         }
-        mining.work += rate.per_tick;
-        let threshold = rate.threshold();
+        // Fifths of a work unit preserve partial swings across Haste changes.
+        let haste = actor
+            .gear
+            .active(crate::alchemy::Effect::Haste)
+            .map_or(0, |n| u32::from(n.min(1)) + 1);
+        let step = rate.per_tick * (5 + haste);
+        mining.work += step;
+        let threshold = rate.threshold() * 5;
         if mining.work < threshold {
             actor.progress = mining.work as f32 / threshold as f32;
             if let Some(lit) = mined_block.light_redstone_ore() {
@@ -193,7 +199,7 @@ impl Life {
             }
             return;
         }
-        let instant = mining.work == rate.per_tick;
+        let instant = mining.work == step;
         let starting_material = mining.material.furnace_state(false).launch_id();
         actor.reset_mining();
         let age = self.environment.crop_age(position, mined_block);

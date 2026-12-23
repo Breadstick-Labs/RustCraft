@@ -176,16 +176,29 @@ impl Life {
         if block.is_shulker_box() {
             self.register_shulker(w, p, block);
         } else {
-            self.prepare_chest(w.seed(), p, w.chest_source(p));
+            self.prepare_chest(w.seed(), w.generator(), p, w.chest_source(p));
         }
     }
 
-    pub(super) fn prepare_chest(&mut self, seed: u64, p: Cell, source: Option<ChestSource>) {
+    pub(super) fn prepare_chest(
+        &mut self,
+        seed: u64,
+        generator: rustcraft_voxel::Generator,
+        p: Cell,
+        source: Option<ChestSource>,
+    ) {
         // Previously opened inventories, including emptied ones, are final.
-        self.environment
-            .chests
-            .entry(p)
-            .or_insert_with(|| source.map_or([None; 27], |kind| initial_contents(seed, p, kind)));
+        self.environment.chests.entry(p).or_insert_with(|| {
+            use rustcraft_voxel::{Generator, structures::Kind};
+            let mut slots = source.map_or([None; 27], |kind| initial_contents(seed, p, kind));
+            if generator == Generator::Tall
+                && source == Some(ChestSource::Landmark(Kind::BuriedTreasure))
+                && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
+            {
+                *slot = Some(Stack::one(690));
+            }
+            slots
+        });
     }
 
     // Automation reaches covered chests. Check the other half using
@@ -352,7 +365,9 @@ impl Life {
 
     pub(super) fn open_post(&mut self, actor: &mut Explorer, p: Cell, id: u16) {
         if actor.item_set == crate::ItemSet::Current {
-            actor.station = if id == 4291 {
+            actor.station = if id == 4380 {
+                Station::Beacon(p)
+            } else if id == 4291 {
                 Station::Cartography(p, None)
             } else {
                 Station::Loom(p)
@@ -403,6 +418,12 @@ impl Life {
                 actor.item_set == crate::ItemSet::Current
                     && near(p)
                     && at(w, p).launch_id() == expected
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
+            }
+            Station::Beacon(p) => {
+                actor.item_set == crate::ItemSet::Current
+                    && near(p)
+                    && at(w, p).launch_id() == 4380
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Workshop(p, kind) => {
@@ -664,12 +685,12 @@ fn horse_armor_rolls_preserve_existing_chest_slots_and_never_refill() {
         }
         if let Some(seed) = first {
             let mut life = Life::default();
-            life.prepare_chest(seed, pos, Some(site));
+            life.prepare_chest(seed, rustcraft_voxel::Generator::Apiaries, pos, Some(site));
             assert_eq!(life.chest(pos).unwrap(), &initial_contents(seed, pos, site));
             life.environment.chests.insert(pos, [None; 27]);
             let mut restored: Life =
                 serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
-            restored.prepare_chest(seed, pos, Some(site));
+            restored.prepare_chest(seed, rustcraft_voxel::Generator::Apiaries, pos, Some(site));
             assert_eq!(restored.chest(pos).unwrap(), &[None; 27]);
         }
     }

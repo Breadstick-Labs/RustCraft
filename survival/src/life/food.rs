@@ -119,6 +119,8 @@ impl Explorer {
                 Effect::WindCharged => "Wind Charged",
                 Effect::Freezing => "Freezing",
                 Effect::Glowing => "Glowing",
+                Effect::Haste => "Haste",
+                Effect::ConduitPower => "Conduit Power",
                 _ => continue,
             };
             if !text.is_empty() {

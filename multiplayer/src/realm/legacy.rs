@@ -200,6 +200,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4376 => return Some(Block::Cake),
             4379 if block.is_waterlogged() => return Some(Block::Water),
             4379 => return Some(Block::Ladder),
+            4380 => return Some(Block::Glass),
+            4381 if block.is_waterlogged() => return Some(Block::Water),
+            4381 => return Some(Block::Torch),
             4301 => return Some(Block::PurpleWool),
             4302 => return Some(Block::Fence),
             4303 => return Some(Block::BrownMushroomBlock),
@@ -684,7 +687,8 @@ impl<S> Simulation<S> {
                             | Station::Crafter(..)
                             | Station::Dropper(_)
                     ))
-                || (matches!(a.station, Station::Workshop(..)) && items != ItemSet::Current)
+                || (matches!(a.station, Station::Workshop(..) | Station::Beacon(_))
+                    && items != ItemSet::Current)
                 || (matches!(a.station, Station::Stonecutter(_))
                     && !items.allows(Stack::one(149)))),
             "Update RustCraft to join. Your saved inventory includes newer items."
@@ -773,7 +777,7 @@ pub(super) fn action(
         PickBlock => !protected,
         WriteBook { .. } | TurnPage { .. } | TakeBook { .. } => items == ItemSet::Current,
         Finish(request) => items==ItemSet::Current && request.input.iter().all(|&s|s.valid()),
-        Workshop(..) => items == ItemSet::Current,
+        Workshop(..) | Beacon { .. } => items == ItemSet::Current,
         Cut(cut) => {
             items.allows(Stack::one(149)) && items.allows(cut.input) && items.allows(cut.result)
         }
@@ -855,6 +859,23 @@ impl Frame {
 
         let mut affected = false;
         if items != ItemSet::Current {
+            use rustcraft_survival::alchemy::Effect;
+            let channel = |e| matches!(e, Effect::Haste | Effect::ConduitPower);
+            self.explorer.gear.effects.retain(|d| !channel(d.effect));
+            for status in self
+                .elixirs
+                .peers
+                .iter_mut()
+                .chain(self.elixirs.creatures.iter_mut().map(|(_, s)| s))
+            {
+                if status.effect.is_some_and(channel) {
+                    status.effect = None;
+                }
+            }
+            if matches!(self.explorer.station, Station::Beacon(_)) {
+                self.explorer.station = Station::Closed;
+                affected = true;
+            }
             self.explorer.books = Default::default();
             self.furnishings.shelves.clear();
             for peer in &mut self.peers {
@@ -2565,5 +2586,78 @@ fn falling_scaffolding_keeps_current_identity_and_projects_on_historical_clients
             descent: 81
         }
     ));
+    Ok(())
+}
+
+#[test]
+fn channel_legacy_poses_payments_and_effects() -> Result<()> {
+    use rustcraft_survival::{
+        alchemy::{Dose, Effect},
+        life::Status,
+    };
+    let mut w = World::new(43);
+    let l = Life::default();
+    let mut a = Explorer::default();
+    let at = [0, 116, 0];
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((at, [0, 116, 1])),
+        can_place: true,
+    };
+    let mut checked = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4380 | 4381))
+    {
+        w.set(0, 116, 0, b);
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        for items in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
+            assert_eq!(proxy(proxy(b, items).unwrap(), items), None);
+            a.item_set = items;
+            for cmd in [
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+                Command::PickBlock,
+                Command::Beacon {
+                    at,
+                    expected: Stack::one(265),
+                    primary: 1,
+                    secondary: 0,
+                },
+            ] {
+                let (mine, cmd) = action(&l, &a, &w, &aim, true, Some(cmd));
+                assert!(!mine && cmd.is_none());
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 18);
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let mut frame = realm.frame(&id, &mut Baseline::default())?;
+    frame.explorer.station = Station::Beacon(at);
+    for effect in [Effect::Haste, Effect::ConduitPower] {
+        frame.explorer.gear.effects.push(Dose {
+            effect,
+            ticks: 200,
+            amplifier: 0,
+            splash: false,
+        });
+        frame.elixirs.peers.push(Status {
+            effect: Some(effect),
+            ..Default::default()
+        });
+    }
+    frame.legacy_view(ItemSet::Current, &mut false);
+    assert_eq!(frame.explorer.gear.effects.len(), 2);
+    frame.legacy_view(ItemSet::Chest, &mut false);
+    assert_eq!(frame.explorer.station, Station::Closed);
+    assert!(frame.explorer.gear.effects.is_empty());
+    assert!(frame.elixirs.peers.iter().all(|s| s.effect.is_none()));
     Ok(())
 }

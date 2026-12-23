@@ -39,6 +39,8 @@ pub enum Effect {
     WindCharged,
     Freezing,
     Glowing,
+    Haste,
+    ConduitPower,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {

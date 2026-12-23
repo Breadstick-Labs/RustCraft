@@ -3171,6 +3171,14 @@ with_boards! {{
         WetScaffoldingBottom7, WetScaffoldingBottom6, WetScaffoldingBottom5, WetScaffoldingBottom4,
         WetScaffoldingBottom3, WetScaffoldingBottom2, WetScaffoldingBottom1, WetScaffoldingBottom0
     ];
+    Beacon = 4380 => [],
+    Conduit = 4381 => [];
+    BeaconSpeed = Beacon => [
+        BeaconHaste, BeaconResistance, BeaconJump, BeaconStrength,
+        BeaconSpeedII, BeaconHasteII, BeaconResistanceII, BeaconJumpII, BeaconStrengthII,
+        BeaconSpeedRegen, BeaconHasteRegen, BeaconResistanceRegen, BeaconJumpRegen, BeaconStrengthRegen
+    ],
+    WetConduit = Conduit => [];
 }
 
 mod automation;
@@ -4022,6 +4030,7 @@ impl Block {
         }
         match self {
             Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
+            b if matches!(b.launch_id(), 4380 | 4381) => 15,
             b if b.launch_id() == 4235 => 5,
             b if b.launch_id() == 4237 => 4,
             b if b.launch_id() == 4238 => 2,

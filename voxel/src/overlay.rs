@@ -43,6 +43,7 @@ impl World {
         self.invalidate_lighting(pos);
         for &(i, b) in edits {
             self.spawners.set(pos, i, b);
+            self.channels.channel(pos, i, b);
         }
         let dst = Arc::make_mut(Arc::make_mut(&mut self.edits).entry(pos).or_default());
         // A first view can contain thousands of edits in ascending order.

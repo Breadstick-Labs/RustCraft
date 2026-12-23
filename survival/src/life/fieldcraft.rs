@@ -154,7 +154,9 @@ impl Life {
                         self.time,
                         self.environment.weather,
                     ) {
-                        if a.gear.active(crate::alchemy::Effect::Luck).is_some() {
+                        if a.item_set == crate::ItemSet::Current
+                            || a.gear.active(crate::alchemy::Effect::Luck).is_some()
+                        {
                             self.alchemy
                                 .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
                         }

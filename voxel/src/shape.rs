@@ -554,6 +554,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         return shape;
     }
     match id {
+        4381 => shape.add([5, 5, 5], [11, 11, 11]),
         4373 => shape.add([3, 0, 3], [13, 10, 13]),
         4374 => shape.add([0, 0, 0], [16, 1, 16]),
         4375 => shape.add([1, 0, 2], [15, 16, 14]),
@@ -561,7 +562,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         4376 => shape.add([1, 0, 1], [15, 7, 15]),
         _ => {}
     }
-    if matches!(id, 4373..=4376) {
+    if matches!(id, 4373..=4376 | 4381) {
         return shape;
     }
     if let Some(count) = block.pickle_count() {

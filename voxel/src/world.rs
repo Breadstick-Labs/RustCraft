@@ -15,6 +15,7 @@ pub struct World {
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
     pub(crate) wither_roses: usize,
+    pub(crate) channels: crate::spawners::Index,
     pub(crate) spawners: crate::spawners::Index,
     columns: HashMap<ChunkPos, Column>,
     prepared: HashMap<ChunkPos, Column>,
@@ -35,6 +36,7 @@ impl World {
             generator,
             edits: Arc::default(),
             wither_roses: 0,
+            channels: Default::default(),
             spawners: Default::default(),
             columns: HashMap::new(),
             prepared: HashMap::new(),
@@ -259,6 +261,9 @@ impl World {
         }
         if block == Block::WitherRose {
             self.wither_roses += 1;
+        }
+        if matches!(old.launch_id(), 4380 | 4381) || matches!(block.launch_id(), 4380 | 4381) {
+            self.channels.channel(pos, index, block);
         }
         if old.indexed_device() || block.indexed_device() {
             self.spawners.set(pos, index, block);

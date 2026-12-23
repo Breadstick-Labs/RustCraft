@@ -348,7 +348,9 @@ impl Life {
             (Station::Workshop(_, kind), Slot::Grid(i)) if i < kind.inputs() => {
                 actor.pack.grid.slots.get_mut(i as usize)
             }
-            (Station::Stonecutter(_), Slot::Grid(0)) => Some(&mut actor.pack.grid.slots[0]),
+            (Station::Stonecutter(_) | Station::Beacon(_), Slot::Grid(0)) => {
+                Some(&mut actor.pack.grid.slots[0])
+            }
             (Station::Pack, Slot::Grid(i @ (0 | 1 | 3 | 4)))
             | (Station::Table(_), Slot::Grid(i)) => actor.pack.grid.slots.get_mut(i as usize),
             (Station::Furnace(p), Slot::Fuel) => Some(&mut self.forge(*p).fuel),
@@ -529,7 +531,7 @@ impl Life {
                 .armor_slot()
                 .filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
             match actor.station {
-                Station::Loom(_) | Station::Cartography(..) => {
+                Station::Beacon(_) | Station::Loom(_) | Station::Cartography(..) => {
                     targets.extend(actor.station.input_slot(stack))
                 }
                 Station::Workshop(_, kind) => targets.extend(

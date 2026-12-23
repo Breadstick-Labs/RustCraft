@@ -19,6 +19,7 @@ mod brewing;
 pub use brewing::{BrewingView, StandSound};
 mod campfires;
 mod cargo;
+mod channels;
 mod collection;
 pub use collection::{Collected, Collection};
 mod gesture;
@@ -113,6 +114,7 @@ pub enum Station {
     Dropper(Cell),
     /// Live disabled-slot mask, bit zero at the upper left.
     Crafter(Cell, u16),
+    Beacon(Cell),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -193,6 +195,12 @@ pub enum Command {
     },
     Finish(crate::stations::Finish),
     Workshop(crate::workshop::Offer, crate::stonecutting::Target),
+    Beacon {
+        at: Cell,
+        expected: Stack,
+        primary: u8,
+        secondary: u8,
+    },
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -377,6 +385,12 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        with = "crate::environment::entries"
+    )]
+    conduit_targets: std::collections::BTreeMap<Cell, u64>,
     #[serde(
         default,
         skip_serializing_if = "std::collections::BTreeMap::is_empty",
@@ -714,6 +728,9 @@ impl Life {
         let wild = old == Block::BeeNestSouth && w.edited_block(p).is_none();
         if !self.environment.set(w, self.time, p, b) {
             return false;
+        }
+        if old == Block::WetConduit {
+            self.conduit_targets.remove(&p);
         }
         self.machines.sensor_change(p, b);
         // Rebuilding a bed before its sleeper wakes must not consume the replacement.
@@ -1285,6 +1302,7 @@ impl Life {
         }
         self.tick_spawners(w, observers);
         self.tick_mill(w, players);
+        self.attack_conduits(w, players);
         self.wildlife_step(w, observers);
         self.alchemy.finish_step(&self.entities, self.time);
     }
@@ -1385,7 +1403,9 @@ impl Life {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
                 self.furnishings.lines.remove(&a.owner);
-            } else if a.gear.active(crate::alchemy::Effect::Luck).is_some() {
+            } else if a.item_set == crate::ItemSet::Current
+                || a.gear.active(crate::alchemy::Effect::Luck).is_some()
+            {
                 self.alchemy.observe_line(w, a.owner, *line);
             }
         }
@@ -1431,6 +1451,7 @@ impl Life {
             }
         }
         self.record_progress(a, feet);
+        self.channel_effects(w, a, feet);
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
@@ -1765,6 +1786,14 @@ impl Life {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
             let e = self.entities.swap_remove(i);
+            // Temporary survival source until the Wither is available.
+            if w.generator() == rustcraft_voxel::Generator::TallNether
+                && actor.item_set == crate::ItemSet::Current
+                && matches!(e.body, Body::Creature(Creature::Blaze))
+                && crate::environment::mix(w.seed() ^ e.id.rotate_left(21) ^ 689).is_multiple_of(16)
+            {
+                self.drop_stack(e.at, Stack::one(689));
+            }
             self.player_loot(&e, spells.level(21));
             self.finish_creature(w, e, spells.level(21));
         } else if e.bee() && damage != 0 {
@@ -2179,6 +2208,26 @@ impl Life {
             && let Some(out) = self.field_action(w, a, aim, cmd, player)
         {
             a.reset_mining();
+            return out;
+        }
+        if let Some(Command::Beacon {
+            at,
+            expected,
+            primary,
+            secondary,
+        }) = cmd
+        {
+            let mut out = Outcome::default();
+            if a.station == Station::Beacon(at)
+                && a.pack.grid.slots[0] == Some(expected)
+                && crate::channel::payment(expected)
+                && let Some(next) = crate::channel::beacon(w, at).selection(primary, secondary)
+                && self.change(w, at, next)
+            {
+                consume(&mut a.pack.grid.slots[0]);
+                self.close(a, aim.feet);
+                out.changed = Some(at);
+            }
             return out;
         }
         if let Some(Command::Workshop(offer, target)) = cmd {

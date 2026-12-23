@@ -1,5 +1,5 @@
 //! Luck adjusts the fishing pools. Preserve the original catch stream
-//! for actors without Luck and save the cast that lost open-water access
+//! for historical actors without Luck and save the cast that lost open-water access
 //! in the authoritative world, outside the shared bobber wire record.
 use super::*;
 use crate::{environment::mix, furnishings::FishingLine};
@@ -19,6 +19,13 @@ impl Alchemy {
     ) -> Stack {
         if !a.item_set.supports_fish() {
             return Stack::one(349);
+        }
+        if a.item_set == crate::ItemSet::Current
+            && mix(roll ^ 691).is_multiple_of(120)
+            && self.closed_water.get(&a.owner) != Some(&line.cast)
+            && open_water(w, line.float)
+        {
+            return Stack::one(691);
         }
         if a.item_set.supports_elixirs()
             && let Some(amp) = a.gear.active(Effect::Luck)
@@ -81,8 +88,7 @@ fn draw(roll: u64, level: u8, open: bool) -> Stack {
         return crate::fish::catch(detail);
     }
     if slot >= fish + junk {
-        // Saddle is the complete treasure outcome supported here. Reopen when
-        // rod, bow and book enchanting, name tags and shells are available.
+        // Current actors also have an independent shell roll in open water.
         return Stack::one(329);
     }
     // Reweight supported junk entries after excluding the tripwire hook.
@@ -130,6 +136,35 @@ mod validation {
             }
         }
         w
+    }
+    #[test]
+    fn channel_shell_needs_current_open_water() {
+        let roll = (0..10000)
+            .find(|&n| mix(n ^ 691).is_multiple_of(120))
+            .unwrap();
+        let mut w = pool();
+        let mut a = Explorer::default();
+        let mut alchemy = Alchemy::default();
+        let line = FishingLine {
+            hand: [0.5, 111., 0.5],
+            float: FLOAT,
+            cast: 31,
+            nibble: 443,
+        };
+        assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), Stack::one(691));
+        a.item_set = crate::ItemSet::Chest;
+        assert_eq!(
+            alchemy.retrieve(&mut w, &a, line, roll),
+            crate::fish::catch(roll)
+        );
+        a.item_set = crate::ItemSet::Current;
+        w.set(2, 109, -2, Block::Stone);
+        alchemy.observe_line(&mut w, a.owner, line);
+        w.set(2, 109, -2, Block::Water);
+        assert_eq!(
+            alchemy.retrieve(&mut w, &a, line, roll),
+            crate::fish::catch(roll)
+        );
     }
     #[test]
     fn luck_changes_weights_without_replacing_launch_catches() {

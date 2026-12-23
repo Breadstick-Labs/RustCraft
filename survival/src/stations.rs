@@ -122,6 +122,7 @@ impl Station {
             return None;
         }
         match (self, stack.id, stack.meta) {
+            (Self::Beacon(_), _, _) if crate::channel::payment(stack) => Some(Slot::Grid(0)),
             (Self::Loom(_), 4257..=4272, _) => Some(Slot::Grid(0)),
             (Self::Loom(_), 351, 0..=15) => Some(Slot::Grid(1)),
             (Self::Cartography(..), 358 | 339 | 102, 0) => Some(Slot::Grid(1)),
@@ -133,8 +134,10 @@ impl Station {
     }
 
     pub(crate) fn fits_input(&self, slot: Slot, stack: Stack) -> bool {
-        !matches!(self, Self::Loom(_) | Self::Cartography(..))
-            || !matches!(slot, Slot::Grid(_))
+        !matches!(
+            self,
+            Self::Beacon(_) | Self::Loom(_) | Self::Cartography(..)
+        ) || !matches!(slot, Slot::Grid(_))
             || self.input_slot(stack) == Some(slot)
     }
 }

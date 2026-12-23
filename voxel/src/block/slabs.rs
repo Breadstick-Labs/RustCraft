@@ -161,7 +161,7 @@ impl Block {
         self.is_wall()
             || self.amethyst_facing().is_some()
             || self.is_campfire()
-            || matches!(self.launch_id(), 4328 | 4373 | 4379)
+            || matches!(self.launch_id(), 4328 | 4373 | 4379 | 4381)
             || matches!(self.launch_id(), 4329 | 4332..=4334)
             || self.is_wood_shelf()
             || self.lantern_hanging().is_some()
@@ -184,6 +184,9 @@ impl Block {
     pub fn with_waterlogged(self, wet: bool) -> Self {
         if let Some((distance, bottom, _)) = self.scaffolding() {
             return Self::scaffold(distance, bottom, wet);
+        }
+        if self.launch_id() == 4381 {
+            return if wet { Self::WetConduit } else { Self::Conduit };
         }
         if let Some((turn, stage, _)) = self.dried_ghast_state() {
             return Self::dried_ghast(turn, stage, wet);

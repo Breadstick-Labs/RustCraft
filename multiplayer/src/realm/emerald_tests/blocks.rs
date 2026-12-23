@@ -77,6 +77,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
             + 48
             + 60
             + 32
+            + 18
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -205,6 +206,13 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
                             Block::Ladder
                         }
                     );
+                } else if b.launch_id() == 4381 {
+                    let proxy = if b.is_waterlogged() {
+                        Block::Water
+                    } else {
+                        Block::Torch
+                    };
+                    assert_eq!(shown, proxy, "{b:?}");
                 } else if b.launch_id() == 4373 {
                     let proxy = if b.is_waterlogged() {
                         Block::Water
