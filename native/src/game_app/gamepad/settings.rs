@@ -94,6 +94,10 @@ impl Settings {
         }
     }
 
+    pub(crate) fn use_button(&self) -> &'static str {
+        BUTTONS[usize::from(self.bindings[super::LT.trailing_zeros() as usize])]
+    }
+
     pub(super) fn map(&self, physical: u16) -> u16 {
         self.bindings
             .iter()
@@ -175,6 +179,10 @@ fn old_preferences_defaults_swaps_and_corrupt_bindings_are_safe() {
     restored.validate();
     assert_eq!(restored.map(super::Y), super::A);
     assert_eq!(restored.map(super::A), super::Y);
+    assert_eq!(restored.use_button(), "LT");
+    restored.waiting = Some(super::LT.trailing_zeros() as usize);
+    assert!(restored.capture(super::RT));
+    assert_eq!(restored.use_button(), "RT");
     restored.waiting = Some(0);
     assert!(restored.capture(super::MENU));
     assert_eq!(restored.map(super::MENU), super::MENU);

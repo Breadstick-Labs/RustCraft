@@ -12,6 +12,7 @@ mod sweep;
 mod tabs;
 #[cfg(test)]
 mod tooltip_tests;
+mod workshop;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, ItemSet, Slot, Stack, creative,
@@ -92,6 +93,17 @@ fn grid_button_named(
     grid: &mut sweep::Grid,
     hint: Option<&str>,
 ) {
+    let button = slot_button(ui, value, index, selected, grid);
+    interact_hint(button, value, index, &mut grid.cmd, hint);
+}
+
+fn slot_button(
+    ui: &mut egui::Ui,
+    value: Option<Stack>,
+    index: Slot,
+    selected: bool,
+    grid: &mut sweep::Grid,
+) -> egui::Response {
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
     let painter = ui.painter();
@@ -108,7 +120,7 @@ fn grid_button_named(
     if pad_ui::navigation(ui.ctx()).active {
         grid.focus_cell(&button, index);
     }
-    interact_named(button, value, index, &mut grid.cmd, hint);
+    button
 }
 
 fn interact(
@@ -117,10 +129,10 @@ fn interact(
     index: Slot,
     cmd: &mut Option<Command>,
 ) {
-    interact_named(response, value, index, cmd, None)
+    interact_hint(response, value, index, cmd, None)
 }
 
-fn interact_named(
+fn interact_hint(
     response: egui::Response,
     value: Option<Stack>,
     index: Slot,
@@ -164,10 +176,21 @@ fn interact_named(
     } else if let Some(hint) = hint {
         label = hint.to_owned();
     }
+    interact_named(response, value, index, cmd, label, true);
+}
+
+fn interact_named(
+    response: egui::Response,
+    value: Option<Stack>,
+    index: Slot,
+    cmd: &mut Option<Command>,
+    label: String,
+    enabled: bool,
+) {
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
-            true,
+            enabled,
             if label.is_empty() {
                 "Empty slot"
             } else {
@@ -189,14 +212,19 @@ fn interact_named(
             }
             text
         });
-        if response.drag_started_by(egui::PointerButton::Primary) {
+        if enabled && response.drag_started_by(egui::PointerButton::Primary) {
             response.dnd_set_drag_payload(DragStack {
                 stack,
                 source: DragSource::Slot(index),
             });
         }
-    } else if hint.is_some() || matches!(index, Slot::Brew(_)) {
+    } else if !label.is_empty()
+        && matches!(index, Slot::Brew(_) | Slot::Grid(_) | Slot::CraftResult)
+    {
         tooltip::show(&response, || label);
+    }
+    if !enabled {
+        return;
     }
     let nav = pad_ui::navigation(&response.ctx);
     if response.has_focus() && (nav.split || nav.quick) {
@@ -616,7 +644,11 @@ pub fn hud(
     }
     if !matches!(actor.station, Station::Stonecutter(_)) {
         palette.panel.cutter = Default::default();
-    } else {
+    }
+    if matches!(
+        actor.station,
+        Station::Stonecutter(_) | Station::Workshop(..)
+    ) {
         palette.panel.guide = None;
     }
     if matches!(actor.station, Station::Pack) && std::mem::take(&mut palette.crafting_requested) {

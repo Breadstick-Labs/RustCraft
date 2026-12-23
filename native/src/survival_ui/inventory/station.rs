@@ -285,6 +285,9 @@ mod tests {
             Station::Chest([0; 3]),
             Station::Hopper([0; 3]),
             Station::HopperCart(1),
+            Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Anvil),
+            Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Grindstone),
+            Station::Workshop([0; 3], rustcraft_survival::workshop::Kind::Smithing),
         ] {
             let mut actor = Explorer::default();
             actor.station = station;
@@ -364,6 +367,10 @@ mod tests {
                     }
                     // Station controls paint first. The last 36 wells must always
                     // be outside the collapsed or scrolled station viewport.
+                    let expected = match actor.station {
+                        Station::Workshop(_, kind) => 37 + usize::from(kind.inputs()),
+                        _ => 36,
+                    };
                     let slots: Vec<_> = out
                         .shapes
                         .iter()
@@ -377,9 +384,9 @@ mod tests {
                             }
                             _ => None,
                         })
-                        .take(36)
+                        .take(expected)
                         .collect();
-                    assert_eq!(slots.len(), 36);
+                    assert_eq!(slots.len(), expected);
                     for (i, (r, clip)) in slots.into_iter().enumerate() {
                         assert!(
                             clip.contains_rect(r),

@@ -191,6 +191,7 @@ pub(super) struct Panel {
     pub tack: Option<rustcraft_survival::life::horses::Tack>,
     pub cutter: stonecutter::Selection,
     pub stations: stations::Selection,
+    workshop: workshop::Feedback,
     pub guide: Option<guide::Guide>,
     pub drag: Option<sweep::Drag>,
     pub press: Option<sweep::Press>,
@@ -222,6 +223,7 @@ pub(super) fn panel(
         Station::Loom(_) => "Loom",
         Station::Cartography(..) => "Cartography Table",
         Station::Stonecutter(_) => "Stonecutter",
+        Station::Workshop(_, kind) => kind.title(),
         Station::Furnace(_) => match furnace.map(|(block, _)| block.launch_id()) {
             Some(4294) => "Blast Furnace",
             Some(4295) => "Smoker",
@@ -279,8 +281,8 @@ pub(super) fn panel(
                             && ui.available_width() < 310.
                         {
                             ui.label(egui::RichText::new("Cartography").size(17.).strong());
-                        } else if matches!(actor.station, Station::Brew(_))
-                            && ui.available_width() < 250.
+                        } else if matches!(actor.station, Station::Brew(_) | Station::Workshop(..))
+                            && ui.available_width() < 280.
                         {
                             ui.label(
                                 egui::RichText::new(title)
@@ -315,6 +317,8 @@ pub(super) fn panel(
                         panel.stations.show(ui, actor, &mut actions);
                     } else if matches!(actor.station, Station::Stonecutter(_)) {
                         panel.cutter.show(ui, actor, &mut actions);
+                    } else if let Station::Workshop(_, kind) = actor.station {
+                        workshop::show(ui, actor, kind, &mut actions, &mut panel.workshop);
                     } else if matches!(actor.station, Station::Brew(_)) {
                         if let Some(b) = &actor.gear.stand {
                             let uses_fuel = actor.item_set.supports_stands();
@@ -522,7 +526,13 @@ pub(super) fn panel(
         });
     actions.switch_section(ctx);
     let preview = actions.update(ctx, actor, &mut panel.drag);
-    if !panel.touch || matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) {
+    if !panel.touch
+        || panel.press.is_some()
+        || matches!(
+            actor.station,
+            Station::Loom(_) | Station::Cartography(..) | Station::Workshop(..)
+        )
+    {
         actions.check_press(ctx, actor, &mut panel.press);
         if panel.press.is_none() {
             panel.drag = None;
@@ -532,8 +542,33 @@ pub(super) fn panel(
     actions
         .cmd
         .map(|c| tap.map_or(Tap::Stack, |mode| *mode).command(c))
-        .and_then(|command| panel.cutter.command(actor, command))
+        .and_then(|command| match actor.station {
+            Station::Workshop(..) => panel.workshop.command(actor, command),
+            _ => panel.cutter.command(actor, command),
+        })
         .and_then(|command| panel.stations.command(actor, command))
+}
+
+// Both quoted stations use the regular result well and inventory gestures.
+// Never forward a gesture on that well as an ordinary crafting command.
+pub(super) fn result_command(
+    cmd: Command,
+    take: impl FnOnce(rustcraft_survival::stonecutting::Target) -> Option<Command>,
+) -> Option<Command> {
+    use rustcraft_survival::stonecutting::Target;
+    let target = match cmd {
+        Command::TakeOutput(Slot::CraftResult) => Target::Cursor,
+        Command::QuickMove(Slot::CraftResult) => Target::Inventory,
+        Command::SwapBelt(Slot::CraftResult, i) => Target::Slot(Slot::Belt(i)),
+        Command::MoveStack(Slot::CraftResult, slot @ (Slot::Belt(_) | Slot::Bag(_))) => {
+            Target::Slot(slot)
+        }
+        Command::MoveStack(Slot::CraftResult, _)
+        | Command::MoveStack(_, Slot::CraftResult)
+        | Command::Click(Slot::CraftResult, _) => return None,
+        _ => return Some(cmd),
+    };
+    take(target)
 }
 
 pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {

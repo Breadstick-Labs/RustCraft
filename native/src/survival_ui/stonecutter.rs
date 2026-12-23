@@ -7,7 +7,7 @@ use super::{
 use eframe::egui::{self, Align, Align2, Color32, Rect};
 use rustcraft_survival::{
     life::Cell,
-    stonecutting::{Cut, INPUT, Target, choices},
+    stonecutting::{Cut, INPUT, choices},
 };
 
 #[derive(Default)]
@@ -47,24 +47,14 @@ impl Selection {
         let Station::Stonecutter(station) = actor.station else {
             return Some(cmd);
         };
-        let target = match cmd {
-            Command::TakeOutput(Slot::CraftResult) => Target::Cursor,
-            Command::QuickMove(Slot::CraftResult) => Target::Inventory,
-            Command::SwapBelt(Slot::CraftResult, i) => Target::Slot(Slot::Belt(i)),
-            Command::MoveStack(Slot::CraftResult, slot @ (Slot::Belt(_) | Slot::Bag(_))) => {
-                Target::Slot(slot)
-            }
-            Command::MoveStack(Slot::CraftResult, _)
-            | Command::MoveStack(_, Slot::CraftResult)
-            | Command::Click(Slot::CraftResult, _) => return None,
-            _ => return Some(cmd),
-        };
-        Some(Command::Cut(Cut {
-            station,
-            input: actor.pack.grid.slots[0]?,
-            result: self.result(actor)?,
-            target,
-        }))
+        inventory::result_command(cmd, |target| {
+            Some(Command::Cut(Cut {
+                station,
+                input: actor.pack.grid.slots[0]?,
+                result: self.result(actor)?,
+                target,
+            }))
+        })
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {

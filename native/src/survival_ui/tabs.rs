@@ -127,6 +127,7 @@ fn category(id: u16) -> Tab {
         | 298..=317
         | 325..=327
         | 652
+        | 663..=671
         | 332
         | 333
         | 345..=347
@@ -248,4 +249,7 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
     }
     assert!(Build.accepts(Stack::one(4096)));
     assert!(!Build.accepts(Stack::one(263)));
+    assert!((4296..=4300).all(|id| Build.accepts(Stack::one(id))));
+    assert!(Materials.accepts(Stack::one(662)));
+    assert!((663..=671).all(|id| Gear.accepts(Stack::one(id))));
 }

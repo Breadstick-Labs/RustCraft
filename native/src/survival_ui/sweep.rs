@@ -25,6 +25,7 @@ pub(super) struct Press {
     original: Option<Stack>,
     cursor: Option<Stack>,
     ingredients: Option<[Option<Stack>; 9]>,
+    quote: Option<rustcraft_survival::workshop::Offer>,
 }
 
 impl Press {
@@ -32,6 +33,7 @@ impl Press {
         self.mode == actor.mode
             && self.station == actor.station
             && self.cursor == actor.pack.cursor
+            && (self.slot != Slot::CraftResult || self.quote == actor.workshop())
             && slots.iter().any(|&(s, rect, item)| {
                 s == self.slot && rect.is_positive() && item == self.original
             })
@@ -176,6 +178,7 @@ impl Grid {
                                 station: actor.station.clone(),
                                 mode: actor.mode,
                                 cursor: actor.pack.cursor,
+                                quote: actor.workshop(),
                                 ingredients: (slot == Slot::CraftResult)
                                     .then_some(actor.pack.grid.slots),
                             });

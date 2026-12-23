@@ -1,5 +1,6 @@
 use super::*;
 use egui::{Event, Modifiers, PointerButton, Pos2};
+use rustcraft_survival::stonecutting::Target;
 
 #[test]
 fn a_cut_selected_on_a_newer_host_cannot_be_sent_to_an_older_host() {

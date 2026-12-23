@@ -325,3 +325,108 @@ fn creative_single_clicks_stay_finite_and_modified_drags_do_not_copy() {
         }
     }
 }
+
+#[test]
+fn workshop_results_use_the_rendered_quote_and_reject_changed_inputs() {
+    use rustcraft_survival::{stonecutting::Target, workshop::Kind};
+    for (kind, ids, product) in [
+        (Kind::Anvil, [276, 264, 0], 276),
+        (Kind::Grindstone, [276, 276, 0], 276),
+        (Kind::Smithing, [662, 276, 644], 663),
+    ] {
+        let mut s = Screen::table();
+        s.actor.station = Station::Workshop([0, 110, 0], kind);
+        s.actor.gear.levels = 3;
+        for (dest, id) in s.actor.pack.grid.slots.iter_mut().zip(ids) {
+            *dest = (id != 0).then_some(Stack {
+                meta: if id == 276 { 100 } else { 0 },
+                ..Stack::one(id)
+            });
+        }
+        let quote = s.actor.workshop().unwrap();
+        assert_eq!(quote.result.id, product);
+        for touch in [false, true] {
+            s.state.touch = touch;
+            s.state.tap = Tap::Stack;
+            for _ in 0..3 {
+                s.frame(vec![]);
+            }
+            let n = usize::from(kind.inputs());
+            assert_eq!(s.centers.len(), n + 37);
+            let result = s.centers[n];
+            s.press(result, Primary);
+            assert!(matches!(s.frame(vec![button(result, Primary, false)]),
+                Some(Command::Workshop(q, Target::Cursor)) if q == quote));
+            if touch {
+                s.state.tap = Tap::Quick;
+                s.press(result, Primary);
+                assert!(matches!(s.frame(vec![button(result, Primary, false)]),
+                    Some(Command::Workshop(q, Target::Inventory)) if q == quote));
+            } else {
+                let bag = s.centers[n + 1];
+                s.begin_drag(result, bag);
+                assert!(matches!(s.frame(vec![button(bag, Primary, false)]),
+                    Some(Command::Workshop(q, Target::Slot(Slot::Bag(0)))) if q == quote));
+            }
+            s.press(result, Primary);
+            s.actor.station = Station::Workshop([1, 110, 0], kind);
+            assert!(s.frame(vec![button(result, Primary, false)]).is_none());
+            s.actor.station = Station::Workshop([0, 110, 0], kind);
+            s.press(result, Primary);
+            // A different input count can produce the same item.
+            let old = s.actor.pack.grid.slots;
+            s.actor.pack.grid.slots[1].as_mut().unwrap().count += 1;
+            assert!(s.frame(vec![button(result, Primary, false)]).is_none());
+            s.actor.pack.grid.slots = old;
+            if kind == Kind::Anvil {
+                s.actor.gear.levels = 0;
+                s.press(result, Primary);
+                s.actor.gear.levels = 3;
+                assert!(s.frame(vec![button(result, Primary, false)]).is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn controller_can_focus_the_workshop_result_and_quick_move_it() {
+    use rustcraft_survival::{stonecutting::Target, workshop::Kind};
+    let mut screen = Screen::table();
+    screen.actor.station = Station::Workshop([1, 110, 0], Kind::Smithing);
+    screen.actor.pack.grid.slots[..3]
+        .copy_from_slice(&[662, 276, 644].map(|id| Some(Stack::one(id))));
+    for _ in 0..3 {
+        screen.frame(vec![]);
+    }
+    let nav = |ctx: &egui::Context, section, quick| {
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                pad_ui::id(),
+                pad_ui::Navigation {
+                    active: true,
+                    section,
+                    quick,
+                    ..Default::default()
+                },
+            )
+        });
+    };
+    nav(&screen.ctx, 1, false);
+    screen.frame(vec![]);
+    nav(&screen.ctx, 0, false);
+    for _ in 0..3 {
+        screen.frame(vec![Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    nav(&screen.ctx, 0, true);
+    let command = screen.frame(vec![]);
+    assert!(
+        matches!(command, Some(Command::Workshop(q, Target::Inventory)) if q.result == Stack::one(663)),
+        "{command:?}"
+    );
+}
