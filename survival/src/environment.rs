@@ -1238,7 +1238,11 @@ impl Environment {
                 return;
             }
         }
-        let outpost = block.launch_id() == 4257 && w.is_outpost_banner(p);
+        let banner = if block.is_banner() {
+            w.site_banner(p)
+        } else {
+            None
+        };
         if let Some(coral) = block.coral() {
             if let Some(offset) = coral.support()
                 && !crate::placement::supports(w, add(p, offset), block, offset)
@@ -1279,8 +1283,8 @@ impl Environment {
                 return;
             }
             // Use the portable form for lit wire and powered repeaters.
-            if outpost {
-                self.detached.push((p, Stack::ominous_banner()));
+            if let Some(design) = banner {
+                self.detached.push((p, Stack::site_banner(design)));
             } else if let Some(stack) = crate::placement::detached(block) {
                 self.detached.push((p, stack));
             }

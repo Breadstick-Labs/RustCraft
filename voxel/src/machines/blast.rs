@@ -12,7 +12,7 @@ pub struct Blast {
     /// Original structure cells only. Their inventories may still be lazy.
     pub site_chests: BTreeMap<Cell, crate::ChestSource>,
     pub site_pots: BTreeSet<Cell>,
-    pub outpost_banners: BTreeSet<Cell>,
+    pub site_banners: BTreeMap<Cell, crate::BannerDesign>,
     /// Unvisited colonies have no resident record until first activation.
     pub wild_nests: BTreeSet<Cell>,
 }
@@ -525,7 +525,7 @@ impl Machines {
                 pos += step;
             }
         }
-        let mut outpost_banners = BTreeSet::new();
+        let mut site_banners = BTreeMap::new();
         let mut site_pots = BTreeSet::new();
         let mut site_chests = BTreeMap::new();
         let mut wild_nests = BTreeSet::new();
@@ -535,8 +535,10 @@ impl Machines {
             {
                 site_chests.insert(cell, source);
             }
-            if block.launch_id() == 4257 && w.is_outpost_banner(cell) {
-                outpost_banners.insert(cell);
+            if block.is_banner()
+                && let Some(design) = w.site_banner(cell)
+            {
+                site_banners.insert(cell, design);
             }
             if block.launch_id() == 4328 && w.edited_block(cell).is_none() {
                 site_pots.insert(cell);
@@ -560,7 +562,7 @@ impl Machines {
             broken,
             site_chests,
             site_pots,
-            outpost_banners,
+            site_banners,
             wild_nests,
         }
     }

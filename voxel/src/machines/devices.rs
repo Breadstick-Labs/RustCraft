@@ -328,7 +328,7 @@ impl Machines {
                 }
                 let face = block.support().or_else(|| self.control_face(at, block));
                 if face.is_some_and(|face| offset(at, face, 1) == from) {
-                    let outpost = block.launch_id() == 4257 && w.is_outpost_banner(at);
+                    let banner = w.site_banner(at);
                     self.release_pair(w, at, block);
                     self.write(
                         w,
@@ -340,7 +340,7 @@ impl Machines {
                         },
                     );
                     self.edit(w, at, [0.; 3], [0, -1, 0]);
-                    self.effects.push(Effect::Unmounted { at, block, outpost });
+                    self.effects.push(Effect::Unmounted { at, block, banner });
                 }
             }
             if beside_sign {
@@ -476,7 +476,7 @@ impl Machines {
                         self.effects.push(Effect::Unmounted {
                             at: from,
                             block,
-                            outpost: false,
+                            banner: None,
                         });
                     } else if push(w, Stroke::pull(head, d)) {
                         self.shift(w, from, head, time);

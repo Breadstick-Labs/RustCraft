@@ -71,18 +71,32 @@ const OUTPOST: [(u8, u8); 8] = [
     (28, 8),  // light gray roundel
     (30, 15), // black bordure
 ];
-const PREFIX: u64 = {
+const PREFIX: u64 = loom_layers(&OUTPOST);
+
+const fn loom_layers(layers: &[(u8, u8)]) -> u64 {
     let mut bits = 0;
     let mut i = 0;
-    while i < 6 {
-        let (pattern, color) = OUTPOST[i];
+    while i < 6 && i < layers.len() {
+        let (pattern, color) = layers[i];
         bits |= ((pattern as u64) << 4 | color as u64) << (10 * i);
         i += 1;
     }
     bits
-};
+}
 
 impl Stack {
+    pub(crate) const fn site_banner(design: rustcraft_voxel::BannerDesign) -> Self {
+        use rustcraft_voxel::BannerDesign;
+        match design {
+            BannerDesign::Outpost => Self::ominous_banner(),
+            // Black inverted chevron, then black chevron on magenta.
+            BannerDesign::EndCity => Self {
+                meta: loom_layers(&[(25, 15), (24, 15)]),
+                ..Self::one(4259)
+            },
+        }
+    }
+
     pub const fn ominous_banner() -> Self {
         Self {
             meta: NAMED | (2 * EXTRA) | PREFIX,

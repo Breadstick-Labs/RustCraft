@@ -282,7 +282,7 @@ fn shulker_explosion_dispenser_and_piston_reissue_only_once() {
             broken: [(P, block)].into(),
             site_chests: Default::default(),
             site_pots: Default::default(),
-            outpost_banners: Default::default(),
+            site_banners: Default::default(),
             wild_nests: Default::default(),
         },
     );

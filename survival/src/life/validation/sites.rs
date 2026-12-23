@@ -497,7 +497,7 @@ fn ominous_outpost_view_is_lazy_and_replacement_is_not_an_original() {
     );
     restart(&mut w, &mut l);
     assert_eq!(at(&mut w, TOWER), Block::WhiteWallBannerW);
-    assert!(!w.is_outpost_banner(TOWER));
+    assert!(w.site_banner(TOWER).is_none());
     assert_eq!(l.furnishings.view_in(&w, feet, &a).banners.len(), 7);
     a.mode = Mode::Creative;
     command(&mut l, &mut w, &mut a, TOWER, Command::PickBlock);
@@ -521,7 +521,7 @@ fn ominous_outpost_design_survives_indirect_first_touch() {
             }
             "blast" => {
                 let blast = l.machines.detonate(&mut w, TOWER, 2, 0);
-                assert!(blast.outpost_banners.contains(&TOWER));
+                assert!(blast.site_banners.contains_key(&TOWER));
                 l.apply_blast(&mut w, blast);
             }
             _ => {
@@ -537,11 +537,14 @@ fn ominous_outpost_design_survives_indirect_first_touch() {
             }
         }
         if route == "piston" {
-            assert!(w.is_outpost_banner(TOWER));
+            assert_eq!(
+                w.site_banner(TOWER),
+                Some(rustcraft_voxel::BannerDesign::Outpost)
+            );
             assert!(stacks(&l).is_empty());
             continue;
         }
-        assert!(!w.is_outpost_banner(TOWER), "{route}");
+        assert!(w.site_banner(TOWER).is_none(), "{route}");
         assert!(l.furnishings.banners.is_empty());
         assert_eq!(
             stacks(&l)
@@ -552,5 +555,96 @@ fn ominous_outpost_design_survives_indirect_first_touch() {
             [flag],
             "{route}"
         );
+    }
+}
+
+#[test]
+fn end_city_banners_keep_both_chevrons_only_on_original_mounts() {
+    let mut w = World::with_generator(3905553, Generator::FurnishedEnd);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    let p = [-940, 88, -1200];
+    let support = [-939, 88, -1200];
+    let plain = Stack::one(4259);
+    let weave = |s, motif| crate::stations::preview([s, Stack::one(351)], motif).unwrap();
+    let first = weave(plain, 25);
+    let design = weave(first, 24);
+    assert_eq!(
+        design.banner_layers().collect::<Vec<_>>(),
+        [(25, 15), (24, 15)]
+    );
+    assert_eq!(design.wash_banner(), Some(first));
+    let view = |l: &Life, w: &World, a: &Explorer| l.furnishings.view_in(w, aim(p).feet, a).banners;
+    assert!(view(&l, &w, &a).is_empty());
+    assert_eq!(at(&mut w, p), Block::MagentaWallBannerW);
+    at(&mut w, [-938, 88, -1202]);
+    let flags = view(&l, &w, &a);
+    assert_eq!(flags.len(), 8);
+    assert!(flags.values().all(|&s| s == design));
+    assert!(l.furnishings.banners.is_empty());
+    assert_eq!(w.edited_block(p), None);
+    restart(&mut w, &mut l);
+    a.mode = Mode::Creative;
+    command(&mut l, &mut w, &mut a, p, Command::PickBlock);
+    assert_eq!(a.pack.items.belt[0].take(), Some(design));
+    a.mode = Mode::Survival;
+    for _ in 0..30 {
+        if l.act(&mut w, &mut a, aim(p), true, None).changed == Some(p) {
+            break;
+        }
+    }
+    assert_eq!(stacks(&l), [design]);
+    assert_eq!(at(&mut w, p), Block::Air);
+    a.pack.items.belt[0] = Some(plain);
+    let use_aim = Aim {
+        hit: Some((support, p)),
+        can_place: true,
+        ..aim(p)
+    };
+    assert_eq!(
+        l.act(&mut w, &mut a, use_aim, false, Some(Command::Use))
+            .changed,
+        Some(p)
+    );
+    restart(&mut w, &mut l);
+    assert_eq!(at(&mut w, p), Block::MagentaWallBannerW);
+    assert!(!view(&l, &w, &a).contains_key(&p));
+    a.mode = Mode::Creative;
+    command(&mut l, &mut w, &mut a, p, Command::PickBlock);
+    assert_eq!(a.pack.items.belt[0], Some(plain));
+    assert!(l.environment.set(&mut w, 5, support, Block::Air));
+    for t in 6..=7 {
+        l.environment.tick(&mut w, t, &[aim(p).feet]);
+    }
+    l.release_detached(&mut w);
+    assert_eq!(stacks(&l), [plain, design]);
+}
+
+#[test]
+fn end_city_banners_survive_indirect_first_touch() {
+    use rustcraft_voxel::BannerDesign;
+    let p = [-940, 88, -1200];
+    let design = Stack::site_banner(BannerDesign::EndCity);
+    for blast in [false, true] {
+        let mut w = World::with_generator(3905553, Generator::FurnishedEnd);
+        let mut l = Life::default();
+        if blast {
+            let event = l.machines.detonate(&mut w, p, 2, 0);
+            assert_eq!(event.site_banners.get(&p), Some(&BannerDesign::EndCity));
+            l.apply_blast(&mut w, event);
+        } else {
+            assert!(l.environment.set(&mut w, 5, [-939, 88, -1200], Block::Air));
+            for t in 6..=7 {
+                l.environment.tick(&mut w, t, &[aim(p).feet]);
+            }
+            l.release_detached(&mut w);
+        }
+        restart(&mut w, &mut l);
+        assert_eq!(at(&mut w, p), Block::Air);
+        let flags: Vec<_> = stacks(&l)
+            .into_iter()
+            .filter(|s| s.id == design.id)
+            .collect();
+        assert_eq!(flags, [design]);
     }
 }

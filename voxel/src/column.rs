@@ -80,7 +80,7 @@ pub struct Column {
     // saved generator, while item stacks live in the simulation save.
     chests: Option<Arc<Vec<(u32, ChestSource)>>>,
     // Generated tower mounts only. A player replacement is always an edit.
-    outpost_banners: Option<Arc<Vec<u32>>>,
+    site_banners: Option<Arc<Vec<u32>>>,
     nests: Option<Arc<honey::Nests>>,
     pollen: Option<Arc<Vec<u32>>>,
     // Track only cage cells. Installing terrain must not scan all 32,768 blocks.
@@ -138,7 +138,7 @@ impl Column {
             plants: [0; SECTIONS],
             sources: Default::default(),
             chests: None,
-            outpost_banners: None,
+            site_banners: None,
             nests: None,
             pollen: None,
             cages: None,
@@ -183,8 +183,8 @@ impl Column {
                     .collect(),
             ));
         }
-        if let Some(banners) = &self.outpost_banners {
-            dest.outpost_banners = Some(Arc::new(
+        if let Some(banners) = &self.site_banners {
+            dest.site_banners = Some(Arc::new(
                 banners.iter().copied().filter_map(translate).collect(),
             ));
         }
@@ -398,17 +398,17 @@ impl Column {
         self.indexed_positions(pos, &self.springs)
     }
 
-    pub(crate) fn mark_outpost_banner(&mut self, x: usize, y: i32, z: usize) {
+    pub(crate) fn mark_site_banner(&mut self, x: usize, y: i32, z: usize) {
         let key = (((y - self.min_y) as usize * WIDTH + z) * WIDTH + x) as u32;
-        let cells = Arc::make_mut(self.outpost_banners.get_or_insert_with(Arc::default));
+        let cells = Arc::make_mut(self.site_banners.get_or_insert_with(Arc::default));
         // The weathered overlay can repeat an intact mount.
         if !cells.contains(&key) {
             cells.push(key);
         }
     }
 
-    pub fn outpost_banners(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
-        self.indexed_positions(pos, &self.outpost_banners)
+    pub fn site_banners(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.indexed_positions(pos, &self.site_banners)
     }
 
     pub fn creaking_hearts(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {

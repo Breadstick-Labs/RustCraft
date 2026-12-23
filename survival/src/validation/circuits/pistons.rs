@@ -457,7 +457,7 @@ fn moving_a_banner_anchor_drops_the_original_pose_exactly_once() {
             [Effect::Unmounted {
                 at,
                 block,
-                outpost: false
+                banner: None
             }]
         );
         assert!(circuits.interact(&mut world, cell(-2), 1));

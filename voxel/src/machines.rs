@@ -243,7 +243,7 @@ pub enum Effect {
     },
     Unmounted {
         at: Cell,
-        outpost: bool,
+        banner: Option<crate::BannerDesign>,
         block: Block,
     },
     PistonDisplaced {

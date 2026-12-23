@@ -28,7 +28,7 @@ pub use generation::seed_from_text;
 mod generator;
 pub use generator::{Generator, spawn};
 pub use save::Snapshot;
-pub use world::World;
+pub use world::{BannerDesign, World};
 pub mod lighting;
 pub mod machines;
 pub mod maps;

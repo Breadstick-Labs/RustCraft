@@ -173,8 +173,10 @@ impl Furnishings {
     }
 
     pub(crate) fn mounted(&self, w: &World, p: Cell, plain: crate::Stack) -> crate::Stack {
-        if plain.id == 4257 && w.is_outpost_banner(p) {
-            crate::Stack::ominous_banner()
+        if plain.is_banner()
+            && let Some(design) = w.site_banner(p)
+        {
+            crate::Stack::site_banner(design)
         } else {
             self.patterned(p, plain)
         }
@@ -229,7 +231,11 @@ impl Furnishings {
     pub fn view_in(&self, w: &World, feet: Point, actor: &crate::life::Explorer) -> Self {
         use rustcraft_voxel::{ChunkPos, Generator};
         let mut view = self.view_for(feet, actor);
-        if w.generator() != Generator::CopperVeins || actor.item_set != crate::ItemSet::Current {
+        if !matches!(
+            w.generator(),
+            Generator::CopperVeins | Generator::FurnishedEnd
+        ) || actor.item_set != crate::ItemSet::Current
+        {
             return view;
         }
         let [x, y, z] = feet.map(|v| v.floor() as i32);
@@ -238,13 +244,13 @@ impl Furnishings {
             for cz in base.z - 2..=base.z + 2 {
                 let pos = ChunkPos { x: cx, z: cz };
                 let Some(col) = w.loaded(pos) else { continue };
-                for p in col.outpost_banners(pos) {
+                for p in col.site_banners(pos) {
                     if p[0].abs_diff(x) <= 32
                         && p[1].abs_diff(y) <= 32
                         && p[2].abs_diff(z) <= 32
-                        && w.is_outpost_banner(p)
+                        && let Some(design) = w.site_banner(p)
                     {
-                        view.banners.insert(p, crate::Stack::ominous_banner());
+                        view.banners.insert(p, crate::Stack::site_banner(design));
                     }
                 }
             }

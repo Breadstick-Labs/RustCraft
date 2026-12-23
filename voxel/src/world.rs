@@ -10,6 +10,14 @@ use std::{
 
 pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u32, Block>>>;
 
+/// Natural designs live on unedited structure cells only. The simulation
+/// converts these into portable layers before a mount leaves the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BannerDesign {
+    Outpost,
+    EndCity,
+}
+
 pub struct World {
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
@@ -195,19 +203,22 @@ impl World {
             .map(|column| column.get_signed(local(x), y, local(z)).effective())
     }
 
-    /// Only an unedited white wall banner stamped by the tower carries its
-    /// design. Query before removal, while the source column is still live.
-    pub fn is_outpost_banner(&self, p @ [x, _, z]: [i32; 3]) -> bool {
+    /// Query before removal, while the source column is still live.
+    pub fn site_banner(&self, p @ [x, _, z]: [i32; 3]) -> Option<BannerDesign> {
+        let pose = self.loaded_block(p)?.banner()?;
+        if !pose.wall || self.edited_block(p).is_some() {
+            return None;
+        }
+        let design = match (self.generator, pose.color) {
+            (crate::Generator::CopperVeins, 0) => BannerDesign::Outpost,
+            (crate::Generator::FurnishedEnd, 2) => BannerDesign::EndCity,
+            _ => return None,
+        };
         let pos = ChunkPos::at(x, z);
-        self.generator == crate::Generator::CopperVeins
-            && self.edited_block(p).is_none()
-            && self
-                .loaded_block(p)
-                .and_then(Block::banner)
-                .is_some_and(|b| b.color == 0 && b.wall)
-            && self
-                .loaded(pos)
-                .is_some_and(|c| c.outpost_banners(pos).any(|q| q == p))
+        self.loaded(pos)?
+            .site_banners(pos)
+            .any(|q| q == p)
+            .then_some(design)
     }
 
     /// An explicit Chest override is a replacement even if the generated

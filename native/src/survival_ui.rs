@@ -168,13 +168,15 @@ fn interact_hint(
         } else if rustcraft_voxel::Block::is_logic_item(stack.id) {
             label.push_str("\nCreative operators · /logic help");
         }
-        for (id, dye) in stack.banner_layers() {
-            let pigment = name(Some(Stack {
-                meta: u64::from(15 - dye),
-                ..Stack::one(351)
-            }));
-            let motif = rustcraft_survival::stations::PATTERNS[usize::from(id - 1)];
-            write!(label, "\n{motif} · {pigment}").unwrap();
+        if !stack.is_ominous_banner() {
+            for (id, dye) in stack.banner_layers() {
+                let pigment = name(Some(Stack {
+                    meta: u64::from(15 - dye),
+                    ..Stack::one(351)
+                }));
+                let motif = rustcraft_survival::stations::PATTERNS[usize::from(id - 1)];
+                write!(label, "\n{motif} · {pigment}").unwrap();
+            }
         }
         if let Some(hint) = hint {
             label = format!("{hint} · {label}");

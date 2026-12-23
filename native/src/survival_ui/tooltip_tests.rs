@@ -238,3 +238,22 @@ fn logic_access_hint_follows_the_stack_in_the_same_slot() {
     cell.value = Some(Stack::one(1));
     assert_eq!(cell.hover(pos), Some(("Stone".into(), 1)));
 }
+
+#[test]
+fn ominous_banner_hides_motifs_without_hiding_regular_weaves() {
+    let pos = pos2(250., 100.);
+    let mut cell = Cell::new(vec2(720., 360.), pos);
+    let mut banner = Stack::ominous_banner();
+    for _ in 0..=8 {
+        cell.value = Some(banner);
+        assert_eq!(cell.hover(pos), Some(("Ominous Banner".into(), 1)));
+        let Some(washed) = banner.wash_banner() else {
+            break;
+        };
+        banner = washed;
+    }
+    cell.value = rustcraft_survival::stations::preview([Stack::one(4257), Stack::one(351)], 24);
+    let (text, rows) = cell.hover(pos).unwrap();
+    assert_eq!(rows, 2);
+    assert!(text.contains("White Banner") && text.contains("Chevron"));
+}

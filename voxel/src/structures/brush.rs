@@ -124,11 +124,12 @@ impl Brush<'_> {
                         );
                     } else {
                         self.col.set_signed(x, y, z, block);
-                        if block.launch_id() == 4257
-                            && self.site.kind == Kind::PillagerOutpost
-                            && self.site.generator == crate::Generator::CopperVeins
-                        {
-                            self.col.mark_outpost_banner(x, y, z);
+                        if matches!(
+                            (self.site.generator, self.site.kind, block.launch_id()),
+                            (crate::Generator::CopperVeins, Kind::PillagerOutpost, 4257)
+                                | (crate::Generator::FurnishedEnd, Kind::EndCity, 4259)
+                        ) {
+                            self.col.mark_site_banner(x, y, z);
                         }
                     }
                 }
