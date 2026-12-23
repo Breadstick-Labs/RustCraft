@@ -1,6 +1,6 @@
 //! An underwater use visits connected sources around the clicked face.
 //! Source selection never rewrites existing growth, lava or a flowing level.
-use super::{ADJ, Block, Cell, Environment, HEIGHT, SIDES, World, add, get, plants};
+use super::{ADJ, Block, Cell, Environment, SIDES, World, add, get, plants};
 use crate::placement;
 
 const FLOOR: Cell = [0, -1, 0];
@@ -52,7 +52,7 @@ impl Environment {
         hit: Option<Cell>,
     ) -> bool {
         if !w.generator().is_overworld()
-            || !(0..HEIGHT as i32).contains(&source[1])
+            || !w.contains_y(source[1])
             || ![source[0], source[2]]
                 .into_iter()
                 .all(|v| v.checked_add(REACH + 2).is_some() && v.checked_sub(REACH + 2).is_some())

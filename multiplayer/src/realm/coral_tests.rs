@@ -99,7 +99,7 @@ fn check(frame: &Frame, tier: ItemSet) {
         } else {
             Block::TallGrass
         };
-        let offset = ((y * 16 + z) * 16 + x) as u16;
+        let offset = ((y * 16 + z) * 16 + x) as u32;
         let found = patch.cells.iter().find(|p| p.0 == offset).unwrap().1;
         assert_eq!(found, expected.state_id(), "{b:?}, {tier:?}");
         count += 1;

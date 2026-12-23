@@ -1,7 +1,7 @@
 //! Inventory, workstation and block interactions. Recheck the block and distance
 //! on every click, since another player can remove a station while it is open.
 use super::{
-    Aim, Block, Cell, Explorer, Feedback, Furnace, HEIGHT, Life, Outcome, Pack, Point, Slot, Stack,
+    Aim, Block, Cell, Explorer, Feedback, Furnace, Life, Outcome, Pack, Point, Slot, Stack,
     Station, World, at, consume,
 };
 
@@ -402,7 +402,7 @@ impl Life {
                 )
             })
             && (!matches!(block.launch_id(), 64 | 71 | 228)
-                || (position[1] + 1 < HEIGHT as i32
+                || (position[1] + 1 < world.max_y()
                     && crate::placement::replaceable(at(
                         world,
                         [position[0], position[1] + 1, position[2]],

@@ -4,7 +4,7 @@ use crate::{
     Stack,
     life::{Aim, Command, Explorer, Life},
 };
-use rustcraft_voxel::{Block, Generator, HEIGHT, World};
+use rustcraft_voxel::{Block, Generator, World};
 use serde_json::json;
 
 #[test]
@@ -49,7 +49,7 @@ fn planting_needs_a_clear_supported_destination_below_the_build_limit() {
                     };
                     // Light the destination from the side opposite the clicked block.
                     let lamp_x = p[0] + if face[0] < 0 { -1 } else { 1 };
-                    let lamp = (crop == Wheat0 && p[1] < HEIGHT as i32).then(|| {
+                    let lamp = (crop == Wheat0 && p[1] < generator.max_y()).then(|| {
                         let previous = world.get(lamp_x, p[1], p[2]);
                         world.set(lamp_x, p[1], p[2], Glowstone);
                         previous
@@ -58,7 +58,8 @@ fn planting_needs_a_clear_supported_destination_below_the_build_limit() {
                     if let Some(previous) = lamp {
                         world.set(lamp_x, p[1], p[2], previous);
                     }
-                    let ok = can_place && (face == UP || bed) && old == Air && p[1] < HEIGHT as i32;
+                    let ok =
+                        can_place && (face == UP || bed) && old == Air && p[1] < generator.max_y();
                     assert_eq!(out.changed, ok.then_some(p), "{name} {item} {face:?} {y}");
                     assert_eq!(actor.pack.items.belt[0], (!ok).then_some(Stack::one(item)));
                     assert_eq!(world.get(p[0], p[1], p[2]), if ok { crop } else { old });
@@ -75,8 +76,8 @@ fn planting_needs_a_clear_supported_destination_below_the_build_limit() {
                         attempt(face, 110, clear, Air, false);
                     }
                 }
-                attempt(UP, HEIGHT as i32 - 1, true, Air, false);
-                attempt(UP, HEIGHT as i32 - 2, true, Stone, false);
+                attempt(UP, generator.max_y() - 1, true, Air, false);
+                attempt(UP, generator.max_y() - 2, true, Stone, false);
                 attempt([1, 0, 0], 110, true, Air, true);
                 attempt([0, -1, 0], 110, true, Air, true);
                 assert_eq!((trials, edits, spent), (16, 3, 3));

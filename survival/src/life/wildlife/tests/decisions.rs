@@ -7,6 +7,23 @@ fn reload(life: &Life) -> Life {
 }
 
 #[test]
+fn daylight_uses_the_whole_column_in_tall_worlds() {
+    let mut world = World::with_generator(7, rustcraft_voxel::Generator::Tall);
+    let feet = [-0.5, -10., 0.5];
+    let roof = world.max_y() - 1;
+    for y in -8..=roof {
+        world.set(-1, y, 0, Block::Air);
+    }
+    world.set(-1, roof, 0, Block::Glass);
+    assert!(terrain::exposed(&mut world, feet));
+    world.set(-1, roof, 0, Block::Stone);
+    assert!(!terrain::exposed(&mut world, feet));
+    world.set(-1, roof, 0, Block::Air);
+    world.set(-1, -8, 0, Block::Stone);
+    assert!(!terrain::exposed(&mut world, feet));
+}
+
+#[test]
 fn overhead_light_and_archery_are_independent() {
     for kind in [Skeleton, Stray, Bogged] {
         for (roof, height, lit) in [
@@ -22,7 +39,8 @@ fn overhead_light_and_archery_are_independent() {
                     w.set(x, Y + height, z, roof);
                 }
             }
-            let id = add(&mut life, kind, 0, 0);
+            life.spawn_creature(point(0, 0), kind);
+            let id = life.entities.last().unwrap().id;
             let target = point(-8, 0);
             let mut shots = 0;
             for tick in 1..=120 {

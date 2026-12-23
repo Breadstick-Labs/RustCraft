@@ -113,8 +113,8 @@ fn wall_axes_join_bars_and_glass_reciprocally_and_lower_spanning_gates() {
 fn top_change_reaches_the_foot_of_a_full_height_wall_run_without_recursion() {
     for cover in [Air, Stone, BrickWall, StonePlate, Torch, Slab, UpperSlab] {
         let read = |[x, y, z]: [i32; 3]| {
-            assert!((0..HEIGHT as i32).contains(&y));
-            if y == HEIGHT as i32 - 1 {
+            assert!((crate::Generator::Tall.min_y()..crate::Generator::Tall.max_y()).contains(&y));
+            if y == crate::Generator::Tall.max_y() - 1 {
                 return if x == 0 { cover } else { Air };
             }
             if z == 0 {
@@ -128,14 +128,16 @@ fn top_change_reaches_the_foot_of_a_full_height_wall_run_without_recursion() {
             }
         };
         let mut descending = Vec::new();
-        let base = wall_stack([0, 0, 0], read, |p, s| descending.push((p, s)));
+        let base = wall_stack([0, crate::Generator::Tall.min_y(), 0], read, |p, s| {
+            descending.push((p, s))
+        });
         assert_eq!(base.arms, 3);
         assert_eq!(base.high, 3);
         assert_eq!(base.post, matches!(cover, StonePlate | Torch | BrickWall));
         for (p, form) in descending {
             let expected = shape::resolve(read(p), p, false, read);
             assert_eq!(form.geometry(false).parts(), expected.parts());
-            if p[1] == HEIGHT as i32 - 2 {
+            if p[1] == crate::Generator::Tall.max_y() - 2 {
                 assert_eq!(form.high, if matches!(cover, Stone | Slab) { 3 } else { 0 });
             }
         }

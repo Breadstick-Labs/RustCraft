@@ -16,8 +16,10 @@ fn fresh_terrain_has_no_fixed_route_in_either_load_order() {
         let terrain = World::with_generator(seed, Generator::ApiariesWilderness);
         for (version, generator, structures) in [
             (31, Generator::Natural, true),
-            (35, Generator::CURRENT, true),
-            (32, Generator::WILDERNESS, false),
+            (35, Generator::Cages, true),
+            (37, Generator::CURRENT, true),
+            (32, Generator::NaturalWilderness, false),
+            (38, Generator::WILDERNESS, false),
         ] {
             assert_eq!(Generator::from_version(version), Some(generator));
             assert_eq!(generator.structures(), structures);

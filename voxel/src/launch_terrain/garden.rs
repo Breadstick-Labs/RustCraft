@@ -1,6 +1,6 @@
 //! Dress existing caves, canopies and soil without loading adjacent columns.
 //! Slopes and caves use the same climate samples as the original ground.
-use super::{Biome, Block, Column, Generator, HEIGHT, WIDTH, field, hash};
+use super::{Biome, Block, Column, Generator, WIDTH, field, hash};
 use crate::{Tilt, climate::Surface};
 use Block::*;
 
@@ -22,7 +22,7 @@ pub(super) fn place(
             let y = ground.height as usize;
             let bits = hash(seed ^ 0x4f1b, wx, 0, wz);
             let location = [x, y, z];
-            if y + 1 < HEIGHT {
+            if y + 1 < column.max_y() as usize {
                 undergrowth(column, location, ground.biome, bits);
             }
             let moisture = match ground.biome {
@@ -184,7 +184,7 @@ fn tree(c: &mut Column, [x, y, z]: [usize; 3], roof: usize, bits: u64) -> bool {
         || z < 2
         || x + 2 >= WIDTH
         || z + 2 >= WIDTH
-        || y + 6 >= HEIGHT
+        || y + 6 >= c.max_y() as usize
         || !matches!(c.get(x, y, z), Grass | Dirt | Podzol)
         || !(roof..y).all(|i| {
             matches!(

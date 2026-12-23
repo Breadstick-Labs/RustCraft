@@ -31,7 +31,7 @@ pub(super) struct Network {
 fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Hopper>, D::Error> {
     let mut cells = BTreeMap::new();
     for (p, h) in Vec::<(Cell, Hopper)>::deserialize(d)? {
-        if !(0..HEIGHT as i32).contains(&p[1])
+        if !crate::life::saved_cell(p[1])
             || h.cooldown > 8
             || !h.slots.iter().flatten().all(|s| s.valid())
             || cells.insert(p, h).is_some()

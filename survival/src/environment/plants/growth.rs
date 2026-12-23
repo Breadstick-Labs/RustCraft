@@ -12,6 +12,31 @@ fn reload(w: &mut World, env: &mut Environment) {
 }
 
 #[test]
+fn random_ticks_follow_world_sections_across_a_checkpoint() {
+    // Winning section draw and local growth roll for seed 25, x=3, z=9.
+    // Y=116 must match the old stream despite the four new sections below.
+    for (generator, y, t) in [
+        (Generator::Tall, -63, 36141),
+        (Generator::Tall, -1, 25363),
+        (Generator::Tall, 0, 27570),
+        (Generator::Tall, 116, 403),
+        (Generator::End, 116, 403),
+        (Generator::Tall, 319, 14350),
+    ] {
+        let mut w = World::with_generator(25, generator);
+        let mut env = Environment::default();
+        let p = [3, y, 9];
+        w.set(3, y - 1, 9, SoulSand);
+        w.set(3, y, 9, Air);
+        assert!(env.plant(&mut w, 0, p, NetherWart));
+        reload(&mut w, &mut env);
+        assert_eq!(get(&mut w, p), NetherWart);
+        env.tick_plants(&mut w, t, 18000, &[[3.5, y as f32, 8.5]]);
+        assert_eq!(env.crop_age(p, NetherWart), 2, "{generator:?} y={y}");
+    }
+}
+
+#[test]
 fn wart_uses_three_local_growth_rolls_independent_of_roof_player_count_and_reload() {
     let p = [3, 116, 9];
     let sample = |roof, players: &[Point], resume| {

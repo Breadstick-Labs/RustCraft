@@ -107,12 +107,15 @@ fn replay<S>(mut r: Simulation<S>, portable: bool) -> Result<()> {
             let mut columns = l.world.edited_positions().collect::<Vec<_>>();
             columns.sort();
             for pos in columns {
+                // The original trace used absolute Y for these edits. Normalize
+                // the stored row so the same trace still checks gameplay.
+                let origin = l.world.min_y() * 256;
                 digest.update(postcard::to_allocvec(&(
                     pos.x,
                     pos.z,
                     l.world
                         .column_edits(pos)
-                        .map(|(i, b)| (i, b.state_id()))
+                        .map(|(i, b)| ((i as i32 + origin) as u32, b.state_id()))
                         .collect::<Vec<_>>(),
                 ))?);
             }

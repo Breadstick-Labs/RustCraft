@@ -32,11 +32,9 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
         let id = [82; 32];
         let (arrival, _) = r.join(id, "Keeper".into(), 2)?;
         assert_eq!(arrival.generator, expected);
-        r.check_terrain(crate::CAGE_PROTOCOL)?;
-        assert_eq!(
-            r.check_terrain(crate::NATURAL_PROTOCOL).is_err(),
-            structures
-        );
+        r.check_terrain(crate::HEIGHT_PROTOCOL)?;
+        assert!(r.check_terrain(crate::CAGE_PROTOCOL).is_err());
+        assert!(r.check_terrain(crate::NATURAL_PROTOCOL).is_err());
         assert!(r.check_terrain(crate::LANDMARK_PROTOCOL).is_err());
         assert!(r.check_terrain(crate::CHEST_PROTOCOL).is_err());
         assert!(r.check_terrain(APIARY_PROTOCOL).is_err());
@@ -59,6 +57,7 @@ fn natural_saves_admit_both_generations_of_clients() -> Result<()> {
     let realm = Realm::open(root.path(), "64", Some(&path))?;
     realm.check_terrain(crate::NATURAL_PROTOCOL)?;
     realm.check_terrain(crate::CAGE_PROTOCOL)?;
+    realm.check_terrain(crate::HEIGHT_PROTOCOL)?;
     assert!(realm.check_terrain(crate::LANDMARK_PROTOCOL).is_err());
     Ok(())
 }

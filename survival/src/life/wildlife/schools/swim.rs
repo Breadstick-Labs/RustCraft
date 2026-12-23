@@ -77,7 +77,7 @@ impl Swimmer {
             }
         }
         e.at[1] = floor.unwrap_or(e.at[1] - 0.18);
-        if e.at[1] < -64. {
+        if e.at[1] < w.min_y() as f32 - 64. {
             e.health = 0;
         }
         true

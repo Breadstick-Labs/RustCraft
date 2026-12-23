@@ -3,7 +3,7 @@ use crate::{
     life::{Cell, Point},
 };
 use rustcraft_voxel::{
-    Block, HEIGHT, World,
+    Block, World,
     lighting::opacity,
     signs::{Board, side},
 };
@@ -77,7 +77,7 @@ fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather) -> u
     let rain = weather.precipitation_from(w, [x, first, z]) == Some(Precipitation::Rain);
     // Glass keeps rain off but passes daylight. A covering that attenuates
     // sky light slows fishing even if local weather is clear.
-    let shade = (first..HEIGHT as i32).any(|h| opacity(w.get(x, h, z)) > 0);
+    let shade = crate::environment::upper_blocks(w, [x, first, z]).any(|(_, b)| opacity(b) > 0);
     let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
     (wait * 4).div_ceil(rate)
 }

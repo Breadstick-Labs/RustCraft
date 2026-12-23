@@ -171,7 +171,7 @@ impl Life {
             && self.swimmers.len() <= Self::VIEW_LIMIT
             && self.glow_squids.len() <= Self::VIEW_LIMIT
             && self.spawner_ticks.iter().all(|(p, count)| {
-                !matches!(count, Countdown::Fish { .. }) || (0..HEIGHT as i32).contains(&p[1])
+                !matches!(count, Countdown::Fish { .. }) || crate::life::saved_cell(p[1])
             })
     }
 
@@ -208,7 +208,7 @@ impl Life {
         p: Cell,
         bucket: Stack,
     ) -> Option<u16> {
-        if self.entities.len() >= 256 || !(0..HEIGHT as i32).contains(&p[1]) {
+        if self.entities.len() >= 256 || !w.contains_y(p[1]) {
             return None;
         }
         let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));

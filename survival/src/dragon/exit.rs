@@ -1,6 +1,6 @@
 //! The exit, reward and egg share a single footprint. Find a usable site
 //! before committing any edits, including when the center has been mined.
-use rustcraft_voxel::{Block, HEIGHT, World, realms::EXIT};
+use rustcraft_voxel::{Block, World, realms::EXIT};
 
 type Cell = [i32; 3];
 
@@ -19,7 +19,7 @@ fn fits(world: &mut World, center: Cell) -> bool {
 fn site(world: &mut World, players: &[[f32; 3]], x: i32, z: i32) -> Option<Cell> {
     // A tower built by a player must not move the exit high above the
     // island. Only the natural surface sets the starting height.
-    let surface = (0..HEIGHT as i32 - 5)
+    let surface = (world.min_y()..world.max_y() - 5)
         .rev()
         .find(|&h| {
             disk([x, h, z]).any(|(i, j, _)| {
@@ -27,7 +27,7 @@ fn site(world: &mut World, players: &[[f32; 3]], x: i32, z: i32) -> Option<Cell>
             })
         })
         .unwrap_or(EXIT[1] - 1);
-    let y = (surface + 1..HEIGHT as i32 - 4).find(|&y| fits(world, [x, y, z]))?;
+    let y = (surface + 1..world.max_y() - 4).find(|&y| fits(world, [x, y, z]))?;
     // A visitor at the center must not be trapped inside the post or
     // sent home by a field that materializes at their feet.
     let occupied = players.iter().any(|&[u, v, w]| {

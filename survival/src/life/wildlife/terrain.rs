@@ -12,15 +12,9 @@ pub(super) fn water(block: Block) -> bool {
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
-    use rustcraft_voxel::{ChunkPos, WIDTH, lighting::opacity};
-    let column = w.column(ChunkPos::at(x, z));
-    let local = |v: i32| v.rem_euclid(WIDTH as i32) as usize;
-    // A solid glass roof stops movement but transmits sunlight. Check the
-    // whole occupied column so seeking and ignition agree under tall trees.
-    ((y + 2).max(0) as usize..column.occupied_height()).all(|level| {
-        let block = column.get(local(x), level, local(z));
-        opacity(block) == 0 || block == Block::Ice
-    })
+    // A solid glass roof stops movement but transmits sunlight.
+    crate::environment::upper_blocks(w, [x, y.saturating_add(2), z])
+        .all(|(_, block)| rustcraft_voxel::lighting::opacity(block) == 0 || block == Block::Ice)
 }
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
@@ -185,7 +179,7 @@ impl Mob {
         let r = self.radius();
         let low = [x - r, y, z - r];
         let high = [x + r, y + self.height(), z + r];
-        if high[1] > HEIGHT as f32 {
+        if high[1] > w.max_y() as f32 {
             return false;
         }
         let [x0, y0, z0] = cell([x.min(target[0]) - r, y, z.min(target[2]) - r]);
@@ -298,7 +292,7 @@ pub(super) fn spawn_floor(block: Block) -> bool {
 
 pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
     let [x, y, z] = p;
-    if y < 1 || y >= HEIGHT as i32 {
+    if y <= w.min_y() || y >= w.max_y() {
         return None;
     }
     let floor = w.get(x, y - 1, z);
@@ -388,7 +382,7 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
     let r = me.radius();
     let low = [p[0] - r, p[1], p[2] - r];
     let high = [p[0] + r, p[1] + me.height(), p[2] + r];
-    if high[1] > HEIGHT as f32 {
+    if high[1] > w.max_y() as f32 {
         return false;
     }
     let [x0, y0, z0] = cell(low);

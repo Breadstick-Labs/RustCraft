@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-type Cells = Arc<[(u16, u16)]>;
+type Cells = Arc<[(u32, u16)]>;
 
 /// All recipients of one revision can share its immutable full overlay.
 /// The cursor, previous revision, patch order, and eviction stay per client.
@@ -56,11 +56,11 @@ impl Layer {
     }
 }
 
-// At most 512 KiB of edit payload per connection. If a build exceeds this
+// At most 1 MiB of edit payload per connection. If a build exceeds this
 // cache, it still replicates using complete column overlays.
 const CACHE_CELLS: usize = 128 * 1024;
 
-// Allow four full columns as before. When changes are sparse, use the
+// Allow four legacy columns as before. When changes are sparse, use the
 // spare room to retire more revisions. Charge every cell examined, even
 // when the previous frame already has the right value.
 const FULL_COLUMNS: usize = 4;
@@ -73,7 +73,7 @@ pub(super) struct SentColumn {
 }
 
 impl SentColumn {
-    fn update(&mut self, current: Cells, remaining: &mut usize) -> Vec<(u16, u16)> {
+    fn update(&mut self, current: Cells, remaining: &mut usize) -> Vec<(u32, u16)> {
         *remaining += self.cells.len();
         if current.len() > *remaining {
             self.cells = Cells::default();
@@ -133,17 +133,24 @@ impl Baseline {
             }
         }
         dirty.sort_by_key(|(p, ..)| p.x.abs_diff(c.x) + p.z.abs_diff(c.z));
-        if dirty.len() > FULL_COLUMNS {
-            // Reserve one immediate local update. Give the remaining slots
-            // to unseen columns and then the oldest delivered revisions, so
-            // nearby clocks can't starve the rest of a build indefinitely.
-            dirty[1..].sort_by_key(|&(_, _, sent)| sent);
+        let column_limit = layer.world.generator().height() * rustcraft_voxel::WIDTH.pow(2);
+        if dirty.len() > CACHE_CELLS / column_limit {
+            // Reserve a local update only when there is room for another full
+            // column. A constantly changing tall build can otherwise consume
+            // the entire budget before a distant revision gets a turn.
+            let local = layer.world.column_edit_count(dirty[0].0);
+            let reserve = usize::from(local + column_limit <= CACHE_CELLS);
+            dirty[reserve..].sort_by_key(|&(_, _, sent)| sent);
         }
         let mut outstanding = dirty.len();
         let mut patches = Vec::new();
         let mut scanned = 0;
         for (i, (pos, rev, _)) in dirty.into_iter().take(PATCHES_PER_FRAME).enumerate() {
             if i >= FULL_COLUMNS && scanned >= EXTRA_COLUMN_CUTOFF {
+                break;
+            }
+            // Check before materializing a potentially uncached dense overlay.
+            if scanned + layer.world.column_edit_count(pos) > CACHE_CELLS {
                 break;
             }
             let edits = layer.overlay(pos, rev);
@@ -194,8 +201,8 @@ mod tests {
         assert_eq!(
             a.patches(&layer, dim, pos)[0].cells,
             [
-                (119 * 256, Block::Stone.state_id()),
-                (119 * 256 + 2, Block::Air.state_id())
+                ((119 + 64) * 256, Block::Stone.state_id()),
+                ((119 + 64) * 256 + 2, Block::Air.state_id())
             ]
         );
         assert_eq!(b.patches(&layer, dim, pos)[0].cells.len(), 3);
@@ -224,12 +231,34 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_tall_column_cannot_starve_another_full_overlay() {
+        let center = ChunkPos { x: 0, z: 0 };
+        let far = ChunkPos { x: VIEW, z: 0 };
+        let cells: Vec<_> = (0..98304).map(|i| (i, Block::Glass)).collect();
+        let mut world = World::new(7);
+        for pos in [center, far] {
+            assert!(world.apply_edits(pos, &cells));
+        }
+        let mut layer = Layer::new(world, Default::default());
+        let mut client = Baseline::default();
+        for x in [0, VIEW, 0] {
+            let frame = client.patches(&layer, Dimension::Overworld, center);
+            assert_eq!(frame.len(), 1);
+            assert_eq!(frame[0].x, x);
+            layer.world.set(0, 0, 0, Block::Stone);
+            layer.revision += 1;
+            layer.revisions.insert(center, layer.revision);
+        }
+    }
+
+    #[test]
     fn sparse_columns_share_spare_capacity_but_dense_overlays_keep_the_original_limit() {
         let center = ChunkPos { x: 0, z: 0 };
         for (size, expected) in [
             (1, PATCHES_PER_FRAME),
             (1024, FULL_COLUMNS),
             (32768, FULL_COLUMNS),
+            (98304, 1),
         ] {
             let cells: Vec<_> = (0..size).map(|i| (i, Block::Glass)).collect();
             let mut world = World::new(7);

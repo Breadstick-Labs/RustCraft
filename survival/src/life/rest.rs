@@ -10,7 +10,7 @@ use rustcraft_voxel::player::standing_on;
 fn halves(world: &mut World, target: Cell) -> Option<(Cell, Cell)> {
     if target[0].unsigned_abs() >= 16_000_000
         || target[2].unsigned_abs() >= 16_000_000
-        || !(0..rustcraft_voxel::HEIGHT as i32).contains(&target[1])
+        || !world.contains_y(target[1])
     {
         return None;
     }

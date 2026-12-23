@@ -27,7 +27,7 @@ fn habitat(w: &mut World, p: Cell) -> bool {
 /// cage. Biome, player exclusion and population checks are natural only.
 pub(in crate::life::wildlife) fn dark_water(w: &mut World, p: Cell) -> bool {
     let [x, y, z] = p;
-    if !(0..=30).contains(&y)
+    if !(w.min_y()..=30).contains(&y)
         || !w
             .loaded_block(p)
             .is_some_and(|b| matches!(b.launch_id(), 8 | 9))
@@ -172,7 +172,10 @@ impl Life {
         }
         // Keep the ordinary fish and hostile streams unchanged. A loaded
         // column needs at most 31 cell reads and no surface generation.
-        let [x, _, z] = cell(feet);
+        let [x, y, z] = cell(feet);
+        // Move the same 31-cell window with underground observers. Worlds
+        // starting at zero always sample the original 0..=30 interval.
+        let bottom = y.saturating_sub(15).clamp(w.min_y(), 0);
         let mut draw = mix(roll ^ 0x676c_6f77_7365_6101);
         for _ in 0..4 {
             let dx = ((draw >> 16) % 73) as i32 - 36;
@@ -182,11 +185,11 @@ impl Life {
             let Some(col) = w.loaded(ChunkPos::at(x + dx, z + dz)) else {
                 continue;
             };
-            let at = |i: i32| (first + i) % 31;
+            let at = |i: i32| bottom + (first + i) % 31;
             let Some(y) = (0..31).map(at).find(|&y| {
-                let b = col.get(
+                let b = col.get_signed(
                     (x + dx).rem_euclid(16) as usize,
-                    y as usize,
+                    y,
                     (z + dz).rem_euclid(16) as usize,
                 );
                 matches!(b.launch_id(), 8 | 9)

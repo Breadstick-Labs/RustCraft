@@ -24,7 +24,7 @@ fn all_legacy_states_keep_their_ids_and_upgrade_to_the_wide_format() {
     let names = entries
         .iter()
         .map(|(index, block)| {
-            assert_eq!(*index, block.state_id());
+            assert_eq!(*index, u32::from(block.state_id()));
             format!("{block:?}")
         })
         .collect::<Vec<_>>()
@@ -38,7 +38,7 @@ fn all_legacy_states_keep_their_ids_and_upgrade_to_the_wide_format() {
     let all: Vec<_> = Block::ALL
         .iter()
         .enumerate()
-        .map(|(i, &block)| (i as u16, block))
+        .map(|(i, &block)| (i as u32, block))
         .collect();
     let pos = ChunkPos { x: 1, z: -1 };
     assert!(world.apply_edits(pos, &all));
@@ -59,7 +59,13 @@ fn all_legacy_states_keep_their_ids_and_upgrade_to_the_wide_format() {
 #[test]
 fn unsupported_versions_and_states_fail_even_with_a_matching_checksum() {
     assert!(World::from_bytes(&legacy(244)).is_err());
-    for (offset, value) in [(8, 3u16), (10, u16::MAX), (38, u16::MAX)] {
+    for (offset, value) in [
+        (8, 4u16),
+        (8, 2),
+        (10, u16::MAX),
+        (38, u16::MAX),
+        (40, u16::MAX),
+    ] {
         let mut world = World::new(64);
         world.set(0, 110, 0, Block::Tideglass15);
         let mut bytes = Vec::new();

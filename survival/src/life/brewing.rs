@@ -13,7 +13,7 @@ pub(super) fn restore<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Cells, 
     let mut cells = BTreeSet::new();
     if stands
         .iter()
-        .any(|(p, _)| !(0..HEIGHT as i32).contains(&p[1]) || !cells.insert(*p))
+        .any(|(p, _)| !crate::life::saved_cell(p[1]) || !cells.insert(*p))
     {
         return Err(serde::de::Error::custom(
             "invalid or duplicate brewing stand position",
@@ -74,14 +74,14 @@ impl BrewingView {
 }
 
 fn reachable(p: Cell, feet: Point) -> bool {
-    (0..HEIGHT as i32).contains(&p[1])
+    crate::life::saved_cell(p[1])
         && dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED
 }
 
 fn audible(tick: u64, p: Cell, feet: Point, now: u64) -> bool {
     tick <= now
         && now - tick < SOUND_WINDOW
-        && (0..HEIGHT as i32).contains(&p[1])
+        && crate::life::saved_cell(p[1])
         && dist(feet, center(p)) < 16. * 16.
 }
 

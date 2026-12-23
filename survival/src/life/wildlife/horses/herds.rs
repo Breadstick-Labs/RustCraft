@@ -68,7 +68,8 @@ impl Life {
             if !matches!(column.biome, Biome::Plains | Biome::Savanna) {
                 continue;
             }
-            let Some(floor) = ((column.height - 5).max(1)..=(column.height + 8).min(126))
+            let Some(floor) = ((column.height - 5).max(w.min_y() + 1)
+                ..=(column.height + 8).min(w.max_y() - 2))
                 .rev()
                 .find(|&y| {
                     let block = w.get(x, y, z);

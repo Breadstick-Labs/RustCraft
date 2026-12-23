@@ -2,7 +2,7 @@
 use super::{actors::MAX_OFFSETS, camera::CameraUniform, debris::Chip, motion::Instance};
 use crate::{
     contact::Contacts,
-    terrain::{ColumnQuad, Vertex},
+    terrain::{ColumnQuad, Rectangle, Vertex},
 };
 use eframe::egui_wgpu::RenderState;
 use wgpu::util::DeviceExt;
@@ -202,6 +202,7 @@ fn voxel_shaders_validate_without_a_display() {
 
 pub(super) struct Pipelines {
     pub terrain: wgpu::RenderPipeline,
+    pub rectangles: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub actors: wgpu::RenderPipeline,
     pub chips: wgpu::RenderPipeline,
@@ -243,6 +244,14 @@ impl Pipelines {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &column_attrs,
         }];
+        let rectangle_attrs = wgpu::vertex_attr_array![
+            0 => Float32x4, 2 => Uint8x4, 3 => Uint16x2, 4 => Uint32
+        ];
+        let rectangle_layout = [wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Rectangle>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &rectangle_attrs,
+        }];
         let program = Program {
             device: device.clone(),
             shader,
@@ -259,6 +268,7 @@ impl Pipelines {
         );
         let pipelines = Self {
             terrain: build("column", &column_layout),
+            rectangles: build("rectangle", &rectangle_layout),
             water: build("water", &column_layout),
             actors: build("actor", vertex_layout),
             chips: build("chip", &chip_layout),

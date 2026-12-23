@@ -2,7 +2,7 @@
 //! resolved voxel shapes, including fence lips and connected stair turns.
 use super::{height, radius};
 use crate::life::Point;
-use rustcraft_voxel::{Block, HEIGHT, World, shape};
+use rustcraft_voxel::{Block, World, shape};
 
 pub const SEAT: f32 = 0.95;
 const RIDER: [f32; 2] = [0.29, 1.8];
@@ -23,11 +23,11 @@ fn sweep(
 ) -> Option<f32> {
     let lo = [x - r, y, z - r];
     let hi = [x + r, y + h, z + r];
-    if hi[1] > HEIGHT as f32 {
+    if hi[1] > world.max_y() as f32 {
         return None;
     }
     if axis == 1 {
-        delta = delta.min(HEIGHT as f32 - hi[1]);
+        delta = delta.min(world.max_y() as f32 - hi[1]);
     }
     let mut start = lo;
     let mut end = hi;

@@ -1,6 +1,6 @@
 //! Find a destination in the edited world before committing terrain writes.
 use super::*;
-use rustcraft_voxel::{Block::*, HEIGHT, player::standing_on, realms::END_ARRIVAL};
+use rustcraft_voxel::{Block::*, player::standing_on, realms::END_ARRIVAL};
 use std::collections::BTreeSet;
 
 fn ring(x: i32, z: i32, r: i32) -> impl Iterator<Item = [i32; 2]> {
@@ -65,6 +65,18 @@ fn a_wild_vine_tip_leaves_room_for_a_gate_but_a_planted_tip_stays_put() {
     assert_eq!(world.get(tip[0], tip[1], tip[2]), WeepingVines5);
 }
 
+// Try the closest valid level first. Equal distances still prefer the
+// lower level, matching an ascending search with min_by_key.
+fn nearest_levels(levels: std::ops::Range<i32>, y: i32) -> impl Iterator<Item = i32> {
+    let first = y.clamp(levels.start, levels.end - 1);
+    let steps = (first - levels.start).max(levels.end - 1 - first);
+    std::iter::once(first).chain(
+        (1..=steps)
+            .flat_map(move |d| [first - d, first + d])
+            .filter(move |h| levels.contains(h)),
+    )
+}
+
 fn gate_site(w: &mut World, [x, y, z]: Cell, occupied: &BTreeSet<Cell>) -> Option<Cell> {
     // A usable natural floor or a clear apron just above one is preferable
     // to a floating platform. Never carve a player's edits to make a link.
@@ -85,16 +97,13 @@ fn gate_site(w: &mut World, [x, y, z]: Cell, occupied: &BTreeSet<Cell>) -> Optio
             .map(move |[dx, dz]| [x + dx, z + dz])
         })
     };
-    let heights = || 4..HEIGHT as i32 - 5;
+    let limits = w.min_y() + 4..w.generator().logical_max_y() - 5;
     for [u, v] in positions() {
-        if let Some(h) = heights()
-            .filter(|&h| {
-                w.get(u, h, v) == Air
-                    && w.get(u, h - 1, v).is_solid()
-                    && fits(w, [u, h, v], false, occupied)
-            })
-            .min_by_key(|h| h.abs_diff(y))
-        {
+        if let Some(h) = nearest_levels(limits.clone(), y).find(|&h| {
+            w.get(u, h, v) == Air
+                && w.get(u, h - 1, v).is_solid()
+                && fits(w, [u, h, v], false, occupied)
+        }) {
             return Some([u, h, v]);
         }
     }
@@ -102,11 +111,8 @@ fn gate_site(w: &mut World, [x, y, z]: Cell, occupied: &BTreeSet<Cell>) -> Optio
     // Try open space first and only then plain unmodified terrain.
     for carve in [false, true] {
         for [u, v] in positions() {
-            if let Some(h) = heights()
-                .filter(|&h| {
-                    (carve || w.get(u, h, v) == Air) && fits(w, [u, h, v], carve, occupied)
-                })
-                .min_by_key(|h| h.abs_diff(y))
+            if let Some(h) = nearest_levels(limits.clone(), y)
+                .find(|&h| (carve || w.get(u, h, v) == Air) && fits(w, [u, h, v], carve, occupied))
             {
                 return Some([u, h, v]);
             }
@@ -118,7 +124,9 @@ fn gate_site(w: &mut World, [x, y, z]: Cell, occupied: &BTreeSet<Cell>) -> Optio
 fn safe_ground(w: &mut World, [x, y, z]: Cell) -> Option<Point> {
     for r in 0..=3 {
         for [i, j] in ring(x, z, r) {
-            if let Some(p) = (0..HEIGHT as i32)
+            let column = w.column(rustcraft_voxel::ChunkPos::at(i, j));
+            let end = column.min_y() + column.occupied_height() as i32;
+            if let Some(p) = (w.min_y()..end)
                 .filter_map(|h| standing_on(w, [i, h, j]))
                 .min_by_key(|p| (p[1] as i32).abs_diff(y))
             {
@@ -161,9 +169,8 @@ impl Life {
         // scan local even for malformed saves that filled the normal area.
         for r in 0..=8 {
             for [u, v] in ring(x, z, r) {
-                if let Some(h) = (2..HEIGHT as i32 - 1)
-                    .filter(|&h| (-1..=1).all(|i| w.get(u, h + i, v) == Air))
-                    .min_by_key(|h| h.abs_diff(y))
+                if let Some(h) = nearest_levels(w.min_y() + 2..w.max_y() - 1, y)
+                    .find(|&h| (-1..=1).all(|i| w.get(u, h + i, v) == Air))
                 {
                     self.change(w, [u, h - 1, v], Obsidian);
                     return [u as f32 + 0.5, h as f32, v as f32 + 0.5];
@@ -171,14 +178,14 @@ impl Life {
             }
         }
         // Even a column filled to the build limit has air above it.
-        safe_ground(w, [x, y, z]).unwrap_or([x as f32 + 0.5, HEIGHT as f32, z as f32 + 0.5])
+        safe_ground(w, [x, y, z]).unwrap_or([x as f32 + 0.5, w.max_y() as f32, z as f32 + 0.5])
     }
 
-    fn gate_target(from: Cell, to_nether: bool) -> Cell {
+    fn gate_target(w: &World, from: Cell, to_nether: bool) -> Cell {
         let [x, y, z] = portals::scale_nether(from, to_nether);
         [
             x.clamp(-15_999_920, 15_999_920),
-            y.clamp(4, 122),
+            y.clamp(w.min_y() + 4, w.generator().logical_max_y() - 6),
             z.clamp(-15_999_920, 15_999_920),
         ]
     }
@@ -212,7 +219,7 @@ impl Life {
         travel: Travel,
         residents: impl Iterator<Item = Point>,
     ) -> bool {
-        let target = Self::gate_target(travel.from, travel.dest == Dimension::Nether);
+        let target = Self::gate_target(w, travel.from, travel.dest == Dimension::Nether);
         if self
             .gates
             .iter()
@@ -227,7 +234,7 @@ impl Life {
     }
 
     pub(super) fn linked_landing(&mut self, w: &mut World, from: Cell, to_nether: bool) -> Point {
-        let target = Self::gate_target(from, to_nether);
+        let target = Self::gate_target(w, from, to_nether);
         let distance = |p: Cell| {
             p.into_iter()
                 .zip(target)
@@ -242,7 +249,7 @@ impl Life {
             if portals::active_field(w, p).is_none() {
                 for pos in portals::extinguish(w, p) {
                     self.environment.mark(pos);
-                    self.environment.wake(self.time, pos);
+                    self.environment.wake_in(w.generator(), self.time, pos);
                 }
                 return false;
             }

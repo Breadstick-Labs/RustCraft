@@ -1,5 +1,5 @@
 //! A map stores surveyed ground. Remote or unexplored pixels remain blank.
-use crate::{Block, ChunkPos, HEIGHT, WIDTH, World};
+use crate::{Block, ChunkPos, WIDTH, World};
 use serde::{Deserialize, Serialize};
 
 pub const SIZE: i32 = 128;
@@ -194,9 +194,9 @@ impl MapSheet {
                     x.rem_euclid(WIDTH as i32) as usize,
                     z.rem_euclid(WIDTH as i32) as usize,
                 );
-                let b = (0..HEIGHT)
+                let b = (col.min_y()..col.min_y() + col.occupied_height() as i32)
                     .rev()
-                    .map(|y| col.get(lx, y, lz))
+                    .map(|y| col.get_signed(lx, y, lz))
                     // Look through buttons, torches, dry copper bars, rails and chains.
                     // A water source in a rail or chain is still visible.
                     .find_map(|b| match b {

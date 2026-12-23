@@ -64,7 +64,7 @@ fn edits_survive_eviction_restart_and_late_generation() {
         assert_eq!(world.get(x, 100, z), Block::Log);
         world.unload(pos);
     }
-    assert!(!world.set(0, 128, 0, Block::Stone));
+    assert!(!world.set(0, world.max_y(), 0, Block::Stone));
     assert_eq!(world.loaded_count(), 0);
     world.save(&path).unwrap();
     let mut restored = World::load(&path).unwrap();

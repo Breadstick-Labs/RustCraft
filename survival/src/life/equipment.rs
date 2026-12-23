@@ -277,7 +277,7 @@ impl Life {
         if i.is_multiple_of(3) {
             self.spawn_from_cage(w, player, i);
         }
-        let Some(y) = ((p[1] - 12).max(4)..=(p[1] + 12).min(123))
+        let Some(y) = ((p[1] - 12).max(w.min_y() + 4)..=(p[1] + 12).min(w.max_y() - 5))
             .filter(|&y| at(w, [x, y - 1, z]) != Block::Air && at(w, [x, y, z]) == Block::Air)
             .min_by_key(|y| y.abs_diff(p[1]))
         else {
@@ -564,7 +564,7 @@ impl Life {
                         if let Some(field) = portals::active_field(w, origin) {
                             for cell in field {
                                 self.environment.mark(cell);
-                                self.environment.wake(self.time, cell);
+                                self.environment.wake_in(w.generator(), self.time, cell);
                             }
                         }
                         crate::use_tool(&mut a.pack.items.belt[slot], self.time);

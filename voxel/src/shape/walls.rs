@@ -1,7 +1,7 @@
 //! Resolve a run from its top. No saved corner flags, recursive reads, or
 //! borrowed references survive a change to the block covering the wall.
 use super::{Block, Bounds, Shape, at, full_face_with, horizontal};
-use crate::HEIGHT;
+
 mod growth;
 pub use growth::WallGrowth;
 
@@ -200,7 +200,7 @@ pub fn wall_stack(
 ) -> WallForm {
     let mut top = y + 1;
     let mut above = Block::Air;
-    while top < HEIGHT as i32 {
+    while top < crate::Generator::Tall.max_y() {
         above = read([x, top, z]);
         if !above.is_wall() {
             break;

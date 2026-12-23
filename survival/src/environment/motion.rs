@@ -164,7 +164,7 @@ impl Environment {
                 }
             }
         }
-        for level in hit[1]..HEIGHT as i32 {
+        for level in hit[1]..w.max_y() {
             let p = [hit[0], level, hit[2]];
             let Some(material) = w.edited_block(p) else {
                 break;
@@ -211,7 +211,7 @@ impl Environment {
                 continue;
             }
             if loose(b)
-                && p[1] > 0
+                && p[1] > w.min_y()
                 && falls_through(b.launch_id(), get(w, add(p, [0, -1, 0])))
                 && self.set(w, t, p, Block::Air)
             {
@@ -235,14 +235,15 @@ impl Environment {
             }
             let [x, _, z] = f.origin;
             f.speed += 0.04;
-            let next = (f.bottom - f.speed).max(0.);
+            let next = (f.bottom - f.speed).max(w.min_y() as f32);
             f.speed *= 0.98;
             // Sweep every crossed cell. Tall drops can exceed one block/tick.
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
                 // A resting block can sit on a torch. A falling one can
                 // pass a wall torch with air immediately below its cell.
-                if material.launch_id() == 223 && y > 0 && w.get(x, y - 1, z) == Block::Air {
+                if material.launch_id() == 223 && y > w.min_y() && w.get(x, y - 1, z) == Block::Air
+                {
                     continue;
                 }
                 if material.is_lower_slab()
@@ -254,13 +255,16 @@ impl Environment {
                 // Only entering water stops a falling powder block. It
                 // can pass entirely dry beside a waterfall.
                 let supported = !falls_through(f.id, material);
-                if supported || (f.id == 252 && material.is_water()) || (y == 0 && next == 0.) {
+                if supported
+                    || (f.id == 252 && material.is_water())
+                    || (y == w.min_y() && next == w.min_y() as f32)
+                {
                     let p = [x, y + i32::from(supported), z];
                     let block = Block::from_item(f.id, f.variant.into()).filter(|&b| loose(b));
                     let landing = get(w, p);
                     // Only the final write occupies terrain. A visitor can
                     // still get out of the way during the descent.
-                    if p[1] >= HEIGHT as i32
+                    if p[1] >= w.max_y()
                         || !crate::placement::replaceable(landing)
                         || players
                             .iter()
@@ -289,6 +293,30 @@ impl Environment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gravity_crosses_zero_and_resumes_below_it() {
+        let mut w = World::with_generator(761, Generator::Tall);
+        let mut env = Environment::default();
+        let pos = [15, 4, -16];
+        for y in -5..=4 {
+            w.set(15, y, -16, Block::Air);
+        }
+        w.set(15, -6, -16, Block::Stone);
+        assert!(env.set(&mut w, 0, pos, Block::Sand));
+        env.update(&mut w, 1, pos, Default::default());
+        let mut resumed = false;
+        for t in 2..=48 {
+            env.tick_gravity(&mut w, t, &[[13.5, 0., -15.5]]);
+            if !resumed && env.falling.first().is_some_and(|f| f.bottom < 0.) {
+                env = serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
+                resumed = true;
+            }
+        }
+        assert!(resumed && env.falling.is_empty());
+        assert_eq!(w.get(15, 0, -16), Block::Air);
+        assert_eq!(w.get(15, -5, -16), Block::Sand);
+    }
 
     #[test]
     fn red_sand_survives_a_checkpoint_mid_fall_without_flattening_the_variant() {

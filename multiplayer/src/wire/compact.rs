@@ -2,8 +2,8 @@
 //! WebSockets and legacy frames keep their original length and payload.
 use super::{
     CAGE_COMPACT_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COMPACT_PROTOCOL,
-    LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL,
-    Result, ensure,
+    HEIGHT_COMPACT_PROTOCOL, HEIGHT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL,
+    NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, ensure,
 };
 use lz4_flex::block;
 
@@ -24,9 +24,11 @@ impl FrameProtocol {
                     | LANDMARK_COMPACT_PROTOCOL
                     | NATURAL_COMPACT_PROTOCOL
                     | CAGE_COMPACT_PROTOCOL
+                    | HEIGHT_COMPACT_PROTOCOL
             );
         Self {
             version: match (native, version) {
+                (true, HEIGHT_COMPACT_PROTOCOL) => HEIGHT_PROTOCOL,
                 (true, CAGE_COMPACT_PROTOCOL) => CAGE_PROTOCOL,
                 (true, NATURAL_COMPACT_PROTOCOL) => NATURAL_PROTOCOL,
                 (true, COMPACT_PROTOCOL) => CHEST_PROTOCOL,
@@ -76,6 +78,14 @@ mod tests {
 
     #[test]
     fn transport_is_native_only_and_falls_back_to_the_same_scene() {
+        let tall = FrameProtocol::new(HEIGHT_COMPACT_PROTOCOL, true);
+        assert!(tall.compact);
+        assert_eq!(tall.version, HEIGHT_PROTOCOL);
+        assert_eq!(previous_protocol(HEIGHT_PROTOCOL), Some(CAGE_PROTOCOL));
+        assert_eq!(
+            previous_protocol(HEIGHT_COMPACT_PROTOCOL),
+            Some(CAGE_COMPACT_PROTOCOL)
+        );
         let cages = FrameProtocol::new(CAGE_COMPACT_PROTOCOL, true);
         assert!(cages.compact);
         assert_eq!(cages.version, CAGE_PROTOCOL);

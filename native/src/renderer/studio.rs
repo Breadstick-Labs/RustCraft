@@ -718,7 +718,7 @@ impl Stage {
         for x in 0..WIDTH as i32 {
             for z in 0..WIDTH as i32 {
                 world.set(x, Y - 1, z, Block::Grass);
-                for y in Y..HEIGHT as i32 {
+                for y in Y..world.max_y() {
                     world.set(x, y, z, Block::Air);
                 }
             }

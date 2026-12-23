@@ -162,11 +162,11 @@ impl Dragon {
     /// Alternate patrols with low passes. A wounded dragon diverts toward a
     /// surviving crystal between passes. The existing age, target and RNG are
     /// sufficient to resume a maneuver exactly after a checkpoint.
-    fn flight_target(&mut self, seed: u64, players: &[[f32; 3]]) -> [f32; 3] {
+    fn flight_target(&mut self, world: &World, players: &[[f32; 3]]) -> [f32; 3] {
         let leg = (self.age / 80) % 4;
         if self.health < 165
             && leg.is_multiple_of(2)
-            && let Some(mut crystal) = Self::crystal_positions(seed)
+            && let Some(mut crystal) = Self::crystal_positions(world.seed())
                 .into_iter()
                 .enumerate()
                 .filter(|(i, _)| self.crystals & (1 << i) != 0)
@@ -183,7 +183,7 @@ impl Dragon {
                 .filter(|p| p[0].hypot(p[2]) < 90.)
                 .min_by(|a, b| dist(*a, self.position).total_cmp(&dist(*b, self.position)))
         {
-            target[1] = (target[1] + 1.8).clamp(50., 115.);
+            target[1] = (target[1] + 1.8).clamp(50., (world.max_y() - 13) as f32);
             return target;
         }
         let angle = (self.draw() % 360) as f32 * std::f32::consts::PI / 180.;
@@ -237,7 +237,7 @@ impl Dragon {
             self.target = if matches!((self.age / 80) % 10, 7 | 8) && !players.is_empty() {
                 Self::PERCH
             } else {
-                self.flight_target(world.seed(), players)
+                self.flight_target(world, players)
             };
         }
         if self.perched() {
@@ -281,23 +281,29 @@ mod tests {
     use rustcraft_voxel::Generator;
     #[test]
     fn wounded_dragon_seeks_a_live_crystal_and_alternates_patrol_with_low_passes() {
+        let world = World::with_generator(7, Generator::End);
         let mut d = Dragon::new(7);
         let crystals = Dragon::crystal_positions(7);
         d.health = 120;
         d.position = crystals[1];
         let players = [[18., 70., 0.], [110., 60., 0.]];
-        let goal = d.flight_target(7, &players);
+        let goal = d.flight_target(&world, &players);
         assert_eq!(goal, [crystals[1][0], crystals[1][1] + 5., crystals[1][2]]);
         d.shatter(1);
-        assert_ne!(d.flight_target(7, &players), goal);
+        assert_ne!(d.flight_target(&world, &players), goal);
         d.age = 80;
-        assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
-        assert!(d.flight_target(7, &[])[1] >= 84.);
+        assert_eq!(d.flight_target(&world, &players), [18., 71.8, 0.]);
+        assert!(d.flight_target(&world, &[])[1] >= 84.);
+
+        let tower = [[0., 245., 0.]];
+        assert_eq!(d.flight_target(&world, &tower)[1], 115.);
+        let tall = World::with_generator(7, Generator::TallEnd);
+        assert_eq!(d.flight_target(&tall, &tower)[1], 243.);
 
         d.age = 240;
-        assert!(d.flight_target(7, &players)[1] >= 84.);
+        assert!(d.flight_target(&world, &players)[1] >= 84.);
         d.crystals = 0;
-        assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
+        assert_eq!(d.flight_target(&world, &players), [18., 71.8, 0.]);
     }
 
     #[test]

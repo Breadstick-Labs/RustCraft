@@ -117,7 +117,7 @@ impl Life {
         if !aim.can_place
             || !held.valid()
             || !a.item_set.allows(held)
-            || !(0..HEIGHT as i32).contains(&p[1])
+            || !w.contains_y(p[1])
             || dist(aim.feet, center(h)) > 36.
             || dist(aim.feet, center(p)) > 36.
             || !aim.direction.iter().all(|v| v.is_finite())

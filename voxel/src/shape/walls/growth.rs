@@ -13,7 +13,7 @@ pub struct WallGrowth {
     // A stair cannot itself be a post. Reuse its slot for the receiver.
     turns: [Option<u8>; 4],
     steps: [u8; 4],
-    posts: [Option<(u8, u8)>; 5],
+    posts: [Option<(i16, i16)>; 5],
 }
 
 #[derive(Clone, Copy)]
@@ -118,14 +118,14 @@ impl WallGrowth {
         mut read: impl FnMut(Cell) -> Block,
     ) -> (Self, Option<u8>) {
         let mut out = Self::default();
-        if !(0..crate::HEIGHT as i32).contains(&at[1]) {
+        if !crate::Generator::Tall.contains_y(at[1]) {
             return (out, None);
         }
         let neighbors = crate::shape::horizontal(at, &mut read);
         let mask = block.stair().map(|s| s.octants(neighbors));
         for i in 0..5 {
             let mut p = column(at, i);
-            if p[1] < 0 {
+            if p[1] < crate::Generator::Tall.min_y() {
                 continue;
             }
             let mut b = neighbors.get(i).copied().unwrap_or_else(|| read(p));
@@ -147,7 +147,7 @@ impl WallGrowth {
                 out.arms[i] = added_arm(b, old, new, side);
                 // A lone pane can lose arms and change the cap below it.
                 p[1] -= 1;
-                if p[1] < 0 || !read(p).is_wall() {
+                if p[1] < crate::Generator::Tall.min_y() || !read(p).is_wall() {
                     continue;
                 }
             } else if !b.is_wall() {
@@ -161,9 +161,9 @@ impl WallGrowth {
             if old.post || !new.post {
                 continue;
             }
-            let top = p[1] as u8;
+            let top = p[1] as i16;
             let mut bottom = top;
-            while p[1] > 0 {
+            while p[1] > crate::Generator::Tall.min_y() {
                 p[1] -= 1;
                 if !read(p).is_wall() {
                     break;

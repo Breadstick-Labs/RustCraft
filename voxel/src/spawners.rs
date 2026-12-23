@@ -4,10 +4,10 @@ use crate::{Block, ChunkPos, WIDTH, World};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(crate) struct Index(BTreeMap<ChunkPos, BTreeMap<u16, Block>>);
+pub(crate) struct Index(BTreeMap<ChunkPos, BTreeMap<u32, Block>>);
 
 impl Index {
-    pub(crate) fn set(&mut self, pos: ChunkPos, index: u16, block: Block) {
+    pub(crate) fn set(&mut self, pos: ChunkPos, index: u32, block: Block) {
         if block.configured_spawner() {
             self.0.entry(pos).or_default().insert(index, block);
         } else if let Some(entries) = self.0.get_mut(&pos) {
@@ -25,7 +25,7 @@ impl crate::Column {
         // 180 blocks apart. A column can intersect at most one.
         let cage = self.cages().find(|(_, block)| *block == Block::Spawner);
         if let Some((key, _)) = cage {
-            let i = usize::from(key);
+            let i = key as usize;
             self.set(
                 i % WIDTH,
                 i / (WIDTH * WIDTH),
@@ -49,10 +49,10 @@ impl World {
                     .into_iter()
                     .flat_map(move |entries| {
                         entries.iter().map(move |(&i, &block)| {
-                            let i = usize::from(i);
+                            let i = i as usize;
                             let at = [
                                 x * WIDTH as i32 + (i % WIDTH) as i32,
-                                (i / (WIDTH * WIDTH)) as i32,
+                                self.min_y() + (i / (WIDTH * WIDTH)) as i32,
                                 z * WIDTH as i32 + (i / WIDTH % WIDTH) as i32,
                             ];
                             (at, block)

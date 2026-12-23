@@ -1,6 +1,8 @@
 //! Natural strikes need only inspect existing rods in active columns. There
 //! are no generated rods. A distant saved structure must not load for a storm.
-use super::{ADJ, Block, Cell, Environment, HEIGHT, World, add, mix};
+use super::{ADJ, Block, Cell, Environment, World, add, mix};
+#[cfg(test)]
+use rustcraft_voxel::HEIGHT;
 use rustcraft_voxel::{ChunkPos, WIDTH, shape};
 
 pub(super) fn divert(w: &World, [x, y, z]: Cell) -> Option<Cell> {
@@ -20,15 +22,20 @@ pub(super) fn divert(w: &World, [x, y, z]: Cell) -> Option<Cell> {
             if block.rod_facing().is_none() {
                 continue;
             }
-            let n = usize::from(index);
+            let n = index as usize;
             let (i, j, k) = (n % WIDTH, n / (WIDTH * WIDTH), n / WIDTH % WIDTH);
-            let rod = [base_x + i as i32, j as i32, base_z + k as i32];
+            let rod = [
+                base_x + i as i32,
+                column.min_y() + j as i32,
+                base_z + k as i32,
+            ];
             let d2 =
                 x.abs_diff(rod[0]).pow(2) + y.abs_diff(rod[1]).pow(2) + z.abs_diff(rod[2]).pow(2);
             // A stable coordinate tie break makes save order irrelevant.
             if d2 <= RADIUS * RADIUS
                 && best.is_none_or(|old| (d2, rod) < old)
-                && (j + 1..HEIGHT).all(|above| column.get(i, above, k) == Block::Air)
+                && (rod[1] + 1..column.min_y() + column.occupied_height() as i32)
+                    .all(|above| column.get_signed(i, above, k) == Block::Air)
             {
                 best = Some((d2, rod));
             }
@@ -38,7 +45,7 @@ pub(super) fn divert(w: &World, [x, y, z]: Cell) -> Option<Cell> {
 }
 
 fn catches(w: &World, p: Cell) -> bool {
-    if !(0..HEIGHT as i32).contains(&p[1]) || w.loaded_block(p) != Some(Block::Air) {
+    if !w.contains_y(p[1]) || w.loaded_block(p) != Some(Block::Air) {
         return false;
     }
     let down = [0, -1, 0];

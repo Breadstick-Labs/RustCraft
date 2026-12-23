@@ -1,4 +1,4 @@
-use super::{Block, ChunkPos, Column, Generator, HEIGHT, Kind::*, Site, WIDTH};
+use super::{Block, ChunkPos, Column, Generator, Kind::*, Site, WIDTH};
 use crate::{
     World,
     climate::{Biome, SEA_LEVEL, field},
@@ -11,7 +11,7 @@ pub(super) const GATES: [[i32; 3]; 2] = [[60, 67, 0], [1152, 64, 0]];
 pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]> {
     if !matches!(
         world.generator(),
-        Generator::EndIslands | Generator::NaturalEnd
+        Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd
     ) {
         return None;
     }
@@ -90,8 +90,12 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
             if d > edge {
                 continue;
             }
+            let (bottom, top) = (
+                col.min_y() + 1,
+                col.min_y() + col.occupied_height() as i32 - 1,
+            );
             let mut paint = |lo: i32, hi: i32, mat| {
-                for h in lo.max(1)..=hi.min(HEIGHT as i32 - 1) {
+                for h in lo.max(bottom)..=hi.min(col.max_y() - 1) {
                     col.set(x, h as usize, z, mat);
                 }
             };
@@ -114,7 +118,7 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
                     );
                     paint(y + 1, SEA_LEVEL, Water);
                 } else if k == SwampHut {
-                    paint(y + 1, HEIGHT as i32 - 1, Air);
+                    paint(y + 1, top, Air);
                 } else {
                     let y = if d > r {
                         if base.height <= SEA_LEVEL || base.height == y {
@@ -129,7 +133,7 @@ pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, c
                         Biome::IcePlains => (Snow, Dirt),
                         _ => (Grass, Dirt),
                     };
-                    paint(y + 1, HEIGHT as i32 - 1, Air);
+                    paint(y + 1, top, Air);
                     paint(base.height.min(y) - 2, y - 1, foundation);
                     paint(y, y, cap);
                 }

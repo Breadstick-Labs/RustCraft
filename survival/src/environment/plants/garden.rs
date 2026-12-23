@@ -11,7 +11,7 @@ fn surface(b: Block) -> bool {
 }
 
 fn room(w: &mut World, p: Cell) -> bool {
-    (0..HEIGHT as i32).contains(&p[1]) && matches!(get(w, p), Air | Water)
+    w.contains_y(p[1]) && matches!(get(w, p), Air | Water)
 }
 
 fn side(w: &mut World, p: Cell) -> bool {
@@ -105,7 +105,7 @@ impl Environment {
         let below = add(p, DOWN);
         if let Some(age @ 0..=24) = b.cave_age()
             && bits.is_multiple_of(10)
-            && below[1] >= 0
+            && below[1] >= w.min_y()
             && get(w, below) == Air
         {
             self.set(w, t, p, Block::cave_vine(None, b.berries()));
@@ -165,10 +165,12 @@ impl Environment {
     ) -> bool {
         let below = add(p, DOWN);
         match b.launch_id() {
-            182 => below[1] >= 0 && get(w, below) == Air && self.set(w, t, below, HangingRoots),
+            182 => {
+                below[1] >= w.min_y() && get(w, below) == Air && self.set(w, t, below, HangingRoots)
+            }
             189 => {
                 let top = if b == PaleMossFringe { p } else { add(p, UP) };
-                top[1] < HEIGHT as i32
+                top[1] < w.max_y()
                     && get(w, top) == Air
                     && side(w, top)
                     && self.set(w, t, top, PaleMossFringe)
@@ -178,7 +180,7 @@ impl Environment {
                 while get(w, q).launch_id() == 190 {
                     q = add(q, DOWN);
                 }
-                q[1] >= 0 && get(w, q) == Air && self.set(w, t, q, PaleHangingMoss)
+                q[1] >= w.min_y() && get(w, q) == Air && self.set(w, t, q, PaleHangingMoss)
             }
             197 => {
                 let mut sides = SIDES;

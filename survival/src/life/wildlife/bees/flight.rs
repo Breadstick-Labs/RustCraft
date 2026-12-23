@@ -3,7 +3,7 @@
 use super::*;
 
 fn safe(w: &mut World, me: Mob, p: Point, led: bool) -> bool {
-    if p[1] < 0.0 || p[1] + me.height() >= HEIGHT as f32 {
+    if p[1] < w.min_y() as f32 || p[1] + me.height() >= w.max_y() as f32 {
         return false;
     }
     let target = at(w, cell(p));
@@ -84,7 +84,7 @@ impl Forager {
         let mut to = [anchor[0] + dx, anchor[1], anchor[2] + dz];
         // Stay just above local cover rather than walking onto a floor.
         let [x, y, z] = cell(me.at);
-        let ground = (0..=y)
+        let ground = (w.min_y()..=y)
             .rev()
             .take(5)
             .find(|&level| w.get(x, level, z).is_solid());
@@ -92,7 +92,7 @@ impl Forager {
             .map_or(me.at[1] - 0.8, |g| {
                 g as f32 + 1.7 + ((draw >> 21) % 9) as f32 * 0.12
             })
-            .clamp(0.25, HEIGHT as f32 - 0.7);
+            .clamp(w.min_y() as f32 + 0.25, w.max_y() as f32 - 0.7);
         Plan::go(Goal::Roam, to, 0.08).until(s.now + 55)
     }
 }

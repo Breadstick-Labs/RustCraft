@@ -78,6 +78,7 @@ fn confirmed_field_actions(
     mut previous: u64,
     now: u64,
     feet: [f32; 3],
+    height: std::ops::Range<i32>,
 ) -> impl Iterator<Item = FieldAction> + '_ {
     events
         .iter()
@@ -88,9 +89,7 @@ fn confirmed_field_actions(
             }
             if let FieldAction::BreakIce(cell) = action {
                 let center = Vec3::from(cell.map(|i| i as f32 + 0.5));
-                if !(0..rustcraft_voxel::HEIGHT as i32).contains(&cell[1])
-                    || center.distance_squared(feet.into()) > 16. * 16.
-                {
+                if !height.contains(&cell[1]) || center.distance_squared(feet.into()) > 16. * 16. {
                     return None;
                 }
             }
@@ -452,6 +451,7 @@ impl Desktop {
             since,
             self.life.time,
             self.player.feet,
+            self.world.min_y()..self.world.max_y(),
         ) {
             if let FieldAction::BreakIce(cell) = action {
                 // The same cell may also be under a peer's crosshair or
@@ -742,7 +742,7 @@ fn field_feedback_filters_overlapping_baseline_old_and_invalid_receipts() {
     let mut remote = RemoteView::default();
     let mut receive = |now| {
         let since = remote.previous_action_tick(now);
-        confirmed_field_actions(&events, since, now, [0.5, 116., 0.5]).collect::<Vec<_>>()
+        confirmed_field_actions(&events, since, now, [0.5, 116., 0.5], 0..128).collect::<Vec<_>>()
     };
     assert!(receive(10).is_empty());
     assert_eq!(receive(12), [ice, Grow]);
@@ -751,8 +751,23 @@ fn field_feedback_filters_overlapping_baseline_old_and_invalid_receipts() {
     assert!(receive(14).is_empty());
     assert_eq!(receive(22), [Till]);
     assert!(
-        confirmed_field_actions(&events, 0, 23, [0.; 3])
+        confirmed_field_actions(&events, 0, 23, [0.; 3], 0..128)
             .next()
             .is_none()
     );
+}
+
+#[test]
+fn ice_feedback_tracks_the_active_generator_height() {
+    for y in [-65, -64, -1, 127, 128, 319, 320] {
+        let ice = FieldAction::BreakIce([0, y, 0]);
+        for height in [0..128, -64..320, 0..256] {
+            let expected = height.contains(&y).then_some(ice);
+            let feet = [0., y as f32, 0.];
+            assert_eq!(
+                confirmed_field_actions(&[(1, ice)], 0, 1, feet, height).next(),
+                expected
+            );
+        }
+    }
 }

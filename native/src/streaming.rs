@@ -1,5 +1,5 @@
 pub(crate) use crate::terrain::neighbors;
-use crate::terrain::{ColumnQuad, column_quads};
+use crate::terrain::{ColumnLighting, ColumnMesh, column_quads};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
@@ -21,25 +21,27 @@ enum Job {
     Mesh {
         ticket: u64,
         pos: ChunkPos,
-        column: Column,
-        sides: Box<[Column; 8]>,
+        // Keep the center and its light apron in one allocation off the queue.
+        columns: Box<[Column; 9]>,
     },
 }
 enum Finished {
-    Generated(ChunkPos, Column),
-    Meshed(u64, ChunkPos, Vec<ColumnQuad>, Box<[u8]>),
+    Generated(ChunkPos, Box<Column>),
+    Meshed(u64, ChunkPos, ColumnMesh, ColumnLighting),
 }
 fn run(job: Job) -> Finished {
     match job {
-        Job::Generate(generator, seed, p) => Finished::Generated(p, generator.column(seed, p)),
+        Job::Generate(generator, seed, p) => {
+            Finished::Generated(p, Box::new(generator.column(seed, p)))
+        }
         Job::Mesh {
             ticket,
             pos,
-            column,
-            sides,
+            columns,
         } => {
+            let [column, sides @ ..] = columns.as_ref();
             let sides = sides.each_ref().map(Some);
-            let (quads, light) = column_quads(pos, &column, sides);
+            let (quads, light) = column_quads(pos, column, sides);
             Finished::Meshed(ticket, pos, quads, light)
         }
     }
@@ -55,13 +57,13 @@ pub struct Metrics {
 
 pub enum MeshUpdate<'a> {
     Remove(ChunkPos),
-    Upload(ChunkPos, &'a [ColumnQuad], Box<[u8]>),
+    Upload(ChunkPos, &'a ColumnMesh, ColumnLighting),
 }
 
 struct ReadyMesh {
     pos: ChunkPos,
-    quads: Vec<ColumnQuad>,
-    light: Box<[u8]>,
+    quads: ColumnMesh,
+    light: ColumnLighting,
 }
 
 pub struct TerrainStream {
@@ -260,7 +262,7 @@ impl TerrainStream {
                 Some(Finished::Generated(p, c)) => {
                     self.pending_generation.remove(&p);
                     if near(p, center, self.radius + 1) {
-                        world.install(p, c);
+                        world.install(p, *c);
                     }
                 }
                 Some(Finished::Meshed(ticket, p, v, light)) => {
@@ -276,7 +278,7 @@ impl TerrainStream {
                     let mut upload = |mesh: ReadyMesh| {
                         self.pending_mesh.remove(&mesh.pos);
                         self.invalid.remove(&mesh.pos);
-                        let size = std::mem::size_of_val(mesh.quads.as_slice());
+                        let size = mesh.quads.bytes.len();
                         self.resident.insert(mesh.pos, size);
                         apply(MeshUpdate::Upload(mesh.pos, &mesh.quads, mesh.light));
                         bytes += size;
@@ -331,8 +333,8 @@ impl TerrainStream {
             self.pool.submit(Job::Mesh {
                 ticket,
                 pos: p,
-                column: column.clone(),
-                sides: Box::new([
+                columns: Box::new([
+                    column.clone(),
                     w.clone(),
                     e.clone(),
                     n.clone(),
@@ -474,8 +476,8 @@ mod tests {
             stream.pending_mesh.insert(right, 7);
             stream.staged.push(ReadyMesh {
                 pos: right,
-                quads: vec![],
-                light: Box::default(),
+                quads: ColumnMesh::default(),
+                light: ColumnLighting::default(),
             });
         };
         stage_right(&mut stream);
@@ -520,7 +522,7 @@ mod tests {
             while !missing.is_empty() {
                 stream.advance(w, p, |update| {
                     if let MeshUpdate::Upload(q, v, _) = update {
-                        assert!(!v.is_empty());
+                        assert!(!v.bytes.is_empty());
                         missing.remove(&q);
                     }
                 });
@@ -552,7 +554,15 @@ mod performance_gate {
     #[test]
     #[ignore = "CPU microbenchmark, run alone with --ignored --nocapture"]
     fn lit_mesh_throughput() {
-        let mut world = World::new(9472);
+        use rustcraft_voxel::Generator;
+        for generator in [Generator::Cages, Generator::Tall] {
+            println!("{generator:?}");
+            benchmark_mesh(generator);
+        }
+    }
+
+    fn benchmark_mesh(generator: rustcraft_voxel::Generator) {
+        let mut world = World::with_generator(9472, generator);
         let corpus: Vec<_> = (0..64)
             .map(|x| {
                 let p = ChunkPos { x, z: x % 3 - 1 };
@@ -563,26 +573,33 @@ mod performance_gate {
                 )
             })
             .collect();
-        for _ in 0..5 {
+        let mut samples = [Duration::ZERO; 5];
+        for sample in &mut samples {
             let start = Instant::now();
             let mut elapsed = Duration::ZERO;
             let mut digest = 0_u64;
+            let mut mesh_bytes = 0;
+            let mut light_bytes = 0;
+            let mut quads = 0;
             for (pos, column, sides) in &corpus {
                 let before = Instant::now();
                 let (mesh, light) = column_quads(*pos, column, sides.each_ref().map(Some));
                 elapsed += before.elapsed();
-                for &b in bytemuck::cast_slice::<_, u8>(&mesh)
-                    .iter()
-                    .chain(light.iter())
-                {
+                mesh_bytes += mesh.bytes.len();
+                light_bytes += light.cells.len();
+                quads += mesh.len();
+                for &b in mesh.bytes.iter().chain(light.cells.iter()) {
                     digest = digest.wrapping_mul(16777619) ^ u64::from(b);
                 }
             }
+            *sample = elapsed;
             println!(
-                "64 columns {elapsed:?}, including checksum {:?}, digest {digest:x}",
+                "64 columns {elapsed:?}, including checksum {:?}, digest {digest:x}, quads {quads}, mesh bytes {mesh_bytes}, light bytes {light_bytes}",
                 start.elapsed()
             );
         }
+        samples.sort_unstable();
+        println!("Median per column {:?}", samples[2] / corpus.len() as u32);
     }
 
     #[test]

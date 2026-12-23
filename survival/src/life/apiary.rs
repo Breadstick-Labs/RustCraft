@@ -62,7 +62,7 @@ impl Home {
 }
 
 pub(super) fn in_bounds([x, y, z]: Cell) -> bool {
-    (0..HEIGHT as i32).contains(&y)
+    crate::life::saved_cell(y)
         && x.unsigned_abs() < i32::MAX as u32 - 64
         && z.unsigned_abs() < i32::MAX as u32 - 64
 }

@@ -1,12 +1,11 @@
 //! Four-bit block and sky channels. A fifteen-cell halo makes a center column's
 //! result independent of mesh order, including emitters around diagonal borders.
-use crate::{Block, Column, HEIGHT, WIDTH};
+use crate::{Block, Column, WIDTH};
 use std::collections::VecDeque;
 
 const PAD: usize = 16;
 const SIDE: usize = WIDTH + 2 * PAD;
 const PLANE: usize = SIDE * SIDE;
-const COUNT: usize = PLANE * (HEIGHT + 2);
 const STEPS: [isize; 6] = [
     -1,
     1,
@@ -91,9 +90,18 @@ const OPTICS: [u8; Block::ALL.len()] = {
 };
 
 pub struct ColumnLight {
+    min_y: i32,
+    max_y: i32,
+    solved: usize,
     levels: Vec<u8>,
 }
 impl ColumnLight {
+    pub fn min_y(&self) -> i32 {
+        self.min_y
+    }
+    pub fn max_y(&self) -> i32 {
+        self.max_y
+    }
     /// Ring order is west, east, north, south, northwest, northeast, southwest, southeast.
     pub fn build(center: &Column, ring: [Option<&Column>; 8]) -> Self {
         let columns = [
@@ -107,21 +115,32 @@ impl ColumnLight {
             ring[3],
             ring[7],
         ];
-        let mut levels = vec![0; COUNT];
-        let mut attenuation = vec![15; COUNT];
+        let min_y = center.min_y();
+        let max_y = center.max_y();
+        // A block source cannot reach more than 14 rows above the highest
+        // occupied section. The remaining sky is implicit, even in tall worlds.
+        let highest = columns
+            .iter()
+            .flatten()
+            .map(|c| c.occupied_height())
+            .max()
+            .unwrap_or(0);
+        let solved = (highest + 14).min((max_y - min_y) as usize);
+        let count = PLANE * (solved + 2);
+        let mut levels = vec![0; count];
+        let mut attenuation = vec![15; count];
         let mut light_sources = VecDeque::new();
-        let mut highest = 0;
         for (slot, column) in columns.into_iter().enumerate() {
             let x0 = slot % 3 * WIDTH;
             let z0 = slot / 3 * WIDTH;
             let xs = usize::from(x0 == 0)..WIDTH - usize::from(x0 + WIDTH == SIDE);
             let zs = usize::from(z0 == 0)..WIDTH - usize::from(z0 + WIDTH == SIDE);
             let top = column.map_or(0, Column::occupied_height);
-            highest = highest.max(top);
+            debug_assert!(column.is_none_or(|c| c.min_y() == min_y && c.max_y() == max_y));
             for z in zs {
                 let mut sky = [15u8; WIDTH];
                 let row_start = (z0 + z) * SIDE + x0;
-                for y in top..HEIGHT {
+                for y in top..solved {
                     let start = (y + 1) * PLANE + row_start;
                     let row = start + xs.start..start + xs.end;
                     levels[row.clone()].fill(0xf0);
@@ -169,7 +188,12 @@ impl ColumnLight {
             }
         }
         Self::spread(&mut levels, &attenuation, &mut edges, 4);
-        Self { levels }
+        Self {
+            levels,
+            min_y,
+            max_y,
+            solved,
+        }
     }
     fn spread(levels: &mut [u8], attenuation: &[u8], queue: &mut VecDeque<usize>, shift: u32) {
         let keep = !(15 << shift);
@@ -192,23 +216,39 @@ impl ColumnLight {
     }
     /// Compact only the center column for the simulation or on-screen creatures.
     pub fn center(&self) -> Box<[u8]> {
-        let mut cells = Vec::with_capacity(HEIGHT * WIDTH * WIDTH);
-        for y in 0..HEIGHT {
+        let len = (self.max_y - self.min_y) as usize * WIDTH * WIDTH;
+        let mut cells = self.center_rows(len);
+        cells.resize(len, 0xf0);
+        cells.into_boxed_slice()
+    }
+
+    /// Omit the uniform sky tail. Consumers must return 0xf0 above this slice.
+    pub fn center_solved(&self) -> Box<[u8]> {
+        self.center_rows(self.solved * WIDTH * WIDTH)
+            .into_boxed_slice()
+    }
+    fn center_rows(&self, len: usize) -> Vec<u8> {
+        let mut cells = Vec::with_capacity(len);
+        for y in 0..self.solved {
             for z in 0..WIDTH {
                 let begin = (y + 1) * PLANE + (z + PAD) * SIDE + PAD;
                 cells.extend_from_slice(&self.levels[begin..begin + WIDTH]);
             }
         }
-        cells.into_boxed_slice()
+        cells
     }
     pub fn sample(&self, [x, y, z]: [i32; 3]) -> u8 {
-        if y >= HEIGHT as i32 {
+        if y >= self.max_y {
             return 0xf0;
         }
-        if y < 0 || !(-15..=30).contains(&x) || !(-15..=30).contains(&z) {
+        if y < self.min_y || !(-15..=30).contains(&x) || !(-15..=30).contains(&z) {
             return 0;
         }
-        self.levels[(y as usize + 1) * PLANE + (z + 16) as usize * SIDE + (x + 16) as usize]
+        let y = (y - self.min_y) as usize;
+        if y >= self.solved {
+            return 0xf0;
+        }
+        self.levels[(y + 1) * PLANE + (z + 16) as usize * SIDE + (x + 16) as usize]
     }
 }
 #[cfg(test)]

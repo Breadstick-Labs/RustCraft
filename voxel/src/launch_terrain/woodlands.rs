@@ -1,11 +1,23 @@
 //! Sample every stand from world coordinates before clipping its canopy.
 //! A chunk must never need to load its neighbor to determine a shared tree.
-use super::{Biome, Block, Column, HEIGHT, SEA_LEVEL, WIDTH, field, hash};
+use super::{Biome, Block, Column, SEA_LEVEL, WIDTH, field, hash};
 use crate::{climate::Surface, trees::Tree};
+
+fn relief(seed: u64, x: i64, z: i64, tall: bool) -> Surface {
+    let mut s = crate::uplands::surface(seed, x, z);
+    // Expand the high country beyond the original spawn clearing, grading
+    // the change over four chunks. Rivers and lowland biomes stay continuous.
+    if tall && s.height > 96 {
+        let excess = s.height - 96;
+        let weight = (x.abs().max(z.abs()) - 32).clamp(0, 64) as i32;
+        s.height += excess * excess * weight / 320;
+    }
+    s
+}
 
 pub(crate) fn surface(generator: super::Generator, seed: u64, x: i64, z: i64) -> Surface {
     use Biome::*;
-    let mut s = crate::uplands::surface(seed, x, z);
+    let mut s = relief(seed, x, z, generator.min_y() < 0);
     if x.abs().max(z.abs()) < generator.spawn_reserve() {
         return s;
     }
@@ -69,7 +81,7 @@ pub(super) fn stand(
     // corner of its canopy is visible in this column.
     if wide {
         for (x, z) in [(ax + 1, az), (ax, az + 1), (ax + 1, az + 1)] {
-            let other = crate::uplands::surface(seed, x, z);
+            let other = relief(seed, x, z, column.min_y() < 0);
             if (other.height - y).abs() > 1 || other.height <= SEA_LEVEL || ravine(x, z) {
                 return true;
             }
@@ -82,7 +94,7 @@ pub(super) fn stand(
         y + 1
     };
     let tree = Tree::from_sapling(sapling, wide, h).unwrap();
-    if stem + tree.height >= HEIGHT as i32 {
+    if stem + tree.height >= column.max_y() {
         return true;
     }
     let local = |dx: i32, dz: i32| {

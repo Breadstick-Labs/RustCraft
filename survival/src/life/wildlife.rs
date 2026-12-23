@@ -466,7 +466,7 @@ impl Life {
                     }
                     let damage = self.alchemy.fall(e.id, fall / 2);
                     e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
-                    if e.at[1] < -64. {
+                    if e.at[1] < w.min_y() as f32 - 64. {
                         e.health = 0;
                     }
                     continue;
@@ -520,13 +520,13 @@ impl Life {
             if e.health == 0 && e.bee() {
                 self.apiary.flight.remove(&e.id);
             }
-            if e.health == 0 && e.at[1] < -64. {
+            if e.health == 0 && e.at[1] < w.min_y() as f32 - 64. {
                 self.horses.remove(&e.id);
                 self.swimmers.remove(&e.id);
                 self.glow_squids.remove(&e.id);
             }
             if e.health == 0
-                && e.at[1] >= -64.
+                && e.at[1] >= w.min_y() as f32 - 64.
                 && matches!(e.body, Body::Creature(_) | Body::Young(_))
             {
                 fallen.push(e.clone());

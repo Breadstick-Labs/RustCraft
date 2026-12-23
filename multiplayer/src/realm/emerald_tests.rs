@@ -93,7 +93,8 @@ fn command(c: Command) -> Input {
 
 fn patch(frame: &Frame, [x, y, z]: [i32; 3]) -> Option<u16> {
     let c = ChunkPos::at(x, z);
-    let index = ((y * 16 + z.rem_euclid(16)) * 16 + x.rem_euclid(16)) as u16;
+    let index =
+        (((y - frame.generator.min_y()) * 16 + z.rem_euclid(16)) * 16 + x.rem_euclid(16)) as u32;
     frame
         .patches
         .iter()

@@ -194,7 +194,7 @@ impl Life {
         let slime =
             mix((x.div_euclid(16) as u64) ^ w.seed() ^ (z.div_euclid(16) as u64).rotate_left(17))
                 .is_multiple_of(10);
-        ((y - 4).max(2)..=(y + 4).min(125)).find_map(|level| {
+        ((y - 4).max(w.min_y() + 2)..=(y + 4).min(w.max_y() - 3)).find_map(|level| {
             let p = [x, level, z];
             if at(w, p) != Block::Air {
                 return None;
@@ -232,7 +232,7 @@ impl Life {
         // Natural ground is near the generator's surface even under grass,
         // flowers and light snow.
         let s = w.surface(x, z);
-        let floor = ((s.height - 5).max(1)..=(s.height + 8).min(126))
+        let floor = ((s.height - 5).max(w.min_y() + 1)..=(s.height + 8).min(w.max_y() - 2))
             .rev()
             .find(|&level| {
                 let b = w.get(x, level, z);
@@ -294,7 +294,7 @@ impl Life {
         let mut cages = Vec::new();
         for x in px - 12..=px + 12 {
             for z in pz - 12..=pz + 12 {
-                for y in (py - 6).max(1)..=(py + 6).min(125) {
+                for y in (py - 6).max(w.min_y() + 1)..=(py + 6).min(w.max_y() - 3) {
                     if w.get(x, y, z) == Block::Spawner {
                         cages.push([x, y, z]);
                     }
@@ -359,7 +359,10 @@ impl Life {
 
     pub(in crate::life) fn construct_golem(&mut self, w: &mut World, p: Cell) {
         let [x, y, z] = p;
-        if y >= 2 && at(w, [x, y - 1, z]) == Block::Snow && at(w, [x, y - 2, z]) == Block::Snow {
+        if y >= w.min_y() + 2
+            && at(w, [x, y - 1, z]) == Block::Snow
+            && at(w, [x, y - 2, z]) == Block::Snow
+        {
             for yy in y - 2..=y {
                 self.change(w, [x, yy, z], Block::Air);
             }

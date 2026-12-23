@@ -1,5 +1,5 @@
 //! Event-driven redstone and mechanism state. Ordinary terrain carries no circuit allocation.
-use crate::{Block, HEIGHT, World};
+use crate::{Block, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 mod blast;

@@ -6,6 +6,20 @@ use crate::{
 use rustcraft_voxel::climate::Biome;
 
 #[test]
+fn rods_use_the_signed_world_height_of_the_edit() {
+    let mut w = World::with_generator(72, rustcraft_voxel::Generator::Tall);
+    for y in -13..w.max_y() {
+        w.set(-17, y, -1, Block::Air);
+    }
+    for y in [-13, 319] {
+        let p = [-17, y, -1];
+        w.set(-17, y, -1, Block::LightningRod);
+        assert_eq!(divert(&w, p), Some(p));
+    }
+    assert_eq!(divert(&w, [-17, -13, -1]), None);
+}
+
+#[test]
 fn radius_is_spherical_ties_are_stable_and_ceiling_checks_every_block() {
     for x in [-144, -129, -16, 0, 15, 128] {
         let mut w = World::new(72);

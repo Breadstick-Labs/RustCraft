@@ -109,10 +109,16 @@ pub const CAGE_PROTOCOL: u32 = NATURAL_PROTOCOL | (1 << 2);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const CAGE_COMPACT_PROTOCOL: u32 = NATURAL_COMPACT_PROTOCOL | (1 << 2);
 
+/// Signed world heights and generator-relative u32 cell indices. Postcard
+/// encodes previous in-range indices with the same unsigned varint bytes.
+pub const HEIGHT_PROTOCOL: u32 = CAGE_PROTOCOL | (1 << 1);
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const HEIGHT_COMPACT_PROTOCOL: u32 = CAGE_COMPACT_PROTOCOL | (1 << 1);
+
 pub fn supports_chests(protocol: u32) -> bool {
     matches!(
         protocol,
-        CHEST_PROTOCOL | LANDMARK_PROTOCOL | NATURAL_PROTOCOL | CAGE_PROTOCOL
+        CHEST_PROTOCOL | LANDMARK_PROTOCOL | NATURAL_PROTOCOL | CAGE_PROTOCOL | HEIGHT_PROTOCOL
     )
 }
 
@@ -161,6 +167,7 @@ pub fn supports_inscriptions(protocol: u32) -> bool {
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
+            | HEIGHT_PROTOCOL
     )
 }
 
@@ -180,6 +187,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
+            | HEIGHT_PROTOCOL
     )
 }
 
@@ -215,6 +223,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
+            | HEIGHT_PROTOCOL
     )
 }
 
@@ -244,11 +253,14 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | LANDMARK_PROTOCOL
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
+            | HEIGHT_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        #[cfg(not(target_arch = "wasm32"))]
+        HEIGHT_COMPACT_PROTOCOL => Some(CAGE_COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
         CAGE_COMPACT_PROTOCOL => Some(NATURAL_COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
@@ -257,6 +269,7 @@ pub fn previous_protocol(current: u32) -> Option<u32> {
         LANDMARK_COMPACT_PROTOCOL => Some(COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
         COMPACT_PROTOCOL => Some(CHEST_PROTOCOL),
+        HEIGHT_PROTOCOL => Some(CAGE_PROTOCOL),
         CAGE_PROTOCOL => Some(NATURAL_PROTOCOL),
         NATURAL_PROTOCOL => Some(LANDMARK_PROTOCOL),
         LANDMARK_PROTOCOL => Some(CHEST_PROTOCOL),
@@ -507,7 +520,7 @@ pub struct Patch {
     pub x: i32,
     pub z: i32,
     /// Merge these cells into the column. First delivery includes all edits.
-    pub cells: Vec<(u16, u16)>,
+    pub cells: Vec<(u32, u16)>,
 }
 
 pub type Frame = ProtocolFrame<()>;

@@ -3,7 +3,7 @@
 use super::*;
 
 fn tip(w: &mut World, mut p: Cell) -> Cell {
-    while p[1] + 1 < HEIGHT as i32 && get(w, add(p, UP)).launch_id() == 203 {
+    while p[1] + 1 < w.max_y() && get(w, add(p, UP)).launch_id() == 203 {
         p[1] += 1;
     }
     p
@@ -17,7 +17,7 @@ impl Environment {
         p: Cell,
         occupants: FarmOccupants<'_>,
     ) -> bool {
-        if !(1..HEIGHT as i32).contains(&p[1]) {
+        if !(w.min_y() + 1..w.max_y()).contains(&p[1]) {
             return false;
         }
         let old = get(w, p);
@@ -41,7 +41,7 @@ impl Environment {
         occupants: FarmOccupants<'_>,
     ) {
         let above = add(p, UP);
-        if above[1] >= HEIGHT as i32
+        if above[1] >= w.max_y()
             || !roll(w.seed(), t, p).is_multiple_of(3)
             || get(w, p).stalk().is_some_and(|(_, _, stop)| stop)
             || get(w, above) != Block::Air
@@ -85,7 +85,7 @@ impl Environment {
     ) -> bool {
         let next = add(top, UP);
         let old = get(w, top);
-        if next[1] >= HEIGHT as i32
+        if next[1] >= w.max_y()
             || get(w, next) != Block::Air
             || !plant_supported(w, top, old)
             || (!manual && old.stalk().is_some_and(|(_, _, stopped)| stopped))
@@ -98,7 +98,7 @@ impl Environment {
         // the crown. Looking down at most 16 cells also bounds hand stacking.
         let mut height = 2;
         while height <= 16
-            && top[1] >= height - 1
+            && top[1] - w.min_y() >= height - 1
             && get(w, [top[0], top[1] + 1 - height, top[2]]).launch_id() == 203
         {
             height += 1;
@@ -250,10 +250,38 @@ mod tests {
             assert!(!env.fertilize(&mut w, high));
         }
         assert_eq!(sizes.into_iter().collect::<Vec<_>>(), [1, 2]);
-        w.set(10, 126, 0, Dirt);
-        assert!(env.place_bamboo(&mut w, 0, [10, 127, 0], Default::default()));
-        assert!(!env.fertilize(&mut w, [10, 127, 0]));
-        assert!(!env.place_bamboo(&mut w, 0, [10, 128, 0], Default::default()));
+        for generator in [Generator::Tall, Generator::Natural] {
+            let mut w = World::with_generator(91, generator);
+            let ceiling = w.max_y();
+            let p = [10, ceiling - 1, 0];
+            w.set(10, ceiling - 2, 0, Dirt);
+            assert!(env.place_bamboo(&mut w, 0, p, Default::default()));
+            assert!(!env.fertilize(&mut w, p));
+            assert!(!env.place_bamboo(&mut w, 0, add(p, UP), Default::default()));
+        }
+    }
+
+    #[test]
+    fn stem_thickness_and_growth_stop_count_sections_below_zero() {
+        let mut w = World::with_generator(91, Generator::Tall);
+        for root in [w.min_y() + 1, -8] {
+            let mut env = Environment::default();
+            let p = [10, root, 0];
+            w.set(10, root - 1, 0, Dirt);
+            for y in root..=root + 16 {
+                w.set(10, y, 0, Air);
+            }
+            assert!(env.place_bamboo(&mut w, 0, p, Default::default()));
+            for t in 0..16 {
+                if !env.fertilize_at(&mut w, t, p) {
+                    break;
+                }
+            }
+            let high = tip(&mut w, p);
+            assert!((12..=16).contains(&(high[1] - root + 1)));
+            assert!(get(&mut w, p).stalk().unwrap().0);
+            assert!(get(&mut w, high).stalk().unwrap().2);
+        }
     }
 
     #[test]

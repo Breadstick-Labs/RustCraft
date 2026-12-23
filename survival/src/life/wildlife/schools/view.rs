@@ -55,7 +55,7 @@ impl FishView {
             || self
                 .cages
                 .iter()
-                .any(|&(p, _)| !(0..HEIGHT as i32).contains(&p[1]) || self.cage(p).is_none())
+                .any(|&(p, _)| !crate::life::saved_cell(p[1]) || self.cage(p).is_none())
             || self.patterns.windows(2).any(|v| v[0].0 >= v[1].0)
         {
             return false;
