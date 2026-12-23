@@ -397,6 +397,7 @@ fn only_fire_inside_the_waterline_spends_a_measure() {
             let mut p = Player::new(49);
             p.relocate([x, 116. + y, -1.5]);
             let falling = name == "fall";
+            a.vitals.food = 17; // Isolate fall and fire damage from healing.
             a.vitals.fire_ticks = match name {
                 "safe" => 0,
                 "fall" => 99,
