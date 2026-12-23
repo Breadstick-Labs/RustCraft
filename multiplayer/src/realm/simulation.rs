@@ -139,6 +139,11 @@ impl<S> Simulation<S> {
             let Some(ids) = members.get(&dim) else {
                 continue;
             };
+            let mut terrain = layer.world.prepare_columns(
+                ids.iter()
+                    .filter(|id| Input::can_stride(&self.explorers[*id]))
+                    .map(|id| center(&self.online[id].player)),
+            );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 let inbox = p.inbox.get_mut().expect("player inbox");
                 p.input = inbox.pending.sample();
@@ -150,10 +155,7 @@ impl<S> Simulation<S> {
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                if let Some(steps) = p
-                    .input
-                    .player_strides(&mut layer.world, &mut p.player, actor)
-                {
+                if let Some(steps) = p.input.player_strides(&mut terrain, &mut p.player, actor) {
                     // Match the solo controller's rounding and save boundaries.
                     for step in steps {
                         step.apply(actor);
@@ -178,6 +180,7 @@ impl<S> Simulation<S> {
                     .life
                     .control_carts(actor, &p.player, p.input.movement.map(f32::from));
             }
+            drop(terrain);
             if layer.life.rules.pvp {
                 crate::realm::pvp::melee(&mut self.online, &mut self.explorers, ids, layer);
             }

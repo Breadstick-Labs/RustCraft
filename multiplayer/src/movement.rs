@@ -23,6 +23,10 @@ impl Input {
             .map(|steps| steps[0].sprint)
     }
 
+    pub(crate) fn can_stride(actor: &Explorer) -> bool {
+        actor.mount.is_none() && actor.journey.ending != Ending::Reading && actor.vitals.health > 0
+    }
+
     pub(crate) fn player_strides(
         self,
         world: &mut World,
@@ -32,10 +36,7 @@ impl Input {
         player.yaw = self.yaw.rem_euclid(std::f32::consts::TAU);
         player.pitch = self.pitch.clamp(-1.54, 1.54);
         player.slot = usize::from(self.slot);
-        if actor.mount.is_some()
-            || actor.journey.ending == Ending::Reading
-            || actor.vitals.health == 0
-        {
+        if !Self::can_stride(actor) {
             return None;
         }
         Some(std::array::from_fn(|_| {

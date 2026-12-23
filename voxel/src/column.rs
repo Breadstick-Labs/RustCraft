@@ -88,6 +88,17 @@ pub struct Column {
     listeners: Option<Arc<Vec<u32>>>,
 }
 
+// Terrain fills visit tens of thousands of cells, mostly inert rock.
+// Classify each saved state once, leaving source positions in the column.
+static FILL: std::sync::LazyLock<[(u16, bool); Block::ALL.len()]> =
+    std::sync::LazyLock::new(|| {
+        let mut table = [(0, false); Block::ALL.len()];
+        for &b in Block::ALL {
+            table[b as usize] = (ticks(b), sources::source(b).is_some());
+        }
+        table
+    });
+
 fn ticks(block: Block) -> u16 {
     u16::from(block.ticks_randomly())
 }
@@ -237,13 +248,18 @@ impl Column {
         mut block: impl FnMut(i32) -> Block,
     ) {
         let height = (height as i32 - self.min_y) as usize;
+        let table = &*FILL;
         for (section, y0) in self.sections.iter_mut().zip((0..height).step_by(WIDTH)) {
             let cells = section.cells_mut();
             for dy in 0..WIDTH.min(height - y0) {
                 let cell = &mut cells[(dy * WIDTH + z) * WIDTH + x];
                 let next = block(self.min_y + (y0 + dy) as i32);
-                self.plants[y0 / WIDTH] = self.plants[y0 / WIDTH] - ticks(*cell) + ticks(next);
-                self.sources.update(x, y0 + dy, z, *cell, next);
+                let (before, old_source) = table[*cell as usize];
+                let (after, new_source) = table[next as usize];
+                self.plants[y0 / WIDTH] = self.plants[y0 / WIDTH] - before + after;
+                if old_source || new_source {
+                    self.sources.update(x, y0 + dy, z, *cell, next);
+                }
                 *cell = next;
             }
         }

@@ -1,3 +1,5 @@
+mod batch;
+
 use crate::{Block, ChunkPos, Column, Snapshot, WIDTH};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -15,6 +17,7 @@ pub struct World {
     pub(crate) wither_roses: usize,
     pub(crate) spawners: crate::spawners::Index,
     columns: HashMap<ChunkPos, Column>,
+    prepared: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
     // Player coordinates belong to the caller. Only keep this step's
     // displacement until all local players have taken their turn.
@@ -34,6 +37,7 @@ impl World {
             wither_roses: 0,
             spawners: Default::default(),
             columns: HashMap::new(),
+            prepared: HashMap::new(),
             light_cache: Default::default(),
             pushes: Vec::new(),
             launches: Vec::new(),
@@ -90,16 +94,16 @@ impl World {
 
     /// Install freshly generated terrain, replaying edits made before or during generation.
     pub fn install(&mut self, pos: ChunkPos, column: Column) {
-        self.column_or_insert_with(pos, || column);
+        self.column_or_insert_with(pos, |_| column);
     }
 
     fn column_or_insert_with(
         &mut self,
         pos: ChunkPos,
-        generate: impl FnOnce() -> Column,
+        generate: impl FnOnce(&mut HashMap<ChunkPos, Column>) -> Column,
     ) -> &Column {
         self.columns.entry(pos).or_insert_with(|| {
-            let mut column = generate();
+            let mut column = generate(&mut self.prepared);
             column.fit(self.generator);
             if let Some(edits) = self.edits.get(&pos) {
                 for (&index, &block) in edits.iter() {
@@ -125,7 +129,11 @@ impl World {
     pub fn column(&mut self, pos: ChunkPos) -> &Column {
         let generator = self.generator;
         let seed = self.seed;
-        self.column_or_insert_with(pos, || generator.column(seed, pos))
+        self.column_or_insert_with(pos, |ready| {
+            ready
+                .remove(&pos)
+                .unwrap_or_else(|| generator.column(seed, pos))
+        })
     }
 
     pub fn unload(&mut self, pos: ChunkPos) {

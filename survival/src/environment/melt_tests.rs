@@ -223,3 +223,46 @@ fn frost_profiles_stay_intact_beside_light_that_melts_ordinary_ice() {
         assert_eq!(get(&mut w, SITE), b);
     }
 }
+
+#[test]
+fn repeated_surface_draws_see_the_first_freeze_under_cold_load() {
+    let w = World::new(9472);
+    // Find a cold draw away from spawn. The same player twice must first
+    // freeze exposed water, then see the ice and put snow on top.
+    let (player, x, z) = (1..1024)
+        .find_map(|i| {
+            let px = -128 * i;
+            let random = mix(40 ^ w.seed() ^ px as u64);
+            let x = px + (random % 25) as i32 - 12;
+            let z = ((random >> 16) % 25) as i32 - 12;
+            matches!(
+                w.surface(x, z).biome,
+                Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks
+            )
+            .then_some(([px as f32, 100., 0.], x, z))
+        })
+        .expect("cold draw");
+    let y = w.max_y() - 4;
+    let pos = ChunkPos::at(x, z);
+    let mut players = (1..=10)
+        .map(|i| [(i * 128) as f32, 100., 0.])
+        .collect::<Vec<_>>();
+    players.extend([player, player]);
+    for roof in [true, false] {
+        let mut w = World::new(w.seed());
+        w.set(x, y, z, Water);
+        w.set(x, y + 2, z, if roof { Stone } else { Air });
+        w.unload(pos);
+        let mut env = Environment {
+            until: 1000,
+            weather: Weather::Rain,
+            ..Default::default()
+        };
+        env.tick_phase(&mut w, 40, 18_000, &players);
+        assert_eq!(
+            w.loaded_block([x, y, z]),
+            Some(if roof { Water } else { Ice })
+        );
+        assert_eq!(w.get(x, y + 1, z), if roof { Air } else { SnowLayer });
+    }
+}
