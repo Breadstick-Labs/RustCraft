@@ -168,6 +168,7 @@ impl Life {
                     hit.at,
                     velocity,
                 );
+                self.environment.hit_chorus(w, self.time, hit.support);
                 self.lodged_arrows.push(hit.lodge(e, false));
                 e.health = 0;
                 continue;

@@ -155,7 +155,10 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
 pub fn connected(b: Block) -> bool {
     b.stair().is_some()
         || b.is_wall()
-        || matches!(b.launch_id(), 85 | 101 | 102 | 107 | 113 | 160 | 189 | 226)
+        || matches!(
+            b.launch_id(),
+            85 | 101 | 102 | 107 | 113 | 160 | 189 | 226 | 4302
+        )
 }
 
 /// West, east, north, south. Stair turns use only the four raw
@@ -174,6 +177,14 @@ pub fn resolve(
 ) -> Shape {
     if !collision && block == Block::WallSign {
         return signs::original_wall(horizontal(cell, read));
+    }
+    if block == Block::ChorusPlant {
+        let [x, y, z] = cell;
+        return chorus(
+            horizontal(cell, &mut read),
+            read([x, y - 1, z]),
+            read([x, y + 1, z]),
+        );
     }
     if block.is_wall() {
         return walls::column(cell, collision, read);
@@ -458,10 +469,42 @@ pub fn wire_faces(
         })
 }
 
+fn chorus([west, east, north, south]: [Block; 4], below: Block, above: Block) -> Shape {
+    let mut shape = Shape::empty();
+    shape.add([3; 3], [13; 3]);
+    for (face, b) in [west, east, below, above, north, south]
+        .into_iter()
+        .enumerate()
+    {
+        if matches!(b.launch_id(), 4301 | 4302) || (face == 2 && b == Block::EndStone) {
+            let (mut low, mut high) = ([3; 3], [13; 3]);
+            let axis = face / 2;
+            (low[axis], high[axis]) = if face % 2 == 0 { (0, 3) } else { (13, 16) };
+            shape.add(low, high);
+        }
+    }
+    shape
+}
+
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229 | 4275) {
+        return shape;
+    }
+    if block == Block::ChorusPlant {
+        return chorus(neighbors, Block::Air, Block::Air);
+    }
+    if let Some((turn, large)) = block.shelf() {
+        let (margin, depth, bottom) = if large { (0, 14, 4) } else { (2, 8, 6) };
+        let (mut lo, mut hi) = ([margin, bottom, margin], [16 - margin, 10, 16 - margin]);
+        let axis = if turn % 2 == 0 { 2 } else { 0 };
+        (lo[axis], hi[axis]) = if matches!(turn, 0 | 3) {
+            (16 - depth, 16)
+        } else {
+            (0, depth)
+        };
+        shape.add(lo, hi);
         return shape;
     }
     if block.is_garden() {

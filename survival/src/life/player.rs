@@ -197,21 +197,21 @@ impl Life {
             };
         let landing = motion
             .touchdown
-            .or_else(|| support.map(|b| (feet[1], b.launch_id() == 26)));
+            .or_else(|| support.map(|b| (feet[1], b.springy_landing())));
         let stopped = body.breaks_fall() || actor.mount.is_some() || slow_falling;
         actor.falling = descending && !stopped && landing.is_none();
         let mut peak = motion.peak.unwrap_or(feet[1]);
         if !motion.interrupted {
             peak = peak.max(actor.last_height.unwrap_or(peak));
         }
-        if let Some((y, bed)) = landing
+        if let Some((y, springy)) = landing
             && actor.mount.is_none()
             && !slow_falling
             && !soft
             && body.sweet_berry_age.is_none()
             && (!stopped || motion.touchdown.is_some())
         {
-            let distance = (peak - y) * if bed { 0.5 } else { 1. };
+            let distance = (peak - y) * if springy { 0.5 } else { 1. };
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
             let impaled = support == Some(rustcraft_voxel::Block::PointedDripstone);

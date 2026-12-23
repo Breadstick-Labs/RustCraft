@@ -1058,3 +1058,6 @@ FORGE001,shaped,3,3,4296:0:1,Anvil,42:0:1 | 42:0:1 | 42:0:1 / - | 265:0:1 | - / 
 FORGE002,shaped,3,2,4299:0:1,Grindstone,280:0:1 | 44:0:1 | 280:0:1 / 5:-1:1 | - | 5:-1:1,Sticks + Stone Slab + Planks
 FORGE003,shaped,2,3,4300:0:1,Smithing Table,265:0:1 | 265:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Iron Ingots + Planks
 FORGE004,shaped,3,3,662:0:2,Netherite Upgrade Smithing Template,264:0:1 | 662:0:1 | 264:0:1 / 264:0:1 | 87:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Netherite Upgrade Smithing Template + Netherrack
+SHF001,shapeless,,,282:0:1,Mushroom Stew,39:0:1 + 4304:0:1 + 281:0:1,Brown Mushroom + Shelf Mushroom + Bowl
+SHF002,shapeless,,,282:0:1,Mushroom Stew,40:0:1 + 4304:0:1 + 281:0:1,Red Mushroom + Shelf Mushroom + Bowl
+SHF003,shapeless,,,282:0:1,Mushroom Stew,4304:0:1 + 4304:0:1 + 281:0:1,Shelf Mushroom + Shelf Mushroom + Bowl

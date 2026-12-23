@@ -198,3 +198,31 @@ fn honey_touchdown_survives_a_save_and_immediate_jump_before_damage() {
     );
     assert_eq!(actor.vitals.health, 18);
 }
+
+#[test]
+fn wild_growth_shelf_rebounds_and_halves_fall_distance() {
+    let mut w = arena();
+    w.set(0, 111, 1, Block::Stone);
+    for y in 116..123 {
+        w.set(0, y, 0, Block::Air);
+    }
+    for large in [false, true] {
+        w.set(0, 111, 0, Block::shelf_mushroom(0, large));
+        let (_, _, health) = arc(&mut w, Explorer::default(), 120., false);
+        assert_eq!(health, 19);
+        let a = Explorer::default();
+        let mut p = Player::new(122);
+        p.relocate([0.5, 120., 0.5]);
+        for _ in 0..250 {
+            a.move_player(&mut w, &mut p, [0., 0.], false, false, false);
+            if p.grounded() {
+                break;
+            }
+        }
+        assert_eq!(p.feet[1], 111.625);
+        for _ in 0..8 {
+            a.move_player(&mut w, &mut p, [0., 0.], false, false, false);
+        }
+        assert!(p.feet[1] > 112.);
+    }
+}

@@ -393,6 +393,10 @@ impl Block {
             };
             return Some(self.with_workshop_pose(mount, turn));
         }
+        if let Some((_, large)) = self.shelf() {
+            let side = SIDES.iter().position(|&d| d == offset)?;
+            return Some(Self::shelf_mushroom((side as u8 + 2) % 4, large));
+        }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
         }
@@ -501,6 +505,9 @@ impl Block {
             } else {
                 [0, -1, 0]
             });
+        }
+        if let Some((turn, _)) = self.shelf() {
+            return Some(SIDES[(turn as usize + 2) % 4]);
         }
         if let Some(coral) = self.coral() {
             return coral.support();

@@ -154,6 +154,10 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4253 => return Some(Block::TallGrass),
             4254 => return Some(Block::BrownMushroom),
             4255 => return block.potato_age().map(Block::wheat),
+            4301 => return Some(Block::PurpleWool),
+            4302 => return Some(Block::Fence),
+            4303 => return Some(Block::BrownMushroomBlock),
+            4304 => return Some(Block::Slab),
             4189 => return Some(Block::Fern),
             4188 | 4198 => return Some(Block::TallGrass),
             4193 | 4195 | 4197 => return Some(Block::DeadBush),
@@ -1166,7 +1170,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1540) {
+    for i in (1292..=1321).chain(1430..=1544) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2172,4 +2176,22 @@ fn workshop_quote_round_trip_is_checked_against_the_live_server_input() -> Resul
     assert_eq!(actor.pack.cursor, Some(Stack::one(663)));
     assert!(actor.pack.grid.slots.iter().all(Option::is_none));
     Ok(())
+}
+
+#[test]
+fn wild_growth_has_read_only_views_for_older_peers() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4301..=4304))
+    {
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        let stack = Stack::one(b.launch_id());
+        assert!(ItemSet::Current.allows(stack));
+        for old in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
+            let shown = proxy(b, old).unwrap();
+            assert_eq!(proxy(shown, old), None, "{b:?} {old:?}");
+            assert!(old.allows(Stack::one(shown.launch_id())));
+            assert!(!old.allows(stack));
+        }
+    }
 }

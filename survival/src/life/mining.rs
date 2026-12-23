@@ -278,7 +278,7 @@ impl Life {
             self.environment.set(w, self.time, other, Block::Air);
         }
         self.torches.remove(&p);
-        if block.is_fluid() {
+        if block.is_fluid() || block.chorus_age().is_some() {
             return;
         }
         let dest = rustcraft_voxel::machines::Machines::drop_outlet(w, p, d).unwrap_or(p);

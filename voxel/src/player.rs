@@ -442,7 +442,7 @@ impl Player {
         if self.grounded && !was_grounded {
             let landed = contact(world, self.feet);
             let floor = support(world, self.feet);
-            let bed = floor.is_some_and(|b| b.launch_id() == 26);
+            let springy = floor.is_some_and(Block::springy_landing);
             let slime = slime_surface(world, self.feet, floor);
             if self.descent.touchdown.is_none() {
                 self.descent.observe(self.feet[1], landed);
@@ -452,7 +452,7 @@ impl Player {
                 }
                 self.descent.honey_landing = floor == Some(Block::HoneyBlock);
                 self.descent.hay_landing = floor.is_some_and(Block::is_hay_bale);
-                self.descent.touchdown = Some((self.feet[1], bed));
+                self.descent.touchdown = Some((self.feet[1], springy));
             }
             // The impact remains observable for this substep. On the
             // next substep the regular sweep takes care of low ceilings.
@@ -461,7 +461,7 @@ impl Player {
                 if slime {
                     self.velocity = -incoming * 0.91;
                     self.launch.get_or_insert([0.; 2]);
-                } else if bed {
+                } else if springy {
                     self.velocity = -incoming * 0.75;
                 }
             }

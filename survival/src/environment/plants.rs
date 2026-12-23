@@ -10,6 +10,7 @@ mod fungi;
 mod garden;
 mod meadow;
 mod moss;
+mod wild_growth;
 
 const UP: Cell = [0, 1, 0];
 const DOWN: Cell = [0, -1, 0];
@@ -40,6 +41,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             let ground = get(w, soil);
             ground.bamboo_soil() || ground.launch_id() == 203
         }
+        _ if matches!(b.launch_id(), 4301 | 4302) => wild_growth::supported(w, p, b),
         _ if b.is_garden() => garden::supported(w, p, b),
         _ if b.is_meadow() => meadow::supported(w, p, b),
         _ if b.sweet_berry_age().is_some() => {
@@ -512,6 +514,8 @@ impl Environment {
             if bits % 100 < 14 {
                 self.grow_kelp(w, t, p, age);
             }
+        } else if let Some(age @ 0..=4) = b.chorus_age() {
+            self.grow_chorus(w, t, p, age, occupants);
         } else if b.launch_id() == 203 {
             self.tick_bamboo(w, t, hour, p, occupants);
         } else if b.nylium() {

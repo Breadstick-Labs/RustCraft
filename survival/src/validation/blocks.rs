@@ -66,7 +66,8 @@ fn tool(id: u16) -> u16 {
         | 237
         | 4246
         | 4247
-        | 4257..=4272 => 279,
+        | 4257..=4272
+        | 4301..=4303 => 279,
         203 => 276,
         155 | 156 | 4159..=4162 | 4231 => 277,
         _ => 278,
@@ -444,6 +445,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         "{b:?}"
                     );
                 }
+                4302 => assert!(drops.is_empty() || drops == [Stack::one(650)]),
+                4303 => assert!(drops.is_empty()),
                 189 if b == Block::PaleMossFringe => assert!(drops.is_empty()),
                 249 => {
                     let mut contents = vec![Stack::one(249)];
@@ -525,6 +528,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         99 | 100 => 1..=2,
                         103 => 3..=7,
                         104 | 105 | 4273 | 4274 => 1..=3,
+                        4304 if b.shelf().unwrap().1 => 2..=2,
                         4192 | 4199 => {
                             let n = b.flower_count().unwrap();
                             n..=n

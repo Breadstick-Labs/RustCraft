@@ -2671,6 +2671,30 @@ with_boards! {{
         GrindstoneWallNorth, GrindstoneWallEast, GrindstoneWallSouth, GrindstoneWallWest,
         GrindstoneCeilingNorth, GrindstoneCeilingEast, GrindstoneCeilingSouth, GrindstoneCeilingWest
     ];
+    ChorusFlower = 4301 => [],
+    ChorusPlant = 4302 => [],
+    MushroomStem = 4303 => [],
+    ShelfMushroom = 4304 => [];
+    ChorusFlower1 = ChorusFlower => [ChorusFlower2, ChorusFlower3, ChorusFlower4, DeadChorusFlower],
+    MushroomStem1 = MushroomStem => [
+        MushroomStem2, MushroomStem3, MushroomStem4, MushroomStem5, MushroomStem6,
+        MushroomStem7, MushroomStem8, MushroomStem9, MushroomStem10, MushroomStem11,
+        MushroomStem12, MushroomStem13, MushroomStem14, MushroomStem15, MushroomStem16,
+        MushroomStem17, MushroomStem18, MushroomStem19, MushroomStem20, MushroomStem21,
+        MushroomStem22, MushroomStem23, MushroomStem24, MushroomStem25, MushroomStem26,
+        MushroomStem27, MushroomStem28, MushroomStem29, MushroomStem30, MushroomStem31,
+        MushroomStem32, MushroomStem33, MushroomStem34, MushroomStem35, MushroomStem36,
+        MushroomStem37, MushroomStem38, MushroomStem39, MushroomStem40, MushroomStem41,
+        MushroomStem42, MushroomStem43, MushroomStem44, MushroomStem45, MushroomStem46,
+        MushroomStem47, MushroomStem48, MushroomStem49, MushroomStem50, MushroomStem51,
+        MushroomStem52, MushroomStem53, MushroomStem54, MushroomStem55, MushroomStem56,
+        MushroomStem57, MushroomStem58, MushroomStem59, MushroomStem60, MushroomStem61,
+        MushroomStem62, MushroomStem63
+    ],
+    ShelfMushroomEast = ShelfMushroom => [
+        ShelfMushroomSouth, ShelfMushroomWest, LargeShelfMushroom,
+        LargeShelfMushroomEast, LargeShelfMushroomSouth, LargeShelfMushroomWest
+    ];
 }
 
 mod village;
@@ -2687,6 +2711,7 @@ mod candle;
 mod chest;
 mod coral;
 mod sensors;
+mod wild_growth;
 mod workshop;
 pub use coral::{Coral, CoralForm};
 mod copper;
@@ -3330,6 +3355,7 @@ impl Block {
     }
     pub const fn ticks_as_plant(self) -> bool {
         self.launch_id() == 203
+            || matches!(self.chorus_age(), Some(0..=4))
             || self.natural_leaves()
             || matches!(self.kelp_age(), Some(0..=24))
             || matches!(self.cave_age(), Some(0..=24))

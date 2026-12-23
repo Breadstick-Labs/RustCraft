@@ -22,7 +22,7 @@ pub(crate) fn washable(b: Block) -> bool {
         || b.is_meadow()
         || matches!(b.launch_id(), 4253..=4255)
         || b.is_flower_pot()
-        || matches!(b.launch_id(), 250 | 4177)
+        || matches!(b.launch_id(), 250 | 4177 | 4301 | 4302 | 4304)
         || !b.propagule()
             && matches!(b.circuit_id(),
                 6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 4284 | 104..=106 | 111 | 115 | 158 | 171 | 180 | 188..=192 | 196..=199 | 247 | 248 | 4273 | 4274
@@ -43,7 +43,10 @@ pub(crate) fn admits_lava(b: Block) -> bool {
         || b.is_meadow()
         || matches!(b.launch_id(), 4253..=4255)
         || matches!(b.circuit_id(), 75..=77 | 247 | 248)
-        || matches!(b.launch_id(), 223 | 249 | 250 | 4176 | 4177)
+        || matches!(
+            b.launch_id(),
+            223 | 249 | 250 | 4176 | 4177 | 4301 | 4302 | 4304
+        )
 }
 
 /// Score all four exits together. The first step and four further steps
@@ -188,6 +191,10 @@ impl Environment {
     /// Capture maturity before replacing the plant and clearing its stage.
     /// Floods and support loss pass through the same host-side pickup queue.
     pub(super) fn harvest(&mut self, seed: u64, t: u64, p: Cell, b: Block) {
+        if b.chorus_age().is_some() {
+            // Only a direct hit harvests a flower. Floods and severed branches do not.
+            return;
+        }
         let age = self.crop_age(p, b);
         let roll = crate::mining::HarvestRoll::new(seed, t, p);
         if let Some(stack) = crate::mining::extra_drop(b, age, roll) {

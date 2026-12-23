@@ -70,7 +70,10 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4273
             | 4274
             | 4278..=4284
-            | 4288 => ("displace", PistonHeadEast, Air, Air),
+            | 4288
+            | 4301
+            | 4302
+            | 4304 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -432,4 +435,46 @@ fn moving_a_banner_anchor_drops_the_original_pose_exactly_once() {
             world.set(x, y, z, Block::Air);
         }
     }
+}
+
+#[test]
+fn wild_growth_piston_releases_a_large_shelf_and_exposes_new_stem_contacts() {
+    use crate::{
+        Stack,
+        life::{Body, Life},
+    };
+    use Block::*;
+    let mut w = World::new(53);
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    let switch = [14, 116, 0];
+    w.set(14, 115, 0, Stone);
+    place(&mut w, &mut life.machines, switch, Lever, EAST);
+    place(&mut w, &mut life.machines, [15, 116, 0], StickyPiston, EAST);
+    w.set(16, 116, 0, MushroomStem);
+    w.set(16, 116, 1, Block::shelf_mushroom(2, true));
+    w.set(17, 116, 1, MushroomStem);
+    assert!(life.machines.interact(&mut w, switch, 0));
+    for _ in 0..3 {
+        life.tick(&mut w, &[[15.5, 116., -3.5]]);
+    }
+    assert_eq!(w.get(16, 116, 1), Air);
+    assert_eq!(w.get(17, 116, 0).stem_pores(), Some(32));
+    assert_eq!(w.get(17, 116, 1).stem_pores(), Some(16));
+    let drops: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        drops,
+        [Stack {
+            count: 2,
+            ..Stack::one(4304)
+        }]
+    );
 }

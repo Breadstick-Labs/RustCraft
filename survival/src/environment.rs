@@ -76,6 +76,7 @@ fn flammable(b: Block) -> bool {
                     | 4173
                     | 4253
                     | 4278
+                    | 4304
         ) || b.is_meadow()
             || b.stalk().is_some()
             || b.garden().is_some_and(|m| m.burns)
@@ -457,6 +458,9 @@ impl Environment {
         self.drying.cancel(p);
         // A stair can still be present with a new corner and new openings.
         if block.is_solid() && block.stair().is_none() && block.hatch_side().is_none() {
+            if block.stem_pores().is_some() {
+                self.wake_in(generator, time, p);
+            }
             return;
         }
         // A head may have blocked an empty outlet before its incoming
@@ -509,6 +513,9 @@ impl Environment {
             }
             if b.compost_level() == Some(7) {
                 self.compost.schedule(t + 20, p);
+            }
+            if b.stem_pores().is_some() && old.stem_pores().is_none() {
+                self.join_stems(w, t, p, b);
             }
             if old.coral().is_some() {
                 self.drying.cancel(p);
@@ -577,7 +584,10 @@ impl Environment {
                         Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
                     ))
                 || (matches!(b, Block::Lava | Block::FlowingLava)
-                    && matches!(old.circuit_id(), 77 | 4177 | 4188 | 4192 | 4199))
+                    && matches!(
+                        old.circuit_id(),
+                        77 | 4177 | 4188 | 4192 | 4199 | 4302 | 4304
+                    ))
             {
                 self.harvest(w.seed(), t, p, old);
             }
@@ -693,6 +703,18 @@ impl Environment {
         }
         if !plant_supported(w, p, b) {
             return false;
+        }
+        if items == crate::ItemSet::Current {
+            if let Some((turn, false)) = b.shelf() {
+                let large = Block::shelf_mushroom(turn, true);
+                let offset = b.support().unwrap();
+                return crate::placement::supports(w, add(p, offset), b, offset)
+                    && !occupants.blocks(p, large)
+                    && self.set(w, t, p, large);
+            }
+            if matches!(b, Block::RedMushroom | Block::BrownMushroom) {
+                return self.grow_mushroom(w, t, p, b, occupants);
+            }
         }
         if b.is_meadow() || matches!(b, Block::GrassTuft | Block::Fern) {
             return self.feed_meadow(w, t, p, b);
@@ -973,6 +995,10 @@ impl Environment {
 
     fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
         let block = get(w, p);
+        if block.stem_pores().is_some() {
+            // A moving piston can bring two skin faces together.
+            self.join_stems(w, t, p, block);
+        }
         // Machine writes wake neighbors too, but can bypass set. Discard
         // counters left at a vacated position after the stroke.
         if !matches!(block.launch_id(), 6 | 60 | 81 | 83) {
@@ -1111,7 +1137,7 @@ impl Environment {
             {
                 self.set(w, t, upper, Block::Air);
             }
-            if block.amethyst_facing().is_some() {
+            if block.shelf().is_some() || block.amethyst_facing().is_some() {
                 self.harvest(w.seed(), t, p, block);
                 return;
             }

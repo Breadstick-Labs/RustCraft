@@ -301,6 +301,9 @@ impl MapSheet {
                     17 | 151..=153 => wood_ink(b),
                     154 | 155 | 4246 | 4247 => WOOD_START + 1,
                     156 => 144 + 9,
+                    4301 | 4302 => 128 + 10,   // Purple
+                    4303 => 128,               // Wool
+                    4304 => 144 + 4,           // Yellow terracotta
                     4275 | 4296..=4299 => 117, // Metal
                     4276 => 231,               // Fire
                     4277 => 145,               // Orange terracotta

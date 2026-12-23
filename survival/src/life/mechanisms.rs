@@ -364,7 +364,10 @@ impl Life {
                         crate::placement::detached(block)
                     };
                     if let Some(stack) = drop {
-                        let stack = self.furnishings.unmount(at, stack);
+                        let mut stack = self.furnishings.unmount(at, stack);
+                        if let Some((_, true)) = block.shelf() {
+                            stack.count = 2;
+                        }
                         self.drop_stack(center(at), stack);
                     }
                 }
@@ -844,6 +847,7 @@ impl Life {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
                         b.tilt().is_some()
+                            || b.chorus_age().is_some()
                             || matches!(b.launch_id(), 4287 | 4288)
                             || burning
                                 && (b.candle().is_some()
@@ -886,6 +890,7 @@ impl Life {
                 .map(|h| h.support)
                 .or_else(|| contact.and_then(|(_, p)| p))
                 .or_else(|| ice_hit.and_then(|h| h.support))
+                && !self.environment.hit_chorus(w, self.time, p)
             {
                 village::projectile(&mut self.notes, self.time, w, p, dest, velocity);
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {

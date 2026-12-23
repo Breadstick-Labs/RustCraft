@@ -194,6 +194,7 @@ impl Machines {
             || b.is_meadow()
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255)
             || b.is_aquatic_plant()
+            || matches!(b.launch_id(), 4301 | 4302 | 4304)
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
@@ -299,6 +300,10 @@ impl Machines {
             });
         }
         self.write(w, to, b.with_waterlogged(false));
+        if b.stem_pores().is_some() {
+            // Recheck the new contacts only after the whole stroke finishes.
+            self.lost_supports.insert(to);
+        }
         self.write(w, from, Block::Air);
         self.remove_node(to);
         if let Some(eyes) = b.observer_face() {

@@ -406,3 +406,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 669,Netherite Chestplate,,netherite_chestplate,1,592,0
 670,Netherite Leggings,,netherite_leggings,1,555,0
 671,Netherite Boots,,netherite_boots,1,481,0
+4301,Chorus Flower,chorus_flower,chorus_flower,64,0,0
+4302,Chorus Plant,chorus_plant,chorus_plant,64,0,0
+4303,Mushroom Stem,mushroom_stem,mushroom_stem,64,0,0
+4304,Shelf Mushroom,shelf_mushroom,shelf_mushroom,64,0,0

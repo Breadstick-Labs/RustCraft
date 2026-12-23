@@ -9,6 +9,9 @@ impl Block {
         if self.is_meadow() {
             return matches!(self.launch_id(), 4187 | 4190..=4192 | 4194 | 4196 | 4199);
         }
+        if self.chorus_age().is_some() {
+            return true;
+        }
         if self.launch_id() == 250 {
             return !matches!(self, GoldenDandelion);
         }

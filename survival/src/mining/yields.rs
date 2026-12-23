@@ -75,6 +75,13 @@ impl HarvestRoll {
             return base;
         }
         let silk = spells.level(33) > 0;
+        if material == Block::ChorusPlant {
+            // Neither Fortune nor Silk Touch can change the fruit roll.
+            return if self.plant & 1 == 0 { base } else { None };
+        }
+        if silk && material.stem_pores().is_some() {
+            return Some(Stack::one(4303));
+        }
         // The mining rate already requires a pick for dead growth and cubes.
         if material.coral().is_some() {
             // A normal cube's portable form is already dead. Do not let

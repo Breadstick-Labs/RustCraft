@@ -217,3 +217,6 @@ fn arrival_platform_towers_and_void() {
         assert_eq!(get(x, y, z), Block::Bedrock);
     }
 }
+
+mod wild_growth;
+pub use wild_growth::{chorus_tree, huge_mushroom};

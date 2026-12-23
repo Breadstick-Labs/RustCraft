@@ -513,3 +513,24 @@ fn arrows_affect_mobs_without_changing_instant_inversion_or_cure_immunity() {
         }
     }
 }
+
+#[test]
+fn wild_growth_direct_arrow_recovers_one_flower_above_an_intact_branch() {
+    let mut w = arena();
+    w.set(2, 111, 0, Block::EndStone);
+    w.set(2, 112, 0, Block::ChorusPlant);
+    w.set(2, 113, 0, Block::DeadChorusFlower);
+    let mut l = Life::default();
+    shoot(&mut w, &mut l, Stack::one(262), false);
+    for _ in 0..3 {
+        l.tick(&mut w, &[AIM.feet]);
+    }
+    assert_eq!(w.get(2, 112, 0), Block::ChorusPlant);
+    assert_eq!(w.get(2, 113, 0), Block::Air);
+    let flowers = l
+        .entities
+        .iter()
+        .filter(|e| matches!(e.body,Body::Drop(s) if s==Stack::one(4301)))
+        .count();
+    assert_eq!(flowers, 1);
+}
