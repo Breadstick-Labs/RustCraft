@@ -1055,3 +1055,6 @@ mod dimension_tests {
         Ok(())
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod ride_tests;

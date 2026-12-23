@@ -410,6 +410,7 @@ mod seating {
                 _ => [0., -1.],
             };
             fleet.control_boat(a, axes, t);
+            fleet.control_boat(a, [0.; 2], t); // release before the next physics tick
             fleet.control_boat(b, [-1., 1.], t);
             fleet.steer(a, [1., 0., 0.], true, t).unwrap();
             fleet.steer(b, [1., 0., 0.], true, t).unwrap();

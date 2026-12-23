@@ -423,6 +423,7 @@ impl Fleet {
                 VehicleKind::Cart => v.rider.is_none() && !v.eject && v.speed.abs() > 0.1,
                 _ => {
                     v.view.kind.boat()
+                        && v.submerged == 0
                         && (v.rider.is_none()
                             || (v.mob_driver
                                 && v.passenger.is_none()
@@ -472,7 +473,11 @@ impl Fleet {
             .find(|v| v.rider == Some(ticket) && v.view.kind.boat())
         {
             v.last_ridden = time;
-            v.oars = Some(axes.map(|a| if a.is_finite() { a.clamp(-1., 1.) } else { 0. }));
+            let axes = axes.map(|a| if a.is_finite() { a.clamp(-1., 1.) } else { 0. });
+            // A press and release can both arrive between 20 Hz ticks.
+            if axes != [0.; 2] || v.oars.is_none() {
+                v.oars = Some(axes);
+            }
         }
     }
     pub fn steer(&mut self, ticket: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
