@@ -579,6 +579,30 @@ at 15 lid 0 0 0 close
     await attachment.selectOption('east open')
     await preview()
     expect(await snapshot() !== closedShell).toBe(true)
+    for (const [archer, end] of [['Skeleton', '79'], ['Stray', '79'], ['Bogged', '69']]) {
+      await search.fill('mob:' + archer)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + archer)
+      const motion = actors.getByLabel('Motion')
+      const frame = actors.getByLabel('Animation frame')
+      await motion.selectOption('shoot')
+      await actors.getByLabel('View', { exact: true }).selectOption('side')
+      await expect(frame).toHaveAttribute('max', end)
+      const seek = async value => {
+        await frame.evaluate((el, n) => {
+          el.value = n
+          el.dispatchEvent(new Event('input'))
+        }, value)
+        await preview()
+        return snapshot()
+      }
+      const drawn = await seek(29)
+      expect(await seek(30) !== drawn).toBe(true)
+      expect(await seek(29) === drawn).toBe(true)
+      await actors.getByLabel('Young').check()
+      await expect(motion).toHaveValue('')
+      await expect(frame).toHaveAttribute('max', '79')
+      await preview()
+    }
     await search.fill('mob:Sheep')
     await preview()
     const adult = await snapshot()

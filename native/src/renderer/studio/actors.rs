@@ -712,7 +712,10 @@ pub(super) fn listing() -> serde_json::Value {
                 row["young_name"] = json!(name);
             }
             if actor.archer() {
+                let mut attack = Display::new(actor);
+                attack.shoot = true;
                 row["shoot"] = json!(true);
+                row["shoot_frames"] = json!(attack.frames());
             }
             if actor.hovers() {
                 row["hover"] = json!(true);

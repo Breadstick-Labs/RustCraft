@@ -30,7 +30,7 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   const motion = field(parent, 'Motion', motions)
@@ -59,6 +59,11 @@ function actorControls(parent, actor) {
       gait.value = young.checked ? 'swim' : 'walk'
       gait.text = young.checked ? 'Swim' : 'Walk'
     }
+    if (actor.shoot) {
+      const shot = motion.querySelector('[value=shoot]')
+      shot.disabled = !!young?.checked
+      if (shot.disabled && motion.value === 'shoot') motion.value = ''
+    }
     const args = [motion.value, scenery.value].filter(Boolean)
     if (young?.checked) args.push('young')
     if (appearance?.value) args.push(...appearance.value.split(' '))
@@ -83,7 +88,8 @@ function actorControls(parent, actor) {
       if (pattern.disabled) args.push('preset', preset.value)
       else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
     }
-    return { actor: actor.key, args }
+    const length = motion.value === 'shoot' ? actor.shoot_frames : undefined
+    return { actor: actor.key, args, length }
   }
 }
 
@@ -296,11 +302,12 @@ export function catalog(root, request, save) {
       signal.throwIfAborted()
       do {
         const start = performance.now()
-        const opts = params()
+        const { length = 80, ...opts } = params()
+        if (frame.max !== String(length - 1)) frame.max = String(length - 1)
         if (isActor && view.value) opts.args.push(view.value)
         const inspect = { ...opts, yaw, pitch, zoom: ui.zoom.valueAsNumber / 100,
           look: ui.look.value, night: ui.night.checked, frame: frame.valueAsNumber }
-        ui.number.textContent = inspect.frame + ' / 79'
+        ui.number.textContent = inspect.frame + ' / ' + frame.max
         const result = await request({ inspect }, signal)
         signal.throwIfAborted()
         const bytes = isSite ? result.pixels : result
@@ -314,7 +321,7 @@ export function catalog(root, request, save) {
         if (!playing && !motion) return
         await new Promise(resolve => setTimeout(resolve, Math.max(0, 50 - (performance.now() - start))))
         signal.throwIfAborted()
-        if (playing) frame.value = (inspect.frame + 1) % 80
+        if (playing) frame.value = (inspect.frame + 1) % length
       } while (playing || motion)
     } catch (reason) { error(reason, signal) }
   }
