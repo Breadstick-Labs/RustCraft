@@ -1,0 +1,327 @@
+use rustcraft_survival::{
+    CraftGrid, ItemSet, Stack, creative, harvest,
+    life::{Aim, Body, Command, Explorer, Life, brush_loot},
+    placement,
+    progress::Mode,
+};
+use rustcraft_voxel::{Block, Block::*, World};
+
+const CELL: [i32; 3] = [15, 116, 0];
+const AIM: Aim = Aim {
+    feet: [18.5, 115., 0.5],
+    direction: [-1., 0., 0.],
+    slot: 0,
+    hit: Some((CELL, [16, 116, 0])),
+    can_place: false,
+};
+
+fn setup(block: Block) -> (World, Life, Explorer) {
+    let mut world = World::new(43);
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    world.set(15, 115, 0, Stone);
+    life.change(&mut world, CELL, block);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(679));
+    (world, life, actor)
+}
+
+fn drops(life: &Life) -> Vec<([f32; 3], Stack)> {
+    life.entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) => Some((e.at, s)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn reload(world: &mut World, life: &mut Life) {
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    *world = World::from_bytes(&bytes).unwrap();
+    *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
+}
+
+fn hold(world: &mut World, life: &mut Life, a: &mut Explorer, n: usize) {
+    for i in 0..n {
+        life.tick(world, &[AIM.feet]);
+        life.act(
+            world,
+            a,
+            AIM,
+            false,
+            Some(if i == 0 {
+                Command::Use
+            } else {
+                Command::RepeatUse
+            }),
+        );
+    }
+}
+
+#[test]
+fn brush_recipe_and_portability() {
+    let mut grid = CraftGrid::default();
+    for (slot, id) in [(1, 288), (4, 605), (7, 280)] {
+        grid.slots[slot] = Some(Stack::one(id));
+    }
+    assert_eq!(grid.result(false), None);
+    assert_eq!(grid.result(true), Some(Stack::one(679)));
+    assert_eq!(Stack::one(679).durability().unwrap().remaining, 64);
+    grid.slots.swap(1, 7);
+    assert_ne!(grid.result(true), Some(Stack::one(679)));
+    for (key, id) in [
+        ("suspicious_sand", 4335),
+        ("suspicious_gravel", 4336),
+        ("brush", 679),
+        ("arms_up_pottery_sherd", 680),
+        ("brewer_pottery_sherd", 681),
+        ("suspicious_stew", 682),
+    ] {
+        let stack = Stack::one(id);
+        assert!(stack.valid());
+        assert!(!ItemSet::Chest.allows(stack));
+        assert_eq!(
+            creative::search("")
+                .filter(|(i, s, _)| s.id == id && creative::key(usize::from(*i)) == Some(key))
+                .count(),
+            1
+        );
+    }
+    assert_eq!(DesertWellSand.launch_id(), 4335);
+    assert_eq!(DesertWellSand.dusted(), Some(0));
+    let mut poses = 0;
+    for &b in Block::ALL {
+        let Some(stage) = b.dusted() else { continue };
+        poses += 1;
+        let item = Stack::one(b.launch_id());
+        assert_eq!(placement::pick(b), Some(item));
+        let placed = placement::block(item).unwrap();
+        assert!(!placed.is_well_sand());
+        assert_eq!(placed.dusted(), Some(0));
+        assert_eq!(brush_loot(43, CELL, placed), None);
+        assert_eq!(
+            b.with_dust(stage, b.brush_face().unwrap_or([1, 0, 0])),
+            Some(b)
+        );
+        assert_eq!(harvest(item.id, 277, false, true).unwrap().drop, None);
+        assert!(!Stack { meta: 1, ..item }.valid());
+    }
+    assert_eq!(poses, 27);
+}
+
+#[test]
+fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
+    let (mut w, mut life, mut a) = setup(DesertWellSand);
+    let mut other = Explorer::default();
+    other.pack.items.belt[0] = Some(Stack::one(679));
+    let opposite = Aim {
+        feet: [12.5, 115., 0.5],
+        direction: [1., 0., 0.],
+        hit: Some((CELL, [14, 116, 0])),
+        ..AIM
+    };
+    let prize = brush_loot(w.seed(), CELL, DesertWellSand).unwrap();
+    for i in 1..=96 {
+        life.tick(&mut w, &[AIM.feet, opposite.feet]);
+        let command = if i == 1 || i == 42 {
+            Command::Use
+        } else {
+            Command::RepeatUse
+        };
+        life.act(&mut w, &mut a, AIM, false, Some(command));
+        life.act(&mut w, &mut other, opposite, false, Some(command));
+        if i == 41 {
+            reload(&mut w, &mut life);
+        }
+        let block = w.get(15, 116, 0);
+        if i < 96 {
+            let stage = match i {
+                1..=5 => 0,
+                6..=25 => 1,
+                26..=55 => 2,
+                _ => 3,
+            };
+            assert_eq!(block.dusted(), Some(stage), "tick {i}");
+            assert_eq!(block.brush_face(), (i >= 6).then_some([1, 0, 0]));
+            assert_eq!(brush_loot(w.seed(), CELL, block), Some(prize));
+            assert!(drops(&life).is_empty());
+            assert_eq!(a.pack.items.belt[0], Some(Stack::one(679)));
+        }
+    }
+    assert_eq!(w.get(15, 116, 0), Sand);
+    assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+    assert_eq!(other.pack.items.belt[0], Some(Stack::one(679)));
+    reload(&mut w, &mut life);
+    life.act(&mut w, &mut other, opposite, false, Some(Command::Use));
+    assert_eq!(drops(&life), vec![([16.5, 116.3, 0.5], prize)]);
+}
+
+#[test]
+fn abandoned_excavations_decay_and_picked_blocks_are_empty() {
+    for block in [SuspiciousSand, SuspiciousGravel, DesertWellSand] {
+        let (mut w, mut life, mut a) = setup(block);
+        hold(&mut w, &mut life, &mut a, 70);
+        reload(&mut w, &mut life);
+        for i in 1..=48 {
+            life.tick(&mut w, &[AIM.feet]);
+            let expected = match i {
+                1..=39 => 3,
+                40..=43 => 2,
+                44..=47 => 1,
+                _ => 0,
+            };
+            assert_eq!(w.get(15, 116, 0).dusted(), Some(expected));
+        }
+        assert_eq!(w.get(15, 116, 0), block);
+        assert!(drops(&life).is_empty());
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(679)));
+        hold(&mut w, &mut life, &mut a, 95);
+        let picked = placement::pick(w.get(15, 116, 0)).unwrap();
+        life.change(&mut w, CELL, Air);
+        life.change(&mut w, CELL, placement::block(picked).unwrap());
+        a.mode = Mode::Creative;
+        hold(&mut w, &mut life, &mut a, 1);
+        assert_eq!(w.get(15, 116, 0).dusted(), Some(0));
+        hold(&mut w, &mut life, &mut a, 95);
+        assert_eq!(w.get(15, 116, 0), block.brush_host().unwrap());
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(679)));
+        assert!(drops(&life).is_empty());
+    }
+}
+
+#[test]
+fn no_payout_for_breaking_falling_or_pushing_partial_digs() {
+    for block in [SuspiciousSand, SuspiciousGravel, DesertWellSand] {
+        for destruction in ["break", "fall", "piston"] {
+            let (mut w, mut life, mut a) = setup(block);
+            hold(&mut w, &mut life, &mut a, 60);
+            assert_eq!(w.get(15, 116, 0).dusted(), Some(3));
+            match destruction {
+                "break" => {
+                    let mut shovel = Stack::one(277);
+                    shovel.enchant(rustcraft_survival::enchant::Enchantments(1 << 42));
+                    assert_eq!(shovel.spells().level(33), 1);
+                    a.pack.items.belt[0] = Some(shovel);
+                    for _ in 0..10 {
+                        life.act(&mut w, &mut a, AIM, true, None);
+                    }
+                }
+                "fall" => {
+                    w.set(15, 105, 0, Stone);
+                    life.change(&mut w, [15, 115, 0], Air);
+                    for _ in 0..4 {
+                        life.tick(&mut w, &[AIM.feet]);
+                    }
+                    assert_eq!(w.get(15, 116, 0), Air);
+                    reload(&mut w, &mut life);
+                }
+                _ => {
+                    let lever = [13, 116, 0];
+                    w.set(13, 115, 0, Stone);
+                    for (p, b) in [([14, 116, 0], Piston), (lever, Lever)] {
+                        w.set(p[0], p[1], p[2], b);
+                        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+                    }
+                    assert!(life.machines.interact(&mut w, lever, 0));
+                }
+            }
+            for _ in 0..50 {
+                life.tick(&mut w, &[AIM.feet]);
+            }
+            if destruction == "piston" {
+                assert!(w.get(15, 116, 0).is_piston_head());
+            } else {
+                assert_eq!(w.get(15, 116, 0), Air);
+            }
+            assert_eq!(w.get(16, 116, 0), Air);
+            assert_eq!(w.get(15, 106, 0), Air);
+            assert!(drops(&life).is_empty(), "{block:?} {destruction}");
+        }
+    }
+}
+
+#[test]
+fn well_table_and_stew_survive_transfer_without_rerolling() {
+    use rustcraft_survival::alchemy::Effect;
+    let mut ids = std::collections::BTreeSet::new();
+    for seed in 0..512 {
+        let loot = brush_loot(seed, CELL, DesertWellSand).unwrap();
+        assert!(loot.valid());
+        assert_eq!(loot.count, 1);
+        assert_eq!(Some(loot), brush_loot(seed, CELL, DesertWellSand3Down));
+        ids.insert(loot.id);
+    }
+    assert_eq!(
+        ids.into_iter().collect::<Vec<_>>(),
+        [280, 336, 388, 680, 681, 682]
+    );
+    let (mut w, mut life, _) = setup(Stone);
+    for (meta, effect) in [
+        (1, Effect::JumpBoost),
+        (2, Effect::NightVision),
+        (3, Effect::Poison),
+        (4, Effect::Weakness),
+    ] {
+        let mut a = Explorer::default();
+        let stew = Stack {
+            meta,
+            ..Stack::one(682)
+        };
+        a.pack.items.belt[0] = serde_json::from_slice(&serde_json::to_vec(&stew).unwrap()).unwrap();
+        assert_eq!(a.pack.items.belt[0], Some(stew));
+        assert_eq!(a.vitals.food, 20);
+        life.act(&mut w, &mut a, AIM, false, Some(Command::Eat));
+        for _ in 0..32 {
+            life.time += 1;
+            life.act(&mut w, &mut a, AIM, false, None);
+        }
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(281)));
+        assert_eq!(a.gear.active(effect), Some(0));
+    }
+}
+
+#[test]
+fn invalid_repeat_out_of_reach_last_use_and_support_removal() {
+    let (mut w, mut life, mut a) = setup(DesertWellSand);
+    for (cmd, aim) in [
+        (Command::RepeatUse, AIM),
+        (
+            Command::Use,
+            Aim {
+                feet: [1., 115., 0.],
+                ..AIM
+            },
+        ),
+        (
+            Command::Use,
+            Aim {
+                hit: Some((CELL, CELL)),
+                ..AIM
+            },
+        ),
+    ] {
+        for _ in 0..6 {
+            life.tick(&mut w, &[AIM.feet]);
+            life.act(&mut w, &mut a, aim, false, Some(cmd));
+        }
+        assert_eq!(w.get(15, 116, 0), DesertWellSand);
+    }
+    a.pack.items.belt[0] = Some(Stack {
+        meta: 63,
+        ..Stack::one(679)
+    });
+    hold(&mut w, &mut life, &mut a, 95);
+    life.tick(&mut w, &[AIM.feet]);
+    life.change(&mut w, [15, 115, 0], Air);
+    life.act(&mut w, &mut a, AIM, false, Some(Command::RepeatUse));
+    assert!(drops(&life).is_empty());
+    assert_eq!(a.pack.items.belt[0].unwrap().damage(), 63);
+    life.change(&mut w, [15, 115, 0], Stone);
+    hold(&mut w, &mut life, &mut a, 1);
+    assert_eq!(w.get(15, 116, 0), Sand);
+    assert_eq!(a.pack.items.belt[0], None);
+    assert_eq!(drops(&life).len(), 1);
+}

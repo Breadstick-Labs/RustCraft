@@ -443,3 +443,9 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4332,Sculk Sensor,sculk_sensor,sculk_sensor,64,0,0
 4333,Sculk Shrieker,sculk_shrieker,sculk_shrieker,64,0,0
 4334,Sculk Vein,sculk_vein,sculk_vein,64,0,0
+4335,Suspicious Sand,suspicious_sand,suspicious_sand,64,0,0
+4336,Suspicious Gravel,suspicious_gravel,suspicious_gravel,64,0,0
+679,Brush,,brush,1,64,0
+680,Arms Up Pottery Sherd,,arms_up_pottery_sherd,64,0,0
+681,Brewer Pottery Sherd,,brewer_pottery_sherd,64,0,0
+682,Suspicious Stew,,suspicious_stew,1,0,0

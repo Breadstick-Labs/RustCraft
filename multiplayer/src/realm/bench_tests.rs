@@ -319,3 +319,107 @@ fn coincident_views_share_only_the_public_entity_selection() -> Result<()> {
     assert!(r.locations.get().is_none());
     Ok(())
 }
+
+#[test]
+fn archaeology_agent_and_peer_share_one_find_through_reconnect() -> Result<()> {
+    use crate::agent::{Action, Verb};
+    use rustcraft_survival::life::{Body, brush_loot};
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path(), Mode::Survival)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    let prize = brush_loot(layer.world.seed(), SITE, Block::DesertWellSand).unwrap();
+    layer
+        .life
+        .change(&mut layer.world, SITE, Block::DesertWellSand);
+    for id in [A, B] {
+        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack::one(679));
+    }
+    let action = Action {
+        action: Verb::Use,
+        ticks: Some(48),
+        ..Default::default()
+    };
+    for half in 0..2 {
+        let player = &mut r.online.get_mut(&A).unwrap().player;
+        player.pitch = -0.55;
+        player.yaw = 0.;
+        for tick in 0..48 {
+            assert!(r.agent_input(&A, &action, tick)?);
+            if half == 0 {
+                send(
+                    &mut r,
+                    B,
+                    if tick == 0 {
+                        Command::Use
+                    } else {
+                        Command::RepeatUse
+                    },
+                    0.,
+                )?;
+            }
+            r.step();
+        }
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        let b = layer.world.get(0, 116, -2);
+        if half == 0 {
+            assert_eq!(b.dusted(), Some(2));
+            r.checkpoint().write()?;
+            drop(r);
+            r = Realm::open(dir.path(), "49", None)?;
+            join(&mut r)?;
+        } else {
+            assert_eq!(b, Block::Sand);
+        }
+    }
+    let mut wear = 0;
+    for id in [A, B] {
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        let f: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+        wear += f.explorer.pack.items.belt[0].unwrap().damage();
+        assert_eq!(
+            f.entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s==prize))
+                .count(),
+            1
+        );
+    }
+    assert_eq!(wear, 1);
+    Ok(())
+}
+
+#[test]
+fn archaeology_falling_frames_only_project_for_older_readers() -> Result<()> {
+    use rustcraft_survival::{ItemSet, life::Body};
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path(), Mode::Survival)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for (x, b) in [(1, Block::DesertWellSand3Up), (2, Block::SuspiciousGravel2)] {
+        layer.life.change(&mut layer.world, [x, 120, -2], b);
+    }
+    for _ in 0..4 {
+        r.step();
+    }
+    let ids = |frame: &Frame| {
+        let mut ids = frame
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::FallingBlock { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids
+    };
+    for (id, set, expected) in [
+        (A, ItemSet::Chest, [12, 13]),
+        (B, ItemSet::Current, [4335, 4336]),
+    ] {
+        let mut frame = r.frame(&id, &mut Baseline::default())?;
+        frame.legacy_view(set, &mut false);
+        let received: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+        assert_eq!(ids(&received), expected);
+    }
+    Ok(())
+}

@@ -59,7 +59,7 @@ fn resistance(block: Block) -> f32 {
         4154..=4158 | 4171 | 4230 | 4231 => return 0.5,
         4159..=4162 | 4232 => return 0.6,
         4172 => return 2.8,
-        4178 => return 0.25,
+        4178 | 4335 | 4336 => return 0.25,
         4233 | 4281 => return 0.,
         4278 => return 0.2,
         4275 => return 5.,

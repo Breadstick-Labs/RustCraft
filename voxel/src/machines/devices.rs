@@ -212,6 +212,7 @@ impl Machines {
             || b.is_head()
             || b.launch_id() == 4328
             || b.launch_id() == 4334
+            || b.brush_host().is_some()
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
@@ -386,6 +387,7 @@ impl Machines {
             let sealed = displaced.is_some_and(|(at, block)| {
                 !block.is_fluid()
                     && block.coral().is_none()
+                    && block.brush_host().is_none()
                     && !matches!(block.launch_id(), 4236..=4239)
                     && !matches!(block, Block::Fire | Block::SoulFire | Block::Vines)
                     && Self::drop_outlet(w, at, d).is_none()

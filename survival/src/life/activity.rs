@@ -149,7 +149,7 @@ impl Explorer {
             return;
         };
         let item = stack.id;
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677) {
+        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677 | 682) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }

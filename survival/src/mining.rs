@@ -104,6 +104,7 @@ pub(crate) fn digging_with(
         4 => (200, Tool::Pick, 1, 4),
         5 => (200, Tool::Axe, 0, 5),
         12 => (50, Tool::Shovel, 0, 12),
+        4335 | 4336 => (25, Tool::Shovel, 0, 0),
         13 => (60, Tool::Shovel, 0, 13),
         14 => (300, Tool::Pick, 3, 645),
         15 => (300, Tool::Pick, 2, 646),

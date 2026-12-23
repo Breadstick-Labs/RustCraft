@@ -1084,3 +1084,4 @@ RELIC001,shaped,1,2,678:0:1,Mace,4317:0:1 / 591:0:1,Heavy Core / Breeze Rod
 SHELF001,shaped,3,3,4327:0:1,Chiseled Bookshelf,5:-1:1 | 5:-1:1 | 5:-1:1 / 138:-1:1 | 138:-1:1 | 138:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Planks | Planks | Planks / Wooden Slab | Wooden Slab | Wooden Slab / Planks | Planks | Planks
 POT001,shaped,3,3,4328:0:1,Decorated Pot,- | 336:0:1 | - / 336:0:1 | - | 336:0:1 / - | 336:0:1 | -,- | Brick | - / Brick | - | Brick / - | Brick | -
 SCULK001,shaped,3,2,4329:0:1,Calibrated Sculk Sensor,- | 655:0:1 | - / 655:0:1 | 4332:0:1 | 655:0:1,- | Amethyst Shard | - / Amethyst Shard | Sculk Sensor | Amethyst Shard
+ARCH01,shaped,1,3,679:0:1,Brush,288:0:1 / 605:0:1 / 280:0:1,Feather / Copper Ingot / Stick

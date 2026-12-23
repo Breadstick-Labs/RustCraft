@@ -67,7 +67,7 @@ impl Interaction {
     /// These Use actions can edit a block, but their own sound replaces
     /// the usual placement or break cue only on the transaction tick.
     pub fn sounded_use(&self, now: u64) -> bool {
-        self.last_sound == Some((now, ActionSound::DrawWater))
+        matches!(self.last_sound, Some((at, ActionSound::DrawWater | ActionSound::Brush)) if at == now)
             || matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
     }
 

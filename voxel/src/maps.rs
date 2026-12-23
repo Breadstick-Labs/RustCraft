@@ -318,7 +318,8 @@ impl MapSheet {
                     250 | 4188..=4199 | 4253..=4255 => GardenColor::Plant as u8,
                     4329 | 4332 => 128 + 9,
                     4096 | 4100 | 4103 | 4330 | 4331 | 4333 | 4334 => 128 + 15, // Black
-                    4097 => 191,                                                // Sand
+                    4336 => STONE_INK,
+                    4097 | 4335 => 191, // Sand
                     4098 | 4281 => GardenColor::Green as u8,
                     4279 | 4280 | 4282 | 4283 => Block::Water.launch_id() as u8,
                     4099 | 4173 => 208,               // Yellow

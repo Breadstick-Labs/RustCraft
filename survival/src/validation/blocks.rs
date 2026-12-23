@@ -71,7 +71,7 @@ fn tool(id: u16) -> u16 {
         | 4327 => 279,
         4329..=4334 => 293,
         203 => 276,
-        155 | 156 | 4159..=4162 | 4231 => 277,
+        155 | 156 | 4159..=4162 | 4231 | 4335 | 4336 => 277,
         _ => 278,
     }
 }
@@ -260,6 +260,15 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 assert_eq!(w.get(15, 116, -16), Block::Water);
             }
             match id {
+                4335 | 4336 => {
+                    assert!(drops.is_empty(), "{b:?}");
+                    assert!(
+                        break_block(&mut w, b, silk_pick, 5, Block::Air)
+                            .1
+                            .is_empty(),
+                        "{b:?} with Silk Touch"
+                    );
+                }
                 4329..=4334 => {
                     assert!(drops.is_empty(), "{b:?}");
                     let silk = break_block(&mut w, b, silk_pick, 5, Block::Air).1;

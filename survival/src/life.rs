@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 mod activity;
 mod apiary;
 pub use apiary::MovingHomes;
+mod archaeology;
+pub use archaeology::brush_loot;
 mod arrows;
 mod brewing;
 pub use brewing::{BrewingView, StandSound};
@@ -511,6 +513,12 @@ pub struct Life {
     spawner_ticks: std::collections::BTreeMap<Cell, wildlife::Countdown>,
     #[serde(
         default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    excavations: std::collections::BTreeMap<Cell, archaeology::Excavation>,
+    #[serde(
+        default,
         skip_serializing_if = "std::collections::BTreeMap::is_empty",
         deserialize_with = "horses::load"
     )]
@@ -708,6 +716,9 @@ impl Life {
         }
         if matches!(old.launch_id(), 4318 | 4319) {
             self.relics.forget(p);
+        }
+        if old.brush_host().is_some() || b.brush_host().is_some() {
+            self.excavations.remove(&p);
         }
         if old.configured_spawner() {
             self.spawner_ticks.remove(&p);
@@ -1102,6 +1113,7 @@ impl Life {
             self.sculk_death(w, at, None, xp);
         }
         self.receipts.expire(self.time);
+        self.decay_excavations(w);
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
@@ -1906,7 +1918,7 @@ impl Life {
         if active {
             self.survey_map(w, a, aim.slot, aim.feet);
         }
-        // Only a placement press can arm repeats. An ignored repeat acts like
+        // A placement or brush press can arm repeats. An ignored repeat acts like
         // an idle tick so holding Use cannot interrupt a meal or a rest.
         let original = a.pack.items.belt.get(aim.slot).copied().flatten();
         if !active
@@ -2037,6 +2049,19 @@ impl Life {
             && self.animal_target(w, aim, player).is_none()
         {
             self.environment.set(w, self.time, target, lit);
+        }
+        if active
+            && using
+            && !mining
+            && a.mount.is_none()
+            && original.is_some_and(|s| s.id == 679)
+            && !self.arrivals.contains_key(&a.owner)
+            && aim
+                .hit
+                .is_some_and(|(p, _)| at(w, p).brush_host().is_some())
+            && self.animal_target(w, aim, player).is_none()
+        {
+            return self.brush(w, a, aim);
         }
         if active
             && matches!(cmd, Some(Command::Use))

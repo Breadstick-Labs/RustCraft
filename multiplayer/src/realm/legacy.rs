@@ -161,6 +161,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                     Block::Vines
                 });
             }
+            4335 | 4336 => return block.brush_host(),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1052,13 +1053,15 @@ impl Frame {
             });
             self.courting.retain(|&id| self.horses.animal(id).is_none());
         }
-        if !items.allows(Stack::one(4296)) {
+        if items != ItemSet::Current {
             for entity in &mut self.entities {
-                if let Body::FallingBlock { id, .. } = &mut entity.body
-                    && matches!(*id, 163 | 4296..=4298)
-                    && !items.allows(Stack::one(*id))
-                {
-                    *id = 12;
+                if let Body::FallingBlock { id, .. } = &mut entity.body {
+                    *id = match *id {
+                        163 if !items.allows(Stack::one(163)) => 12,
+                        4296..=4298 | 4335 => 12,
+                        4336 => 13,
+                        _ => continue,
+                    };
                     affected = true;
                 }
             }
@@ -1214,7 +1217,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1577) {
+    for i in (1292..=1321).chain(1430..=1583) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2313,5 +2316,36 @@ fn sculk_old_readers_get_compatible_geometry_and_no_new_device_sounds() {
     ] {
         assert!(s.requires_block_palette());
         assert_eq!(s.legacy(), None);
+    }
+}
+
+#[test]
+fn archaeology_poses_are_read_only_hosts_to_older_visitors() {
+    let mut world = World::new(43);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    for &b in Block::ALL.iter().filter(|b| b.dusted().is_some()) {
+        world.set(0, 116, 0, b);
+        assert!(proxy(b, ItemSet::Current).is_none());
+        for items in [ItemSet::Original, ItemSet::Chest] {
+            actor.item_set = items;
+            assert_eq!(proxy(b, items), b.brush_host());
+            for c in [
+                Command::Use,
+                Command::RepeatUse,
+                Command::PickBlock,
+                Command::Attack,
+            ] {
+                let (mine, cmd) = action(&life, &actor, &world, &aim, true, Some(c));
+                assert!(!mine && cmd.is_none(), "{b:?}");
+            }
+        }
     }
 }

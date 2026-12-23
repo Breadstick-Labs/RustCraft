@@ -19,6 +19,7 @@ pub enum EquipmentKind {
     Leggings,
     Boots,
     Mace,
+    Brush,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

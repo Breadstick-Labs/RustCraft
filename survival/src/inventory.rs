@@ -355,7 +355,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and item-set guards.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 644..=671 | 675..=678 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 644..=671 | 675..=682 | FIRST_EXTENDED_BLOCK..)
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -449,7 +449,7 @@ impl Stack {
     fn data_item(self) -> bool {
         matches!(
             self.id,
-            373 | 386 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+            373 | 386 | 682 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) || self.fish_item()
             || self.is_banner()
             || self.hive_bees().is_some()
@@ -524,10 +524,12 @@ impl Stack {
                 | 621..=642
                 | 644..=662
                 | 675..=677
+                | 680..=681
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
                 4257..=4272 => self.valid_layers(),
+                682 => self.meta <= 4,
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()
                         && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()

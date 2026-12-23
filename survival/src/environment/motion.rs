@@ -23,7 +23,7 @@ mod falling_id {
     use crate::Stack;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
-        if ser.is_human_readable() && matches!(*id, 163 | 4249 | 4252 | 4296..=4298) {
+        if ser.is_human_readable() && matches!(*id, 163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336) {
             Stack::one(*id).serialize(ser)
         } else {
             id.serialize(ser)
@@ -41,12 +41,13 @@ mod falling_id {
         }
         match Stored::deserialize(de)? {
             Stored::Original(id)
-                if !matches!(id, 4249 | 4252 | 4296..=4298) && !Stack::one(id).is_quarry() =>
+                if !matches!(id, 4249 | 4252 | 4296..=4298 | 4335 | 4336)
+                    && !Stack::one(id).is_quarry() =>
             {
                 Ok(id)
             }
             Stored::Material(stack)
-                if matches!(stack.id, 163 | 4249 | 4252 | 4296..=4298)
+                if matches!(stack.id, 163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336)
                     && stack == Stack::one(stack.id) =>
             {
                 Ok(stack.id)
@@ -96,7 +97,7 @@ pub(super) fn loose(b: Block) -> bool {
     matches!(
         b,
         Block::Sand | Block::RedSand | Block::Gravel | Block::DragonEgg
-    ) || matches!(b.launch_id(), 252 | 4296..=4298)
+    ) || matches!(b.launch_id(), 252 | 4296..=4298 | 4335 | 4336)
 }
 
 fn unsupported(b: Block) -> bool {
@@ -116,6 +117,10 @@ pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
 }
 
 impl Environment {
+    pub(crate) fn unsupported_loose(w: &mut World, p: Cell, b: Block) -> bool {
+        loose(b) && p[1] > w.min_y() && falls_through(b.launch_id(), get(w, add(p, [0, -1, 0])))
+    }
+
     /// Powder above water must fall into it. Only sides and the top can
     /// wet a stationary block without displacing the water itself.
     pub(crate) fn beside_water(w: &mut World, p: Cell, b: Block) -> Option<Block> {
@@ -248,11 +253,7 @@ impl Environment {
                 self.set(w, t, p, solid);
                 continue;
             }
-            if loose(b)
-                && p[1] > w.min_y()
-                && falls_through(b.launch_id(), get(w, add(p, [0, -1, 0])))
-                && self.set(w, t, p, Block::Air)
-            {
+            if Self::unsupported_loose(w, p, b) && self.set(w, t, p, Block::Air) {
                 // Removing the bottom block wakes the next *supported* layer.
                 // It must see the gap for a full update before it, too, falls.
                 self.falling.push(Falling {
@@ -311,7 +312,9 @@ impl Environment {
                     )
                     || material.end_rod_facing().is_some_and(|f| f[1] == 0)
                 {
-                    self.detached.push(([x, y, z], f.stack()));
+                    if !matches!(f.id, 4335 | 4336) {
+                        self.detached.push(([x, y, z], f.stack()));
+                    }
                     return false;
                 }
                 // Only entering water stops a falling powder block. It
@@ -321,6 +324,11 @@ impl Environment {
                     || (f.id == 252 && material.is_water())
                     || (y == w.min_y() && next == w.min_y() as f32)
                 {
+                    // Fragile sediment loses its contents on takeoff and
+                    // shatters on impact, including obstructed landings.
+                    if matches!(f.id, 4335 | 4336) {
+                        return false;
+                    }
                     let p = [x, y + i32::from(supported), z];
                     let mut block = Block::from_item(f.id, f.stack().meta).filter(|&b| loose(b));
                     let landing = get(w, p);

@@ -3079,6 +3079,18 @@ with_boards! {{
         SculkVeinMask60, SculkVeinWetMask60, SculkVeinMask61, SculkVeinWetMask61,
         SculkVeinMask62, SculkVeinWetMask62, SculkVeinMask63, SculkVeinWetMask63
     ];
+    SuspiciousSand = 4335 => [];
+    SuspiciousSand1 = SuspiciousSand => [SuspiciousSand2, SuspiciousSand3];
+    SuspiciousGravel = 4336 => [];
+    SuspiciousGravel1 = SuspiciousGravel => [SuspiciousGravel2, SuspiciousGravel3],
+    DesertWellSand = SuspiciousSand => [
+        DesertWellSand1Up, DesertWellSand1Down, DesertWellSand1North,
+        DesertWellSand1East, DesertWellSand1South, DesertWellSand1West,
+        DesertWellSand2Up, DesertWellSand2Down, DesertWellSand2North,
+        DesertWellSand2East, DesertWellSand2South, DesertWellSand2West,
+        DesertWellSand3Up, DesertWellSand3Down, DesertWellSand3North,
+        DesertWellSand3East, DesertWellSand3South, DesertWellSand3West
+    ];
 }
 
 mod village;
@@ -3089,6 +3101,7 @@ mod banner;
 pub use banner::Banner;
 mod apiary;
 mod aquatic;
+mod archaeology;
 mod bamboo;
 mod campfire;
 mod candle;

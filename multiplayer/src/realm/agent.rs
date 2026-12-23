@@ -223,8 +223,8 @@ impl Realm {
             };
         } else if n > 0
             && a.action == Verb::Use
-            && n.is_multiple_of(4)
-            && held.and_then(placement::block).is_some()
+            && (held.is_some_and(|s| s.id == 679)
+                || n.is_multiple_of(4) && held.and_then(placement::block).is_some())
         {
             cmd = Some(Command::RepeatUse);
         }

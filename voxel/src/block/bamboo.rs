@@ -26,18 +26,19 @@ impl Block {
     }
 
     pub const fn bamboo_soil(self) -> bool {
-        matches!(
-            self,
-            Self::Dirt
-                | Self::Grass
-                | Self::Gravel
-                | Self::Sand
-                | Self::RedSand
-                | Self::Mycelium
-                | Self::Mud
-                | Self::MuddyMangroveRoots
-                | Self::MuddyMangroveRootsX
-                | Self::MuddyMangroveRootsZ
-        )
+        self.brush_host().is_some()
+            || matches!(
+                self,
+                Self::Dirt
+                    | Self::Grass
+                    | Self::Gravel
+                    | Self::Sand
+                    | Self::RedSand
+                    | Self::Mycelium
+                    | Self::Mud
+                    | Self::MuddyMangroveRoots
+                    | Self::MuddyMangroveRootsX
+                    | Self::MuddyMangroveRootsZ
+            )
     }
 }
