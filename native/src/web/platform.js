@@ -319,8 +319,18 @@ export async function prepare() {
     // Keep browser commands available, including on non-US layouts.
     // Let egui handle cursor navigation when its text inputs are active.
     const command = event.ctrlKey || event.metaKey
-    if (requested && event.target === canvas && event.code && !event.repeat && !command && !event.altKey) {
-      playKeys.set(event.code, event.key)
+    if (requested && event.target === canvas && event.code && !command && !event.altKey) {
+      // eframe web receives the logical symbol only. In play, keep the
+      // hotbar row available while sneaking and across keyboard layouts.
+      const key = /^Digit[0-9]$/.test(event.code) ? event.code.slice(-1)
+        : event.code === 'Slash' && event.key === '?' ? '/' : event.key
+      if (!event.repeat) playKeys.set(event.code, key)
+      if (event.key !== key) {
+        event.stopImmediatePropagation()
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { code: event.code, key,
+          bubbles: true, repeat: event.repeat, shiftKey: event.shiftKey }))
+        return
+      }
     }
     const appMenu = command && ['o', 'p', 's'].includes(event.key.toLowerCase())
     const navigation = requested && (command || event.altKey) &&

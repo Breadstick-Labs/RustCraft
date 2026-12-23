@@ -174,6 +174,7 @@ impl Button {
         match *e {
             Event::Key {
                 key,
+                physical_key,
                 pressed,
                 repeat: false,
                 modifiers,
@@ -183,6 +184,14 @@ impl Button {
                     && !(cfg!(target_arch = "wasm32")
                         && (modifiers.ctrl || modifiers.alt || modifiers.command))) =>
             {
+                // The logical key can change mid-press when Sneak is held.
+                // Keep letter layouts logical, but identify the hotbar row
+                // and shifted command slash by their unshifted key.
+                let key = match physical_key {
+                    Some(k) if k.name().as_bytes().first().is_some_and(u8::is_ascii_digit) => k,
+                    Some(Key::Slash) if key == Key::Questionmark => Key::Slash,
+                    _ => key,
+                };
                 Some((Self::Key(key), pressed))
             }
             Event::PointerButton {
@@ -565,6 +574,27 @@ impl Preferences {
 mod tests {
     use super::*;
     use Binding::*;
+
+    #[test]
+    fn hotbar_and_command_keys_survive_shifted_symbols() {
+        for (key, physical) in [
+            (Key::Exclamationmark, Key::Num1),
+            (Key::Questionmark, Key::Slash),
+        ] {
+            for pressed in [true, false] {
+                assert_eq!(
+                    Button::edge(&Event::Key {
+                        key,
+                        physical_key: Some(physical),
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::SHIFT,
+                    }),
+                    Some((Button::Key(physical), pressed))
+                );
+            }
+        }
+    }
 
     #[test]
     fn stable_ids_round_trip_legacy_priority_and_unbound_actions() {
