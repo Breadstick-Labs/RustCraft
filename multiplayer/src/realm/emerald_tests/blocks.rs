@@ -76,6 +76,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
             + 17
             + 48
             + 60
+            + 32
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -195,7 +196,16 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
                 assert_eq!(shown, b);
             } else {
                 assert!(shown.state_id() < Block::PackedMud.state_id(), "{shown:?}");
-                if b.launch_id() == 4373 {
+                if b.scaffolding().is_some() {
+                    assert_eq!(
+                        shown,
+                        if b.is_waterlogged() {
+                            Block::Water
+                        } else {
+                            Block::Ladder
+                        }
+                    );
+                } else if b.launch_id() == 4373 {
                     let proxy = if b.is_waterlogged() {
                         Block::Water
                     } else {

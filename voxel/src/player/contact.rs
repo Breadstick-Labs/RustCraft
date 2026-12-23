@@ -17,6 +17,19 @@ pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32
                 if b == Block::Air {
                     continue;
                 }
+                if let Some((_, bottom, _)) = b.scaffolding() {
+                    for top in [Some(y as f32 + 1.), bottom.then_some(y as f32 + 0.125)]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if (low.y..=high.y).contains(&top)
+                            && best.is_none_or(|(previous, _)| top > previous)
+                        {
+                            best = Some((top, b));
+                        }
+                    }
+                    continue;
+                }
                 let cell = IVec3::new(x, y, z);
                 let origin = cell.as_vec3();
                 for part in block_shape(world, cell, b, true).parts() {
@@ -49,6 +62,7 @@ pub struct Contact {
     /// Direct heat only. Campfires never start the burning timer.
     pub campfire_damage: u8,
     pub climbing: bool,
+    pub scaffolding: bool,
     pub web: bool,
     /// The oldest bush touching the body. Even a seedling breaks a fall.
     pub sweet_berry_age: Option<u8>,
@@ -113,6 +127,15 @@ pub fn body_contact(
         for z in lo.z..=hi.z {
             for y in lo.y..=hi.y {
                 let b = read([x, y, z]);
+                // Check the frame before substituting its contained water.
+                if b.scaffolding().is_some()
+                    && y == lo.y
+                    && x == p.x.floor() as i32
+                    && z == p.z.floor() as i32
+                {
+                    result.scaffolding = true;
+                    result.climbing = true;
+                }
                 if b.is_open_trapdoor()
                     && x == p.x.floor() as i32
                     && z == p.z.floor() as i32
@@ -344,5 +367,61 @@ mod tests {
         p.step(&mut w, Default::default(), true, 1. / 60.);
         assert!(!p.grounded());
         assert!(p.feet[1] < 110.0625);
+    }
+
+    #[test]
+    fn scaffolding_climbs_through_decks_and_descends_through_water() {
+        use glam::Vec2;
+        let mut w = World::with_generator(77, crate::Generator::End);
+        w.set(15, 109, 0, Block::Stone);
+        for y in 110..113 {
+            w.set(15, y, 0, Block::scaffold(0, false, y == 111));
+        }
+        let mut p = Player::new(77);
+        p.relocate([15.5, 110., 0.5]);
+        let mut wet = false;
+        for _ in 0..26 {
+            let body = contact(&mut w, p.feet);
+            assert!(body.climbing, "{:?}", p.feet);
+            wet |= body.swimming;
+            p.step(&mut w, Vec2::ZERO, true, 0.05);
+        }
+        assert!(wet && p.feet[1] >= 113.);
+        for _ in 0..10 {
+            p.step(&mut w, Vec2::ZERO, false, 0.05);
+        }
+        assert_eq!(p.feet[1], 113.);
+        assert!(p.grounded());
+        assert_eq!(
+            support(&mut w, p.feet),
+            Some(Block::scaffold(0, false, false))
+        );
+        p.sneaking = true;
+        for _ in 0..24 {
+            p.step(&mut w, Vec2::ZERO, false, 0.05);
+        }
+        assert_eq!(p.feet[1], 110.);
+        assert!(p.grounded());
+        p.sneaking = false;
+        w.set(16, 110, 0, Block::scaffold(1, true, false));
+        p.relocate([16.5, 110.5, 0.5]);
+        for _ in 0..12 {
+            p.step(&mut w, Vec2::ZERO, false, 0.05);
+        }
+        assert_eq!(p.feet[1], 110.125);
+        assert!(p.grounded());
+    }
+    #[test]
+    fn floating_scaffolding_picks_the_lower_platform_from_below() {
+        let mut w = World::with_generator(77, Generator::End);
+        let mut p = Player::new(77);
+        p.relocate([16.5, 107., 0.5]);
+        p.pitch = 1.56;
+        for (bottom, expected) in [(false, 0.875), (true, 0.)] {
+            w.set(16, 110, 0, Block::scaffold(1, bottom, false));
+            let (hit, height) = p.target_height(&mut w).unwrap();
+            assert_eq!(hit.cell.to_array(), [16, 110, 0]);
+            assert!((height - expected).abs() < 0.001);
+        }
     }
 }

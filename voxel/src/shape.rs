@@ -502,6 +502,22 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     if block == Block::ChorusPlant {
         return chorus(neighbors, Block::Air, Block::Air);
     }
+    if let Some((_, bottom, _)) = block.scaffolding() {
+        // The controller resolves one-way decks during descent. Ordinary
+        // picking reaches through the open frame between the four uprights.
+        // Emit from bottom to top for the inventory painter.
+        if bottom {
+            shape.add([0; 3], [16, 2, 16]);
+        }
+        let base = if bottom { 2 } else { 0 };
+        for x in [0, 14] {
+            for z in [0, 14] {
+                shape.add([x, base, z], [x + 2, 14, z + 2]);
+            }
+        }
+        shape.add([0, 14, 0], [16, 16, 16]);
+        return shape;
+    }
     if let Some((turn, large)) = block.shelf() {
         let (margin, depth, bottom) = if large { (0, 14, 4) } else { (2, 8, 6) };
         let (mut lo, mut hi) = ([margin, bottom, margin], [16 - margin, 10, 16 - margin]);

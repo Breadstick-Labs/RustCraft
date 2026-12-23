@@ -438,6 +438,14 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        if material == Block::Scaffolding {
+            if !aim.can_place {
+                return None;
+            }
+            let (p, frame) =
+                crate::placement::scaffold_edit(world, (target, position), aim.direction, player)?;
+            return self.change(world, p, frame).then_some(p);
+        }
         // A second face shares the existing cell, including its water source.
         if material == Block::ResinClump && aim.can_place {
             let old = at(world, position);

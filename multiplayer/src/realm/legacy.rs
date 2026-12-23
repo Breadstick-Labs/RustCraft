@@ -198,6 +198,8 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4374 => return Some(Block::LilyPad),
             4375 => return Some(Block::DragonEgg),
             4376 => return Some(Block::Cake),
+            4379 if block.is_waterlogged() => return Some(Block::Water),
+            4379 => return Some(Block::Ladder),
             4301 => return Some(Block::PurpleWool),
             4302 => return Some(Block::Fence),
             4303 => return Some(Block::BrownMushroomBlock),
@@ -1117,7 +1119,7 @@ impl Frame {
                 if let Body::FallingBlock { id, .. } = &mut entity.body {
                     *id = match *id {
                         163 if !items.allows(Stack::one(163)) => 12,
-                        4296..=4298 | 4335 => 12,
+                        4296..=4298 | 4335 | 4379 => 12,
                         4336 => 13,
                         _ => continue,
                     };
@@ -2459,7 +2461,7 @@ fn archaeology_poses_are_read_only_hosts_to_older_visitors() {
 }
 
 #[test]
-fn incubation_poses_are_interactive_only_on_current_clients() {
+fn incubation_and_scaffolding_poses_are_interactive_only_on_current_clients() {
     let mut w = World::new(43);
     let l = Life::default();
     let mut a = Explorer::default();
@@ -2473,7 +2475,7 @@ fn incubation_poses_are_interactive_only_on_current_clients() {
     let mut checked = 0;
     for &b in Block::ALL
         .iter()
-        .filter(|b| matches!(b.launch_id(), 4373..=4376))
+        .filter(|b| matches!(b.launch_id(), 4373..=4376 | 4379))
     {
         w.set(0, 116, 0, b);
         assert_eq!(proxy(b, ItemSet::Current), None);
@@ -2493,7 +2495,7 @@ fn incubation_poses_are_interactive_only_on_current_clients() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 48);
+    assert_eq!(checked, 48 + 32);
 }
 
 #[test]
@@ -2526,5 +2528,42 @@ fn incubation_creatures_do_not_escape_into_older_frames() -> Result<()> {
         Body::Creature(Creature::Sheep)
     ));
     assert_eq!(frame.courting, [frame.entities[0].id]);
+    Ok(())
+}
+
+#[test]
+fn falling_scaffolding_keeps_current_identity_and_projects_on_historical_clients() -> Result<()> {
+    use rustcraft_survival::life::Body;
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [42; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let mut frame = realm.frame(&id, &mut Baseline::default())?;
+    let mut l = Life::default();
+    l.entity(
+        [0.; 3],
+        Body::FallingBlock {
+            id: 4379,
+            descent: 81,
+        },
+        1,
+    );
+    frame.entities = l.entities;
+    frame.legacy_view(ItemSet::Current, &mut false);
+    assert!(matches!(
+        frame.entities[0].body,
+        Body::FallingBlock {
+            id: 4379,
+            descent: 81
+        }
+    ));
+    frame.legacy_view(ItemSet::Chest, &mut false);
+    assert!(matches!(
+        frame.entities[0].body,
+        Body::FallingBlock {
+            id: 12,
+            descent: 81
+        }
+    ));
     Ok(())
 }

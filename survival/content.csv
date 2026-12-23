@@ -493,3 +493,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4376,Turtle Egg,turtle_egg,turtle_egg,64,0,0
 4377,Dropper,dropper,dropper,64,0,0
 4378,Crafter,crafter,crafter,64,0,0
+4379,Scaffolding,scaffolding,scaffolding,64,0,50

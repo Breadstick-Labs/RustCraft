@@ -75,6 +75,7 @@ fn flammable(b: Block) -> bool {
                     | 4306
                     | 4369
                     | 4370
+                    | 4379
                     | 4096
                     | 4098
                     | 4099
@@ -1089,6 +1090,26 @@ impl Environment {
                 p,
                 block.with_campfire_signal(!block.campfire_signal()),
             );
+            return;
+        }
+        if let Some((distance, _, wet)) = block.scaffolding() {
+            let next = crate::placement::scaffold_state(w, p, wet);
+            if matches!(next.scaffolding(), Some((7, _, _))) {
+                let residue = if wet { Block::Water } else { Block::Air };
+                if self.set(w, t, p, residue) {
+                    // A newly extended seventh span falls as a block. Losing
+                    // support on an established span instead releases its item.
+                    if distance == 7 {
+                        self.falling_scaffold(p);
+                    } else {
+                        self.detached.push((p, Stack::one(block.launch_id())));
+                    }
+                }
+            } else if next != block {
+                self.set(w, t, p, next);
+            } else if wet {
+                self.schedule_fluid(w, t, p, block);
+            }
             return;
         }
         if motion::loose(block) {

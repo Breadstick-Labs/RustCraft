@@ -62,6 +62,7 @@ pub struct Hit {
 }
 enum Ray {
     Pick { bucket: bool },
+    Scaffold,
     Sight,
 }
 /// Parameters sampled from the authoritative actor at the start of
@@ -199,6 +200,7 @@ impl Player {
             |x, y, z| world.edited_block([x, y, z]).unwrap_or(Block::Air),
             self.feet.into(),
             self.feet.into(),
+            false,
         )
     }
     pub fn valid(&self) -> bool {
@@ -283,6 +285,8 @@ impl Player {
                 WALK_SPEED * if control.weaving { 0.5 } else { 0.25 }
             } else if powder {
                 WALK_SPEED * 0.25
+            } else if body.scaffolding {
+                WALK_SPEED * 0.6
             } else if wet {
                 2.8
             } else if traction < 1. {
@@ -322,6 +326,14 @@ impl Player {
                 2.35
             } else {
                 (self.velocity - 12. * dt).clamp(-1.5, 2.35)
+            }
+        } else if body.scaffolding {
+            if self.sneaking {
+                -3.
+            } else if jump {
+                2.35
+            } else {
+                (self.velocity - 6. * dt).max(-3.)
             }
         } else if ladder {
             let pushing =
@@ -556,6 +568,7 @@ impl Player {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
         let started_grounded = self.grounded;
         self.grounded = false;
+        let descending = delta.y < 0. && !self.sneaking && self.velocity < 0.;
         let mut stride = delta / steps as f32;
         for _ in 0..steps {
             // A fast fall can enter and leave a single rung between two
@@ -576,7 +589,11 @@ impl Player {
                     let floor = if body.web || body.sweet_berry_age.is_some() {
                         -0.8
                     } else if body.climbing {
-                        if self.sneaking { 0. } else { -3. }
+                        if self.sneaking && !body.scaffolding {
+                            0.
+                        } else {
+                            -3.
+                        }
                     } else if world.get(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)
                         == Block::BubbleColumnDown
                     {
@@ -593,7 +610,12 @@ impl Player {
             for axis in [0, 2, 1] {
                 let mut next = p;
                 next[axis] += stride[axis];
-                if blocked_by(|x, y, z| world.get(x, y, z), p, next) {
+                if blocked_by(
+                    |x, y, z| world.get(x, y, z),
+                    p,
+                    next,
+                    descending && axis == 1,
+                ) {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
                             let raised = next + Vec3::Y * rise;
@@ -637,6 +659,13 @@ impl Player {
         let (a, b) = bounds(Vec3::from(self.feet));
         cell.cmpge(a).all() && cell.cmple(b).all()
     }
+    /// A held frame extends from the entire face, including the open
+    /// center. Start in the eye cell so builders can work from inside.
+    pub fn target_scaffold(&self, world: &mut World) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Scaffold)
+            .map(|(hit, _)| hit)
+    }
+
     pub fn target(&self, world: &mut World) -> Option<Hit> {
         self.target_with_bucket(world, false)
     }
@@ -694,7 +723,7 @@ impl Player {
                 edge[i] = (cell[i] as f32 + f32::from(step[i] > 0) - origin[i]) / direction[i];
             }
         }
-        let mut check_eye = matches!(ray, Ray::Sight);
+        let mut check_eye = matches!(ray, Ray::Sight | Ray::Scaffold);
         loop {
             let axis = if edge.x <= edge.y && edge.x <= edge.z {
                 0
@@ -714,6 +743,15 @@ impl Player {
             let b = world.get(cell.x, cell.y, cell.z);
             let targetable = match ray {
                 Ray::Sight => true,
+                Ray::Scaffold => {
+                    if b.scaffolding().is_some() {
+                        let mut previous = cell;
+                        previous[axis] -= step[axis];
+                        let distance = (edge[axis] - delta[axis]).max(0.);
+                        return Some((Hit { cell, previous }, distance));
+                    }
+                    !b.is_fluid() && cell != origin.floor().as_ivec3()
+                }
                 Ray::Pick { bucket } => {
                     !b.is_fluid() || bucket && (b.is_water_source() || b == Block::Lava)
                 }
@@ -727,7 +765,7 @@ impl Player {
                     origin - cell.as_vec3(),
                     direction,
                     range,
-                    !matches!(ray, Ray::Pick { bucket: false }),
+                    matches!(ray, Ray::Pick { bucket: true } | Ray::Sight),
                 )
             {
                 let previous = cell + face;
@@ -757,7 +795,7 @@ pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
         .flat_map(move |x| (lo.z..=hi.z).flat_map(move |z| (lo.y..=hi.y).map(move |y| [x, y, z])))
 }
 fn blocked(world: &mut World, p: Vec3) -> bool {
-    blocked_by(|x, y, z| world.get(x, y, z), p, p)
+    blocked_by(|x, y, z| world.get(x, y, z), p, p, false)
 }
 // A door can swing through a standing player. During a single-axis sweep
 // allow a step back out on the player's own side of that panel. Static
@@ -779,7 +817,12 @@ fn leaving_door(panel: crate::shape::Bounds, from: Vec3, to: Vec3) -> bool {
     side * step > 0.
 }
 
-fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, from: Vec3, p: Vec3) -> bool {
+fn blocked_by(
+    mut get: impl FnMut(i32, i32, i32) -> Block,
+    from: Vec3,
+    p: Vec3,
+    descending: bool,
+) -> bool {
     let (lo, hi) = bounds(p);
     let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
     let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
@@ -789,6 +832,14 @@ fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, from: Vec3, p: Vec3) 
                 let block = get(x, y, z);
                 if block == Block::Air || (y < lo.y && !block.tall_barrier()) {
                     continue;
+                }
+                // One-way platforms catch a descending footprint, without
+                // trapping a body approaching from the side or below.
+                if descending && let Some((_, bottom, _)) = block.scaffolding() {
+                    let crossed = |h: f32| a.y < h && from.y + 0.0001 >= h;
+                    if crossed(y as f32 + 1.) || bottom && crossed(y as f32 + 0.125) {
+                        return true;
+                    }
                 }
                 let cell = IVec3::new(x, y, z);
                 let base = cell.as_vec3();

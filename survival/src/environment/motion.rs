@@ -23,7 +23,9 @@ mod falling_id {
     use crate::Stack;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
-        if ser.is_human_readable() && matches!(*id, 163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336) {
+        if ser.is_human_readable()
+            && matches!(*id, 163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336 | 4379)
+        {
             Stack::one(*id).serialize(ser)
         } else {
             id.serialize(ser)
@@ -41,14 +43,16 @@ mod falling_id {
         }
         match Stored::deserialize(de)? {
             Stored::Original(id)
-                if !matches!(id, 4249 | 4252 | 4296..=4298 | 4335 | 4336)
+                if !matches!(id, 4249 | 4252 | 4296..=4298 | 4335 | 4336 | 4379)
                     && !Stack::one(id).is_quarry() =>
             {
                 Ok(id)
             }
             Stored::Material(stack)
-                if matches!(stack.id, 163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336)
-                    && stack == Stack::one(stack.id) =>
+                if matches!(
+                    stack.id,
+                    163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336 | 4379
+                ) && stack == Stack::one(stack.id) =>
             {
                 Ok(stack.id)
             }
@@ -71,7 +75,9 @@ pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
                         && stack == Stack::one(stack.id)
                         && (1..=384).contains(&length)
                 }
-                None => crate::placement::block(stack).is_some_and(loose),
+                None => {
+                    stack == Stack::one(4379) || crate::placement::block(stack).is_some_and(loose)
+                }
             }
         {
             return Err(serde::de::Error::custom("Expected a loose block"));
@@ -147,6 +153,7 @@ impl Environment {
             // A moved rail can lose its floor before the caller drains
             // machine changes. Store the check in the saved update queue.
             if block.spike_profile().is_some()
+                || block.scaffolding().is_some()
                 || loose(block)
                 || rail_or_coral
                 || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
@@ -154,7 +161,8 @@ impl Environment {
                 self.pending.schedule(t + 1, p);
             } else if unsupported(block) || crate::placement::replaceable(block) {
                 let above = add(p, [0, 1, 0]);
-                if loose(get(w, above)) {
+                let supported = get(w, above);
+                if loose(supported) || supported.scaffolding().is_some() {
                     self.pending.schedule(t + 1, above);
                 }
             }
@@ -227,6 +235,17 @@ impl Environment {
                 descent,
             )
         })
+    }
+
+    pub(super) fn falling_scaffold(&mut self, origin: Cell) {
+        self.falling.push(Falling {
+            origin,
+            id: Block::Scaffolding.launch_id(),
+            variant: 0,
+            spike_length: None,
+            bottom: origin[1] as f32,
+            speed: 0.,
+        });
     }
 
     pub(super) fn falling_spike(&mut self, origin: Cell, id: u16, length: u16) {
@@ -332,6 +351,12 @@ impl Environment {
                     let p = [x, y + i32::from(supported), z];
                     let mut block = Block::from_item(f.id, f.stack().meta).filter(|&b| loose(b));
                     let landing = get(w, p);
+                    if f.id == 4379 {
+                        let frame = crate::placement::scaffold_state(w, p, landing.is_water_source());
+                        if !matches!(frame.scaffolding(), Some((7, _, _))) {
+                            block = Some(frame);
+                        }
+                    }
                     if let Some(anvil) = block.filter(|b| b.is_anvil()) {
                         let mut landed = anvil.with_workshop_pose(0, f.variant);
                         let distance = f.origin[1].saturating_sub(p[1]);
@@ -354,7 +379,7 @@ impl Environment {
                     // still get out of the way during the descent.
                     if p[1] >= w.max_y()
                         || !crate::placement::replaceable(landing)
-                        || players
+                        || f.id != 4379 && players
                             .iter()
                             .any(|&feet| player::occupied_cells(feet).any(|q| q == p))
                         || !block.is_some_and(|b| self.set(w, t, p, b))

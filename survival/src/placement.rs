@@ -8,6 +8,8 @@ mod walls;
 pub(crate) use walls::wall_edit;
 mod stairs;
 pub(crate) use stairs::stair_edit;
+mod scaffolding;
+pub(crate) use scaffolding::{scaffold_edit, scaffold_state};
 mod support;
 pub(crate) use support::supports;
 
@@ -221,7 +223,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     // behind it. Ordinary building and mining still see through fluids.
     let building = held.and_then(block);
     let mut height = 0.;
-    let ray = if building.is_some_and(|b| b.is_lower_slab() || b.stair().is_some()) {
+    let ray = if building == Some(Block::Scaffolding) {
+        player.target_scaffold(w)
+    } else if building.is_some_and(|b| b.is_lower_slab() || b.stair().is_some()) {
         let (hit, local_y) = player.target_height(w)?;
         height = local_y;
         Some(hit)
@@ -270,7 +274,10 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let boat_top = (held.is_some_and(|s| matches!(s.id, 333 | 621..=641))
         && rustcraft_voxel::vehicles::boat_surface(material))
     .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
-    let destination = if let Some(Edit::Slab(slab)) = edit {
+    let destination = if building == Some(Block::Scaffolding) {
+        scaffold_edit(w, (cell, adjacent), player.forward().into(), Some(player))
+            .map_or(adjacent, |(p, _)| p)
+    } else if let Some(Edit::Slab(slab)) = edit {
         slab.at
     } else if boat_top.is_some() {
         cell
@@ -292,7 +299,10 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     // Project the new cluster for both the builder and nearby visitors.
     // A player can share the cell without intersecting the cluster.
     let cluster = building
-        .filter(|b| b.candle().is_some() || matches!(b, Block::SeaPickle | Block::TurtleEgg))
+        .filter(|b| {
+            b.candle().is_some()
+                || matches!(b, Block::SeaPickle | Block::TurtleEgg | Block::Scaffolding)
+        })
         .map(|item| {
             let [x, y, z] = destination;
             let old = w.get(x, y, z);

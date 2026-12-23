@@ -3161,6 +3161,16 @@ with_boards! {{
     DropperPose1 = Dropper => [DropperPose2, DropperPose3, DropperPose4, DropperPose5, DropperPose6, DropperPose7, DropperPose8, DropperPose9, DropperPose10, DropperPose11];
     Crafter = 4378 => [];
     CrafterPose1 = Crafter => [CrafterPose2, CrafterPose3, CrafterPose4, CrafterPose5, CrafterPose6, CrafterPose7, CrafterPose8, CrafterPose9, CrafterPose10, CrafterPose11, CrafterPose12, CrafterPose13, CrafterPose14, CrafterPose15, CrafterPose16, CrafterPose17, CrafterPose18, CrafterPose19, CrafterPose20, CrafterPose21, CrafterPose22, CrafterPose23, CrafterPose24, CrafterPose25, CrafterPose26, CrafterPose27, CrafterPose28, CrafterPose29, CrafterPose30, CrafterPose31, CrafterPose32, CrafterPose33, CrafterPose34, CrafterPose35, CrafterPose36, CrafterPose37, CrafterPose38, CrafterPose39, CrafterPose40, CrafterPose41, CrafterPose42, CrafterPose43, CrafterPose44, CrafterPose45, CrafterPose46, CrafterPose47];
+    Scaffolding = 4379 => [];
+    Scaffolding6 = Scaffolding => [
+        Scaffolding5, Scaffolding4, Scaffolding3, Scaffolding2, Scaffolding1, Scaffolding0,
+        ScaffoldingBottom7, ScaffoldingBottom6, ScaffoldingBottom5, ScaffoldingBottom4,
+        ScaffoldingBottom3, ScaffoldingBottom2, ScaffoldingBottom1, ScaffoldingBottom0,
+        WetScaffolding7, WetScaffolding6, WetScaffolding5, WetScaffolding4,
+        WetScaffolding3, WetScaffolding2, WetScaffolding1, WetScaffolding0,
+        WetScaffoldingBottom7, WetScaffoldingBottom6, WetScaffoldingBottom5, WetScaffoldingBottom4,
+        WetScaffoldingBottom3, WetScaffoldingBottom2, WetScaffoldingBottom1, WetScaffoldingBottom0
+    ];
 }
 
 mod automation;
@@ -3219,6 +3229,22 @@ mod timber;
 mod walls;
 pub mod wood;
 impl Block {
+    /// Horizontal support distance, lower frame and water. The portable
+    /// state has distance seven until its support is resolved at placement.
+    pub const fn scaffolding(self) -> Option<(u8, bool, bool)> {
+        if self.launch_id() != 4379 {
+            return None;
+        }
+        let pose = self.pose(Self::Scaffolding6);
+        Some((7 - (pose & 7), pose & 8 != 0, pose & 16 != 0))
+    }
+
+    pub const fn scaffold(distance: u8, bottom: bool, wet: bool) -> Self {
+        assert!(distance <= 7);
+        let pose = 7 - distance + bottom as u8 * 8 + wet as u8 * 16;
+        Self::Scaffolding.at_pose(Self::Scaffolding6, pose)
+    }
+
     /// Only unworked ice carries sliding momentum. Carving or laying
     /// bricks restores ordinary traction even on a double slab.
     pub const fn ice_friction(self) -> Option<f32> {
@@ -3909,7 +3935,7 @@ impl Block {
         }
         !self.is_fluid()
             && !self.is_meadow()
-            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371 | 4374)
+            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371 | 4374 | 4379)
             && !self.is_banner()
             && !matches!(self.launch_id(), 4278..=4280 | 4282 | 4283)
             && self.launch_id() != 4334
