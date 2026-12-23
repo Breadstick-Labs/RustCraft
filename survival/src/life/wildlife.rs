@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 pub(super) mod bees;
 mod brain;
 mod family;
+mod frogs;
 pub(super) mod glow;
 mod hatch;
 mod herd;
@@ -870,7 +871,7 @@ impl Life {
                     // Age continues in distant pens. Check clearance when the
                     // column is available without forcing it back into memory.
                     let [x, _, z] = cell(mob.at);
-                    let adult = Mob {
+                    let mut adult = Mob {
                         young: false,
                         ..mob
                     };
@@ -882,6 +883,8 @@ impl Life {
                             scutes.push(e.at);
                         } else if mob.kind == Creature::Frog {
                             e.health = mob.kind.max_hp();
+                            e.fleece = frogs::variant(w, e.at);
+                            adult.appearance = e.fleece;
                         }
                         e.body = Body::Creature(mob.kind);
                         mob = adult;

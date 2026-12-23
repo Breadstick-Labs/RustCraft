@@ -140,7 +140,17 @@ impl Life {
 
     /// Called once, after removal. Ownership of the hit and its experience
     /// are resolved by the caller. Environmental losses have no owner.
-    pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
+    pub(in crate::life) fn finish_creature(&mut self, w: &mut World, e: Entity, looting: u8) {
+        self.finish_loss(w, e, looting, None);
+    }
+
+    pub(super) fn finish_loss(
+        &mut self,
+        w: &mut World,
+        mut e: Entity,
+        looting: u8,
+        meal: Option<Stack>,
+    ) {
         let id = e.id;
         let xp = match e.body {
             Body::Creature(k) => crate::encounter::Encounter::creature_xp(k, self.time),
@@ -157,7 +167,13 @@ impl Life {
         if e.glow_squid() {
             self.glow_squids.remove(&id);
         }
-        self.creature_loot(&e, looting);
+        if let Some(drop) = meal {
+            self.forget_attacker(id);
+            self.burning.remove(&id);
+            self.drop_stack(e.at, drop);
+        } else {
+            self.creature_loot(&e, looting);
+        }
         self.release_gear(&e, Some(looting));
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
             self.split_cube(w, kind, e.at, id);
@@ -173,6 +189,10 @@ impl Life {
         self.creature_recovery.remove(&id);
         self.creeper_fuses.remove(&id);
         let recoil = self.brains.remove(&id).and_then(|b| b.navigation.recoil);
+        // A swallowed cube disappears immediately, with no death animation.
+        if meal.is_some() {
+            return;
+        }
         if self.charged_creepers.remove(&id) {
             e.body = Body::ChargedCreeper;
         }

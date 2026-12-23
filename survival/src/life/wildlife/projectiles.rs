@@ -9,6 +9,7 @@ pub(super) enum Action {
     Egg(Point),
     Blast(u64, Cell, u8),
     Strike(u64, Mob),
+    Eat(u64, u64),
     Sting(Mob, Mob),
     Missile(Point, Point, bool, u64),
     BeeSting(u64, u64),
@@ -43,6 +44,22 @@ impl Brain {
                 let Some(other) = s.neighbors().find(|m| m.id == id) else {
                     return;
                 };
+                if me.kind == Frog {
+                    if !me.young
+                        && frogs::prey(&other)
+                        && dist(me.at, other.at) < 2.5 * 2.5
+                        && clear_line(
+                            w,
+                            above(me.at, me.eye_height()),
+                            above(other.at, other.eye_height()),
+                        )
+                    {
+                        actions.push(Action::Eat(me.id, id));
+                        self.strike = Some((s.now, other.at));
+                        self.next_attack = s.now + 20;
+                    }
+                    return;
+                }
                 if matches!(me.kind, Wolf | Zombie) {
                     if dist(me.at, other.at) < 2.3
                         && clear_line(w, above(me.at, 0.65), above(other.at, 0.65))
@@ -235,6 +252,7 @@ impl Life {
     pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
         for action in actions {
             match action {
+                Action::Eat(frog, prey) => self.eat_cube(w, frog, prey),
                 Action::Sting(target, source) => self.sting(target, source),
                 Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),
                 Action::Wake([x, y, z]) => {

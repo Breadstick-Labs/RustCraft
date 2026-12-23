@@ -7,6 +7,7 @@ pub(in crate::avatars) fn draw(
     at: Point,
     kind: Creature,
     young: bool,
+    variant: u8,
     ornate: bool,
 ) {
     let mut m = Model {
@@ -33,7 +34,7 @@ pub(in crate::avatars) fn draw(
         }
         Creature::Frog => {
             m.unit = 0.5 / 20.;
-            frog(&mut m, ornate);
+            frog(&mut m, variant, ornate);
         }
         _ => unreachable!("unexpected hatching species"),
     }
@@ -121,15 +122,21 @@ fn tadpole(m: &mut Model, ornate: bool) {
     joint(m, tail, 41 | (32 << 8));
 }
 
-fn frog(m: &mut Model, ornate: bool) {
+fn frog(m: &mut Model, variant: u8, ornate: bool) {
     let start = m.vertices.len();
-    let clay = if ornate {
-        [201, 109, 65]
-    } else {
-        [213, 118, 61]
+    let (clay, buff, rust) = match variant {
+        1 => ([233, 224, 204], [241, 199, 174], [159, 119, 101]),
+        2 => ([106, 152, 79], [194, 208, 129], [61, 91, 57]),
+        _ => (
+            if ornate {
+                [201, 109, 65]
+            } else {
+                [213, 118, 61]
+            },
+            [241, 186, 125],
+            [145, 71, 43],
+        ),
     };
-    let buff = [241, 186, 125];
-    let rust = [145, 71, 43];
     m.block([0, 8, 2], [16, 12, 16], clay);
     m.block([0, 6, -6], [14, 8, 10], buff);
     m.block([0, 12, -5], [18, 6, 14], clay);
@@ -263,4 +270,27 @@ fn sniffer(m: &mut Model, young: bool, ornate: bool) {
         }
     }
     joint(m, head, 58);
+}
+
+#[test]
+fn frog_variants_have_distinct_cached_coats_only_after_maturation() {
+    use crate::avatars::CreatureModel;
+    use rustcraft_survival::life::{Body, Life};
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Frog), 10);
+    let frog = &mut life.entities[0];
+    for ornate in [false, true] {
+        let mut colors = std::collections::BTreeSet::new();
+        for coat in 0..3 {
+            frog.fleece = coat;
+            let model = CreatureModel::of(frog).unwrap();
+            let mut mesh = Vec::new();
+            model.append_with_style(&mut mesh, [0.; 3], ornate);
+            assert!(colors.insert(mesh[0].color.map(f32::to_bits)));
+        }
+    }
+    frog.body = Body::Young(Creature::Frog);
+    let tadpole = CreatureModel::of(frog).unwrap();
+    frog.fleece = 0;
+    assert!(CreatureModel::of(frog) == Some(tadpole));
 }

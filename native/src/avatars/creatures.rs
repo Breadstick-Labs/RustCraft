@@ -62,6 +62,9 @@ impl CreatureModel {
             k if k.fish() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
             Creature::Bee => entity.fleece & 7,
+            Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
+                entity.fleece
+            }
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
             _ => 0,
@@ -114,7 +117,7 @@ impl CreatureModel {
         let start = vertices.len();
         match kind {
             HappyGhast | Frog | Turtle | Sniffer => {
-                return wild::hatchlings::draw(vertices, at, kind, young, ornate);
+                return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
             }
             Bee => return wild::bee(vertices, at, young, fleece, ornate),
             // Squid hatchlings have shorter arms, not a scaled adult pose.

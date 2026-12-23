@@ -73,6 +73,11 @@ impl Brain {
         {
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
+        if me.kind == Frog
+            && let Some(prey) = s.visible_mob(w, 8., frogs::prey)
+        {
+            return chase(prey, 0.10);
+        }
         // Without a steering item a mounted pig can still wander.
         if !s.ridden
             && let Some(plan) = self.group(s, if me.kind == Chicken { 4. } else { 6. })

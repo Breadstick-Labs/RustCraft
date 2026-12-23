@@ -188,3 +188,144 @@ fn a_split_cannot_cross_a_wall_even_if_the_displaced_endpoint_is_clear() {
         }
     }
 }
+
+#[test]
+fn wild_frogs_need_light_and_habitat_and_keep_their_coats() {
+    use rustcraft_voxel::climate::Biome::*;
+    let mut w = World::with_generator(7, Generator::CopperVeins);
+    for (x, z, biome, ground, variant) in [
+        (-4096, -480, Swamp, Block::Grass, 0),
+        (-4032, 928, MangroveSwamp, Block::Mud, 1),
+    ] {
+        assert_eq!(w.surface(x, z).biome, biome);
+        let y = w.surface(x, z).height;
+        let mut life = Life::default();
+        life.set_world_time(1000);
+        for i in x - 1..=x + 1 {
+            for j in z - 1..=z + 1 {
+                w.set(i, y, j, ground);
+                for h in y + 1..=y + 30 {
+                    w.set(i, h, j, Block::Air);
+                }
+            }
+        }
+        let p = [x, y + 1, z];
+        life.rules.spawn_animals = false;
+        life.spawn_local(&mut w, p, 5, false);
+        assert!(life.entities.is_empty());
+        life.rules.spawn_animals = true;
+        for i in x - 6..=x + 6 {
+            for j in z - 6..=z + 6 {
+                w.set(i, y + 10, j, Block::Stone);
+            }
+        }
+        life.spawn_local(&mut w, p, 5, false);
+        assert!(life.entities.is_empty());
+        for i in x - 6..=x + 6 {
+            for j in z - 6..=z + 6 {
+                w.set(i, y + 10, j, Block::Air);
+            }
+        }
+        w.set(x, y, z, Block::Stone);
+        life.spawn_local(&mut w, p, 5, false);
+        assert!(life.entities.is_empty());
+        w.set(x, y, z, ground);
+        life.spawn_local(&mut w, p, 5, false);
+        assert!((2..=5).contains(&life.entities.len()), "{biome:?}");
+        for e in resume(&life).entities {
+            assert!(matches!(e.body, Body::Creature(Frog)));
+            assert_eq!(e.fleece, variant);
+            assert_eq!(
+                e.at[1],
+                y as f32 + if ground == Block::Mud { 0.875 } else { 1. }
+            );
+        }
+    }
+}
+
+#[test]
+fn frog_maturation_selects_the_froglight_and_only_one_survival_pickup() {
+    use rustcraft_voxel::climate::Biome::*;
+    let mut w = World::with_generator(7, Generator::CopperVeins);
+    let (_, mut nether) = arena_in(Generator::NetherOres);
+    let x = -4096;
+    for (z, biome, coat, item) in [
+        (-3264, Plains, 0, 4224),
+        (-4096, Desert, 1, 4225),
+        (-3616, IcePlains, 2, 4228),
+    ] {
+        assert_eq!(w.surface(x, z).biome, biome);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let pond = point(x, z);
+        w.set(x, Y - 1, z, Block::Stone);
+        w.set(x, Y, z, Block::Water);
+        w.set(x, Y + 1, z, Block::Air);
+        life.entity(pond, Body::Young(Frog), 6);
+        life.entities[0].age = Frog.growth_ticks() - 1;
+        life.tick(&mut w, &[pond]);
+        // Arrange the encounter separately from inter-dimension transport.
+        let mut life = resume(&life);
+        let frog = &mut life.entities[0];
+        assert!(matches!(frog.body, Body::Creature(Frog)));
+        assert_eq!(frog.fleece, coat);
+        frog.at = point(0, 0);
+        life.entity(point(1, 0), Body::Young(MagmaCube), 2);
+        ticks(&mut life, &mut nether, point(0, 0), 40);
+        assert_eq!(life.entities.len(), 2, "{:?}", life.entities);
+        assert!(life.defeated.is_empty());
+        let mut life = resume(&life);
+        let drop = life
+            .entities
+            .iter()
+            .find(|e| matches!(e.body, Body::Drop(_)))
+            .unwrap();
+        assert!(matches!(drop.body,Body::Drop(s) if s==Stack::one(item)));
+        let pos = drop.at;
+        assert!(life.encounter.view(pos).rewards.is_empty());
+        let mut actor = Explorer::default();
+        life.tick_actor(&mut nether, &mut actor, pos, false);
+        life.tick_actor(&mut nether, &mut actor, pos, false);
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(item)));
+        assert_eq!(life.entities.len(), 1);
+    }
+}
+
+#[test]
+fn frog_meals_require_visible_small_cubes_and_one_live_adult() {
+    let (base, mut w) = arena();
+    for (frog, prey, wall) in [
+        (Body::Young(Frog), Body::Young(MagmaCube), false),
+        (Body::Creature(Frog), Body::Creature(MagmaCube), false),
+        (Body::Creature(Frog), Body::Creature(Slime), false),
+        (Body::Creature(Frog), Body::Young(Chicken), false),
+        (Body::Creature(Frog), Body::Young(Slime), true),
+    ] {
+        let mut life = base.clone();
+        life.entity(point(0, 0), frog, 6);
+        life.entity(point(2, 0), prey, 2);
+        w.set(1, Y, 0, if wall { Block::Stone } else { Block::Air });
+        life.tick(&mut w, &[point(5, 0)]);
+        assert!(
+            life.entities
+                .iter()
+                .all(|e| !matches!(e.body, Body::Drop(_)))
+        );
+        assert_eq!(life.entities.len(), 2);
+    }
+    w.set(1, Y, 0, Block::Air);
+    let mut life = base;
+    let a = add(&mut life, Frog, 0, 0);
+    let b = add(&mut life, Frog, 2, 0);
+    life.entity(point(1, 0), Body::Young(Slime), 2);
+    let prey = life.entities.last().unwrap().id;
+    life.entities[0].health = 0;
+    life.resolve_actions(&mut w, vec![Action::Eat(a, prey)]);
+    assert_eq!(mob(&life, prey).health, 2);
+    life.entities[0].health = 10;
+    life.resolve_actions(&mut w, vec![Action::Eat(a, prey), Action::Eat(b, prey)]);
+    assert_eq!(life.entities.len(), 3);
+    assert!(matches!(life.entities.last().unwrap().body,Body::Drop(s) if s==Stack::one(341)));
+    assert!(life.defeated.is_empty());
+}

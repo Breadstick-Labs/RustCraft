@@ -159,6 +159,30 @@ impl Life {
         if let Some((kind, pos)) = choice
             && self.local_count(pos, kind, 32.) < 3
         {
+            if kind == Creature::Frog {
+                let room = 5usize.saturating_sub(self.local_count(pos, kind, 32.));
+                let group = (2 + (mix(h) % 4) as usize).min(room);
+                for (dx, dz) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)]
+                    .into_iter()
+                    .take(group)
+                {
+                    if self.entities.len() >= 256 {
+                        break;
+                    }
+                    let pos = if (dx, dz) == (0, 0) {
+                        pos
+                    } else if let Some((Creature::Frog, feet)) =
+                        self.surface_candidate(w, x + dx, z + dz, h)
+                    {
+                        feet
+                    } else {
+                        continue;
+                    };
+                    self.spawn_creature(pos, kind);
+                    self.entities.last_mut().unwrap().fleece = frogs::variant(w, pos);
+                }
+                return;
+            }
             if kind == Creature::Zombie
                 && recovery::natural(h)
                 && w.light_at(cell(pos), (self.daylight() * 15.).round() as u8) == 0
@@ -264,6 +288,11 @@ impl Life {
             Villager
         } else if self.night() {
             hostile_kind(h)
+        } else if w.generator().is_overworld()
+            && matches!(support, Block::Grass | Block::Mud)
+            && (s.biome == Biome::MangroveSwamp || s.biome == Biome::Swamp && h.is_multiple_of(5))
+        {
+            Frog
         } else {
             if support != Block::Grass {
                 return None;
