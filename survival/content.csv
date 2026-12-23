@@ -330,3 +330,9 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4230,Magma Block,magma_block,magma_block,64,0,0
 4231,Soul Soil,soul_soil,soul_soil,64,0,0
 4232,Wet Sponge,wet_sponge,wet_sponge,64,0,0
+4234,Block of Amethyst,amethyst_block,amethyst_block,64,0,0
+4235,Amethyst Cluster,amethyst_cluster,amethyst_cluster,64,0,0
+4236,Budding Amethyst,budding_amethyst,budding_amethyst,64,0,0
+4237,Large Amethyst Bud,large_amethyst_bud,large_amethyst_bud,64,0,0
+4238,Medium Amethyst Bud,medium_amethyst_bud,medium_amethyst_bud,64,0,0
+4239,Small Amethyst Bud,small_amethyst_bud,small_amethyst_bud,64,0,0

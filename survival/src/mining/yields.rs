@@ -68,6 +68,9 @@ impl HarvestRoll {
                 base
             };
         }
+        if silk && material.amethyst_facing().is_some() {
+            return crate::placement::pick(material);
+        }
         if silk && block == 240 && base.is_some() {
             return crate::placement::pick(material);
         }
@@ -169,6 +172,10 @@ impl HarvestRoll {
                 });
             }
             13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
+            // Only a pick gives the four-shard yield eligible for Fortune.
+            4235 if stack.count == 4 => {
+                stack.count *= (mix(roll) % (2 + fortune)).max(1) as u8;
+            }
             218 if stack.id == 604 => {
                 stack.count += (roll % 4) as u8;
                 stack.count *= (mix(roll) % (2 + fortune)).max(1) as u8;

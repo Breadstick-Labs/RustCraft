@@ -2,7 +2,7 @@
 //! finishes in the same order as solid copper, before and after a strike.
 use super::Block;
 
-const FACING: [[i32; 3]; 6] = [
+pub(super) const FACING: [[i32; 3]; 6] = [
     [0, 1, 0],
     [0, -1, 0],
     [0, 0, -1],

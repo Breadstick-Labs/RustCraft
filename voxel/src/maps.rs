@@ -283,6 +283,7 @@ impl MapSheet {
                     4231 => 128 + 12,
                     4232 => 208,
                     4233 => 128 + 3,
+                    4234..=4239 => 128 + 10, // Purple
                     242 => GardenColor::Dirt as u8,
                     243 => 144 + 8, // Light gray terracotta
                     157 => match b.variant() {

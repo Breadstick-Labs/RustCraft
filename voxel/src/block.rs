@@ -2386,9 +2386,61 @@ with_boards! {{
     WetSponge = 4232 => [],
     SoulFire = 4233 => [];
     BubbleColumnDown = BubbleColumn => [];
+
+    AmethystBlock = 4234 => [],
+    BuddingAmethyst = 4236 => [],
+    SmallAmethystBud = 4239 => [],
+    MediumAmethystBud = 4238 => [],
+    LargeAmethystBud = 4237 => [],
+    AmethystCluster = 4235 => [];
+    SmallAmethystBudDown = SmallAmethystBud => [],
+    MediumAmethystBudDown = MediumAmethystBud => [],
+    LargeAmethystBudDown = LargeAmethystBud => [],
+    AmethystClusterDown = AmethystCluster => [],
+    SmallAmethystBudNorth = SmallAmethystBud => [],
+    MediumAmethystBudNorth = MediumAmethystBud => [],
+    LargeAmethystBudNorth = LargeAmethystBud => [],
+    AmethystClusterNorth = AmethystCluster => [],
+    SmallAmethystBudEast = SmallAmethystBud => [],
+    MediumAmethystBudEast = MediumAmethystBud => [],
+    LargeAmethystBudEast = LargeAmethystBud => [],
+    AmethystClusterEast = AmethystCluster => [],
+    SmallAmethystBudSouth = SmallAmethystBud => [],
+    MediumAmethystBudSouth = MediumAmethystBud => [],
+    LargeAmethystBudSouth = LargeAmethystBud => [],
+    AmethystClusterSouth = AmethystCluster => [],
+    SmallAmethystBudWest = SmallAmethystBud => [],
+    MediumAmethystBudWest = MediumAmethystBud => [],
+    LargeAmethystBudWest = LargeAmethystBud => [],
+    AmethystClusterWest = AmethystCluster => [],
+    WetSmallAmethystBud = SmallAmethystBud => [],
+    WetMediumAmethystBud = MediumAmethystBud => [],
+    WetLargeAmethystBud = LargeAmethystBud => [],
+    WetAmethystCluster = AmethystCluster => [],
+    WetSmallAmethystBudDown = SmallAmethystBud => [],
+    WetMediumAmethystBudDown = MediumAmethystBud => [],
+    WetLargeAmethystBudDown = LargeAmethystBud => [],
+    WetAmethystClusterDown = AmethystCluster => [],
+    WetSmallAmethystBudNorth = SmallAmethystBud => [],
+    WetMediumAmethystBudNorth = MediumAmethystBud => [],
+    WetLargeAmethystBudNorth = LargeAmethystBud => [],
+    WetAmethystClusterNorth = AmethystCluster => [],
+    WetSmallAmethystBudEast = SmallAmethystBud => [],
+    WetMediumAmethystBudEast = MediumAmethystBud => [],
+    WetLargeAmethystBudEast = LargeAmethystBud => [],
+    WetAmethystClusterEast = AmethystCluster => [],
+    WetSmallAmethystBudSouth = SmallAmethystBud => [],
+    WetMediumAmethystBudSouth = MediumAmethystBud => [],
+    WetLargeAmethystBudSouth = LargeAmethystBud => [],
+    WetAmethystClusterSouth = AmethystCluster => [],
+    WetSmallAmethystBudWest = SmallAmethystBud => [],
+    WetMediumAmethystBudWest = MediumAmethystBud => [],
+    WetLargeAmethystBudWest = LargeAmethystBud => [],
+    WetAmethystClusterWest = AmethystCluster => [];
 }
 
 mod activator;
+mod amethyst;
 mod apiary;
 mod bamboo;
 mod candle;
@@ -2981,7 +3033,7 @@ impl Block {
         self.ticks_as_plant()
             || self.can_oxidize()
             || self.is_lit_redstone_ore()
-            || matches!(self, Self::SnowLayer | Self::Ice)
+            || matches!(self, Self::SnowLayer | Self::Ice | Self::BuddingAmethyst)
             || matches!(self.cauldron_level(), Some(0..=2))
             || matches!(self.powder_level(), Some(1..=2))
     }
@@ -3092,6 +3144,10 @@ impl Block {
         }
         match self {
             Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
+            b if b.launch_id() == 4235 => 5,
+            b if b.launch_id() == 4237 => 4,
+            b if b.launch_id() == 4238 => 2,
+            b if b.launch_id() == 4239 => 1,
             Self::FireflyBush => 2,
             Self::CryingObsidian => 10,
             b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,

@@ -97,6 +97,7 @@ impl Machines {
         if plan.broken.iter().any(|&(p, b)| {
             !b.is_fluid()
                 && b.coral().is_none()
+                && !matches!(b.launch_id(), 4236..=4239)
                 && !matches!(b, Block::Fire | Block::SoulFire | Block::Vines)
                 && !stroke.has_outlet(w, p)
         }) || !push(w, stroke)
@@ -166,6 +167,35 @@ mod tests {
             assert!(m.piston(&mut w, BASE, false, 3, &mut |_, _| true));
             assert_eq!(w.get(16, 112, 0), block);
             assert_eq!(w.get(15, 112, 0), Block::Air);
+        }
+    }
+
+    #[test]
+    fn amethyst_source_breaks_on_push_but_never_sticks() {
+        use Block::*;
+        let (mut w, mut machines) = setup();
+        w.set(15, 112, 0, BuddingAmethyst);
+        assert!(machines.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+        assert_eq!(w.get(16, 112, 0), Air);
+        assert!(machines.take_effects().iter().any(|e| matches!(
+            e,
+            Effect::PistonDisplaced {
+                block: BuddingAmethyst,
+                ..
+            }
+        )));
+        w.set(16, 112, 0, BuddingAmethyst);
+        assert!(machines.piston(&mut w, BASE, false, 2, &mut |_, _| true));
+        assert_eq!(w.get(16, 112, 0), BuddingAmethyst);
+        assert_eq!(w.get(15, 112, 0), Air);
+        for adhesive in [SlimeBlock, HoneyBlock] {
+            let (mut w, mut machines) = setup();
+            w.set(15, 112, 0, adhesive);
+            w.set(15, 112, 1, BuddingAmethyst);
+            w.set(15, 112, -1, AmethystBlock);
+            assert!(machines.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert_eq!(w.get(15, 112, 1), BuddingAmethyst);
+            assert_eq!(w.get(16, 112, -1), AmethystBlock);
         }
     }
 

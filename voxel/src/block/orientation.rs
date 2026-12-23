@@ -343,6 +343,9 @@ impl Block {
         if self.launch_id() == 221 {
             return self.rod_attached(offset);
         }
+        if self.amethyst_facing().is_some() {
+            return self.amethyst_attached(offset);
+        }
         if self.launch_id() == 4177 {
             return Self::end_rod_attached(offset);
         }
@@ -378,6 +381,9 @@ impl Block {
     pub fn support(self) -> Option<[i32; 3]> {
         if let Some(coral) = self.coral() {
             return coral.support();
+        }
+        if let Some(face) = self.amethyst_facing() {
+            return Some(face.map(|v| -v));
         }
         if let Some(hanging) = self.lantern_hanging() {
             return Some([0, if hanging { 1 } else { -1 }, 0]);

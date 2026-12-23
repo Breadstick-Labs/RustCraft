@@ -159,6 +159,7 @@ profiles! {
 impl Block {
     pub const fn can_waterlog(self) -> bool {
         self.is_wall()
+            || self.amethyst_facing().is_some()
             || self.lantern_hanging().is_some()
             || self.candle().is_some()
             || matches!(
@@ -174,6 +175,9 @@ impl Block {
     pub fn with_waterlogged(self, wet: bool) -> Self {
         if let Some(coral) = self.coral() {
             return coral.watered(wet);
+        }
+        if self.amethyst_facing().is_some() {
+            return self.amethyst_water(wet);
         }
         if let Some(mut p) = self.copper_fixture()
             && p.hatch

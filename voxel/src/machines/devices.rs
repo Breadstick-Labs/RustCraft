@@ -163,6 +163,7 @@ impl Machines {
             || b.is_fire()
             || b.is_straw_bed()
             || b.is_meadow()
+            || matches!(b.launch_id(), 4235..=4239)
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
@@ -314,6 +315,7 @@ impl Machines {
             let sealed = displaced.is_some_and(|(at, block)| {
                 !block.is_fluid()
                     && block.coral().is_none()
+                    && !matches!(block.launch_id(), 4236..=4239)
                     && !matches!(block, Block::Fire | Block::SoulFire | Block::Vines)
                     && Self::drop_outlet(w, at, d).is_none()
             });

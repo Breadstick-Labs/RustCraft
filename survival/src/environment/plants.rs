@@ -3,6 +3,7 @@
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::VecDeque;
+mod amethyst;
 mod bamboo;
 mod flowers;
 mod fungi;
@@ -362,7 +363,7 @@ impl Environment {
             }
         }
         let mut chosen = Vec::new();
-        let mut copper = Vec::new();
+        let mut minerals = Vec::new();
         for (pos, column) in w.loaded_columns() {
             if !nearby(pos) {
                 continue;
@@ -381,8 +382,8 @@ impl Environment {
                     let b = column.get_signed(dx, y, dz);
                     if b.ticks_randomly() {
                         let p = [x + dx as i32, y, z + dz as i32];
-                        if b.can_oxidize() {
-                            copper.push((p, draw));
+                        if b.can_oxidize() || b == Block::BuddingAmethyst {
+                            minerals.push((p, draw));
                         } else {
                             chosen.push(p);
                         }
@@ -390,9 +391,13 @@ impl Environment {
                 }
             }
         }
-        copper.sort_unstable();
-        for (p, draw) in copper {
-            self.oxidize(w, t, p, draw);
+        minerals.sort_unstable();
+        for (p, draw) in minerals {
+            if w.loaded_block(p) == Some(Block::BuddingAmethyst) {
+                self.grow_amethyst(w, t, p, draw);
+            } else {
+                self.oxidize(w, t, p, draw);
+            }
         }
         // Hash table order, worker completion and joining a second player
         // must not change which plant wins a contested space.

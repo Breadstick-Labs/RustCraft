@@ -21,6 +21,7 @@ impl Block {
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || self.wet_activator()
             || self.wet_rod()
+            || self.wet_amethyst()
             || self.wet_lantern()
             || self.wet_candle()
             || self.wet_lattice()

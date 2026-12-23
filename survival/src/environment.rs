@@ -1002,6 +1002,10 @@ impl Environment {
             {
                 self.set(w, t, upper, Block::Air);
             }
+            if block.amethyst_facing().is_some() {
+                self.harvest(w.seed(), t, p, block);
+                return;
+            }
             // Use the portable form for lit wire and powered repeaters.
             if let Some(stack) = crate::placement::detached(block) {
                 self.detached.push((p, stack));

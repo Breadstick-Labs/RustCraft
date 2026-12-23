@@ -47,6 +47,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 26
             + 12
             + 6
+            + 50
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -127,6 +128,14 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                     4231 => Some(Block::Dirt),
                     4232 => Some(Block::Sponge),
                     4233 => Some(Block::Fire),
+                    4234 | 4236 => Some(Block::PurpleTerracotta),
+                    4235 | 4237..=4239 => {
+                        let dir = b.amethyst_facing().unwrap();
+                        Some(Block::chain(
+                            dir.iter().position(|&d| d != 0).unwrap(),
+                            b.is_waterlogged(),
+                        ))
+                    }
                     _ => None,
                 } {
                     assert_eq!(shown, expected);

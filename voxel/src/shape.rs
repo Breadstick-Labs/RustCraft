@@ -134,7 +134,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
             || (neighbor.is_solid()
                 && !matches!(
                     neighbor.launch_id(),
-                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173
+                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173 | 4235 | 4237..=4239
                 ))
     } else {
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
@@ -567,6 +567,26 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([6, 4, 0], [10, 15, 4])
         }
         50 | 75 | 76 | 223 | 4176 => shape.add([6, 0, 6], [10, 11, 10]),
+        4235 | 4237..=4239 => {
+            let (height, inset) = match id {
+                4239 => (3, 4),
+                4238 => (4, 3),
+                4237 => (5, 3),
+                _ => (7, 3),
+            };
+            let mut lo = [inset; 3];
+            let mut hi = [16 - inset; 3];
+            for (axis, delta) in block.amethyst_facing().unwrap().into_iter().enumerate() {
+                if delta > 0 {
+                    lo[axis] = 0;
+                    hi[axis] = height;
+                } else if delta < 0 {
+                    lo[axis] = 16 - height;
+                    hi[axis] = 16;
+                }
+            }
+            shape.add(lo, hi);
+        }
         221 | 4177 => {
             let facing = block
                 .rod_facing()

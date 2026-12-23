@@ -357,7 +357,12 @@ impl Life {
                     // here again could erase a later part of the same stroke.
                     self.environment.piston_displaced(w, self.time, at, block);
                     self.torches.remove(&at);
-                    if let Some(stack) = crate::placement::detached(block) {
+                    let drop = if block.amethyst_facing().is_some() {
+                        crate::mining::harvest_state(block, 0, false, true).and_then(|h| h.drop)
+                    } else {
+                        crate::placement::detached(block)
+                    };
+                    if let Some(stack) = drop {
                         self.drop_stack(center(at), stack);
                     }
                 }

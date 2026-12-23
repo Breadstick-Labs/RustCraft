@@ -37,8 +37,14 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
                 .all(|i| part.min[i] <= 7 && part.max[i] >= 9)
         });
     }
+    if part.amethyst_facing().is_some()
+        && (base.is_leaves() || matches!(base, Block::HoneyBlock) || base.launch_id() == 201)
+    {
+        return false;
+    }
     let item = part.circuit_id();
-    if !matches!(item,27|28|50|55|64..=66|69..=72|75..=77|93|94|211|215|217|228|247) {
+    if !matches!(item,27|28|50|55|64..=66|69..=72|75..=77|93|94|211|215|217|228|247|4235|4237..=4239)
+    {
         // Keep the existing local rules for hatch hinges and sunreed.
         return true;
     }

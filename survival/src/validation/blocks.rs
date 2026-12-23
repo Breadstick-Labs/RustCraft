@@ -326,6 +326,14 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 | 4233 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
+                4235 => assert_eq!(
+                    drops,
+                    [Stack {
+                        count: 4,
+                        ..Stack::one(655)
+                    }]
+                ),
+                4236..=4239 => assert!(drops.is_empty(), "{b:?}"),
                 13 => assert!(matches!(
                     &drops[..],
                     [Stack {
@@ -889,5 +897,85 @@ fn froglight_and_dark_stone_drops_require_the_correct_tool_even_with_silk() {
             break_block(&mut world, CryingObsidian, held, 5, Air),
             (Some(ticks), drops)
         );
+    }
+}
+
+#[test]
+fn amethyst_silk_and_fortune_respect_growth_stage_and_tool() {
+    use Block::*;
+    let mut w = World::new(64);
+    let silk_pick = enchanted(278, 33, 1);
+    let silk_axe = enchanted(279, 33, 1);
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4234..=4239))
+    {
+        let crystal = b.amethyst_facing().is_some();
+        let cluster = b.launch_id() == 4235;
+        let portable = vec![Stack::one(b.launch_id())];
+        let shards = |count| {
+            vec![Stack {
+                count,
+                ..Stack::one(655)
+            }]
+        };
+        assert_eq!(
+            break_block(&mut w, b, None, 5, Stone),
+            (
+                Some(if crystal { 45 } else { 150 }),
+                if cluster { shards(2) } else { vec![] }
+            )
+        );
+        let pick = if b == AmethystBlock {
+            portable.clone()
+        } else if cluster {
+            shards(4)
+        } else {
+            vec![]
+        };
+        assert_eq!(
+            break_block(&mut w, b, Stack::one(270), 5, Stone),
+            (Some(23), pick)
+        );
+        for tool in [silk_pick, silk_axe] {
+            let expected = if crystal || b == AmethystBlock && tool == silk_pick {
+                portable.clone()
+            } else {
+                vec![]
+            };
+            assert_eq!(
+                break_block(&mut w, b, tool, 5, Stone).1,
+                expected,
+                "{b:?} {tool:?}"
+            );
+            assert_eq!(
+                w.get(15, 116, -16),
+                if b.is_waterlogged() { Water } else { Air }
+            );
+        }
+    }
+    for level in 1u8..=3 {
+        // Isolate each Fortune rank without a high-level table roll upgrading it.
+        let [pick, axe] = [278, 279].map(|id| {
+            let mut tool = Stack::one(id);
+            tool.enchant(crate::enchant::Enchantments(u64::from(level) << 48));
+            assert_eq!(tool.spells().level(35), level);
+            tool
+        });
+        let mut seen = std::collections::BTreeSet::new();
+        for time in 0..64 {
+            let drops = break_block(&mut w, WetAmethystClusterEast, pick, time, Stone).1;
+            assert_eq!(drops.len(), 1);
+            assert_eq!(drops[0].id, 655);
+            seen.insert(drops[0].count);
+            assert_eq!(
+                break_block(&mut w, AmethystCluster, axe, time, Stone).1,
+                [Stack {
+                    count: 2,
+                    ..Stack::one(655)
+                }]
+            );
+        }
+        assert_eq!(seen, (1..=level + 1).map(|n| 4 * n).collect());
     }
 }

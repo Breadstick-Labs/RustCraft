@@ -147,7 +147,7 @@ fn resistance(block: Block) -> f32 {
         236 => 0.3,
         222 | 237 => 0.6,
         223 | 238 | 249 => 0.0,
-        47 => 1.5,
+        47 | 4234..=4239 => 1.5,
         49 | 116 | 4223 | 4226 => 1200.0,
         52 | 71 => 5.0,
         54 | 58 | 125 | 239 => 2.5,
@@ -176,6 +176,20 @@ fn resin_is_fragile_until_fired_into_brickwork() {
             6.
         };
         assert_eq!(resistance(b), expected, "{b:?}");
+    }
+}
+
+#[test]
+fn amethyst_resistance_includes_retained_water() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4234..=4239))
+    {
+        assert_eq!(
+            resistance(b),
+            if b.is_waterlogged() { 100. } else { 1.5 },
+            "{b:?}"
+        );
     }
 }
 

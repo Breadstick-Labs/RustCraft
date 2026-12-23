@@ -147,6 +147,13 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4231 => return Some(Block::Dirt),
             4232 => return Some(Block::Sponge),
             4233 => return Some(Block::Fire),
+            4234 | 4236 => return Some(Block::PurpleTerracotta),
+            4235 | 4237..=4239 if items.supports_inscriptions() => {
+                let axis = block.amethyst_facing()?.into_iter().position(|d| d != 0)?;
+                return Some(Block::chain(axis, block.is_waterlogged()));
+            }
+            4235 | 4237..=4239 if block.is_waterlogged() => return Some(Block::Water),
+            4235 | 4237..=4239 => return Some(Block::Torch),
             4121 | 4132..=4134 | 4145..=4147 | 4158 | 4162 | 4221 => {
                 return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged()));
             }
