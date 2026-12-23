@@ -10,7 +10,7 @@ fn first_pick_unlocks_stone_and_better_tools() {
     assert!(harvest(15, 270, false, true).unwrap().drop.is_none());
     assert_eq!(
         harvest(15, 274, false, true).unwrap().drop,
-        Some(Stack::one(15))
+        Some(Stack::one(646)) // Raw iron from a stone pickaxe.
     );
     assert!(harvest(7, 278, false, true).is_none());
 }

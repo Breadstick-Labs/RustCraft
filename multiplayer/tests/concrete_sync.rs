@@ -569,6 +569,23 @@ fn check_samples(world: &mut World, samples: &[([i32; 3], Block)]) {
     }
 }
 
+// Slab stack, stair stack and full block. Check the identity of each
+// new shape as well as the shared placement and restart behavior below.
+const MATERIAL_PROFILES: &[(u16, u16, Block)] = &[
+    (4115, 4118, Block::Prismarine),
+    (4116, 4119, Block::PrismarineBricks),
+    (4117, 4120, Block::DarkPrismarine),
+    (4126, 4129, Block::Cinnabar),
+    (4127, 4130, Block::PolishedCinnabar),
+    (4128, 4131, Block::CinnabarBricks),
+    (4139, 4142, Block::Sulfur),
+    (4140, 4143, Block::PolishedSulfur),
+    (4141, 4144, Block::SulfurBricks),
+    (4150, 4151, Block::PurpurBlock),
+    (4156, 4157, Block::PackedIceBricks),
+    (4160, 4161, Block::SnowBricks),
+];
+
 fn palette() -> impl Iterator<Item = (u16, u16, Block)> {
     creative::PALETTE
         .iter()
@@ -585,7 +602,15 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     let slabs: Vec<_> = palette()
         .filter_map(|(id, meta, b)| Some((id, meta, b.slab()?)))
         .collect();
-    assert_eq!(slabs.len(), 84 + 8 + 1);
+    assert_eq!(slabs.len(), 84 + 8 + 1 + MATERIAL_PROFILES.len());
+    for &(stack, _, source) in MATERIAL_PROFILES {
+        assert!(
+            slabs
+                .iter()
+                .any(|&(id, meta, slab)| { (id, meta) == (stack, 0) && slab.source == source }),
+            "{source:?}"
+        );
+    }
     assert!(
         slabs
             .iter()
@@ -607,7 +632,13 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
         );
     }
     let vault = samples(&mut chamber, y, |b| b.slab().is_some());
-    assert_eq!(vault.len(), slabs.len() * 5);
+    // Petrified oak has the five world forms but no Creative slot.
+    assert!(slabs.iter().all(|&(id, _, _)| id != 4153));
+    assert_eq!(
+        vault.iter().filter(|(_, b)| b.launch_id() == 4153).count(),
+        5
+    );
+    assert_eq!(vault.len(), (slabs.len() + 1) * 5);
     chamber.save(path)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
@@ -763,7 +794,15 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     chamber.set(3, y + 1, 0, Block::Stone);
     chamber.set(-3, y, -1, Block::SpruceStairsNorth);
     let stairs: Vec<_> = palette().filter(|(_, _, b)| b.stair().is_some()).collect();
-    assert_eq!(stairs.len(), 81 + 8 + 1);
+    assert_eq!(stairs.len(), 81 + 8 + 1 + MATERIAL_PROFILES.len());
+    for &(_, stack, source) in MATERIAL_PROFILES {
+        assert!(
+            stairs.iter().any(|&(id, meta, block)| {
+                (id, meta) == (stack, 0) && block.stair().unwrap().source() == source
+            }),
+            "{source:?}"
+        );
+    }
     assert!(stairs.iter().any(|&(id, meta, block)| {
         (id, meta) == (245, 0) && block.stair().unwrap().source() == Block::MudBricks
     }));
