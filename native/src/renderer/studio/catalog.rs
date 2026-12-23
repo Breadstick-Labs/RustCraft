@@ -647,10 +647,10 @@ pub(super) fn items() -> Vec<Entry> {
         .map(|(id, meta)| {
             let stack = Stack { id, meta, count: 1 };
             let def = item(id).expect("unregistered content");
-            // Vehicles and framed art use actor models. Pouring and signing
-            // bypass the standard placement table.
+            // The catalog also previews machine-only piston parts and
+            // items that bypass standard placement, like signs and buckets.
             let block = placement::block(stack).or(match id {
-                323 | 600 => Block::from_item(id, meta),
+                34 | 36 | 323 | 600 => Block::from_item(id, meta),
                 326 => Some(Block::Water),
                 327 => Some(Block::Lava),
                 _ => None,
@@ -765,6 +765,18 @@ mod tests {
         }
         // Full wool, carpet, paired beds, slabs and stairs share the fleece.
         assert_eq!(find("terrain:105").len(), 16 * (1 + 1 + 8 + 5 + 16));
+    }
+
+    #[test]
+    fn piston_parts_have_previews_without_allowing_placement() {
+        let entries = items();
+        for block in [Block::PistonHead, Block::MovingPiston] {
+            let query = format!("#{}", block.state_id());
+            let entry = entries.iter().find(|e| e.matches(&query)).unwrap();
+            assert_eq!(entry.block, Some(block));
+            assert!(entry.tiles.terrain.is_some());
+            assert_eq!(placement::block(entry.stack), None);
+        }
     }
 
     #[test]
