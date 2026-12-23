@@ -206,7 +206,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::NATURAL_COMPACT_PROTOCOL;
+        let mut protocol = wire::CAGE_COMPACT_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),
@@ -335,10 +335,7 @@ impl Frames<'_> {
     pub async fn receive(&mut self) -> Result<Frame> {
         let frames = wire::compact::FrameProtocol::new(self.1, true);
         let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if matches!(
-                frames.version,
-                wire::CHEST_PROTOCOL | wire::LANDMARK_PROTOCOL | wire::NATURAL_PROTOCOL
-            ) {
+            if wire::supports_chests(frames.version) {
                 Frame::with_chests(
                     wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
                 )

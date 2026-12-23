@@ -204,8 +204,10 @@ impl Brain {
                 Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
-                Zombie | Skeleton | Spider | CaveSpider | Creeper | Silverfish | Slime
-                | Enderman | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
+                Zombie | Skeleton | Husk | Stray | Bogged | Breeze | Spider | CaveSpider
+                | Creeper | Silverfish | Slime | Enderman | Pigman | MagmaCube | Blaze | Ghast => {
+                    self.monster(w, s)
+                }
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -216,7 +218,7 @@ impl Brain {
 
         if s.now.is_multiple_of(20) {
             match self.kind {
-                Zombie | Skeleton
+                Zombie | Skeleton | Stray | Bogged
                     if s.sunny
                         && !terrain::water(at(w, cell(e.at)))
                         && terrain::exposed(w, e.at) =>

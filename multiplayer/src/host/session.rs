@@ -287,10 +287,7 @@ pub(super) async fn send_frame(
     if items != rustcraft_survival::ItemSet::Current {
         frame.legacy_view(items, warned);
     }
-    if matches!(
-        protocol,
-        wire::CHEST_PROTOCOL | wire::LANDMARK_PROTOCOL | wire::NATURAL_PROTOCOL
-    ) {
+    if wire::supports_chests(protocol) {
         send_snapshot(link, frame.chest_frame(), frames, items).await
     } else {
         send_snapshot(link, frame, frames, items).await
@@ -319,10 +316,7 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                     if items.supports_glow_squid() {
                         let glow = frame.furnishings.signs.glowing_faces();
                         let scene = (boards, glow);
-                        if matches!(
-                            protocol,
-                            wire::CHEST_PROTOCOL | wire::LANDMARK_PROTOCOL | wire::NATURAL_PROTOCOL
-                        ) {
+                        if wire::supports_chests(protocol) {
                             time::timeout(
                                 WRITE_TIMEOUT,
                                 link.send_scene(frames.compact, &(scene, &frame.open_chests)),

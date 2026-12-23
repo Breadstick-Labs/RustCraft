@@ -24,7 +24,7 @@ impl Brain {
                     .shelter(w, s)
                     .unwrap_or_else(|| self.roam(w, s, 0.04, 9.));
             }
-            Zombie | Skeleton
+            Zombie | Skeleton | Stray | Bogged
                 if s.sunny && (self.plan.goal == Goal::Shelter || exposed(w, me.at)) =>
             {
                 if let Some(plan) = self.shelter(w, s) {
@@ -73,7 +73,7 @@ impl Brain {
         self.last_seen = Some((player.feet, s.now + 70));
         let focus = Focus::Player(player.owner);
         match me.kind {
-            Skeleton => skirmish(s, player.feet, 6., 11., 0.073, 0.),
+            Skeleton | Stray | Bogged => skirmish(s, player.feet, 6., 11., 0.073, 0.),
             Ghast => skirmish(s, player.feet, 14., 24., 0.105, 5.),
             Blaze => skirmish(s, player.feet, 5., 10., 0.091, 2.6),
             _ => {

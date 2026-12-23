@@ -41,6 +41,10 @@ const SPECIES: &[Creature] = &[
     Pufferfish,
     GlowSquid,
     Bee,
+    Husk,
+    Stray,
+    Bogged,
+    Breeze,
 ];
 
 // World ID, starting health and the bounds for an ordinary adult's drops.
@@ -78,6 +82,10 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Pufferfish => (124, 3, &[(351, 0, 1), (518, 1, 1)]),
         GlowSquid => (125, 10, &[(602, 1, 3)]),
         Bee => (127, 10, &[]),
+        Husk => (128, 20, &[]),
+        Stray => (129, 20, &[]),
+        Bogged => (130, 16, &[]),
+        Breeze => (131, 30, &[]),
     }
 }
 
@@ -91,7 +99,7 @@ fn starting_health_is_consistent_for_every_species() {
         assert_eq!(index, kind as usize, "{kind:?} missing or reordered");
         let (entity, health, _) = expected(kind);
         assert_eq!(kind.max_hp(), health, "{kind:?}");
-        let undead = matches!(kind, Zombie | Skeleton | Pigman);
+        let undead = matches!(kind, Zombie | Skeleton | Pigman | Husk | Stray | Bogged);
         let heal = if undead { 16396 } else { 16389 };
         let mut state = Life::default();
         for starting in [health, health - 2, 0] {
@@ -170,6 +178,10 @@ fn pursues_at_night(kind: Creature) -> bool {
             | Spider
             | Creeper
             | Skeleton
+            | Stray
+            | Husk
+            | Bogged
+            | Breeze
             | CaveSpider
             | Silverfish
             | Slime
@@ -220,7 +232,7 @@ fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
         assert_eq!(daylight, hunter && kind != Spider, "{kind:?} in sun");
         assert_eq!(
             lost,
-            u8::from(matches!(kind, Zombie | Skeleton | Squid)),
+            u8::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),
             "{kind:?} under open sky on dry land"
         );
         record(

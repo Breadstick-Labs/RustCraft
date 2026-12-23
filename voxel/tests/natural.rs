@@ -15,7 +15,8 @@ fn fresh_terrain_has_no_fixed_route_in_either_load_order() {
     ] {
         let terrain = World::with_generator(seed, Generator::ApiariesWilderness);
         for (version, generator, structures) in [
-            (31, Generator::CURRENT, true),
+            (31, Generator::Natural, true),
+            (35, Generator::CURRENT, true),
             (32, Generator::WILDERNESS, false),
         ] {
             assert_eq!(Generator::from_version(version), Some(generator));
@@ -59,7 +60,9 @@ fn fresh_terrain_has_no_fixed_route_in_either_load_order() {
             assert_eq!(forward.get(x, y + 1, z), Block::Air);
             assert_eq!([x, y, z], [0, 66, 0]);
             let [a, b, c] = spawner;
-            assert_eq!(forward.get(a, b, c) == Block::Spawner, structures);
+            let cage = forward.get(a, b, c);
+            assert_eq!(cage.launch_id() == Block::Spawner.launch_id(), structures);
+            assert_eq!(cage.configured_spawner(), generator.has_configured_cages());
             let mut bytes = Vec::new();
             forward.snapshot().write_to(&mut bytes).unwrap();
             let mut restored = World::from_bytes(&bytes).unwrap();

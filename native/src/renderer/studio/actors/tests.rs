@@ -58,7 +58,7 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    assert_eq!(list["mobs"].as_array().unwrap().len(), 32);
+    assert_eq!(list["mobs"].as_array().unwrap().len(), 36);
     assert_eq!(list["projectiles"].as_array().unwrap().len(), 10);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
@@ -72,8 +72,8 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 42);
-    assert_eq!(variants().len(), 427);
+    assert_eq!(keys.len(), 46);
+    assert_eq!(variants().len(), 435);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -108,7 +108,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (416, 9));
+    assert_eq!((models.len(), projectiles.len()), (424, 9));
     Ok(())
 }
 

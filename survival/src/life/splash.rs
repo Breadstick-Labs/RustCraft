@@ -290,7 +290,12 @@ impl Alchemy {
             let cap = vitality_cap(e, kind, owners, mounts);
             let undead = matches!(
                 kind,
-                Creature::Zombie | Creature::Skeleton | Creature::Pigman
+                Creature::Zombie
+                    | Creature::Skeleton
+                    | Creature::Pigman
+                    | Creature::Husk
+                    | Creature::Stray
+                    | Creature::Bogged
             );
             if live {
                 let killer = self.live_creature(e, kind, cap, undead);

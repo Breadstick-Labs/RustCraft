@@ -175,3 +175,41 @@ pub(super) fn blaze(m: &mut Model) {
         m.glow([12 * s, 17, 10], [3, 4, 3], heat);
     }
 }
+
+pub(super) fn breeze(m: &mut Model, ornate: bool) {
+    let cloud = [216, 244, 255];
+    let sky = [106, 168, 218];
+    let dusk = [82, 80, 159];
+    m.block([0, 33, 0], [15, 14, 15], [46, 42, 90]);
+    m.block([0, 40, 1], [17, 5, 17], dusk);
+    m.block([0, 43, 4], [14, 4, 15], sky);
+    m.taper([0, 44, 4], [5, 48, 13], [7., 2.], cloud);
+
+    // Two opposing currents narrow around a floating spindle.
+    m.taper([0, 26, 0], [0, 3, 0], [11., 2.], dusk);
+    for s in [-1, 1] {
+        m.glow([4 * s, 33, -8], [4, 3, 1], [255, 212, 106]);
+        m.block([5 * s, 36, -8], [6, 2, 2], sky);
+        m.bend(
+            [[-10 * s, 25, 0], [0, 22, -11 * s], [12 * s, 19, 0]],
+            [6., 5., 1.],
+            [cloud, sky],
+            None,
+        );
+        m.bend(
+            [[-7 * s, 16, 0], [0, 13, -8 * s], [7 * s, 9, 0]],
+            [5., 4., 1.],
+            [sky, cloud],
+            None,
+        );
+        if ornate {
+            m.bend(
+                [[7 * s, 37, -5], [10 * s, 40, 3], [9 * s, 45, 12]],
+                [5., 4., 1.],
+                [sky, cloud],
+                Some(Coat::Mist),
+            );
+            m.taper([10 * s, 17, 3 * s], [3 * s, 15, 11 * s], [2., 1.], cloud);
+        }
+    }
+}

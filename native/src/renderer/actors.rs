@@ -161,7 +161,12 @@ fn reaction_details(v: &mut Vec<Vertex>, e: &Entity, tick: u64) {
         Flee if tick % 4 < 2 => {
             avatars::cuboid(v, e.at, 0., [0.12, 0.08, 0.], [0.05; 3], [0.79, 0.66, 0.45]);
         }
-        Draw(_) | Strike(_) if matches!(e.body, Body::Creature(Creature::Skeleton)) => {
+        Draw(_) | Strike(_)
+            if matches!(
+                e.body,
+                Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged)
+            ) =>
+        {
             let Some(yaw) = e.aim_yaw() else { return };
             let draw = match e.mob_signal() {
                 Draw(n) => f32::from(n) / 16.,

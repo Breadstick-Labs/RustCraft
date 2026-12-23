@@ -34,6 +34,9 @@ pub(super) fn draw(
         _ => 1. / 32.,
     };
     let mut model = Model { vertices, at, unit };
+    if kind == Breeze {
+        return elementals::breeze(&mut model, ornate);
+    }
     if !ornate {
         return classic::draw(&mut model, kind, charged);
     }
@@ -186,6 +189,7 @@ fn wild_meshes_fit_their_stages_and_keep_static_joints() {
     // Include articulation at the ends of the legs and trailing arms.
     for (kind, charged, reach, ceiling) in [
         (Blaze, false, 0.5, 1.6),
+        (Breeze, false, 0.5, 1.6),
         (CaveSpider, false, 0.45, 0.65),
         (Spider, false, 0.7, 0.65),
         (Silverfish, false, 0.35, 0.65),
@@ -234,7 +238,7 @@ fn wild_meshes_fit_their_stages_and_keep_static_joints() {
                     "leg joint on {kind:?}"
                 );
             }
-            if !matches!(kind, Blaze | Ghast | Squid) {
+            if !matches!(kind, Blaze | Breeze | Ghast | Squid) {
                 assert!(mesh.iter().any(|v| v.pos[1] == 0.), "{kind:?} floats");
             }
         }

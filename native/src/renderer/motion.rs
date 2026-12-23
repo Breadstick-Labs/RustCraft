@@ -90,7 +90,14 @@ impl Instance {
         }
         let (mode, n): (u32, u8) = match e.mob_signal() {
             Fuse(n) => (1, n),
-            Strike(n) if matches!(e.body, Body::Creature(Creature::Skeleton)) => (5, n),
+            Strike(n)
+                if matches!(
+                    e.body,
+                    Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged)
+                ) =>
+            {
+                (5, n)
+            }
             Strike(n) => (2, n),
             Draw(n) => (3, n),
             Defeat(n) => {

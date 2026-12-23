@@ -5,9 +5,10 @@ use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
 use std::sync::mpsc;
 
-const ALL: [Creature; 22] = [
+const ALL: [Creature; 26] = [
     Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager, SnowGolem, Zombie, Spider,
     Creeper, Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
+    Husk, Stray, Bogged, Breeze,
 ];
 
 fn resident(body: Body) -> Entity {
@@ -92,7 +93,7 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
                 events.push(v.sound);
             }
         }
-        let silent = matches!(kind, Enderman | Blaze | Ghast);
+        let silent = matches!(kind, Enderman | Blaze | Breeze | Ghast);
         assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
     }
 }

@@ -1,5 +1,5 @@
-//! Player-configured cages have their own clock. Natural dungeon, mine,
-//! fortress and stronghold cages retain their original generation rules.
+//! Player and structure cages use the same clock. Legacy unconfigured
+//! cages continue to use the historical proximity scan.
 use super::*;
 use std::collections::BTreeMap;
 
@@ -162,7 +162,8 @@ impl Life {
                     young: false,
                     ..mob
                 },
-            ) && self.cage_conditions(w, pos, kind)
+            ) && (egg.spawner.trial_spawner() && !at(w, pos).is_fluid()
+                || !egg.spawner.trial_spawner() && self.cage_conditions(w, pos, kind))
             {
                 self.spawn_hatchling(w, mob, roll);
                 nearby += 1;
@@ -204,6 +205,9 @@ impl Life {
         }
     }
 }
+
+#[cfg(test)]
+mod generated;
 
 #[cfg(test)]
 mod tests {

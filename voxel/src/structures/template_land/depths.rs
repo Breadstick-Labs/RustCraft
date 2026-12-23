@@ -83,6 +83,26 @@ pub(super) fn trial(b: &mut Brush) {
             0,
         );
     }
+    if b.configured_cages() {
+        // Bind each pool once for the whole room. Both ranged speeds use
+        // the same species, even across chunk boundaries.
+        let melee = ["zombie", "husk", "spider"][((v >> 4) % 3) as usize];
+        let small = ["slime", "cave_spider", "silverfish", "baby_zombie"][((v >> 8) % 4) as usize];
+        let ranged = ["skeleton", "stray", "poison_skeleton"][((v >> 12) % 3) as usize];
+        for (x, z, pool, species) in [
+            (-6, 0, "melee", melee),
+            (6, 0, "small_melee", small),
+            (0, -6, "ranged", ranged),
+            (0, 6, "slow_ranged", ranged),
+            (0, 0, "breeze", "breeze"),
+        ] {
+            b.stamp(
+                &format!("trial_chambers/spawner/{pool}/{species}"),
+                [x, 1, z],
+                0,
+            );
+        }
+    }
     let mobs = [
         "melee/zombie",
         "melee/husk",
@@ -94,8 +114,10 @@ pub(super) fn trial(b: &mut Brush) {
         "small_melee/silverfish",
     ];
     for (i, x) in [-6, 6].into_iter().enumerate() {
-        let enemy = mobs[((v >> (i * 3 + 4)) % 8) as usize];
-        b.stamp(&format!("trial_chambers/spawner/{enemy}"), [x, 1, 0], 0);
+        if !b.configured_cages() {
+            let enemy = mobs[((v >> (i * 3 + 4)) % 8) as usize];
+            b.stamp(&format!("trial_chambers/spawner/{enemy}"), [x, 1, 0], 0);
+        }
         for z in [-4, 4] {
             b.stamp("trial_chambers/chests/supply", [x, 1, z], 0);
             b.set(x, 3, z, Air);

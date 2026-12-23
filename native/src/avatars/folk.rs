@@ -1,12 +1,14 @@
 //! Two-legged characters and the snow porter. Draw at the origin,
 //! facing -Z, then anchor the feet. Storybook uses 32 units per block
-//! and Classic uses the same pixel grid as the player, except the watcher.
+//! and Classic uses the same pixel grid as the player, except the watcher
+//! and trial variants.
 mod classic;
 mod equipment;
 pub(super) use equipment::equipment;
 mod foundry;
 mod lantern;
 mod patterns;
+mod trials;
 mod village;
 
 use super::{
@@ -41,12 +43,16 @@ pub(super) fn draw(
     let start = vertices.len();
     let mut model = Model { vertices, seam: 0. };
     let infected = kind == Creature::Zombie && appearance != 0;
-    let scale = if infected || ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
-        1. / 32.
-    } else {
-        1.8 / 32.
-    };
-    if kind == Creature::Villager || infected {
+    let trial = matches!(kind, Creature::Husk | Creature::Stray | Creature::Bogged);
+    let scale =
+        if trial || infected || ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
+            1. / 32.
+        } else {
+            1.8 / 32.
+        };
+    if trial {
+        trials::draw(&mut model, kind, ornate);
+    } else if kind == Creature::Villager || infected {
         village::resident(&mut model, appearance, young, ornate, infected, helmeted);
     } else if !ornate {
         classic::draw(&mut model, kind);

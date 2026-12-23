@@ -126,7 +126,7 @@ impl Life {
             .saturating_sub(self.alchemy.damage(e, self.recovery.protect(id, damage)));
         if !matches!(
             target.kind,
-            Zombie | Skeleton | Pigman | Spider | CaveSpider
+            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider
         ) {
             self.alchemy.sting(id, dose(source.appearance));
         }

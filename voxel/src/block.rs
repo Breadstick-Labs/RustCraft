@@ -1912,6 +1912,21 @@ with_boards! {{
         CopperChestPose85, CopperChestPose86, CopperChestPose87, CopperChestPose88,
         CopperChestPose89, CopperChestPose90, CopperChestPose91, CopperChestPose92,
         CopperChestPose93, CopperChestPose94, CopperChestPose95
+    ],
+    TrialZombieSpawner = Spawner => [
+        TrialHuskSpawner,
+        TrialSpiderSpawner,
+        TrialCaveSpiderSpawner,
+        TrialSilverfishSpawner,
+        TrialSlimeSpawner,
+        TrialBabyZombieSpawner,
+        TrialSkeletonSpawner,
+        TrialStraySpawner,
+        TrialBoggedSpawner,
+        TrialSlowSkeletonSpawner,
+        TrialSlowStraySpawner,
+        TrialSlowBoggedSpawner,
+        TrialBreezeSpawner
     ];
 }
 
@@ -2310,6 +2325,11 @@ impl Block {
     pub const fn is_hall_fixture(self) -> bool {
         matches!(self, Self::TideSeal | Self::SunSeal | Self::HallCoffer)
     }
+    pub fn trial_spawner(self) -> bool {
+        (Self::TrialZombieSpawner.state_id()..=Self::TrialBreezeSpawner.state_id())
+            .contains(&self.state_id())
+    }
+
     pub const fn configured_spawner(self) -> bool {
         self.launch_id() == 52 && !matches!(self, Self::Spawner | Self::EmptySpawner)
     }

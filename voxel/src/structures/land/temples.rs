@@ -127,12 +127,16 @@ pub(super) fn jungle(b: &mut Brush) {
     b.shell([-7, -6, -7], [7, -1, 7], MossyCobblestone);
     b.fill([-1, -6, -2], [1, -6, 2], CyanGlazedTerracotta);
     b.fill([-1, -6, 0], [1, -6, 0], MossyStoneBricks);
-    b.set(-3, -5, 2, Spawner);
-    // Keep webbing on both axes so a turn preserves the spider habitat.
-    b.set(-3, -5, 4, MossyStoneBricks);
-    b.set(-5, -5, 2, MossyStoneBricks);
-    b.set(-3, -4, 4, Cobweb);
-    b.set(-5, -4, 2, Cobweb);
+    if b.configured_cages() {
+        // The undercroft is a dispenser trap, not a monster room.
+        b.set(-3, -5, 2, Dispenser);
+    } else {
+        b.set(-3, -5, 2, Spawner);
+        b.set(-3, -5, 4, MossyStoneBricks);
+        b.set(-5, -5, 2, MossyStoneBricks);
+        b.set(-3, -4, 4, Cobweb);
+        b.set(-5, -4, 2, Cobweb);
+    }
     b.chest(-5, -5, 5);
     b.set(0, -4, -6, RedstoneTorch);
     b.set(0, -5, -6, ChiseledStoneBricks);

@@ -38,7 +38,7 @@ impl Brain {
                 above(other.at, 0.7)
             }
             Some(Focus::Player(owner)) => {
-                if !matches!(me.kind, Skeleton | Blaze | Ghast) {
+                if !matches!(me.kind, Skeleton | Stray | Bogged | Blaze | Ghast) {
                     return;
                 }
                 let Some(player) = s.player(owner).filter(|p| p.vulnerable) else {
@@ -51,7 +51,7 @@ impl Brain {
         let start = above(me.at, me.eye_height());
         let len = dist(start, point).sqrt();
         let range = match me.kind {
-            Skeleton => 15.,
+            Skeleton | Stray | Bogged => 15.,
             SnowGolem => 12.,
             Blaze | Ghast => 32.,
             _ => return,
@@ -60,8 +60,8 @@ impl Brain {
             return;
         }
         let direction: Point = std::array::from_fn(|axis| (point[axis] - start[axis]) / len);
-        if matches!(me.kind, Skeleton | SnowGolem) {
-            let arrow = me.kind == Skeleton;
+        if matches!(me.kind, Skeleton | Stray | Bogged | SnowGolem) {
+            let arrow = me.kind != SnowGolem;
             let speed = if arrow { 0.55 } else { 0.5 };
             let mut velocity = direction.map(|d| d * speed);
             velocity[1] += 0.004 * (len / speed - 1.).max(0.);

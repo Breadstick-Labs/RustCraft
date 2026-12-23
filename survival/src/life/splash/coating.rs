@@ -90,7 +90,12 @@ impl Alchemy {
         };
         let undead = matches!(
             kind,
-            Creature::Zombie | Creature::Pigman | Creature::Skeleton
+            Creature::Zombie
+                | Creature::Pigman
+                | Creature::Skeleton
+                | Creature::Husk
+                | Creature::Stray
+                | Creature::Bogged
         );
         for dose in doses(item) {
             match dose.effect {

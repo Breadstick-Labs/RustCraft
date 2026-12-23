@@ -180,6 +180,7 @@ fn legacy_realm(folder: &std::path::Path) -> anyhow::Result<Realm> {
     let realm = Realm::open(folder, "64", Some(&path))?;
     realm.check_terrain(crate::LANDMARK_PROTOCOL)?;
     realm.check_terrain(crate::NATURAL_PROTOCOL)?;
+    realm.check_terrain(crate::CAGE_PROTOCOL)?;
     assert!(realm.check_terrain(crate::CHEST_PROTOCOL).is_err());
     Ok(realm)
 }
