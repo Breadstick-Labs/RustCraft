@@ -357,7 +357,7 @@ impl Life {
                     // here again could erase a later part of the same stroke.
                     self.environment.piston_displaced(w, self.time, at, block);
                     self.torches.remove(&at);
-                    if let Some(stack) = crate::placement::pick(block) {
+                    if let Some(stack) = crate::placement::detached(block) {
                         self.drop_stack(center(at), stack);
                     }
                 }
@@ -795,18 +795,24 @@ impl Life {
             if let Some((point, _)) = contact {
                 dest = point;
             }
-            // Eggs, snowballs and pearls can cross a thin leaf between
-            // endpoints. Limit this additional sweep to untyped shots.
-            let leaf = if item != 262 && !ice && bottle.is_none() {
+            // Untyped shots can cross a thin leaf between endpoints.
+            // Ghast and blaze shots must also strike the candle's actual hull.
+            let burning = matches!(item, 51 | 377);
+            let thin = if item != 262 && !ice && bottle.is_none() {
                 arrows::contact(w, start, velocity).filter(|h| {
-                    w.loaded_block(h.support)
-                        .is_some_and(|b| b.tilt().is_some())
+                    w.loaded_block(h.support).is_some_and(|b| {
+                        b.tilt().is_some()
+                            || burning && (b.candle().is_some() || b.cake_candle().is_some())
+                    })
                 })
             } else {
                 None
             };
-            if let Some(hit) = &leaf {
+            if let Some(hit) = &thin {
                 dest = hit.at;
+                if burning && let Some(next) = at(w, hit.support).ignite_candle() {
+                    self.environment.set(w, self.time, hit.support, next);
+                }
             }
             let player_hit = bottle.is_none()
                 && matches!(item, 51 | 377 | 373)
@@ -815,16 +821,18 @@ impl Life {
                     .iter()
                     .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
             let blocked = wall.is_some()
-                || leaf.is_some()
+                || thin.is_some()
                 || contact.is_some()
                 || ice_hit.is_some_and(|hit| hit.creature().is_none())
-                || !ice
-                    && item != 262
-                    && bottle.is_none()
-                    && (at(w, cell(dest)).is_solid() || player_hit);
+                || !ice && item != 262 && bottle.is_none() && {
+                    let b = at(w, cell(dest));
+                    player_hit
+                        || b.is_solid()
+                            && !(burning && (b.candle().is_some() || b.cake_candle().is_some()))
+                };
             if let Some(p) = wall
                 .as_ref()
-                .or(leaf.as_ref())
+                .or(thin.as_ref())
                 .map(|h| h.support)
                 .or_else(|| contact.and_then(|(_, p)| p))
                 .or_else(|| ice_hit.and_then(|h| h.support))

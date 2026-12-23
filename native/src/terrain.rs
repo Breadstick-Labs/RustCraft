@@ -366,7 +366,8 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186) {
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4216)
+    {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
     if matches!(block.launch_id(), 4103..=4110) {
@@ -571,7 +572,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if matches!(b.launch_id(), 4111..=4121) => {
             crate::textures::prism::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4216) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -799,7 +800,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4173..=4177 | 4179..=4186 | 34
+            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 34
                 | 50
                 | 52
                 | 54 | 239..=241
@@ -835,6 +836,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         )
 }
 pub(crate) mod brewing;
+pub(crate) mod candles;
 pub(crate) mod chests;
 mod details;
 mod lush;
@@ -845,6 +847,7 @@ mod reef;
 mod stairs;
 pub(crate) mod stonecutter;
 mod tripwire;
+pub(crate) use candles::part_tile;
 pub(crate) use details::{mesh_parts, part_face, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 

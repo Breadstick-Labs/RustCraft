@@ -295,3 +295,20 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4197,Tall Dry Grass,tall_dry_grass,tall_dry_grass,64,0,100
 4198,Tall Grass,tall_grass,tall_grass,64,0,0
 4199,Wildflowers,wildflowers,wildflowers,64,0,0
+4200,Candle,candle,candle,64,0,0
+4201,White Candle,white_candle,white_candle,64,0,0
+4202,Orange Candle,orange_candle,orange_candle,64,0,0
+4203,Magenta Candle,magenta_candle,magenta_candle,64,0,0
+4204,Light Blue Candle,light_blue_candle,light_blue_candle,64,0,0
+4205,Yellow Candle,yellow_candle,yellow_candle,64,0,0
+4206,Lime Candle,lime_candle,lime_candle,64,0,0
+4207,Pink Candle,pink_candle,pink_candle,64,0,0
+4208,Gray Candle,gray_candle,gray_candle,64,0,0
+4209,Light Gray Candle,light_gray_candle,light_gray_candle,64,0,0
+4210,Cyan Candle,cyan_candle,cyan_candle,64,0,0
+4211,Purple Candle,purple_candle,purple_candle,64,0,0
+4212,Blue Candle,blue_candle,blue_candle,64,0,0
+4213,Brown Candle,brown_candle,brown_candle,64,0,0
+4214,Green Candle,green_candle,green_candle,64,0,0
+4215,Red Candle,red_candle,red_candle,64,0,0
+4216,Black Candle,black_candle,black_candle,64,0,0

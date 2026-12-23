@@ -2,6 +2,19 @@ use super::*;
 use crate::furnishings::{Picture, Record, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
 
+// The cake and candle share a cell, even when both are targeted from above.
+fn targets_candle(
+    w: &mut World,
+    cell: Cell,
+    aim: Aim,
+    player: Option<&rustcraft_voxel::player::Player>,
+) -> bool {
+    let [x, y, z] = aim.feet;
+    let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
+    rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
+        .is_some_and(|t| eye[1] + t * aim.direction[1] > cell[1] as f32 + 0.5)
+}
+
 impl Explorer {
     pub fn running(&self, requested: bool, forward: f32, sneak: bool) -> bool {
         requested
@@ -23,6 +36,7 @@ impl Life {
         a: &mut Explorer,
         aim: Aim,
         cmd: Command,
+        player: Option<&rustcraft_voxel::player::Player>,
     ) -> Option<Outcome> {
         let mut out = Outcome::default();
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
@@ -212,8 +226,55 @@ impl Life {
                         self.open_sign(a, h, back);
                     }
                 } else if let Some(remaining) = at(w, h).cake_slices() {
-                    // Eating a serving takes priority over using the held item.
-                    if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                    let cake = at(w, h);
+                    let candle = cake.cake_candle();
+                    if cake == Block::Cake
+                        && let Some(next) = Block::candle_cake(id, false)
+                    {
+                        let occupants = FarmOccupants {
+                            players: &self.growth_players,
+                            entities: &self.entities,
+                            user: Some(player.map_or(aim.feet, |p| p.feet)),
+                        };
+                        if held.is_some_and(|s| a.item_set.allows(s))
+                            && w.get(h[0], h[1] - 1, h[2]).is_solid()
+                            && !self.placement_blocked(
+                                occupants,
+                                h,
+                                &rustcraft_voxel::shape::at(next, [Block::Air; 4], true),
+                            )
+                            && self.change(w, h, next)
+                        {
+                            if !free {
+                                consume(&mut a.pack.items.belt[aim.slot]);
+                            }
+                            a.journal.use_item(id);
+                            out.changed = Some(h);
+                        }
+                    } else if let Some((wax, lit)) = candle
+                        && id == 259
+                    {
+                        if !lit
+                            && held.is_some_and(Stack::valid)
+                            && self.change(w, h, Block::candle_cake(wax, true).unwrap())
+                        {
+                            if !free {
+                                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                            }
+                            a.journal.use_item(id);
+                            out.changed = Some(h);
+                        }
+                    } else if let Some((wax, true)) = candle
+                        && held.is_none()
+                        && targets_candle(w, h, aim, player)
+                    {
+                        if self.change(w, h, Block::candle_cake(wax, false).unwrap()) {
+                            out.changed = Some(h);
+                        }
+                    } else if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                        if let Some((wax, _)) = candle {
+                            self.drop_stack(center(h), Stack::one(wax));
+                        }
                         let before = a.vitals.food;
                         a.vitals.eat(2, 0.1);
                         a.interaction

@@ -13,6 +13,16 @@ pub(crate) use support::supports;
 
 type Cell = [i32; 3];
 
+/// Like-colored candles share a cell. Preserve the cluster's flame or
+/// source water, never the pose of an item or its original placement.
+pub(crate) fn add_candle(cluster: Block, item: Block) -> Option<Block> {
+    let (count, lit) = cluster.candle()?;
+    if cluster.launch_id() != item.launch_id() {
+        return None;
+    }
+    cluster.with_candles(count + 1, lit, cluster.is_waterlogged())
+}
+
 /// Resolve direct fills and pours before checking a recipient's view.
 /// An empty bucket draws from the hit cell. Water can also enter a dry
 /// fitting there. Other pours act on the neighboring cell, even when a
@@ -214,6 +224,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         || building.is_some_and(|b| {
             b.launch_id() == material.launch_id() && matches!(material.flower_count(), Some(1..=3))
         })
+        || !player.sneaking && building.and_then(|b| add_candle(material, b)).is_some()
         || building == Some(Block::LeafLitter) && matches!(material.litter_count(), Some(1..=3))
     {
         adjacent = cell;
@@ -439,6 +450,16 @@ pub(crate) fn prepare(
         return None;
     }
     Some((b, offset))
+}
+
+/// A removed attachment returns the entire cluster. Creative pick always
+/// supplies a single item, even for a shared cell.
+pub(crate) fn detached(block: Block) -> Option<Stack> {
+    let mut stack = pick(block)?;
+    if let Some((count, _)) = block.candle() {
+        stack.count = count;
+    }
+    Some(stack)
 }
 
 pub fn pick(block: Block) -> Option<Stack> {

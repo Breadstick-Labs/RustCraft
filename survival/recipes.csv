@@ -979,3 +979,20 @@ MEADOW005,shapeless,,,351:9:1,Pink Dye,4192:0:1,Pink Petals
 MEADOW007,shapeless,,,351:1:2,Red Dye,4194:0:1,Rose Bush
 MEADOW009,shapeless,,,351:11:2,Yellow Dye,4196:0:1,Sunflower
 MEADOW012,shapeless,,,351:11:1,Yellow Dye,4199:0:1,Wildflowers
+CANDLE001,shaped,1,2,4200:0:1,Candle,287:0:1 / 603:0:1,String / Honeycomb
+CANDLE002,shapeless,,,4201:0:1,White Candle,4200:0:1 + 351:15:1,Candle + White Dye
+CANDLE003,shapeless,,,4202:0:1,Orange Candle,4200:0:1 + 351:14:1,Candle + Orange Dye
+CANDLE004,shapeless,,,4203:0:1,Magenta Candle,4200:0:1 + 351:13:1,Candle + Magenta Dye
+CANDLE005,shapeless,,,4204:0:1,Light Blue Candle,4200:0:1 + 351:12:1,Candle + Light Blue Dye
+CANDLE006,shapeless,,,4205:0:1,Yellow Candle,4200:0:1 + 351:11:1,Candle + Yellow Dye
+CANDLE007,shapeless,,,4206:0:1,Lime Candle,4200:0:1 + 351:10:1,Candle + Lime Dye
+CANDLE008,shapeless,,,4207:0:1,Pink Candle,4200:0:1 + 351:9:1,Candle + Pink Dye
+CANDLE009,shapeless,,,4208:0:1,Gray Candle,4200:0:1 + 351:8:1,Candle + Gray Dye
+CANDLE010,shapeless,,,4209:0:1,Light Gray Candle,4200:0:1 + 351:7:1,Candle + Light Gray Dye
+CANDLE011,shapeless,,,4210:0:1,Cyan Candle,4200:0:1 + 351:6:1,Candle + Cyan Dye
+CANDLE012,shapeless,,,4211:0:1,Purple Candle,4200:0:1 + 351:5:1,Candle + Purple Dye
+CANDLE013,shapeless,,,4212:0:1,Blue Candle,4200:0:1 + 351:4:1,Candle + Blue Dye
+CANDLE014,shapeless,,,4213:0:1,Brown Candle,4200:0:1 + 351:3:1,Candle + Brown Dye
+CANDLE015,shapeless,,,4214:0:1,Green Candle,4200:0:1 + 351:2:1,Candle + Green Dye
+CANDLE016,shapeless,,,4215:0:1,Red Candle,4200:0:1 + 351:1:1,Candle + Red Dye
+CANDLE017,shapeless,,,4216:0:1,Black Candle,4200:0:1 + 351:0:1,Candle + Black Dye

@@ -62,6 +62,7 @@ enum Surface {
     Chain,
     Bulb,
     Lantern,
+    Wax,
     Glass,
     Dirt,
     PackedMud,
@@ -230,6 +231,7 @@ impl Surface {
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
             4176 | 4177 => Self::Wood,
+            4200..=4216 => Self::Wax,
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
@@ -300,6 +302,8 @@ impl Surface {
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
             Self::Chain => (834., 0.43, 0.067, 0.41, 0.64),
             Self::Lantern => (742., 0.51, 0.063, 0.38, 0.53),
+            // The brief tap of hard wax dies away before the dry flakes.
+            Self::Wax => (416., 0.25, 0.009, 0.29, 0.64),
             Self::Bulb => (568., 0.76, 0.072, 0.35, 0.33),
             Self::Glass => (808., 0.27, 0.055, 0.42, 0.63),
             Self::Dirt => (129., 0.21, 0.019, 0.21, 1.58),
@@ -353,7 +357,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch =
-        matches!(block.launch_id(), 248..=250 | 4187..=4199) || ResourceSound::of(block).is_some();
+        matches!(block.launch_id(), 248..=250 | 4187..=4216) || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
@@ -418,6 +422,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             | Surface::WetGrass
             | Surface::Sand
             | Surface::Snow
+            | Surface::Wax
             | Surface::Water
             | Surface::Garden(
                 GardenSound::AzaleaLeaves
@@ -766,6 +771,31 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 413 + 48 + 32);
+    }
+
+    #[test]
+    fn wax_impacts_keep_their_voice_across_colors_counts_and_water() {
+        let mut seen = 0;
+        for &block in Block::ALL {
+            if block.candle().is_some() {
+                assert!(Surface::of(block) == Surface::Wax, "{block:?}");
+                seen += 1;
+            } else if block.cake_candle().is_some() {
+                assert!(Surface::of(block) == Surface::Cloth, "{block:?}");
+            }
+        }
+        assert_eq!(seen, 204);
+        for hit in [Impact::Place, Impact::Break, Impact::Step, Impact::Tap] {
+            let base = render(hit, Block::Candle, 1., 6);
+            assert!(base.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+            assert!(base.iter().any(|v| v.abs() > 0.01));
+            assert!(base != render(hit, Block::Stone, 1., 6));
+            assert!(base != render(hit, Block::Candle, 1., 7));
+            for &(lit, wet) in &[(true, false), (false, true)] {
+                let pose = Block::RedCandle.with_candles(4, lit, wet).unwrap();
+                assert!(base == render(hit, pose, 1., 6));
+            }
+        }
     }
 
     #[test]

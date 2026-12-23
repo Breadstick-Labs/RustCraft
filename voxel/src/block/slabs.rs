@@ -159,6 +159,7 @@ impl Block {
     pub const fn can_waterlog(self) -> bool {
         self.is_wall()
             || self.lantern_hanging().is_some()
+            || self.candle().is_some()
             || matches!(
                 self.launch_id(),
                 63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254
@@ -181,6 +182,9 @@ impl Block {
         }
         if matches!(self.launch_id(), 226 | 227) {
             return self.lattice_water(wet);
+        }
+        if let Some((count, lit)) = self.candle() {
+            return self.with_candles(count, lit && !wet, wet).unwrap();
         }
         if let Some(hanging) = self.lantern_hanging() {
             return self.lantern_pose(hanging, wet);

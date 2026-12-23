@@ -16,6 +16,9 @@ pub(crate) fn bed_halves(id: u16, meta: u64) -> Option<[(Block, f32); 2]> {
 
 pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
     match (block.launch_id(), part.min[1], part.max[1]) {
+        (92, 8.., _) if let Some((id, _)) = block.cake_candle() => {
+            Block::from_launch_id(id).unwrap()
+        }
         (26, 9, _) => Block::Wool,
         (26, _, 3) => Block::Planks,
         (117, _, _) if !super::brewing::bottle(part) => Block::BrewingStand,
@@ -206,7 +209,7 @@ pub(super) fn append(
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     let inset_wet_faces = matches!(
         block.launch_id(),
-        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186
+        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216
     ) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
@@ -268,7 +271,7 @@ pub(super) fn append(
                     field.sample(p)
                 };
                 let face = part_face(material, part, axis, positive);
-                let tile = face_tile(material, face);
+                let tile = part_tile(material, part, face);
                 let facing = positive != inward;
                 let rgb = color(material, axis, facing);
                 let order = if facing { [0, 1, 2, 3] } else { [0, 3, 2, 1] };

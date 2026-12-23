@@ -386,6 +386,22 @@ impl Life {
         }
         let blocked =
             |p, shape: &rustcraft_voxel::shape::Shape| self.placement_blocked(occupants, p, shape);
+        if material.candle().is_some() && aim.can_place && !player.is_some_and(|p| p.sneaking) {
+            for cell in [target, position] {
+                if let Some(cluster) = crate::placement::add_candle(at(world, cell), material) {
+                    let [x, y, z] = cell;
+                    if !crate::placement::supports(world, [x, y - 1, z], cluster, [0, -1, 0])
+                        || blocked(
+                            cell,
+                            &rustcraft_voxel::shape::at(cluster, [Block::Air; 4], true),
+                        )
+                    {
+                        return None;
+                    }
+                    return self.change(world, cell, cluster).then_some(cell);
+                }
+            }
+        }
         // A supporting cube, pane, wall or torch can widen masonry into
         // bodies that are entirely clear of the destination.
         let expands_into_body = |world: &mut World, p, block| {
@@ -467,7 +483,7 @@ impl Life {
             && (!matches!(
                 block.launch_id(),
                 64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237 | 249 | 254 | 4163
-                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186
+                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216
             ) || !blocked(
                 position,
                 &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),

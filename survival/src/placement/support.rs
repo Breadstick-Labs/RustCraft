@@ -14,8 +14,11 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
     if !base.is_solid() {
         return false;
     }
-    if part.lantern_hanging().is_some() || part == Block::CactusFlower {
-        // Lanterns need the central two pixels on a horizontal face.
+    if part.candle().is_some() && offset != FLOOR {
+        return false;
+    }
+    if part.lantern_hanging().is_some() || part == Block::CactusFlower || part.candle().is_some() {
+        // Candles and lanterns need the central two pixels on a horizontal face.
         // A vertical chain and the narrow post of a fence both qualify.
         if !matches!(offset, FLOOR | CEILING) || matches!(base.launch_id(), 18 | 26) {
             return false;

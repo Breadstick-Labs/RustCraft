@@ -641,7 +641,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2185u);
+        || (tile >= 1929u && tile < 2281u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -753,7 +753,7 @@ fn block_color(
         origin = finish_origin(base_slot + u32(frame));
         next_origin = finish_origin(base_slot + (u32(frame) + 1u) % count);
         fade = fract(frame);
-    } else if tile >= 1929u && tile < 2185u {
+    } else if tile >= 1929u && tile < 2281u {
         origin = finish_origin(tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

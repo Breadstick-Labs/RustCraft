@@ -22,6 +22,7 @@ impl Block {
             || self.wet_activator()
             || self.wet_rod()
             || self.wet_lantern()
+            || self.wet_candle()
             || self.wet_lattice()
             || self.wet_board_or_chain()
             || self.wet_coral()

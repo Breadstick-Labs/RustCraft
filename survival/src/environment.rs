@@ -891,7 +891,11 @@ impl Environment {
             return;
         }
         if block.cake_slices().is_some() && !get(w, down).is_solid() {
-            self.set(w, t, p, Block::Air);
+            if self.set(w, t, p, Block::Air)
+                && let Some((id, _)) = block.cake_candle()
+            {
+                self.detached.push((p, Stack::one(id)));
+            }
             return;
         }
         if let Some((other, expected)) = block.bed_partner(p) {
@@ -960,7 +964,7 @@ impl Environment {
                 self.set(w, t, upper, Block::Air);
             }
             // Use the portable form for lit wire and powered repeaters.
-            if let Some(stack) = crate::placement::pick(block) {
+            if let Some(stack) = crate::placement::detached(block) {
                 self.detached.push((p, stack));
             }
             return;

@@ -2236,11 +2236,135 @@ with_boards! {{
         Wildflowers3North, Wildflowers3East, Wildflowers3South, Wildflowers3West,
         Wildflowers4North, Wildflowers4East, Wildflowers4South, Wildflowers4West
     ];
+
+    // Each wax color has four counts, first dry, then lit, then waterlogged.
+    Candle = 4200 => [];
+    TwoCandle = Candle => [
+        ThreeCandle, FourCandle,
+        LitCandle, LitTwoCandle, LitThreeCandle, LitFourCandle,
+        WetCandle, WetTwoCandle, WetThreeCandle, WetFourCandle
+    ];
+    WhiteCandle = 4201 => [];
+    TwoWhiteCandle = WhiteCandle => [
+        ThreeWhiteCandle, FourWhiteCandle,
+        LitWhiteCandle, LitTwoWhiteCandle, LitThreeWhiteCandle, LitFourWhiteCandle,
+        WetWhiteCandle, WetTwoWhiteCandle, WetThreeWhiteCandle, WetFourWhiteCandle
+    ];
+    OrangeCandle = 4202 => [];
+    TwoOrangeCandle = OrangeCandle => [
+        ThreeOrangeCandle, FourOrangeCandle,
+        LitOrangeCandle, LitTwoOrangeCandle, LitThreeOrangeCandle, LitFourOrangeCandle,
+        WetOrangeCandle, WetTwoOrangeCandle, WetThreeOrangeCandle, WetFourOrangeCandle
+    ];
+    MagentaCandle = 4203 => [];
+    TwoMagentaCandle = MagentaCandle => [
+        ThreeMagentaCandle, FourMagentaCandle,
+        LitMagentaCandle, LitTwoMagentaCandle, LitThreeMagentaCandle, LitFourMagentaCandle,
+        WetMagentaCandle, WetTwoMagentaCandle, WetThreeMagentaCandle, WetFourMagentaCandle
+    ];
+    LightBlueCandle = 4204 => [];
+    TwoLightBlueCandle = LightBlueCandle => [
+        ThreeLightBlueCandle, FourLightBlueCandle,
+        LitLightBlueCandle, LitTwoLightBlueCandle, LitThreeLightBlueCandle, LitFourLightBlueCandle,
+        WetLightBlueCandle, WetTwoLightBlueCandle, WetThreeLightBlueCandle, WetFourLightBlueCandle
+    ];
+    YellowCandle = 4205 => [];
+    TwoYellowCandle = YellowCandle => [
+        ThreeYellowCandle, FourYellowCandle,
+        LitYellowCandle, LitTwoYellowCandle, LitThreeYellowCandle, LitFourYellowCandle,
+        WetYellowCandle, WetTwoYellowCandle, WetThreeYellowCandle, WetFourYellowCandle
+    ];
+    LimeCandle = 4206 => [];
+    TwoLimeCandle = LimeCandle => [
+        ThreeLimeCandle, FourLimeCandle,
+        LitLimeCandle, LitTwoLimeCandle, LitThreeLimeCandle, LitFourLimeCandle,
+        WetLimeCandle, WetTwoLimeCandle, WetThreeLimeCandle, WetFourLimeCandle
+    ];
+    PinkCandle = 4207 => [];
+    TwoPinkCandle = PinkCandle => [
+        ThreePinkCandle, FourPinkCandle,
+        LitPinkCandle, LitTwoPinkCandle, LitThreePinkCandle, LitFourPinkCandle,
+        WetPinkCandle, WetTwoPinkCandle, WetThreePinkCandle, WetFourPinkCandle
+    ];
+    GrayCandle = 4208 => [];
+    TwoGrayCandle = GrayCandle => [
+        ThreeGrayCandle, FourGrayCandle,
+        LitGrayCandle, LitTwoGrayCandle, LitThreeGrayCandle, LitFourGrayCandle,
+        WetGrayCandle, WetTwoGrayCandle, WetThreeGrayCandle, WetFourGrayCandle
+    ];
+    LightGrayCandle = 4209 => [];
+    TwoLightGrayCandle = LightGrayCandle => [
+        ThreeLightGrayCandle, FourLightGrayCandle,
+        LitLightGrayCandle, LitTwoLightGrayCandle, LitThreeLightGrayCandle, LitFourLightGrayCandle,
+        WetLightGrayCandle, WetTwoLightGrayCandle, WetThreeLightGrayCandle, WetFourLightGrayCandle
+    ];
+    CyanCandle = 4210 => [];
+    TwoCyanCandle = CyanCandle => [
+        ThreeCyanCandle, FourCyanCandle,
+        LitCyanCandle, LitTwoCyanCandle, LitThreeCyanCandle, LitFourCyanCandle,
+        WetCyanCandle, WetTwoCyanCandle, WetThreeCyanCandle, WetFourCyanCandle
+    ];
+    PurpleCandle = 4211 => [];
+    TwoPurpleCandle = PurpleCandle => [
+        ThreePurpleCandle, FourPurpleCandle,
+        LitPurpleCandle, LitTwoPurpleCandle, LitThreePurpleCandle, LitFourPurpleCandle,
+        WetPurpleCandle, WetTwoPurpleCandle, WetThreePurpleCandle, WetFourPurpleCandle
+    ];
+    BlueCandle = 4212 => [];
+    TwoBlueCandle = BlueCandle => [
+        ThreeBlueCandle, FourBlueCandle,
+        LitBlueCandle, LitTwoBlueCandle, LitThreeBlueCandle, LitFourBlueCandle,
+        WetBlueCandle, WetTwoBlueCandle, WetThreeBlueCandle, WetFourBlueCandle
+    ];
+    BrownCandle = 4213 => [];
+    TwoBrownCandle = BrownCandle => [
+        ThreeBrownCandle, FourBrownCandle,
+        LitBrownCandle, LitTwoBrownCandle, LitThreeBrownCandle, LitFourBrownCandle,
+        WetBrownCandle, WetTwoBrownCandle, WetThreeBrownCandle, WetFourBrownCandle
+    ];
+    GreenCandle = 4214 => [];
+    TwoGreenCandle = GreenCandle => [
+        ThreeGreenCandle, FourGreenCandle,
+        LitGreenCandle, LitTwoGreenCandle, LitThreeGreenCandle, LitFourGreenCandle,
+        WetGreenCandle, WetTwoGreenCandle, WetThreeGreenCandle, WetFourGreenCandle
+    ];
+    RedCandle = 4215 => [];
+    TwoRedCandle = RedCandle => [
+        ThreeRedCandle, FourRedCandle,
+        LitRedCandle, LitTwoRedCandle, LitThreeRedCandle, LitFourRedCandle,
+        WetRedCandle, WetTwoRedCandle, WetThreeRedCandle, WetFourRedCandle
+    ];
+    BlackCandle = 4216 => [];
+    TwoBlackCandle = BlackCandle => [
+        ThreeBlackCandle, FourBlackCandle,
+        LitBlackCandle, LitTwoBlackCandle, LitThreeBlackCandle, LitFourBlackCandle,
+        WetBlackCandle, WetTwoBlackCandle, WetThreeBlackCandle, WetFourBlackCandle
+    ],
+
+    // A candle decorates an existing whole cake. Neither pose has its own item.
+    CandleCake = Cake => [LitCandleCake],
+    WhiteCandleCake = Cake => [LitWhiteCandleCake],
+    OrangeCandleCake = Cake => [LitOrangeCandleCake],
+    MagentaCandleCake = Cake => [LitMagentaCandleCake],
+    LightBlueCandleCake = Cake => [LitLightBlueCandleCake],
+    YellowCandleCake = Cake => [LitYellowCandleCake],
+    LimeCandleCake = Cake => [LitLimeCandleCake],
+    PinkCandleCake = Cake => [LitPinkCandleCake],
+    GrayCandleCake = Cake => [LitGrayCandleCake],
+    LightGrayCandleCake = Cake => [LitLightGrayCandleCake],
+    CyanCandleCake = Cake => [LitCyanCandleCake],
+    PurpleCandleCake = Cake => [LitPurpleCandleCake],
+    BlueCandleCake = Cake => [LitBlueCandleCake],
+    BrownCandleCake = Cake => [LitBrownCandleCake],
+    GreenCandleCake = Cake => [LitGreenCandleCake],
+    RedCandleCake = Cake => [LitRedCandleCake],
+    BlackCandleCake = Cake => [LitBlackCandleCake];
 }
 
 mod activator;
 mod apiary;
 mod bamboo;
+mod candle;
 mod chest;
 mod coral;
 pub use coral::{Coral, CoralForm};
@@ -2299,11 +2423,31 @@ impl Block {
     pub const fn cake_slices(self) -> Option<u8> {
         match self {
             Self::Cake => Some(6),
+            _ if self.cake_candle().is_some() => Some(6),
             Self::CakeOne | Self::CakeTwo | Self::CakeThree | Self::CakeFour | Self::CakeFive => {
                 Some((self as u16 - Self::CakeOne as u16 + 1) as u8)
             }
             _ => None,
         }
+    }
+
+    /// The undyed candle is followed by the sixteen dye colors in item order.
+    pub const fn candle_cake(candle: u16, lit: bool) -> Option<Self> {
+        if !matches!(candle, 4200..=4216) {
+            return None;
+        }
+        let offset = (candle - 4200) as usize * 2 + lit as usize;
+        Some(Self::ALL[Self::CandleCake as usize + offset])
+    }
+
+    /// Portable candle ID and flame state. Serving always removes the candle.
+    pub const fn cake_candle(self) -> Option<(u16, bool)> {
+        let state = self.state_id();
+        if state < Self::CandleCake.state_id() || state > Self::LitBlackCandleCake.state_id() {
+            return None;
+        }
+        let pose = state - Self::CandleCake.state_id();
+        Some((4200 + pose / 2, pose % 2 == 1))
     }
 
     /// Water stays in the terrain patch. The portable item always places
@@ -2898,6 +3042,9 @@ impl Block {
             )
     }
     pub const fn emission(self) -> u8 {
+        if let Some((count, true)) = self.candle() {
+            return 3 * count;
+        }
         if self.berries() {
             return 14;
         }
@@ -2943,6 +3090,7 @@ impl Block {
             | Self::LitFurnaceWest => 13,
             Self::NetherPortal => 11,
             Self::PoweredRepeater => 9,
+            _ if matches!(self.cake_candle(), Some((_, true))) => 3,
             _ if self.is_lit_redstone_ore() => 9,
             Self::RedstoneTorch => 7,
             Self::BrownMushroom | Self::EndPortalFrame | Self::DragonEgg => 1,

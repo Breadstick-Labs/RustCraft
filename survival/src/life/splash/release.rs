@@ -245,8 +245,8 @@ impl Life {
         for [x, y, z] in soaked {
             for [dx, dz] in [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] {
                 let p = [x + dx, y, z + dz];
-                if at(world, p) == Block::Fire {
-                    self.change(world, p, Block::Air);
+                if let Some(next) = extinguished(at(world, p)) {
+                    self.change(world, p, next);
                 }
             }
         }

@@ -251,7 +251,7 @@ impl Environment {
                 if material.is_lower_slab()
                     || matches!(
                         material.launch_id(),
-                        50 | 75 | 76 | 171 | 223 | 249 | 4174..=4176 | 4179..=4186
+                        50 | 75 | 76 | 171 | 223 | 249 | 4174..=4176 | 4179..=4186 | 4200..=4216
                     )
                     || material.end_rod_facing().is_some_and(|f| f[1] == 0)
                 {

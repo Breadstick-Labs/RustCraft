@@ -496,6 +496,27 @@ impl Life {
         }
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
+            // A soaked or already lit cluster consumes the ignition attempt
+            // without placing fire next to it or wearing out the tool.
+            if let Some((count, lit)) = block.candle() {
+                if let Some(flint) = held.filter(|s| s.id == 259) {
+                    if flint.valid()
+                        && let Some(next) = block.ignite_candle()
+                        && self.change(w, h, next)
+                    {
+                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
+                        a.journal.use_item(259);
+                        out.changed = Some(h);
+                    }
+                    return true;
+                }
+                if held.is_none() && lit {
+                    if self.change(w, h, block.with_candles(count, false, false).unwrap()) {
+                        out.changed = Some(h);
+                    }
+                    return true;
+                }
+            }
             if a.item_set.supports_timber()
                 && can_turn_to_mud(block)
                 && (!block.is_garden() || a.item_set.supports_gardens())

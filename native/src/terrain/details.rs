@@ -14,6 +14,8 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             [12, 4, _] => &WALL_TORCHES[3],
             _ => &STANDING_TORCH,
         },
+        92 if block.cake_candle().is_some() => super::candles::parts(block),
+        4200..=4216 => super::candles::parts(block),
         117 => super::brewing::parts(block),
         214 | 254 => &CHAINS[block.chain_axis().unwrap()],
         4174 | 4175 | 4179..=4186 => {

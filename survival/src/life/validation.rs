@@ -1,5 +1,7 @@
 //! Damage and healing meet at both command and world-tick boundaries.
 mod arrival;
+mod candle_cakes;
+mod candles;
 mod cart_focus;
 mod exit;
 mod gravity;

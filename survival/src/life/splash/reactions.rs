@@ -240,14 +240,12 @@ impl Life {
                         continue;
                     }
                     let b = at(w, p);
-                    match b.launch_id() {
-                        51 => {
-                            self.change(w, p, Block::Air);
-                        }
-                        64 | 69 | 77 | 96 | 107 | 228 | 229 if !b.is_upper_door() => {
-                            self.machines.interact(w, p, self.time);
-                        }
-                        _ => (),
+                    if let Some(next) = extinguished(b) {
+                        self.change(w, p, next);
+                    } else if matches!(b.launch_id(), 64 | 69 | 77 | 96 | 107 | 228 | 229)
+                        && !b.is_upper_door()
+                    {
+                        self.machines.interact(w, p, self.time);
                     }
                 }
             }
@@ -310,4 +308,18 @@ fn a_wind_burst_swings_each_leaf_once_without_changing_its_power_or_finish() {
             assert_eq!(events, 2);
         }
     }
+}
+
+#[test]
+fn wind_douses_only_nearby_candles_and_preserves_the_cluster() {
+    let mut w = World::new(29);
+    for x in [1, 3] {
+        w.set(x, 116, 0, Block::LitTwoRedCandle);
+        w.set(x, 116, 1, Block::LitGreenCandleCake);
+    }
+    Life::default().burst(&mut w, [0.5, 116.5, 0.5], &[]);
+    assert_eq!(w.get(1, 116, 0), Block::TwoRedCandle);
+    assert_eq!(w.get(3, 116, 0), Block::LitTwoRedCandle);
+    assert_eq!(w.get(1, 116, 1), Block::GreenCandleCake);
+    assert_eq!(w.get(3, 116, 1), Block::LitGreenCandleCake);
 }

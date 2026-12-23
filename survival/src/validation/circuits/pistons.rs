@@ -58,7 +58,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 228
             | 247..=250
             | 4173..=4176
-            | 4179..=4199 => ("displace", PistonHeadEast, Air, Air),
+            | 4179..=4199
+            | 4200..=4216 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -238,6 +239,8 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         (Cobweb, 287),
         (DragonEgg, 122),
         (Cake, 0),
+        (LitPinkCandleCake, 4207),
+        (CandleCake, 4200),
         (SnowLayer, 0),
         (Fire, 0),
     ]

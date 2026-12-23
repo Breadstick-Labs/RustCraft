@@ -170,6 +170,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         37 => GOLD,
         250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
         4187..=4199 => crate::textures::meadow::pigment(id),
+        4200..=4216 => crate::textures::candles::pigment(id),
         4096..=4102 => crate::textures::resources::pigment(id),
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
@@ -352,7 +353,9 @@ struct Icons {
 fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     if block == rustcraft_voxel::Block::LilyPad {
         Some(1)
-    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101 | 226) {
+    } else if crate::terrain::plant(block)
+        || matches!(block.launch_id(), 65 | 101 | 226 | 4200..=4216)
+    {
         Some(0)
     } else {
         None
@@ -423,6 +426,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
             let packed = crate::terrain::face_tile(block, face);
             // Cropping a paired flower to its lower cell hides the blossom.
             let tile = crate::textures::meadow::icon(block.launch_id())
+                .or_else(|| crate::textures::candles::icon(block.launch_id()))
                 .unwrap_or_else(|| crate::terrain::tile_index(packed));
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {

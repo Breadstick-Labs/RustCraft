@@ -480,6 +480,16 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     if let Some(sign) = block.sign() {
         return signs::board(sign, collision);
     }
+    if let Some((count, _)) = block.candle() {
+        // Selection and collision enclose the cluster, excluding flames.
+        match count {
+            1 => shape.add([7, 0, 7], [9, 6, 9]),
+            2 => shape.add([5, 0, 6], [11, 6, 9]),
+            3 => shape.add([5, 0, 6], [10, 6, 11]),
+            _ => shape.add([5, 0, 5], [11, 6, 10]),
+        }
+        return shape;
+    }
     if let Some(hanging) = block.lantern_hanging() {
         let y = u8::from(hanging);
         shape.add([5, y, 5], [11, y + 7, 11]);
@@ -664,6 +674,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         92 => {
             let slices = block.cake_slices().unwrap();
             shape.add([13 - 2 * slices, 0, 1], [15, 8, 15]);
+            if block.cake_candle().is_some() {
+                // A single centered candle. The wick and flame are visual only.
+                shape.add([7, 8, 7], [9, 14, 9]);
+            }
         }
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
         96 | 229 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),

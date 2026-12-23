@@ -223,6 +223,8 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
+                    4200 => 191, // Undyed wax uses sand.
+                    id @ 4201..=4216 => 128 + (id - 4201) as u8,
                     117 | 4174 | 4175 | 4179..=4186 => 117,
                     210 => STONE_INK,
                     // The red and yellow pigments and the gray of dead coral

@@ -49,6 +49,15 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     if items != ItemSet::Current {
         match block.launch_id() {
+            92 if block.cake_candle().is_some() => return Some(Block::Cake),
+            4200..=4216 if block.is_waterlogged() => return Some(Block::chain(1, true)),
+            4200..=4216 => {
+                return Some(if block.candle()?.1 {
+                    Block::Torch
+                } else {
+                    Block::UnlitRedstoneTorch
+                });
+            }
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),

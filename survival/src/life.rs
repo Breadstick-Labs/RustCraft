@@ -1717,6 +1717,7 @@ impl Life {
             && aim.hit.is_some_and(|(p, _)| {
                 let b = at(w, p);
                 b.is_flower_pot()
+                    || b.cake_candle().is_some()
                     || b.is_copper_chain()
                     || b.launch_id() >= crate::placement::FIRST_EXTENDED_BLOCK
             })
@@ -1920,7 +1921,7 @@ impl Life {
             return Outcome::default();
         }
         if let Some(cmd) = cmd
-            && let Some(out) = self.field_action(w, a, aim, cmd)
+            && let Some(out) = self.field_action(w, a, aim, cmd, player)
         {
             a.reset_mining();
             return out;

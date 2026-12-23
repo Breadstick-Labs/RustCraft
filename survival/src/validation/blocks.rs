@@ -316,6 +316,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 6 if matches!(b.hanging_propagule(), Some(0..=3)) => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
+                92 if let Some((id, _)) = b.cake_candle() => {
+                    assert_eq!(drops, [Stack::one(id)], "{b:?}");
+                    let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Stone);
+                    assert_eq!(silk, drops, "{b:?} with Silk Touch");
+                }
                 20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 | 4171 | 4172 | 4178 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
@@ -459,6 +464,10 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         198 => {
                             let n = b.litter_count().unwrap();
                             n..=n
+                        }
+                        4200..=4216 => {
+                            let (count, _) = b.candle().unwrap();
+                            count..=count
                         }
                         _ => 1..=1,
                     };

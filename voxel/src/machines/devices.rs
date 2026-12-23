@@ -163,6 +163,7 @@ impl Machines {
             || b.is_straw_bed()
             || b.is_meadow()
             || b.lantern_hanging().is_some()
+            || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72

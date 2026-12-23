@@ -5,6 +5,7 @@
 pub(crate) mod apiary;
 mod building;
 pub(crate) mod bulb;
+pub(crate) mod candles;
 pub(crate) mod canopy;
 pub(crate) mod chain;
 pub(crate) mod chests;

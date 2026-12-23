@@ -314,7 +314,8 @@ pub(crate) fn miniature_block(
             if inward {
                 face.reverse();
             }
-            let tile = crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | BRIGHT;
+            let tile =
+                crate::terrain::part_tile(b, part, side) | crate::terrain::MINIATURE | BRIGHT;
             for v in face {
                 if crop {
                     v.project_face(i / 2);

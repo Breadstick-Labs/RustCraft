@@ -26,7 +26,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
         .collect();
     assert_eq!(
         cells.len(),
-        25 + 16 + 24 + 26 + 11 + 48 + 9 + 69 + 146 + 31 + 51 + 32 + 8 + 19 + 32 + 4 + 49
+        25 + 16 + 24 + 26 + 11 + 48 + 9 + 69 + 146 + 31 + 51 + 32 + 8 + 19 + 32 + 4 + 49 + 204 + 34
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -91,6 +91,13 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                 assert!(shown.state_id() < Block::PackedMud.state_id(), "{shown:?}");
                 assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
                 assert_eq!(shown.is_wall(), b.is_wall());
+                if b.cake_candle().is_some() {
+                    assert_eq!(shown, Block::Cake);
+                }
+                if let Some((_, lit)) = b.candle() {
+                    assert_eq!(shown.emission() > 0, lit);
+                    assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
+                }
                 if b == Block::SeaLantern {
                     assert_eq!(shown, Block::Glowstone);
                 }

@@ -17,6 +17,20 @@ pub(super) mod view;
 use cloud::Cloud;
 use release::Spray;
 
+// A splash or wind burst puts out flames without leaving a water source.
+fn extinguished(block: Block) -> Option<Block> {
+    if block == Block::Fire {
+        return Some(Block::Air);
+    }
+    if let Some((id, true)) = block.cake_candle() {
+        return Block::candle_cake(id, false);
+    }
+    let (count, true) = block.candle()? else {
+        return None;
+    };
+    block.with_candles(count, false, false)
+}
+
 fn payload(s: Stack) -> bool {
     crate::alchemy::projectile_body(s).is_some()
 }

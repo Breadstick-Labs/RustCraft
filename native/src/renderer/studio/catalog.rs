@@ -106,7 +106,7 @@ impl Tiles {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4199)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4216)
                         || crate::textures::earth::selector(b).is_some()
                         || b.coral().is_some()
                         || b.is_copper_addition()
@@ -123,6 +123,7 @@ impl Tiles {
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
                     b if b.is_meadow() => "textures::meadow",
+                    b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
                     b if matches!(b.launch_id(), 4111..=4121) => "textures::prism",
@@ -1413,6 +1414,9 @@ mod tests {
                     "{block:?}"
                 );
                 assert_eq!(tiles.procedural, Some("textures::resources"));
+            } else if block.candle().is_some() {
+                assert_eq!(tiles.terrain, Some([150, 151, 151]));
+                assert_eq!(tiles.procedural, Some("textures::candles"));
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));
