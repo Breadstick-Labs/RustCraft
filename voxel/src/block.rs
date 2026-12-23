@@ -3246,7 +3246,15 @@ with_boards! {{
         WarmRuinSand3East, WarmRuinSand3South, WarmRuinSand3West
     ],
     // Keep the original one-to-five slice counts at their saved indices.
-    CakeSix = Cake => [];
+    CakeSix = Cake => [],
+    ColdRuinGravel = SuspiciousGravel => [
+        ColdRuinGravel1Up, ColdRuinGravel1Down, ColdRuinGravel1North,
+        ColdRuinGravel1East, ColdRuinGravel1South, ColdRuinGravel1West,
+        ColdRuinGravel2Up, ColdRuinGravel2Down, ColdRuinGravel2North,
+        ColdRuinGravel2East, ColdRuinGravel2South, ColdRuinGravel2West,
+        ColdRuinGravel3Up, ColdRuinGravel3Down, ColdRuinGravel3North,
+        ColdRuinGravel3East, ColdRuinGravel3South, ColdRuinGravel3West
+    ];
 }
 
 impl Block {

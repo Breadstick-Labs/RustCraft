@@ -193,8 +193,86 @@ fn warm_ruin_sand_is_limited_to_the_source_piece_across_seams() {
 }
 
 #[test]
-fn warm_ruin_sand_matches_studio_and_leaves_cold_sites_and_seabed_alone() {
-    for kind in [WarmOceanRuins, ColdOceanRuins] {
+fn cold_ruin_gravel_uses_the_whole_source_piece_across_seams() {
+    use crate::structures::view::isolated;
+    use std::collections::BTreeSet;
+
+    let mut levels = [0; 5];
+    let mut selected = [0; 5];
+    let mut columns = BTreeSet::new();
+    for (material, name) in ["brick", "mossy", "cracked"].into_iter().enumerate() {
+        for style in 0..12u64 {
+            let large = style < 4;
+            let index = if large { style } else { style - 4 };
+            for turn in 0..4u64 {
+                let v = turn.rotate_right(2) | index;
+                let target = if large { 0 } else { 5 };
+                let v = v + (((10 + target - (v >> 10) % 10) % 10) << 10);
+                let v = v + (((3 + material as u64 - (v >> 4) % 3) % 3) << 4);
+                let site = Site {
+                    generator: Generator::Trials,
+                    kind: ColdOceanRuins,
+                    origin: [0, SEA_LEVEL - 14, 0],
+                    variant: v.rotate_left(2),
+                };
+
+                // Independently project the source gravel onto the four-column
+                // seam. The second small stamp faces back toward the first.
+                let mut source = BTreeSet::new();
+                for j in 0..if large { 1 } else { 2 } {
+                    let piece = if large {
+                        format!("big_{name}_{}", [1, 2, 3, 8][index as usize])
+                    } else {
+                        format!("{name}_{}", 1 + (index + 3 * j) % 8)
+                    };
+                    let piece = templates::get(&format!("underwater_ruin/{piece}")).unwrap();
+                    let [w, _, d] = piece.size();
+                    piece.source(v, |[x, y, z], state, _| {
+                        assert!(!state.starts_with("minecraft:suspicious_"));
+                        if state != "minecraft:gravel" {
+                            return;
+                        }
+                        // Count each of the 36 source templates once.
+                        if turn == 0 && j == 0 {
+                            levels[y as usize] += 1;
+                        }
+                        let (mut x, mut z) = (x - w / 2, z - d / 2);
+                        if !large {
+                            (x, z) = if j == 0 { (x - 5, z) } else { (5 - x, -z) };
+                        }
+                        for _ in 0..turn {
+                            (x, z) = (-z, x);
+                        }
+                        source.insert([x, y, z]);
+                    });
+                }
+
+                let mut picks = [0; 2];
+                for (p @ [x, y, z], block) in isolated(site).blocks {
+                    assert!(!block.is_warm_ruin_sand());
+                    if block == ColdRuinGravel {
+                        assert!(source.remove(&p), "{name} {style} {turn} {p:?}");
+                        selected[y as usize] += 1;
+                        columns.insert(ChunkPos::at(x, z));
+                        let side = [x, z, -x, -z][turn as usize];
+                        picks[usize::from(!large && side > 0)] += 1;
+                    }
+                }
+                assert_eq!(picks, if large { [5, 0] } else { [5, 5] });
+            }
+        }
+    }
+    assert_eq!(levels, [2963, 359, 65, 2, 1]);
+    assert_eq!(selected, [1068, 116, 14, 2, 0]);
+    assert_eq!(columns.len(), 4);
+}
+
+#[test]
+fn ruin_brushables_match_studio_and_leave_the_prepared_seabed_alone() {
+    for (kind, host, replacement) in [
+        (WarmOceanRuins, Sand, WarmRuinSand),
+        (ColdOceanRuins, Gravel, ColdRuinGravel),
+    ] {
         let p = preview(kind);
         let [a, b, c] = p.origin;
         let mut world = World::with_generator(p.seed, Generator::Trials);
@@ -205,9 +283,8 @@ fn warm_ruin_sand_matches_studio_and_leaves_cold_sites_and_seabed_alone() {
                 for y in b - 3..=b + 15 {
                     let old = previous.get(x, y, z);
                     let block = world.get(x, y, z);
-                    if block == WarmRuinSand {
-                        assert_eq!(kind, WarmOceanRuins);
-                        assert_eq!(old, Sand);
+                    if block == replacement {
+                        assert_eq!(old, host);
                         assert!(p.blocks.contains(&([x - a, y - b, z - c], block)));
                         count += 1;
                     } else {
@@ -220,11 +297,26 @@ fn warm_ruin_sand_matches_studio_and_leaves_cold_sites_and_seabed_alone() {
             count,
             p.blocks
                 .iter()
-                .filter(|(_, block)| *block == WarmRuinSand)
+                .filter(|(_, block)| *block == replacement)
                 .count()
         );
-        assert_eq!(count > 0, kind == WarmOceanRuins);
+        assert!(matches!(count, 5 | 10));
     }
+}
+
+#[test]
+fn cold_ruin_gravel_keeps_progress_and_respects_player_replacement_on_reload() {
+    let mut world = World::with_generator(3_905_553, Generator::Trials);
+    assert_eq!(world.get(-902, 52, 1372), ColdRuinGravel);
+    assert_eq!(world.get(-905, 52, 1365), ColdRuinGravel);
+    let partial = ColdRuinGravel.with_dust(2, [1, 0, 0]).unwrap();
+    assert!(world.set(-902, 52, 1372, partial));
+    assert!(world.set(-905, 52, 1365, SuspiciousGravel));
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut restored = World::from_bytes(&bytes).unwrap();
+    assert_eq!(restored.get(-902, 52, 1372), ColdRuinGravel2East);
+    assert_eq!(restored.get(-905, 52, 1365), SuspiciousGravel);
 }
 
 #[test]
