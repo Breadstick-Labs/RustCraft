@@ -323,7 +323,7 @@ fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
         ),
         (
             [104, -36, 200],
-            Block::TrialBreezeSpawner,
+            Block::TrialBreezeSpawner.trial_pose(false, 1),
             "game-trial.png",
             "game-trial-control.png",
         ),

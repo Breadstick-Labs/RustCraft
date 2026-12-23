@@ -302,7 +302,7 @@ fn configured_cages_are_scoped_to_new_worlds_and_their_canonical_sites() {
         let cages: Vec<_> = sample
             .blocks
             .iter()
-            .filter(|(_, b)| b.launch_id() == 52)
+            .filter(|(_, b)| matches!(b.launch_id(), 52 | 4318))
             .collect();
         let count = match kind {
             MonsterRoom | Mineshaft | Stronghold | WoodlandMansion | NetherFortress
@@ -312,7 +312,13 @@ fn configured_cages_are_scoped_to_new_worlds_and_their_canonical_sites() {
         };
         assert_eq!(cages.len(), count, "{kind:?}");
         for &(local, block) in cages {
-            assert!(block.configured_spawner(), "{kind:?} {block:?}");
+            if kind == TrialChambers {
+                let (selector, ominous, phase) = block.trial_state().unwrap();
+                assert!(selector.trial_spawner());
+                assert_eq!((ominous, phase), (false, 1));
+            } else {
+                assert!(block.configured_spawner(), "{kind:?} {block:?}");
+            }
             let old = if kind.generator().is_nether() {
                 Generator::NaturalNether
             } else {
@@ -321,7 +327,11 @@ fn configured_cages_are_scoped_to_new_worlds_and_their_canonical_sites() {
             let mut saved = World::with_generator(sample.seed, old);
             let [x, y, z] = std::array::from_fn(|i| sample.origin[i] + local[i]);
             let original = saved.get(x, y, z);
-            assert!(!original.configured_spawner(), "{kind:?} {original:?}");
+            assert!(!original.indexed_device(), "{kind:?} {original:?}");
+            if let Some((selector, _, _)) = block.trial_state() {
+                let mut tall = World::with_generator(sample.seed, Generator::Tall);
+                assert_eq!(tall.get(x, y, z), selector);
+            }
             if !matches!(kind, WoodlandMansion | TrialChambers) {
                 assert_eq!(original, Spawner, "{kind:?}");
             }

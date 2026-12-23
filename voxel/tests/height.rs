@@ -34,20 +34,26 @@ fn walking_in_deep_rooms_only_resets_below_the_world() {
 
 #[test]
 fn players_can_walk_up_to_a_generated_breeze_below_zero() {
-    let mut world = World::new(3905553);
-    let mut player = rustcraft_voxel::player::Player::in_world(&world);
-    player.relocate([104.5, -36., 197.5]);
-    player.yaw = std::f32::consts::PI;
-    for _ in 0..5 {
-        player.step(&mut world, glam::Vec2::Y, false, 0.05);
+    let cage = Block::TrialBreezeSpawner;
+    for (generator, expected) in [
+        (Generator::Tall, cage),
+        (Generator::CopperVeins, cage.trial_pose(false, 1)),
+    ] {
+        let mut world = World::with_generator(3905553, generator);
+        let mut player = rustcraft_voxel::player::Player::in_world(&world);
+        player.relocate([104.5, -36., 197.5]);
+        player.yaw = std::f32::consts::PI;
+        for _ in 0..5 {
+            player.step(&mut world, glam::Vec2::Y, false, 0.05);
+        }
+        assert_eq!(player.feet[1], -36.);
+        assert!((198.5..199.).contains(&player.feet[2]));
+        assert!(
+            world
+                .spawners_near(player.feet)
+                .any(|p| p == ([104, -36, 200], expected))
+        );
     }
-    assert_eq!(player.feet[1], -36.);
-    assert!((198.5..199.).contains(&player.feet[2]));
-    assert!(
-        world
-            .spawners_near(player.feet)
-            .any(|p| p == ([104, -36, 200], Block::TrialBreezeSpawner))
-    );
 }
 
 #[test]

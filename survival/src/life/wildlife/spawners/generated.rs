@@ -27,7 +27,11 @@ fn structure_eggs_survive_streaming_and_respect_replacements() {
         let g = kind.generator();
         let mut w = World::with_generator(view.seed, g);
         let mut count = 0;
-        for (local, b) in view.blocks.into_iter().filter(|(_, b)| b.launch_id() == 52) {
+        for (local, b) in view
+            .blocks
+            .into_iter()
+            .filter(|(_, b)| matches!(b.launch_id(), 52 | 4318))
+        {
             let p @ [x, y, z] = std::array::from_fn(|i| view.origin[i] + local[i]);
             let pos = ChunkPos::at(x, z);
             let egg = crate::eggs::configured(b).unwrap();
@@ -43,7 +47,8 @@ fn structure_eggs_survive_streaming_and_respect_replacements() {
                 NetherFortress => egg.kind == Creature::Blaze,
                 WoodlandMansion => egg.kind == Creature::Spider,
                 BastionRemnant => egg.kind == Creature::MagmaCube,
-                TrialChambers => b.trial_spawner(),
+                TrialChambers =>
+                    b.trial_state() == Some((egg.spawner, false, 1)) && egg.spawner.trial_spawner(),
                 _ => false,
             });
             w.install(pos, g.column(view.seed, pos));
@@ -88,7 +93,14 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
         TrialChambers,
     ] {
         let view = preview(kind);
-        let mut w = World::with_generator(view.seed, kind.generator());
+        // Tall uses the pre-wave chamber clock. Exercise that timer through
+        // reload as well as the current generator's ordinary cages.
+        let g = if kind == TrialChambers {
+            rustcraft_voxel::Generator::Tall
+        } else {
+            kind.generator()
+        };
+        let mut w = World::with_generator(view.seed, g);
         // Skip the initial regional population pass to isolate cage activity.
         let mut life = Life {
             time: 2,
@@ -98,6 +110,7 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
         for (local, b) in view
             .blocks
             .into_iter()
+            .map(|(p, b)| (p, b.trial_state().map_or(b, |(selector, _, _)| selector)))
             .filter(|(_, b)| b.configured_spawner())
         {
             let p @ [x, y, z] = std::array::from_fn(|i| view.origin[i] + local[i]);
@@ -148,6 +161,38 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
 }
 
 #[test]
+fn deep_chamber_starts_a_trial_and_preserves_its_breeze_after_reload() {
+    let mut w = World::new(3905553);
+    let mut life = Life {
+        time: 2,
+        ..Default::default()
+    };
+    let p = [104, -36, 200];
+    let feet = [104.5, -36., 198.5];
+    let cage = Block::TrialBreezeSpawner;
+    assert_eq!(w.get(104, -36, 200), cage.trial_pose(false, 1));
+    life.tick(&mut w, &[feet]);
+    assert_eq!(occupants(&w, p), [cage.trial_pose(false, 2)]);
+    assert!(!life.spawner_ticks.contains_key(&p));
+    let mut data = vec![];
+    w.snapshot().write_to(&mut data).unwrap();
+    let mut w = World::from_bytes(&data).unwrap();
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(w.get(104, -36, 200), cage.trial_pose(false, 2));
+    for _ in 0..100 {
+        life.tick(&mut w, &[feet]);
+        if life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Creature(Creature::Breeze)))
+        {
+            return;
+        }
+    }
+    panic!("no Breeze spawned after the saved trial resumed");
+}
+
+#[test]
 fn all_trial_pieces_hatch_their_configured_species() {
     let mut total = 0;
     for piece in rustcraft_voxel::templates::catalog() {
@@ -155,9 +200,9 @@ fn all_trial_pieces_hatch_their_configured_species() {
             continue;
         }
         piece.visit(0, 0, |_, b| {
-            if b.launch_id() != 52 {
+            let Some((selector, false, 1)) = b.trial_state() else {
                 return;
-            }
+            };
             total += 1;
             let egg = crate::eggs::configured(b).unwrap();
             let mob = hatch::hatchling(egg, [0.; 3], 0);
@@ -174,7 +219,7 @@ fn all_trial_pieces_hatch_their_configured_species() {
             if mob.kind == Creature::Zombie {
                 assert_eq!(mob.young, species == "baby_zombie");
             }
-            assert_eq!(egg.spawner, b);
+            assert_eq!(egg.spawner, selector);
             assert!(mob.kind.monster());
         });
     }
