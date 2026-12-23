@@ -18,6 +18,7 @@ use rustcraft_survival::{
     labels::{durability, name},
     life::{Command, Explorer, Station},
 };
+use rustcraft_voxel::Block;
 
 fn side(ctx: &egui::Context) -> f32 {
     // Leave room for equipment, three bag rows and the belt in a short window.
@@ -577,7 +578,7 @@ pub fn hud(
     active: &mut usize,
     palette: &mut Palette,
     wardrobe: &crate::skin::Wardrobe,
-    furnace: Option<&Furnace>,
+    furnace: Option<(Block, &Furnace)>,
     chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
     // The local palette survives a change of server. Never reuse indices,

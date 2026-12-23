@@ -208,6 +208,9 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
             _ => 0,
         };
     }
+    if axis == 1 && !positive && matches!(block.launch_id(), 4294 | 4295) {
+        return 3;
+    }
     if axis == 1 {
         return if positive { 1 } else { 2 };
     }
@@ -317,6 +320,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     }
     if matches!(block.launch_id(), 4288..=4290) {
         return pack_tile(crate::textures::village::selector(block, face));
+    }
+    if matches!(block.launch_id(), 4294 | 4295) {
+        return pack_tile(crate::textures::kilns::selector(block, face));
     }
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
@@ -450,6 +456,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if matches!(block.launch_id(), 4288..=4290) {
         return crate::textures::village::source(block.launch_id(), face);
+    }
+    if matches!(block.launch_id(), 4294 | 4295) {
+        return crate::textures::kilns::source(block, face);
     }
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
@@ -674,6 +683,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         },
         b if matches!(b.launch_id(), 4291..=4293) => {
             crate::textures::crafts::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if matches!(b.launch_id(), 4294 | 4295) => {
+            crate::textures::kilns::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if b.is_straw_bed() => crate::textures::straw::pigment().map(|v| f32::from(v) / 255.),
         b if b.copper_bulb().is_some() => {
@@ -2427,6 +2439,56 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(decorated.len(), 1, "{b:?}");
             assert!(decorated[0].iter().all(|v| v.pos[2] > 0.), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn kilns_keep_one_animated_front_and_three_plain_walls() {
+        use crate::textures::kilns::FIRST;
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        for (base, row) in [(Block::BlastFurnace, FIRST), (Block::Smoker, FIRST + 16)] {
+            for look in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+                for lit in [false, true] {
+                    let block = base.facing(look.to_array()).furnace_state(lit);
+                    world.set(-512, 124, 512, block);
+                    let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+                    assert_eq!(mesh.len(), 24);
+                    for quad in mesh.as_chunks::<4>().0 {
+                        let [a, b, c, _] = quad.map(|v| Vec3::from(v.position()));
+                        let normal = (b - a).cross(c - a);
+                        let expected = if normal == -look {
+                            if lit { 4 } else { 0 }
+                        } else if normal == Vec3::Y {
+                            1
+                        } else if normal == -Vec3::Y {
+                            3
+                        } else {
+                            2
+                        };
+                        let m = quad[0].material;
+                        assert_eq!(
+                            u32::from((m & 511) | ((m >> 3) & 3584)),
+                            row + expected,
+                            "{block:?} {normal:?}"
+                        );
+                    }
+                }
+            }
+            let mut model = Vec::new();
+            crate::avatars::miniature(
+                &mut model,
+                [0.; 3],
+                0.,
+                rustcraft_survival::Stack::one(base.launch_id()),
+            );
+            let mut fronts = model
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .filter(|f| tile_index(f[0].tile) == row);
+            assert!(fronts.next().unwrap().iter().all(|v| v.pos[2] > 0.));
+            assert!(fronts.next().is_none());
         }
     }
 

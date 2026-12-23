@@ -202,7 +202,7 @@ pub(super) fn panel(
     actor: &Explorer,
     wardrobe: &crate::skin::Wardrobe,
     active: usize,
-    furnace: Option<&Furnace>,
+    furnace: Option<(Block, &Furnace)>,
     chest: Option<&[Option<Stack>]>,
     panel: &mut Panel,
 ) -> Option<Command> {
@@ -222,7 +222,11 @@ pub(super) fn panel(
         Station::Loom(_) => "Loom",
         Station::Cartography(..) => "Cartography Table",
         Station::Stonecutter(_) => "Stonecutter",
-        Station::Furnace(_) => "Furnace",
+        Station::Furnace(_) => match furnace.map(|(block, _)| block.launch_id()) {
+            Some(4294) => "Blast Furnace",
+            Some(4295) => "Smoker",
+            _ => "Furnace",
+        },
         _ => unreachable!(),
     };
     let size = ctx.screen_rect().size();
@@ -402,7 +406,7 @@ pub(super) fn panel(
                                 }
                             });
                         }
-                    } else if let Some(f) = furnace {
+                    } else if let Some((block, f)) = furnace {
                         ui.horizontal(|ui| {
                             let compact = ui.available_width() < 280.;
                             ui.spacing_mut().item_spacing.x = if compact { 6. } else { 12. };
@@ -420,7 +424,7 @@ pub(super) fn panel(
                                     grid_button(ui, v, slot, false, &mut actions);
                                 });
                             }
-                            station::smelting(ui, f);
+                            station::smelting(ui, block, f);
                         });
                     } else if matches!(actor.station, Station::Pack) {
                         equipment(

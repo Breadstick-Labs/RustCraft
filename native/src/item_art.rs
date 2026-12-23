@@ -176,6 +176,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4278..=4283 => crate::textures::ocean::pigment(id),
         4173 => crate::textures::straw::pigment(),
         4291..=4293 => crate::textures::crafts::pigment(id),
+        4294 | 4295 => crate::textures::kilns::pigment(id),
         4174..=4177 | 4179..=4186 => crate::textures::fixtures::pigment(id),
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         35 | 147 | 148 | 171 => crate::terrain::FLEECE[meta as usize & 15],
@@ -765,7 +766,11 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
         block.barrel_pose(2, false)
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
-    } else if block.bee_home() || block.launch_id() == 4256 || block.loom_turn().is_some() {
+    } else if block.bee_home()
+        || block.launch_id() == 4256
+        || block.loom_turn().is_some()
+        || matches!(block.launch_id(), 4294 | 4295)
+    {
         block.facing([0., 0., -1.])
     } else {
         block
@@ -2289,6 +2294,33 @@ fn craft_station_inventory_and_wardrobe_preserve_each_face() {
                         assert_eq!(
                             icon_pixel(&icons, address as u32, x, y),
                             sheet[(origin + x, y)]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn kilns_bake_each_visible_face_from_its_own_row_in_both_looks() {
+    use crate::textures::{Look, kilns};
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let sheet = kilns::sheet(&pack);
+        for (base, y0) in [(Block::BlastFurnace, 0), (Block::Smoker, 16)] {
+            let block = item_pose(base);
+            assert!(visible[block as usize]);
+            for face in 0..3 {
+                let tile = icon_tile(block, face) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, tile, x, y),
+                            sheet[(face as u32 * 16 + x, y0 + y)],
+                            "{look:?} {block:?} face {face}"
                         );
                     }
                 }

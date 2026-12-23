@@ -27,6 +27,7 @@ mod grove;
 pub(crate) mod hearth;
 pub(crate) mod hopper;
 pub(crate) mod joinery;
+pub(crate) mod kilns;
 mod look;
 pub(crate) mod lush;
 pub(crate) mod masonry;

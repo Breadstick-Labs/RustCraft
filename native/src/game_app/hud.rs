@@ -292,10 +292,19 @@ impl Desktop {
             } else {
                 None
             });
-        let furnace = if self.online.playing {
-            self.remote.furnace.as_ref()
-        } else if let Station::Furnace(p) = self.explorer.station {
-            self.life.furnace_at(p)
+        let furnace = if let Station::Furnace(p) = self.explorer.station {
+            // Local saves and peers share a furnace payload. Its recipe set
+            // and timing belong to the block at the open station.
+            let state = if self.online.playing {
+                self.remote.furnace.as_ref()
+            } else {
+                self.life.furnace_at(p)
+            };
+            self.world
+                .loaded_block(p)
+                .or_else(|| self.world.edited_block(p))
+                .filter(|b| b.is_furnace())
+                .zip(state)
         } else {
             None
         };

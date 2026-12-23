@@ -54,7 +54,7 @@ fn meter(progress: f32) -> egui::ProgressBar {
     }
 }
 
-fn furnace_status(f: &Furnace) -> &'static str {
+fn furnace_status(block: Block, f: &Furnace) -> &'static str {
     let Some(input) = f.input else {
         return if f.output.is_some() {
             "Take result"
@@ -62,12 +62,16 @@ fn furnace_status(f: &Furnace) -> &'static str {
             "Add input"
         };
     };
-    if Furnace::result_for(input).is_none() {
+    if Furnace::result_at(block, input).is_none() {
         "No recipe"
-    } else if f.product().is_none() {
+    } else if f.product_at(block).is_none() {
         "Take result"
     } else if f.cook_ticks > 0 && f.burn_left > 0 {
-        "Smelting"
+        match block.launch_id() {
+            4294 => "Blasting",
+            4295 => "Smoking",
+            _ => "Smelting",
+        }
     } else if f.burn_left > 0 || f.fuel.is_some_and(|s| s.fuel_ticks() > 0) {
         "Ready"
     } else if f.fuel.is_some() {
@@ -77,13 +81,17 @@ fn furnace_status(f: &Furnace) -> &'static str {
     }
 }
 
-pub(super) fn smelting(ui: &mut egui::Ui, f: &Furnace) {
+fn cook_progress(block: Block, f: &Furnace) -> f32 {
+    f32::from(f.cook_ticks) / f32::from(Furnace::cook_time(block))
+}
+
+pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace) {
     let width = ui.available_width().min(110.);
     ui.vertical(|ui| {
         ui.add(
-            meter(f32::from(f.cook_ticks) / 200.)
+            meter(cook_progress(block, f))
                 .desired_width(width)
-                .text(egui::RichText::new(furnace_status(f)).size(14.)),
+                .text(egui::RichText::new(furnace_status(block, f)).size(14.)),
         );
         ui.label(egui::RichText::new(format!("Fuel {}s", f.burn_left.div_ceil(20))).size(14.));
     });
@@ -152,29 +160,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kilns_use_the_open_stations_recipes_and_duration() {
+        for (block, wrong, input, label) in [
+            (Block::LitBlastFurnaceEast, Block::Smoker, 256, "Blasting"),
+            (Block::LitSmokerWest, Block::BlastFurnace, 365, "Smoking"),
+        ] {
+            let mut f = Furnace {
+                input: Some(Stack::one(input)),
+                fuel: Some(Stack::one(263)),
+                ..Default::default()
+            };
+            assert_eq!(furnace_status(wrong, &f), "No recipe");
+            assert_eq!(furnace_status(block, &f), "Ready");
+            for _ in 0..50 {
+                f.tick_at(block);
+            }
+            assert_eq!(furnace_status(block, &f), label);
+            assert_eq!(cook_progress(block, &f), 0.5);
+            assert_eq!(cook_progress(Block::Furnace, &f), 0.25);
+            f.output = Some(Stack::one(1));
+            assert_eq!(furnace_status(block, &f), "Take result");
+        }
+    }
+
+    #[test]
     fn work_needs_the_right_recipe_space_and_heat() {
         let mut f = Furnace::default();
-        assert_eq!(furnace_status(&f), "Add input");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Add input");
         f.input = Some(Stack::one(265));
-        assert_eq!(furnace_status(&f), "No recipe");
+        assert_eq!(furnace_status(Block::Furnace, &f), "No recipe");
         f.input = Some(Stack::one(15));
-        assert_eq!(furnace_status(&f), "Add fuel");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Add fuel");
         f.fuel = Some(Stack::one(325));
-        assert_eq!(furnace_status(&f), "Swap fuel");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Swap fuel");
         f.fuel = Some(Stack::one(263));
-        assert_eq!(furnace_status(&f), "Ready");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Ready");
         f.tick();
-        assert_eq!(furnace_status(&f), "Smelting");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Smelting");
         for _ in 1..200 {
             f.tick();
         }
-        assert_eq!(furnace_status(&f), "Take result");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Take result");
         f.input = Some(Stack::one(15));
-        assert_eq!(furnace_status(&f), "Ready");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Ready");
         f.output.as_mut().unwrap().count = 64;
-        assert_eq!(furnace_status(&f), "Take result");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Take result");
         f.output = Some(Stack::one(266));
-        assert_eq!(furnace_status(&f), "Take result");
+        assert_eq!(furnace_status(Block::Furnace, &f), "Take result");
 
         let mut b = BrewingStand::default();
         assert_eq!(brew_status(&b, true), "Add a bottle");
@@ -263,7 +295,8 @@ mod tests {
                 Station::Hopper(_) | Station::HopperCart(_) => Some(&chest[..5]),
                 _ => None,
             };
-            let furnace = matches!(actor.station, Station::Furnace(_)).then_some(&furnace);
+            let furnace =
+                matches!(actor.station, Station::Furnace(_)).then_some((Block::Furnace, &furnace));
             for touch in [false, true] {
                 let mut state = Panel {
                     touch,
@@ -582,7 +615,18 @@ mod tests {
                             ..Default::default()
                         },
                         |ctx| {
-                            assert!(panel(ctx, a, &wardrobe, 0, f, None, &mut state).is_none());
+                            assert!(
+                                panel(
+                                    ctx,
+                                    a,
+                                    &wardrobe,
+                                    0,
+                                    f.map(|f| (Block::Furnace, f)),
+                                    None,
+                                    &mut state
+                                )
+                                .is_none()
+                            );
                         },
                     )
                 };

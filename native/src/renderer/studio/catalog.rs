@@ -111,7 +111,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4293)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4295)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -143,6 +143,7 @@ impl Tiles {
                     b if b.is_banner() => "textures::pennants",
                     b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => "textures::power",
                     b if matches!(b.launch_id(), 4291..=4293) => "textures::crafts",
+                    b if matches!(b.launch_id(), 4294 | 4295) => "textures::kilns",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
                     b if matches!(b.launch_id(), 4111..=4121) => "textures::prism",
@@ -208,7 +209,7 @@ impl Tiles {
                 180 | 4253 | 4255 | 4273 | 4274 => Some(["Shoots", "Shoots", "Shoots"]),
                 4254 => Some(["Ribs", "Cap", "Base"]),
                 181 | 238 => Some(["Side", "Top", "Base"]),
-                54 | 61 | 62 | 86 | 91 | 95 | 239..=241 | 4256 => Some(["Front", "Top", "Body"]),
+                54 | 61 | 62 | 86 | 91 | 95 | 239..=241 | 4256 | 4294 | 4295 => Some(["Front", "Top", "Body"]),
                 64 | 71 | 228 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 | 228 => Some(["Lower", "Upper", "Edge"]),
                 229 | 4275 if b.is_open_trapdoor() => Some(["Top", "Base", "Edge"]),
@@ -366,7 +367,7 @@ impl State {
             || self.block.is_campfire()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -551,6 +552,16 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     }
                 } else if matches!(block.launch_id(), 4284..=4287) {
                     sensor_caption(block,&mut caption,&mut search);
+                } else if matches!(block.launch_id(), 4294 | 4295) {
+                    let side = match block.furnace_front().unwrap() {
+                        [0, 0, -1] => "North",
+                        [1, 0, 0] => "East",
+                        [0, 0, 1] => "South",
+                        _ => "West",
+                    };
+                    let heat = if block.is_lit_furnace() { "Lit" } else { "Cold" };
+                    caption.push_str(&format!("  {side} {heat}"));
+                    search.push_str(&format!(" facing {side} {heat}").to_lowercase());
                 } else if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
@@ -1330,6 +1341,15 @@ mod tests {
                 assert_eq!(item_pose(block), Block::LecternSouth);
                 continue;
             }
+            if matches!(block.launch_id(), 4294 | 4295) {
+                let display = item_pose(block);
+                let stack = Stack::one(block.launch_id());
+                let item = entries.iter().find(|e| e.stack == stack).unwrap();
+                assert_eq!(display.furnace_front(), Some([0, 0, 1]));
+                assert_eq!(display.is_lit_furnace(), block.is_lit_furnace());
+                assert_eq!(item.placed(), Some(display.furnace_state(false)));
+                continue;
+            }
             if !block.bee_home() {
                 let expected = if block.loom_turn().is_some() {
                     Block::LoomSouth
@@ -1377,6 +1397,30 @@ mod tests {
                             .iter()
                             .all(|v| (v.pos[axis] - sign * 0.14).abs() < 0.0001)
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn kilns_link_every_facing_and_heat_to_one_item_each() {
+        let entries = items();
+        let rows = states(&entries);
+        for (base, id) in [(Block::BlastFurnace, 4294), (Block::Smoker, 4295)] {
+            for (side, look) in [
+                ("North", [0., 0., 1.]),
+                ("East", [-1., 0., 0.]),
+                ("South", [0., 0., -1.]),
+                ("West", [1., 0., 0.]),
+            ] {
+                for (lit, heat) in [(true, "Lit"), (false, "Cold")] {
+                    let b = base.facing(look).furnace_state(lit);
+                    let row = &rows[b.state_id() as usize];
+                    let item = &entries[row.item.unwrap()];
+                    assert_eq!(item.stack, Stack::one(id));
+                    assert_eq!(row.list_name(&entries), &item.name);
+                    assert!(row.caption.ends_with(&format!("{side} {heat}")));
+                    assert!(row.matches(&format!("facing {side} {heat}").to_lowercase(), &entries));
                 }
             }
         }
@@ -1840,6 +1884,11 @@ mod tests {
                 assert_eq!(tiles.procedural, Some("textures::hopper"));
                 assert_eq!(tiles.terrain, Some([126, 127, 128]));
                 assert_eq!(tiles.roles, Some(["Band", "Rim", "Outlet"]));
+            } else if matches!(block.launch_id(), 4294 | 4295) {
+                assert_eq!(tiles.procedural, Some("textures::kilns"));
+                let front = if block.is_lit_furnace() { 186 } else { 183 };
+                assert_eq!(tiles.terrain, Some([front, 184, 185]));
+                assert_eq!(tiles.roles, Some(["Front", "Top", "Body"]));
             } else if block.launch_id() == 149 {
                 assert_eq!(tiles.procedural, Some("terrain::stonecutter"));
                 assert_eq!(tiles.terrain, Some([126, 3, 15]));
