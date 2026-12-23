@@ -192,9 +192,20 @@ impl Slot {
         }
     }
 
-    fn resume_market(info: &mut Info, world: &World, parked: &BTreeMap<Dimension, World>) {
-        let home = parked.get(&Dimension::Overworld).unwrap_or(world);
-        info.explorer.journey.home_emeralds = home.generator().has_emeralds();
+    fn resume_dimensions(
+        info: &mut Info,
+        world: &World,
+        parked: &BTreeMap<Dimension, World>,
+    ) -> io::Result<()> {
+        let home = rustcraft_net::SlotState::checked_home(
+            info.explorer.journey.dimension,
+            world,
+            parked,
+            &info.other_life,
+        )
+        .map_err(io::Error::other)?;
+        info.explorer.journey.home_emeralds = home.has_emeralds();
+        Ok(())
     }
     /// Only the display name changes. Keep the directory, terrain checkpoint,
     /// and any metadata from newer versions intact.
@@ -341,18 +352,14 @@ impl Slot {
                 World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
             );
         }
-        if info.sharing.is_some()
-            && (Dimension::of(&world) != info.explorer.journey.dimension
-                || parked.contains_key(&info.explorer.journey.dimension)
-                || parked.iter().any(|(dim, other)| {
-                    other.seed() != world.seed() || Dimension::of(other) != *dim
-                }))
-        {
-            return Err(io::Error::other(
-                "Incomplete shared checkpoint. Open the separate backup to recover.",
-            ));
+        if let Err(error) = Self::resume_dimensions(&mut info, &world, &parked) {
+            if info.sharing.is_some() {
+                return Err(io::Error::other(
+                    "Incomplete shared checkpoint. Open the separate backup to recover.",
+                ));
+            }
+            return Err(error);
         }
-        Self::resume_market(&mut info, &world, &parked);
         Ok((
             Self {
                 path,

@@ -4,6 +4,7 @@
 use super::session::{LocalSession, OWNER};
 use super::simulation::Tick;
 use super::*;
+use rustcraft_voxel::Generator;
 use std::mem::swap;
 
 pub struct Embedded {
@@ -26,17 +27,39 @@ pub struct SlotState<'a> {
 }
 
 impl SlotState<'_> {
-    pub fn open(&mut self) -> Result<Embedded> {
-        let home = self
-            .parked
+    /// Both solo loaders and live attachment must agree on the saved home.
+    /// Unvisited dimensions are absent, but each visited one needs terrain and life.
+    pub fn checked_home(
+        active: Dimension,
+        world: &World,
+        parked: &BTreeMap<Dimension, World>,
+        other_life: &BTreeMap<Dimension, Life>,
+    ) -> Result<Generator> {
+        let home = parked
             .get(&Dimension::Overworld)
-            .unwrap_or(self.world)
+            .unwrap_or(world)
             .generator();
-        let mut sim = Simulation::new(self.world.seed(), home, self.explorer.mode)?;
         ensure!(
-            Dimension::of(self.world) == self.explorer.journey.dimension,
-            "Incorrect active dimension"
+            home.is_overworld()
+                && world.generator() == active.generator_for(home)
+                && !parked.contains_key(&active)
+                && parked.keys().eq(other_life.keys())
+                && parked.iter().all(|(&dim, layer)| {
+                    layer.seed() == world.seed() && layer.generator() == dim.generator_for(home)
+                }),
+            "Mismatched dimension in checkpoint"
         );
+        Ok(home)
+    }
+
+    pub fn open(&mut self) -> Result<Embedded> {
+        let home = Self::checked_home(
+            self.explorer.journey.dimension,
+            self.world,
+            self.parked,
+            self.other_life,
+        )?;
+        let mut sim = Simulation::new(self.world.seed(), home, self.explorer.mode)?;
         for (dim, world) in self
             .parked
             .iter()
@@ -168,7 +191,95 @@ impl Embedded {
 mod tests {
     use super::*;
     use rustcraft_survival::{Stack, progress::Mode};
-    use rustcraft_voxel::{Block, Generator};
+    use rustcraft_voxel::Block;
+
+    #[test]
+    fn saved_profiles_follow_the_original_home_even_when_away() -> Result<()> {
+        use Dimension::{End, Nether, Overworld};
+        use rustcraft_voxel::Generator as G;
+
+        for (home, nether, end) in [
+            (G::Launch, G::Nether, G::End),
+            (G::Cages, G::CagesNether, G::NaturalEnd),
+            (G::Tall, G::TallNether, G::TallEnd),
+            (G::CopperVeins, G::NetherOres, G::FurnishedEnd),
+            (
+                G::CopperVeinsWilderness,
+                G::NetherOresWilderness,
+                G::TallEnd,
+            ),
+            (G::Trials, G::NetherOres, G::FurnishedEnd),
+        ] {
+            for active in [Overworld, Nether, End] {
+                let mut layers = BTreeMap::from([
+                    (Overworld, World::with_generator(71, home)),
+                    (Nether, World::with_generator(71, nether)),
+                    (End, World::with_generator(71, end)),
+                ]);
+                let mut slot = SlotState {
+                    player: &mut Player::new(71),
+                    explorer: &mut Explorer::default(),
+                    world: &mut layers.remove(&active).unwrap(),
+                    life: &mut Life::default(),
+                    other_life: &mut layers.keys().map(|&dim| (dim, Life::default())).collect(),
+                    parked: &mut layers,
+                };
+                slot.explorer.journey.dimension = active;
+                let driver = slot.open()?;
+                assert_eq!(
+                    driver.local.simulation.layers[&Overworld].world.generator(),
+                    home
+                );
+                let wrong = if nether == G::NetherOres {
+                    G::NetherOresWilderness
+                } else {
+                    G::NetherOres
+                };
+                if active == Nether {
+                    *slot.world = World::with_generator(71, wrong);
+                } else {
+                    slot.parked.insert(Nether, World::with_generator(71, wrong));
+                }
+                assert!(slot.open().is_err(), "{home:?} with {active:?} active");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_or_mixed_layers_cannot_attach() {
+        use Dimension::{End, Nether, Overworld};
+        let mut slot = SlotState {
+            player: &mut Player::new(71),
+            explorer: &mut Explorer::default(),
+            world: &mut World::with_generator(71, Generator::FurnishedEnd),
+            life: &mut Life::default(),
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        slot.explorer.journey.dimension = End;
+        assert!(slot.open().is_err());
+        slot.parked
+            .insert(Overworld, World::with_generator(71, Generator::Trials));
+        assert!(slot.open().is_err());
+        slot.other_life.insert(Overworld, Life::default());
+        assert!(slot.open().is_ok());
+        *slot.world = World::with_generator(71, Generator::TallEnd);
+        assert!(slot.open().is_err());
+        *slot.world = World::with_generator(71, Generator::FurnishedEnd);
+        slot.other_life.insert(Nether, Life::default());
+        assert!(slot.open().is_err());
+        slot.parked
+            .insert(Nether, World::with_generator(72, Generator::NetherOres));
+        assert!(slot.open().is_err());
+        slot.parked
+            .insert(Nether, World::with_generator(71, Generator::NetherOres));
+        assert!(slot.open().is_ok());
+        slot.parked
+            .insert(End, World::with_generator(71, Generator::FurnishedEnd));
+        slot.other_life.insert(End, Life::default());
+        assert!(slot.open().is_err());
+    }
 
     #[test]
     fn loaded_slot_and_host_match_through_reversals_taps_actions_and_death() -> Result<()> {

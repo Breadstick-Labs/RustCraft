@@ -93,7 +93,7 @@ impl Slot {
             parked.insert(dim, decode(&data)?);
         }
         let world = decode(&terrain)?;
-        Self::resume_market(&mut info, &world, &parked);
+        Self::resume_dimensions(&mut info, &world, &parked)?;
         Ok((Self { path, info, parked }, world))
     }
 

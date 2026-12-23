@@ -200,6 +200,41 @@ mod tests {
     }
 
     #[test]
+    fn private_and_shared_slots_refuse_swapped_same_seed_profiles() -> io::Result<()> {
+        use rustcraft_voxel::Generator;
+        let dir = tempfile::tempdir()?;
+        for shared in [false, true] {
+            let (mut slot, world) = legacy_slot(dir.path())?;
+            if shared {
+                slot.upgrade(&world, 162)?;
+            }
+            let path = slot.path.clone();
+            drop(slot);
+            let index = fs::read(path.join("player.json"))?;
+            let checkpoint = decode(&index[..])?.checkpoint;
+            for (dim, wrong) in [
+                (Dimension::Nether, Generator::NetherOresWilderness),
+                (Dimension::End, Generator::TallEnd),
+            ] {
+                let file = path.join(extra_file(checkpoint, dim));
+                let saved = fs::read(&file)?;
+                World::with_generator(world.seed(), wrong).save(&file)?;
+                let error = Slot::open(path.clone()).err().unwrap();
+                assert!(error.to_string().contains("checkpoint"));
+                assert_eq!(fs::read(path.join("player.json"))?, index);
+                assert_eq!(World::load(&file)?.generator(), wrong);
+                fs::write(&file, saved)?;
+                let (restored, _) = Slot::open(path.clone())?;
+                assert_eq!(
+                    restored.parked[&dim].generator(),
+                    dim.generator_for(world.generator())
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn upgrade_round_trips_three_layers_guests_bans_and_separate_private_backup() -> io::Result<()>
     {
         let dir = tempfile::tempdir()?;
