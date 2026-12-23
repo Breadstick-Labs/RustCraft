@@ -270,11 +270,13 @@ fn charges_apply_once_and_deplete_saturation_before_food_even_across_a_save() {
     v.food = 10;
     v.saturation = 0.5;
     let tick = |v: &mut Vitals| v.tick(Difficulty::Normal, false, false, false, false);
+    // Keep the reviewed sequence and case names together. A large addition
+    // can leave a whole charge pending after the one payment for this tick.
     for (case, amount, food, saturation, left) in [
         ("below", 3.875, 10, 0.5, 3875),
         ("at", 0.125, 10, 0.5, 4000),
-        ("over", 0.125, 10, 0., 125),
-        ("carry", 4., 9, 0., 125),
+        ("over", 4.125, 10, 0., 4125),
+        ("carry", 3.875, 9, 0., 4000),
     ] {
         v.exhaust(amount);
         v = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();
@@ -286,6 +288,26 @@ fn charges_apply_once_and_deplete_saturation_before_food_even_across_a_save() {
             case,
             json!({"food":v.food,"saturation":v.saturation,"balance":balance}),
         );
+    }
+}
+
+#[test]
+fn crossing_the_threshold_by_an_eighth_preserves_the_remainder_on_reload() {
+    use crate::{Difficulty, Vitals};
+    let mut v = Vitals::default();
+    v.food = 10;
+    v.saturation = 0.5;
+    for (amount, food, saturation, left) in [
+        (3.875, 10, 0.5, 3.875),
+        (0.125, 10, 0.5, 4.),
+        (0.125, 10, 0., 0.125),
+        (4., 9, 0., 0.125),
+    ] {
+        v.exhaust(amount);
+        v = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();
+        v.tick(Difficulty::Normal, false, false, false, false);
+        assert_eq!((v.food, v.saturation), (food, saturation));
+        assert_eq!(json!(v)["exhaustion"], left);
     }
 }
 

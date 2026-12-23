@@ -315,7 +315,7 @@ class Energy(TestCase):
         rows = dict(impact=dict(health=18, spent=100), blocked=dict(health=20, spent=0),
                     fall=dict(health=18, spent=0), dig=dict(completed=1, spent=5))
         for name, food, saturation, carry in [("below", 10, 0.5, 3875), ("at", 10, 0.5, 4000),
-                                               ("over", 10, 0, 125), ("carry", 9, 0, 125)]:
+                                               ("over", 10, 0, 4125), ("carry", 9, 0, 4000)]:
             rows[name] = dict(food=food, saturation=saturation, balance=carry)
         cases = dict(energy=rows)
         dynamics.validate_energy(cases)
@@ -323,6 +323,7 @@ class Energy(TestCase):
                                 ("fall", "spent", 300), ("dig", "spent", 25),
                                 ("at", "saturation", 0), ("at", "balance", 0),
                                 ("over", "food", 9), ("over", "saturation", 0.5),
-                                ("carry", "food", 8), ("carry", "balance", 0)]:
+                                ("over", "balance", 125), ("carry", "food", 8),
+                                ("carry", "balance", 125), ("carry", "balance", 0)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 dynamics.validate_energy(cases)

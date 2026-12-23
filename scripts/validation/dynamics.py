@@ -335,8 +335,8 @@ def validate_energy(cases):
         # The saved 4.0 balance is still pending. Only a strict excess
         # spends the half point of saturation, then food on the next charge.
         "at": dict(food=10, saturation=0.5, balance=4000),
-        "over": dict(food=10, saturation=0, balance=125),
-        "carry": dict(food=9, saturation=0, balance=125),
+        "over": dict(food=10, saturation=0, balance=4125),
+        "carry": dict(food=9, saturation=0, balance=4000),
     }
     require("energy", rows.keys(), expected.keys())
     for key, facts in expected.items():
