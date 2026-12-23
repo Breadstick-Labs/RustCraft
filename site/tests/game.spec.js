@@ -26,10 +26,10 @@ test.use({
     // On headless Linux, put the WebGPU canvas and the compositor on the
     // same software backend. Otherwise a game can run behind a blank page.
     args: [
-      '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+      '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
       ...(pin ? ['--ignore-certificate-errors-spki-list=' + pin] : []),
       ...(process.platform === 'linux' ? [
-        '--enable-features=Vulkan,SkiaGraphite', '--enable-skia-graphite',
+        '--use-angle=swiftshader', '--enable-features=Vulkan,SkiaGraphite', '--enable-skia-graphite',
         '--skia-graphite-backend=dawn-vulkan',
       ] : []),
     ],
