@@ -151,12 +151,11 @@ world-local numeric ID. Authenticate by the full key. A colliding key prefix
 or a reused display name must never inherit another player's possessions.
 
 Keep the [wire contract](../multiplayer/src/wire.rs) independent of local
-messages. Retain protocol 24 and its negotiated collection and scene frames
-for unchanged packets, with native agents confined to existing hosts. Run
-the same validation on incoming actions across all adapters. A required new
-field needs a versioned handshake, decoder tests and a clear incompatible
-version error before admission. Never append bytes to existing postcard
-records and assume older clients can read them.
+messages. Discovery and join use the same game revision and palette size.
+Bump the revision whenever the packet layout or the meaning of a state
+changes. Check for a match before consuming a ticket or allocating a player.
+Native compression and text mode preserve the revision. Embedded hosts
+accept graphical guests only. Validate incoming actions across all adapters.
 
 ## Keep one writer
 

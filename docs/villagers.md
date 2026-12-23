@@ -67,4 +67,4 @@ The survivor returns with their regional clothing. Children start growing again.
 
 Select **Zombie Villager Spawn Egg** to hatch one on a surface. Use it on a zombie villager to hatch a child, or on a cage to change what spawns there. A regular Zombie Spawn Egg switches the cage back. Server operators can use `/give Pat 383:27 1`, replacing Pat with the player's name. RustCraft uses `383:27` for this egg, `383:54` for a regular zombie and a pig for bare `383`.
 
-For shared rescues, update both host and players. Older clients that can join a pre-emerald world may show an ordinary zombie and cage. Opening and saving a newer world in an older version can discard cure progress, equipment, cage settings and discounts. Keep a backup before going back.
+For shared rescues, use matching builds on the host and all players’ devices. Opening and saving a newer world in an older version can discard cure progress, equipment, cage settings and discounts. Keep a backup before going back.

@@ -45,4 +45,4 @@ Give each of two nearby, unoccupied tame adults a golden apple or a golden carro
 
 In Creative, **Horse Spawn Egg** places a wild adult on open ground. Use it on an existing horse to add a foal. Use it on a spawner to assign horses to the cage. Give the cage light, grass and plenty of space.
 
-See [Studio actor controls](item-studio.md#inspect-actors) to compare the coats and markings, or [server guidance](server.md) before inviting riders with older clients.
+See [Studio actor controls](item-studio.md#inspect-actors) to compare the coats and markings, or [server guidance](server.md) before inviting riders.

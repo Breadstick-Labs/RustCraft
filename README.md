@@ -72,7 +72,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two clear, level blocks and aim at the mattress to use it. Click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md#keep-and-manage-your-world) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for naturally generated reefs. [Joining a new world](docs/server.md) requires a client with reef support, even with structures off. Builds before 1.4 cannot read Uplands terrain. Builds before 1.5 cannot read saves containing a partly eaten cake or an active Hunger effect.
+**Playing together.** Use the same build for the [server](docs/server.md), game and agents. Two 1.5.0 previews can be incompatible. [Back up your world](docs/server.md#keep-and-manage-your-world) before changing builds. Start a new world to explore the latest terrain and structures.
 
 ## Make a film with RustCraft Studio
 
