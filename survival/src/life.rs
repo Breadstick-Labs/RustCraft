@@ -426,8 +426,6 @@ pub struct Life {
     relics: wildlife::Relics,
     #[serde(default, skip_serializing_if = "shulkers::Shulkers::unused")]
     shulkers: shulkers::Shulkers,
-    #[serde(default, skip_serializing_if = "wildlife::sentries::Sentries::empty")]
-    sentries: wildlife::sentries::Sentries,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -476,7 +474,7 @@ pub struct Life {
     pub(crate) receipts: collection::Receipts,
     // Private, authoritative state. Only Entity snapshots travel on the wire.
     #[serde(default)]
-    brains: std::collections::BTreeMap<u64, wildlife::Brain>,
+    brains: wildlife::Brains,
     #[serde(default)]
     families: wildlife::Families,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1599,7 +1597,7 @@ impl Life {
             if matches!(e.body, Body::ShulkerBullet { .. }) {
                 e.bullet_contact(a, feet, self.rules.difficulty);
                 if e.health == 0 {
-                    self.sentries.discard(e.id);
+                    self.brains.sentries.discard(e.id);
                 }
                 continue;
             }
@@ -1729,7 +1727,9 @@ impl Life {
         i: usize,
     ) -> bool {
         if matches!(self.entities[i].body, Body::ShulkerBullet { .. }) {
-            self.sentries.discard(self.entities.swap_remove(i).id);
+            self.brains
+                .sentries
+                .discard(self.entities.swap_remove(i).id);
             return true;
         }
         let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);

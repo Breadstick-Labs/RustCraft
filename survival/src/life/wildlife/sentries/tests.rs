@@ -51,7 +51,7 @@ fn ship_and_tower_sites_attach_across_columns_in_all_four_turns() {
             residents(&l).count(),
             points.len(),
             "{site:?} {points:?} {:?}",
-            l.sentries
+            l.brains.sentries
         );
         for e in residents(&l) {
             let p = cell(e.at);
@@ -84,7 +84,7 @@ fn edited_and_legacy_sites_never_spawn_in_blocked_cells() {
         w.set(x, y, z, Block::Stone);
         l.tick(&mut w, &[base(CITY)]);
         assert_eq!(at(&mut w, p), Block::Stone);
-        assert!(!l.sentries.occupied.contains(&p));
+        assert!(!l.brains.sentries.occupied.contains(&p));
         assert_eq!(
             residents(&l).count(),
             if g == Generator::FurnishedEnd { 7 } else { 0 }
@@ -114,7 +114,7 @@ fn peaceful_city_can_be_cleared_once_and_yields_real_crafting_material() {
     }
     assert_eq!(residents(&l).count(), 8);
     assert!(residents(&l).all(Entity::closed_shell));
-    assert!(l.sentries.targets.is_empty());
+    assert!(l.brains.sentries.targets.is_empty());
     let aim = aim(base(CITY), [1., 0., 0.]);
     // Select the residents directly but use the normal weapon, recovery,
     // defeat, pickup and crafting paths.
@@ -160,8 +160,13 @@ fn peaceful_city_can_be_cleared_once_and_yields_real_crafting_material() {
     for _ in 0..40 {
         l.tick(&mut w, &[base(CITY)]);
     }
-    assert_eq!(l.sentries.occupied.len(), 8);
+    assert_eq!(l.brains.sentries.occupied.len(), 8);
     assert_eq!(residents(&l).count(), 0);
+    // Once the city is empty, even an old reader that recognizes every
+    // remaining entity must reject the protected spawn history.
+    let saved = serde_json::to_value(&l).unwrap();
+    assert_eq!(saved["brains"][0], "wildlife_v1");
+    assert!(serde_json::from_value::<BTreeMap<u64, Brain>>(saved["brains"].clone()).is_err());
 }
 
 #[test]
@@ -249,7 +254,7 @@ fn guided_projectile_persists_tracks_and_hits_once_on_each_difficulty() {
         for _ in 0..21 {
             l.tick(&mut w, &[TARGET]);
         }
-        assert_eq!(l.sentries.targets.len(), 1);
+        assert_eq!(l.brains.sentries.targets.len(), 1);
         let mut l = reload(l);
         let mut actor = Explorer::default();
         let moved = [5.5, 198., 2.5];
@@ -287,26 +292,26 @@ fn bullets_can_be_intercepted_blocked_by_cover_or_resisted() {
         .creature_target(above(TARGET, 1.5), aim.direction, 4.)
         .unwrap();
     assert!(l.attack(&mut w, aim, 0, &mut Explorer::default(), i));
-    assert!(l.sentries.targets.is_empty());
+    assert!(l.brains.sentries.targets.is_empty());
     assert_eq!(l.entities.len(), 1);
 
     l.launch_bullet(shot, target);
     l.throw_item([4., 199.5, 0.5], aim.direction, 262, Some(99));
     l.tick(&mut w, &[TARGET]);
-    assert!(l.sentries.targets.is_empty());
+    assert!(l.brains.sentries.targets.is_empty());
 
     w.set(4, 199, 0, Block::Stone);
     l.launch_bullet(shot, target);
     for _ in 0..5 {
         l.tick(&mut w, &[TARGET]);
     }
-    assert!(l.sentries.targets.is_empty());
+    assert!(l.brains.sentries.targets.is_empty());
     // Close the line of sight below the impact as well.
     w.set(4, 198, 0, Block::Stone);
     for _ in 0..30 {
         l.tick(&mut w, &[TARGET]);
     }
-    assert!(l.sentries.targets.is_empty());
+    assert!(l.brains.sentries.targets.is_empty());
     assert!(l.entities[0].closed_shell());
 
     let mut actor = Explorer::default();
@@ -411,7 +416,7 @@ fn a_saved_projectile_tracks_only_its_owner_target_and_falls_if_they_leave() {
     l.launch_bullet(shot, target);
     // Retain the original numeric target map until the lock is lost.
     assert_eq!(
-        serde_json::to_value(&l.sentries).unwrap(),
+        serde_json::to_value(&l.brains.sentries).unwrap(),
         serde_json::json!({
             "occupied": [], "targets": {"2": 11}
         })
@@ -424,14 +429,14 @@ fn a_saved_projectile_tracks_only_its_owner_target_and_falls_if_they_leave() {
     assert_eq!(l.entities[1].at[0], moved[0]);
     assert!(l.entities[1].at[1] < moved[1]);
     let falling = l.entities[1].at;
-    assert!(l.sentries.targets.is_empty());
+    assert!(l.brains.sentries.targets.is_empty());
     let mut l = reload(l);
     l.shulker_bullets(&mut w, &[target, other]);
     assert_eq!(l.entities[1].at, above(falling, -0.2));
-    assert!(l.sentries.falling.contains(&l.entities[1].id));
+    assert!(l.brains.sentries.falling.contains(&l.entities[1].id));
     l.rules.difficulty = Difficulty::Peaceful;
     l.tick(&mut w, &[TARGET]);
-    assert!(l.sentries.empty());
+    assert!(l.brains.sentries.empty());
     assert_eq!(l.entities.len(), 1);
 }
 
@@ -440,7 +445,7 @@ fn a_missing_flight_ledger_cannot_leave_a_bullet_suspended() {
     let (mut l, mut w) = guard();
     l.launch_bullet([3.5, 199.5, 0.5], Observer::at(TARGET));
     let mut save = serde_json::to_value(l).unwrap();
-    assert!(save.as_object_mut().unwrap().remove("sentries").is_some());
+    assert!(save.as_object_mut().unwrap().remove("brains").is_some());
     let mut l: Life = serde_json::from_value(save).unwrap();
     l.tick(&mut w, &[TARGET]);
     assert_eq!(l.entities.len(), 1);
@@ -465,8 +470,8 @@ fn either_lava_state_destroys_a_bullet_but_water_does_not() {
             survives,
             "{block:?}"
         );
-        assert_eq!(l.sentries.targets.contains_key(&shot), survives);
-        assert!(l.sentries.falling.is_empty());
+        assert_eq!(l.brains.sentries.targets.contains_key(&shot), survives);
+        assert!(l.brains.sentries.falling.is_empty());
     }
 }
 
