@@ -282,7 +282,7 @@ impl RunningHost {
             loop {
                 tokio::select! {
                     _ = stopping.changed() => break,
-                    _ = timer.tick() => {
+                    _scheduled = timer.tick() => {
                         #[cfg(test)]
                         let started = std::time::Instant::now();
                         let mut state = state.write().await;
@@ -300,13 +300,21 @@ impl RunningHost {
                                 Err(e) => eprintln!("Autosave failed: {e}"),
                             }
                         }
+                        #[cfg(test)]
+                        let mut capture = None;
                         if (ticks.is_multiple_of(100) || state.save_requested) && saving.is_none() {
                             state.save_requested = false;
+                            #[cfg(test)]
+                            let copying = std::time::Instant::now();
                             let checkpoint = state.realm.checkpoint();
+                            #[cfg(test)]
+                            {
+                                capture = Some(copying.elapsed());
+                            }
                             saving = Some(tokio::task::spawn_blocking(move || checkpoint.write()));
                         }
                         #[cfg(test)]
-                        state.realm.record_tick(started);
+                        state.realm.record_tick(started, _scheduled.into_std(), capture);
                         tick.send_replace(ticks);
                     }
                     Ok((stream, browser)) = async {

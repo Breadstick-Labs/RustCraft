@@ -30,7 +30,7 @@ impl Environment {
         // Never generate columns on a write. A cold, unedited neighbor can
         // only add an unnecessary visit. The final check sees actual water.
         if coral.alive()
-            && !self.drying.scheduled.contains_key(&p)
+            && self.drying.deadline(p).is_none()
             && !hydrated(coral, p, |q| {
                 w.loaded_block(q)
                     .or_else(|| w.edited_block(q))
@@ -80,18 +80,18 @@ mod tests {
             w.set(x, y, z, b);
             let mut env = Environment::default();
             env.expose_coral(&w, 1, P, b.coral().unwrap());
-            let deadline = env.drying.scheduled.get(&P).copied();
+            let deadline = env.drying.deadline(P);
             assert_eq!(deadline.is_some(), !wet);
             for t in [11, 7, 7, 9] {
                 env.recheck_coral(t, P);
             }
-            assert_eq!(env.pending.due.len(), 1);
-            assert_eq!(env.pending.scheduled[&P], 8);
+            assert_eq!(env.pending.live().due.len(), 1);
+            assert_eq!(env.pending.deadline(P).unwrap(), 8);
             let mut restored: Environment =
                 serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
             restored.tick(&mut w, 8, &[PLAYER]);
-            assert!(!restored.pending.scheduled.contains_key(&P));
-            assert_eq!(restored.drying.scheduled.get(&P).copied(), deadline);
+            assert!(restored.pending.deadline(P).is_none());
+            assert_eq!(restored.drying.deadline(P), deadline);
             if let Some(end) = deadline {
                 restored.tick_corals(&mut w, end - 1, &[PLAYER]);
                 assert_eq!(get(&mut w, P), b);
@@ -179,7 +179,7 @@ mod tests {
                     env.drying.schedule(n, P);
                     env.tick_corals(&mut w, n - 1, &[PLAYER]);
                     assert_eq!(get(&mut w, P), c.block());
-                    assert_eq!(env.drying.due.len(), 1);
+                    assert_eq!(env.drying.live().due.len(), 1);
                     if rescued {
                         w.set(x, y + 1, z, Block::Water);
                     }
@@ -211,11 +211,11 @@ mod tests {
         let old = serde_json::to_string(&env).unwrap();
         env = serde_json::from_str(&old).unwrap();
         assert!(env.set(&mut w, 2, P, Block::TubeCoralBlock));
-        let due = env.drying.scheduled[&P];
+        let due = env.drying.deadline(P).unwrap();
         assert!(env.set(&mut w, due - 1, P, Block::FireCoralBlock));
-        let fresh = env.drying.scheduled[&P];
+        let fresh = env.drying.deadline(P).unwrap();
         assert!((due + 59..=due + 98).contains(&fresh));
-        assert_eq!(env.drying.due.len(), 1);
+        assert_eq!(env.drying.live().due.len(), 1);
         env.tick_corals(&mut w, due, &[PLAYER]);
         assert_eq!(get(&mut w, P), Block::FireCoralBlock);
         w.unload(ChunkPos::at(x, z));
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(w.loaded_count(), 1);
         assert!(env.set(&mut w, 4, add(P, [1, 0, 0]), Block::Stone));
         env.tick(&mut w, 5, &[PLAYER]);
-        assert!((64..=103).contains(&env.drying.scheduled[&P]));
+        assert!((64..=103).contains(&env.drying.deadline(P).unwrap()));
         let mut incoming = Updates::default();
         incoming.schedule(91, P);
         incoming.schedule(85, P);
@@ -269,7 +269,7 @@ mod tests {
         assert!(life.change(&mut w, plant, Block::TubeCoral));
         assert!(life.change(&mut w, fan, Block::TubeCoralFan));
         assert!(life.change(&mut w, far, Block::BrainCoral));
-        let original = life.environment.drying.scheduled[&far];
+        let original = life.environment.drying.deadline(far).unwrap();
         while life.time < 80 {
             life.tick(&mut w, &[PLAYER]);
         }
@@ -278,9 +278,9 @@ mod tests {
         for p in [plant, fan] {
             assert_eq!(get(&mut w, p), Block::Air);
             assert!(restored.change(&mut w, p, Block::FireCoral));
-            assert!((140..=179).contains(&restored.environment.drying.scheduled[&p]));
+            assert!((140..=179).contains(&restored.environment.drying.deadline(p).unwrap()));
         }
         assert_eq!(get(&mut w, far), Block::BrainCoral);
-        assert_eq!(restored.environment.drying.scheduled[&far], original);
+        assert_eq!(restored.environment.drying.deadline(far).unwrap(), original);
     }
 }

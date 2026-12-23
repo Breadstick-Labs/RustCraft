@@ -45,10 +45,16 @@ impl World {
             self.spawners.set(pos, i, b);
         }
         let dst = Arc::make_mut(Arc::make_mut(&mut self.edits).entry(pos).or_default());
-        let col = self.columns.get_mut(&pos);
-        if let Some(col) = col {
+        // A first view can contain thousands of edits in ascending order.
+        // Build the tree in bulk. Keep arrival order for duplicate indices
+        // and never replace a previously received column with a delta.
+        if dst.is_empty() && edits.len() >= 16 && edits.is_sorted_by(|a, b| a.0 < b.0) {
+            *dst = edits.iter().copied().collect();
+        } else {
+            dst.extend(edits.iter().copied());
+        }
+        if let Some(col) = self.columns.get_mut(&pos) {
             for &(i, b) in edits {
-                dst.insert(i, b);
                 let i = i as usize;
                 col.set_signed(
                     i % WIDTH,
@@ -57,9 +63,49 @@ impl World {
                     b,
                 );
             }
-        } else {
-            dst.extend(edits.iter().copied());
         }
         true
+    }
+}
+
+#[test]
+fn first_overlay_and_later_deltas_agree_with_loaded_and_saved_cells() {
+    let pos = ChunkPos { x: 0, z: 0 };
+    let base = 300 * (WIDTH * WIDTH) as u32;
+    let mut cells = (base..base + 64)
+        .map(|i| (i, Block::Glass))
+        .collect::<Vec<_>>();
+    cells[0].1 = Block::SpiderSpawner;
+    for loaded in [false, true] {
+        let mut w = World::with_generator(17, crate::Generator::Tall);
+        if loaded {
+            w.column(pos);
+        }
+        assert!(w.apply_edits(pos, &cells));
+        assert_eq!(w.loaded(pos).is_some(), loaded);
+        assert!(w.column_edits(pos).eq(cells.iter().copied()));
+        let frozen = w.snapshot();
+        let y = w.min_y() + 300;
+        // A sorted partial update of an existing column must still merge.
+        let mut delta = cells[1..20].to_vec();
+        delta[0].1 = Block::Stone;
+        assert!(w.apply_edits(pos, &delta));
+        assert_eq!(w.column_edit_count(pos), cells.len());
+        assert_eq!(w.edited_block([1, y, 0]), Some(Block::Stone));
+        delta.extend([(base, Block::Stone), (base, Block::Air)]);
+        assert!(w.apply_edits(pos, &delta));
+        assert_eq!(w.column_edit_count(pos), cells.len());
+        assert_eq!(w.get(0, y, 0), Block::Air);
+        assert_eq!(w.get(15, y, 3), Block::Glass);
+        assert_eq!(w.spawners_near([0., y as f32, 0.]).count(), 0);
+        let mut fresh = World::with_generator(17, crate::Generator::Tall);
+        assert!(fresh.apply_edits(pos, &delta));
+        assert_eq!(fresh.edited_block([0, y, 0]), Some(Block::Air));
+        assert_eq!(fresh.column_edit_count(pos), 20);
+        let mut bytes = Vec::new();
+        frozen.write_to(&mut bytes).unwrap();
+        let old = World::from_bytes(&bytes).unwrap();
+        assert!(old.column_edits(pos).eq(cells.iter().copied()));
+        assert_eq!(old.spawners_near([0., y as f32, 0.]).count(), 1);
     }
 }

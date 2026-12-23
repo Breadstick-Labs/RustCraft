@@ -142,6 +142,8 @@ fn clocks_cannot_starve_first_delivery_or_subsequent_distant_edits() -> Result<(
 pub(super) struct Trial {
     build: Build,
     samples: Vec<Duration>,
+    wake_delays: Vec<Duration>,
+    captures: Vec<Duration>,
     first: Option<Instant>,
     wall: Duration,
     // Recipients can finish on different ticks. Hold only copy-on-write
@@ -175,10 +177,17 @@ fn draining_clients_compare_with_their_own_last_tick() -> Result<()> {
             .unwrap()
             .world
             .set(4, 119, 4, block);
-        realm.record_tick(Instant::now());
+        let now = Instant::now();
+        realm.record_tick(
+            now,
+            now - Duration::from_millis(6),
+            Some(Duration::from_millis(2)),
+        );
     }
     let trial = realm.trial.unwrap();
     assert_eq!(trial.samples.len(), 1);
+    assert_eq!(trial.wake_delays, [Duration::from_millis(6)]);
+    assert_eq!(trial.captures, [Duration::from_millis(2)]);
     assert!(trial.terrain_at(start + 1).is_err());
     assert_eq!(trial.terrain_at(start + 2)?.get(4, 119, 4), Block::Glass);
     assert_eq!(trial.terrain_at(start + 3)?.get(4, 119, 4), Block::Stone);
@@ -210,6 +219,8 @@ impl Realm {
         self.trial = Some(Trial {
             build,
             samples: vec![],
+            wake_delays: vec![],
+            captures: vec![],
             first: None,
             wall: Duration::ZERO,
             drain: Default::default(),
@@ -217,10 +228,18 @@ impl Realm {
         self.tick
     }
 
-    pub(crate) fn record_tick(&mut self, started: Instant) {
+    pub(crate) fn record_tick(
+        &mut self,
+        started: Instant,
+        scheduled: Instant,
+        capture: Option<Duration>,
+    ) {
         let Some(t) = &mut self.trial else { return };
         if t.samples.len() < t.build.ticks {
             t.samples.push(started.elapsed());
+            t.wake_delays
+                .push(started.saturating_duration_since(scheduled));
+            t.captures.extend(capture);
             t.wall = started.duration_since(*t.first.get_or_insert(started));
             t.build.observe(
                 self.layers.get_mut(&Dimension::Overworld).unwrap(),
@@ -345,3 +364,11 @@ macro_rules! multiplayer {
 }
 multiplayer!(server_control => Control, server_burst => Burst, server_chain => Chain,
     server_clock => Clock, server_harvest => Harvest, server_spawners => Spawners, server_mixed => Mixed);
+
+// Match the dedicated server's worker count. The clients also share those
+// workers here, so keep this separate from the four-worker comparison suite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-time two-worker multiplayer stress run"]
+async fn server_mixed_two_workers() -> Result<()> {
+    clients::run(Scenario::Mixed).await
+}

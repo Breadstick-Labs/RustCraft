@@ -38,6 +38,31 @@ guest records only. Clients are idle at spawn. Run the dedicated workloads
 below for edits and WebSocket clients. Physical network latency, rendering
 and the desktop save writer need separate measurements.
 
+### Check responsiveness with 64 players
+
+Run a busy mixed world with 32 QUIC and 32 WebSocket clients. This test
+uses the dedicated server’s two Tokio workers for both the host and all
+loopback clients. The standard suite below uses four workers. Record the
+worker count alongside the results, since client terrain processing also
+competes for CPU time here.
+
+```sh
+RUSTCRAFT_STRESS_CLIENTS=64 RUSTCRAFT_STRESS_WEB_CLIENTS=32 \
+RUSTCRAFT_STRESS_SCALE=3 RUSTCRAFT_STRESS_STRICT=1 \
+cargo test --locked --release -p rustcraft-net --lib realm::stress::server_mixed_two_workers -- --ignored --exact --nocapture
+```
+
+Use scale 1 for a lighter workload. Run several times on an idle machine
+and check the exchange times for each transport. The test includes initial
+terrain delivery and autosaves. Measure internet latency separately.
+
+The `STRESS` record separates `wake_delay` (time from the timer deadline
+to the start of the tick) from `tick` (time from requesting the world
+lock through simulation and autosave scheduling). `checkpoint_capture`
+measures the part of a saving tick spent copying world state under the
+lock. It excludes background writes and is null when no checkpoint was
+taken. All three measurements exclude the final terrain drain.
+
 ### Dedicated and in-process server workloads
 
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback ports for QUIC and optional WebSockets. It does not accept a remote target or open an existing save.

@@ -398,6 +398,8 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     let layer = reopened.layers.get_mut(&Dimension::Overworld).unwrap();
     let tps = (ticks - 1) as f64 / trial.wall.as_secs_f64();
     let server = timing(&mut trial.samples);
+    let wake_delay = timing(&mut trial.wake_delays);
+    let capture = (!trial.captures.is_empty()).then(|| timing(&mut trial.captures));
     let mut responses = Responses::default();
     for observer in &observers {
         responses.collect(observer);
@@ -407,6 +409,7 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     let smooth = server.over_50_ms == 0 && responsive && tps >= 19.5 && drain <= 5;
     let result = serde_json::json!({
         "scenario":scenario,"clients":count,"web_clients":players.web,"scale":trial.build.scale,"seed":SEED,"work":trial.build.work,"tick":server,
+        "wake_delay":wake_delay, "checkpoint_capture":capture,
         "tps":(tps*100.).round()/100., "exchange":latency,"smooth":smooth,
         "max_skipped":observers.iter().map(|o| o.skipped).max(),
         "max_drain_ticks":drain,
