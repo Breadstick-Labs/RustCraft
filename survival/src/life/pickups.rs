@@ -240,6 +240,19 @@ impl Motions {
             } else {
                 v[1] = (v[1] - 0.02).max(-0.9);
             }
+        } else if matches!(item.body, Body::Drop(stack) if matches!(stack.id, 514 | 644 | 647 | 4100 | 4103))
+            && matches!(w.medium(item.at), Block::Lava | Block::FlowingLava)
+        {
+            // Fire-resistant debris and its products float in lava. Both
+            // lava blocks occupy a full cell, unlike shallow water.
+            let [x, y, z] = cell(item.at);
+            let draft = (y + 1) as f32 - item.at[1];
+            if draft > BUOY_DRAFT || matches!(w.get(x, y + 1, z), Block::Lava | Block::FlowingLava)
+            {
+                v[1] = (v[1].max(0.) + BUOY_LIFT).min(0.08);
+            } else {
+                v[1] = 0.;
+            }
         } else {
             v[1] = (v[1] - 0.04).max(-0.9);
         }
@@ -276,13 +289,11 @@ impl Motions {
         // two independently fed streams. Flying past ice has no effect.
         let drag = if grounded
             && (v[0] != 0. || v[2] != 0.)
-            && w.get(
-                x.floor() as i32,
-                (y - 0.02).floor() as i32,
-                z.floor() as i32,
-            ) == Block::Ice
+            && let Some(friction) = w
+                .get(x.floor() as i32, y.floor() as i32 - 1, z.floor() as i32)
+                .ice_friction()
         {
-            if contact.is_some() { 0.91 } else { 0.96 }
+            friction - if contact.is_some() { 0.07 } else { 0.02 }
         } else if contact.is_some() {
             0.8
         } else if grounded {
@@ -632,6 +643,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn frost_drop_keeps_more_speed_on_blue_ice_but_none_of_the_bonus_on_bricks() {
+        let mut w = World::new(71);
+        let mut speed = |floor| {
+            w.set(0, 115, 0, floor);
+            let mut life = Life::default();
+            life.drop_stack([0.5, 116., 0.5], Stack::one(4));
+            let item = &mut life.entities[0];
+            life.pickups.toss(item.id, [1., -0.4, 0.], 0);
+            life.pickups.advance(&mut w, item);
+            life.pickups.0[&item.id].velocity[0]
+        };
+        assert_eq!(speed(Block::PackedIceBricks), speed(Block::Stone));
+        assert_eq!(speed(Block::PackedIce), speed(Block::Ice));
+        assert!(speed(Block::PackedIce) > speed(Block::ChiseledPackedIce));
+        assert!(speed(Block::BlueIce) > speed(Block::PackedIce));
+    }
+
     fn pool() -> (World, Life) {
         let mut w = World::new(64);
         // The same clean box the irrigation channel carves, filled with a
@@ -656,6 +685,26 @@ mod tests {
         for _ in 0..ticks {
             drop.age += 1;
             life.pickups.advance(w, drop);
+        }
+    }
+
+    #[test]
+    fn debris_and_refined_netherite_float_in_lava() {
+        let (mut w, mut life) = pool();
+        for y in 110..=111 {
+            w.set(15, y, 0, Block::Lava);
+        }
+        for (index, id) in [4103, 647, 644, 4100, 514, 645].into_iter().enumerate() {
+            life.drop_stack([15.5, 110., 0.5], Stack::one(id));
+            advance_ticks(&mut life, &mut w, index, 100);
+            let drop = &life.entities[index];
+            let y = drop.at[1];
+            if id == 645 {
+                assert_eq!(y, 110.);
+            } else {
+                assert!((111.8..112.).contains(&y), "{id} {y}");
+                assert!(drop.health > 0);
+            }
         }
     }
 

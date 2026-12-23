@@ -37,6 +37,15 @@ impl Machines {
     pub(super) fn transition(&mut self, w: &mut World, p: Cell, id: u16, on: bool, time: u64) {
         let toggle = |high, low| if on { high } else { low };
         let b = match id {
+            4163 => {
+                let mut bulb = read(w, p).copper_bulb().unwrap();
+                if on && !bulb.powered {
+                    bulb.lit = !bulb.lit;
+                    self.emit(time, p, DeviceSound::CopperBulb(bulb.lit));
+                }
+                bulb.powered = on;
+                bulb.block().unwrap()
+            }
             221 => read(w, p).rod_power(on),
             55 => toggle(Block::LitWire, Block::RedstoneWire),
             123 => Block::tideglass(self.signal(p)),
@@ -151,10 +160,13 @@ impl Machines {
 
     fn displaced(b: Block) -> bool {
         b.is_fluid()
+            || b.is_straw_bed()
+            || b.is_meadow()
+            || b.lantern_hanging().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
                 6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203)
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -182,8 +194,8 @@ impl Machines {
             )
     }
 
-    fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
-        if let Some((other, expected)) = block.door_partner(p)
+    pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
+        if let Some((other, expected)) = block.door_partner(p).or_else(|| block.bed_partner(p))
             && read(w, other) == expected
         {
             self.remove_node(other);
@@ -220,7 +232,15 @@ impl Machines {
                 let face = block.support().or_else(|| self.control_face(at, block));
                 if face.is_some_and(|face| offset(at, face, 1) == from) {
                     self.release_pair(w, at, block);
-                    self.write(w, at, Block::Air);
+                    self.write(
+                        w,
+                        at,
+                        if block.is_waterlogged() {
+                            Block::Water
+                        } else {
+                            Block::Air
+                        },
+                    );
                     self.edit(w, at, [0.; 3], [0, -1, 0]);
                     self.effects.push(Effect::Unmounted { at, block });
                 }

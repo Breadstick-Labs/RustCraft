@@ -12,7 +12,7 @@ class Shore(TestCase):
             dynamics.validate_shore({})
         rays = {"/".join(map(str, args)): {} for args in product(
             ["Creative", "Survival"], ["low", "bank", "high"],
-            ["Air", "Lava", "Water", "FlowingWater", "WaterFlow7", "FallingWater", "Ice"],
+            ["Air", "Lava", "Water", "FlowingWater", "WaterFlow7", "FallingWater", "Ice", "PackedIce", "BlueIce"],
             range(1, 7), [325, 333, 1, 111, 374])}
         lanes = {}
         for floor, hazard, restored in product(
@@ -24,7 +24,7 @@ class Shore(TestCase):
         cases = dict(shore_ray=rays, boat_lane=lanes)
         with patch.object(dynamics, "validate_shore_ray") as visit:
             dynamics.validate_shore(cases)
-            self.assertEqual(visit.call_count, 1260)
+            self.assertEqual(visit.call_count, 1620)
             for key, field, bad in [
                 ("Stone/pad/true", "pads", 0), ("SoulSand/clear/true", "mounted", False),
                 ("Stone/roof/false", "x", 16.8), ("Stone/boat/true", "x", 3.2),
@@ -41,6 +41,12 @@ class Shore(TestCase):
             ("Survival/high/Water/6/325", dict(held=326, support=0, edit=[4, 99, 4]), dict(held=325)),
             ("Creative/bank/Water/5/374", dict(held=374, water_bottles=1), dict(water_bottles=0)),
             ("Survival/low/Ice/1/111", dict(held=111, support=79), dict(edit=[4, 100, 4])),
+            ("Survival/bank/PackedIce/2/333", dict(held=0, support=4171, boat=[4.5, 100, 4.5]),
+             dict(boat=[4.5, 99.9, 4.5])),
+            ("Creative/high/BlueIce/6/333", dict(held=333, support=4172, boat=[4.5, 100, 4.5]),
+             dict(boat=None)),
+            ("Survival/low/BlueIce/3/333", dict(held=333, support=4172), dict(boat=[4.5, 100, 4.5])),
+            ("Survival/high/PackedIce/5/111", dict(held=111, support=4171), dict(edit=[4, 100, 4])),
             ("Survival/low/Water/2/333", dict(held=333), dict(boat=[4.5, 99.9, 4.5])),
             ("Survival/bank/WaterFlow7/1/333", dict(held=0, support=8, hit=[4, 99, 3],
                                                     boat=[4.5, 99.08, 3.5]), dict(boat=[4.5, 99.08, 4.5])),
@@ -203,7 +209,7 @@ class Notes(TestCase):
 
 class Catchment(TestCase):
     def test_coverage_and_observations(self):
-        names = ("clear rain thunder roof lid water distant desert snow end nether "
+        names = ("clear rain thunder roof lid water distant desert snow end nether powder "
                  "inside safe wall rim surface fall").split()
         rows = {}
         cases = {"catchment": rows}
@@ -214,7 +220,10 @@ class Catchment(TestCase):
             if name in ("inside", "fall") and level:
                 delta = -1
             row = dict(water=level+delta, edit=delta != 0)
-            if name in names[:11]:
+            if name in names[:12]:
+                row["powder"] = None
+                if name == "powder" or (name, level) == ("snow", 0):
+                    row.update(water=None, powder=[1, 2, 3, 3][level], edit=level < 3)
                 row.update(weather={"thunder": "Thunder", "clear": "Clear"}.get(name, "Rain"))
             elif name == "fall":
                 row.update(health=13, fire=0 if level else 69, air=300)
@@ -226,6 +235,8 @@ class Catchment(TestCase):
         dynamics.validate_catchment(cases)
         for key, field, bad in [("roof/1", "water", 2), ("inside/3", "edit", False),
                                 ("rim/3", "fire", 0), ("fall/2", "health", 20),
+                                ("snow/0", "powder", 0), ("snow/1", "water", 2),
+                                ("powder/3", "edit", True), ("powder/1", "water", 2),
                                 ("thunder/0", "weather", "Clear"), ("inside/1", "air", 299)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
                 dynamics.validate_catchment(cases)

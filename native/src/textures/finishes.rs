@@ -1,0 +1,78 @@
+//! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
+//! share a finish, and both the atlas and inventory use the same slices.
+use super::{RgbaImage, bulb, fixtures, frost, meadow, powder, prism, purpur, straw, volcanic};
+
+const _: () = {
+    assert!(volcanic::TOP == prism::TOP + prism::HEIGHT);
+    assert!(volcanic::FIRST == prism::FIRST + prism::HEIGHT);
+    assert!(purpur::TOP == volcanic::TOP + volcanic::HEIGHT);
+    assert!(purpur::FIRST == volcanic::FIRST + volcanic::HEIGHT);
+    assert!(frost::TOP == purpur::TOP + purpur::HEIGHT);
+    assert!(frost::FIRST == purpur::FIRST + purpur::HEIGHT);
+    assert!(bulb::TOP == frost::TOP + frost::HEIGHT);
+    assert!(bulb::FIRST == frost::FIRST + frost::HEIGHT);
+    assert!(straw::TOP == bulb::TOP + bulb::HEIGHT);
+    assert!(straw::FIRST == bulb::FIRST + bulb::HEIGHT);
+    assert!(fixtures::TOP == straw::TOP + straw::HEIGHT);
+    assert!(fixtures::FIRST == straw::FIRST + straw::HEIGHT);
+    assert!(powder::TOP == fixtures::TOP + fixtures::HEIGHT);
+    assert!(powder::FIRST == fixtures::FIRST + fixtures::HEIGHT);
+    assert!(meadow::FIRST == powder::FIRST + powder::HEIGHT);
+    assert!(meadow::TOP == powder::TOP + powder::HEIGHT);
+};
+pub(crate) const END: u32 = meadow::TOP + meadow::HEIGHT;
+
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 8] {
+    [
+        (volcanic::TOP, volcanic::sheet(pack)),
+        (purpur::TOP, purpur::sheet(pack)),
+        (frost::TOP, frost::sheet(pack)),
+        (bulb::TOP, bulb::sheet(pack)),
+        (straw::TOP, straw::sheet(pack)),
+        (fixtures::TOP, fixtures::sheet(pack)),
+        (powder::TOP, powder::sheet(pack)),
+        (meadow::TOP, meadow::sheet(pack)),
+    ]
+}
+
+pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
+    volcanic::index(tile)
+        .map(|slot| (0, slot))
+        .or_else(|| purpur::index(tile).map(|slot| (1, slot)))
+        .or_else(|| frost::index(tile).map(|slot| (2, slot)))
+        .or_else(|| bulb::index(tile).map(|slot| (3, slot)))
+        .or_else(|| straw::index(tile).map(|slot| (4, slot)))
+        .or_else(|| fixtures::index(tile).map(|slot| (5, slot)))
+        .or_else(|| powder::index(tile).map(|slot| (6, slot)))
+        .or_else(|| meadow::index(tile).map(|slot| (7, slot)))
+}
+
+pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
+    volcanic::selector(id, face)
+        .or_else(|| purpur::selector(id, face))
+        .or_else(|| frost::selector(id, face))
+        .or_else(|| fixtures::selector(id, face))
+        .or_else(|| powder::selector(id, face))
+}
+
+pub(crate) fn source(id: u16, face: u32) -> u32 {
+    match id {
+        4122..=4147 => volcanic::source(id, face),
+        4148..=4152 => purpur::source(id, face),
+        4154..=4162 | 4171 | 4172 => frost::source(id, face),
+        4174..=4177 | 4179..=4186 => fixtures::source(id, face),
+        4178 => powder::source(face),
+        _ => unreachable!(),
+    }
+}
+
+pub(crate) fn pigment(id: u16) -> [u8; 3] {
+    match id {
+        4122..=4147 => volcanic::pigment(id),
+        4148..=4152 => purpur::pigment(id),
+        4154..=4162 | 4171 | 4172 => frost::pigment(id),
+        4174..=4177 | 4179..=4186 => fixtures::pigment(id),
+        4178 => powder::PIGMENT,
+        _ => unreachable!(),
+    }
+}

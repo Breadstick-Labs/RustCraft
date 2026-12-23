@@ -6,13 +6,14 @@ mod blast;
 pub use blast::Blast;
 mod devices;
 mod sound;
-pub use sound::{ApiarySound, DeviceEvent, DeviceSound};
+pub use sound::{ApiarySound, DeviceEvent, DeviceSound, ResourceSound};
 mod notes;
 mod push;
 pub use push::{PushBounds, Stroke};
 mod pressure;
 pub use pressure::PressureBody;
 mod signals;
+mod tripwire;
 pub use notes::{Instrument, Note};
 pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
@@ -57,7 +58,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -141,7 +142,7 @@ impl Node {
     /// so it can operate a device but cannot feed another wire through it.
     fn powered_support(&self, p: Cell) -> Option<Cell> {
         let d = match self.id {
-            69 | 77 | 221 => self.attachment,
+            69 | 77 | 221 | 247 => self.attachment,
             55 | 70 | 72 | 28 => [0, -1, 0],
             76 => [0, 1, 0],
             93 => self.facing,
@@ -155,7 +156,9 @@ impl Node {
             id: tag(b),
             facing: b.device_front().unwrap_or([0, 0, 1]),
             attachment: [0, -1, 0],
-            signal: if b.copper_fixture().is_some_and(|p| p.powered) {
+            signal: if b.copper_fixture().is_some_and(|p| p.powered)
+                || b.copper_bulb().is_some_and(|p| p.powered)
+            {
                 15
             } else if b.launch_id() == 123 {
                 b.emission()
@@ -269,7 +272,7 @@ impl Machines {
     // stale entries left by a same-tick world edit.
     fn control_face(&self, p: Cell, block: Block) -> Option<Cell> {
         let id = tag(block);
-        if !matches!(id, 69 | 76 | 77) {
+        if !matches!(id, 69 | 76 | 77 | 247) {
             return None;
         }
         self.nodes
@@ -327,7 +330,7 @@ impl Machines {
     pub fn changed_cells(&self) -> impl Iterator<Item = Cell> + '_ {
         self.changed.iter().copied()
     }
-    pub fn take_changes(&mut self) -> impl Iterator<Item = Cell> {
+    pub fn take_changes(&mut self) -> impl Iterator<Item = Cell> + use<> {
         std::mem::take(&mut self.changed).into_iter()
     }
     /// A piston may refill a cell within one stroke. Window owners need
@@ -427,6 +430,15 @@ impl Machines {
     }
 
     fn remove_node(&mut self, p: Cell) -> Option<Node> {
+        self.detach_node(p, false)
+    }
+
+    fn detach_node(&mut self, p: Cell, sheared: bool) -> Option<Node> {
+        if let Some(n) = self.nodes.get(&p)
+            && matches!(n.id, 247 | 248)
+        {
+            self.tripwire_edit(p, false, !sheared && n.id == 248);
+        }
         let mut old = self.nodes.remove(&p)?;
         if let Some((due, _)) = old.pending {
             self.cancel_deadline(p, due);
@@ -451,6 +463,34 @@ impl Machines {
         }
         Some(old)
     }
+    // Generated bulbs have terrain state but no circuit node. Adopt only the
+    // ones reachable from a new source, without generating a neighboring column.
+    fn register_bulbs(&mut self, w: &World, p: Cell) {
+        let source = self.nodes.get(&p);
+        let support = source.and_then(|n| n.powered_support(p));
+        let wire = source.is_some_and(|n| n.id == 55);
+        let mut scan = |center| {
+            for d in NEIGHBORS {
+                let q = offset(center, d, 1);
+                if let Some(b) = w.loaded_block(q).or_else(|| w.edited_block(q))
+                    && b.copper_bulb().is_some()
+                {
+                    self.nodes.entry(q).or_insert_with(|| Node::new(b));
+                }
+            }
+        };
+        scan(p);
+        if let Some(base) = support {
+            scan(base);
+        }
+        // Dust can also weakly power a horizontal neighbor.
+        if wire {
+            for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
+                scan(offset(p, d, 1));
+            }
+        }
+    }
+
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
         let b = read(w, p);
         if crate::vehicles::rail(b) {
@@ -492,7 +532,13 @@ impl Machines {
             if NEIGHBORS.contains(&support) {
                 node.attachment = support
             }
+            if node.id == 247 {
+                node.attachment = b.support().unwrap();
+            }
             self.nodes.insert(p, node);
+            if matches!(tag(b), 247 | 248) {
+                self.tripwire_edit(p, true, false);
+            }
             let top = offset(p, [0, 1, 0], 1);
             if matches!(b.launch_id(), 64 | 71 | 228)
                 && !b.is_upper_door()
@@ -500,6 +546,14 @@ impl Machines {
             {
                 self.write(w, top, b.door_state(true, b.is_open_door()));
             }
+        }
+        if tag(b) == 239
+            || self
+                .nodes
+                .get(&p)
+                .is_some_and(|n| n.powered_support(p).is_some())
+        {
+            self.register_bulbs(w, p);
         }
         self.wake(p);
     }
@@ -513,7 +567,8 @@ impl Machines {
     fn wake_neighbors(&mut self, p: Cell, signal_only: bool) {
         // Manual inputs cannot react to another control's output. Revisit
         // them for terrain edits, which can invalidate their saved node.
-        let notify = |n: &Node| !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77 | 221);
+        let notify =
+            |n: &Node| !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248);
         let support = self
             .nodes
             .get(&p)
@@ -559,6 +614,7 @@ impl Machines {
         let due = time.saturating_add(8);
         node.pending = Some((due, 0));
         self.due.entry(due).or_default().insert(p);
+        self.register_bulbs(w, p);
         self.wake(p);
         true
     }
@@ -639,6 +695,9 @@ impl Machines {
             93 => n.setting = (n.setting + 1) % 4,
             _ => n.manual = !n.manual,
         }
+        if matches!(id, 69 | 77 | 93) {
+            self.register_bulbs(w, p);
+        }
         self.wake(p);
         true
     }
@@ -697,7 +756,7 @@ impl Machines {
             let side = offset(wire, across, sign);
             if let Some(n) = self.nodes.get(&side) {
                 match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 => return false,
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 => return false,
                     93 if n.facing == across || n.facing == across.map(|v| -v) => return false,
                     _ => (),
                 }
@@ -728,7 +787,7 @@ impl Machines {
                 let Some(n) = self.nodes.get(&r) else {
                     continue;
                 };
-                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77 | 221) {
+                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248) {
                     continue;
                 }
                 // Avoid waking an idle piston across empty space. A removed
@@ -752,7 +811,7 @@ impl Machines {
         }
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
-                55 | 69 | 70 | 72 | 77 | 28 | 221 => return node.signal,
+                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 => return node.signal,
                 76 if p != offset(q, node.attachment, 1) => return node.signal,
                 93 if p == offset(q, node.facing, 1) => return node.signal,
                 23 | 25 => (),
@@ -802,9 +861,23 @@ impl Machines {
     }
     /// Strongest incoming signal, including directional and indirect power.
     pub fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
+        let bulb = self.nodes.get(&p).is_some_and(|n| n.id == 4163);
         NEIGHBORS
             .into_iter()
-            .map(|d| self.power(w, offset(p, d, 1), p))
+            .map(|d| {
+                let q = offset(p, d, 1);
+                let level = self.power(w, q, p);
+                // Dust can sit on a bulb or point into it. Dust underneath
+                // or passing alongside it must not clock the latch.
+                if bulb
+                    && level > 0
+                    && self.nodes.get(&q).is_some_and(|n| n.id == 55)
+                    && (d[1] < 0 || (d[1] == 0 && !self.wire_end(w, q, d)))
+                {
+                    return 0;
+                }
+                level
+            })
             .max()
             .unwrap_or(0)
     }

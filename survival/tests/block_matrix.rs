@@ -119,7 +119,7 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         let support = if let Some(top) = ceiling {
             world.set(0, 111, 0, top);
             [0, 111, 0]
-        } else if matches!(expected.launch_id(), 65 | 96 | 106) {
+        } else if matches!(expected.launch_id(), 65 | 96 | 106 | 247) {
             world.set(0, 110, -1, Block::Stone);
             [0, 110, -1]
         } else {

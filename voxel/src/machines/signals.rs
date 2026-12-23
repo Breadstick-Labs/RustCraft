@@ -35,7 +35,7 @@ impl Machines {
 
     pub(super) fn enqueue(&mut self, p: Cell, id: u16) {
         match id {
-            28 | 69 | 70 | 72 | 77 | 221 => self.dirty.insert(p),
+            28 | 69 | 70 | 72 | 77 | 221 | 247 | 248 => self.dirty.insert(p),
             27 | 55 | 211 => self.lines.insert(p),
             _ => self.receivers.insert(p),
         };
@@ -77,7 +77,11 @@ impl Machines {
                 continue;
             };
             let id = n.id;
-            let block = read(w, p);
+            let block = if matches!(id, 247 | 248) {
+                w.edited_block(p).unwrap_or_else(|| read(w, p))
+            } else {
+                read(w, p)
+            };
             if tag(block) != id {
                 self.remove_node(p);
                 self.wake(p);
@@ -102,7 +106,7 @@ impl Machines {
                     }
                     self.sample_timer(w, p, time);
                 }
-                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221) => {
+                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248) => {
                     self.drive(w, p, block, time)
                 }
                 Phase::Sample => self.sample_receiver(w, p, id, time, push),
@@ -113,6 +117,10 @@ impl Machines {
 
     fn drive(&mut self, w: &mut World, p: Cell, block: Block, time: u64) {
         let id = tag(block);
+        if matches!(id, 247 | 248) {
+            self.drive_tripwire(w, p, block, time);
+            return;
+        }
         let node = self.nodes.get_mut(&p).unwrap();
         let due = node.pending.filter(|&(due, _)| due <= time);
         if id == 76 && due.is_some() {
@@ -356,7 +364,7 @@ impl Machines {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
-        if matches!(id, 23 | 25 | 123 | 210) {
+        if matches!(id, 23 | 25 | 123 | 210 | 4163) {
             // These loads neither supply power nor change shape. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {

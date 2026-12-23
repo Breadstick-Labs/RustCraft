@@ -53,7 +53,7 @@ fn cover(pale: bool, bits: u64) -> Block {
         0..=49 => GrassTuft,
         50..=74 if pale => PaleMossCarpet,
         50..=74 => MossCarpet,
-        75..=84 => TallGrass,
+        75..=84 => DoubleTallGrass,
         85..=91 => Azalea,
         _ => FloweringAzalea,
     }
@@ -101,7 +101,9 @@ impl Environment {
                 if mix(bits) % 5 < 3 {
                     let top = add(base, UP);
                     let foliage = cover(moss == PaleMossBlock, mix(bits.rotate_left(37)));
-                    if !foliage.is_solid() || !occupants.blocks(top, foliage) {
+                    if foliage == DoubleTallGrass {
+                        self.grow_double(w, t, top, foliage);
+                    } else if !foliage.is_solid() || !occupants.blocks(top, foliage) {
                         self.set(w, t, top, foliage);
                     }
                 }
@@ -223,7 +225,9 @@ mod tests {
         }
         for (pale, n) in [(true, 85), (false, 96)] {
             let grass = (0..n).filter(|&k| cover(pale, k) == GrassTuft).count();
-            let tall = (0..n).filter(|&k| cover(pale, k) == TallGrass).count();
+            let tall = (0..n)
+                .filter(|&k| cover(pale, k) == DoubleTallGrass)
+                .count();
             let carpet = (0..n)
                 .filter(|&k| matches!(cover(pale, k), MossCarpet | PaleMossCarpet))
                 .count();

@@ -4,12 +4,18 @@
 //! Air needs no artwork. Its spare slots 1 and 2 hold the shared concrete masks.
 pub(crate) mod apiary;
 mod building;
+pub(crate) mod bulb;
 pub(crate) mod canopy;
+pub(crate) mod chain;
 pub(crate) mod chests;
 pub(crate) mod concrete;
 pub(crate) mod copper;
 mod currents;
 mod devices;
+pub(crate) mod earth;
+pub(crate) mod finishes;
+pub(crate) mod flora;
+pub(crate) mod frost;
 pub(crate) mod garden;
 mod geology;
 pub(crate) mod glaze;
@@ -19,14 +25,24 @@ pub(crate) mod joinery;
 mod look;
 pub(crate) mod lush;
 pub(crate) mod masonry;
+pub(crate) mod meadow;
 mod millwater;
 mod nether;
+pub(crate) mod ores;
+pub(crate) mod pots;
+pub(crate) mod prism;
+pub(crate) mod purpur;
 pub(crate) mod reef;
+pub(crate) mod resources;
+pub(crate) mod volcanic;
 pub use look::{Art, Look};
+pub(crate) mod fixtures;
 mod panels;
 mod plants;
+pub(crate) mod powder;
 pub(crate) mod quarry;
 mod storybook;
+pub(crate) mod straw;
 mod surfaces;
 pub(crate) mod timber;
 pub(crate) mod variants;
@@ -298,20 +314,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(
-            HEIGHT
-                + 64
-                + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 32
-                + joinery::HEIGHT
-                + lush::HEIGHT
-                + 16
-                + reef::HEIGHT
-                + copper::HEIGHT
-                + chests::HEIGHT,
-        ),
+        size: extent(finishes::END),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -340,14 +343,18 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
     );
     let variants = variants::row(pixels);
     let logs = timber::sheet(pixels, &variants);
+    let canopy = canopy::sheet(pixels);
+    let flowers = pots::sheet_with_plants(pixels, &variants, &canopy);
+    let quarry = quarry::sheet(pixels);
+    let ores = ores::sheet(pixels, &quarry);
     for (offset, row) in [
         (0, variants),
         (16, glaze::row(pixels)),
         (32, masonry::row(pixels)),
         (48, crate::terrain::stonecutter::row(pixels)),
         (64, logs),
-        (64 + timber::HEIGHT, canopy::sheet(pixels)),
-        (64 + timber::HEIGHT + canopy::HEIGHT, quarry::sheet(pixels)),
+        (64 + timber::HEIGHT, canopy),
+        (64 + timber::HEIGHT + canopy::HEIGHT, quarry),
         (
             64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT,
             garden::row(pixels),
@@ -394,7 +401,17 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         ),
         (apiary::TOP - HEIGHT, apiary::row(pixels)),
         (chests::TOP - HEIGHT, chests::sheet(pixels)),
-    ] {
+        (earth::TOP - HEIGHT, earth::sheet(pixels)),
+        (pots::TOP - HEIGHT, flowers),
+        (flora::TOP - HEIGHT, flora::sheet(pixels)),
+        (resources::TOP - HEIGHT, resources::sheet(pixels)),
+        (chain::TOP - HEIGHT, chain::sheet(pixels)),
+        (ores::TOP - HEIGHT, ores),
+        (prism::TOP - HEIGHT, prism::sheet(pixels)),
+    ]
+    .into_iter()
+    .chain(finishes::sheets(pixels).map(|(top, row)| (top - HEIGHT, row)))
+    {
         let mut destination = texture.as_image_copy();
         destination.origin.y = HEIGHT + offset;
         queue.write_texture(

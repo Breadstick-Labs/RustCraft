@@ -9,6 +9,14 @@ pub struct Harvest {
     pub drop: Option<Stack>,
 }
 
+/// Extra items shared by mining, piston displacement and water.
+pub(crate) fn extra_drop(material: rustcraft_voxel::Block, age: u8) -> Option<Stack> {
+    if material.launch_id() == 59 && age == 7 {
+        return Some(Stack::one(296));
+    }
+    material.potted_plant().and_then(crate::placement::pick)
+}
+
 /// Time to harvest one block at 20 Hz under constant conditions.
 pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Option<Harvest> {
     harvest_state(
@@ -87,8 +95,8 @@ pub(crate) fn digging_with(
         5 => (200, Tool::Axe, 0, 5),
         12 => (50, Tool::Shovel, 0, 12),
         13 => (60, Tool::Shovel, 0, 13),
-        14 => (300, Tool::Pick, 3, 14),
-        15 => (300, Tool::Pick, 2, 15),
+        14 => (300, Tool::Pick, 3, 645),
+        15 => (300, Tool::Pick, 2, 646),
         16 => (300, Tool::Pick, 1, 263),
         17 | 151..=153 | 204 | 205 => (200, Tool::Axe, 0, block),
         203 if material == Block::BambooShoot => (100, Tool::None, 0, 203),
@@ -128,7 +136,9 @@ pub(crate) fn digging_with(
             },
         ),
         180 => (0, Tool::None, 0, crate::alchemy::CARROT),
-        181 | 238 => (0, Tool::None, 0, block),
+        4189 | 4198 => (0, Tool::None, 0, if shears { 31 } else { 295 }),
+        4195 | 4197 if !shears => (0, Tool::None, 0, 0),
+        181 | 238 | 249 | 250 | 4187..=4199 => (0, Tool::None, 0, block),
         60 => (60, Tool::Shovel, 0, 3),
         80 => (20, Tool::Shovel, 1, 332),
         81 => (40, Tool::None, 0, 81),
@@ -156,10 +166,30 @@ pub(crate) fn digging_with(
         93 | 94 => (0, Tool::None, 0, 356),
         46 => (0, Tool::None, 0, 46),
         49 => (5000, Tool::Pick, 4, 49),
-        50 | 223 => (0, Tool::None, 0, block),
+        50 | 223 | 4176 | 4177 => (0, Tool::None, 0, block),
+        4174 | 4175 | 4179..=4186 => (350, Tool::Pick, 0, block),
         54 | 239 => (250, Tool::Axe, 0, block),
         240 => (2250, Tool::Pick, 1, 49),
         241 => (300, Tool::Pick, 1, block),
+        242 => (100, Tool::Pick, 0, block),
+        243..=246 | 4111..=4113 | 4115..=4147 => (150, Tool::Pick, 1, block),
+        4096 => (500, Tool::Pick, 1, block),
+        4097 => (200, Tool::Pick, 1, block),
+        4098 | 4099 => (50, Tool::Hoe, 0, block),
+        4100 => (5000, Tool::Pick, 4, block),
+        4101 => (500, Tool::Pick, 3, block),
+        4102 => (500, Tool::Pick, 2, block),
+        4103 => (3000, Tool::Pick, 4, block),
+        4104 => (450, Tool::Pick, 1, 263),
+        4105 => (450, Tool::Pick, 3, 264),
+        4106 => (450, Tool::Pick, 3, 645),
+        4107 => (450, Tool::Pick, 2, 646),
+        4108 => (450, Tool::Pick, 2, 351),
+        4109 => (450, Tool::Pick, 3, 331),
+        4110 => (300, Tool::Pick, 1, 371),
+        4148 | 4149 | 4151 => (150, Tool::Pick, 1, block),
+        4150 | 4153 => (200, Tool::Pick, 1, block),
+        4152 => (200, Tool::Pick, 0, block),
         56 => (300, Tool::Pick, 3, 264),
         142 => (300, Tool::Pick, 3, 388),
         143 => (450, Tool::Pick, 3, 388),
@@ -201,7 +231,11 @@ pub(crate) fn digging_with(
             (hardness, tool, u8::from(needs_pick), drop)
         }
         73 | 74 => (300, Tool::Pick, 3, 331),
-        79 => (50, Tool::Pick, 0, 0),
+        79 | 4171 => (50, Tool::Pick, 0, 0),
+        4172 => (280, Tool::Pick, 0, 0),
+        4178 => (25, Tool::None, 0, 0),
+        4154..=4158 => (50, Tool::Pick, 1, block),
+        4159..=4162 => (60, Tool::Shovel, 1, block),
         82 => (60, Tool::Shovel, 0, 337),
         87 => (40, Tool::Pick, 1, 87),
         88 => (50, Tool::Shovel, 0, 88),
@@ -210,6 +244,7 @@ pub(crate) fn digging_with(
         19 => (60, Tool::Hoe, 0, 19),
         22 => (300, Tool::Pick, 2, 22),
         26 => (20, Tool::None, 0, 355),
+        4173 => (20, Tool::Hoe, 0, block),
         30 => (400, Tool::Shears, 1, if shears { 30 } else { 287 }),
         41 => (300, Tool::Pick, 3, 41),
         42 | 101 => (500, Tool::Pick, if block == 42 { 2 } else { 1 }, block),
@@ -245,6 +280,8 @@ pub(crate) fn digging_with(
         45 | 67 | 108 => (200, Tool::Pick, 1, block),
         109 => (150, Tool::Pick, 1, block),
         51 => (0, Tool::None, 0, 0),
+        247 => (0, Tool::None, 0, 642),
+        248 => (0, Tool::None, 0, 287),
         92 => (50, Tool::None, 0, 0),
         52 => (500, Tool::Pick, 1, 0),
         53 | 84 | 107 => (200, Tool::Axe, 0, block),
@@ -258,7 +295,7 @@ pub(crate) fn digging_with(
         222 => (60, Tool::None, 0, block),
         236 => (30, Tool::Axe, 0, 0),
         237 => (60, Tool::Axe, 0, block),
-        218..=221 | 224..=229 => {
+        218..=221 | 224..=229 | 254 | 4163..=4170 => {
             let c = material.copper()?;
             (
                 c.hardness,
@@ -270,6 +307,7 @@ pub(crate) fn digging_with(
         65 => (40, Tool::Axe, 0, 65),
         78 => (10, Tool::Shovel, 1, 332),
         89 => (30, Tool::None, 0, 348),
+        4114 => (30, Tool::None, 0, 649),
         91 => (100, Tool::Axe, 0, 91),
         95 => (0, Tool::None, 0, 0),
         99 | 100 => (20, Tool::Axe, 0, if block == 99 { 39 } else { 40 }),
@@ -323,10 +361,12 @@ pub(crate) fn digging_with(
     let drop = (can_collect && drop != 0 && !matches!(material.hanging_propagule(), Some(0..=3)))
         .then_some(Stack {
             id: drop,
-            meta: if block == 216 {
+            meta: if drop == 31 && material.meadow_half().is_some() {
+                if block == 4189 { 2 } else { 1 }
+            } else if block == 216 {
                 // An ordinary pick yields the dead form of the same species.
                 u64::from(material.coral()?.dead().variant())
-            } else if block == 21 {
+            } else if matches!(block, 21 | 4108) {
                 4
             } else if material
                 .stone_pillar()
@@ -342,19 +382,21 @@ pub(crate) fn digging_with(
                 || material.slab().is_some()
                 || (drop == block
                     && (material.is_quarry()
-                        || matches!(block, 6 | 157 | 158 | 218..=221 | 226..=229 | 241)))
+                        || matches!(block, 6 | 157 | 158 | 218..=221 | 226..=229 | 241 | 250 | 254)))
             {
                 u64::from(material.variant())
             } else {
                 0
             },
             count: match block {
-                21 | 73 | 74 | 80 | 82 => 4,
+                21 | 73 | 74 | 80 | 82 | 4108 | 4109 => 4,
                 47 | 103 => 3,
-                89 => 2,
+                89 | 4110 | 4114 => 2,
                 240 => 8,
                 218 if drop == 604 => 2,
                 198 => material.litter_count()?,
+                4192 | 4199 => material.flower_count()?,
+                4189 | 4198 if shears => 2,
                 _ if material.is_double_slab() => 2,
                 _ => 1,
             },
@@ -460,7 +502,11 @@ fn boards_favor_axes_and_chain_needs_a_pick() {
                 assert_eq!(harvest.ticks, ticks, "{b:?} held {tool}");
                 assert_eq!(
                     harvest.drop,
-                    (!matches!(tool, 0 | 279)).then_some(Stack::one(214))
+                    (!matches!(tool, 0 | 279)).then_some(Stack {
+                        id: b.launch_id(),
+                        meta: u64::from(b.variant()),
+                        count: 1,
+                    })
                 );
             }
         }

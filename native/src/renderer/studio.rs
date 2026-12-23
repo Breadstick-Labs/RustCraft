@@ -390,7 +390,7 @@ impl Neighbors {
                 block.stair().is_some()
             }
             _ if block.stair().is_some() => false,
-            _ if rustcraft_voxel::shape::connected(block) => true,
+            _ if block.launch_id() == 248 || rustcraft_voxel::shape::connected(block) => true,
             Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66 | 211),
             Self::Corner => block.launch_id() == 66,
             Self::Cross => false,
@@ -641,6 +641,14 @@ impl Exhibit {
             let [lower, upper] = small_pair(block);
             world.set(8, y, 8, lower);
             world.set(8, y + 1, 8, upper);
+        } else if let Some((_, other)) = block.meadow_partner(at) {
+            let (bottom, top) = if block.meadow_half() == Some(true) {
+                (other, block)
+            } else {
+                (block, other)
+            };
+            world.set(8, y, 8, bottom);
+            world.set(8, y + 1, 8, top);
         } else {
             world.set(8, y, 8, block);
         }
@@ -657,6 +665,11 @@ impl Exhibit {
         }
         if block == Block::PaleMossFringe {
             world.set(8, y, 7, Block::Stone);
+        }
+        // Show the mounting plate against the selected wall.
+        let hook_wall = (block.launch_id() == 247).then(|| block.support().unwrap());
+        if let Some([x, _, z]) = hook_wall {
+            world.set(8 + x, y, 8 + z, Block::Stone);
         }
         let partner = block.bed_partner(at).or_else(|| block.chest_partner(at));
         if let Some(([x, y, z], other)) = partner {
@@ -695,6 +708,9 @@ impl Exhibit {
                 world.set(8, y - 1, 8, Block::Air);
                 world.set(8 - x, y - 1, 8 - z, Block::Air);
             }
+        }
+        if let Some([x, _, z]) = hook_wall {
+            world.set(8 + x, y, 8 + z, Block::Air);
         }
         if let Some(([x, y, z], _)) = partner {
             world.set(x, y, z, Block::Air);
@@ -853,6 +869,7 @@ impl Stage {
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
+                daylight: life.daylight(),
                 tick: life.time,
                 world: &self.world,
             },
@@ -966,7 +983,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
     {
         // Look down from the standing player's actual eye and FOV. Step
         // close to see over the cauldron rim even at its lowest waterline.
-        let (height, distance): (f32, f32) = if target.cauldron_level().is_some() {
+        let (height, distance): (f32, f32) = if target.launch_id() == 118 {
             (0.79, 1.12)
         } else if matches!(target.launch_id(), 64 | 71 | 228) && !target.is_upper_door() {
             (1., 2.25)
@@ -999,7 +1016,24 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
         }
-        if b.launch_id() == 200 {
+        if b.launch_id() == 247 {
+            let [x, _, z] = b.support().unwrap();
+            // Look from the front of the hook, independently of its wall.
+            yaw += (-(x as f32)).atan2(-(z as f32));
+            focus += Vec3::new(x as f32 * 0.19, -0.17, z as f32 * 0.19);
+            distance = 1.6;
+        }
+        if b.is_flower_pot() {
+            let empty = b.potted_plant().is_none();
+            focus.y -= if empty { 0.3 } else { 0.05 };
+            distance = if empty { 1.55 } else { 2.65 };
+        }
+        if b.launch_id() == 248 && controls.neighbors == Neighbors::Solo {
+            focus.y -= 0.38;
+            pitch = 0.85;
+            distance = 1.25;
+        }
+        if b.launch_id() == 200 || b.meadow_half().is_some() {
             focus.y += 0.51;
             distance = 3.9;
         }
@@ -1008,9 +1042,13 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         } else if hanging_anchor(b).is_some() && b.is_garden() {
             pitch = 0.12;
             distance = 3.3;
+        } else if b.flower_count().is_some() {
+            focus.y -= 0.4;
+            pitch = 1.04;
+            distance = 2.45;
         } else if b.launch_id() == 198 {
             pitch = 0.88;
-        } else if b.cauldron_level().is_some() {
+        } else if b.launch_id() == 118 {
             // Clear the front wall even when only one measure remains.
             pitch = 0.94;
         }

@@ -136,6 +136,7 @@ def validate_content(cases, items, recipes):
               or 182 <= item <= 201 or 203 <= item <= 208 or 214 <= item <= 217
               or item in (210, 211, 408, 452, 600, 601, 602)
               or 218 <= item <= 229 or 603 <= item <= 606
+              or 242 <= item <= 246 or item in (249, 250, 254) or 644 <= item <= 652 or item == 656 or item >= 4096
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
@@ -393,7 +394,7 @@ def validate_meal_cues(cases):
     # A release at the exact end can finish the serving. An earlier
     # release suppresses the cue due on that tick.
     rows = cases.get("meal_cue", {})
-    durations = dict.fromkeys(cases["food"], 32)
+    durations = {k: 16 if k == "656" else 32 for k in cases["food"]}
     durations.update({"335": 32, "620": 40})
     require("meal_cue", rows.keys(),
             (f"{item}/{release}" for item, hold in durations.items() for release in range(1, hold + 2)))
@@ -403,7 +404,8 @@ def validate_meal_cues(cases):
         drink = item in {"335", "620"}
         duration = durations[item]
         finished = tick >= duration
-        sounds = [[t, "Sip" if drink else "Bite"] for t in range(duration // 4, duration, duration // 4)
+        interval = max(8, duration // 4)
+        sounds = [[t, "Sip" if drink else "Bite"] for t in range(interval, duration, interval)
                   if t < tick]
         if finished:
             sounds.append([duration, "Gulp" if drink else "Finish"])
@@ -426,11 +428,14 @@ def validate_samples(cases):
         "husbandry": "wolf saddle sheep/Grass sheep/Stone",
         "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
                  "RedstoneOre GlowingOre LapisOre DiamondOre EmeraldOre DeepslateEmeraldOre EmeraldBlock Mycelium PlacedSpruceLeaves "
-                 "SnowLayer BrownMushroomBlock RedMushroomBlock CopperOre DeepslateCopperOre"),
+                 "SnowLayer BrownMushroomBlock RedMushroomBlock CopperOre DeepslateCopperOre "
+                 "SeaLantern GoldOre IronOre AncientDebris DeepslateCoalOre DeepslateDiamondOre "
+                 "DeepslateGoldOre DeepslateIronOre DeepslateLapisOre DeepslateRedstoneOre "
+                 "DeepslateGlowingOre NetherGoldOre"),
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585",
+        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585 656",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
@@ -668,9 +673,9 @@ def validate(cases):
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     durability.validate(cases)
     durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
-    # The crop and the two hanging mounts have mining records. Their
-    # portable items are the carrot and the shared hanging sign.
-    materials = [180, 212, 213] + [int(row["id"]) for row in items if row["block_key"]]
+    # The crop, hanging mounts, tripwire and powder snow have separate
+    # portable items (carrot, hanging sign, hook, string and filled bucket).
+    materials = [180, 212, 213, 247, 248, 4178] + [int(row["id"]) for row in items if row["block_key"]]
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + materials)
     require("tools", cases["tools"].keys(), map(str, materials))

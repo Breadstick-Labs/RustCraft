@@ -144,7 +144,7 @@ def validate_stairs(data, sheets):
     if "stair_turns" not in data["counts"] and not turns and not rows:
         return  # Older exports predate the turn sheets.
     count = data["counts"].get("stair_turns")
-    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225}
+    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225, 245}
     if (type(count) is not int or len(rows) != count
             or any(("stair_turns" in r) != (r["item_id"] in stairs) for r in data["states"].values())):
         raise ValueError("Incomplete stair catalog")
@@ -356,6 +356,8 @@ def material_key(state):
     material, variant = state["material"], state["variant"]
     if material == 180:
         return "585:0"
+    if material in (247, 248):
+        return "642:0" if material == 247 else "287:0"
     if material in (212, 213):
         return f"600:{variant}"
     # Keep the original two launch materials on their existing pages.

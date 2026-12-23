@@ -101,16 +101,58 @@ impl Environment {
     }
 
     pub(super) fn struck_copper(&mut self, w: &mut World, t: u64, p: Cell, old: Block) {
-        if let Some(Patina {
-            stage: 1..=3,
-            waxed: false,
-        }) = old.patina()
-            && let Some(fresh) = old.with_patina(Patina {
-                stage: 0,
-                waxed: false,
-            })
-        {
-            self.recoat(w, t, p, old, fresh);
+        let Some(mut finish) = old.patina().filter(|f| !f.waxed) else {
+            return;
+        };
+        if w.loaded_block(p) != Some(old) {
+            return;
+        }
+        if finish.stage > 0 {
+            finish.stage = 0;
+            if !old
+                .with_patina(finish)
+                .is_some_and(|fresh| self.recoat(w, t, p, old, fresh))
+            {
+                return;
+            }
+        }
+
+        // Independent, repeatable walks from the impact. Each step samples
+        // at most ten loaded cells in a 3×3×3 cube, including its center.
+        let mut state = roll(w.seed() ^ 0x4375_5f4c, t, p);
+        let mut draw = |n: u64| {
+            state = state.wrapping_add(0x9e3779b97f4a7c15);
+            mix(state) % n
+        };
+        for _ in 0..3 + draw(3) {
+            let mut pos = p;
+            for _ in 0..1 + draw(8) {
+                let [x, y, z] = pos;
+                let Some((q, block, mut surface)) = (0..10).find_map(|_| {
+                    let i = draw(27) as i32;
+                    let q = [
+                        x.checked_add(i % 3 - 1)?,
+                        y + i / 3 % 3 - 1,
+                        z.checked_add(i / 9 - 1)?,
+                    ];
+                    let block = w.loaded_block(q)?;
+                    Some((q, block, block.patina().filter(|f| !f.waxed)?))
+                }) else {
+                    break;
+                };
+                // Fresh copper still conducts the walk. Revisiting an
+                // oxidized block removes another layer from its current pose.
+                if surface.stage > 0 {
+                    surface.stage -= 1;
+                    if !block
+                        .with_patina(surface)
+                        .is_some_and(|next| self.recoat(w, t, q, block, next))
+                    {
+                        break;
+                    }
+                }
+                pos = q;
+            }
         }
     }
 }
@@ -233,7 +275,67 @@ mod tests {
     }
 
     #[test]
-    fn copper_natural_lightning_restores_only_the_exposed_unwaxed_impact() {
+    fn copper_lightning_walk_loses_one_stage_per_step_and_stops_at_wax_or_unloaded_cells() {
+        // The first walk crosses the diagonal seam to the middle block and
+        // continues to the rod. No other walk reaches either cell.
+        let mut w = World::new(57);
+        let mut env = Environment::default();
+        let start = [-17, 115, 15];
+        let middle = [-16, 115, 16];
+        let end = [-15, 115, 17];
+        let rod = Block::WetChargedOxidizedLightningRodWest;
+        for (id, shape) in [(219, 0), (220, 0), (220, 8)] {
+            for finish in 0..8 {
+                let block = Block::from_item(id, shape + finish).unwrap();
+                w.set(-17, 115, 15, Block::OxidizedCutCopper);
+                w.set(-16, 115, 16, block);
+                w.set(-15, 115, 17, rod);
+                let columns = w.loaded_count();
+                env.struck_copper(&mut w, 120, start, Block::OxidizedCutCopper);
+                let mut changes = vec![start];
+                assert_eq!(w.loaded_block(start), Some(Block::CutCopper));
+                if (1..=3).contains(&finish) {
+                    changes.push(middle);
+                    assert_eq!(
+                        w.loaded_block(middle),
+                        Block::from_item(id, shape + finish - 1)
+                    );
+                } else {
+                    assert_eq!(w.loaded_block(middle), Some(block));
+                }
+                if finish < 4 {
+                    changes.push(end);
+                    assert_eq!(
+                        w.loaded_block(end),
+                        Some(Block::WetChargedWeatheredLightningRodWest)
+                    );
+                } else {
+                    assert_eq!(w.loaded_block(end), Some(rod));
+                }
+                assert_eq!(env.take_changes(), changes);
+                assert_eq!(w.loaded_count(), columns);
+            }
+        }
+        w.set(-16, 115, 16, Block::OxidizedChiseledCopper);
+        for blocked in [Block::WaxedOxidizedCopper, Block::CopperOre] {
+            w.set(-17, 115, 15, blocked);
+            env.struck_copper(&mut w, 120, start, blocked);
+            assert!(env.take_changes().is_empty());
+        }
+        w.set(-17, 115, 15, Block::CopperBlock);
+        env.struck_copper(&mut w, 120, start, Block::CopperBlock);
+        assert_eq!(w.loaded_block(middle), Some(Block::WeatheredChiseledCopper));
+        assert_eq!(env.take_changes(), [middle, end]);
+        w.set(-16, 115, 16, Block::OxidizedChiseledCopper);
+        w.unload(ChunkPos::at(-16, 16));
+        env.struck_copper(&mut w, 120, start, Block::CopperBlock);
+        assert!(env.take_changes().is_empty());
+        assert!(w.loaded_block(middle).is_none());
+        assert_eq!(w.edited_block(middle), Some(Block::OxidizedChiseledCopper));
+    }
+
+    #[test]
+    fn copper_natural_lightning_restores_the_unwaxed_impact_and_leaves_wax_intact() {
         let mut w = World::new(7);
         let t = (1..20_000)
             .find(|&t| mix(w.seed() ^ t).is_multiple_of(960))
@@ -303,7 +405,8 @@ mod tests {
                 until: t + 100,
                 ..Environment::default()
             };
-            w.set(x, 119, 0, Block::OxidizedCopper);
+            w.set(x, 118, 0, Block::OxidizedCopper);
+            w.set(x, 119, 0, Block::WaxedOxidizedCopper);
             w.set(x, 120, 0, block);
             w.set(x, 121, 0, Block::Air);
             env.tick(&mut w, t, &[observer]);
@@ -314,7 +417,8 @@ mod tests {
                     at: [x, 121, 0]
                 })
             );
-            assert_eq!(w.get(x, 119, 0), Block::OxidizedCopper);
+            assert_eq!(w.get(x, 118, 0), Block::OxidizedCopper);
+            assert_eq!(w.get(x, 119, 0), Block::WaxedOxidizedCopper);
             assert_eq!(w.get(x, 120, 0), expected);
             assert_eq!(w.get(x, 121, 0), Block::Fire);
         }

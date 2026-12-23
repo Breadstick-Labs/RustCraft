@@ -585,7 +585,12 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     let slabs: Vec<_> = palette()
         .filter_map(|(id, meta, b)| Some((id, meta, b.slab()?)))
         .collect();
-    assert_eq!(slabs.len(), 84 + 8);
+    assert_eq!(slabs.len(), 84 + 8 + 1);
+    assert!(
+        slabs
+            .iter()
+            .any(|&(id, meta, slab)| { (id, meta) == (244, 0) && slab.source == Block::MudBricks })
+    );
     for variant in 0_u16..8 {
         let source = Block::from_item(220, u64::from(variant)).unwrap();
         assert!(
@@ -758,7 +763,10 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     chamber.set(3, y + 1, 0, Block::Stone);
     chamber.set(-3, y, -1, Block::SpruceStairsNorth);
     let stairs: Vec<_> = palette().filter(|(_, _, b)| b.stair().is_some()).collect();
-    assert_eq!(stairs.len(), 81 + 8);
+    assert_eq!(stairs.len(), 81 + 8 + 1);
+    assert!(stairs.iter().any(|&(id, meta, block)| {
+        (id, meta) == (245, 0) && block.stair().unwrap().source() == Block::MudBricks
+    }));
     for variant in 0_u16..8 {
         let source = Block::from_item(220, u64::from(variant)).unwrap();
         assert!(stairs.iter().any(|&(id, meta, block)| {

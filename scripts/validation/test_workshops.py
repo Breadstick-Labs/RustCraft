@@ -41,6 +41,13 @@ class Workshops(unittest.TestCase):
         xp["516:0"] = xp["349"] | {"output": "517:0"}
         xp["418:0"] = xp["4"] | {"output": "371:0"}
         xp["513:0"] = xp["4"] | {"output": "606:0"}
+        for source, product, rate in [
+                (645, "266:0", "14"), (646, "265:0", "15"), (650, "651:0", "4"),
+                (4104, "263:0", "16"), (4105, "264:0", "56"), (4106, "266:0", "14"),
+                (4107, "265:0", "15"), (4108, "351:4", "21"), (4109, "331:0", "73"),
+                (4110, "266:0", "14")]:
+            xp[f"{source}:0"] = xp[rate] | {"output": product}
+        xp["4103:0"] = xp["14"] | dict(output="647:0", first_xp=14, second_xp=26, total_xp=40)
         for source in ("218:0", "218:1", "604:0"):
             xp[source] = xp["15"] | {"output": "605:0"}
         for source, product in [(1, "129:0"), (24, "131:0"), (87, "405:0"), (98, "98:2"), (112, "135:0")]:
@@ -62,8 +69,8 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=11449, prior_ticks=199, rejected=0 if free else 11344,
-                             kept=599 if free else 105, reset=10850 if free else 0)
+            swaps[op] = dict(pairs=13924, prior_ticks=199, rejected=0 if free else 13808,
+                             kept=610 if free else 116, reset=13314 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
@@ -72,7 +79,9 @@ class Workshops(unittest.TestCase):
                            (grabs["drag/1"], "break_xp"), (swaps["key"], "reset"),
                            (swaps["right"], "rejected"), (xp["418:0"], "second_xp"),
                            (xp["516:0"], "total_xp"), (xp["513:0"], "second_xp"),
-                           (xp["218:1"], "total_xp"), (xp["604:0"], "first_xp")]:
+                           (xp["218:1"], "total_xp"), (xp["604:0"], "first_xp"),
+                           (xp["4103:0"], "second_xp"), (xp["4109:0"], "total_xp"),
+                           (xp["650:0"], "total_xp")]:
             with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
                 workshops.validate_furnace_credit(cases)
         del grabs["right/64"]

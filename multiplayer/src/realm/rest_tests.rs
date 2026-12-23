@@ -107,6 +107,35 @@ fn only_the_owner_receives_placement_hints_and_the_peer_sees_the_actual_rest() -
 }
 
 #[test]
+fn straw_is_consumed_on_disconnect_or_teleport_before_another_tick() -> Result<()> {
+    for disconnect in [true, false] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.world.set(0, 116, -2, Block::StrawBedFootNorth);
+        layer.world.set(0, 116, -3, Block::StrawBedHeadNorth);
+        let previous = [4, 116, -3];
+        r.explorers.get_mut(&A).unwrap().bed = Some(previous);
+        use_bed(&mut r, A)?;
+        r.step();
+        assert!(snapshot(&r, A)?.interaction.resting());
+        if disconnect {
+            r.leave(&A);
+        } else {
+            r.teleport_to(A, B)?;
+        }
+        assert_eq!(r.explorers[&A].bed, Some(previous));
+        assert!(!r.explorers[&A].interaction.resting());
+        let source = &r.layers[&Dimension::Overworld].world;
+        for z in [-2, -3] {
+            assert_eq!(source.loaded_block([0, 116, z]), Some(Block::Air));
+        }
+        assert_eq!(source.loaded_block(previous), Some(Block::BedHeadNorth));
+    }
+    Ok(())
+}
+
+#[test]
 fn same_bed_has_one_occupant_and_last_sleeper_advances_one_dawn() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = setup(dir.path())?;

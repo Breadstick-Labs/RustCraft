@@ -3,7 +3,7 @@
 use super::{Audio, Cue, TAU};
 use rustcraft_voxel::{SOUND_WINDOW, World};
 
-fn scheduled(seed: u64, now: u64) -> u64 {
+pub(super) fn scheduled(seed: u64, now: u64) -> u64 {
     // One opportunity per 30 seconds at 20 Hz. Jitter the middle 20 seconds
     // so two neighboring windows never sound back to back.
     let window = now / 600;

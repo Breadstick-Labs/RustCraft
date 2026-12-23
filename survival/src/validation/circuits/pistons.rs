@@ -55,7 +55,10 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 203
             | 206..=208
             | 223
-            | 228 => ("displace", PistonHeadEast, Air, Air),
+            | 228
+            | 247..=250
+            | 4173..=4176
+            | 4179..=4199 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25

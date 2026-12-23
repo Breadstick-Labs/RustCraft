@@ -23,22 +23,25 @@ impl Explorer {
     }
 }
 
-impl Life {
-    pub(super) fn step_on_ore(&mut self, world: &mut World, feet: super::Point) {
+impl crate::environment::Environment {
+    pub(super) fn step_on_ore(&mut self, world: &mut World, time: u64, feet: super::Point) {
         let [x, y, z] = super::cell([feet[0], feet[1] - 0.06, feet[2]]);
-        if (feet[1] - (y + 1) as f32).abs() <= 0.06 && world.get(x, y, z) == Block::RedstoneOre {
-            self.environment
-                .set(world, self.time, [x, y, z], Block::GlowingOre);
+        if (feet[1] - (y + 1) as f32).abs() <= 0.06
+            && let Some(lit) = world.get(x, y, z).light_redstone_ore()
+        {
+            self.set(world, time, [x, y, z], lit);
         }
     }
+}
 
+impl Life {
     fn remove_block(
         &mut self,
         world: &mut World,
         position: Cell,
         material: Block,
         replacement: Block,
-        direction: super::Point,
+        aim: Aim,
         harvest: (&Explorer, bool),
     ) -> bool {
         let replacement = if material.is_waterlogged() {
@@ -54,7 +57,14 @@ impl Life {
         if !removed {
             return false;
         }
-        self.machines.edit(world, position, direction, [0, -1, 0]);
+        if material.launch_id() == 248
+            && harvest.0.pack.items.belt[aim.slot].is_some_and(|s| s.id == 359)
+        {
+            self.machines.shear_tripwire(position);
+        } else {
+            self.machines
+                .edit(world, position, aim.direction, [0, -1, 0]);
+        }
         self.torches.remove(&position);
         // A loaded or generated pair can be missing its machine registration.
         if let Some((other, expected)) = material.door_partner(position)
@@ -115,7 +125,7 @@ impl Life {
                     position,
                     mined_block,
                     Block::Air,
-                    aim.direction,
+                    aim,
                     (actor, false),
                 )
             {
@@ -173,9 +183,8 @@ impl Life {
         let threshold = rate.threshold();
         if mining.work < threshold {
             actor.progress = mining.work as f32 / threshold as f32;
-            if mined_block == Block::RedstoneOre {
-                self.environment
-                    .set(world, self.time, position, Block::GlowingOre);
+            if let Some(lit) = mined_block.light_redstone_ore() {
+                self.environment.set(world, self.time, position, lit);
             }
             return;
         }
@@ -200,7 +209,7 @@ impl Life {
             position,
             mined_block,
             replacement,
-            aim.direction,
+            aim,
             (actor, spells.level(33) > 0),
         ) {
             return;
@@ -217,8 +226,8 @@ impl Life {
         if block == 97 && !silk {
             self.spawn_creature(center(position), Creature::Silverfish);
         }
-        if block == 59 && age == 7 {
-            self.drop_stack(center(position), Stack::one(296));
+        if let Some(stack) = crate::mining::extra_drop(mined_block, age) {
+            self.drop_stack(center(position), stack);
         }
         if mined_block.is_leaves() && tool_id != 359 && !silk {
             for stack in crate::environment::harvest_leaves(
@@ -234,7 +243,11 @@ impl Life {
         out.changed = Some(position);
         if rate.harvestable && !mined_block.bee_home() {
             let roll = HarvestRoll::new(world.seed(), self.time, position);
-            if let Some(stack) = roll.product(mined_block, age, spells, rate.drop) {
+            // Pre-material clients can still smelt their original stone ores.
+            // A Fortune roll must never multiply the portable ore itself.
+            if matches!(block, 14 | 15) && actor.item_set != crate::ItemSet::Current {
+                self.drop_stack(center(position), Stack::one(block));
+            } else if let Some(stack) = roll.product(mined_block, age, spells, rate.drop) {
                 self.drop_stack(center(position), stack);
             }
             self.encounter.drop_experience(
@@ -257,6 +270,11 @@ impl Life {
     pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
         let age = self.environment.crop_age(p, block);
         self.environment.piston_displaced(w, self.time, p, block);
+        if let Some((other, expected)) = block.meadow_partner(p)
+            && at(w, other) == expected
+        {
+            self.environment.set(w, self.time, other, Block::Air);
+        }
         self.torches.remove(&p);
         if block.is_fluid() {
             return;
@@ -268,8 +286,8 @@ impl Life {
             }
             return;
         }
-        if block == Block::Wheat {
-            self.drop_stack(center(dest), Stack::one(296));
+        if let Some(stack) = crate::mining::extra_drop(block, age) {
+            self.drop_stack(center(dest), stack);
         }
         let base = match block.launch_id() {
             // Displacement recovers these even when a bare hand cannot.

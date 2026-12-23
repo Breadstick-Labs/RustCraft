@@ -73,6 +73,12 @@ impl Block {
         Self::CopperWallTorchSouth,
         Self::CopperWallTorchWest,
     ];
+    const SOUL_LIGHTS: [Self; 4] = [
+        Self::SoulWallTorchNorth,
+        Self::SoulWallTorchEast,
+        Self::SoulWallTorchSouth,
+        Self::SoulWallTorchWest,
+    ];
     const LIGHTS: [Self; 4] = [
         Self::WallTorchNorth,
         Self::WallTorchEast,
@@ -100,7 +106,26 @@ impl Block {
         Self::ALL[start + turn * 2 + usize::from(head)]
     }
 
+    pub const fn is_straw_bed(self) -> bool {
+        self.launch_id() == 4173
+    }
+
+    pub const fn is_bed(self) -> bool {
+        self.launch_id() == 26 || self.is_straw_bed()
+    }
+
+    fn bed_pose(self, turn: usize, head: bool) -> Self {
+        if self.is_straw_bed() {
+            Self::ALL[Self::StrawBedFootNorth as usize + 2 * turn + usize::from(head)]
+        } else {
+            Self::bed_state(self.variant() as usize, turn, head)
+        }
+    }
+
     pub(super) fn bed_offset(self) -> usize {
+        if self.is_straw_bed() {
+            return self as usize - Self::StrawBedFootNorth as usize;
+        }
         debug_assert_eq!(self.launch_id(), 26);
         if self == Self::Bed {
             0 // Legacy single-cell mattress, with no partner.
@@ -130,13 +155,17 @@ impl Block {
             self
         }
     }
+    /// Clockwise quarter turns from north for the paired mattress.
+    pub fn bed_turn(self) -> Option<usize> {
+        (self.is_bed() && self != Self::Bed).then(|| self.rotation())
+    }
     pub fn is_bed_head(self) -> bool {
-        self.launch_id() == 26 && self.bed_offset() % 2 == 1
+        self.is_bed() && self.bed_offset() % 2 == 1
     }
     /// The position and exact state of the other half. Compare both before
     /// removing a neighbor so a partial save cannot erase an unrelated block.
     pub fn bed_partner(self, at: [i32; 3]) -> Option<([i32; 3], Self)> {
-        if self.launch_id() != 26 || self == Self::Bed {
+        if !self.is_bed() || self == Self::Bed {
             return None;
         }
         let turn = self.rotation();
@@ -144,7 +173,7 @@ impl Block {
         let sign = if head { -1 } else { 1 };
         Some((
             std::array::from_fn(|i| at[i] + sign * SIDES[turn][i]),
-            Self::bed_state(self.variant() as usize, turn, !head),
+            self.bed_pose(turn, !head),
         ))
     }
     pub const fn is_open_trapdoor(self) -> bool {
@@ -193,6 +222,7 @@ impl Block {
         let toward = ((turn + 2) % 4) as u8;
         match self.launch_id() {
             236 | 237 => return self.rotate_home(toward),
+            4192 | 4199 => return self.flower_patch(toward, self.flower_count().unwrap()),
             198 => return Self::litter(toward, self.litter_count().unwrap()),
             200 => return Self::small_leaf(toward, self.small_upper(), self.wet_garden()),
             201 => return Self::big_leaf(toward, self.tilt().unwrap(), self.wet_garden()),
@@ -215,8 +245,8 @@ impl Block {
             p.turn = (turn % 4) as u8;
             return p.block().unwrap();
         }
-        if self.launch_id() == 26 {
-            return Self::bed_state(self.variant() as usize, turn, self.is_bed_head());
+        if self.is_bed() {
+            return self.bed_pose(turn, self.is_bed_head());
         }
         if self.launch_id() == 64 {
             return Self::wood_door(
@@ -238,6 +268,38 @@ impl Block {
         }
         self
     }
+    /// Hook poses are grouped by level, each with the same four wall offsets.
+    /// Wire contact is visible even on a slack segment.
+    pub fn tripwire_attached(self) -> bool {
+        match self.launch_id() {
+            247 => self.state_id() >= Self::AttachedHook.state_id(),
+            248 => matches!(self, Self::AttachedTripwire | Self::PoweredAttachedTripwire),
+            _ => false,
+        }
+    }
+
+    pub fn tripwire_powered(self) -> bool {
+        match self.launch_id() {
+            247 => self.state_id() >= Self::PoweredHook.state_id(),
+            248 => matches!(self, Self::PoweredTripwire | Self::PoweredAttachedTripwire),
+            _ => false,
+        }
+    }
+
+    pub fn with_tripwire_state(self, attached: bool, powered: bool) -> Self {
+        match self.launch_id() {
+            247 => {
+                let level = if powered { 2 } else { usize::from(attached) };
+                Self::ALL[Self::TripwireHook as usize + 4 * level + self.rotation()]
+            }
+            248 => {
+                Self::ALL
+                    [Self::Tripwire as usize + 2 * usize::from(powered) + usize::from(attached)]
+            }
+            _ => self,
+        }
+    }
+
     pub fn attached(self, offset: [i32; 3]) -> Option<Self> {
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
@@ -249,7 +311,7 @@ impl Block {
                 [0, 0, -1 | 1] => 2,
                 _ => return None,
             };
-            return Some(Self::chain(axis, self.is_waterlogged()));
+            return self.with_chain_axis(axis);
         }
         if let Some(axis) = offset.iter().position(|&d| d != 0)
             && self.root_axis().is_some()
@@ -281,13 +343,27 @@ impl Block {
         if self.launch_id() == 221 {
             return self.rod_attached(offset);
         }
-        if matches!(self.launch_id(), 50 | 223) && offset == [0, -1, 0] {
+        if self.launch_id() == 4177 {
+            return Self::end_rod_attached(offset);
+        }
+        if self.lantern_hanging().is_some() {
+            return match offset {
+                [0, -1 | 1, 0] => Some(self.lantern_pose(offset[1] > 0, self.is_waterlogged())),
+                _ => None,
+            };
+        }
+        if self.circuit_id() == 50 && offset == [0, -1, 0] {
             return Self::from_launch_id(self.launch_id());
         }
         let row = match self.launch_id() {
             50 => Self::LIGHTS,
             223 => Self::COPPER_LIGHTS,
+            4176 => Self::SOUL_LIGHTS,
             65 => Self::LADDERS,
+            247 => {
+                let turn = SIDES.iter().position(|&d| d == offset)?;
+                return Some(Self::ALL[self as usize - self.rotation() + turn]);
+            }
             96 | 229 => {
                 let turn = SIDES
                     .iter()
@@ -303,8 +379,13 @@ impl Block {
         if let Some(coral) = self.coral() {
             return coral.support();
         }
+        if let Some(hanging) = self.lantern_hanging() {
+            return Some([0, if hanging { 1 } else { -1 }, 0]);
+        }
         match self.launch_id() {
-            50 | 223 if matches!(self, Self::Torch | Self::CopperTorch) => Some([0, -1, 0]),
+            _ if matches!(self, Self::Torch | Self::CopperTorch | Self::SoulTorch) => {
+                Some([0, -1, 0])
+            }
             64 | 71 | 228 if !self.is_upper_door() => Some([0, -1, 0]),
             27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211 => {
                 Some([0, -1, 0])
@@ -314,7 +395,7 @@ impl Block {
                 1 => SIDES[(self.rotation() + 2) % 4],
                 _ => [0, 1, 0],
             }),
-            50 | 65 | 223 => Some(SIDES[self.rotation()]),
+            50 | 65 | 223 | 247 | 4176 => Some(SIDES[self.rotation()]),
             _ => None,
         }
     }
@@ -324,14 +405,19 @@ impl Block {
                 .iter()
                 .position(|pair| pair.contains(&self))
                 .unwrap_or(2),
-            26 => self.bed_offset() % 8 / 2,
+            26 | 4173 => self.bed_offset() % 8 / 2,
             96 => self.hatch_slot() / 2 % 4,
             228 | 229 => usize::from(self.copper_fixture().unwrap().turn),
             50 => Self::LIGHTS.iter().position(|&b| b == self).unwrap_or(0),
+            4176 => Self::SOUL_LIGHTS
+                .iter()
+                .position(|&b| b == self)
+                .unwrap_or(0),
             223 => Self::COPPER_LIGHTS
                 .iter()
                 .position(|&b| b == self)
                 .unwrap_or(0),
+            247 => (self as usize - Self::TripwireHook as usize) % 4,
             65 => Self::LADDERS.iter().position(|&b| b == self).unwrap_or(0),
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
             107 => self.gate_slot() / 2 % 4,
@@ -407,6 +493,7 @@ impl Block {
             179 => Self::PolishedBlackstonePressurePlate,
             64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
             74 => Self::RedstoneOre,
+            4109 => Self::DeepslateRedstoneOre,
             123 => Self::Tideglass,
             _ => self,
         }

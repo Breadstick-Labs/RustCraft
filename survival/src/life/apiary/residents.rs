@@ -18,6 +18,9 @@ impl Home {
             home.residents.push(Resident {
                 age: 0,
                 young: false,
+                growth: None,
+                wither_ticks: None,
+                fed_ticks: None,
                 health: 10,
                 nectar: false,
                 flower: None,

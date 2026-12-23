@@ -848,3 +848,134 @@ CH029,shaped,3,2,640:0:1,Poplar Boat,5:9:1 | - | 5:9:1 / 5:9:1 | 5:9:1 | 5:9:1,P
 CH030,shaped,3,2,641:0:1,Bamboo Raft,5:12:1 | - | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | _ | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks
 CH031,shaped,1,3,642:0:2,Tripwire Hook,265:0:1 / 280:0:1 / 5:-1:1,Iron Ingot / Stick / Planks
 MB001,shaped,2,2,643:0:1,Carrot on a Stick,346:0:1 | - / - | 585:0:1,Fishing Rod | _ / _ | Carrot
+MD001,shapeless,,,242:0:1,Packed Mud,156:0:1 + 296:0:1,Mud + Wheat
+MD002,shaped,2,2,243:0:4,Mud Bricks,242:0:1 | 242:0:1 / 242:0:1 | 242:0:1,Packed Mud | Packed Mud / Packed Mud | Packed Mud
+MD003,shaped,3,1,244:0:6,Mud Brick Slab,243:0:1 | 243:0:1 | 243:0:1,Mud Bricks | Mud Bricks | Mud Bricks
+MD004,shaped,3,3,245:0:4,Mud Brick Stairs,243:0:1 | - | - / 243:0:1 | 243:0:1 | - / 243:0:1 | 243:0:1 | 243:0:1,Mud Bricks | _ | _ / Mud Bricks | Mud Bricks | _ / Mud Bricks | Mud Bricks | Mud Bricks
+MD005,shaped,3,2,246:0:6,Mud Brick Wall,243:0:1 | 243:0:1 | 243:0:1 / 243:0:1 | 243:0:1 | 243:0:1,Mud Bricks | Mud Bricks | Mud Bricks / Mud Bricks | Mud Bricks | Mud Bricks
+FP001,shaped,3,2,249:0:1,Flower Pot,336:0:1 | - | 336:0:1 / - | 336:0:1 | -,Brick | _ | Brick / _ | Brick | _
+SF000,shapeless,,,351:13:1,Magenta Dye,250:0:1,Allium
+SF001,shapeless,,,351:7:1,Light Gray Dye,250:1:1,Azure Bluet
+SF002,shapeless,,,351:12:1,Light Blue Dye,250:2:1,Blue Orchid
+SF003,shapeless,,,351:4:1,Blue Dye,250:3:1,Cornflower
+SF004,shapeless,,,351:11:1,Yellow Dye,250:4:1,Golden Dandelion
+SF005,shapeless,,,351:15:1,White Dye,250:5:1,Lily of the Valley
+SF006,shapeless,,,351:14:1,Orange Dye,250:6:1,Orange Tulip
+SF007,shapeless,,,351:7:1,Light Gray Dye,250:7:1,Oxeye Daisy
+SF008,shapeless,,,351:9:1,Pink Dye,250:8:1,Pink Tulip
+SF009,shapeless,,,351:1:1,Red Dye,250:9:1,Poppy
+SF010,shapeless,,,351:1:1,Red Dye,250:10:1,Red Tulip
+SF011,shapeless,,,351:7:1,Light Gray Dye,250:11:1,White Tulip
+SF012,shapeless,,,351:0:1,Black Dye,250:12:1,Wither Rose
+SF013,shaped,3,3,250:4:1,Golden Dandelion,371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 37:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1,Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Dandelion | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget
+CB001,shaped,3,3,4096:0:1,Block of Coal,263:0:1 | 263:0:1 | 263:0:1 / 263:0:1 | 263:0:1 | 263:0:1 / 263:0:1 | 263:0:1 | 263:0:1,Coal | Coal | Coal / Coal | Coal | Coal / Coal | Coal | Coal
+CB002,shapeless,,,263:0:9,Coal,4096:0:1,Block of Coal
+RS001,shaped,3,3,4097:0:1,Bone Block,351:15:1 | 351:15:1 | 351:15:1 / 351:15:1 | 351:15:1 | 351:15:1 / 351:15:1 | 351:15:1 | 351:15:1,Bone Meal | Bone Meal | Bone Meal / Bone Meal | Bone Meal | Bone Meal / Bone Meal | Bone Meal | Bone Meal
+RS002,shapeless,,,351:15:9,Bone Meal,4097:0:1,Bone Block
+RS003,shaped,3,3,4098:0:1,Dried Kelp Block,656:0:1 | 656:0:1 | 656:0:1 / 656:0:1 | 656:0:1 | 656:0:1 / 656:0:1 | 656:0:1 | 656:0:1,Dried Kelp | Dried Kelp | Dried Kelp / Dried Kelp | Dried Kelp | Dried Kelp / Dried Kelp | Dried Kelp | Dried Kelp
+RS004,shapeless,,,656:0:9,Dried Kelp,4098:0:1,Dried Kelp Block
+RS005,shaped,3,3,4099:0:1,Hay Bale,296:0:1 | 296:0:1 | 296:0:1 / 296:0:1 | 296:0:1 | 296:0:1 / 296:0:1 | 296:0:1 | 296:0:1,Wheat | Wheat | Wheat / Wheat | Wheat | Wheat / Wheat | Wheat | Wheat
+RS006,shapeless,,,296:0:9,Wheat,4099:0:1,Hay Bale
+RS007,shaped,3,3,4100:0:1,Block of Netherite,644:0:1 | 644:0:1 | 644:0:1 / 644:0:1 | 644:0:1 | 644:0:1 / 644:0:1 | 644:0:1 | 644:0:1,Netherite Ingot | Netherite Ingot | Netherite Ingot / Netherite Ingot | Netherite Ingot | Netherite Ingot / Netherite Ingot | Netherite Ingot | Netherite Ingot
+RS008,shapeless,,,644:0:9,Netherite Ingot,4100:0:1,Block of Netherite
+RS009,shaped,3,3,4101:0:1,Block of Raw Gold,645:0:1 | 645:0:1 | 645:0:1 / 645:0:1 | 645:0:1 | 645:0:1 / 645:0:1 | 645:0:1 | 645:0:1,Raw Gold | Raw Gold | Raw Gold / Raw Gold | Raw Gold | Raw Gold / Raw Gold | Raw Gold | Raw Gold
+RS010,shapeless,,,645:0:9,Raw Gold,4101:0:1,Block of Raw Gold
+RS011,shaped,3,3,4102:0:1,Block of Raw Iron,646:0:1 | 646:0:1 | 646:0:1 / 646:0:1 | 646:0:1 | 646:0:1 / 646:0:1 | 646:0:1 | 646:0:1,Raw Iron | Raw Iron | Raw Iron / Raw Iron | Raw Iron | Raw Iron / Raw Iron | Raw Iron | Raw Iron
+RS012,shapeless,,,646:0:9,Raw Iron,4102:0:1,Block of Raw Iron
+RS013,furnace,,,266:0:1,Gold Ingot,645:0:1,Raw Gold
+RS014,furnace,,,265:0:1,Iron Ingot,646:0:1,Raw Iron
+CC001,shaped,1,3,254:0:1,Copper Chain,606:0:1 / 605:0:1 / 606:0:1,Copper Nugget / Copper Ingot / Copper Nugget
+CC002,shapeless,,,254:4:1,Waxed Copper Chain,254:0:1 + 603:0:1,Copper Chain + Honeycomb
+CC003,shapeless,,,254:5:1,Waxed Exposed Copper Chain,254:1:1 + 603:0:1,Exposed Copper Chain + Honeycomb
+CC004,shapeless,,,254:6:1,Waxed Weathered Copper Chain,254:2:1 + 603:0:1,Weathered Copper Chain + Honeycomb
+CC005,shapeless,,,254:7:1,Waxed Oxidized Copper Chain,254:3:1 + 603:0:1,Oxidized Copper Chain + Honeycomb
+OR001,furnace,,,647:0:1,Netherite Scrap,4103:0:1,Ancient Debris
+OR002,furnace,,,263:0:1,Coal,4104:0:1,Deepslate Coal Ore
+OR003,furnace,,,264:0:1,Diamond,4105:0:1,Deepslate Diamond Ore
+OR004,furnace,,,266:0:1,Gold Ingot,4106:0:1,Deepslate Gold Ore
+OR005,furnace,,,265:0:1,Iron Ingot,4107:0:1,Deepslate Iron Ore
+OR006,furnace,,,351:4:1,Lapis Lazuli,4108:0:1,Deepslate Lapis Lazuli Ore
+OR007,furnace,,,331:0:1,Redstone Dust,4109:0:1,Deepslate Redstone Ore
+OR008,furnace,,,266:0:1,Gold Ingot,4110:0:1,Nether Gold Ore
+OR009,shapeless,,,644:0:1,Netherite Ingot,647:0:1 + 647:0:1 + 647:0:1 + 647:0:1 + 266:0:1 + 266:0:1 + 266:0:1 + 266:0:1,Netherite Scrap + Netherite Scrap + Netherite Scrap + Netherite Scrap + Gold Ingot + Gold Ingot + Gold Ingot + Gold Ingot
+PRIS001,shaped,2,2,4111:0:1,Prismarine,648:0:1 | 648:0:1 / 648:0:1 | 648:0:1,Prismarine Shard | Prismarine Shard / Prismarine Shard | Prismarine Shard
+PRIS002,shaped,3,3,4112:0:1,Prismarine Bricks,648:0:1 | 648:0:1 | 648:0:1 / 648:0:1 | 648:0:1 | 648:0:1 / 648:0:1 | 648:0:1 | 648:0:1,Prismarine Shard | Prismarine Shard | Prismarine Shard / Prismarine Shard | Prismarine Shard | Prismarine Shard / Prismarine Shard | Prismarine Shard | Prismarine Shard
+PRIS003,shaped,3,3,4113:0:1,Dark Prismarine,648:0:1 | 648:0:1 | 648:0:1 / 648:0:1 | 351:0:1 | 648:0:1 / 648:0:1 | 648:0:1 | 648:0:1,Prismarine Shard | Prismarine Shard | Prismarine Shard / Prismarine Shard | Black Dye | Prismarine Shard / Prismarine Shard | Prismarine Shard | Prismarine Shard
+PRIS004,shaped,3,3,4114:0:1,Sea Lantern,648:0:1 | 649:0:1 | 648:0:1 / 649:0:1 | 649:0:1 | 649:0:1 / 648:0:1 | 649:0:1 | 648:0:1,Prismarine Shard | Prismarine Crystals | Prismarine Shard / Prismarine Crystals | Prismarine Crystals | Prismarine Crystals / Prismarine Shard | Prismarine Crystals | Prismarine Shard
+PRIS005,shaped,3,1,4115:0:6,Prismarine Slab,4111:0:1 | 4111:0:1 | 4111:0:1,Prismarine | Prismarine | Prismarine
+PRIS006,shaped,3,1,4116:0:6,Prismarine Brick Slab,4112:0:1 | 4112:0:1 | 4112:0:1,Prismarine Bricks | Prismarine Bricks | Prismarine Bricks
+PRIS007,shaped,3,1,4117:0:6,Dark Prismarine Slab,4113:0:1 | 4113:0:1 | 4113:0:1,Dark Prismarine | Dark Prismarine | Dark Prismarine
+PRIS008,shaped,3,3,4118:0:4,Prismarine Stairs,4111:0:1 | - | - / 4111:0:1 | 4111:0:1 | - / 4111:0:1 | 4111:0:1 | 4111:0:1,Prismarine | _ | _ / Prismarine | Prismarine | _ / Prismarine | Prismarine | Prismarine
+PRIS009,shaped,3,3,4119:0:4,Prismarine Brick Stairs,4112:0:1 | - | - / 4112:0:1 | 4112:0:1 | - / 4112:0:1 | 4112:0:1 | 4112:0:1,Prismarine Bricks | _ | _ / Prismarine Bricks | Prismarine Bricks | _ / Prismarine Bricks | Prismarine Bricks | Prismarine Bricks
+PRIS010,shaped,3,3,4120:0:4,Dark Prismarine Stairs,4113:0:1 | - | - / 4113:0:1 | 4113:0:1 | - / 4113:0:1 | 4113:0:1 | 4113:0:1,Dark Prismarine | _ | _ / Dark Prismarine | Dark Prismarine | _ / Dark Prismarine | Dark Prismarine | Dark Prismarine
+PRIS011,shaped,3,2,4121:0:6,Prismarine Wall,4111:0:1 | 4111:0:1 | 4111:0:1 / 4111:0:1 | 4111:0:1 | 4111:0:1,Prismarine | Prismarine | Prismarine / Prismarine | Prismarine | Prismarine
+CIN001,shaped,2,2,4123:0:4,Polished Cinnabar,4122:0:1 | 4122:0:1 / 4122:0:1 | 4122:0:1,Cinnabar | Cinnabar / Cinnabar | Cinnabar
+CIN002,shaped,2,2,4124:0:4,Cinnabar Bricks,4123:0:1 | 4123:0:1 / 4123:0:1 | 4123:0:1,Polished Cinnabar | Polished Cinnabar / Polished Cinnabar | Polished Cinnabar
+CIN003,shaped,1,2,4125:0:1,Chiseled Cinnabar,4126:0:1 / 4126:0:1,Cinnabar Slab / Cinnabar Slab
+CIN004,shaped,3,1,4126:0:6,Cinnabar Slab,4122:0:1 | 4122:0:1 | 4122:0:1,Cinnabar | Cinnabar | Cinnabar
+CIN005,shaped,3,1,4127:0:6,Polished Cinnabar Slab,4123:0:1 | 4123:0:1 | 4123:0:1,Polished Cinnabar | Polished Cinnabar | Polished Cinnabar
+CIN006,shaped,3,1,4128:0:6,Cinnabar Brick Slab,4124:0:1 | 4124:0:1 | 4124:0:1,Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks
+CIN007,shaped,3,3,4129:0:4,Cinnabar Stairs,4122:0:1 | - | - / 4122:0:1 | 4122:0:1 | - / 4122:0:1 | 4122:0:1 | 4122:0:1,Cinnabar | _ | _ / Cinnabar | Cinnabar | _ / Cinnabar | Cinnabar | Cinnabar
+CIN008,shaped,3,3,4130:0:4,Polished Cinnabar Stairs,4123:0:1 | - | - / 4123:0:1 | 4123:0:1 | - / 4123:0:1 | 4123:0:1 | 4123:0:1,Polished Cinnabar | _ | _ / Polished Cinnabar | Polished Cinnabar | _ / Polished Cinnabar | Polished Cinnabar | Polished Cinnabar
+CIN009,shaped,3,3,4131:0:4,Cinnabar Brick Stairs,4124:0:1 | - | - / 4124:0:1 | 4124:0:1 | - / 4124:0:1 | 4124:0:1 | 4124:0:1,Cinnabar Bricks | _ | _ / Cinnabar Bricks | Cinnabar Bricks | _ / Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks
+CIN010,shaped,3,2,4132:0:6,Cinnabar Wall,4122:0:1 | 4122:0:1 | 4122:0:1 / 4122:0:1 | 4122:0:1 | 4122:0:1,Cinnabar | Cinnabar | Cinnabar / Cinnabar | Cinnabar | Cinnabar
+CIN011,shaped,3,2,4133:0:6,Polished Cinnabar Wall,4123:0:1 | 4123:0:1 | 4123:0:1 / 4123:0:1 | 4123:0:1 | 4123:0:1,Polished Cinnabar | Polished Cinnabar | Polished Cinnabar / Polished Cinnabar | Polished Cinnabar | Polished Cinnabar
+CIN012,shaped,3,2,4134:0:6,Cinnabar Brick Wall,4124:0:1 | 4124:0:1 | 4124:0:1 / 4124:0:1 | 4124:0:1 | 4124:0:1,Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks / Cinnabar Bricks | Cinnabar Bricks | Cinnabar Bricks
+SUL001,shaped,2,2,4136:0:4,Polished Sulfur,4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1,Sulfur | Sulfur / Sulfur | Sulfur
+SUL002,shaped,2,2,4137:0:4,Sulfur Bricks,4136:0:1 | 4136:0:1 / 4136:0:1 | 4136:0:1,Polished Sulfur | Polished Sulfur / Polished Sulfur | Polished Sulfur
+SUL003,shaped,1,2,4138:0:1,Chiseled Sulfur,4139:0:1 / 4139:0:1,Sulfur Slab / Sulfur Slab
+SUL004,shaped,3,1,4139:0:6,Sulfur Slab,4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur
+SUL005,shaped,3,1,4140:0:6,Polished Sulfur Slab,4136:0:1 | 4136:0:1 | 4136:0:1,Polished Sulfur | Polished Sulfur | Polished Sulfur
+SUL006,shaped,3,1,4141:0:6,Sulfur Brick Slab,4137:0:1 | 4137:0:1 | 4137:0:1,Sulfur Bricks | Sulfur Bricks | Sulfur Bricks
+SUL007,shaped,3,3,4142:0:4,Sulfur Stairs,4135:0:1 | - | - / 4135:0:1 | 4135:0:1 | - / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | _ | _ / Sulfur | Sulfur | _ / Sulfur | Sulfur | Sulfur
+SUL008,shaped,3,3,4143:0:4,Polished Sulfur Stairs,4136:0:1 | - | - / 4136:0:1 | 4136:0:1 | - / 4136:0:1 | 4136:0:1 | 4136:0:1,Polished Sulfur | _ | _ / Polished Sulfur | Polished Sulfur | _ / Polished Sulfur | Polished Sulfur | Polished Sulfur
+SUL009,shaped,3,3,4144:0:4,Sulfur Brick Stairs,4137:0:1 | - | - / 4137:0:1 | 4137:0:1 | - / 4137:0:1 | 4137:0:1 | 4137:0:1,Sulfur Bricks | _ | _ / Sulfur Bricks | Sulfur Bricks | _ / Sulfur Bricks | Sulfur Bricks | Sulfur Bricks
+SUL010,shaped,3,2,4145:0:6,Sulfur Wall,4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur
+SUL011,shaped,3,2,4146:0:6,Polished Sulfur Wall,4136:0:1 | 4136:0:1 | 4136:0:1 / 4136:0:1 | 4136:0:1 | 4136:0:1,Polished Sulfur | Polished Sulfur | Polished Sulfur / Polished Sulfur | Polished Sulfur | Polished Sulfur
+SUL012,shaped,3,2,4147:0:6,Sulfur Brick Wall,4137:0:1 | 4137:0:1 | 4137:0:1 / 4137:0:1 | 4137:0:1 | 4137:0:1,Sulfur Bricks | Sulfur Bricks | Sulfur Bricks / Sulfur Bricks | Sulfur Bricks | Sulfur Bricks
+PRP001,furnace,,,651:0:1,Popped Chorus Fruit,650:0:1,Chorus Fruit
+PRP002,shaped,2,2,4148:0:4,Purpur Block,651:0:1 | 651:0:1 / 651:0:1 | 651:0:1,Popped Chorus Fruit | Popped Chorus Fruit / Popped Chorus Fruit | Popped Chorus Fruit
+PRP003,shaped,1,2,4149:0:1,Purpur Pillar,4150:0:1 / 4150:0:1,Purpur Slab / Purpur Slab
+PRP004,shaped,3,1,4150:0:6,Purpur Slab,4148:0:1 | 4148:0:1 | 4148:0:1,Any Purpur Block | Any Purpur Block | Any Purpur Block
+PRP005,shaped,3,3,4151:0:4,Purpur Stairs,4148:0:1 | - | - / 4148:0:1 | 4148:0:1 | - / 4148:0:1 | 4148:0:1 | 4148:0:1,Any Purpur Block | _ | _ / Any Purpur Block | Any Purpur Block | _ / Any Purpur Block | Any Purpur Block | Any Purpur Block
+FRST001,shaped,3,3,4171:0:1,Packed Ice,79:0:1 | 79:0:1 | 79:0:1 / 79:0:1 | 79:0:1 | 79:0:1 / 79:0:1 | 79:0:1 | 79:0:1,Ice | Ice | Ice / Ice | Ice | Ice / Ice | Ice | Ice
+FRST002,shaped,3,3,4172:0:1,Blue Ice,4171:0:1 | 4171:0:1 | 4171:0:1 / 4171:0:1 | 4171:0:1 | 4171:0:1 / 4171:0:1 | 4171:0:1 | 4171:0:1,Packed Ice | Packed Ice | Packed Ice / Packed Ice | Packed Ice | Packed Ice / Packed Ice | Packed Ice | Packed Ice
+FRST003,shaped,2,2,4155:0:4,Packed Ice Bricks,4171:0:1 | 4171:0:1 / 4171:0:1 | 4171:0:1,Packed Ice | Packed Ice / Packed Ice | Packed Ice
+FRST004,shaped,3,1,4156:0:6,Packed Ice Brick Slab,4155:0:1 | 4155:0:1 | 4155:0:1,Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks
+FRST005,shaped,3,3,4157:0:4,Packed Ice Brick Stairs,4155:0:1 | - | - / 4155:0:1 | 4155:0:1 | - / 4155:0:1 | 4155:0:1 | 4155:0:1,Packed Ice Bricks | _ | _ / Packed Ice Bricks | Packed Ice Bricks | _ / Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks
+FRST006,shaped,3,2,4158:0:6,Packed Ice Brick Wall,4155:0:1 | 4155:0:1 | 4155:0:1 / 4155:0:1 | 4155:0:1 | 4155:0:1,Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks / Packed Ice Bricks | Packed Ice Bricks | Packed Ice Bricks
+FRST007,shaped,1,2,4154:0:1,Chiseled Packed Ice,4156:0:1 / 4156:0:1,Packed Ice Brick Slab / Packed Ice Brick Slab
+FRST008,shaped,2,2,4159:0:4,Snow Bricks,80:0:1 | 80:0:1 / 80:0:1 | 80:0:1,Snow Block | Snow Block / Snow Block | Snow Block
+FRST009,shaped,3,1,4160:0:6,Snow Brick Slab,4159:0:1 | 4159:0:1 | 4159:0:1,Snow Bricks | Snow Bricks | Snow Bricks
+FRST010,shaped,3,3,4161:0:4,Snow Brick Stairs,4159:0:1 | - | - / 4159:0:1 | 4159:0:1 | - / 4159:0:1 | 4159:0:1 | 4159:0:1,Snow Bricks | _ | _ / Snow Bricks | Snow Bricks | _ / Snow Bricks | Snow Bricks | Snow Bricks
+FRST011,shaped,3,2,4162:0:6,Snow Brick Wall,4159:0:1 | 4159:0:1 | 4159:0:1 / 4159:0:1 | 4159:0:1 | 4159:0:1,Snow Bricks | Snow Bricks | Snow Bricks / Snow Bricks | Snow Bricks | Snow Bricks
+BULB001,shaped,3,3,4163:0:4,Copper Bulb,- | 219:0:1 | - / 219:0:1 | 369:0:1 | 219:0:1 / - | 331:0:1 | -,_ | Block of Copper | _ / Block of Copper | Blaze Rod | Block of Copper / _ | Redstone Dust | _
+BULB002,shaped,3,3,4164:0:4,Exposed Copper Bulb,- | 219:1:1 | - / 219:1:1 | 369:0:1 | 219:1:1 / - | 331:0:1 | -,_ | Exposed Copper | _ / Exposed Copper | Blaze Rod | Exposed Copper / _ | Redstone Dust | _
+BULB003,shaped,3,3,4165:0:4,Weathered Copper Bulb,- | 219:2:1 | - / 219:2:1 | 369:0:1 | 219:2:1 / - | 331:0:1 | -,_ | Weathered Copper | _ / Weathered Copper | Blaze Rod | Weathered Copper / _ | Redstone Dust | _
+BULB004,shaped,3,3,4166:0:4,Oxidized Copper Bulb,- | 219:3:1 | - / 219:3:1 | 369:0:1 | 219:3:1 / - | 331:0:1 | -,_ | Oxidized Copper | _ / Oxidized Copper | Blaze Rod | Oxidized Copper / _ | Redstone Dust | _
+BULB005,shaped,3,3,4167:0:4,Waxed Copper Bulb,- | 219:4:1 | - / 219:4:1 | 369:0:1 | 219:4:1 / - | 331:0:1 | -,_ | Waxed Block of Copper | _ / Waxed Block of Copper | Blaze Rod | Waxed Block of Copper / _ | Redstone Dust | _
+BULB006,shaped,3,3,4168:0:4,Waxed Exposed Copper Bulb,- | 219:5:1 | - / 219:5:1 | 369:0:1 | 219:5:1 / - | 331:0:1 | -,_ | Waxed Exposed Copper | _ / Waxed Exposed Copper | Blaze Rod | Waxed Exposed Copper / _ | Redstone Dust | _
+BULB007,shaped,3,3,4169:0:4,Waxed Weathered Copper Bulb,- | 219:6:1 | - / 219:6:1 | 369:0:1 | 219:6:1 / - | 331:0:1 | -,_ | Waxed Weathered Copper | _ / Waxed Weathered Copper | Blaze Rod | Waxed Weathered Copper / _ | Redstone Dust | _
+BULB008,shaped,3,3,4170:0:4,Waxed Oxidized Copper Bulb,- | 219:7:1 | - / 219:7:1 | 369:0:1 | 219:7:1 / - | 331:0:1 | -,_ | Waxed Oxidized Copper | _ / Waxed Oxidized Copper | Blaze Rod | Waxed Oxidized Copper / _ | Redstone Dust | _
+BULB009,shapeless,,,4167:0:1,Waxed Copper Bulb,4163:0:1 + 603:0:1,Copper Bulb + Honeycomb
+BULB010,shapeless,,,4168:0:1,Waxed Exposed Copper Bulb,4164:0:1 + 603:0:1,Exposed Copper Bulb + Honeycomb
+BULB011,shapeless,,,4169:0:1,Waxed Weathered Copper Bulb,4165:0:1 + 603:0:1,Weathered Copper Bulb + Honeycomb
+BULB012,shapeless,,,4170:0:1,Waxed Oxidized Copper Bulb,4166:0:1 + 603:0:1,Oxidized Copper Bulb + Honeycomb
+STRAW001,shaped,3,1,4173:0:4,Straw Bed,4099:0:1 | 4099:0:1 | 4099:0:1,Hay Bale | Hay Bale | Hay Bale
+LIGHT001,shaped,3,3,4174:0:1,Lantern,452:0:1 | 452:0:1 | 452:0:1 / 452:0:1 | 50:0:1 | 452:0:1 / 452:0:1 | 452:0:1 | 452:0:1,Iron Nugget | Iron Nugget | Iron Nugget / Iron Nugget | Torch | Iron Nugget / Iron Nugget | Iron Nugget | Iron Nugget
+LIGHT002,shaped,3,3,4175:0:1,Soul Lantern,452:0:1 | 452:0:1 | 452:0:1 / 452:0:1 | 4176:0:1 | 452:0:1 / 452:0:1 | 452:0:1 | 452:0:1,Iron Nugget | Iron Nugget | Iron Nugget / Iron Nugget | Soul Torch | Iron Nugget / Iron Nugget | Iron Nugget | Iron Nugget
+LIGHT003,shaped,1,3,4176:0:4,Soul Torch,263:0:1 / 280:0:1 / 88:0:1,Coal / Stick / Soul Sand
+LIGHT004,shaped,1,3,4176:0:4,Soul Torch,263:1:1 / 280:0:1 / 88:0:1,Charcoal / Stick / Soul Sand
+LIGHT005,shaped,1,2,4177:0:4,End Rod,369:0:1 / 651:0:1,Blaze Rod / Popped Chorus Fruit
+CLAMP001,shaped,3,3,4179:0:1,Copper Lantern,606:0:1 | 606:0:1 | 606:0:1 / 606:0:1 | 223:0:1 | 606:0:1 / 606:0:1 | 606:0:1 | 606:0:1,Copper Nugget | Copper Nugget | Copper Nugget / Copper Nugget | Copper Torch | Copper Nugget / Copper Nugget | Copper Nugget | Copper Nugget
+CLAMP002,shapeless,,,4183:0:1,Waxed Copper Lantern,4179:0:1 + 603:0:1,Copper Lantern + Honeycomb
+CLAMP003,shapeless,,,4184:0:1,Waxed Exposed Copper Lantern,4180:0:1 + 603:0:1,Exposed Copper Lantern + Honeycomb
+CLAMP004,shapeless,,,4185:0:1,Waxed Weathered Copper Lantern,4181:0:1 + 603:0:1,Weathered Copper Lantern + Honeycomb
+CLAMP005,shapeless,,,4186:0:1,Waxed Oxidized Copper Lantern,4182:0:1 + 603:0:1,Oxidized Copper Lantern + Honeycomb
+MEADOW000,shapeless,,,351:9:1,Pink Dye,4187:0:1,Cactus Flower
+MEADOW003,shapeless,,,351:13:2,Magenta Dye,4190:0:1,Lilac
+MEADOW004,shapeless,,,351:9:2,Pink Dye,4191:0:1,Peony
+MEADOW005,shapeless,,,351:9:1,Pink Dye,4192:0:1,Pink Petals
+MEADOW007,shapeless,,,351:1:2,Red Dye,4194:0:1,Rose Bush
+MEADOW009,shapeless,,,351:11:2,Yellow Dye,4196:0:1,Sunflower
+MEADOW012,shapeless,,,351:11:1,Yellow Dye,4199:0:1,Wildflowers

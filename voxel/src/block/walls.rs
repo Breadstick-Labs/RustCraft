@@ -49,6 +49,24 @@ impl Block {
                 WetBlackstoneWall,
                 &[Blackstone, PolishedBlackstoneBricks, PolishedBlackstone],
             ),
+            246 => (MudBrickWall, WetMudBrickWall, &[MudBricks]),
+            4121 => (PrismarineWall, WetPrismarineWall, &[Prismarine]),
+            4132 => (CinnabarWall, WetCinnabarWall, &[Cinnabar]),
+            4133 => (
+                PolishedCinnabarWall,
+                WetPolishedCinnabarWall,
+                &[PolishedCinnabar],
+            ),
+            4134 => (CinnabarBrickWall, WetCinnabarBrickWall, &[CinnabarBricks]),
+            4145 => (SulfurWall, WetSulfurWall, &[Sulfur]),
+            4146 => (PolishedSulfurWall, WetPolishedSulfurWall, &[PolishedSulfur]),
+            4147 => (SulfurBrickWall, WetSulfurBrickWall, &[SulfurBricks]),
+            4158 => (
+                PackedIceBrickWall,
+                WetPackedIceBrickWall,
+                &[PackedIceBricks],
+            ),
+            4162 => (SnowBrickWall, WetSnowBrickWall, &[SnowBricks]),
             _ => return None,
         })
     }

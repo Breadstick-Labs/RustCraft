@@ -251,7 +251,7 @@ fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
 
 fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food: u8) -> bool {
     match note {
-        Feedback::BedSite => return stack.is_some_and(|s| matches!(s.id, 26 | 355)),
+        Feedback::BedSite => return stack.is_some_and(|s| matches!(s.id, 26 | 355 | 4173)),
         Feedback::AimBed => return stack.is_none(),
         _ => {}
     }
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn placement_and_aim_hints_leave_with_the_hand_that_triggered_them() {
-        for id in [26, 355] {
+        for id in [26, 355, 4173] {
             let bed = Some(Stack::one(id));
             assert!(current_notice(Feedback::BedSite, bed, 20));
             assert!(!current_notice(Feedback::AimBed, bed, 20));

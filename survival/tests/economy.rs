@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 944);
+    assert_eq!(RECIPES.len(), 1064);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -56,6 +56,16 @@ fn recipe_book_matches_player_actions() {
         (239, 1),
         (240, 1),
         (241, 5),
+        (242, 1),
+        (243, 1),
+        (244, 1),
+        (245, 1),
+        (246, 1),
+        (249, 1),
+        (250, 1),
+        (4096, 1),
+        (263, 1),
+        (254, 5),
         (642, 1),
         (643, 1),
         (604, 1),
@@ -80,7 +90,7 @@ fn recipe_book_matches_player_actions() {
         (208, 1),
         (214, 1),
         (323, 13),
-        (351, 17),
+        (351, 38),
         (452, 1),
         (600, 13),
     ] {
@@ -110,7 +120,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 60);
+    assert_eq!(SMELTING.len(), 71);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),

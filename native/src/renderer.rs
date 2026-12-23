@@ -45,6 +45,7 @@ pub struct ActorFrame<'a> {
     pub encounter: &'a View,
     pub furnishings: &'a Furnishings,
     pub tick: u64,
+    pub daylight: f32,
     pub world: &'a World,
 }
 

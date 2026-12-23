@@ -34,6 +34,19 @@ fn materials() -> impl Iterator<Item = Stack> {
         (170, 10),
         (176, 3),
         (225, 8),
+        (245, 1),
+        (4118, 1),
+        (4119, 1),
+        (4120, 1),
+        (4129, 1),
+        (4130, 1),
+        (4131, 1),
+        (4142, 1),
+        (4143, 1),
+        (4144, 1),
+        (4151, 1),
+        (4157, 1),
+        (4161, 1),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |m| stack(id, m)))
@@ -68,6 +81,19 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
         (170, 10),
         (176, 3),
         (225, 8),
+        (245, 1),
+        (4118, 1),
+        (4119, 1),
+        (4120, 1),
+        (4129, 1),
+        (4130, 1),
+        (4131, 1),
+        (4142, 1),
+        (4143, 1),
+        (4144, 1),
+        (4151, 1),
+        (4157, 1),
+        (4161, 1),
     ] {
         for m in [limit, 15, 16, 255, u64::MAX]
             .into_iter()
@@ -133,7 +159,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
                         Instrument::above(placed),
                         if wooden {
                             Instrument::Bass
-                        } else if s.id == 225 {
+                        } else if matches!(s.id, 225 | 4157 | 4161) {
                             Instrument::above(profile.source())
                         } else if s.id == 148 {
                             Instrument::Guitar
@@ -155,7 +181,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 89 * 16);
+    assert_eq!(saved.len(), 102 * 16);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();
@@ -298,6 +324,8 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
         w.set(16, 116, 0, b);
         a.pack.items.belt[0] = Some(Stack::one(if wood {
             279
+        } else if held.id == 4161 {
+            277
         } else if held.id == 148 {
             359
         } else {
@@ -306,7 +334,9 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
         let expected = match stair.source() {
             b if b.launch_id() == 35 => 5,
             b if b.launch_id() == 251 => 7,
-            Block::QuartzBlock
+            Block::PackedIceBricks => 2,
+            Block::SnowBricks
+            | Block::QuartzBlock
             | Block::RedSandstone
             | Block::Calcite
             | Block::PolishedCalcite
@@ -321,6 +351,17 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
             Block::Sandstone => 3,
             Block::Stone
             | Block::StoneBricks
+            | Block::MudBricks
+            | Block::Prismarine
+            | Block::PrismarineBricks
+            | Block::DarkPrismarine
+            | Block::Cinnabar
+            | Block::PolishedCinnabar
+            | Block::CinnabarBricks
+            | Block::Sulfur
+            | Block::PolishedSulfur
+            | Block::SulfurBricks
+            | Block::PurpurBlock
             | Block::MossyStoneBricks
             | Block::MossyCobblestone => 6,
             Block::EndStoneBricks => 12,

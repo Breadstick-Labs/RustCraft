@@ -99,6 +99,7 @@ impl Renderer {
             view_yaw: 0.,
             encounter: &scene.encounter,
             furnishings: &scene.life.furnishings,
+            daylight: frame.cameras[0].daylight,
             tick: frame.tick,
             world: &scene.world,
         }

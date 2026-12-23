@@ -133,7 +133,14 @@ impl Life {
             return;
         };
         let previous = e.age;
-        match h.feed(item, &mut e.health, &mut e.age, young, ready) {
+        // A locked foal can still be healed or trained, but cannot grow.
+        let mut full_age = crate::life::DAY as u32;
+        let age = if young && self.flowers.locked(id) {
+            &mut full_age
+        } else {
+            &mut e.age
+        };
+        match h.feed(item, &mut e.health, age, young, ready) {
             Feed::Refused => return,
             Feed::Court => {
                 env.cooldown.remove(&id);

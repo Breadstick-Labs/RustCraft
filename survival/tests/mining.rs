@@ -367,46 +367,51 @@ fn silk_never_releases_a_silverfish_or_bypasses_a_pick_tier() {
 
 #[test]
 fn ore_lights_on_use_or_contact_without_blocking_placement_or_powering_a_wire() {
-    let mut w = World::new(77);
-    let mut life = Life::default();
-    let mut a = Explorer::default();
-    a.pack.items.belt[0] = Some(Stack::one(4));
-    w.set(0, 114, -2, Block::RedstoneOre);
-    w.set(0, 114, -1, Block::Air);
-    let out = life.act(
-        &mut w,
-        &mut a,
-        Aim {
-            can_place: true,
-            ..aim()
-        },
-        false,
-        Some(Command::Use),
-    );
-    assert_eq!(out.changed, Some([0, 114, -1]));
-    assert_eq!(w.get(0, 114, -1), Block::Cobblestone);
-    assert_eq!(w.get(0, 114, -2), Block::GlowingOre);
-    assert!(life.take_changes().contains(&STONE));
-    let mut data = Vec::new();
-    w.snapshot().write_to(&mut data).unwrap();
-    let mut w = World::from_bytes(&data).unwrap();
-    assert_eq!(w.get(0, 114, -2).emission(), 9);
-    assert!((1..=20000).any(|time| {
-        life.environment
-            .tick_phase(&mut w, time, 6000, &[aim().feet]);
-        w.get(0, 114, -2) == Block::RedstoneOre
-    }));
-    let mut player = Player::new(77);
-    player.relocate([0.5, 115., -1.5]);
-    player.step(&mut w, Default::default(), false, 0.05);
-    assert!(player.grounded());
-    player.sneaking = true;
-    life.tick_players(&mut w, [(&a, &player)]);
-    assert_eq!(w.get(0, 114, -2), Block::RedstoneOre);
-    player.sneaking = false;
-    life.tick_players(&mut w, [(&a, &player)]);
-    assert_eq!(w.get(0, 114, -2), Block::GlowingOre);
-    assert_eq!(life.machines.signal(STONE), 0);
+    for (dark, lit) in [
+        (Block::RedstoneOre, Block::GlowingOre),
+        (Block::DeepslateRedstoneOre, Block::DeepslateGlowingOre),
+    ] {
+        let mut w = World::new(77);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(Stack::one(4));
+        w.set(0, 114, -2, dark);
+        w.set(0, 114, -1, Block::Air);
+        let out = life.act(
+            &mut w,
+            &mut a,
+            Aim {
+                can_place: true,
+                ..aim()
+            },
+            false,
+            Some(Command::Use),
+        );
+        assert_eq!(out.changed, Some([0, 114, -1]));
+        assert_eq!(w.get(0, 114, -1), Block::Cobblestone);
+        assert_eq!(w.get(0, 114, -2), lit);
+        assert!(life.take_changes().contains(&STONE));
+        let mut data = Vec::new();
+        w.snapshot().write_to(&mut data).unwrap();
+        let mut w = World::from_bytes(&data).unwrap();
+        assert_eq!(w.get(0, 114, -2).emission(), 9);
+        assert!((1..=20000).any(|time| {
+            life.environment
+                .tick_phase(&mut w, time, 6000, &[aim().feet]);
+            w.get(0, 114, -2) == dark
+        }));
+        let mut player = Player::new(77);
+        player.relocate([0.5, 115., -1.5]);
+        player.step(&mut w, Default::default(), false, 0.05);
+        assert!(player.grounded());
+        player.sneaking = true;
+        life.tick_players(&mut w, [(&a, &player)]);
+        assert_eq!(w.get(0, 114, -2), dark);
+        player.sneaking = false;
+        life.tick_players(&mut w, [(&a, &player)]);
+        assert_eq!(w.get(0, 114, -2), lit);
+        assert_eq!(life.machines.signal(STONE), 0);
+    }
 }
 
 #[test]

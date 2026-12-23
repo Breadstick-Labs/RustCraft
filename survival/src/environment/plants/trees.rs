@@ -224,9 +224,8 @@ fn nest_site(
     if sapling != MangrovePropagule
         && !(-2..=2).any(|x| {
             (-2..=2).any(|z| {
-                get(w, add(p, [x, 0, z]))
-                    .with_waterlogged(false)
-                    .bee_plant()
+                let plant = get(w, add(p, [x, 0, z])).with_waterlogged(false);
+                plant == Block::GoldenDandelion || plant.bee_plant()
             })
         })
     {

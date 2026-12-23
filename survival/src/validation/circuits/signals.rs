@@ -360,8 +360,9 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
 }
 
 // Drive the material through a repeater and read the far side with a
-// note block. Leave the middle cell passive even for device shapes.
-// The active device matrix is separate, as an active source can mask a leak.
+// note block. The middle cell starts without a registered device. A
+// neighboring repeater adopts generated copper bulbs, which react to
+// the edge but must never carry the signal through to the far side.
 #[test]
 fn every_passive_material_relays_the_same_signal_from_each_side() {
     use Block::*;
@@ -390,7 +391,18 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 let high = (2..5).contains(&tick);
                 assert_eq!(m.signal(repeater), if high { 15 } else { 0 });
                 assert_eq!(m.adjacent(&mut w, gauge), level);
-                assert_eq!(read(&mut w, middle), block);
+                let mut expected_block = block;
+                if let Some(mut bulb) = block.copper_bulb() {
+                    bulb.lit ^= tick >= 2;
+                    bulb.powered = high;
+                    expected_block = bulb.block().unwrap();
+                    assert_eq!(level, 0, "{block:?} {direction} tick {tick}");
+                }
+                assert_eq!(
+                    read(&mut w, middle),
+                    expected_block,
+                    "{block:?} {direction} tick {tick}"
+                );
                 if tick == 2 {
                     assert!(matches!(level, 0 | 15));
                     signals.insert(direction, level);

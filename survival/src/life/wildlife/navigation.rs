@@ -170,7 +170,9 @@ impl Navigation {
                 self.vertical = 0.;
             }
         } else {
-            let fall = if me.kind == Creature::Chicken {
+            let fall = if at(w, cell(e.at)) == Block::PowderSnow {
+                0.075
+            } else if me.kind == Creature::Chicken {
                 0.09
             } else {
                 0.24

@@ -368,6 +368,16 @@ fn both_basin_views_see_the_lowest_water_through_the_opening() {
                 eye,
                 camera(
                     View::Model,
+                    Some(Block::powder_cauldron(level)),
+                    144. / 128.,
+                    controls
+                )
+                .0
+            );
+            assert_eq!(
+                eye,
+                camera(
+                    View::Model,
                     Some(Block::cauldron(level)),
                     144. / 128.,
                     controls
@@ -431,7 +441,7 @@ fn stair_views_show_the_expected_join_without_rotating_the_subject() {
             count += 1;
         }
     }
-    assert_eq!(count, 89 * 16 * 4);
+    assert_eq!(count, 90 * 16 * 4);
 }
 
 #[test]

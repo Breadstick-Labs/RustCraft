@@ -12,8 +12,22 @@ use serde_json::json;
 
 fn tool(id: u16) -> u16 {
     match id {
-        18 | 30..=32 | 35 | 106 | 147 | 148 | 158 | 190 | 193..=195 | 197 | 200 => 359,
-        19 | 186..=189 => 293,
+        18
+        | 30..=32
+        | 35
+        | 106
+        | 147
+        | 148
+        | 158
+        | 190
+        | 193..=195
+        | 197
+        | 200
+        | 4189
+        | 4195
+        | 4197
+        | 4198 => 359,
+        19 | 186..=189 | 4098 | 4099 => 293,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 | 182..=185 => 277,
         5
         | 17
@@ -46,7 +60,7 @@ fn tool(id: u16) -> u16 {
         | 236
         | 237 => 279,
         203 => 276,
-        155 | 156 => 277,
+        155 | 156 | 4159..=4162 => 277,
         _ => 278,
     }
 }
@@ -302,7 +316,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 6 if matches!(b.hanging_propagule(), Some(0..=3)) => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
-                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 => {
+                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 | 4171 | 4172 | 4178 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
                 13 => assert!(matches!(
@@ -345,7 +359,29 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     };
                     assert!(range.contains(&drops[0].count));
                 }
+                4189 | 4198 => {
+                    let meta = if id == 4189 { 2 } else { 1 };
+                    assert_eq!(
+                        drops,
+                        [Stack {
+                            id: 31,
+                            meta,
+                            count: 2
+                        }],
+                        "{b:?}"
+                    );
+                }
                 189 if b == Block::PaleMossFringe => assert!(drops.is_empty()),
+                249 => {
+                    let mut contents = vec![Stack::one(249)];
+                    if let Some(plant) = b.potted_plant() {
+                        let stack = placement::pick(plant).unwrap();
+                        assert_eq!(placement::pick(b), Some(stack));
+                        contents.push(stack);
+                    }
+                    contents.sort_by_key(|s| s.id);
+                    assert_eq!(drops, contents, "{b:?}");
+                }
                 199 => {
                     let fruit = if b.berries() {
                         vec![Stack::one(199)]
@@ -372,24 +408,28 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     let item = match id {
                         1 => 4,
                         2 | 60 | 110 | 184 | 185 => 3,
-                        16 => 263,
-                        21 => 351,
+                        14 | 4106 => 645,
+                        15 | 4107 => 646,
+                        16 | 4104 => 263,
+                        21 | 4108 => 351,
+                        4110 => 371,
                         47 => 340,
-                        55 | 73 | 74 => 331,
-                        56 => 264,
+                        55 | 73 | 74 | 4109 => 331,
+                        56 | 4105 => 264,
                         142 | 143 => 388,
                         218 if matches!(b, Block::CopperOre | Block::DeepslateCopperOre) => 604,
                         157 if b.nylium() => 87,
                         78 | 80 => 332,
                         82 => 337,
                         89 => 348,
+                        4114 => 649,
                         99 => 39,
                         100 => 40,
                         103 => 360,
                         240 => 49,
                         _ => placement::pick(b).expect("placeable inventory form").id,
                     };
-                    let variant = if id == 21 {
+                    let variant = if matches!(id, 21 | 4108) {
                         4
                     } else if item == id || matches!(id, 26 | 43 | 63 | 64 | 68 | 212 | 213) {
                         u64::from(b.variant())
@@ -400,16 +440,22 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!((drops[0].id, drops[0].meta), (item, variant), "{b:?}");
                     let range = match id {
                         240 => 8..=8,
-                        21 => 4..=9,
+                        21 | 4108 => 4..=9,
+                        4110 => 2..=6,
                         218 if item == 604 => 2..=5,
                         _ if b.is_double_slab() => 2..=2,
                         47 => 3..=3,
-                        73 | 74 => 4..=5,
+                        73 | 74 | 4109 => 4..=5,
                         80 | 82 => 4..=4,
                         89 | 115 => 2..=4,
+                        4114 => 2..=3,
                         99 | 100 => 1..=2,
                         103 => 3..=7,
                         104 | 105 => 1..=3,
+                        4192 | 4199 => {
+                            let n = b.flower_count().unwrap();
+                            n..=n
+                        }
                         198 => {
                             let n = b.litter_count().unwrap();
                             n..=n
@@ -454,8 +500,20 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
         (Block::EmeraldBlock, 144, 1, 1, 1),
         (Block::RedstoneOre, 331, 4, 5, 8),
         (Block::GlowingOre, 331, 4, 5, 8),
+        (Block::GoldOre, 645, 1, 1, 4),
+        (Block::IronOre, 646, 1, 1, 4),
+        (Block::AncientDebris, 4103, 1, 1, 1),
+        (Block::DeepslateCoalOre, 263, 1, 1, 4),
+        (Block::DeepslateDiamondOre, 264, 1, 1, 4),
+        (Block::DeepslateGoldOre, 645, 1, 1, 4),
+        (Block::DeepslateIronOre, 646, 1, 1, 4),
+        (Block::DeepslateLapisOre, 351, 4, 9, 36),
+        (Block::DeepslateRedstoneOre, 331, 4, 5, 8),
+        (Block::DeepslateGlowingOre, 331, 4, 5, 8),
+        (Block::NetherGoldOre, 371, 2, 6, 24),
         (Block::Melon, 360, 3, 7, 9),
         (Block::Glowstone, 348, 2, 4, 4),
+        (Block::SeaLantern, 649, 2, 3, 5),
     ] {
         let id = tool(b.launch_id());
         for (gear, max) in [(Stack::one(id), hi), (enchanted(id, 35, 3), cap)] {
@@ -503,6 +561,7 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::RedMushroomBlock,
         Block::Melon,
         Block::Glowstone,
+        Block::SeaLantern,
         Block::Bookshelf,
         Block::RedstoneOre,
         Block::GlowingOre,
@@ -517,12 +576,11 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::PlacedSpruceLeaves,
     ]
     .into_iter()
-    .chain(
-        Block::ALL
-            .iter()
-            .copied()
-            .filter(|b| matches!(b.launch_id(), 160 | 253) || b.nylium() || b.nether_vine() != 0),
-    ) {
+    .chain(Block::ALL.iter().copied().filter(|b| {
+        matches!(b.launch_id(), 14 | 15 | 160 | 253 | 4103..=4110)
+            || b.nylium()
+            || b.nether_vine() != 0
+    })) {
         // Use an enchantable pick to test Silk Touch independently of shears.
         let id = if b.launch_id() == 18 || b.nether_vine() != 0 {
             278
@@ -680,10 +738,17 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 146
             | 157
             | 214
-            | 226 => Some(1),
-            15 | 21 | 22 | 42 | 218..=221 | 224 | 225 | 227 | 229 => Some(2),
-            14 | 41 | 56 | 57 | 73 | 74 | 142..=144 => Some(3),
-            49 => Some(4),
+            | 226
+            | 254
+            | 4104
+            | 4110
+            | 4148..=4151
+            | 4153 => Some(1),
+            15 | 21 | 22 | 42 | 218..=221 | 224 | 225 | 227 | 229 | 4107 | 4108 | 4163..=4170 => {
+                Some(2)
+            }
+            14 | 41 | 56 | 57 | 73 | 74 | 142..=144 | 4105 | 4106 | 4109 => Some(3),
+            49 | 4103 => Some(4),
             _ => None,
         };
         if minimum.is_some() || matches!(id, 30 | 78 | 80) {
@@ -749,7 +814,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | Block::WallSign
             | Block::OakHangingSign
             | Block::OakWallHangingSign => Some(("axe", [30, 15, 8, 5, 4, 3])),
-            Block::IronChain => Some(("pick", [500, 75, 38, 25, 19, 13])),
+            _ if b.chain_axis().is_some() => Some(("pick", [500, 75, 38, 25, 19, 13])),
             Block::Trapdoor => Some(("axe", [90, 45, 23, 15, 12, 8])),
             Block::StoneBrickStairs => Some(("pick", [150, 23, 12, 8, 6, 4])),
             _ => None,

@@ -1,6 +1,6 @@
 //! Original metalwork and open lattice. Wax seals a face without changing its
 //! pattern. Only oxidation and a live lightning pulse change its pigment.
-use super::{Look, Rgba, RgbaImage, builtin, grain, storybook};
+use super::{Look, Rgba, RgbaImage, Tile, builtin, grain, storybook};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1480;
@@ -147,61 +147,103 @@ fn plate(i: u32, x: u32, y: u32) -> Rgb {
     metal(age as usize, value)
 }
 
+// Broken copper veins, with flecks of green along the fracture. The same
+// outcrop carries across both rocks. Gaps expose the host underneath.
+const VEIN: Tile = Tile {
+    colors: &[
+        0x884838, 0xad5d40, 0xd77952, 0xf29967, 0xffc28e, 0x356456, 0x478c75, 0x68b58e, 0x94d2aa,
+    ],
+    rows: &[
+        b".....61.........",
+        b"..6.............",
+        b"..6321....76....",
+        b"...210...8432...",
+        b".........521....",
+        b"..............23",
+        b"1.....32.......6",
+        b".....4215.......",
+        b"..6..165........",
+        b".872......3.....",
+        b".51......7321...",
+        b"..........10....",
+        b".............76.",
+        b"....4........65.",
+        b"....32..76......",
+        b".....27.........",
+    ],
+};
+
+// Overlapping flakes of slate. Broken bedding planes run along the
+// grain and end at lighter split faces.
+const SLATE: Tile = Tile {
+    colors: &[
+        0x28292d, 0x333439, 0x404146, 0x494a50, 0x55565b, 0x606166, 0x707174,
+    ],
+    rows: &[
+        b"3443321123444433",
+        b"2211045433322222",
+        b"4355443221100123",
+        b"3342222103456543",
+        b"1221103454433332",
+        b"0013443322322211",
+        b"6543311110234445",
+        b"4332105443222344",
+        b"2212454343210022",
+        b"3422332232104554",
+        b"2201122113433332",
+        b"1045654433222121",
+        b"3334423211101344",
+        b"4332211235544323",
+        b"3211034333322122",
+        b"1055443221111011",
+    ],
+};
+
+// Larger pieces of native copper interlock across the edges. Pockets of
+// verdigris follow the cracks between ochre shadows and salmon facets.
+const RAW_COPPER: Tile = Tile {
+    colors: &[
+        0x663b30, 0x824632, 0xa5553b, 0xbf6748, 0xd5805e, 0xe99a74, 0xffbc90, 0x395e49, 0x518865,
+        0x79bb8e,
+    ],
+    rows: &[
+        b"2321078454311344",
+        b"1120787433107982",
+        b"8701332212038879",
+        b"7732453212344228",
+        b"2344653278345433",
+        b"2443432178346432",
+        b"3322107721234322",
+        b"3112873443201234",
+        b"2107934653217823",
+        b"2877833442189701",
+        b"3432102321077234",
+        b"5643277123453234",
+        b"3432898712544123",
+        b"1221783442333101",
+        b"0344212354121787",
+        b"3453210333112872",
+    ],
+};
+
 fn mineral(i: u32, x: u32, y: u32) -> Rgb {
-    let noise = grain(0x218, x, y);
     if i == 2 {
-        // Sloping nodules and short seams of verdigris cross the cell edges.
-        let u = (x + if y < 8 { 2 } else { 6 }) % 8;
-        let v = y % 8;
-        let d = u.min(7 - u) + v.min(7 - v);
-        let age = if (u == 5 && v <= 2) || (u <= 2 && v == 5) {
-            3
+        return RAW_COPPER.solid(x, y);
+    }
+    VEIN.sample(x, y).unwrap_or_else(|| {
+        let host = if i == 0 {
+            let [r, g, b, _] = super::geology::pixel(1, 0, x, y);
+            [r, g, b]
         } else {
-            0
+            SLATE.solid(x, y)
         };
-        let level = match (u, v, d) {
-            (_, _, 0..=1) | (7, _, _) | (_, 7, _) => 0,
-            (_, 1, _) | (1, 2..=4, _) => 4,
-            (2..=3, 2, _) => 5,
-            (_, 6, _) | (6, _, _) => 1,
-            _ => 2 + (noise % 2) as usize,
-        };
-        return metal(age, level);
-    }
-    for (n, (a, b)) in [(2, 4), (7, 2), (12, 7), (6, 9), (2, 13), (11, 13)]
-        .into_iter()
-        .enumerate()
-    {
-        let dx = x.abs_diff(a);
-        let dy = y.abs_diff(b);
-        if dx + dy <= 1 || dx == 1 && dy == 1 && (noise & 1) == 0 {
-            let age = if n == 2 || n == 4 || x < a && y > b {
-                3
-            } else {
-                0
-            };
-            return metal(
-                age,
-                if y < b {
-                    5
-                } else if y > b {
-                    1
-                } else if x < a {
-                    4
-                } else {
-                    3
-                },
-            );
+        // A sliver of shadow above the exposed metal seats it in the rock.
+        if VEIN.sample(x, (y + 1) % 16).is_some() {
+            host.map(|c| c.saturating_sub(21))
+        } else {
+            host
         }
-    }
-    let n = grain(0xc304, x / 2, y / 2);
-    let base = if i == 0 {
-        [0x676565, 0x71716e, 0x81827e, 0x8e8e87][n as usize % 4]
-    } else {
-        let k = grain(0xdd, (x + (y / 4 % 2) * 3) / 5, y / 3);
-        [0x302f39, 0x393843, 0x52505a, 0x5e5b68][if y % 4 == 3 { 0 } else { 1 + k as usize % 3 }]
-    };
-    rgb(base).map(|v| v.saturating_add((noise % 9) as u8))
+    })
 }
 
 fn wax(x: u32, y: u32) -> Rgb {
@@ -520,6 +562,41 @@ mod tests {
         (0..256)
             .map(|j| art[(i % 16 * 16 + j % 16, i / 16 * 16 + j / 16)].0)
             .collect()
+    }
+
+    #[test]
+    fn copper_ores_share_inclusions_but_keep_their_hosts() {
+        let mut inclusions = 0;
+        let mut green = 0;
+        for y in 0..16 {
+            for x in 0..16 {
+                let stone = finish(0, x, y);
+                let slate = finish(1, x, y);
+                if stone == slate {
+                    inclusions += 1;
+                    green += usize::from(stone[1] > stone[0]);
+                } else {
+                    assert!(stone[0] > slate[0], "host at {x},{y}");
+                }
+            }
+        }
+        assert!((40..=80).contains(&inclusions));
+        assert!((inclusions / 4..inclusions / 2).contains(&green));
+    }
+
+    #[test]
+    fn raw_copper_breaks_up_half_tile_repetition() {
+        // Compare broad color families so grain cannot disguise a repeated stamp.
+        let facet = |x, y| {
+            let [r, g, _] = finish(2, x, y);
+            (g > r, r / 64)
+        };
+        for (dx, dy) in [(8, 0), (0, 8), (8, 8)] {
+            let changed = (0..256)
+                .filter(|j| facet(j % 16, j / 16) != facet((j % 16 + dx) % 16, (j / 16 + dy) % 16))
+                .count();
+            assert!(changed > 96, "repeat at {dx},{dy}");
+        }
     }
 
     #[test]

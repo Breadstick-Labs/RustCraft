@@ -35,6 +35,56 @@ pub enum DeviceSound {
     CopperFall(crate::CopperSound),
     CopperHinge { hatch: bool, open: bool },
     Apiary(ApiarySound),
+    TripwireAttach,
+    TripwireDetach,
+    TripwireClick(bool),
+    // True for brick and its cut profiles, false for packed earth.
+    MudFall(bool),
+    PotFall,
+    ResourceFall(ResourceSound),
+    CopperBulb(bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResourceSound {
+    Stone,
+    Bone,
+    Grass,
+    Netherite,
+    Debris,
+    Deepslate,
+    GoldOre,
+    Glass,
+    Cinnabar,
+    Sulfur,
+    ChiseledSoulshale,
+    PackedIce,
+    BlueIce,
+    Snow,
+}
+
+impl ResourceSound {
+    /// The source material is shared by contact sounds and damaging falls,
+    /// including rotated, upper and waterlogged profiles.
+    pub const fn of(block: Block) -> Option<Self> {
+        Some(match block.launch_id() {
+            4096 | 4101 | 4102 | 4111..=4113 | 4115..=4121 | 4148..=4151 | 4153 => Self::Stone,
+            4097 => Self::Bone,
+            4098 | 4099 | 4173 => Self::Grass,
+            4100 => Self::Netherite,
+            4103 => Self::Debris,
+            4104..=4109 => Self::Deepslate,
+            4110 => Self::GoldOre,
+            4114 => Self::Glass,
+            4122..=4134 => Self::Cinnabar,
+            4135..=4147 => Self::Sulfur,
+            4152 => Self::ChiseledSoulshale,
+            4154..=4158 | 4171 => Self::PackedIce,
+            4159..=4162 => Self::Snow,
+            4172 => Self::BlueIce,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +141,21 @@ impl DeviceSound {
             older => older,
         }
     }
+    /// Older peers cannot deserialize sounds added with the expanded palette.
+    pub const fn requires_block_palette(self) -> bool {
+        matches!(
+            self,
+            Self::TripwireAttach
+                | Self::TripwireDetach
+                | Self::TripwireClick(_)
+                | Self::MudFall(_)
+                | Self::PotFall
+                | Self::ResourceFall(_)
+                | Self::CopperBulb(_)
+                | Self::CopperFall(crate::CopperSound::Chain | crate::CopperSound::Bulb)
+        )
+    }
+
     pub fn legacy(self) -> Option<Self> {
         Some(match self.before_switches() {
             Self::SpeciesDoor(_, v) => Self::WoodDoor(v),
@@ -104,7 +169,14 @@ impl DeviceSound {
             | Self::CoralFall(_)
             | Self::CopperFall(_)
             | Self::CopperHinge { .. }
-            | Self::Apiary(_) => return None,
+            | Self::Apiary(_)
+            | Self::TripwireAttach
+            | Self::TripwireDetach
+            | Self::TripwireClick(_)
+            | Self::MudFall(_)
+            | Self::PotFall
+            | Self::ResourceFall(_)
+            | Self::CopperBulb(_) => return None,
             old => old,
         })
     }
@@ -116,17 +188,21 @@ impl DeviceSound {
             Apiary(ApiarySound::Exit) => [0.9, 1., 1.1][seed as usize % 3],
             Apiary(ApiarySound::Shear) => [1., 0.8, 0.9][seed as usize % 3],
             Apiary(ApiarySound::Drip) => [0.7, 0.9][seed as usize % 2],
-            WoodButton(_, true) => 0.6,
-            WoodButton(_, false) => 0.5,
+            CopperBulb(false) => 0.75,
+            TripwireAttach => 0.7,
+            TripwireDetach => 12. / (11. - 2. * mix),
+            TripwireClick(true) | WoodButton(_, true) => 0.6,
+            TripwireClick(false) | WoodButton(_, false) => 0.5,
             WoodPlate(true) | SpeciesPlate(_, true) => 0.8,
             WoodPlate(false) | SpeciesPlate(_, false) => 0.7,
             WeightedPlate(true) => 0.75,
             WeightedPlate(false) => 0.65,
             Dripleaf(_) => 0.8 + 0.4 * mix,
+            ResourceFall(ResourceSound::Cinnabar | ResourceSound::Sulfur) => 1.,
             GardenFall(GardenSound::SmallDripleaf) => 0.9,
             GardenFall(GardenSound::MossCarpet) => 0.825,
             GardenFall(_) | WoodFall(_) | BeamFall(_) | ChainFall | CoralFall(_)
-            | CopperFall(_) => 0.75,
+            | CopperFall(_) | MudFall(_) | PotFall | ResourceFall(_) => 0.75,
             SpeciesGate(Sound::Cherry | Sound::Bamboo, _) => 0.99 + 0.11 * mix,
             WoodDoor(_) | Hatch(_) | Gate(_) | SpeciesDoor(..) | SpeciesHatch(..)
             | SpeciesGate(..) => 0.9 + 0.1 * mix,
@@ -145,6 +221,10 @@ impl DeviceSound {
         use DeviceSound::*;
         match self {
             WoodButton(Sound::Cherry, _) => 0.4,
+            TripwireAttach | TripwireDetach | TripwireClick(_) => 0.4,
+            ResourceFall(ResourceSound::Cinnabar | ResourceSound::Sulfur) => 1.,
+            MudFall(false) => 0.15,
+            MudFall(true) => 0.25,
             Lever(_) | Button(_) | WoodPlate(_) | StonePlate(_) | WoodButton(..)
             | SpeciesPlate(..) | WeightedPlate(_) => 0.3,
             SpeciesDoor(Sound::Nether, _) | SpeciesGate(Sound::Nether, _) | SpeciesHatch(..) => 1.,
@@ -153,7 +233,7 @@ impl DeviceSound {
             }
             GardenFall(GardenSound::MossCarpet | GardenSound::SmallDripleaf) => 0.45,
             Piston(_) | WoodFall(_) | GardenFall(_) | BeamFall(_) | ChainFall | CoralFall(_)
-            | CopperFall(_) => 0.5,
+            | CopperFall(_) | PotFall | ResourceFall(_) => 0.5,
             Apiary(ApiarySound::Work) => 0.6,
             Apiary(ApiarySound::Drip) => 0.18,
             Apiary(ApiarySound::Shear) => 0.8,
@@ -161,6 +241,7 @@ impl DeviceSound {
             | Dispense
             | Empty
             | Dripleaf(_)
+            | CopperBulb(_)
             | CopperHinge { .. } => 1.,
         }
     }
@@ -175,6 +256,7 @@ impl DeviceEvent {
         match self.sound {
             DeviceSound::Piston(_) | DeviceSound::Apiary(ApiarySound::Drip) => 8.,
             DeviceSound::Apiary(ApiarySound::Enter | ApiarySound::Exit) => 14.,
+            DeviceSound::CopperBulb(_) => 6.,
             DeviceSound::Apiary(ApiarySound::Work) => 12.,
             _ => 16.,
         }
@@ -197,10 +279,15 @@ impl Machines {
     /// of a falling actor. This is distinct from a gate or panel moving.
     pub fn landing(&mut self, tick: u64, at: Cell, material: Block) {
         let sound = match material.launch_id() {
-            214 => DeviceSound::ChainFall,
+            214 | 254 => DeviceSound::ChainFall,
             216 => DeviceSound::CoralFall(material.variant() < 5),
-            218..=221 | 224..=229 => DeviceSound::CopperFall(material.copper().unwrap().sound),
+            218..=221 | 224..=229 | 4163..=4170 => {
+                DeviceSound::CopperFall(material.copper().unwrap().sound)
+            }
             236 | 237 => DeviceSound::WoodFall(Sound::Wood),
+            242 => DeviceSound::MudFall(false),
+            243..=246 => DeviceSound::MudFall(true),
+            249 => DeviceSound::PotFall,
             213 => DeviceSound::BeamFall(material.wood_kind().unwrap().sound),
             5 | 64 | 85 | 96 | 107 | 138 | 141 | 204 | 205 => {
                 let Some(wood) = material.wood_kind() else {
@@ -208,7 +295,12 @@ impl Machines {
                 };
                 DeviceSound::WoodFall(wood.sound)
             }
-            _ => return,
+            _ => {
+                let Some(resource) = ResourceSound::of(material) else {
+                    return;
+                };
+                DeviceSound::ResourceFall(resource)
+            }
         };
         self.emit(tick, at, sound);
     }
@@ -249,6 +341,54 @@ impl Machines {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tripwire_and_impact_levels_and_tuning_are_source_relative() {
+        use DeviceSound::*;
+        for (sound, volume, low, high) in [
+            (TripwireAttach, 0.4, 0.7, 0.7),
+            (TripwireDetach, 0.4, 12. / 11., 4. / 3.),
+            (TripwireClick(true), 0.4, 0.6, 0.6),
+            (TripwireClick(false), 0.4, 0.5, 0.5),
+            (MudFall(false), 0.15, 0.75, 0.75),
+            (MudFall(true), 0.25, 0.75, 0.75),
+            (PotFall, 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Stone), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Bone), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Grass), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Netherite), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Debris), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Deepslate), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::GoldOre), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Glass), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Cinnabar), 1., 1., 1.),
+            (ResourceFall(ResourceSound::Sulfur), 1., 1., 1.),
+            (
+                ResourceFall(ResourceSound::ChiseledSoulshale),
+                0.5,
+                0.75,
+                0.75,
+            ),
+            (ResourceFall(ResourceSound::PackedIce), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::BlueIce), 0.5, 0.75, 0.75),
+            (ResourceFall(ResourceSound::Snow), 0.5, 0.75, 0.75),
+        ] {
+            assert_eq!(sound.volume(), volume);
+            assert_eq!(sound.pitch(0), low);
+            assert_eq!(sound.pitch(u32::MAX), high);
+            assert_eq!(sound.legacy(), None);
+            assert!(sound.requires_block_palette());
+            assert_eq!(
+                DeviceEvent {
+                    sound,
+                    at: [0; 3],
+                    tick: 1
+                }
+                .radius(),
+                16.
+            );
+        }
+    }
 
     #[test]
     fn use_one_history_for_multiple_visitors_with_independent_budgets() {

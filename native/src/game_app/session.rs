@@ -199,6 +199,14 @@ impl Desktop {
         }
     }
 
+    // Only a real departure ends a rest. Autosaves can run while lying down.
+    pub(super) fn finish_local_rest(&mut self) {
+        if self.slot.is_some() && self.explorer.interaction.resting() {
+            self.life.leave_bed(&mut self.world, &mut self.explorer);
+            self.saves.dirty = true;
+        }
+    }
+
     pub(super) fn save(&mut self) {
         if self.saves.worker.is_some() {
             return;

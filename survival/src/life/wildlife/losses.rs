@@ -36,7 +36,10 @@ impl Mob {
         }
         // An animal still alight on entry spends one measure. The vessel
         // and all of its support faces stay in place.
-        if body.cauldron_water > 0 && env.set(w, now, p, Block::cauldron(body.cauldron_water - 1)) {
+        if body
+            .quench(p)
+            .is_some_and(|(p, next)| env.set(w, now, p, next))
+        {
             return true;
         }
         let top = (self.at[1] + self.height()).ceil() as i32;

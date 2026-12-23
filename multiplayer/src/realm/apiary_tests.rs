@@ -22,7 +22,7 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
         Some(COPPER_PROTOCOL)
     );
     assert_eq!(crate::wire::item_set(COPPER_PROTOCOL), ItemSet::Copper);
-    assert_eq!(crate::wire::item_set(APIARY_PROTOCOL), ItemSet::Current);
+    assert_eq!(crate::wire::item_set(APIARY_PROTOCOL), ItemSet::Chest);
     assert_eq!(postcard::to_allocvec(&Creature::GlowSquid)?, [26]);
     assert_eq!(postcard::to_allocvec(&Creature::Bee)?, [27]);
     for (structures, expected) in [(true, Generator::CURRENT), (false, Generator::WILDERNESS)] {
@@ -32,6 +32,7 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
         let id = [82; 32];
         let (arrival, _) = r.join(id, "Keeper".into(), 2)?;
         assert_eq!(arrival.generator, expected);
+        r.check_terrain(crate::BLOCK_PROTOCOL)?;
         r.check_terrain(crate::HEIGHT_PROTOCOL)?;
         assert!(r.check_terrain(crate::CAGE_PROTOCOL).is_err());
         assert!(r.check_terrain(crate::NATURAL_PROTOCOL).is_err());

@@ -1,4 +1,5 @@
-use super::{Horse, collision, mix};
+use super::super::terrain;
+use super::{Horse, collision, mix, radius};
 use crate::life::Point;
 use rustcraft_voxel::{Block, World, player::body_contact};
 use serde::{Deserialize, Serialize};
@@ -141,11 +142,16 @@ impl Horse {
         }
         let contact = |world: &mut World, height: f32| {
             let feet = [at[0], at[1] + height, at[2]];
-            body_contact(feet, 0.25, 0.10, |[x, y, z]| world.get(x, y, z)).water
+            body_contact(feet, 0.25, 0.10, |[x, y, z]| world.get(x, y, z))
         };
-        let afloat = contact(world, 0.);
+        let feet = contact(world, 0.);
+        let afloat = feet.water;
+        if feet.powder_snow.is_some() {
+            self.motion.peak = Some(at[1]);
+            self.motion.vertical = self.motion.vertical.max(-0.075);
+        }
         if afloat
-            && contact(world, 1.35)
+            && contact(world, 1.35).water
             && let Some(owner) = self.rider()
         {
             self.dismount(owner);
@@ -214,12 +220,14 @@ impl Horse {
             at[1] += gap;
             motion.vertical = 0.;
             motion.peak = None;
-            if !afloat {
+            if !afloat && feet.powder_snow.is_none() {
                 fall = (peak - at[1] - 7.).floor() as u8;
-                if fall > 0
-                    && rustcraft_voxel::player::support(world, *at) == Some(Block::HoneyBlock)
-                {
-                    fall = fall.div_ceil(5);
+                if fall > 0 {
+                    match terrain::surface_contact(world, *at, radius(false), at[1], at[1]) {
+                        Some((_, Block::HoneyBlock)) => fall = fall.div_ceil(5),
+                        Some((_, b)) if b.is_hay_bale() => fall /= 5,
+                        _ => {}
+                    }
                 }
             }
         } else {

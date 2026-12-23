@@ -327,11 +327,9 @@ mod tests {
             hit: None,
         };
         let mut samples = vec![];
-        for (index, &(id, meta)) in creative::PALETTE
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.0 < 256 && entry.1 != 0)
-        {
+        for (index, &(id, meta)) in creative::PALETTE.iter().enumerate().filter(|(_, entry)| {
+            rustcraft_survival::placement::is_block_id(entry.0) && entry.1 != 0
+        }) {
             let x = samples.len() as i32;
             // A weeping vine needs an overhead anchor. All other plants
             // in this pass grow from the block below the placement.

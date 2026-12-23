@@ -390,3 +390,35 @@ fn old_json_without_motion_starts_a_fresh_descent() {
     }
     assert_eq!(a.vitals.health, 13);
 }
+
+#[test]
+fn hay_bales_reduce_landing_damage_in_all_axes_after_reload() {
+    for steps in [1, 3] {
+        for floor in [HayBlock, HayBlockX, HayBlockZ] {
+            for (height, damage) in [(7., 0), (8., 1), (12., 1), (13., 2), (17., 2), (100., 19)] {
+                let result = descend(floor, 89. + height, Air, "all", steps, true);
+                assert_eq!(result.hp, 20 - damage, "{floor:?} {height} {steps}");
+            }
+        }
+        let control = descend(DriedKelpBlock, 102., Air, "all", steps, false);
+        assert_eq!(control.hp, 10);
+    }
+}
+
+#[test]
+fn hay_bale_touchdown_survives_a_save_and_jump_before_the_actor_tick() {
+    let (mut w, mut p, mut life, mut actor) = rig(101.);
+    w.set(X, Y, 0, HayBlockX);
+    for _ in 0..60 {
+        p.step(&mut w, Default::default(), false, 0.05);
+        if p.grounded() {
+            break;
+        }
+    }
+    assert!(p.grounded());
+    restore(&mut w, &mut p, &mut life, &mut actor);
+    p.step(&mut w, Default::default(), true, 0.05);
+    assert!(!p.grounded());
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert_eq!(actor.vitals.health, 19);
+}

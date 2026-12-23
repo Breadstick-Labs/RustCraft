@@ -378,6 +378,7 @@ fn check_game_cage(
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
+                daylight: 1.,
                 tick: 32,
                 world,
             },

@@ -35,7 +35,20 @@ pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
     }
     // Every caller has a short perception range, never traverse unloaded paths to remote targets.
     for _ in 0..128 {
-        if at(w, p).is_solid() {
+        let block = at(w, p);
+        // The source retained by copper profiles does not fill the sight gap.
+        // A grate still has a full collision face, even when it transmits light.
+        if matches!(block.launch_id(), 224..=226) {
+            let local: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
+            let direction: Point = std::array::from_fn(|i| end[i] - start[i]);
+            if collision_parts(w, p, block)
+                .parts()
+                .iter()
+                .any(|part| part.ray(local.into(), direction.into(), 1.).is_some())
+            {
+                return false;
+            }
+        } else if block.is_solid() {
             return false;
         }
         if p == dest {
@@ -268,7 +281,11 @@ impl Entity {
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {
         use rustcraft_voxel::machines::PressureBody;
         let Some(mob) = self.collision_body() else {
-            return PressureBody::Loose;
+            return if matches!(self.body, Body::Drop(_)) {
+                PressureBody::Pickup
+            } else {
+                PressureBody::Loose
+            };
         };
         mob.pressure_body()
     }
@@ -296,9 +313,11 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
         return None;
     }
     let floor = w.get(x, y - 1, z);
-    if !spawn_floor(floor)
-        || !matches!(
-            at(w, p),
+    let occupant = at(w, p);
+    let open = occupant.is_meadow()
+        || occupant.launch_id() == 250 && occupant != Block::WitherRose
+        || matches!(
+            occupant,
             Block::Air
                 | Block::SnowLayer
                 | Block::GrassTuft
@@ -308,13 +327,13 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
                 | Block::Rose
                 | Block::BrownMushroom
                 | Block::RedMushroom
-        )
-    {
+        );
+    if !spawn_floor(floor) || !open {
         return None;
     }
     let top = if floor == Block::SoulSand {
         -0.125
-    } else if at(w, p) == Block::SnowLayer {
+    } else if occupant == Block::SnowLayer {
         0.0625
     } else {
         0.
@@ -351,6 +370,18 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
 /// Highest collision face touching the footprint between the two given heights.
 /// Fences can extend half a block above their own cell.
 pub(super) fn surface(w: &mut World, p: Point, radius: f32, low: f32, high: f32) -> Option<f32> {
+    surface_contact(w, p, radius, low, high).map(|(top, _)| top)
+}
+
+// Use the same footprint for the landing height and its material. When
+// several faces are level, prefer the block under the animal's center.
+pub(super) fn surface_contact(
+    w: &mut World,
+    p: Point,
+    radius: f32,
+    low: f32,
+    high: f32,
+) -> Option<(f32, Block)> {
     let [x, _, z] = p;
     let mut best = None;
     for ix in (x - radius).floor() as i32..=(x + radius).floor() as i32 {
@@ -362,14 +393,18 @@ pub(super) fn surface(w: &mut World, p: Point, radius: f32, low: f32, high: f32)
                 }
                 for part in collision_parts(w, [ix, iy, iz], b).parts() {
                     let top = iy as f32 + f32::from(part.max[1]) / 16.;
-                    if top < low || top > high || best.is_some_and(|level| level >= top) {
+                    let center = ix == x.floor() as i32 && iz == z.floor() as i32;
+                    if top < low
+                        || top > high
+                        || best.is_some_and(|(level, _)| level > top || (level == top && !center))
+                    {
                         continue;
                     }
                     if [(ix, 0), (iz, 2)].into_iter().all(|(n, axis)| {
                         p[axis] + radius > n as f32 + f32::from(part.min[axis]) / 16.
                             && p[axis] - radius < n as f32 + f32::from(part.max[axis]) / 16.
                     }) {
-                        best = Some(top);
+                        best = Some((top, b));
                     }
                 }
             }
@@ -423,8 +458,13 @@ pub(super) fn landing(
 ) -> Option<Point> {
     let low = dest[1] - down;
     let high = dest[1] + up;
-    let y = surface(w, dest, me.radius(), low, high)?;
-    surface(w, dest, 0.001, low, high)?;
+    let y = if let Some(y) = powder_floor(w, me.kind, dest, low) {
+        y
+    } else {
+        let y = surface(w, dest, me.radius(), low, high)?;
+        surface(w, dest, 0.001, low, high)?;
+        y
+    };
     dest[1] = y;
     let floor = at(w, cell(above(dest, -0.01)));
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
@@ -436,8 +476,37 @@ pub(super) fn landing(
     Some(dest)
 }
 
+// Silverfish can cross a flush powder surface without falling through.
+fn powder_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
+    if kind != Creature::Silverfish {
+        return None;
+    }
+    let [x, y, z] = cell(p);
+    (y as f32 >= low && w.get(x, y - 1, z) == Block::PowderSnow).then_some(y as f32)
+}
+
 pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
-    surface(w, me.at, me.radius(), me.at[1] - 0.3, me.at[1] + 0.001)
+    powder_floor(w, me.kind, me.at, me.at[1] - 0.3)
+        .or_else(|| floor_contact(w, me).map(|(top, _)| top))
+}
+
+pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
+    surface_contact(w, me.at, me.radius(), me.at[1] - 0.3, me.at[1] + 0.001)
+}
+
+#[test]
+fn silverfish_cross_powder_snow_while_pigs_sink() {
+    let mut w = World::new(7);
+    w.set(0, 116, 0, Block::PowderSnow);
+    w.set(0, 115, 0, Block::Stone);
+    let feet = [0.5, 117., 0.5];
+    let bug = Mob::unowned(Creature::Silverfish, feet, false);
+    assert_eq!(floor_here(&mut w, bug), Some(117.));
+    assert_eq!(landing(&mut w, bug, feet, 1.25, 1.), Some(feet));
+    assert_eq!(
+        floor_here(&mut w, Mob::unowned(Creature::Pig, feet, false)),
+        None
+    );
 }
 
 #[test]
@@ -491,6 +560,28 @@ fn step_spawn_floors_require_a_full_top_and_dry_headroom() {
 }
 
 #[test]
+fn sea_lanterns_exclude_monsters_even_when_the_floor_has_a_full_face() {
+    use Block::*;
+    let mut w = World::new(71);
+    for floor in [
+        Prismarine,
+        PrismarineBricks,
+        DarkPrismarine,
+        SeaLantern,
+        Glowstone,
+    ] {
+        w.set(0, 115, 0, floor);
+        for kind in [Creature::Zombie, Creature::Slime] {
+            assert_eq!(
+                spawn_point(&mut w, [0, 116, 0], kind).is_some(),
+                matches!(floor, Prismarine | PrismarineBricks | DarkPrismarine),
+                "{kind:?} on {floor:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn carpet_keeps_the_ground_out_of_the_natural_spawn_pool() {
     let mut w = World::new(7);
     w.set(0, 115, 0, Block::Grass);
@@ -515,6 +606,69 @@ fn copper_lattice_never_supplies_natural_spawn_floor() {
                 let feet = spawn_point(&mut w, [0, 116, 0], Creature::Zombie);
                 assert_eq!(feet.is_some(), id == 219, "{floor:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn copper_sight_follows_the_opening_on_either_side_of_a_post() {
+    let mut w = World::new(216);
+    for m in 0..8 {
+        for wet in [false, true] {
+            for id in [226, 227] {
+                let b = Block::from_item(id, m).unwrap().with_waterlogged(wet);
+                w.set(16, 115, 0, b);
+                for x in [16.25, 16.5, 16.75] {
+                    let start = [x, 115.5, -0.5];
+                    let end = [x, 115.5, 1.5];
+                    let gap = id == 226 && x != 16.5;
+                    assert_eq!(clear_line(&mut w, start, end), gap, "{b:?} x={x}");
+                    assert_eq!(clear_line(&mut w, end, start), gap);
+                    assert_eq!(arrows::contact(&mut w, start, [0., 0., 2.]).is_none(), gap);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn copper_arrow_and_sight_follow_the_arm_gained_from_a_stair_corner() {
+    let mut w = World::new(216);
+    w.set(16, 115, 0, Block::WetWaxedWeatheredCopperBars);
+    w.set(15, 115, 0, Block::CutCopperStairsNorth);
+    let start = [16.25, 115.5, -0.5];
+    for (turn, closed) in [
+        (Block::WetWaxedCutCopperStairsEast, true),
+        (Block::Air, false),
+    ] {
+        w.set(15, 115, 1, turn);
+        let hit = arrows::contact(&mut w, start, [0., 0., 2.]);
+        assert_eq!(hit.map(|h| h.support), closed.then_some([16, 115, 0]));
+        assert_eq!(clear_line(&mut w, start, [16.25, 115.5, 1.5]), !closed);
+    }
+}
+
+#[test]
+fn copper_profiles_leave_only_unoccupied_layers_visible() {
+    let mut w = World::new(216);
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 224 | 225))
+    {
+        w.set(16, 115, 0, b);
+        let upper = b.is_upper_slab() || b.is_upper_stair();
+        for y in [115.25, 115.75] {
+            let open = !b.is_double_slab() && (y < 115.5) == upper;
+            // Trace across the low tread, perpendicular to the rise.
+            let (start, delta) = match b.stair().map(|s| s.facing) {
+                Some(0) => ([15.5, y, 0.75], [2., 0., 0.]),
+                Some(1) => ([16.25, y, -0.5], [0., 0., 2.]),
+                Some(2) => ([15.5, y, 0.25], [2., 0., 0.]),
+                _ => ([16.75, y, -0.5], [0., 0., 2.]),
+            };
+            let end = std::array::from_fn(|i| start[i] + delta[i]);
+            assert_eq!(clear_line(&mut w, start, end), open, "{b:?} y={y}");
+            assert_eq!(arrows::contact(&mut w, start, delta).is_none(), open);
         }
     }
 }

@@ -37,19 +37,16 @@ pub struct ColumnVertex {
     color_light: [u8; 4],
     height: u16,
     material: u16,
+    // CPU only. The quad packer moves this bit to the corner word.
+    high_y: u32,
 }
 mod quad;
 pub(crate) use quad::{ColumnLighting, ColumnMesh, ColumnQuad, Draws, Rectangle, column_quads};
 
-// Temporary vertex bit, moved to the quad's corner word before upload.
-// Keep the old low 16 bits at y = -1..255. The extra bit extends the
-// fixed-point range to [-129, 383), wrapping negatives above 0x17fff.
-const HIGH_Y: u16 = 1 << 14;
-
 /// The glass tint flag shares the water pass, packed just above
 /// the nine atlas bits. Clear glass still cuts out its opaque rim.
 fn translucent(material: u16) -> bool {
-    let index = (material & 511) | ((material >> 3) & 1536);
+    let index = (material & 511) | ((material >> 3) & 3584);
     match index / 3 {
         8 | 9 => true,
         20 | 102 => material & 512 != 0,
@@ -72,19 +69,20 @@ impl ColumnVertex {
         let height = ((y + 1.) * 256.).round() as i32;
         let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);
         let variant = (tile & VARIANT_TINT) >> 9;
-        // Material bits 9, 10..11, 12..13 hold tint, occlusion, selector bank.
-        let bank = (tile & TILE_BANK) >> 18;
+        // Material bits 9, 10..11, 12..14 hold tint, occlusion, selector bank.
+        // Bit 15 remains the animated chest lid.
+        let bank = ((tile >> 18) & 0x3000) | ((tile >> 3) & 0x4000);
         Self {
             xz: [x, z],
             color_light: [r, g, b, light],
             height: height as u16,
-            material: ((tile & 511) | variant | (u32::from(occlusion) << 10) | bank) as u16
-                | ((height >> 2) as u16 & HIGH_Y),
+            material: ((tile & 511) | variant | (u32::from(occlusion) << 10) | bank) as u16,
+            high_y: (height as u32 >> 16) & 1,
         }
     }
 
     fn fixed_y(self) -> i32 {
-        let raw = i32::from(self.height) | (i32::from(self.material & HIGH_Y) << 2);
+        let raw = i32::from(self.height) | ((self.high_y as i32) << 16);
         if raw >= 0x18000 { raw - 0x20000 } else { raw }
     }
 
@@ -94,20 +92,25 @@ impl ColumnVertex {
     }
 }
 
-// Moving vertices keep the old low nine selector bits. Light occupies
-// 9..17, tint 18, miniature 19, and the actor motion index 20..29.
-// The selector bank lives at 30..31. See surface() in voxel.wgsl.
-const TILE_BANK: u32 = 3 << 30;
+// Moving vertices keep selector bits 0..8 and 9..10 at 0..8 and 30..31.
+// Bit 17 holds selector bit 11. Light uses 9..16, tint and miniature
+// use 18..19, and one-based motion indices use 20..29. See voxel.wgsl.
+const LIGHT: u32 = 255 << 9;
 pub(crate) const MOTION: u32 = 1023 << 20;
+// There are 545 offsets. Reserve codes 1020..1023 for unsampled light
+// (shader value 511). In that case the light byte holds the low eight
+// motion bits, and the other two remain in the code. BRIGHT alone means no motion.
+pub(crate) const BRIGHT: u32 = 1020 << 20;
+
 pub(crate) const fn pack_tile(index: u32) -> u32 {
-    assert!(index < 2047);
-    (index & 511) | ((index >> 9) << 30)
+    assert!(index < 4095);
+    (index & 511) | ((index & 1536) << 21) | ((index & 2048) << 6)
 }
 
 pub(crate) const fn tile_index(tile: u32) -> u32 {
-    match (tile & 511) | ((tile >> 30) << 9) {
+    match (tile & 511) | ((tile >> 30) << 9) | ((tile >> 6) & 2048) {
         // Preserve the procedural-color sentinel through interpolation.
-        2047 => 511,
+        4095 => 511,
         index => index,
     }
 }
@@ -119,6 +122,16 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if block.is_straw_bed() {
+        // The three inventory faces show the side, top and cut end.
+        // Reserve the fourth selector for the underside in the world.
+        return match axis {
+            1 if positive => 1,
+            1 => 3,
+            _ if (block.bed_turn().unwrap() % 2 == 0) == (axis == 2) => 2,
+            _ => 0,
+        };
+    }
     if let Some(direction) = block.timber_axis().or_else(|| block.root_axis()) {
         return match (direction, axis) {
             (2, 1) => 3, // Z beams keep vertical bark in the XZ plane
@@ -184,7 +197,7 @@ pub(crate) fn masonry_surface(block: Block) -> Block {
         rock
     } else if let Some(source) = block.wall_source() {
         source
-    } else if matches!(block.launch_id(), 140 | 141 | 146 | 148 | 225) {
+    } else if matches!(block.launch_id(), 140 | 141 | 146 | 148 | 225 | 245) {
         block.stair().unwrap().source()
     } else {
         block
@@ -193,7 +206,7 @@ pub(crate) fn masonry_surface(block: Block) -> Block {
 
 fn slab_surface(block: Block) -> Block {
     // The launch slab IDs keep their original user-assigned faces.
-    if matches!(block.launch_id(), 137 | 138 | 145 | 147 | 224) {
+    if matches!(block.launch_id(), 137 | 138 | 145 | 147 | 224 | 244 | 4153) {
         block.slab().unwrap().source
     } else {
         block
@@ -210,11 +223,43 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_meadow() {
+        let tile = crate::textures::meadow::selector(
+            block.launch_id(),
+            block.meadow_half().unwrap_or(false),
+            block.flower_count().unwrap_or(1),
+            block.plant_turn().unwrap_or(0),
+        );
+        return pack_tile(tile.expect("meadow state"));
+    }
     if block.is_chest() && (block.launch_id() != 54 || block.chest_side() != 0) {
         return pack_tile(crate::textures::chests::tile(block, face));
     }
     if let Some(coral) = block.coral() {
         return pack_tile(crate::textures::reef::selector(coral));
+    }
+    if block.is_straw_bed() {
+        let slot = match face {
+            1 => 1 + 4 * block.bed_turn().unwrap() as u32,
+            2 => 3,
+            3 => 2,
+            _ => 0,
+        };
+        return pack_tile(crate::textures::straw::selector(block.is_bed_head(), slot));
+    }
+    if face == 0 && block.lantern_hanging() == Some(true) {
+        return pack_tile(crate::textures::fixtures::hanging(block.launch_id()).unwrap());
+    }
+    if let Some(bulb) = block.copper_bulb() {
+        return pack_tile(crate::textures::bulb::selector(
+            bulb.finish,
+            bulb.lit,
+            bulb.powered,
+            face,
+        ));
+    }
+    if block.is_copper_chain() {
+        return pack_tile(crate::textures::chain::selector(block, face));
     }
     if block.is_copper_addition() {
         return pack_tile(crate::textures::copper::selector(block, face));
@@ -224,6 +269,29 @@ fn select_tile(block: Block, face: u32) -> u32 {
     }
     if block.is_garden() {
         return pack_tile(crate::textures::lush::selector(block, face));
+    }
+    if block.is_flower_pot() {
+        return pack_tile(crate::textures::pots::selector(face));
+    }
+    if block.launch_id() == 250 {
+        return pack_tile(crate::textures::flora::selector(block.variant(), false));
+    }
+    if let Some(tile) =
+        crate::textures::ores::selector(block.launch_id(), block.is_lit_redstone_ore(), face)
+    {
+        return pack_tile(tile);
+    }
+    if let Some(tile) = crate::textures::prism::selector(block.launch_id(), face) {
+        return pack_tile(tile);
+    }
+    if let Some(tile) = crate::textures::finishes::selector(block.launch_id(), face) {
+        return pack_tile(tile);
+    }
+    if let Some(tile) = crate::textures::resources::selector(block.launch_id(), face) {
+        return pack_tile(tile);
+    }
+    if let Some(tile) = crate::textures::earth::selector(block) {
+        return pack_tile(tile);
     }
     if block.is_quarry() {
         return pack_tile(crate::textures::quarry::selector(block, face));
@@ -269,12 +337,46 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
     }
+    if block.is_straw_bed() {
+        return crate::textures::straw::source(face);
+    }
+    if block.copper_bulb().is_some() {
+        return crate::textures::bulb::SOURCE;
+    }
+    if block.is_copper_chain() {
+        use crate::textures::chain;
+        return chain::source(chain::selector(block, face));
+    }
     if block.is_copper_addition() {
         use crate::textures::copper;
         return copper::source(copper::selector(block, face));
     }
     if block.is_garden() {
         return crate::textures::lush::source(crate::textures::lush::selector(block, face));
+    }
+    if block.is_flower_pot() {
+        return crate::textures::pots::source(face);
+    }
+    if block.launch_id() == 250 {
+        return crate::textures::flora::source(block.variant());
+    }
+    if block.is_meadow() {
+        return crate::textures::meadow::source(block.launch_id());
+    }
+    if matches!(block.launch_id(), 4111..=4121) {
+        return crate::textures::prism::source(block.launch_id(), face);
+    }
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186) {
+        return crate::textures::finishes::source(block.launch_id(), face);
+    }
+    if matches!(block.launch_id(), 4103..=4110) {
+        return crate::textures::ores::source(block.launch_id(), face);
+    }
+    if matches!(block.launch_id(), 4096..=4102) {
+        return crate::textures::resources::source(block.launch_id(), face);
+    }
+    if crate::textures::earth::selector(block).is_some() {
+        return crate::textures::earth::source(block, face);
     }
     if block.is_quarry() {
         return crate::textures::quarry::source(block, face);
@@ -298,6 +400,8 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         // darker finish than the polished block or pressure plate.
         214 => return VARIANT_TINT | source_tile(Block::IronBlock, face),
         239..=241 => return 54 * 3 + face.min(2),
+        247 => return source_tile(Block::Planks, face),
+        248 => return source_tile(Block::Wool, face),
         236..=238 => return crate::textures::apiary::source(block, face),
         154..=158 => {
             return crate::textures::canopy::ground_source(
@@ -356,15 +460,27 @@ impl Vertex {
         self.color = [u / 16., v / 16., -1. - packed as f32];
     }
 
-    pub fn light(&mut self, packed: u8) {
-        // Plain geometry starts with all bits set. Canonicalize its
-        // procedural selector before a motion slot is assigned.
-        let base = if self.tile == u32::MAX {
-            511 | VARIANT_TINT | MINIATURE
+    pub(crate) fn set_motion(&mut self, index: u32) {
+        debug_assert!(index < BRIGHT >> 20);
+        if self.tile & BRIGHT == BRIGHT {
+            self.tile = (self.tile & !(MOTION | LIGHT))
+                | BRIGHT
+                | ((index >> 8) << 20)
+                | ((index & 255) << 9);
         } else {
-            self.tile & !(511 << 9)
-        };
-        self.tile = base | (u32::from(packed) << 9);
+            self.tile = (self.tile & !MOTION) | (index << 20);
+        }
+    }
+
+    pub fn light(&mut self, packed: u8) {
+        // Relighting a bright face restores the ordinary motion field.
+        if self.tile == u32::MAX {
+            self.tile = 511 | VARIANT_TINT | MINIATURE;
+        } else if self.tile & BRIGHT == BRIGHT {
+            let index = (((self.tile >> 20) & 3) << 8) | ((self.tile >> 9) & 255);
+            self.tile = (self.tile & !MOTION) | (index << 20);
+        }
+        self.tile = (self.tile & !LIGHT) | (u32::from(packed) << 9);
     }
 }
 
@@ -394,7 +510,7 @@ pub(crate) const FLEECE: [[u8; 3]; 16] = [
 fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
     let mut count = 0;
     for &block in Block::ALL {
-        if block.chain_axis().is_none() {
+        if block.launch_id() != 214 {
             continue;
         }
         count += 1;
@@ -428,6 +544,12 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if b.is_straw_bed() => crate::textures::straw::pigment().map(|v| f32::from(v) / 255.),
+        b if b.copper_bulb().is_some() => {
+            let bulb = b.copper_bulb().unwrap();
+            crate::textures::bulb::pigment(bulb.finish, bulb.lit).map(|c| f32::from(c) / 255.)
+        }
+        b if b.is_copper_chain() => crate::textures::chain::pigment(b).map(|c| f32::from(c) / 255.),
         b if b.is_copper_addition() => {
             crate::textures::copper::pigment(b).map(|c| f32::from(c) / 255.)
         }
@@ -439,6 +561,28 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.launch_id() == 237 => [0.69, 0.49, 0.31],
         Block::HoneyBlock => [0.93, 0.56, 0.13],
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
+        b if b.is_meadow() => {
+            crate::textures::meadow::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
+        }
+        b if b.launch_id() == 250 => {
+            crate::textures::flora::pigment(b.variant()).map(|v| f32::from(v) / 255.)
+        }
+        b if b.is_flower_pot() => crate::textures::pots::pigment().map(|v| f32::from(v) / 255.),
+        b if matches!(b.launch_id(), 4111..=4121) => {
+            crate::textures::prism::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186) => {
+            crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if matches!(b.launch_id(), 4103..=4110) => {
+            crate::textures::ores::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if matches!(b.launch_id(), 4096..=4102) => {
+            crate::textures::resources::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if crate::textures::earth::selector(b).is_some() => {
+            crate::textures::earth::pigment(b).map(|v| f32::from(v) / 255.)
+        }
         b if b.is_quarry() => crate::textures::quarry::pigment(b).map(|v| f32::from(v) / 255.),
         // A distant or missing face still identifies the wall material.
         Block::Bricks if wall => [0.66, 0.37, 0.28],
@@ -576,10 +720,11 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 
 // Thin cutouts need two diagonals, each visible from both sides.
 pub(crate) const fn plant(b: Block) -> bool {
-    matches!(
-        b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215
-    )
+    b.is_meadow()
+        || matches!(
+            b.launch_id(),
+            6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250
+        )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
     let base = [
@@ -587,6 +732,10 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if block.flower_count().is_some() || block == Block::SunflowerUpper {
+        meadow::append(out, base, block, light);
+        return;
+    }
     let mut tile = face_tile(block, 0);
     let mut color = color(block, 1, true);
     let mut y = [0., 1.];
@@ -650,7 +799,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 34
+            26 | 4173..=4177 | 4179..=4186 | 34
                 | 50
                 | 52
                 | 54 | 239..=241
@@ -682,17 +831,20 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 201
                 | 203
                 | 72
-                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229
+                | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229 | 247..=249 | 254
         )
 }
 pub(crate) mod brewing;
 pub(crate) mod chests;
 mod details;
 mod lush;
+mod meadow;
 mod models;
+mod pots;
 mod reef;
 mod stairs;
 pub(crate) mod stonecutter;
+mod tripwire;
 pub(crate) use details::{mesh_parts, part_face, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 
@@ -934,14 +1086,13 @@ pub fn mesh_column(
                                 &mut mesh
                             };
                             models::append(out, pos, p, block, &read, &field, &mut walls);
-                            if let Some(bounds) = rustcraft_voxel::shape::cauldron_water(block) {
-                                models::basin_surface(
-                                    &mut translucent,
-                                    pos,
-                                    p,
-                                    bounds,
-                                    field.sample(p),
-                                );
+                            if let Some(bounds) = rustcraft_voxel::shape::cauldron_contents(block) {
+                                let (pool, fill) = if block.powder_level().is_some() {
+                                    (&mut mesh, Block::PowderSnow)
+                                } else {
+                                    (&mut translucent, Block::Water)
+                                };
+                                models::basin_surface(pool, fill, pos, p, bounds, field.sample(p));
                             }
                         }
                         continue;
@@ -1292,7 +1443,7 @@ mod tests {
     }
 
     #[test]
-    fn furnishing_boards_emit_only_water_and_chain_links_keep_the_iron_surface() {
+    fn furnishing_boards_emit_only_water_and_chain_links_keep_their_surface() {
         use rustcraft_voxel::{
             shape,
             signs::{Board, Mount::*},
@@ -1339,7 +1490,16 @@ mod tests {
                     assert_eq!((q[0].material & 511) / 3, 9);
                     wet += 1;
                 } else {
-                    assert_eq!((q[0].material & 511) / 3, 42, "{b:?}");
+                    if b.is_copper_chain() {
+                        let raw = u32::from(q[0].material);
+                        let tile = (raw & 511) | ((raw & 0x3000) >> 3);
+                        assert!(
+                            (0..3).any(|face| tile == crate::textures::chain::selector(b, face)),
+                            "{b:?} {tile}"
+                        );
+                    } else {
+                        assert_eq!((q[0].material & 511) / 3, 42, "{b:?}");
+                    }
                     links += 1;
                 }
             }
@@ -1573,9 +1733,9 @@ mod tests {
         };
         solid.light(55);
         assert_eq!(solid.tile, 511 | VARIANT_TINT | MINIATURE | (55 << 9));
-        for i in 0..2047 {
+        for i in 0..4095 {
             let packed = pack_tile(i);
-            assert_eq!(packed & (MOTION | VARIANT_TINT | MINIATURE | (511 << 9)), 0);
+            assert_eq!(packed & (MOTION | VARIANT_TINT | MINIATURE | LIGHT), 0);
             if i <= 511 {
                 assert_eq!(packed, i);
             }
@@ -1583,14 +1743,16 @@ mod tests {
                 let mut face = Vertex {
                     pos: [0.; 3],
                     color: [1.; 3],
-                    tile: packed | MINIATURE | tint | (545 << 20) | (511 << 9),
+                    tile: packed | MINIATURE | tint | BRIGHT,
                 };
+                face.set_motion(545);
+                assert_eq!(tile_index(face.tile), i);
                 face.light(0xba);
                 assert_eq!(
                     face.tile & (MOTION | VARIANT_TINT | MINIATURE),
                     (545 << 20) | tint | MINIATURE
                 );
-                assert_eq!((face.tile >> 9) & 511, 0xba);
+                assert_eq!((face.tile >> 9) & 255, 0xba);
                 assert_eq!(tile_index(face.tile), i);
                 for ao in 0..=3 {
                     let v = ColumnVertex::new(face.pos, face.color, packed | tint, 0xba, ao);
@@ -1599,11 +1761,12 @@ mod tests {
                     let tile = (word & 511)
                         | ((word & 512) << 9)
                         | ((word & 0x3000) << 18)
+                        | ((word & 0x4000) << 3)
                         | (u32::from(v.color_light[3]) << 9);
                     assert_eq!(tile_index(tile), i);
                     assert_eq!((word >> 10) & 3, u32::from(ao));
                     assert_eq!(tile & VARIANT_TINT, tint);
-                    assert_eq!((tile >> 9) & 511, 0xba);
+                    assert_eq!((tile >> 9) & 255, 0xba);
                     assert_eq!(
                         v.translucent(),
                         matches!(i / 3, 8 | 9)
@@ -1618,8 +1781,50 @@ mod tests {
     }
 
     #[test]
+    fn bright_motion_and_all_sampled_light_values_are_independent_of_the_selector() {
+        assert_eq!(std::mem::size_of::<Vertex>(), 28);
+        for base in [
+            u32::MAX,
+            510 | BRIGHT,
+            pack_tile(2047) | BRIGHT,
+            pack_tile(2048) | MINIATURE | BRIGHT,
+            pack_tile(4094) | VARIANT_TINT | MINIATURE | BRIGHT,
+        ] {
+            let mut v = Vertex {
+                pos: [0.; 3],
+                color: [1.; 3],
+                tile: base,
+            };
+            for index in 0..=545 {
+                v.set_motion(index);
+                // Independently decode actor_surface and surface in voxel.wgsl.
+                let code = (v.tile >> 20) & 1023;
+                assert!(code >= 1020);
+                assert_eq!(((code & 3) << 8) | ((v.tile >> 9) & 255), index);
+                assert_eq!(tile_index(v.tile), tile_index(base));
+                for light in 0..=255 {
+                    let mut sampled = v;
+                    sampled.light(light);
+                    assert_eq!((sampled.tile >> 9) & 255, u32::from(light));
+                    assert_eq!((sampled.tile >> 20) & 1023, index);
+                    assert_eq!(sampled.tile & !(MOTION | LIGHT), base & !(MOTION | LIGHT));
+                    sampled.set_motion(545 - index);
+                    assert_eq!((sampled.tile >> 20) & 1023, 545 - index);
+                    assert_eq!((sampled.tile >> 9) & 255, u32::from(light));
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn all_ones_selector_is_reserved_for_procedural_color() {
+        pack_tile(4095);
+    }
+
+    #[test]
     fn packed_columns_keep_world_precision_light_and_variant() {
-        assert_eq!(std::mem::size_of::<ColumnVertex>(), 16);
+        assert_eq!(std::mem::size_of::<ColumnVertex>(), 20);
         for y in [-0.125, 0., 9. / 16., 127.8125, 128.] {
             let pos = [-12345.25, y, 25000.5];
             let v = ColumnVertex::new(pos, [0., 0.5, 1.], 366 | VARIANT_TINT, 0xea, 3);
@@ -1813,14 +2018,46 @@ mod trails;
 mod joinery_tests;
 
 #[test]
+fn straw_turns_the_bolster_and_shows_cut_ends_across_all_four_facings() {
+    use crate::textures::straw;
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.is_straw_bed()) {
+        assert!(partial_block(b));
+        let (offset, other) = b.bed_partner([0; 3]).unwrap();
+        let turn = b.bed_turn().unwrap();
+        assert_eq!(other.bed_turn(), Some(turn));
+        let tile = |axis, positive| tile_index(face_tile(b, face_index(b, axis, positive)));
+        assert_eq!(
+            tile(1, true),
+            straw::FIRST + (2 * turn) as u32 + u32::from(b.is_bed_head())
+        );
+        assert_eq!(tile(1, false), straw::FIRST + 11);
+        for axis in [0, 2] {
+            let slot = if offset[axis] != 0 {
+                10
+            } else {
+                8 + u32::from(b.is_bed_head())
+            };
+            assert_eq!(tile(axis, true), straw::FIRST + slot);
+            assert_eq!(tile(axis, false), straw::FIRST + slot);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 8);
+}
+
+#[test]
 fn copper_faces_use_only_the_selector_fields_and_stay_inside_the_declared_pack() {
     let mut count = 0;
-    for &block in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
+    for &block in Block::ALL
+        .iter()
+        .filter(|b| b.is_copper_addition() || b.copper_bulb().is_some())
+    {
         for face in 0..3 {
             let packed = face_tile(block, face);
             let source = source_tile(block, face);
             assert_eq!(
-                packed & (MOTION | MINIATURE | (511 << 9)),
+                packed & (MOTION | MINIATURE | LIGHT),
                 0,
                 "{block:?} face {face} overwrote the light or motion field"
             );
@@ -1834,7 +2071,7 @@ fn copper_faces_use_only_the_selector_fields_and_stay_inside_the_declared_pack()
                 "{block:?} face {face} outside 256 by 384"
             );
             let selected = tile_index(packed);
-            assert!(selected < 2047 && selected != 511);
+            assert!(selected < 4095 && selected != 511);
             assert_eq!(packed, pack_tile(selected) | (packed & VARIANT_TINT));
             // A carried block receives a new light level without changing its surface.
             let mut moving = Vertex {
@@ -1843,16 +2080,16 @@ fn copper_faces_use_only_the_selector_fields_and_stay_inside_the_declared_pack()
                 tile: packed | MINIATURE | (545 << 20),
             };
             moving.light(0xb5);
-            assert_eq!((moving.tile >> 9) & 511, 0xb5);
+            assert_eq!((moving.tile >> 9) & 255, 0xb5);
             assert_eq!(moving.tile & MOTION, 545 << 20);
             assert_eq!(tile_index(moving.tile), selected);
             let fixed = ColumnVertex::new([0.; 3], [1.; 3], packed, 0xb5, 3);
             let word = u32::from(fixed.material);
-            assert_eq!((word & 511) | ((word >> 3) & 1536), selected);
+            assert_eq!((word & 511) | ((word >> 3) & 3584), selected);
             assert_eq!((word >> 10) & 3, 3);
             assert_eq!(fixed.color_light[3], 0xb5);
             count += 1;
         }
     }
-    assert_eq!(count, (425 + 1024) * 3);
+    assert_eq!(count, (425 + 1024 + 32) * 3);
 }

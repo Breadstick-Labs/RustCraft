@@ -310,6 +310,7 @@ fn rain_collects_once_only_in_a_warm_open_overworld_column() {
         ("clear", 330, 0, -2, 63, Weather::Clear),
         ("desert", 49, -1002, 835, 72, Weather::Rain),
         ("snow", 49, -826, -49, 32, Weather::Rain),
+        ("powder", 49, -826, -49, 32, Weather::Rain),
         ("nether", 714, 0, -2, 65724, Weather::Rain),
         ("end", 714, 0, -2, 65724, Weather::Rain),
     ] {
@@ -320,7 +321,12 @@ fn rain_collects_once_only_in_a_warm_open_overworld_column() {
         };
         for level in 0..=3 {
             let mut w = World::with_generator(seed, generator);
-            w.set(x, 116, z, Block::cauldron(level));
+            let initial = if name == "powder" {
+                Block::powder_cauldron(level)
+            } else {
+                Block::cauldron(level)
+            };
+            w.set(x, 116, z, initial);
             for y in 117..128 {
                 let b = match (name, y) {
                     ("lid", 117) | ("roof", 126) => Block::Glass,
@@ -331,7 +337,7 @@ fn rain_collects_once_only_in_a_warm_open_overworld_column() {
             }
             let mut env = Environment::default();
             env.tick(&mut w, 1, &[]);
-            if matches!(name, "desert" | "snow" | "nether" | "end") {
+            if matches!(name, "desert" | "snow" | "powder" | "nether" | "end") {
                 env.weather = sky;
             }
             let dx = if name == "distant" { 256. } else { 0.5 };
@@ -342,14 +348,22 @@ fn rain_collects_once_only_in_a_warm_open_overworld_column() {
             assert_eq!(env.weather, sky);
             let after = w.get(x, 116, z);
             let fill = matches!(name, "rain" | "thunder") && level < 3;
-            assert_eq!(after, Block::cauldron(level + u8::from(fill)), "{name}");
+            let snow = name == "snow" && level == 0 || name == "powder" && level < 3;
+            let expected = if snow {
+                Block::powder_cauldron(level + 1)
+            } else if fill {
+                Block::cauldron(level + 1)
+            } else {
+                initial
+            };
+            assert_eq!(after, expected, "{name}");
             let edits = env.take_changes().contains(&[x, 116, z]);
-            assert_eq!(edits, fill);
+            assert_eq!(edits, fill || snow);
             record(
                 "catchment",
                 format!("{name}/{level}"),
                 json!({
-                    "weather":format!("{:?}",env.weather),"water":after.cauldron_level(),"edit":edits
+                    "weather":format!("{:?}",env.weather),"water":after.cauldron_level(),"powder":after.powder_level(),"edit":edits
                 }),
             );
         }

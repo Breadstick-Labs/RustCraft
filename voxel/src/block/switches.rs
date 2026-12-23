@@ -10,7 +10,9 @@ impl Block {
             178 | 206 => 77,
             179 => 70,
             207 | 208 => 72,
-            223 => 50,
+            223 | 4176 => 50,
+            // Patina can change without a circuit edit.
+            4163..=4170 => 4163,
             id => id,
         }
     }

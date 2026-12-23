@@ -30,7 +30,8 @@ impl Stack {
 impl Life {
     /// The journey may already point to the destination. Bind old inventory
     /// sheets to the departing world while its atlas is still available.
-    pub fn depart_world(&mut self, world: &World, actor: &mut Explorer, feet: Point) {
+    pub fn depart_world(&mut self, world: &mut World, actor: &mut Explorer, feet: Point) {
+        self.leave_bed(world, actor);
         self.depart(actor, feet);
         let inventory = &mut actor.pack.items;
         for stack in inventory

@@ -387,7 +387,7 @@ fn all_eggs_have_unique_art_and_do_not_overwrite_existing_pack_slots() {
     use std::collections::HashSet;
     let mut used: HashSet<_> = rustcraft_survival::ITEMS
         .iter()
-        .filter(|it| it.id >= 256 && it.id != 383)
+        .filter(|it| sprite_item(it.id) && it.id != 383)
         .map(|it| origin(Stack::one(it.id)))
         .collect();
     for (id, meta) in (0..16)

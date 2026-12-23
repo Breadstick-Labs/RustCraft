@@ -21,6 +21,7 @@ impl Block {
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || self.wet_activator()
             || self.wet_rod()
+            || self.wet_lantern()
             || self.wet_lattice()
             || self.wet_board_or_chain()
             || self.wet_coral()
@@ -226,7 +227,7 @@ impl World {
     fn sample_medium(&mut self, [x, y, z]: [f32; 3]) -> (Block, Option<f32>) {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
-        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229))
+        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229 | 254))
             && block.is_waterlogged()
         {
             let solid =

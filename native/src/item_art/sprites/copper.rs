@@ -153,3 +153,54 @@ pub(super) fn door(c: &mut Sprite, age: usize) {
         &crate::textures::copper::door_inks(age),
     );
 }
+
+// Two broad eyes, joined by a narrow link turned across the viewer.
+// Cut the openings through the outline even at hotbar scale.
+pub(super) fn chain(c: &mut Sprite, age: usize) {
+    c.stamp(
+        [4, 1],
+        &[
+            b"..4543..",
+            b".53__32.",
+            b".4____6.",
+            b".3_43_7.",
+            b".62_412.",
+            b"..21320.",
+            b"....42..",
+            b"...63...",
+            b"..47321.",
+            b".54_1_2.",
+            b".4_21_6.",
+            b".3____3.",
+            b".62__21.",
+            b"..2310..",
+        ],
+        &crate::textures::chain::inks(age, false),
+    );
+}
+
+#[test]
+fn copper_chain_icons_keep_both_eyes_open_and_share_only_waxed_pairs() {
+    use rustcraft_survival::Stack;
+    let [width, height] = crate::item_art::SPRITE_SIZE;
+    let mut atlas = image::RgbaImage::new(width, height);
+    let mut seen = std::collections::BTreeSet::new();
+    for meta in 0..8 {
+        let stack = Stack {
+            meta,
+            ..Stack::one(254)
+        };
+        let [x, y] = super::origin(stack);
+        assert_eq!(y + x / 16, 945 + meta as u32 % 4);
+        super::rasterize(&mut atlas, stack);
+        let tile: Vec<_> = (0..256)
+            .map(|i| atlas[(x + i % 16, y + i / 16)].0)
+            .collect();
+        for row in [3, 12] {
+            assert_eq!(tile[row * 16 + 7][3], 0);
+            assert_eq!(tile[row * 16 + 5][3], 255);
+            assert_eq!(tile[row * 16 + 10][3], 255);
+        }
+        assert_eq!(seen.insert(tile), meta < 4);
+    }
+}

@@ -15,17 +15,34 @@ pub(super) fn can_turn_to_mud(block: Block) -> bool {
 // it could drink the bottle or spill a bucket against the neighboring face.
 struct CauldronUse {
     hint: &'static str,
-    exchange: Option<(u8, u16)>,
+    exchange: Option<(Block, u16)>,
 }
 
 fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
+    if block == Block::Cauldron && hand.id == 652 {
+        return Some(CauldronUse {
+            hint: "fill cauldron with powder snow",
+            exchange: Some((Block::PowderCauldronFull, 325)),
+        });
+    }
+    if let Some(level) = block.powder_level() {
+        // A full bucket targets the adjacent face even for a partial basin.
+        return (hand.id == 325).then_some(CauldronUse {
+            hint: if level == 3 {
+                "collect powder snow"
+            } else {
+                "Wait for more snow"
+            },
+            exchange: (level == 3).then_some((Block::Cauldron, 652)),
+        });
+    }
     let level = block.cauldron_level()?;
     let (hint, exchange) = match hand.id {
         325 if level == 3 => ("fill bucket", Some((0, 326))),
         325 => ("Fill the cauldron to draw a bucket", None),
         326 if level == 0 => ("fill cauldron", Some((3, 325))),
         326 => ("Empty the cauldron to pour a bucket", None),
-        327 => ("Cauldrons hold water only", None),
+        327 => ("Cannot pour lava here", None),
         373 if hand.meta == 0 && level < 3 => ("add water", Some((level + 1, 374))),
         373 if hand.meta == 0 => ("Cauldron full", None),
         374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
@@ -36,7 +53,10 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
         512 if hand.valid() && hand.meta != 0 => ("Cauldron empty", None),
         _ => return None,
     };
-    Some(CauldronUse { hint, exchange })
+    Some(CauldronUse {
+        hint,
+        exchange: exchange.map(|(level, id)| (Block::cauldron(level), id)),
+    })
 }
 
 pub fn cauldron_hint(block: Block, hand: Stack, press: &str) -> Option<String> {
@@ -305,11 +325,17 @@ impl Life {
         }
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
-        self.tick_body_effects(a, feet, false);
+        self.tick_body_effects(a, feet, false, false);
     }
-    pub(super) fn tick_body_effects(&mut self, a: &mut Explorer, feet: Point, hot: bool) {
+    pub(super) fn tick_body_effects(
+        &mut self,
+        a: &mut Explorer,
+        feet: Point,
+        hot: bool,
+        powder: bool,
+    ) {
         let creative = a.mode == crate::progress::Mode::Creative;
-        let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0);
+        let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0, powder);
         if !creative {
             if damage > 0 {
                 a.hurt(damage, 0, false);
@@ -494,9 +520,12 @@ impl Life {
             if let Some(hand) = held
                 && let Some(action) = cauldron_use(block, hand)
             {
-                if let Some((level, item)) = action.exchange
+                if let Some((next, item)) = action.exchange
                     && hand.valid()
-                    && self.change(w, h, Block::cauldron(level))
+                    && (item != 652 || hand == Stack::one(325))
+                    && a.item_set.allows(hand)
+                    && a.item_set.allows(Stack::one(item))
+                    && self.change(w, h, next)
                 {
                     a.journal.use_item(hand.id);
                     out.changed = Some(h);
@@ -505,14 +534,20 @@ impl Life {
                         a.pack.items.belt[slot] = Some(Stack::one(item));
                         return true;
                     }
-                    a.interaction.tell(
-                        if matches!(item, 326 | 373) {
-                            Feedback::DrewWater
-                        } else {
-                            Feedback::PouredWater
-                        },
-                        self.time,
-                    );
+                    if item == 652 {
+                        a.take_powder(slot);
+                        return true;
+                    }
+                    if hand.id != 652 {
+                        a.interaction.tell(
+                            if matches!(item, 326 | 373) {
+                                Feedback::DrewWater
+                            } else {
+                                Feedback::PouredWater
+                            },
+                            self.time,
+                        );
+                    }
                     if a.mode != crate::progress::Mode::Creative {
                         let result = Stack::one(item);
                         if hand.count == 1 {
@@ -609,6 +644,12 @@ impl Life {
                             a.journal.use_item(glass.id);
                             a.interaction.tell(Feedback::DrewWater, self.time);
                         }
+                    }
+                    return true;
+                }
+                (_, bed) if bed.is_straw_bed() && !w.generator().is_overworld() => {
+                    if self.change(w, h, Block::Air) {
+                        out.changed = Some(h);
                     }
                     return true;
                 }

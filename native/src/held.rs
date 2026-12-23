@@ -46,7 +46,9 @@ fn grip(stack: Option<Stack>) -> Grip {
             Grip::Tool
         }
         Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
-            Some(b) if matches!(b.launch_id(), 50 | 75 | 76 | 221 | 223) => Grip::Torch,
+            Some(b) if matches!(b.launch_id(), 50 | 75 | 76 | 221 | 223 | 4176 | 4177) => {
+                Grip::Torch
+            }
             Some(b)
                 if crate::terrain::plant(b)
                     || matches!(b.launch_id(), 65 | 101 | 102 | 160 | 226) =>
@@ -255,7 +257,7 @@ impl Hand {
             pose.wrist.y = -8.45;
             pose.size = 0.95;
         }
-        if self.stack.is_some_and(|s| s.id == 26) {
+        if self.stack.is_some_and(|s| matches!(s.id, 26 | 4173)) {
             // The paired exhibit fits two mattresses across a single grip.
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
@@ -308,7 +310,7 @@ impl Hand {
         let fixture = self.stack.is_some_and(|s| {
             matches!(
                 s.id,
-                50 | 72 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229
+                50 | 72 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186
             ) || rustcraft_voxel::Block::from_item(s.id, s.meta)
                 .is_some_and(crate::machine_art::special)
         });
@@ -463,6 +465,7 @@ mod tests {
             (147, 16),
             (224, 8),
             (229, 8),
+            (244, 1),
         ] {
             for meta in 0..count {
                 let stack = Some(Stack {
@@ -754,7 +757,7 @@ mod tests {
                 assert!(top.y < 0.865, "{name} at {aspect} too low at {top:?}");
             }
         }
-        assert_eq!(count, 84);
+        assert_eq!(count, 97);
         assert_eq!(copper, [1; 8]);
     }
 

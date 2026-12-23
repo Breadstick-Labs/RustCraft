@@ -80,9 +80,8 @@ impl Interaction {
             let duration = meal_ticks(item);
             let elapsed = now.saturating_sub(started).min(duration);
             gesture.meal_tick = Some((elapsed * MEAL_TICKS / duration) as u8);
-            // Three evenly spaced lifts, with a silent first quarter so
-            // a cancelled tap does not play an unearned bite or sip.
-            let interval = duration / 4;
+            // Short servings have only one audible bite.
+            let interval = super::activity::bite_interval(duration);
             if (interval..duration).contains(&elapsed) {
                 let sound = if matches!(item, 335 | 373 | 620) {
                     ActionSound::Sip

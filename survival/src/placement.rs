@@ -21,13 +21,17 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
     match id {
         325 => Some(hit),
         326 if face.can_waterlog() && !face.is_waterlogged() => Some(hit),
-        326 | 327 => Some(adjacent),
+        652 if face == Block::Cauldron => Some(hit),
+        326 | 327 | 652 => Some(adjacent),
         _ => None,
     }
 }
 
 pub fn replaceable(b: Block) -> bool {
-    matches!(b.launch_id(), 0 | 8..=11 | 31 | 32 | 51 | 78 | 106)
+    matches!(
+        b.launch_id(),
+        0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 4189 | 4193 | 4195 | 4197 | 4198
+    )
 }
 #[derive(Clone, Copy)]
 pub(crate) struct SlabEdit {
@@ -207,6 +211,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     if building == Some(Block::LilyPad) && matches!(material, Block::Water | Block::Ice) {
         adjacent = [x, y + 1, z];
     } else if building.is_some() && replaceable(material)
+        || building.is_some_and(|b| {
+            b.launch_id() == material.launch_id() && matches!(material.flower_count(), Some(1..=3))
+        })
         || building == Some(Block::LeafLitter) && matches!(material.litter_count(), Some(1..=3))
     {
         adjacent = cell;
@@ -219,8 +226,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         Some(b) if b.is_wall() => wall_edit(w, b, adjacent).map(Edit::Wall),
         _ => None,
     };
-    let boat_top = (held.is_some_and(|s| matches!(s.id, 333 | 621..=641)) && material.is_water())
-        .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
+    let boat_top = (held.is_some_and(|s| matches!(s.id, 333 | 621..=641))
+        && rustcraft_voxel::vehicles::boat_surface(material))
+    .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
     let destination = if let Some(Edit::Slab(slab)) = edit {
         slab.at
     } else if boat_top.is_some() {
@@ -230,11 +238,11 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     };
     let extra = match building {
         _ if boat_top.is_some() => Some([x, y + 1, z]),
-        Some(b) if matches!(b.launch_id(), 64 | 71 | 200 | 228) => {
+        Some(b) if b.meadow_half().is_some() || matches!(b.launch_id(), 64 | 71 | 200 | 228) => {
             let [x, y, z] = destination;
             Some([x, y + 1, z])
         }
-        Some(bed) if bed.launch_id() == 26 => bed
+        Some(bed) if bed.is_bed() => bed
             .facing(player.forward().into())
             .bed_partner(destination)
             .map(|(cell, _)| cell),
@@ -247,6 +255,28 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         extra,
         boat_top,
     })
+}
+
+/// The first sparse block bank leaves the historical item and disc IDs intact.
+pub(crate) const FIRST_EXTENDED_BLOCK: u16 = 4096;
+
+/// Direct block identities only. Items such as doors and tripwire hooks
+/// have separate stacks even though using them can place a block.
+pub const fn is_block_id(id: u16) -> bool {
+    match id {
+        1..=138
+        | 140..=179
+        | 181..=201
+        | 203..=208
+        | 210
+        | 211
+        | 214..=229
+        | 235..=246
+        | 249..=254 => true,
+        4178 => false,
+        FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
+        _ => false,
+    }
 }
 
 pub fn block(stack: Stack) -> Option<Block> {
@@ -262,6 +292,8 @@ pub fn block(stack: Stack) -> Option<Block> {
         372 => 115,
         355 => 26,
         331 => 55,
+        642 => 247,
+        287 => 248,
         356 => 93,
         324 => 64,
         330 => 71,
@@ -269,15 +301,8 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138
-        | 140..=179
-        | 181..=201
-        | 203..=208
-        | 210
-        | 211
-        | 214..=229
-        | 235..=241
-        | 251..=253 => stack.id,
+        FIRST_EXTENDED_BLOCK.. if !stack.valid() => return None,
+        id if is_block_id(id) => id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -328,6 +353,7 @@ pub(crate) fn prepare(
 ) -> Option<(Block, Cell)> {
     if !w.contains_y(at[1])
         || matches!(b.launch_id(), 59 | 104 | 105 | 115 | 180)
+        || (b == Block::SnowLayer && w.get(at[0], at[1] - 1, at[2]) == Block::PowderSnow)
         || (b == Block::LilyPad
             && (at != [hit[0], hit[1] + 1, hit[2]] || w.get(at[0], at[1], at[2]) != Block::Air))
     {
@@ -338,9 +364,16 @@ pub(crate) fn prepare(
     } else {
         std::array::from_fn(|i| hit[i] - at[i])
     };
-    // A torch aimed at a fence or a narrow wall can rest on the block
-    // below. Store the selected anchor so later edits test the same face.
-    let offset = if matches!(b.launch_id(), 50 | 75 | 76 | 223)
+    // Side hits prefer the nearer horizontal face for lanterns. A torch
+    // aimed at a narrow post can rest on the floor. Keep the actual anchor.
+    let offset = if b.lantern_hanging().is_some() && offset[1] == 0 {
+        let dy = if local[1] > 0.5 { 1 } else { -1 };
+        if supports(w, [at[0], at[1] + dy, at[2]], b, [0, dy, 0]) {
+            [0, dy, 0]
+        } else {
+            [0, -dy, 0]
+        }
+    } else if matches!(b.circuit_id(), 50 | 75 | 76)
         && offset[1] == 0
         && !supports(w, hit, b, offset)
     {
@@ -349,6 +382,10 @@ pub(crate) fn prepare(
         offset
     };
     let b = match b.launch_id() {
+        // Placing against a white tip creates a tip-to-tip pair.
+        4177 if w.get(hit[0], hit[1], hit[2]).end_rod_facing() == Some(offset.map(|v| -v)) => {
+            b.attached(offset.map(|v| -v))?
+        }
         210 => Block::hopper(offset, true),
         211 => rustcraft_voxel::vehicles::RailPath::place_activator(w, at, direction),
         64 | 228 => joinery::hinged(w, b, at, direction, local),
@@ -367,6 +404,11 @@ pub(crate) fn prepare(
     } else {
         b
     };
+    if let Some(([x, y, z], _)) = b.meadow_partner(at)
+        && (!w.contains_y(y) || !replaceable(w.get(x, y, z)) || w.get(x, y, z).is_fluid())
+    {
+        return None;
+    }
     if b.launch_id() == 200
         && (at[1] + 1 >= w.max_y()
             || !matches!(w.get(at[0], at[1] + 1, at[2]), Block::Air | Block::Water))
@@ -391,7 +433,8 @@ pub(crate) fn prepare(
         return None;
     }
     if let Some(([x, y, z], _)) = b.bed_partner(at)
-        && (offset != [0, -1, 0] || !replaceable(w.get(x, y, z)) || !w.get(x, y - 1, z).is_solid())
+        && (!replaceable(w.get(x, y, z))
+            || !b.is_straw_bed() && (offset != [0, -1, 0] || !w.get(x, y - 1, z).is_solid()))
     {
         return None;
     }
@@ -399,6 +442,7 @@ pub(crate) fn prepare(
 }
 
 pub fn pick(block: Block) -> Option<Stack> {
+    let block = block.potted_plant().unwrap_or(block);
     let id = match block.launch_id() {
         0 | 8..=11 | 34 | 36 | 51 | 90 | 119 => return None,
         43 => 44,
@@ -409,11 +453,14 @@ pub fn pick(block: Block) -> Option<Stack> {
         71 => 330,
         93 | 94 => 356,
         55 => 331,
+        247 => 642,
+        248 => 287,
         62 => 61,
         74 => 73,
         75 => 76,
         92 => 354,
         118 => 380,
+        4178 => 652,
         117 => 379,
         83 => 338,
         59 => 295,

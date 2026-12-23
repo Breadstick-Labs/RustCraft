@@ -73,7 +73,7 @@ pub(super) fn plate(
             let horizontal = (vert.pos[u] - center[u]) * if axis == 0 { -side } else { side };
             let vertical = (vert.pos[v] - center[v]) * if axis == 1 { 1. } else { -1. };
             // Use the game's existing sprite sampler, in absolute texels.
-            vert.tile = 480 | (511 << 9);
+            vert.tile = 480 | crate::terrain::BRIGHT;
             vert.color = [
                 start + if horizontal > 0. { width - 0.01 } else { 0.01 },
                 oy + y + if vertical > 0. { height - 0.01 } else { 0.01 },

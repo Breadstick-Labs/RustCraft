@@ -115,6 +115,7 @@ impl Actors {
         for (gait, peer) in self.capture.gait.iter_mut().zip(frame.peers) {
             gait.sample(&peer.name, peer.feet, 1.);
         }
+        self.fireflies.update(&frame, columns);
         self.contacts.clear();
         self.begin_entities();
         for entity in frame.entities {
@@ -217,6 +218,9 @@ impl Actors {
                 self.capture.flush(&mut vertices, device, queue, budget)?;
             }
         }
+        self.fireflies.update(&frame, columns);
+        self.fireflies
+            .draw(&mut motes::Dust::new(&mut vertices, &frame));
         for (center, kind) in cages {
             self.preview(device, columns, kind, center, frame.tick);
         }

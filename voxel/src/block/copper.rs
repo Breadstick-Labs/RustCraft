@@ -8,6 +8,8 @@ pub enum CopperSound {
     Deepslate,
     Copper,
     Grate,
+    Chain,
+    Bulb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,12 +66,52 @@ impl Patina {
     }
 }
 
+/// Four terrain poses per portable finish. The input indicator can be
+/// dark while the lamp stays lit, and vice versa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopperBulb {
+    pub finish: u8,
+    pub lit: bool,
+    pub powered: bool,
+}
+
+impl CopperBulb {
+    pub const fn block(self) -> Option<Block> {
+        if self.finish >= 8 {
+            return None;
+        }
+        let offset = self.finish as usize * 4 + self.lit as usize * 2 + self.powered as usize;
+        Some(Block::ALL[Block::CopperBulb as usize + offset])
+    }
+
+    pub const fn comparator_output(self) -> u8 {
+        if self.lit { 15 } else { 0 }
+    }
+}
+
 impl Block {
+    pub const fn copper_bulb(self) -> Option<CopperBulb> {
+        if !matches!(self.launch_id(), 4163..=4170) {
+            return None;
+        }
+        let offset = self.state_id() - Self::CopperBulb.state_id();
+        Some(CopperBulb {
+            finish: (offset / 4) as u8,
+            lit: offset & 2 != 0,
+            powered: offset & 1 != 0,
+        })
+    }
+
     pub const fn is_copper_addition(self) -> bool {
         matches!(self.launch_id(), 218..=229)
     }
 
     pub const fn copper(self) -> Option<CopperMaterial> {
+        // Lanterns weather like copper but keep the lantern material, including
+        // the fractional blast resistance, harp instrument and lantern sounds.
+        if self.is_copper_lantern() {
+            return None;
+        }
         let index = self.state_id();
         if index >= Self::CopperOre.state_id() && index <= Self::RawCopperBlock.state_id() {
             return Some(MINERALS[(index - Self::CopperOre.state_id()) as usize]);
@@ -77,6 +119,8 @@ impl Block {
         if let Some(finish) = self.patina() {
             let tint = COLOR[finish.stage as usize];
             let (hardness, pick_level, map_color, sound) = match self.launch_id() {
+                4163..=4170 => (300, 2, tint, CopperSound::Bulb),
+                254 => (500, 1, 0, CopperSound::Chain),
                 226 => (500, 1, 0, CopperSound::Copper),
                 228 => (300, 0, tint, CopperSound::Copper),
                 227 => (300, 2, tint, CopperSound::Grate),
@@ -127,7 +171,10 @@ impl Block {
             225 => self.stair().unwrap().meta(),
             226 | 227 => self.lattice_finish().unwrap(),
             241 => self.chest_finish(),
+            254 => self.chain_finish(),
+            4163..=4170 => self.copper_bulb().unwrap().finish,
             228 | 229 => self.copper_fixture().unwrap().finish,
+            id @ 4179..=4186 => (id - 4179) as u8,
             _ => return None,
         };
         Some(Patina::from_index(finish))
@@ -140,6 +187,14 @@ impl Block {
             return None;
         }
         let index = finish.stage + 4 * u8::from(finish.waxed);
+        if let Some(mut bulb) = self.copper_bulb() {
+            bulb.finish = index;
+            return bulb.block();
+        }
+        if self.is_copper_chain() {
+            let start = self as usize - usize::from(self.chain_finish());
+            return Some(Self::ALL[start + usize::from(index)]);
+        }
         if self.launch_id() == 241 {
             return Some(
                 Self::from_item(241, index.into())?
@@ -173,6 +228,13 @@ impl Block {
                 Self::from_item(self.launch_id(), u64::from(index))?
                     .lattice_water(self.wet_lattice()),
             );
+        }
+        if let Some(hanging) = self.lantern_hanging() {
+            return Some(Self::copper_lantern_pose(
+                index,
+                hanging,
+                self.wet_lantern(),
+            ));
         }
         let shape = self.variant() / 8;
         Self::from_item(self.launch_id(), u64::from(shape * 8 + index))

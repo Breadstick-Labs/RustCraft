@@ -242,12 +242,18 @@ impl Environment {
                 let material = w.get(x, y, z);
                 // A resting block can sit on a torch. A falling one can
                 // pass a wall torch with air immediately below its cell.
-                if material.launch_id() == 223 && y > w.min_y() && w.get(x, y - 1, z) == Block::Air
+                if matches!(material.launch_id(), 223 | 4176)
+                    && y > w.min_y()
+                    && w.get(x, y - 1, z) == Block::Air
                 {
                     continue;
                 }
                 if material.is_lower_slab()
-                    || matches!(material.launch_id(), 50 | 75 | 76 | 171 | 223)
+                    || matches!(
+                        material.launch_id(),
+                        50 | 75 | 76 | 171 | 223 | 249 | 4174..=4176 | 4179..=4186
+                    )
+                    || material.end_rod_facing().is_some_and(|f| f[1] == 0)
                 {
                     self.detached.push(([x, y, z], f.stack()));
                     return false;

@@ -229,12 +229,12 @@ fn boarding_and_dismount_have_priority_over_the_background() {
 fn a_furnace_cart_rejects_nonfuel_without_loading_the_block_beyond_it() {
     let (mut w, mut l, _, p) = setup(VehicleKind::FurnaceCart, Block::Dispenser);
     let mut a = Explorer::default();
-    for item in [264, 263] {
+    for item in [264, 4096, 263] {
         a.pack.items.belt[0] = Some(Stack::one(item));
         press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
         assert_eq!(
             a.pack.items.belt[0],
-            (item == 264).then_some(Stack::one(item))
+            (item != 263).then_some(Stack::one(item))
         );
         assert!(spills(&l, BACK).is_empty());
     }

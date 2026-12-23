@@ -23,6 +23,7 @@ impl Alchemy {
     fn extended(&self) -> bool {
         !self.payloads.is_empty()
             || !self.clouds.is_empty()
+            || !self.powder.is_empty()
             || !self.conditions.is_empty()
             || !self.reactions.is_empty()
             || !self.closed_water.is_empty()
@@ -69,6 +70,8 @@ pub(in crate::life) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<A
             .conditions
             .iter()
             .any(|(id, c)| c.cold >= 220 || c.resistance >= 5 || !result.affected.contains_key(id))
+        // Zero clears the record. The damage pulse at 180 resets it to 140.
+        || result.powder.values().any(|ticks| !(1..180).contains(ticks))
         || !result.valid_reactions()
         || result.clouds.iter().any(|c| !c.valid())
     {

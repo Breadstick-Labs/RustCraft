@@ -111,6 +111,50 @@ impl Life {
         }
     }
 
+    pub(super) fn use_flower_pot(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        aim: Aim,
+        target: Cell,
+    ) -> Option<Outcome> {
+        let pot = at(world, target);
+        if !pot.is_flower_pot() {
+            return None;
+        }
+        let mut out = Outcome::default();
+        let held = actor.pack.items.belt[aim.slot];
+        if let Some(stack) = held
+            && let Some(plant) = crate::placement::block(stack)
+            && let Some(filled) = plant.in_flower_pot()
+        {
+            // A second plant never replaces the first or places next to it.
+            // Legacy stack decoding can mask metadata, so require an exact match.
+            if pot == Block::FlowerPot
+                && stack.valid()
+                && stack.meta == u64::from(plant.variant())
+                && self.change(world, target, filled)
+            {
+                if actor.mode != crate::progress::Mode::Creative {
+                    consume(&mut actor.pack.items.belt[aim.slot]);
+                }
+                actor.journal.use_item(stack.id);
+                out.changed = Some(target);
+            }
+        } else {
+            let plant = pot.potted_plant().and_then(crate::placement::pick)?;
+            if self.change(world, target, Block::FlowerPot) {
+                if held.is_none() {
+                    actor.pack.items.belt[aim.slot] = Some(plant);
+                } else if let Some(left) = actor.pack.items.insert_for(actor.item_set, plant) {
+                    self.drop_stack(aim.feet, left);
+                }
+                out.changed = Some(target);
+            }
+        }
+        Some(out)
+    }
+
     /// After animal care, check interactive blocks before placement.
     /// A handled click does not also eat food or continue mining.
     pub(super) fn use_target(
@@ -130,11 +174,6 @@ impl Life {
             return true;
         }
         if let Some((target, position)) = aim.hit {
-            if at(world, target) == Block::RedstoneOre {
-                // Lighting the face leaves Use available to place a neighboring block.
-                self.environment
-                    .set(world, self.time, target, Block::GlowingOre);
-            }
             if self.farm_use(world, actor, aim, (target, position), item_id, out) {
                 return true;
             }
@@ -174,7 +213,7 @@ impl Life {
                     self.forge(target);
                     return true;
                 }
-                26 => {
+                26 | 4173 => {
                     self.start_rest(world, actor, target, aim);
                     return true;
                 }
@@ -199,7 +238,7 @@ impl Life {
         };
         if held
             .and_then(crate::placement::block)
-            .is_some_and(|b| b.launch_id() == 26)
+            .is_some_and(Block::is_bed)
         {
             actor.interaction.tell(Feedback::BedSite, self.time);
             return true;
@@ -227,9 +266,19 @@ impl Life {
         let Some(stack) = held.filter(|&s| crate::placement::block(s).is_some()) else {
             return false;
         };
+        // The items predate their placed poses. Older peers can still craft with them.
+        if matches!(stack.id, 287 | 642) && actor.item_set != crate::ItemSet::Current {
+            return false;
+        }
+        if stack.requires_block_palette() && (!actor.item_set.allows(stack) || !stack.valid()) {
+            return false;
+        }
         // Old saves can hold the standing and wall block IDs directly.
         // Only portable signs go through place_sign and register a support.
-        if matches!(stack.id, 63 | 68) || !self.exact_home(stack) {
+        if matches!(stack.id, 63 | 68)
+            || matches!(stack.id, 249 | 250) && !stack.valid()
+            || !self.exact_home(stack)
+        {
             return false;
         }
         // A press into air still expresses placement intent. Keep it armed
@@ -284,6 +333,18 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        if material.flower_count().is_some() && aim.can_place {
+            for cell in [target, position] {
+                let old = at(world, cell);
+                if old.launch_id() == material.launch_id()
+                    && let Some(count @ 1..=3) = old.flower_count()
+                    && crate::environment::plant_supported(world, cell, old)
+                {
+                    let next = old.flower_patch(old.plant_turn().unwrap(), count + 1);
+                    return self.change(world, cell, next).then_some(cell);
+                }
+            }
+        }
         if material == Block::LeafLitter && aim.can_place {
             for cell in [target, position] {
                 let old = at(world, cell);
@@ -368,7 +429,8 @@ impl Life {
             return self.change(world, cell, block).then_some(cell);
         }
         let local = if let Some(player) = player
-            && matches!(material.launch_id(), 64 | 96 | 228 | 229)
+            && (matches!(material.launch_id(), 64 | 96 | 228 | 229)
+                || material.lantern_hanging().is_some())
         {
             let (ray, local) = player.target_local(world)?;
             if ray.cell.to_array() != target
@@ -384,17 +446,39 @@ impl Life {
         // Pistons extend toward the placer. Pass the same physical direction
         // to terrain and circuit registration, including on a steep diagonal.
         let direction = crate::placement::placement_direction(material, aim.direction);
+        // Replacing grass or snow collapses both aim cells to the destination.
+        // Recover the actual face for the chain axis before prepare defaults to Y.
+        let face = if material.is_copper_chain()
+            && target == position
+            && let Some(player) = player
+        {
+            let ray = player.target(world)?;
+            if ray.cell.to_array() != target {
+                return None;
+            }
+            ray.previous.to_array()
+        } else {
+            target
+        };
         if let Some((block, support)) =
-            crate::placement::prepare(world, material, (target, position), direction, local)
+            crate::placement::prepare(world, material, (face, position), direction, local)
             && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (!matches!(
                 block.launch_id(),
-                64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237
+                64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237 | 249 | 254 | 4163
+                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186
             ) || !blocked(
                 position,
                 &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),
             ))
+            && (!block.is_straw_bed()
+                || block.bed_partner(position).is_some_and(|(head, other)| {
+                    !blocked(
+                        head,
+                        &rustcraft_voxel::shape::at(other, [Block::Air; 4], true),
+                    )
+                }))
             && block.door_partner(position).is_none_or(|(top, upper)| {
                 !blocked(
                     top,
@@ -419,6 +503,8 @@ impl Life {
             }
             if let Some((upper, other)) = block.door_partner(position) {
                 self.change(world, upper, other);
+            } else if let Some((top, upper)) = block.meadow_partner(position) {
+                self.change(world, top, upper);
             } else if block.launch_id() == 200 {
                 // Both cells were checked in prepare. Preserve each source independently.
                 let top = [position[0], position[1] + 1, position[2]];

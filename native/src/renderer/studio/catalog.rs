@@ -28,8 +28,8 @@ impl Filter {
             Self::All => true,
             Self::States => false, // Serialized states have their own list.
             Self::Armor => entry.tiles.worn.is_some(),
-            Self::Blocks => entry.stack.id < 256,
-            Self::Items => entry.stack.id >= 256,
+            Self::Blocks => placement::is_block_id(entry.stack.id),
+            Self::Items => !placement::is_block_id(entry.stack.id),
             Self::Creative => entry.creative,
             Self::Meals => consumable_stack(entry.stack),
             Self::Extra => !entry.creative,
@@ -77,13 +77,20 @@ impl Tiles {
             }),
             worn: stack.and_then(|s| item_art::armor_tile(s.id)),
             terrain: block.filter(|&b| b != Block::Air).map(faces),
-            // Both directions of the paired exhibit include the legs and
-            // pillow. The legacy single-cell mattress has neither.
-            parts: if block.is_some_and(|b| b.bed_partner([0; 3]).is_some()) {
+            // Only paired fabric beds use a wood frame and wool pillow.
+            // The low straw roll uses the same sheaf as the mattress.
+            parts: if block.is_some_and(|b| b.launch_id() == 26 && b.bed_partner([0; 3]).is_some())
+            {
                 BTreeMap::from([
                     ("Frame", faces(Block::Planks)),
                     ("Pillow", faces(Block::Wool)),
                 ])
+            } else if block.is_some_and(|b| b.launch_id() == 247) {
+                BTreeMap::from([("Eye", faces(Block::IronBlock))])
+            } else if block.is_some_and(|b| b.powder_level().is_some()) {
+                BTreeMap::from([("Powder snow", faces(Block::PowderSnow))])
+            } else if let Some(plant) = block.and_then(Block::potted_plant) {
+                BTreeMap::from([("Plant", faces(plant))])
             } else {
                 BTreeMap::new()
             },
@@ -99,24 +106,43 @@ impl Tiles {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4199)
+                        || crate::textures::earth::selector(b).is_some()
                         || b.coral().is_some()
                         || b.is_copper_addition()
+                        || b.is_copper_chain()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
-                        || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235..=238)
+                        || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235..=238 | 247..=250)
                         || crate::textures::timber::selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
+                    b if matches!(b.launch_id(), 247 | 248) => "terrain::tripwire",
+                    b if b.is_flower_pot() => "terrain::pots",
+                    b if b.launch_id() == 250 => "textures::flora",
+                    b if b.is_meadow() => "textures::meadow",
+                    b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
+                    b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
+                    b if matches!(b.launch_id(), 4111..=4121) => "textures::prism",
+                    b if matches!(b.launch_id(), 4122..=4147) => "textures::volcanic",
+                    b if matches!(b.launch_id(), 4148..=4152) => "textures::purpur",
+                    b if matches!(b.launch_id(), 4154..=4162 | 4171 | 4172) => "textures::frost",
                     b if b.launch_id() == 117 => "terrain::brewing",
                     b if b.launch_id() == 210 => "textures::hopper",
                     b if b.coral().is_some() => "textures::reef",
                     b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
                     b if b.is_quarry() => "textures::quarry",
+                    b if crate::textures::earth::selector(b).is_some() => "textures::earth",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
                     }
+                    b if b.copper_bulb().is_some() => "textures::bulb",
+                    b if b.is_straw_bed() => "textures::straw",
+                    Block::PowderSnow => "textures::powder",
+                    b if matches!(b.launch_id(), 4174..=4177 | 4179..=4186) => "textures::fixtures",
+                    b if b.is_copper_chain() => "textures::chain",
                     b if b.is_copper_addition() => "textures::copper",
                     b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
@@ -137,12 +163,18 @@ impl Tiles {
             roles: block.and_then(|b| match b.launch_id() {
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
-                50 | 223 => Some(["Wood", "Light", "Band"]),
-                221 => Some(["Shaft", "Tip", "Rim"]),
+                50 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
+                221 | 4177 => Some(["Shaft", "Tip", "Rim"]),
                 117 => Some(["Side", "Arms", "Stone"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
                 236 | 237 => Some(["Entrance", "Lid", "Side"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
+                249 => Some(["Clay", "Rim", "Foot"]),
+                4097 | 4099 | 4149 => Some(["Side", "End", "Turned"]),
+                4173 => Some(["Side", "Top", "End"]),
+                4096..=4152 | 4154..=4172 | 4174 | 4175 | 4178..=4186 => {
+                    Some(["Side", "Top", "Base"])
+                }
                 180 => Some(["Shoots", "Shoots", "Shoots"]),
                 181 | 238 => Some(["Side", "Top", "Base"]),
                 54 | 61 | 62 | 86 | 91 | 95 | 239..=241 => Some(["Front", "Top", "Body"]),
@@ -274,6 +306,7 @@ pub(super) fn state_query(query: &str) -> Option<Block> {
 pub(super) struct State {
     pub block: Block,
     pub item: Option<usize>,
+    plant: Option<usize>,
     pub name: String,
     pub caption: String,
     pub tiles: Tiles,
@@ -284,15 +317,22 @@ impl State {
     /// Keep the full serialized name in the export. In the compact list,
     /// the caption carries direction or water state below the item name.
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
+        if let Some(plant) = self.plant {
+            return &items[plant].name;
+        }
         if (self.block.glaze_turn().is_some()
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
             || self.block.is_sign()
             || self.block.chain_axis().is_some()
+            || self.block.copper_bulb().is_some()
+            || self.block.lantern_hanging().is_some()
+            || matches!(self.block.launch_id(), 4176 | 4177)
+            || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
-                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237
+                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -342,16 +382,33 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     || block.stair().is_some()
                     || block.is_sign()
                     || block.chain_axis().is_some()
+                    || matches!(block.launch_id(), 4097 | 4099 | 4149)
                     || matches!(
                         block.launch_id(),
-                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237
+                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
                     ) {
                     " "
                 } else {
                     "  ·  "
                 };
-                caption.push_str(separator);
-                caption.push_str(&items[i].key);
+                // The item name above already identifies the finish.
+                // Reserve the short line for independent state properties.
+                if let Some(level) = block.powder_level() {
+                    caption.push_str(&format!("  Snow {level}/3"));
+                    search.push_str(&format!(" powder snow cauldron {level}/3"));
+                } else if let Some(bulb) = block.copper_bulb() {
+                    let light = if bulb.lit { "Lit" } else { "Dark" };
+                    let power = if bulb.powered { "Powered" } else { "Idle" };
+                    caption.push_str(&format!("  {light} {power}"));
+                    search.push_str(&format!(" {light} {power}").to_lowercase());
+                } else if let Some(hanging) = block.lantern_hanging() {
+                    let mount = if hanging { "Hanging" } else { "Standing" };
+                    caption.push_str(&format!("  {mount}"));
+                    search.push_str(&format!(" {mount}").to_lowercase());
+                } else {
+                    caption.push_str(separator);
+                    caption.push_str(&items[i].key);
+                }
                 search.push(' ');
                 search.push_str(&items[i].search);
                 i
@@ -405,9 +462,11 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         search.push_str(" idle");
                     }
                 }
-            } else if matches!(block.launch_id(), 221 | 223) {
+            } else if matches!(block.launch_id(), 221 | 223 | 4176 | 4177) {
                 let rod = block.launch_id() == 221;
-                let direction = if rod {
+                let direction = if let Some(facing) = block.end_rod_facing() {
+                    facing
+                } else if rod {
                     block.rod_facing().unwrap()
                 } else {
                     block.support().unwrap().map(|d| -d)
@@ -430,6 +489,8 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         caption.push_str(" Off");
                         search.push_str(" idle");
                     }
+                } else if block.launch_id() == 4177 {
+                    search.push_str(" end rod");
                 } else if direction[1] == 0 {
                     search.push_str(" wall");
                 } else {
@@ -517,6 +578,21 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         search.push_str(labels);
                     }
                 }
+            } else if matches!(block.launch_id(), 247 | 248) {
+                if let Some(support) = block.support() {
+                    let wall = match support {
+                        [0, 0, -1] => "North",
+                        [1, 0, 0] => "East",
+                        [0, 0, 1] => "South",
+                        _ => "West",
+                    };
+                    caption.push_str(&format!(" {}", &wall[..1]));
+                    search.push_str(&format!(" {wall} wall").to_lowercase());
+                }
+                let tension = if block.tripwire_attached() { "Taut" } else { "Slack" };
+                let power = if block.tripwire_powered() { "On" } else { "Off" };
+                caption.push_str(&format!(" {tension} {power}"));
+                search.push_str(&format!(" {tension} {power}").to_lowercase());
             } else if matches!(block.launch_id(), 72 | 178 | 179 | 206..=208) {
                 if let Some(turn) = block.button_turn() {
                     let side = ["North", "East", "South", "West"][turn];
@@ -561,7 +637,9 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 if turn % 4 == 0 {
                     search.push_str([" south", " west", " north", " east"][usize::from(turn / 4)]);
                 }
-            } else if let Some(axis) = block.chain_axis() {
+            } else if let Some(axis) = block.chain_axis().or_else(|| {
+                block.stone_pillar().and_then(|(base, axis)| matches!(base,Block::BoneBlock|Block::HayBlock|Block::PurpurPillar).then_some(axis))
+            }) {
                 let axis = ["X", "Y", "Z"][axis];
                 caption.push_str(&format!(" {axis}"));
                 search.push_str(&format!(" axis {axis}").to_lowercase());
@@ -600,9 +678,21 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 }
                 search.push_str(" wet waterlogged");
             }
+            // Export the vessel under its own item key. Keep the plant's
+            // ordinary display name in the compact list and in text search.
+            let plant = block.potted_plant().map(|plant| {
+                let key = material_key(plant);
+                let i = items.binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
+                    .expect("each potted plant has a portable material");
+                caption.push_str(" Potted");
+                search.push(' ');
+                search.push_str(&items[i].search);
+                i
+            });
             State {
                 block,
                 item,
+                plant,
                 name,
                 caption,
                 search,
@@ -694,6 +784,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resource_columns_name_their_axis_and_ingredients_stay_in_their_own_slots() {
+        let rows = items();
+        let placed = states(&rows);
+        for id in [4097, 4099, 4149] {
+            let mut seen = [false; 3];
+            for state in placed.iter().filter(|s| s.block.launch_id() == id) {
+                let axis = state.block.stone_pillar().unwrap().1;
+                let letter = ["x", "y", "z"][axis];
+                assert!(state.matches(&format!("axis {letter}"), &rows));
+                assert!(state.caption.ends_with(&letter.to_uppercase()));
+                assert_eq!(rows[state.item.unwrap()].stack, Stack::one(id));
+                assert!(!seen[axis]);
+                seen[axis] = true;
+            }
+            assert!(seen.into_iter().all(|v| v));
+        }
+        for (id, tile) in [656, 644, 645, 646].into_iter().zip(941..) {
+            let e = rows.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+            assert_eq!(e.tiles.sprite, Some(tile));
+            assert_eq!(e.block, None);
+            assert!(Filter::Items.includes(e) && e.creative);
+        }
+    }
+
+    #[test]
+    fn coal_block_has_terrain_and_stays_separate_from_coal_and_placeable_sprites() {
+        let catalog = items();
+        let find = |id| catalog.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+        let block = find(4096);
+        assert!(Filter::Blocks.includes(block) && !Filter::Items.includes(block));
+        assert_eq!(block.block, Some(Block::CoalBlock));
+        assert!(block.creative && block.tiles.terrain.is_some());
+        assert_eq!(block.tiles.sprite, None);
+        for id in [263, 324, 642, 2256] {
+            let entry = find(id);
+            assert!(Filter::Items.includes(entry) && !Filter::Blocks.includes(entry));
+            assert!(entry.tiles.sprite.is_some());
+        }
+        assert!(find(214).tiles.sprite.is_some());
+    }
+
+    #[test]
     fn formula_rows_identify_both_grade_and_delivery_without_a_tooltip() {
         use alchemy::{Delivery, Formula, Grade};
 
@@ -767,6 +899,19 @@ mod tests {
         for level in 0..=3 {
             assert_eq!(wet.contains(&Block::cauldron(level)), level != 0);
         }
+        let snow = find("powder snow cauldron");
+        for level in 1..=3 {
+            let basin = Block::powder_cauldron(level);
+            assert!(!wet.contains(&basin));
+            assert!(snow.contains(&basin));
+            assert!(find("terrain:241").contains(&basin));
+            assert_eq!(material_key(basin), material_key(Block::Cauldron));
+        }
+        assert_eq!(material_key(Block::PowderSnow), (652, 0));
+        assert_eq!(
+            Tiles::new(None, Some(Block::PowderSnow)).procedural,
+            Some("textures::powder")
+        );
         for tile in ["terrain:15", "terrain:105"] {
             let matches = find(tile);
             assert!(!matches.contains(&Block::Bed));
@@ -776,7 +921,9 @@ mod tests {
             );
         }
         // Full wool, carpet, paired beds, slabs and stairs share the fleece.
-        assert_eq!(find("terrain:105").len(), 16 * (1 + 1 + 8 + 5 + 16));
+        let fiber = find("terrain:105");
+        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16) + 4);
+        assert_eq!(fiber.iter().filter(|b| b.launch_id() == 248).count(), 4);
     }
 
     #[test]
@@ -807,7 +954,8 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 * 6);
+        assert_eq!(find("terrain:105").len(), 16 * 6 + 1);
+        assert!(find("terrain:105").contains(&"287:0"));
         for meta in 0..16 {
             for id in [35, 147, 148, 171] {
                 assert!(find("terrain:105").contains(&format!("{id}:{meta}").as_str()));
@@ -1033,6 +1181,60 @@ mod tests {
     }
 
     #[test]
+    fn pots_list_their_contents_while_preserving_the_vessel_key() {
+        let rows = items();
+        let poses = states(&rows);
+        let pot = rows.iter().find(|e| e.stack == Stack::one(249)).unwrap();
+        assert_eq!(pot.tiles.sprite, Some(955));
+        assert_eq!(pot.placed(), Some(Block::FlowerPot));
+        let mut plants = BTreeSet::new();
+        for state in poses.iter().filter(|s| s.block.is_flower_pot()) {
+            assert!(state.matches("249:0", &rows));
+            assert_eq!(state.tiles.procedural, Some("terrain::pots"));
+            if let Some(plant) = state.block.potted_plant() {
+                let key = material_key(plant);
+                assert!(plants.insert(key));
+                let sample = &rows[state.plant.unwrap()];
+                assert_eq!((sample.stack.id, sample.stack.meta), key);
+                assert_eq!(state.list_name(&rows), &sample.name);
+                assert!(state.matches(&format!("potted {}", sample.name.to_lowercase()), &rows));
+                assert_eq!(
+                    state.tiles.parts["Plant"],
+                    Tiles::new(None, Some(plant)).terrain.unwrap()
+                );
+            } else {
+                assert!(state.plant.is_none());
+            }
+        }
+        assert_eq!(plants.len(), 23 + 13);
+    }
+
+    #[test]
+    fn tripwire_poses_keep_their_portable_sprite_and_distinguish_mount_tension_and_power() {
+        let rows = items();
+        let poses = states(&rows);
+        for (id, stack, count) in [(247, 642, 12), (248, 287, 4)] {
+            let mut labels = std::collections::HashSet::new();
+            for pose in poses.iter().filter(|p| p.block.launch_id() == id) {
+                let row = &rows[pose.item.unwrap()];
+                assert_eq!(row.stack, Stack::one(stack));
+                assert_eq!(row.placed().unwrap().launch_id(), id);
+                assert!(row.tiles.sprite.is_some());
+                assert!(labels.insert(pose.caption.clone()));
+                assert!(pose.matches(
+                    if pose.block.tripwire_attached() {
+                        "taut"
+                    } else {
+                        "slack"
+                    },
+                    &rows
+                ));
+            }
+            assert_eq!(labels.len(), count);
+        }
+    }
+
+    #[test]
     fn bottle_states_keep_the_placed_key_and_filter_by_every_filled_well() {
         let entries = items();
         let states = states(&entries);
@@ -1105,6 +1307,129 @@ mod tests {
             } else if block.is_joinery() || crate::textures::joinery::selector(block, 0).is_some() {
                 assert_eq!(tiles.procedural, Some("textures::joinery"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|tile| tile < 384));
+            } else if matches!(block.launch_id(), 247 | 248) {
+                assert_eq!(tiles.procedural, Some("terrain::tripwire"));
+                if block.launch_id() == 247 {
+                    assert_eq!(tiles.terrain, Some([15, 16, 17]));
+                    assert_eq!(tiles.parts["Eye"], [126, 127, 128]);
+                } else {
+                    assert_eq!(tiles.terrain, Some([105, 106, 107]));
+                }
+            } else if block.is_flower_pot() {
+                assert_eq!(tiles.procedural, Some("terrain::pots"));
+                assert_eq!(tiles.terrain, Some([135, 136, 137]));
+                assert_eq!(
+                    tiles.parts.contains_key("Plant"),
+                    block.potted_plant().is_some()
+                );
+            } else if matches!(block.launch_id(), 4174..=4177 | 4179..=4186) {
+                let parent = if block.launch_id() == 4176 { 50 } else { 89 };
+                assert_eq!(
+                    tiles.terrain,
+                    Some([0, 1, 2].map(|f| 3 * parent + f)),
+                    "{block:?}"
+                );
+                assert_eq!(tiles.procedural, Some("textures::fixtures"));
+            } else if block == Block::PowderSnow {
+                assert_eq!(tiles.terrain, Some([240, 241, 240]));
+                assert_eq!(tiles.procedural, Some("textures::powder"));
+            } else if block.is_straw_bed() {
+                assert_eq!(tiles.terrain, Some([57, 58, 57]), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::straw"));
+                assert!(tiles.parts.is_empty());
+            } else if block.copper_bulb().is_some() {
+                assert_eq!(tiles.terrain, Some([89 * 3; 3]), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::bulb"));
+            } else if block.is_copper_chain() {
+                assert_eq!(tiles.procedural, Some("textures::chain"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some([0, 1, 2].map(|face| {
+                        crate::textures::chain::source(crate::textures::chain::selector(
+                            block, face,
+                        ))
+                    }))
+                );
+            } else if matches!(block.launch_id(), 4154..=4162 | 4171 | 4172) {
+                let parent = if matches!(block.launch_id(), 4159..=4162) {
+                    80
+                } else {
+                    79
+                };
+                assert_eq!(tiles.terrain, Some([parent * 3; 3]), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::frost"));
+            } else if matches!(block.launch_id(), 4148..=4152) {
+                let parent = [98, 1, 98, 98, 49][usize::from(block.launch_id() - 4148)] * 3;
+                assert_eq!(
+                    tiles.terrain,
+                    Some([parent, parent + 1, parent + 2]),
+                    "{block:?}"
+                );
+                assert_eq!(tiles.procedural, Some("textures::purpur"));
+            } else if matches!(block.launch_id(), 4122..=4147) {
+                let variant = usize::from((block.launch_id() - 4122) % 13);
+                let parent = if block.launch_id() < 4135 {
+                    [87, 1, 45, 112]
+                } else {
+                    [12, 24, 98, 89]
+                };
+                let id = parent[if variant < 4 {
+                    variant
+                } else {
+                    (variant - 4) % 3
+                }] * 3;
+                assert_eq!(tiles.terrain, Some([id, id + 1, id + 2]), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::volcanic"));
+            } else if matches!(block.launch_id(), 4111..=4121) {
+                let parent = [4, 98, 49, 89, 4, 98, 49, 4, 98, 49, 4]
+                    [usize::from(block.launch_id() - 4111)]
+                    * 3;
+                assert_eq!(tiles.terrain, Some([parent; 3]), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::prism"));
+            } else if matches!(block.launch_id(), 4103..=4110) {
+                let parent =
+                    [87, 16, 56, 14, 15, 21, 73, 87][usize::from(block.launch_id() - 4103)] * 3;
+                assert_eq!(
+                    tiles.terrain,
+                    Some([parent, parent + 1, parent + 2]),
+                    "{block:?}"
+                );
+                assert_eq!(tiles.procedural, Some("textures::ores"));
+            } else if matches!(block.launch_id(), 4096..=4102) {
+                let parent =
+                    [16, 24, 103, 19, 49, 14, 15][usize::from(block.launch_id() - 4096)] * 3;
+                let bottom = if block.stone_pillar().is_some() {
+                    parent
+                } else {
+                    parent + 2
+                };
+                assert_eq!(
+                    tiles.terrain,
+                    Some([parent, parent + 1, bottom]),
+                    "{block:?}"
+                );
+                assert_eq!(tiles.procedural, Some("textures::resources"));
+            } else if block.is_meadow() {
+                let parent = crate::textures::meadow::source(block.launch_id());
+                assert_eq!(tiles.terrain, Some([parent; 3]));
+                assert_eq!(tiles.procedural, Some("textures::meadow"));
+            } else if block.launch_id() == 250 {
+                assert_eq!(tiles.procedural, Some("textures::flora"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some([crate::textures::flora::source(block.variant()); 3])
+                );
+            } else if matches!(block.launch_id(), 242..=246) {
+                assert_eq!(tiles.procedural, Some("textures::earth"));
+                let surface = if block == Block::PackedMud {
+                    Block::PackedMud
+                } else {
+                    Block::MudBricks
+                };
+                assert_eq!(
+                    tiles.terrain,
+                    Some([0, 1, 2].map(|f| crate::textures::earth::source(surface, f)))
+                );
             } else if block.is_quarry() {
                 assert_eq!(tiles.procedural, Some("textures::quarry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
@@ -1418,13 +1743,29 @@ mod tests {
                 assert!(row.matches(kind, &items), "{b:?}");
             } else if let Some(axis) = b.chain_axis() {
                 assert!(row.matches(["axis x", "axis y", "axis z"][axis], &items));
-                assert_eq!(
-                    row.tiles.terrain,
-                    Tiles::new(None, Some(Block::IronBlock)).terrain
-                );
+                if b.is_copper_chain() {
+                    assert_eq!(material.stack, placement::pick(b).unwrap());
+                    assert_eq!(
+                        material.tiles.sprite,
+                        Some(945 + (material.stack.meta % 4) as u32)
+                    );
+                    assert_eq!(row.tiles.procedural, Some("textures::chain"));
+                    assert_eq!(
+                        row.tiles.terrain,
+                        Some([0, 1, 2].map(|face| {
+                            let tile = crate::textures::chain::selector(b, face);
+                            crate::textures::chain::source(tile)
+                        }))
+                    );
+                } else {
+                    assert_eq!(
+                        row.tiles.terrain,
+                        Tiles::new(None, Some(Block::IronBlock)).terrain
+                    );
+                }
             }
         }
-        assert_eq!(seen.len(), 1462);
+        assert_eq!(seen.len(), 1462 + 48);
     }
 
     #[test]
@@ -1483,6 +1824,14 @@ mod tests {
                     .unwrap();
                 assert_eq!((entry.stack.id, entry.stack.meta), (585, 0));
                 carrots += 1;
+            } else if *b == Block::PowderSnow {
+                assert!(keys.contains(&(652, 0)));
+                assert_eq!(material_key(*b), (652, 0));
+                assert!(!keys.contains(&(4178, 0)));
+            } else if matches!(b.launch_id(), 247 | 248) {
+                let key = (if b.launch_id() == 247 { 642 } else { 287 }, 0);
+                assert!(keys.contains(&key));
+                assert_eq!(material_key(*b), key);
             } else if b.is_inscription_addition()
                 && let Some(board) = b.sign()
             {

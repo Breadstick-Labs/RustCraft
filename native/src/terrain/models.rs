@@ -6,10 +6,10 @@ use rustcraft_voxel::{
     shape::{self, Bounds, Shape},
 };
 
-// Item selectors 26 and 355 describe the whole paired model. A
+// A portable bed includes both cells and any raised bolster. A
 // serialized Block::Bed in a world remains the original single cell.
-pub(crate) fn bed_halves(meta: u64) -> Option<[(Block, f32); 2]> {
-    let foot = Block::from_item(26, meta)?.facing([0., 0., -1.]);
+pub(crate) fn bed_halves(id: u16, meta: u64) -> Option<[(Block, f32); 2]> {
+    let foot = Block::from_item(if id == 355 { 26 } else { id }, meta)?.facing([0., 0., -1.]);
     let (_, head) = foot.bed_partner([0; 3])?;
     Some([(head, 0.), (foot, 16.)])
 }
@@ -80,10 +80,11 @@ pub(super) fn surface_light(
     light
 }
 
-// Only the top of the pool is exposed. The iron walls fill the perimeter
-// and the normal translucent water pass draws this surface over the base.
+// Only the top is exposed. The caller routes water to the translucent
+// pass and loose snow to the opaque pass, inside the same iron rim.
 pub(super) fn basin_surface(
     mesh: &mut Vec<ColumnVertex>,
+    fill: Block,
     pos: ChunkPos,
     [x, y, z]: [i32; 3],
     bounds: Bounds,
@@ -94,8 +95,8 @@ pub(super) fn basin_surface(
     let x = (pos.x * WIDTH as i32 + x) as f32;
     let z = (pos.z * WIDTH as i32 + z) as f32;
     let height = y as f32 + f32::from(level) / 16.;
-    let tile = face_tile(Block::Water, 1);
-    let rgb = color(Block::Water, 1, true);
+    let tile = face_tile(fill, 1);
+    let rgb = color(fill, 1, true);
     for (u, v) in [(left, near), (left, far), (right, far), (right, near)] {
         let point = [x + f32::from(u) / 16., height, z + f32::from(v) / 16.];
         mesh.push(ColumnVertex::new(point, rgb, tile, light, 0));
@@ -147,6 +148,14 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if matches!(block.launch_id(), 247 | 248) {
+        super::tripwire::append(mesh, base, block, field.sample(p), p, read);
+        return;
+    }
+    if block.is_flower_pot() {
+        super::pots::append(mesh, base, block, field.sample(p));
+        return;
+    }
     if block.is_chest() {
         super::chests::append(mesh, base, block, field.sample(p));
         return;
@@ -195,7 +204,10 @@ pub(super) fn append(
     let sunk =
         block == Block::DownPolishedBlackstonePressurePlate || pressed && block.launch_id() != 206;
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
-    let inset_wet_faces = matches!(block.launch_id(), 221 | 226 | 227) && block.is_waterlogged();
+    let inset_wet_faces = matches!(
+        block.launch_id(),
+        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186
+    ) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {
@@ -435,7 +447,7 @@ mod tests {
             }
             seen += 1;
         }
-        assert_eq!(seen, 26 * 2 + 24 + 2 + 370);
+        assert_eq!(seen, 27 * 2 + 24 + 2 + 370);
     }
 
     #[test]
@@ -533,6 +545,40 @@ mod tests {
                 assert_eq!(vertex.position(), [-513. + x / 16., y, 512. + z / 16.]);
                 assert_eq!(vertex.material & 511, face_tile(Block::Water, 1) as u16);
                 assert_eq!(vertex.color_light[3] >> 4, 15);
+            }
+        }
+    }
+
+    #[test]
+    fn powder_snow_covers_the_basin_and_never_enters_the_water_pass() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        let crest = crate::textures::powder::FIRST + 1;
+        for fill in [
+            Block::PowderSnow,
+            Block::PowderCauldronOne,
+            Block::PowderCauldronTwo,
+            Block::PowderCauldronFull,
+        ] {
+            world.set(-513, 122, 512, fill);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            assert!(!mesh.iter().any(ColumnVertex::translucent));
+            let patch: Vec<_> = mesh
+                .iter()
+                .filter(|v| {
+                    let id = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
+                    id == crest
+                })
+                .collect();
+            assert_eq!(patch.len(), 4, "{fill:?}");
+            let level = fill.powder_level();
+            let y = 122. + level.map_or(1., |n| f32::from(5 + 3 * n) / 16.);
+            let edge = if level.is_some() { 0.375 } else { 0.5 };
+            for vertex in patch {
+                let [x, height, z] = vertex.position();
+                assert_eq!(height, y);
+                assert_eq!((x + 512.5).abs(), edge);
+                assert_eq!((z - 512.5).abs(), edge);
             }
         }
     }

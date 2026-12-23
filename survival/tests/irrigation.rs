@@ -163,6 +163,16 @@ fn waterlogged_bars_and_grates_cycle_buckets_and_move_without_their_sources() {
         }
     }
 }
+#[test]
+fn copper_chain_axes_survive_buckets_and_a_sticky_stroke() {
+    for axis in 0..3 {
+        let link = Block::WaxedWeatheredCopperChain
+            .with_chain_axis(axis)
+            .unwrap();
+        bucket_and_stroke(link, true);
+    }
+}
+
 fn bucket_and_stroke(dry: Block, feeds_channel: bool) {
     use Block::*;
     let (mut w, mut life) = channel();
@@ -749,10 +759,16 @@ fn a_cactus_tip_grows_into_a_fence_and_falls_into_the_collection_channel() {
 
 #[test]
 fn an_ice_bed_carries_the_drop_across_a_sign_into_the_next_stream() {
-    for ice in [false, true] {
+    for (bed, ice) in [
+        (Block::Stone, false),
+        (Block::PackedIceBricks, false),
+        (Block::Ice, true),
+        (Block::PackedIce, true),
+        (Block::BlueIce, true),
+    ] {
         let (mut w, mut life) = channel();
         for x in 12..=29 {
-            w.set(x, 109, 0, if ice { Block::Ice } else { Block::Stone });
+            w.set(x, 109, 0, bed);
             for z in -1..=1 {
                 w.set(
                     x,
@@ -779,7 +795,7 @@ fn an_ice_bed_carries_the_drop_across_a_sign_into_the_next_stream() {
             } else {
                 (20.0..20.3).contains(&x)
             },
-            "ice {ice}, x={x}"
+            "{bed:?}, x={x}"
         );
     }
 }

@@ -9,7 +9,7 @@ const RANGE: i32 = 22;
 pub(in crate::life) fn food(item: Stack) -> bool {
     matches!(
         (item.id, item.meta),
-        (6, 6) | (18, 7) | (37 | 38 | 192 | 194 | 196, 0)
+        (6, 6) | (18, 7) | (37 | 38 | 192 | 194 | 196 | 4187 | 4190..=4192 | 4194 | 4196 | 4199, 0) | (250, 0..=3 | 5..=12)
     ) && item.valid()
 }
 

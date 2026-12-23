@@ -16,7 +16,7 @@ const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usiz
 fn source(b: Block) -> Option<u32> {
     match b {
         Block::SporeBlossom => Some(BLOSSOM),
-        Block::PaleHangingMoss | Block::PaleHangingMossPlant => Some(0),
+        Block::PaleHangingMoss | Block::PaleHangingMossPlant | Block::FireflyBush => Some(0),
         _ => None,
     }
 }
@@ -94,12 +94,20 @@ impl World {
     /// Check its current support so removing a log silences it immediately.
     pub fn pale_moss_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
         self.garden_sources(feet, 0, 16).filter(|&[x, y, z]| {
-            self.loaded_block([x, y + 1, z]).is_some_and(|b| {
-                matches!(b, Block::PaleOakLeaves | Block::PlacedPaleOakLeaves)
-                    || matches!(b.launch_id(), 17 | 151..=153)
-                        && b.wood_kind().is_some_and(|k| k.origin == Block::PaleOakLog)
-            })
+            self.loaded_block([x, y, z]) != Some(Block::FireflyBush)
+                && self.loaded_block([x, y + 1, z]).is_some_and(|b| {
+                    matches!(b, Block::PaleOakLeaves | Block::PlacedPaleOakLeaves)
+                        || matches!(b.launch_id(), 17 | 151..=153)
+                            && b.wood_kind().is_some_and(|k| k.origin == Block::PaleOakLog)
+                })
         })
+    }
+
+    /// Shares the short-range moss index. Resolve the current source from
+    /// loaded terrain, so no extra bits or per-column allocation are required.
+    pub fn firefly_bushes_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.garden_sources(feet, 0, 16)
+            .filter(|&p| self.loaded_block(p) == Some(Block::FireflyBush))
     }
 
     pub fn blossoms_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
@@ -111,6 +119,35 @@ impl World {
 mod tests {
     use super::*;
     use Block::*;
+    #[test]
+    fn meadow_fireflies_share_moss_storage_without_cross_reporting() {
+        let mut w = World::with_generator(42, crate::Generator::End);
+        let feet = [0.5, 54., -0.5];
+        assert_eq!(w.firefly_bushes_near(feet).next(), None);
+        assert_eq!(w.loaded_count(), 0);
+        let p = [-1, 56, 0];
+        w.set(-1, 57, 0, PaleOakLog);
+        for b in [FireflyBush, PaleHangingMoss, FireflyBush, Air] {
+            w.set(-1, 56, 0, b);
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut restored = World::from_bytes(&bytes).unwrap();
+            restored.get(-1, 56, 0);
+            for world in [&w, &restored] {
+                assert!(
+                    world
+                        .firefly_bushes_near(feet)
+                        .eq((b == FireflyBush).then_some(p))
+                );
+                assert!(
+                    world
+                        .pale_moss_near(feet)
+                        .eq((b == PaleHangingMoss).then_some(p))
+                );
+                assert_eq!(world.blossoms_near(feet).next(), None);
+            }
+        }
+    }
     #[test]
     fn source_positions_follow_changes_snapshots_and_eviction_without_generating_terrain() {
         let mut w = World::with_generator(42, crate::Generator::End);

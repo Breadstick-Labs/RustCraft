@@ -10,7 +10,7 @@ def combinations(*dimensions):
 
 
 SHORE = {"Water": 9, "FlowingWater": 8, "WaterFlow7": 8, "FallingWater": 8,
-         "Ice": 79, "Lava": 11, "Air": 0}
+         "Ice": 79, "PackedIce": 4171, "BlueIce": 4172, "Lava": 11, "Air": 0}
 
 
 def validate_shore(cases):
@@ -49,7 +49,8 @@ def validate_shore_ray(key, row):
     if item != 1 and material:
         expect(row, label, hit=[4, 99, z])
     pad = item == 111 and material in (9, 79) and pose != "low"
-    boat = item == 333 and material in (8, 9) and (pose != "low" or surface == "WaterFlow7")
+    ice_lane = surface in ("PackedIce", "BlueIce")
+    boat = item == 333 and (material in (8, 9) or ice_lane) and (pose != "low" or surface == "WaterFlow7")
     scoop = item == 325 and material in (9, 11)
     filled = item == 374 and material == 9
     held = item
@@ -69,8 +70,9 @@ def validate_shore_ray(key, row):
     else:
         at = row.get("boat")
         if (not isinstance(at, list) or len(at) != 3 or at[0] != 4.5 or at[2] != z + 0.5
-                or type(at[1]) not in (int, float) or not 99 <= at[1] < 100):
-            raise ValueError(f"{label}/boat did not float at the targeted cell")
+                or type(at[1]) not in (int, float)
+                or (at[1] != 100 if ice_lane else not 99 <= at[1] < 100)):
+            raise ValueError(f"{label}/boat was not on the targeted surface")
 
 
 def validate_cauldrons(cases):
@@ -244,7 +246,8 @@ def validate_notes(cases):
 def validate_catchment(cases):
     weather = {"rain": "Rain", "thunder": "Thunder", "clear": "Clear",
                "lid": "Rain", "roof": "Rain", "water": "Rain", "distant": "Rain",
-               "desert": "Rain", "snow": "Rain", "end": "Rain", "nether": "Rain"}
+               "desert": "Rain", "snow": "Rain", "powder": "Rain",
+               "end": "Rain", "nether": "Rain"}
     contacts = ("inside", "safe", "wall", "rim", "surface", "fall")
     rows = cases.get("catchment", {})
     require("catchment", rows.keys(), combinations((*weather, *contacts), range(4)))
@@ -252,8 +255,11 @@ def validate_catchment(cases):
         name, token = key.split("/")
         level = int(token)
         if name in weather:
-            water = min(3, level + 1) if name in ("rain", "thunder") else level
-            expect(row, f"catchment/{key}", water=water, weather=weather[name], edit=water != level)
+            frozen = name == "powder" or (name == "snow" and level == 0)
+            filling = frozen or name in ("rain", "thunder")
+            after = min(3, level + 1) if filling else level
+            expect(row, f"catchment/{key}", water=None if frozen else after,
+                   powder=after if frozen else None, weather=weather[name], edit=after != level)
         else:
             spent = name in ("inside", "fall") and level > 0
             extinguished = spent or name == "safe"

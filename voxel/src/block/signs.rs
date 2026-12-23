@@ -178,11 +178,23 @@ impl Block {
         })
     }
 
+    pub const fn is_copper_chain(self) -> bool {
+        self.launch_id() == 254
+    }
+
+    pub(super) const fn chain_finish(self) -> u8 {
+        ((self.state_id() - CopperChain.state_id()) % 8) as u8
+    }
+
     pub const fn chain_axis(self) -> Option<usize> {
         match self {
             IronChain | WetIronChain => Some(1),
             IronChainX | WetIronChainX => Some(0),
             IronChainZ | WetIronChainZ => Some(2),
+            _ if self.is_copper_chain() => {
+                let bank = (self.state_id() - CopperChain.state_id()) / 8;
+                Some([1, 0, 2][bank as usize % 3])
+            }
             _ => None,
         }
     }
@@ -195,7 +207,31 @@ impl Block {
         ][axis][wet as usize]
     }
 
+    /// Rotate either chain material without changing its finish or water source.
+    pub fn with_chain_axis(self, axis: usize) -> Option<Self> {
+        if axis > 2 || self.chain_axis().is_none() {
+            return None;
+        }
+        Some(self.chain_pose(axis, self.is_waterlogged()))
+    }
+
+    pub(super) fn chain_pose(self, axis: usize, wet: bool) -> Self {
+        if self.is_copper_chain() {
+            let first = [
+                [CopperChainX, WetCopperChainX],
+                [CopperChain, WetCopperChain],
+                [CopperChainZ, WetCopperChainZ],
+            ][axis][usize::from(wet)];
+            Self::ALL[first as usize + usize::from(self.chain_finish())]
+        } else {
+            Self::chain(axis, wet)
+        }
+    }
+
     pub(crate) const fn wet_board_or_chain(self) -> bool {
+        if self.is_copper_chain() {
+            return self.state_id() >= WetCopperChain.state_id();
+        }
         if !self.is_inscription_addition() {
             return false;
         }

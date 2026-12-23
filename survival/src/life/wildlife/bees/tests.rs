@@ -10,6 +10,10 @@ fn apiary_food_is_exact() {
         (37, 0, true),
         (38, 0, true),
         (38, 1, false),
+        (250, 0, true),
+        (250, 4, false),
+        (250, 12, true),
+        (250, 13, false),
         (192, 0, true),
         (194, 0, true),
         (196, 0, true),
@@ -686,4 +690,38 @@ fn apiary_void_loss_retires_the_attack_without_loot() {
     assert_eq!(l.entities.len(), 1);
     assert!(l.entities[0].bee());
     assert_eq!(l.entities[0].fleece & ANGRY, 0);
+}
+
+#[test]
+fn small_flower_age_lock_follows_bee_across_home_and_id_change() {
+    let (mut l, mut w, ids) = waiting(1);
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack {
+        meta: 4,
+        ..Stack::one(250)
+    });
+    assert!(l.golden_dandelion(&mut a, 0, 0));
+    l.flowers.fed_bees.insert(ids[0], 40);
+    assert!(l.flowers.tick_mob(ids[0], l.time, false, true));
+    l.flowers.mobs.expose(ids[0], l.time, 20);
+    l.admit_bees(&mut w, vec![(ids[0], HOME)]);
+    assert!(!l.flowers.locked(ids[0]));
+    assert!(l.flowers.mobs.empty());
+    assert!(l.flowers.fed_bees.is_empty());
+    l.time += 2400;
+    let mut l: Life = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+    let r = l
+        .apiary
+        .homes
+        .get_mut(&HOME)
+        .unwrap()
+        .residents
+        .pop()
+        .unwrap();
+    l.release_bee(NEAR, r, Some(HOME));
+    assert_ne!(l.entities[0].id, ids[0]);
+    assert!(l.flowers.locked(l.entities[0].id));
+    assert_eq!(l.flowers.mobs.suspend(l.entities[0].id, l.time), Some(20));
+    assert_eq!(l.flowers.fed_bees[&l.entities[0].id], 39);
+    assert!(!l.flowers.tick_mob(l.entities[0].id, l.time, false, true));
 }

@@ -27,7 +27,7 @@ fn only_the_home_atlas_can_receive_a_survey() {
             local.act(&mut layer, &mut resident, AIM, false, None);
             let local_sheet = resident.pack.items.belt[0].unwrap();
             assert_eq!(local_sheet.meta as u16, bound.meta as u16);
-            home.depart_world(&world, &mut explorer, AIM.feet);
+            home.depart_world(&mut world, &mut explorer, AIM.feet);
             assert!(explorer.chart.is_empty());
             explorer.journey.teleported(dest);
             layer.set(4, HEIGHT as i32 - 1, 4, Block::Sand);
@@ -43,7 +43,7 @@ fn only_the_home_atlas_can_receive_a_survey() {
             local.act(&mut layer, &mut reader, away, false, None);
             let pixel = reader.chart[CENTER - 8];
             assert_eq!(pixel, if origin == dest { 12 } else { 1 });
-            local.depart_world(&layer, &mut explorer, AIM.feet);
+            local.depart_world(&mut layer, &mut explorer, AIM.feet);
             explorer.journey.teleported(origin);
             home.act(&mut world, &mut explorer, AIM, false, None);
             assert_eq!(explorer.chart[CENTER], 1);
@@ -123,7 +123,7 @@ fn old_sheet_numbers_bind_on_selection_or_departure_only_when_present() {
         assert_eq!(bound.map_dimension(), Some(dim));
         assert_eq!(actor.chart[CENTER], 1);
         actor.journey.teleported(Dimension::End);
-        life.depart_world(&world, &mut actor, AIM.feet);
+        life.depart_world(&mut world, &mut actor, AIM.feet);
         assert_eq!(actor.pack.items.bag[0], Some(bound));
         assert_eq!(actor.pack.items.belt[1], Some(bound));
         for meta in [2, 1 << 16, u64::MAX] {

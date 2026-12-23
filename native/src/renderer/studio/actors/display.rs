@@ -346,6 +346,7 @@ impl Display {
                     view_yaw: 0.,
                     encounter: view,
                     furnishings: &life.furnishings,
+                    daylight: life.daylight(),
                     tick: self.pose_tick(life.time),
                     world: &stage.world,
                 },

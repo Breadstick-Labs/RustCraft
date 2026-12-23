@@ -8,7 +8,7 @@ mod activator;
 mod boat;
 mod cargo;
 mod track;
-pub use boat::boat_position;
+pub use boat::{boat_position, boat_surface};
 pub use track::RailPath;
 type Point = [f32; 3];
 const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -231,6 +231,9 @@ impl Fleet {
         look: Point,
     ) -> Option<u64> {
         let at = if kind.boat() {
+            if !boat_surface(w.get(p[0], p[1], p[2])) {
+                return None;
+            }
             let at = boat_position(w, p);
             boat::room(w, at, false)?;
             at
@@ -335,7 +338,9 @@ impl Fleet {
         } else if forward {
             let len = look[0].hypot(look[2]).max(0.001);
             v.dir = [look[0] / len, look[2] / len];
-            v.speed = (v.speed + 0.018).min(0.34);
+            v.push = v.dir;
+        } else {
+            v.push = [0.; 2];
         }
         Some([v.view.at[0], v.view.at[1] + 0.45, v.view.at[2]])
     }
@@ -561,7 +566,7 @@ impl Fleet {
             }
             let p = cell(v.view.at);
             if v.view.kind.boat() {
-                v.sail(w, &mut boats, &mut uproot);
+                v.sail(w, &mut boats, push != [0.; 2], &mut uproot);
             } else {
                 let level = [p[1], p[1] - 1, p[1] + 1]
                     .into_iter()

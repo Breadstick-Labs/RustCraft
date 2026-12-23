@@ -213,7 +213,12 @@ impl<S> Simulation<S> {
                 // available for stations and animals while preventing new
                 // geometry which an admitted reader could not decode.
                 let blocked = actor.pack.items.belt[p.player.slot].and_then(|s| match s.id {
-                    150 | 166 | 173 | 177 if !walls_supported => Some("Wall"),
+                    id if !walls_supported
+                        && rustcraft_voxel::Block::from_launch_id(id)
+                            .is_some_and(rustcraft_voxel::Block::is_wall) =>
+                    {
+                        Some("Wall")
+                    }
                     178 if !quarry_supported => Some("Blackstone button"),
                     206 if !quarry_supported => Some("Wooden button"),
                     _ => None,
@@ -300,7 +305,9 @@ impl<S> Simulation<S> {
                     // the source session intact until all layers have stepped.
                     let gate = !travel.return_home && travel.dest != Dimension::End;
                     if !gate {
-                        layer.life.depart_world(&layer.world, actor, p.player.feet);
+                        layer
+                            .life
+                            .depart_world(&mut layer.world, actor, p.player.feet);
                     }
                     transfers.push((
                         id,
@@ -372,7 +379,7 @@ impl<S> Simulation<S> {
                 }
                 let old = self.layers.get_mut(&source).unwrap();
                 old.life
-                    .depart_world(&old.world, actor, self.online[&id].player.feet);
+                    .depart_world(&mut old.world, actor, self.online[&id].player.feet);
             }
             members.get_mut(&source).unwrap().remove(&id);
             members.entry(travel.dest).or_default().insert(id);

@@ -57,6 +57,22 @@ impl Contact {
 fn collision(p: Cell, mut get: impl FnMut(Cell) -> Option<Block>) -> Option<shape::Shape> {
     let block = get(p)?;
     let [x, y, z] = p;
+    if block.launch_id() == 226 {
+        // An arm can depend on the far side of a neighboring stair. A
+        // dormant arrow must wait if any of those columns are unloaded.
+        x.checked_add(2)?;
+        x.checked_sub(2)?;
+        z.checked_add(2)?;
+        z.checked_sub(2)?;
+        let mut complete = true;
+        let bars = shape::resolve(block, p, true, |q| {
+            get(q).unwrap_or_else(|| {
+                complete = false;
+                Block::Air
+            })
+        });
+        return complete.then_some(bars);
+    }
     let mut neighbors = [Block::Air; 4];
     if shape::connected(block) {
         for (neighbor, [dx, dz]) in neighbors.iter_mut().zip([[-1, 0], [1, 0], [0, -1], [0, 1]]) {

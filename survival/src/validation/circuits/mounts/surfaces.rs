@@ -91,6 +91,22 @@ fn floor_fixtures_check_the_destination_when_aiming_at_a_solid_wall() {
 }
 
 #[test]
+fn sea_lanterns_support_torches_on_top_and_sides() {
+    let mut w = World::new(7);
+    for (face, normal) in SIDES.into_iter().chain([("up", [0, 1, 0]), ("down", DOWN)]) {
+        let anchor = std::array::from_fn(|i| SLOT[i] - normal[i]);
+        set(&mut w, anchor, SeaLantern);
+        for id in [50, 76, 223] {
+            set(&mut w, SLOT, Air);
+            let left = put(&mut Life::default(), &mut w, id, anchor, SLOT);
+            assert_eq!(left, (face == "down").then(|| Stack::one(id)));
+            assert_eq!(read(&mut w, SLOT) != Air, face != "down", "{id} {face}");
+        }
+        set(&mut w, anchor, Air);
+    }
+}
+
+#[test]
 fn wall_controls_require_the_actual_face_and_do_not_float_under_a_ceiling() {
     let mut w = World::new(7);
     for (base, surfaces) in [

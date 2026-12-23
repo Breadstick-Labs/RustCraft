@@ -575,3 +575,23 @@ fn snow_golems_start_on_the_cleared_base() {
     assert!(matches!(life.entities[0].body, Body::Creature(SnowGolem)));
     assert!((Y..=Y + 2).all(|h| w.get(0, h, 0) == Block::Air));
 }
+
+#[test]
+fn meadow_sheep_can_eat_dry_grass_on_sand_after_a_complete_graze() {
+    for plant in [Block::ShortDryGrass, Block::TallDryGrass] {
+        let (mut life, mut w) = arena();
+        w.set(0, Y - 2, 0, Block::Stone);
+        w.set(0, Y - 1, 0, Block::Sand);
+        w.set(0, Y, 0, plant);
+        let id = add(&mut life, Sheep, 0, 0);
+        life.environment.shorn.insert(id);
+        let viewer = point(9, 0);
+        ticks(&mut life, &mut w, viewer, 20);
+        assert_eq!(w.get(0, Y, 0), plant);
+        assert!(life.environment.shorn.contains(&id));
+        ticks(&mut life, &mut w, viewer, 50);
+        assert_eq!(w.get(0, Y, 0), Block::Air);
+        assert_eq!(w.get(0, Y - 1, 0), Block::Sand);
+        assert!(!life.environment.shorn.contains(&id));
+    }
+}

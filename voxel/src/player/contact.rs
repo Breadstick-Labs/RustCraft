@@ -39,8 +39,12 @@ pub struct Contact {
     pub water: bool,
     /// Measures touching the player's feet. Not a fluid contact.
     pub cauldron_water: u8,
+    pub cauldron_powder: u8,
+    /// First loose block touched, so extinguishing spends exactly one.
+    pub powder_snow: Option<[i32; 3]>,
     pub lava: bool,
     pub fire: bool,
+    pub wither_rose: bool,
     pub climbing: bool,
     pub web: bool,
     pub(super) swimming: bool,
@@ -49,7 +53,16 @@ pub struct Contact {
 
 impl Contact {
     pub fn breaks_fall(self) -> bool {
-        self.water || self.climbing || self.web
+        self.water || self.climbing || self.web || self.powder_snow.is_some()
+    }
+
+    /// Powder in a vessel melts to water and loses one measure.
+    pub fn quench(self, feet: [i32; 3]) -> Option<([i32; 3], Block)> {
+        if let Some(cell) = self.powder_snow {
+            return Some((cell, Block::Air));
+        }
+        let level = self.cauldron_water.max(self.cauldron_powder);
+        level.checked_sub(1).map(|n| (feet, Block::cauldron(n)))
     }
 }
 
@@ -155,8 +168,11 @@ pub fn body_contact(
                         let face = radius + 7. / 16.;
                         result.honey_side |= dx.max(dz) >= face - EPS && dx.min(dz) < face - EPS;
                     }
+                    4178 => {
+                        result.powder_snow.get_or_insert([x, y, z]);
+                    }
                     118 => {
-                        if let Some(water) = crate::shape::cauldron_water(b) {
+                        if let Some(water) = crate::shape::cauldron_contents(b) {
                             let at = p - Vec3::new(x as f32, y as f32, z as f32);
                             let lo = Vec3::from_array(water.min.map(|v| f32::from(v) / 16.));
                             let hi = Vec3::from_array(water.max.map(|v| f32::from(v) / 16.));
@@ -166,12 +182,14 @@ pub fn body_contact(
                                     at[i] - radius >= lo[i] - EPS && at[i] + radius <= hi[i] + EPS
                                 })
                             {
-                                result.cauldron_water = b.cauldron_level().unwrap();
+                                result.cauldron_water = b.cauldron_level().unwrap_or_default();
+                                result.cauldron_powder = b.powder_level().unwrap_or_default();
                             }
                         }
                     }
                     10 | 11 => result.lava = true,
                     51 => result.fire = true,
+                    250 if b == Block::WitherRose => result.wither_rose = true,
                     30 => result.web = true,
                     65 | 106 | 158 | 199
                         if (b.launch_id() != 158 || b.nether_vine() != 0)
@@ -189,6 +207,13 @@ pub fn body_contact(
     result
 }
 
+/// Boots support the footprint from above, never a side or the ceiling.
+pub(super) fn powder_below(world: &mut World, p: Vec3, top: f32) -> bool {
+    let (lo, hi) = bounds(p);
+    (lo.x..=hi.x)
+        .any(|x| (lo.z..=hi.z).any(|z| world.get(x, top as i32 - 1, z) == Block::PowderSnow))
+}
+
 pub fn support(world: &mut World, feet: [f32; 3]) -> Option<Block> {
     floor_below(world, feet.into(), 0.).map(|(_, b)| b)
 }
@@ -202,6 +227,8 @@ pub struct Descent {
     pub touchdown: Option<(f32, bool)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub honey_landing: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hay_landing: bool,
     pub wet: bool,
     pub sneaking: bool,
 }

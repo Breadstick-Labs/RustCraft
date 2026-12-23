@@ -101,6 +101,8 @@ fn visible_water_controls_the_click_independently_of_depth() {
                 WaterFlow7,
                 FallingWater,
                 Ice,
+                PackedIce,
+                BlueIce,
                 Lava,
                 Air,
             ] {
@@ -130,14 +132,22 @@ fn visible_water_controls_the_click_independently_of_depth() {
                         match id {
                             333 => {
                                 let clear = pose != "low" || block == WaterFlow7;
-                                let launched = block.is_water() && clear;
+                                let launched = (block.is_water()
+                                    || matches!(block, PackedIce | BlueIce))
+                                    && clear;
                                 assert_eq!(boat.is_some(), launched);
                                 assert_eq!(now, (free || !launched).then_some(Stack::one(333)));
                                 if let Some(at) = boat {
                                     assert_eq!(at[0], 4.5);
                                     assert_eq!(at[2], edge as f32 + 0.5);
-                                    assert!((99. ..100.).contains(&at[1]));
-                                    assert!((w.water_surface(at) - at[1] - 0.04).abs() < 0.0001);
+                                    if block.is_water() {
+                                        assert!((99. ..100.).contains(&at[1]));
+                                        assert!(
+                                            (w.water_surface(at) - at[1] - 0.04).abs() < 0.0001
+                                        );
+                                    } else {
+                                        assert_eq!(at[1], 100.);
+                                    }
                                 }
                                 assert_eq!(out.changed, None);
                             }

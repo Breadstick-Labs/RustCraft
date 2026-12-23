@@ -20,6 +20,12 @@ pub(super) struct Resident {
     pub health: u8,
     pub age: u32,
     pub young: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth: Option<flowers::Growth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wither_ticks: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fed_ticks: Option<u8>,
     pub nectar: bool,
     pub remaining: u16,
     pub flower: Option<Cell>,
@@ -32,6 +38,9 @@ impl Resident {
         (1..=10).contains(&self.health)
             && self.remaining <= WORK
             && self.cooldown <= 6000
+            && (self.young || self.growth.is_none())
+            && self.wither_ticks.is_none_or(|t| (1..=40).contains(&t))
+            && self.fed_ticks.is_none_or(|t| (1..=40).contains(&t))
             && self.effects.valid()
             && self.flower.is_none_or(in_bounds)
     }

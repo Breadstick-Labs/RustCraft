@@ -94,7 +94,7 @@ impl Pack {
             Slot::SmeltResult => {
                 let Some(f) = furnace else { return false };
                 let Some(out) = f.output else { return false };
-                f.output = self.items.insert(out);
+                f.output = self.items.insert_for(items, out);
                 return f.output != Some(out);
             }
             _ => None,

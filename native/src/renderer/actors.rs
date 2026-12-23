@@ -6,6 +6,7 @@ mod capture;
 mod collections;
 mod contours;
 mod elixirs;
+mod fireflies;
 mod glow;
 mod leads;
 mod motes;
@@ -104,15 +105,15 @@ fn pile_copy_counts_are_stable_for_both_blocks_and_sprites() {
     }
 }
 
-/// Bits 20..29 hold a one-based index so an entire item can move
+/// A one-based motion index lets an entire item move
 /// between snapshots without increasing the vertex stride.
 fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f32; 4]) {
-    const { assert!(MAX_OFFSETS < 1023) }
+    const { assert!(MAX_OFFSETS < (crate::terrain::BRIGHT >> 20) as usize) }
     offsets.push(offset);
     debug_assert!(offsets.len() <= MAX_OFFSETS);
-    let index = (offsets.len() as u32) << 20;
+    let index = offsets.len() as u32;
     for v in vertices {
-        v.tile = (v.tile & !crate::terrain::MOTION) | index;
+        v.set_motion(index);
     }
 }
 
@@ -430,6 +431,7 @@ pub(super) struct Actors {
     pub(super) vehicle_lids: Vec<(u64, f32)>,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
+    fireflies: fireflies::Swarm,
     chips: Vec<Chip>,
     chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Gait; MAX_PEERS + 1],
@@ -508,6 +510,7 @@ impl Actors {
             ornate,
             bursts: VecDeque::new(),
             pulls: Default::default(),
+            fireflies: Default::default(),
             chips: Vec::new(),
             chip_buffer: None,
             gait: std::array::from_fn(|_| Gait::default()),
@@ -582,7 +585,8 @@ impl Actors {
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
-        motes::append(&mut vertices, &frame);
+        self.fireflies.update(&frame, columns);
+        motes::append(&mut vertices, &frame, &self.fireflies);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
         }
@@ -1181,6 +1185,7 @@ impl Actors {
         self.creature_models.clear();
         self.bursts.clear();
         self.pulls = Default::default();
+        self.fireflies = Default::default();
         self.chips.clear();
         self.chip_buffer = None;
         self.gait.fill_with(Gait::default);
@@ -1214,12 +1219,20 @@ fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
         interpolate(&mut vertices, &mut offsets, [0.125, -0.06, 0.25, 0.]);
         for v in vertices {
             let mask = crate::terrain::MOTION;
-            assert_eq!(v.tile & !mask, tile & !mask);
+            if tile == u32::MAX {
+                assert_eq!(v.tile & crate::terrain::BRIGHT, crate::terrain::BRIGHT);
+                assert_eq!(
+                    (((v.tile >> 20) & 3) << 8) | ((v.tile >> 9) & 255),
+                    i as u32
+                );
+            } else {
+                assert_eq!(v.tile & !mask, tile & !mask);
+                assert_eq!(((v.tile & mask) >> 20) as usize, i);
+            }
             assert_eq!(
                 crate::terrain::tile_index(v.tile),
                 crate::terrain::tile_index(tile)
             );
-            assert_eq!(((v.tile & mask) >> 20) as usize, i);
         }
         assert_eq!(offsets[i - 1], [0.125, -0.06, 0.25, 0.]);
     }

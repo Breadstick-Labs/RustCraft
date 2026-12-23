@@ -137,6 +137,11 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         222 => [127, 63, 178],
         223 => [135, 107, 98],
         224 => [100, 100, 100],
+        225 => [216, 175, 147],
+        226 => [92, 219, 213],
+        227 => [178, 76, 216],
+        228 => [160, 160, 255],
+        229 => [255, 255, 255],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -201,8 +206,12 @@ impl MapSheet {
                     // A water source in a rail or chain is still visible.
                     .find_map(|b| match b {
                         Block::Air => None,
-                        _ if b.circuit_id() == 77 || b.launch_id() == 223 => None,
-                        _ if matches!(b.launch_id(), 211 | 214 | 226) => {
+                        _ if b.circuit_id() == 77
+                            || matches!(b.launch_id(), 223 | 247..=249 | 4176 | 4177) =>
+                        {
+                            None
+                        }
+                        _ if matches!(b.launch_id(), 211 | 214 | 226 | 254) => {
                             b.is_waterlogged().then_some(Block::Water)
                         }
                         _ => Some(b),
@@ -214,7 +223,7 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     35 => 128 + b.variant(),
-                    117 => 117,
+                    117 | 4174 | 4175 | 4179..=4186 => 117,
                     210 => STONE_INK,
                     // The red and yellow pigments and the gray of dead coral
                     // already have exact swatches on older maps.
@@ -226,7 +235,7 @@ impl MapSheet {
                         4 => 208,
                         _ => WOOD_START + 13,
                     },
-                    218..=221 | 227..=229 => b.copper().unwrap().map_color,
+                    218..=221 | 227..=229 | 4163..=4170 => b.copper().unwrap().map_color,
                     222 | 238 => WOOD_START + 4,
                     236 => 208,
                     237 => WOOD_START,
@@ -238,6 +247,29 @@ impl MapSheet {
                     17 | 151..=153 => wood_ink(b),
                     154 | 155 => WOOD_START + 1,
                     156 => 144 + 9,
+                    4187 => 128 + 6,    // Pink
+                    4193 => 128 + 14,   // Red
+                    4195 | 4197 => 208, // Yellow
+                    250 | 4188..=4199 => GardenColor::Plant as u8,
+                    4096 | 4100 | 4103 => 128 + 15, // Black
+                    4097 => 191,                    // Sand
+                    4098 => GardenColor::Green as u8,
+                    4099 | 4173 => 208,               // Yellow
+                    4101 => 219,                      // Gold
+                    4102 => 225,                      // Raw iron
+                    4104..=4109 => 224,               // Deepslate
+                    4110 => 192,                      // Nether
+                    4111 => 128 + 9,                  // Cyan
+                    4112 | 4113 => 226,               // Diamond
+                    4114 => WOOD_START + 8,           // Quartz
+                    4122..=4125 => 45,                // Red
+                    4135..=4138 => 208,               // Yellow
+                    4148 | 4149 => 227,               // Magenta
+                    4152 => WOOD_START + 11,          // Warped stem
+                    4154 | 4155 | 4171 | 4172 => 228, // Ice
+                    4159 | 4178 => 229,               // Snow
+                    242 => GardenColor::Dirt as u8,
+                    243 => 144 + 8, // Light gray terracotta
                     157 => match b.variant() {
                         0 => 181,
                         1 => 182,

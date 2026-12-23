@@ -78,6 +78,7 @@ impl Life {
                 {
                     let block = at(w, p);
                     if let Some(stack) = crate::placement::pick(block)
+                        && a.item_set.allows(stack)
                         && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
                     {
                         self.discard_home(old);
@@ -167,7 +168,7 @@ impl Life {
                         return None;
                     }
                 } else if let Some(s) = at(w, h).sign()
-                    && (!matches!(id, 325..=327) || !a.item_set.supports_inscriptions())
+                    && (!matches!(id, 325..=327 | 652) || !a.item_set.supports_inscriptions())
                     && !(id == 600
                         && s.mount.hanging()
                         && (delta[1] == -1

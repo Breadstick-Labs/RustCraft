@@ -136,6 +136,7 @@ fn care_heals_trains_and_grows_only_when_effective() {
     for (item, hp, ticks, temper) in [
         (353, 1, 600, 3),
         (296, 2, 400, 3),
+        (4099, 20, 3600, 0),
         (260, 3, 1200, 3),
         (322, 10, 4800, 10),
     ] {
@@ -159,7 +160,7 @@ fn care_heals_trains_and_grows_only_when_effective() {
     let mut horse = tame();
     let mut health = horse.traits.health;
     let mut age = 30_000;
-    for item in [0, 260, 296, 353, 322, 329] {
+    for item in [0, 260, 296, 353, 322, 329, 4099] {
         assert_eq!(
             horse.feed(item, &mut health, &mut age, false, false),
             Feed::Refused

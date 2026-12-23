@@ -113,17 +113,27 @@ impl Swimmer {
             // Stranded animals cannot walk. Falling and landing are
             // independent of the air supply, including across a reload.
             let me = Mob::unowned(GlowSquid, e.at, matches!(e.body, Body::Young(_)));
-            if let Some(floor) = terrain::floor_here(w, me) {
-                self.fall += (e.at[1] - floor).max(0.);
+            // Recover the starting height instead of summing rounded steps
+            // that can move an integral fall across a damage threshold.
+            let peak = e.at[1] + self.fall;
+            if let Some((floor, support)) = terrain::floor_contact(w, me) {
+                self.fall = (peak - floor).max(0.);
                 e.at[1] = floor;
                 if self.fall > 3. {
-                    e.health = e.health.saturating_sub((self.fall - 3.).ceil() as u8);
-                    e.fleece = DARK;
+                    let damage = if support.is_hay_bale() {
+                        ((self.fall - 3.) / 5.).floor() as u8
+                    } else {
+                        (self.fall - 3.).ceil() as u8
+                    };
+                    if damage > 0 {
+                        e.health = e.health.saturating_sub(damage);
+                        e.fleece = DARK;
+                    }
                 }
                 self.fall = 0.;
             } else {
                 e.at[1] -= 0.24;
-                self.fall += 0.24;
+                self.fall = peak - e.at[1];
             }
         }
         self.health = e.health;

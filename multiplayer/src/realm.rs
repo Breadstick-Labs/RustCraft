@@ -310,7 +310,7 @@ impl<S> Simulation<S> {
             .expect("loaded dimension");
         layer
             .life
-            .depart_world(&layer.world, actor, session.player.feet);
+            .depart_world(&mut layer.world, actor, session.player.feet);
         if actor.journey.dimension != dest_dim {
             let homes = layer.life.take_homes(actor);
             let target = &mut self
@@ -364,6 +364,7 @@ impl<S> Simulation<S> {
             .offline
             .remove(&id)
             .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
+        layer.life.leave_bed(&mut layer.world, actor);
         // A saved hot checkpoint may still show the previous connection's
         // passenger. Never let the replacement session inherit controls.
         if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_)))
@@ -403,7 +404,9 @@ impl<S> Simulation<S> {
             self.locations.take();
             p.player.reconcile_launch(None);
             let actor = self.explorers.entry(*id).or_default();
-            let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
+            let layer = self.layers.get_mut(&actor.journey.dimension).unwrap();
+            let life = &mut layer.life;
+            life.leave_bed(&mut layer.world, actor);
             if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
                 && life.fleet.rider_kind(ticket).is_some_and(|k| k.boat())
             {

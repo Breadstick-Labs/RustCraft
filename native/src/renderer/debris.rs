@@ -1,7 +1,7 @@
 //! A chip is a camera-facing four-texel patch of the broken material. Keep
 //! the simulation on the game clock and interpolate flight in the shader.
 use super::columns::Columns;
-use crate::terrain::{MINIATURE, color, face_tile};
+use crate::terrain::{BRIGHT, MINIATURE, color, face_tile};
 use glam::Vec3;
 use rustcraft_voxel::{Block, shape};
 
@@ -38,7 +38,7 @@ impl Burst {
         let mut burst = Self {
             tick,
             shards: Vec::with_capacity(64),
-            material: face_tile(Block::Stone, 0) | MINIATURE | (511 << 9),
+            material: face_tile(Block::Stone, 0) | MINIATURE | BRIGHT,
             tint: [0.86, 0.82, 0.77],
         };
         let origin = Vec3::from(cell.map(|i| i as f32));
@@ -74,15 +74,12 @@ impl Burst {
         // The old mesh can still contain an opaque block at the edit. Its
         // interior is black even in sunlight. Read the surrounding air once.
         let sample = |p: Vec3| columns.sample(p.to_array());
-        let light = impact
-            .and_then(|hit| sample(Vec3::from(hit)))
-            .or_else(|| {
-                [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z]
-                    .into_iter()
-                    .filter_map(|delta| sample(center + delta))
-                    .reduce(brighter)
-            })
-            .map_or(511, u32::from);
+        let light = impact.and_then(|hit| sample(Vec3::from(hit))).or_else(|| {
+            [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z]
+                .into_iter()
+                .filter_map(|delta| sample(center + delta))
+                .reduce(brighter)
+        });
         Self::lit(origin, block, tick, impact, light, neighbors)
     }
 
@@ -91,7 +88,7 @@ impl Burst {
         block: Block,
         tick: u64,
         impact: Option<[f32; 3]>,
-        light: u32,
+        light: Option<u8>,
         neighbors: [Block; 4],
     ) -> Self {
         // A stand breaking throws red glass particles even with no
@@ -104,7 +101,9 @@ impl Burst {
         let mut burst = Self {
             tick,
             shards: Vec::with_capacity(if impact.is_some() { 3 } else { 64 }),
-            material: face_tile(shards, 0) | MINIATURE | (light << 9),
+            material: face_tile(shards, 0)
+                | MINIATURE
+                | light.map_or(BRIGHT, |l| u32::from(l) << 9),
             tint: color(block, 0, true),
         };
         burst.scatter(origin, block, impact, neighbors);
@@ -210,7 +209,7 @@ mod tests {
     use super::*;
 
     fn burst(block: Block, hit: Option<[f32; 3]>) -> Burst {
-        Burst::lit(Vec3::ZERO, block, 9, hit, 0xae, [Block::Air; 4])
+        Burst::lit(Vec3::ZERO, block, 9, hit, Some(0xae), [Block::Air; 4])
     }
 
     #[test]
@@ -222,7 +221,7 @@ mod tests {
             assert!(!shards.is_empty());
             for chip in shards {
                 assert_eq!(crate::terrain::tile_index(chip.material), 1344);
-                assert_eq!((chip.material >> 9) & 511, 0xae);
+                assert_eq!((chip.material >> 9) & 255, 0xae);
             }
         }
         let mining = burst(Block::BrewingStand, Some([0.5; 3]));
@@ -240,7 +239,7 @@ mod tests {
                 around[[2, 1, 3, 0][which as usize]] =
                     stair.block((stair.facing + 1) % 4, stair.upper, !stair.wet);
                 let mask = stair.octants(around);
-                let burst = Burst::lit(Vec3::ZERO, block, 9, None, 0xae, around);
+                let burst = Burst::lit(Vec3::ZERO, block, 9, None, Some(0xae), around);
                 assert_eq!(burst.shards.len(), 8 * mask.count_ones() as usize);
                 for chip in burst.shards {
                     let [x, y, z] = chip.start.to_array().map(|v| usize::from(v >= 0.5));
@@ -264,7 +263,7 @@ mod tests {
             assert_eq!(chips.len(), count);
             for chip in chips {
                 assert_eq!(crate::terrain::tile_index(chip.material), tile);
-                assert_eq!((chip.material >> 9) & 511, 0xae);
+                assert_eq!((chip.material >> 9) & 255, 0xae);
                 assert_ne!(chip.material & MINIATURE, 0);
                 assert!(chip.at[1] >= if block.is_upper_slab() { 0.5 } else { 0. });
             }

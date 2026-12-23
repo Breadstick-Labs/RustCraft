@@ -110,6 +110,13 @@ impl Machines {
             return false;
         }
         for (at, block) in plan.broken {
+            if block.is_straw_bed() {
+                // Two branches can strike both halves on the same stroke.
+                if read(w, at) != block {
+                    continue;
+                }
+                self.release_pair(w, at, block);
+            }
             self.remove_node(at);
             self.write(w, at, Block::Air);
             self.effects.push(Effect::PistonDisplaced {
@@ -205,6 +212,25 @@ mod tests {
         w.set(15, 112, 1, Block::Air);
         assert!(m.piston(&mut w, BASE, true, 2, &mut |_, _| true));
         assert_eq!(w.get(27, 112, 0), Block::HoneyBlock);
+    }
+
+    #[test]
+    fn two_branches_striking_one_straw_bed_displace_it_once() {
+        let (mut w, mut m) = setup();
+        w.set(15, 112, 1, Block::SlimeBlock);
+        w.set(16, 112, 0, Block::StrawBedFootSouth);
+        w.set(16, 112, 1, Block::StrawBedHeadSouth);
+        assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+        for z in 0..2 {
+            assert_eq!(w.get(16, 112, z), Block::SlimeBlock);
+            assert_eq!(w.get(17, 112, z), Block::Air);
+        }
+        let displaced = m
+            .take_effects()
+            .into_iter()
+            .filter(|e| matches!(e,Effect::PistonDisplaced{block,..} if block.is_straw_bed()))
+            .count();
+        assert_eq!(displaced, 1);
     }
 
     #[test]

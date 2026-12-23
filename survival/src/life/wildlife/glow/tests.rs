@@ -219,3 +219,69 @@ fn knockback_resistance_does_not_scale_mechanical_displacement() {
         w.set(5, 115, 3, Block::Water);
     }
 }
+
+#[test]
+fn stranded_glow_squid_takes_reduced_damage_on_hay() {
+    let mut w = pool();
+    for (floor, hp) in [(Block::Stone, 3), (Block::HayBlockX, 9)] {
+        let mut l = Life::default();
+        l.spawn_creature([3.5, 124.5, 3.5], GlowSquid);
+        w.set(3, 115, 3, Block::Air);
+        w.set(3, 114, 3, floor);
+        tick(&mut l, &mut w, 60);
+        assert_eq!(l.entities[0].at[1], HERE[1]);
+        assert_eq!(l.entities[0].health, hp, "{floor:?}");
+    }
+}
+
+#[test]
+fn stranded_glow_squid_lands_on_the_edge_of_hay() {
+    let mut w = pool();
+    w.set(3, 115, 3, Block::Air);
+    w.set(4, 115, 3, Block::Air);
+    w.set(4, 114, 3, Block::Air);
+    for (floor, hp) in [(Block::Stone, 3), (Block::HayBlockZ, 9)] {
+        w.set(3, 114, 3, floor);
+        let mut l = Life::default();
+        l.spawn_creature([4.35, 124.5, 3.5], GlowSquid);
+        tick(&mut l, &mut w, 60);
+        assert_eq!(l.entities[0].at[1], HERE[1]);
+        assert_eq!(l.entities[0].health, hp, "{floor:?}");
+    }
+}
+
+#[test]
+fn stranded_glow_squid_hay_damage_thresholds() {
+    for floor in [20, 115] {
+        let mut w = World::new(33);
+        w.set(3, floor - 1, 3, Block::HayBlock);
+        for y in floor..=floor + 40 {
+            w.set(3, y, 3, Block::Air);
+        }
+        let watch = Observer::at([3.5, floor as f32, 8.5]);
+        for (height, damage) in [
+            (7.99, 0),
+            (8., 1),
+            (12., 1),
+            (13., 2),
+            (17., 2),
+            (18., 3),
+            (23., 4),
+            (28., 5),
+            (33., 6),
+            (38., 7),
+        ] {
+            let mut l = Life::default();
+            l.spawn_creature([3.5, floor as f32 + height, 3.5], GlowSquid);
+            for t in 0..165 {
+                if t == 20 {
+                    l = reload(&l);
+                }
+                l.time += 1;
+                l.prepare_mobs(&mut w, &[watch], false);
+            }
+            assert_eq!(l.entities[0].at[1], floor as f32);
+            assert_eq!(l.entities[0].health, 10 - damage, "{floor} + {height}");
+        }
+    }
+}

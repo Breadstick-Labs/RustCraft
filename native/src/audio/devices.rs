@@ -65,6 +65,33 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
             (hz, -hz * 0.27, 147, 0.45 * grit)
         }
         Lever(on) => spring(on, 363., 84, 0.30),
+        // Tension pulls the wire up in pitch. On release the shorter
+        // loose end twangs down. The latch itself has much less sustain.
+        TripwireAttach => (691., 134., 142, 0.36),
+        TripwireDetach => (609., -198., 145, 0.48),
+        TripwireClick(_) => (1610., -156., 59, 0.52),
+        MudFall(false) => (181., -55., 124, 0.56),
+        MudFall(true) => (321., -89., 138, 0.47),
+        PotFall => (343., -72., 104, 0.41),
+        ResourceFall(surface) => {
+            use rustcraft_voxel::machines::ResourceSound;
+            match surface {
+                ResourceSound::Stone => (326., -80., 142, 0.5),
+                ResourceSound::Bone => (610., -132., 91, 0.43),
+                ResourceSound::Grass => (188., -108., 145, 0.83),
+                ResourceSound::Netherite => (264., -62., 216, 0.32),
+                ResourceSound::Debris => (192., -39., 186, 0.49),
+                ResourceSound::Deepslate => (227., -75., 159, 0.43),
+                ResourceSound::GoldOre => (411., -124., 166, 0.37),
+                ResourceSound::Glass => (808., -145., 142, 0.24),
+                ResourceSound::Cinnabar => (386., -115., 143, 0.37),
+                ResourceSound::Sulfur => (243., -88., 127, 0.68),
+                ResourceSound::ChiseledSoulshale => (168., -38., 148, 0.36),
+                ResourceSound::PackedIce => (676., -186., 131, 0.42),
+                ResourceSound::BlueIce => (944., -216., 147, 0.21),
+                ResourceSound::Snow => (264., -107., 120, 0.86),
+            }
+        }
         Button(on) => spring(on, 578., 60, 0.20),
         // Pitch is applied once by the mixer. A shallow spring taps a
         // shorter piece of the same material than a full pressure plate.
@@ -88,6 +115,10 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
             Sound::Bamboo => (287., -81., 114, 0.45),
             Sound::Nether => (118., -28., 145, 0.55),
         },
+        // The same armature latches in either direction. Its short
+        // brass tick opens into a glassy note when the lens lights.
+        CopperBulb(true) => (556., 164., 143, 0.18),
+        CopperBulb(false) => (556., -179., 107, 0.27),
         ChainFall => (817., -111., 163, 0.21),
         CoralFall(true) => (520., -152., 148, 0.51),
         CoralFall(false) => (336., -72., 117, 0.39),
@@ -105,6 +136,8 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
             rustcraft_voxel::CopperSound::Deepslate => (227., -64., 153, 0.53),
             rustcraft_voxel::CopperSound::Copper => (481., -75., 185, 0.32),
             rustcraft_voxel::CopperSound::Grate => (679., -132., 161, 0.39),
+            rustcraft_voxel::CopperSound::Chain => (817., -111., 163, 0.21),
+            rustcraft_voxel::CopperSound::Bulb => (568., -98., 143, 0.24),
         },
         BeamFall(kind) => match kind {
             Sound::Wood => (194., -65., 161, 0.36),
@@ -149,6 +182,12 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
         let len = RATE * ms / 1000;
         out.resize(out.len().max(start + len), 0_f32);
         let amplitude = gain * level * e.sound.volume() * 0.25;
+        let hook = matches!(
+            e.sound,
+            DeviceSound::TripwireAttach
+                | DeviceSound::TripwireDetach
+                | DeviceSound::TripwireClick(_)
+        );
         let mut filtered = 0.;
         for (i, value) in out[start..start + len].iter_mut().enumerate() {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -157,7 +196,21 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
             let t = i as f32 / RATE as f32;
             let u = i as f32 / len as f32;
             let phase = TAU * t * (hz + 0.5 * sweep * u);
-            let ring = phase.sin() + 0.23 * (phase * 2.46).sin();
+            let mut ring = phase.sin() + 0.23 * (phase * 2.46).sin();
+            if let DeviceSound::CopperBulb(lit) = e.sound {
+                let click = (-424. * t).exp() * (n - filtered);
+                let overtone = if lit { 0.48 } else { 0.23 };
+                ring = 0.64 * ring + 2.1 * click + overtone * (phase * 2.02).sin();
+            }
+            if hook {
+                // A sharp metal strike against the backplate, then a
+                // softer rebound as the spring comes to rest.
+                let rebound = (t - 0.012).max(0.);
+                let strike = (-390. * t).exp() + 425. * rebound * (-320. * rebound).exp();
+                ring = 0.66 * ring
+                    + strike * (1.65 * (n - filtered) + (phase * 3.71).sin())
+                    + 0.32 * (phase * 1.97).sin();
+            }
             let envelope = if ms >= 150 {
                 let click = (u - 0.76).max(0.);
                 0.33 + 0.55 * (-12. * u).exp() + 56. * click * (-31. * click).exp()
@@ -198,6 +251,27 @@ mod tests {
         for sound in [
             Lever(true),
             Lever(false),
+            TripwireAttach,
+            TripwireDetach,
+            TripwireClick(true),
+            TripwireClick(false),
+            MudFall(false),
+            MudFall(true),
+            PotFall,
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Stone),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Bone),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Grass),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Netherite),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Debris),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Deepslate),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::GoldOre),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Glass),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Cinnabar),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Sulfur),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::ChiseledSoulshale),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::PackedIce),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::BlueIce),
+            ResourceFall(rustcraft_voxel::machines::ResourceSound::Snow),
             Button(true),
             Button(false),
             WoodPlate(true),
@@ -249,6 +323,9 @@ mod tests {
             CopperFall(rustcraft_voxel::CopperSound::Deepslate),
             CopperFall(rustcraft_voxel::CopperSound::Copper),
             CopperFall(rustcraft_voxel::CopperSound::Grate),
+            CopperFall(rustcraft_voxel::CopperSound::Bulb),
+            CopperBulb(true),
+            CopperBulb(false),
             CopperHinge {
                 hatch: true,
                 open: true,

@@ -45,6 +45,7 @@ pub(super) fn actors(
             view_yaw: 0.,
             encounter: &Default::default(),
             furnishings: &life.furnishings,
+            daylight: life.daylight(),
             tick: life.time,
             world: &stage.world,
         },
@@ -197,7 +198,7 @@ fn inventory(stage: &mut Stage, name: &str, full: bool) -> Result<()> {
     {
         let stack = entry.stack;
         let key = format!("{name}-{}-{}", stack.id, stack.meta);
-        if full && stack.id >= 256 {
+        if full && item_art::sprite_item(stack.id) {
             let [x, y] = item_art::sprite_origin(stack);
             let icon = image::imageops::crop_imm(item_art::sprite_sheet(), x, y, 16, 16).to_image();
             assert!(icon.pixels().filter(|p| p[3] > 0).count() >= 16, "{key}");
@@ -493,6 +494,94 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
                 assert!(changed(smoke.as_ref().unwrap(), &frame) > 100);
             }
             pigs.tick(&mut world, &[aim.feet]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn meadow_cutouts_leave_daylight_between_the_stems() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let mut life = Life::default();
+    life.time = 6000;
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        let mut draw = |block| {
+            stage.world.set(8, Y, 8, block);
+            mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+            actors(&mut stage, &life, None, 8.)
+        };
+        let ground = draw(Block::Air)?;
+        for block in [
+            Block::FireflyBush,
+            Block::CactusFlower,
+            Block::ShortDryGrass,
+        ] {
+            let plant = draw(block)?;
+            // At eight blocks each diagonal projects to a roughly 44 px
+            // square. A filled quad hides more than 1,800 ground pixels.
+            let painted = changed(&ground, &plant);
+            assert!(
+                (80..1650).contains(&painted),
+                "{look:?} {block:?}: {painted}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn fireflies_move_only_in_the_dark_in_both_packs() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    stage.world.set(8, Y, 8, Block::FireflyBush);
+    mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+    let mut life = Life::default();
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for start in [6000, 18000] {
+            // Hold terrain, light and camera fixed. The control omits only
+            // the source from the live world, keeping the GPU bush intact.
+            stage.gpu.actors.clear();
+            stage.world.set(8, Y, 8, Block::Air);
+            let mut controls = Vec::new();
+            for t in [start + 72, start + 80] {
+                life.time = t;
+                controls.push(actors(&mut stage, &life, None, 8.)?);
+            }
+            stage.world.set(8, Y, 8, Block::FireflyBush);
+            stage.gpu.actors.clear();
+            for t in (start..start + 72).step_by(8) {
+                life.time = t;
+                actors(&mut stage, &life, None, 8.)?;
+            }
+            let mut masks = Vec::new();
+            for (time, control) in [start + 72, start + 80].into_iter().zip(controls) {
+                life.time = time;
+                let active = actors(&mut stage, &life, None, 8.)?;
+                let mask: Vec<_> = active
+                    .pixels()
+                    .zip(control.pixels())
+                    .enumerate()
+                    .filter_map(|(i, (a, b))| (a != b && a[0] > 180 && a[1] > a[2]).then_some(i))
+                    .collect();
+                eprintln!("{look:?} {time} firefly pixels {}", mask.len());
+                if start == 6000 {
+                    assert_eq!(changed(&active, &control), 0);
+                } else {
+                    assert!(mask.len() >= 8);
+                }
+                masks.push(mask);
+                for (name, frame) in [("control", &control), ("active", &active)] {
+                    capture(&format!("Fireflies-{look:?}-{time}-{name}"), frame)?;
+                }
+            }
+            if start == 18000 {
+                assert_ne!(masks[0], masks[1]);
+            }
         }
     }
     Ok(())

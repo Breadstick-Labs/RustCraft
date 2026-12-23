@@ -1,5 +1,5 @@
 //! Camera-facing particles shared by gameplay and decorative vegetation.
-use super::{ActorFrame, Vertex};
+use super::{ActorFrame, Vertex, fireflies::Swarm};
 use glam::Vec3;
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World};
 use std::f32::consts::TAU;
@@ -10,7 +10,16 @@ pub(super) struct Dust<'a> {
     pub(super) tick: u64,
     pub(super) left: usize,
 }
-impl Dust<'_> {
+impl<'a> Dust<'a> {
+    pub(super) fn new(vertices: &'a mut Vec<Vertex>, frame: &ActorFrame<'_>) -> Self {
+        Self {
+            vertices,
+            eye: Vec3::from(frame.listener) + Vec3::Y * 1.62,
+            tick: frame.tick,
+            left: 4096,
+        }
+    }
+
     pub(super) fn mote(&mut self, position: Vec3, size: f32, rgb: [u8; 3], light: f32) {
         if self.left == 0 {
             return;
@@ -37,7 +46,7 @@ impl Dust<'_> {
             self.vertices.push(Vertex {
                 pos: (position + offset).into(),
                 color,
-                tile: 510 | (511 << 9),
+                tile: 510 | crate::terrain::BRIGHT,
             });
         }
         self.left -= 1;
@@ -110,17 +119,13 @@ impl Dust<'_> {
     }
 }
 
-pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
-    let mut dust = Dust {
-        vertices: mesh,
-        eye: Vec3::from(frame.listener) + Vec3::Y * 1.62,
-        tick: frame.tick,
-        left: 4096,
-    };
+pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swarm) {
+    let mut dust = Dust::new(mesh, frame);
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
     dust.blossoms(frame.world);
     super::bees::append(&mut dust, frame);
+    swarm.draw(&mut dust);
 }
 
 #[test]

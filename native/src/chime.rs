@@ -133,6 +133,28 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
                     + fourth * (bell * 4.).sin();
                 ((bell.sin() + upper * (-4. * t).exp()) * 0.69, fade)
             }
+            Instrument::Chime => {
+                // A suspended crystal rings two octaves above the harp.
+                // Its high overtones fade faster than the fundamental.
+                let bell = phase * 4.;
+                let ring = 0.22 * (bell * 2.).sin() + 0.12 * (bell * 3.).sin();
+                ((bell.sin() + ring * (-14. * t).exp()) * 0.72, 7.)
+            }
+            Instrument::Xylophone => {
+                // The struck bar sounds two octaves high. At the top of
+                // the scale its fourth partial is already near Nyquist.
+                let bar = phase * 4.;
+                let tap = (bar * 4.).sin() * 0.20 * (-52. * t).exp();
+                ((bar.sin() + tap) * 0.82, 16.)
+            }
+            Instrument::Banjo => {
+                // A taut membrane sharpens the attack of a picked string.
+                // The upper partials die away before the string itself.
+                let pick = 0.44 * (phase * 2.).sin()
+                    + 0.23 * (phase * 3.).sin()
+                    + 0.15 * (phase * 5.).sin();
+                ((phase.sin() + pick * (-26. * t).exp()) * 0.72, 11.)
+            }
             Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
             Instrument::Bass => (
                 ((phase * 0.25).sin() + 0.25 * (phase * 0.5).sin()) * 0.8,
@@ -171,7 +193,17 @@ mod tests {
             .filter(|(_, s)| s[0] <= 0. && s[1] > 0.)
             .map(|(i, s)| i as f32 - s[0] / (s[1] - s[0]))
             .collect();
-        (crossings.len() - 1) as f32 * RATE as f32 / (crossings.last().unwrap() - crossings[0])
+        // Fit all upward crossings. At F#7 there are only eight samples
+        // per period and interpolating just two endpoints biases the pitch.
+        let center = (crossings.len() - 1) as f64 / 2.;
+        let mut sum = 0.;
+        let mut norm = 0.;
+        for (i, x) in crossings.iter().enumerate() {
+            let n = i as f64 - center;
+            sum += n * f64::from(*x);
+            norm += n * n;
+        }
+        (RATE as f64 * norm / sum) as f32
     }
 
     #[test]
@@ -190,6 +222,9 @@ mod tests {
             ExposedTrumpet,
             WeatheredTrumpet,
             OxidizedTrumpet,
+            Xylophone,
+            Banjo,
+            Chime,
         ] {
             let base = render(&[(tone(instrument, 0), 1.)], 1.);
             assert!(voices.iter().all(|v| *v != base));
@@ -206,16 +241,23 @@ mod tests {
                         .zip(&full)
                         .all(|(a, b)| *a == b * 0.5)
                 );
-                if matches!(instrument, Harp | Bass | Bit | Guitar)
-                    || instrument.trumpet().is_some()
+                if matches!(
+                    instrument,
+                    Harp | Bass | Bit | Guitar | Xylophone | Banjo | Chime
+                ) || instrument.trumpet().is_some()
                 {
                     let root = match instrument {
                         Guitar | WeatheredTrumpet | OxidizedTrumpet => 92.4986,
                         Bass => 46.2493,
+                        Xylophone | Chime => 739.9888,
                         _ => 184.9972,
                     };
                     let expected = root * 2_f32.powf(pitch as f32 / 12.);
-                    assert!((measured_hz(&full) - expected).abs() < 0.01);
+                    let measured = measured_hz(&full);
+                    assert!(
+                        (measured - expected).abs() < 0.01,
+                        "{instrument:?} {pitch} {measured} vs {expected}"
+                    );
                 } else {
                     assert_eq!(full, base);
                 }

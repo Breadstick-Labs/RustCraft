@@ -8,6 +8,7 @@ mod copper;
 mod eggs;
 mod elixirs;
 pub(crate) use elixirs::{pigment, solution};
+mod chorus;
 mod fittings;
 mod food;
 mod gear;
@@ -18,6 +19,9 @@ mod keepsakes;
 mod lush;
 mod materials;
 mod powders;
+mod prism;
+mod resources;
+mod scrap;
 
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
@@ -44,6 +48,12 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         560 => 288,
         602 => 736,
         621..=643 => 918 + u32::from(s.id - 621),
+        249 => 955,
+        656 => 941,
+        644..=646 => 942 + u32::from(s.id - 644),
+        647 => 949,
+        648..=652 => 950 + u32::from(s.id - 648),
+        254 if s.meta < 8 => 945 + s.meta as u32 % 4,
         620 => 917, // The honey bottle follows the bee egg.
         603..=606 => 784 + u32::from(s.id - 603),
         228 if s.meta < 8 => 788 + s.meta as u32 % 4,
@@ -86,7 +96,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
             match def.id {
                 351 | 355 => (0..16).for_each(paint),
                 215 | 217 => (0..10).for_each(paint),
-                228 => (0..4).for_each(paint),
+                228 | 254 => (0..4).for_each(paint),
                 323 | 324 | 600 => (0..rustcraft_voxel::wood::ALL.len() as u64).for_each(paint),
                 373 => {
                     use rustcraft_survival::alchemy::{Delivery, Formula};
@@ -455,12 +465,14 @@ fn draw(c: &mut Sprite, s: Stack) {
         323 if s.meta == 0 => fittings::sign(c),
         323 | 600 => inscriptions::board(c, s),
         214 => inscriptions::chain(c),
+        254 => copper::chain(c, s.meta as usize % 4),
         452 => inscriptions::nugget(c),
         601 => inscriptions::ink(c),
         603..=606 => copper::draw(c, id),
         228 => copper::door(c, s.meta as usize % 4),
         203 => fittings::bamboo(c),
         210 => hopper::draw(c),
+        249 => fittings::flower_pot(c),
         215 | 217 if s.meta < 10 => {
             let meta = s.meta as u8;
             let rows = crate::textures::reef::shape(meta, id == 217);
@@ -473,7 +485,7 @@ fn draw(c: &mut Sprite, s: Stack) {
             rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),
         ),
         330 => fittings::iron_door(c),
-        325..=327 | 335 => fittings::bucket(c, id),
+        325..=327 | 335 | 652 => fittings::bucket(c, id),
         328 | 342 | 343 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
@@ -490,6 +502,10 @@ fn draw(c: &mut Sprite, s: Stack) {
                 crate::item_art::chest_wood(id - 10),
             );
         }
+        644..=646 | 656 => resources::draw(c, id),
+        647 => scrap::draw(c),
+        648 | 649 => prism::draw(c, id),
+        650 | 651 => chorus::draw(c, id),
         642 => {
             c.rect([2., 6.], [7., 14.], [130, 73, 34]);
             c.line([5., 9.], [11., 4.], 2., [179, 175, 171]);

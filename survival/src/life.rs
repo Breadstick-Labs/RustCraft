@@ -32,6 +32,7 @@ pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
 mod fieldcraft;
+mod flowers;
 mod food;
 mod hoppers;
 mod inscriptions;
@@ -326,10 +327,14 @@ impl Entity {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
+    flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
     apiary: apiary::Apiary,
     #[serde(skip)]
     occupied: Option<std::collections::BTreeSet<Cell>>,
+    #[serde(skip)]
+    straw_beds: std::collections::BTreeMap<Cell, rest::StrawRest>,
     // Active bodies in this dimension, refreshed before growth and after pushes.
     #[serde(skip)]
     growth_players: Vec<Point>,
@@ -624,6 +629,10 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        // Rebuilding a bed before its sleeper wakes must not consume the replacement.
+        if b.is_straw_bed() && b.is_bed_head() {
+            self.straw_beds.remove(&p);
+        }
         if old.launch_id() != b.launch_id() {
             self.split_chest(w, p, old);
         }
@@ -707,7 +716,11 @@ impl Life {
             self.machines.neighbor_change(p);
         }
         for p in self.machines.take_changes() {
-            self.environment.wake(self.time, p);
+            // Wire and hook poses change neither support nor fluid access.
+            // Publish them without scheduling distant terrain for generation.
+            if !self.machines.is_tripwire(p) {
+                self.environment.wake(self.time, p);
+            }
             changed.push(p);
         }
         changed.sort_unstable();
@@ -944,6 +957,12 @@ impl Life {
         actor.gear.stand = None;
         actor.reset_mining();
         actor.break_delay = 0;
+        // Combat can close the interaction without a mutable world.
+        if let Activity::Resting { head, .. } = actor.interaction.activity
+            && let Some(rest) = self.straw_beds.get_mut(&head)
+        {
+            rest.abandoned = true;
+        }
         actor.interaction = Interaction::default();
         actor.wake_position = None;
         actor.placing = None;
@@ -970,7 +989,7 @@ impl Life {
         let observers: Vec<_> = players
             .iter()
             .copied()
-            .inspect(|&feet| self.step_on_ore(w, feet))
+            .inspect(|&feet| self.environment.step_on_ore(w, self.time, feet))
             .map(wildlife::Observer::at)
             .collect();
         self.step_world(w, players, &observers);
@@ -991,7 +1010,7 @@ impl Life {
                     && player.grounded()
                     && !player.sneaking
                 {
-                    self.step_on_ore(w, player.feet);
+                    self.environment.step_on_ore(w, self.time, player.feet);
                 }
                 wildlife::Observer::new(actor, player)
             })
@@ -1005,6 +1024,7 @@ impl Life {
     }
 
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
+        self.clear_abandoned_beds(w);
         // A hand-operated door may have opened after the last machine step.
         self.release_mounts(w);
         self.time = self.time.wrapping_add(1);
@@ -1154,6 +1174,7 @@ impl Life {
                 if self.torches.contains(&p) && at(w, p).circuit_id() != 50 {
                     self.torches.remove(&p);
                 }
+                self.machines.check_tripwire(p);
                 self.release_signs(w, p, false);
                 for q in self.machines.mounted_controls(w, p) {
                     let part = at(w, q);
@@ -1175,13 +1196,13 @@ impl Life {
         for (p, stack) in std::mem::take(&mut self.environment.detached) {
             // Older saves can have a pickup pending at an already rebuilt
             // cell. Keep the new orientation, timer, contents and light.
-            if matches!(stack.id, 50 | 223) && at(w, p).circuit_id() != 50 {
+            if matches!(stack.id, 50 | 223 | 4176) && at(w, p).circuit_id() != 50 {
                 self.torches.remove(&p);
             }
             if matches!(
                 stack.id,
                 27 | 28 | 69 | 70 | 72 | 76 | 77 | 96 | 178 | 179 | 206
-                    ..=208 | 211 | 228 | 229 | 324 | 330 | 331 | 356
+                    ..=208 | 211 | 228 | 229 | 287 | 324 | 330 | 331 | 356 | 642
             ) && matches!(at(w, p).launch_id(), 0 | 8..=11)
             {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
@@ -1273,6 +1294,7 @@ impl Life {
             self.tick_contacts(w, a, feet, descending, motion, player);
         }
         if a.vitals.health == 0 {
+            self.leave_bed(w, a);
             self.drop_on_death(a, feet);
         } else {
             self.collect_drops(a, feet);
@@ -1682,13 +1704,29 @@ impl Life {
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
-        if active
-            && !a.item_set.supports_apiary()
+        let targeting = active
             && (mining
                 || matches!(
                     cmd,
                     Some(Command::Use | Command::RepeatUse | Command::PickBlock | Command::Attack)
-                ))
+                ));
+        // A projected block can respond to a familiar tool or yield
+        // familiar drops. Keep the original read-only for older clients.
+        if targeting
+            && a.item_set != crate::ItemSet::Current
+            && aim.hit.is_some_and(|(p, _)| {
+                let b = at(w, p);
+                b.is_flower_pot()
+                    || b.is_copper_chain()
+                    || b.launch_id() >= crate::placement::FIRST_EXTENDED_BLOCK
+            })
+        {
+            a.reset_mining();
+            a.placing = None;
+            return Outcome::default();
+        }
+        if targeting
+            && !a.item_set.supports_apiary()
             && let Some(i) = self.animal_target(w, aim, player)
             && matches!(
                 self.entities[i].body,
@@ -1788,7 +1826,7 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && let Some(index) = self.animal_target(w, aim, player)
         {
-            if self.capture_fish(a, aim.slot, index) {
+            if self.golden_dandelion(a, aim.slot, index) || self.capture_fish(a, aim.slot, index) {
                 return Outcome::default();
             }
             if let Some(out) = self.horse_use(w, a, aim, index, player) {
@@ -1817,6 +1855,26 @@ impl Life {
             && matches!(cmd, Some(Command::Use))
             && !self.arrivals.contains_key(&a.owner)
             && let Some(out) = self.vehicle_use(w, a, aim, player)
+        {
+            return out;
+        }
+        // Touching the face lights it even when a held item handles Use
+        // or placement continues onto a different block. Leave the item action intact.
+        if active
+            && using
+            && let Some((target, _)) = aim.hit
+            && let Some(lit) = at(w, target).light_redstone_ore()
+            && self.animal_target(w, aim, player).is_none()
+        {
+            self.environment.set(w, self.time, target, lit);
+        }
+        // Sneaking with an item gives that item priority over the pot.
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && !(original.is_some() && player.is_some_and(|p| p.sneaking))
+            && let Some((target, _)) = aim.hit
+            && dist(aim.feet, center(target)) <= 36.
+            && let Some(out) = self.use_flower_pot(w, a, aim, target)
         {
             return out;
         }
@@ -2007,9 +2065,16 @@ impl Life {
                 && (attack || a.mining_cell() != Some(p))
                 && a.break_delay == 0
                 && a.mode != crate::progress::Mode::Creative
-                && at(w, p) == Block::NoteBlock
             {
-                self.play_note(w, p, self.machines.note_pitch(p));
+                let block = at(w, p);
+                if block == Block::NoteBlock {
+                    self.play_note(w, p, self.machines.note_pitch(p));
+                } else if attack
+                    && !mining
+                    && let Some(lit) = block.light_redstone_ore()
+                {
+                    self.environment.set(w, self.time, p, lit);
+                }
             }
         }
         if mining && a.break_delay == 0 && matches!(a.station, Station::Closed) {

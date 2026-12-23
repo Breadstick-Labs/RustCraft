@@ -1,4 +1,4 @@
-//! Keep the boat on the visible waterline. Check the deck and rider
+//! Follow a waterline or an ice track. Check the deck and rider
 //! together so a safe launch cannot later slip under a low bridge.
 use super::*;
 use crate::player::{block_shape, standing_on};
@@ -7,8 +7,19 @@ use glam::{IVec3, Vec3};
 const HALF_WIDTH: f32 = 0.43;
 const SEAT: f32 = 0.45;
 
+/// Ordinary ice can extend a run, but only a permanent ice track
+/// or open water accepts a fresh launch.
+pub fn boat_surface(b: Block) -> bool {
+    b.is_water() || matches!(b, Block::PackedIce | Block::BlueIce)
+}
+
 pub fn boat_position(w: &mut World, [x, y, z]: Cell) -> Point {
-    waterline(w, [x as f32 + 0.5, y as f32, z as f32 + 0.5])
+    let p = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+    if w.get(x, y, z).ice_friction().is_some() {
+        [p[0], p[1] + 1., p[2]]
+    } else {
+        waterline(w, p)
+    }
 }
 
 fn waterline(w: &mut World, p: Point) -> Point {
@@ -27,7 +38,8 @@ pub(super) fn close(a: Point, b: Point) -> bool {
 /// a wall or a blocked bridge must remain in place.
 pub(super) fn room(w: &mut World, at: Point, moving: bool) -> Option<Vec<Cell>> {
     let [cx, cy, cz] = cell(at);
-    if !w.get(cx, cy, cz).is_water() || w.get(cx, cy + 1, cz).is_water() {
+    let on_track = at[1] == cy as f32 && w.get(cx, cy - 1, cz).ice_friction().is_some();
+    if (!on_track && !w.get(cx, cy, cz).is_water()) || w.get(cx, cy + 1, cz).is_water() {
         return None;
     }
     let low = Vec3::from(at) - Vec3::new(HALF_WIDTH, 0., HALF_WIDTH);
@@ -49,6 +61,11 @@ pub(super) fn room(w: &mut World, at: Point, moving: bool) -> Option<Vec<Cell>> 
                     | Block::EndPortal => return None,
                     Block::LilyPad if moving && y == cy + 1 && w.get(x, cy, z).is_water() => {
                         pads.push([x, y, z]);
+                        continue;
+                    }
+                    // A hull straddling a full channel and an ice track sits
+                    // just below the ice lip until its center crosses.
+                    _ if y == cy && at[1] >= cy as f32 + 0.75 && block.ice_friction().is_some() => {
                         continue;
                     }
                     _ if block.is_water() && y <= cy + 1 => continue,
@@ -138,8 +155,49 @@ impl Vehicle {
         &mut self,
         w: &mut World,
         boats: &mut [(u64, Point)],
+        rowing: bool,
         mut uproot: impl FnMut(&mut World, Cell),
     ) {
+        let [x, y, z] = cell(self.view.at);
+        if self.view.at[1] == y as f32
+            && let Some(friction) = w.get(x, y - 1, z).ice_friction()
+        {
+            // At 20 Hz a 0.04 impulse balances drag at 40 or 72.73 m/s.
+            // Sweep in increments shorter than a hull radius, checking even
+            // a one-cell gap, another boat or a low ceiling along the run.
+            let speed =
+                (self.speed + if rowing { 0.04 } else { 0. }).clamp(0., 0.04 / (1. - friction));
+            let steps = (speed / 0.34).ceil() as usize;
+            for _ in 0..steps {
+                let at = self.view.at;
+                let next = [
+                    at[0] + self.dir[0] * speed / steps as f32,
+                    at[1],
+                    at[2] + self.dir[1] * speed / steps as f32,
+                ];
+                let [nx, ny, nz] = cell(next);
+                let floor = w.get(nx, ny - 1, nz);
+                if floor.ice_friction().is_none() && !floor.is_water() {
+                    self.speed = 0.;
+                    return;
+                }
+                let dest = if floor.is_water() {
+                    waterline(w, [next[0], next[1] - 1., next[2]])
+                } else {
+                    next
+                };
+                if !self.move_boat(w, boats, dest, &mut uproot) {
+                    return;
+                }
+                if floor.is_water() {
+                    self.speed = speed.min(0.34) * 0.975;
+                    return;
+                }
+            }
+            self.speed = speed * friction;
+            return;
+        }
+        self.speed = (self.speed + if rowing { 0.018 } else { 0. }).min(0.34);
         let at = self.view.at;
         let flow = w.water_current(at, 0.).unwrap_or_default();
         let next = [
@@ -148,6 +206,10 @@ impl Vehicle {
             at[2] + self.dir[1] * self.speed + flow[2] * 0.07,
         ];
         let [x, y, z] = cell(next);
+        if at[1] >= y as f32 + 0.75 && w.get(x, y, z).ice_friction().is_some() {
+            self.move_boat(w, boats, [next[0], y as f32 + 1., next[2]], &mut uproot);
+            return;
+        }
         let Some(mut level) = (y - 1..=y + 1).rev().find(|&h| w.get(x, h, z).is_water()) else {
             self.speed = 0.;
             return;
@@ -160,28 +222,117 @@ impl Vehicle {
             }
         }
         let dest = waterline(w, [next[0], level as f32, next[2]]);
-        if dest == at {
+        if dest == at || self.move_boat(w, boats, dest, &mut uproot) {
             self.speed *= 0.975;
-            return;
         }
+    }
+
+    fn move_boat(
+        &mut self,
+        w: &mut World,
+        boats: &mut [(u64, Point)],
+        dest: Point,
+        uproot: &mut impl FnMut(&mut World, Cell),
+    ) -> bool {
+        let at = self.view.at;
         if boats
             .iter()
             .any(|&(id, p)| id != self.view.id && close(dest, p) && d2(dest, p) <= d2(at, p))
         {
             self.speed = 0.;
-            return;
+            return false;
         }
-        let Some(pads) = room(w, dest, next != at) else {
+        let Some(pads) = room(w, dest, dest[0] != at[0] || dest[2] != at[2]) else {
             self.speed = 0.;
-            return;
+            return false;
         };
         for p in pads {
             uproot(w, p);
         }
         self.view.at = dest;
-        self.speed *= 0.975;
         if let Some((_, p)) = boats.iter_mut().find(|(id, _)| *id == self.view.id) {
             *p = dest;
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frost_tracks_connect_to_open_water() {
+        let mut w = World::new(71);
+        let mut fleet = Fleet::default();
+        let mut machines = Machines::default();
+        let forward = [1., 0., 0.];
+        for x in 0..=15 {
+            for z in -1..=1 {
+                w.set(
+                    x,
+                    115,
+                    z,
+                    match x {
+                        4 => Block::PackedIce,
+                        5 => Block::Ice,
+                        6 => Block::BlueIce,
+                        _ => Block::Water,
+                    },
+                );
+            }
+        }
+        let id = fleet
+            .launch(&mut w, VehicleKind::Boat, [1, 115, 0], forward)
+            .unwrap();
+        let (ticket, _) = fleet.board_boat(&mut w, id, 0).unwrap();
+        for i in 0..30 {
+            let start = fleet.crafts[0].view.at;
+            fleet.steer(ticket, forward, true, i).unwrap();
+            fleet.tick(&mut w, &mut machines, &[start], i);
+            let [x, y, _] = fleet.crafts[0].view.at;
+            assert_eq!(y == 116., (4. ..7.).contains(&x));
+        }
+        assert!(fleet.crafts[0].view.at[0] > 8.);
+    }
+
+    #[test]
+    fn frost_tracks_reach_cruising_speed_and_cannot_skip_a_low_bridge() {
+        let mut w = World::new(71);
+        let forward = [1., 0., 0.];
+        let mut machines = Machines::default();
+        for (floor, speed) in [(Block::PackedIce, 2.), (Block::BlueIce, 40. / 11.)] {
+            let mut fleet = Fleet::default();
+            for x in 0..=15 {
+                w.set(x, 115, 0, floor);
+            }
+            w.set(7, 117, 0, Block::Air);
+            let id = fleet
+                .launch(&mut w, VehicleKind::Boat, [1, 115, 0], forward)
+                .unwrap();
+            let (ticket, _) = fleet.board_boat(&mut w, id, 0).unwrap();
+            for i in 0..700 {
+                let start = fleet.crafts[0].view.at;
+                fleet.steer(ticket, forward, true, i).unwrap();
+                fleet.tick(&mut w, &mut machines, &[start], i);
+                let boat = &mut fleet.crafts[0];
+                if i == 699 {
+                    assert!((boat.view.at[0] - start[0] - speed).abs() < 0.005);
+                }
+                boat.view.at[0] = 1.5;
+            }
+            w.set(7, 117, 0, Block::Stone);
+            for i in 700..710 {
+                let start = fleet.crafts[0].view.at;
+                fleet.steer(ticket, forward, true, i).unwrap();
+                fleet.tick(&mut w, &mut machines, &[start], i);
+            }
+            assert!((6.0..6.58).contains(&fleet.crafts[0].view.at[0]));
+            assert_eq!(fleet.crafts[0].speed, 0.);
+            assert_eq!(
+                fleet.launch(&mut w, VehicleKind::Boat, [7, 115, 0], forward),
+                None
+            );
         }
     }
 }

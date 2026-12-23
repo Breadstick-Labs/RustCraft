@@ -1,6 +1,7 @@
 use crate::{
     item,
     life::horses::{Armor, TackSlot},
+    placement::FIRST_EXTENDED_BLOCK,
 };
 use serde::{Deserialize, Serialize};
 
@@ -123,7 +124,7 @@ impl<'de> Deserialize<'de> for Stack {
             return Err(D::Error::custom("Invalid horse item"));
         }
         if (matches!(meta, Data::Material(_)) && !stack.guarded_material())
-            || (human && stack.guarded_material() && !stack.valid())
+            || ((human && stack.guarded_material() || stack.current_material()) && !stack.valid())
         {
             return Err(D::Error::custom("Invalid material stack"));
         }
@@ -143,7 +144,8 @@ impl<'de> Deserialize<'de> for Stack {
 
 /// Item support negotiated at login. The value belongs to a connection,
 /// so solo players and restored accounts always start with the full set.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Declaration order follows the cumulative graphical item sets, oldest first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ItemSet {
     Original,
     Emeralds,
@@ -164,184 +166,66 @@ pub enum ItemSet {
     GlowSquid,
     Coral,
     Copper,
+    Chest,
     #[default]
     Current,
 }
 
 impl ItemSet {
     pub fn supports_horses(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-                | Self::Stillroom
-                | Self::Joinery
-                | Self::Elixirs
-                | Self::Quarry
-                | Self::Timber
-                | Self::Fish
-                | Self::Walls
-                | Self::Cutters
-                | Self::Horses
-        )
+        self >= Self::Horses
     }
 
     pub fn supports_gardens(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-        )
+        self >= Self::Garden
     }
 
     pub fn supports_hoppers(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-        )
+        self >= Self::Hoppers
     }
 
     pub fn supports_stands(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-                | Self::Stillroom
-        )
+        self >= Self::Stillroom
     }
 
     pub fn supports_elixirs(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-                | Self::Stillroom
-                | Self::Joinery
-                | Self::Elixirs
-        )
+        self >= Self::Elixirs
     }
 
     pub fn supports_fish(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-                | Self::Stillroom
-                | Self::Joinery
-                | Self::Elixirs
-                | Self::Quarry
-                | Self::Timber
-                | Self::Fish
-        )
+        self >= Self::Fish
     }
 
     pub fn supports_timber(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-                | Self::Stillroom
-                | Self::Joinery
-                | Self::Elixirs
-                | Self::Quarry
-                | Self::Timber
-        )
+        self >= Self::Timber
     }
 
     pub fn supports_joinery(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-                | Self::Stillroom
-                | Self::Joinery
-        )
+        self >= Self::Joinery
     }
 
     pub fn supports_glow_squid(self) -> bool {
-        matches!(
-            self,
-            Self::Current | Self::Coral | Self::Copper | Self::GlowSquid
-        )
+        self >= Self::GlowSquid
     }
 
     pub fn supports_corals(self) -> bool {
-        matches!(self, Self::Coral | Self::Copper | Self::Current)
+        self >= Self::Coral
     }
 
     pub fn supports_switches(self) -> bool {
-        matches!(
-            self,
-            Self::Current
-                | Self::Coral
-                | Self::Copper
-                | Self::GlowSquid
-                | Self::Inscriptions
-                | Self::Hoppers
-                | Self::Garden
-                | Self::Switches
-        )
+        self >= Self::Switches
     }
 
     pub fn supports_inscriptions(self) -> bool {
-        matches!(
-            self,
-            Self::Current | Self::Coral | Self::Copper | Self::GlowSquid | Self::Inscriptions
-        )
+        self >= Self::Inscriptions
     }
 
     pub fn supports_copper(self) -> bool {
-        matches!(self, Self::Current | Self::Copper)
+        self >= Self::Copper
     }
 
     pub fn supports_apiary(self) -> bool {
-        self == Self::Current
+        self >= Self::Chest
     }
 
     /// Earlier visitors can move single oak doors and signs in old worlds.
@@ -366,7 +250,10 @@ impl ItemSet {
     }
     pub fn allows(self, stack: Stack) -> bool {
         match self {
+            _ if stack.current_material() => self == Self::Current && stack.valid(),
             Self::Current => true,
+            _ if stack.requires_block_palette() => false,
+            Self::Chest => true,
             // Chest variants, boats and tripwire hooks were added after Copper.
             _ if stack.apiary_item() || matches!(stack.id, 95 | 239..=241 | 621..=643) => false,
             Self::Copper => true,
@@ -459,6 +346,20 @@ impl Stack {
         matches!(self.id, 182..=201)
     }
 
+    /// The sparse block bank follows all historical tools, ingredients and discs.
+    pub const fn extended_block(self) -> bool {
+        self.id >= FIRST_EXTENDED_BLOCK && crate::placement::is_block_id(self.id)
+    }
+
+    // The new ingredients share the sparse block bank's save and item-set guards.
+    const fn current_material(self) -> bool {
+        matches!(self.id, 644..=652 | 656 | FIRST_EXTENDED_BLOCK..)
+    }
+
+    pub const fn requires_block_palette(self) -> bool {
+        matches!(self.id, 242..=246 | 249 | 250 | 254) || self.current_material()
+    }
+
     pub const fn apiary_item(self) -> bool {
         matches!(self.id, 236..=238 | 620) || self.id == 383 && self.meta == 127
     }
@@ -517,6 +418,7 @@ impl Stack {
             || self.is_coral()
             || self.copper_item()
             || self.apiary_item()
+            || self.requires_block_palette()
     }
 
     /// Guard these item identities in dispenser storage as well as ordinary slots.
@@ -577,6 +479,7 @@ impl Stack {
     pub fn fuel_ticks(self) -> u16 {
         match (self.id, self.meta) {
             (44, 2) => 150,
+            (FIRST_EXTENDED_BLOCK.., _) if !self.valid() => 0,
             // Species can disallow burning. Each item definition supplies the duration.
             (
                 5 | 17 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=206 | 323 | 324 | 600,
@@ -611,10 +514,16 @@ impl Stack {
                 | 95
                 | 239
                 | 240
-                | 621..=642
+                | 242..=246
+                | 249
+                | 621..=652
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
+                FIRST_EXTENDED_BLOCK.. => {
+                    self.extended_block()
+                        && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()
+                }
                 _ => true,
             }
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
@@ -631,7 +540,7 @@ impl Stack {
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
             ) || crate::fish::Fish::release(self, 0).is_some())
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=229 | 241 | 323 | 324 | 600)
+            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=229 | 241 | 250 | 254 | 323 | 324 | 600)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

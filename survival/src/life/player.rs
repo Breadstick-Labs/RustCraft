@@ -2,6 +2,7 @@
 use super::{
     Body, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, cell, dist,
 };
+use rustcraft_voxel::machines::ResourceSound;
 
 impl Life {
     pub(super) fn record_progress(&mut self, actor: &mut Explorer, feet: Point) {
@@ -69,6 +70,7 @@ impl Life {
                 .active(crate::alchemy::Effect::WaterBreathing)
                 .is_none();
         let before_air = actor.vitals.air;
+        let burning = actor.vitals.fire_ticks > 0;
         let fireproof = actor
             .gear
             .active(crate::alchemy::Effect::FireResistance)
@@ -84,12 +86,9 @@ impl Life {
             // Direct contact spends one measure if still burning on entry.
             // Rain on an earlier step can prevent that cost. Neither counts
             // as a swim, interrupts a fall or masks a direct heat source.
-            let immersed = body.cauldron_water > 0
-                && self.change(
-                    world,
-                    cell(feet),
-                    rustcraft_voxel::Block::cauldron(body.cauldron_water - 1),
-                );
+            let immersed = body
+                .quench(cell(feet))
+                .is_some_and(|(p, next)| self.change(world, p, next));
             if immersed
                 || self.environment.weather.precipitation(world, feet)
                     == Some(crate::environment::Precipitation::Rain)
@@ -115,6 +114,15 @@ impl Life {
                 actor.gear.reduce_damage(accepted, 1, contact)
             },
         );
+        if self.flowers.players.tick(
+            actor.owner,
+            self.time,
+            body.wither_rose,
+            self.rules.difficulty != Difficulty::Peaceful
+                || actor.mode == crate::progress::Mode::Hardcore,
+        ) {
+            actor.hurt(1, 0, false);
+        }
         let breath = actor.gear.armor_enchantment(5);
         if submerged
             && breath > 0
@@ -136,7 +144,12 @@ impl Life {
             .active(crate::alchemy::Effect::SlowFalling)
             .is_some();
         let jump = f32::from(actor.gear.jump_level());
-        self.tick_body_effects(actor, feet, body.lava || body.fire);
+        self.tick_body_effects(
+            actor,
+            feet,
+            body.lava || body.fire || burning,
+            body.powder_snow.is_some(),
+        );
         actor.gear.shell(head_wet);
         if world.generator().is_end()
             && feet[1] <= world.min_y() as f32 - 64.
@@ -145,7 +158,11 @@ impl Life {
             actor.vitals.hit(4);
         }
         let support = rustcraft_voxel::player::support(world, feet);
-        let soft = rustcraft_voxel::player::slime_surface(world, feet, support);
+        let soft = rustcraft_voxel::player::slime_surface(world, feet, support)
+            || support.is_some_and(|b| matches!(b.launch_id(), 171 | 188 | 189)) && {
+                let [x, y, z] = cell(feet);
+                world.get(x, y - 1, z) == rustcraft_voxel::Block::PowderSnow
+            };
         let landing = motion
             .touchdown
             .or_else(|| support.map(|b| (feet[1], b.launch_id() == 26)));
@@ -165,13 +182,19 @@ impl Life {
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
             let mut damage = (distance - 3. - jump).floor().max(0.) as u8;
-            let honey = if motion.touchdown.is_some() {
-                motion.honey_landing
+            let (honey, hay) = if motion.touchdown.is_some() {
+                (motion.honey_landing, motion.hay_landing)
             } else {
-                support == Some(rustcraft_voxel::Block::HoneyBlock)
+                (
+                    support == Some(rustcraft_voxel::Block::HoneyBlock),
+                    support.is_some_and(rustcraft_voxel::Block::is_hay_bale),
+                )
             };
             if honey {
                 damage = damage.div_ceil(5);
+            } else if hay {
+                // One point per five blocks beyond the safe distance.
+                damage /= 5;
             }
             if distance >= 1.
                 && !wet
@@ -187,7 +210,10 @@ impl Life {
                     if damage > 0 {
                         self.machines.garden_landing(self.time, at, material.sound);
                     }
-                } else {
+                } else if damage > 0
+                    || (!matches!(surface.launch_id(), 242..=246 | 249 | 254 | 4163..=4170)
+                        && ResourceSound::of(surface).is_none())
+                {
                     self.machines.landing(self.time, at, surface);
                 }
             }
@@ -231,6 +257,7 @@ impl Life {
     // Draining the actual slots also makes this safe on old death-screen
     // saves with unclaimed items, without guessing at past journal counts.
     fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
+        self.flowers.players.clear(actor.owner);
         self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {
             self.drop_stack(feet, s)
@@ -266,6 +293,8 @@ impl Life {
     ) -> Outcome {
         use crate::travel::{Dimension, Travel};
         let mut result = Outcome::default();
+        self.clear_abandoned_beds(world);
+        self.leave_bed(world, actor);
         actor.interaction = Default::default();
         if !matches!(command, Some(Command::Respawn))
             || actor.mode == crate::progress::Mode::Hardcore
@@ -354,19 +383,107 @@ fn wood_fall_uses_the_landed_material_once_even_on_a_multitick_descent() {
 }
 
 #[test]
-fn garden_landing_sounds_once_on_a_damaging_drop_onto_the_actual_surface() {
-    use rustcraft_voxel::{Block, GardenSound, machines::DeviceSound, player::Descent};
+fn landing_plays_each_surface_once_only_on_a_damaging_drop() {
+    use rustcraft_voxel::{Block::*, GardenSound, machines::DeviceSound::*, player::Descent};
     let mut w = World::new(31);
     for (b, top, sound) in [
-        (Block::RootedDirt, 116., GardenSound::RootedDirt),
-        (Block::MossBlock, 116., GardenSound::Moss),
-        (Block::BigDripleaf, 115.9375, GardenSound::BigDripleaf),
+        (RootedDirt, 116., GardenFall(GardenSound::RootedDirt)),
+        (MossBlock, 116., GardenFall(GardenSound::Moss)),
+        (BigDripleaf, 115.9375, GardenFall(GardenSound::BigDripleaf)),
+        (PackedMud, 116., MudFall(false)),
+        (MudBricks, 116., MudFall(true)),
+        (MudBrickSlab, 115.5, MudFall(true)),
+        (UpperMudBrickStairs, 116., MudFall(true)),
+        (MudBrickWall, 116.5, MudFall(true)),
+        (FlowerPot, 115.375, PotFall),
+        (PottedDandelion, 115.375, PotFall),
+        (CoalBlock, 116., ResourceFall(ResourceSound::Stone)),
+        (BoneBlock, 116., ResourceFall(ResourceSound::Bone)),
+        (BoneBlockX, 116., ResourceFall(ResourceSound::Bone)),
+        (BoneBlockZ, 116., ResourceFall(ResourceSound::Bone)),
+        (RawGoldBlock, 116., ResourceFall(ResourceSound::Stone)),
+        (RawIronBlock, 116., ResourceFall(ResourceSound::Stone)),
+        (NetheriteBlock, 116., ResourceFall(ResourceSound::Netherite)),
+        (AncientDebris, 116., ResourceFall(ResourceSound::Debris)),
+        (
+            DeepslateIronOre,
+            116.,
+            ResourceFall(ResourceSound::Deepslate),
+        ),
+        (
+            DeepslateGlowingOre,
+            116.,
+            ResourceFall(ResourceSound::Deepslate),
+        ),
+        (NetherGoldOre, 116., ResourceFall(ResourceSound::GoldOre)),
+        (Prismarine, 116., ResourceFall(ResourceSound::Stone)),
+        (PrismarineBricks, 116., ResourceFall(ResourceSound::Stone)),
+        (DarkPrismarine, 116., ResourceFall(ResourceSound::Stone)),
+        (SeaLantern, 116., ResourceFall(ResourceSound::Glass)),
+        (PurpurPillarX, 116., ResourceFall(ResourceSound::Stone)),
+        (UpperPurpurStairs, 116., ResourceFall(ResourceSound::Stone)),
+        (PurpurSlab, 115.5, ResourceFall(ResourceSound::Stone)),
+        (PetrifiedOakSlab, 115.5, ResourceFall(ResourceSound::Stone)),
+        (Cinnabar, 116., ResourceFall(ResourceSound::Cinnabar)),
+        (
+            PolishedCinnabarSlab,
+            115.5,
+            ResourceFall(ResourceSound::Cinnabar),
+        ),
+        (
+            CinnabarBrickWall,
+            116.5,
+            ResourceFall(ResourceSound::Cinnabar),
+        ),
+        (Sulfur, 116., ResourceFall(ResourceSound::Sulfur)),
+        (
+            UpperSulfurBrickStairs,
+            116.,
+            ResourceFall(ResourceSound::Sulfur),
+        ),
+        (
+            PolishedSulfurWall,
+            116.5,
+            ResourceFall(ResourceSound::Sulfur),
+        ),
+        (
+            ChiseledSoulshale,
+            116.,
+            ResourceFall(ResourceSound::ChiseledSoulshale),
+        ),
+        (
+            ChiseledPackedIce,
+            116.,
+            ResourceFall(ResourceSound::PackedIce),
+        ),
+        (
+            PackedIceBrickSlab,
+            115.5,
+            ResourceFall(ResourceSound::PackedIce),
+        ),
+        (PackedIce, 116., ResourceFall(ResourceSound::PackedIce)),
+        (BlueIce, 116., ResourceFall(ResourceSound::BlueIce)),
+        (SnowBricks, 116., ResourceFall(ResourceSound::Snow)),
+        (SnowBrickWall, 116.5, ResourceFall(ResourceSound::Snow)),
+        (DriedKelpBlock, 116., ResourceFall(ResourceSound::Grass)),
+        (HayBlock, 116., ResourceFall(ResourceSound::Grass)),
+        (HayBlockX, 116., ResourceFall(ResourceSound::Grass)),
+        (HayBlockZ, 116., ResourceFall(ResourceSound::Grass)),
+        (
+            LitPoweredWaxedWeatheredCopperBulb,
+            116.,
+            CopperFall(rustcraft_voxel::CopperSound::Bulb),
+        ),
+        (CopperChain, 116., ChainFall),
+        (ExposedCopperChainX, 115.625, ChainFall),
+        (WaxedOxidizedCopperChainZ, 115.625, ChainFall),
     ] {
         let feet = [15.5, top, -0.5];
         w.set(15, 115, -1, b);
-        w.set(15, 116, -1, Block::Air);
-        w.set(15, 117, -1, Block::Air);
-        for distance in [2., 4.] {
+        w.set(15, 116, -1, Air);
+        w.set(15, 117, -1, Air);
+        let damaging = if b.is_hay_bale() { 8. } else { 4. };
+        for distance in [2., damaging - 0.125, damaging] {
             let mut life = Life::default();
             let mut actor = Explorer {
                 last_height: Some(top + distance),
@@ -375,10 +492,12 @@ fn garden_landing_sounds_once_on_a_damaging_drop_onto_the_actual_surface() {
             life.tick_survival(&mut w, &mut actor, feet, Descent::default(), true);
             life.tick_survival(&mut w, &mut actor, feet, Descent::default(), false);
             let mut heard = life.machines.audible_devices(life.time, feet);
-            if distance == 4. {
-                let event = heard.next().unwrap();
+            if distance == damaging {
+                let event = heard
+                    .next()
+                    .unwrap_or_else(|| panic!("missing landing on {b:?}"));
                 assert_eq!(event.at, [15, 115, -1]);
-                assert_eq!(event.sound, DeviceSound::GardenFall(sound));
+                assert_eq!(event.sound, sound);
             }
             assert_eq!(heard.next(), None);
         }

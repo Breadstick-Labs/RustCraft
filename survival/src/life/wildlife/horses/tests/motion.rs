@@ -250,3 +250,53 @@ fn honey_cushions_a_mount_and_slows_its_next_stride() {
     h.drive(&mut w, &mut at, 50, 50, 1.);
     assert!(((at[2] - START[2]).abs() - 9.71325 * 0.4 / 20.).abs() < 0.0001);
 }
+
+#[test]
+fn hay_bale_cushions_a_mount_without_slowing_its_next_stride() {
+    let mut w = yard();
+    w.set(8, 109, 8, Block::HayBlockZ);
+    let mut h = mounted();
+    let mut at = START;
+    at[1] += 12.;
+    let mut damage = 0;
+    for t in 0..50 {
+        h.control(2, t, 0., Some(([0.; 2], false)));
+        let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+            panic!("unexpected dismount")
+        };
+        damage += fall;
+    }
+    assert_eq!(at, START);
+    assert_eq!(damage, 1);
+    h.control(2, 50, 0., Some(([0., 1.], false)));
+    h.drive(&mut w, &mut at, 50, 50, 1.);
+    assert!(((at[2] - START[2]).abs() - 9.71325 / 20.).abs() < 0.0001);
+}
+
+#[test]
+fn hay_bale_supports_the_whole_mount_at_a_ledge() {
+    let mut w = World::new(7);
+    // The horse reaches the ledge half a block beyond its center.
+    // A player at the same position would miss the ledge entirely.
+    for (ledge, center, expected) in [
+        (Block::Stone, Block::Air, 5),
+        (Block::HayBlockX, Block::Air, 1),
+        (Block::HayBlockX, Block::Stone, 5),
+        (Block::Stone, Block::HayBlock, 1),
+    ] {
+        w.set(8, 109, 8, ledge);
+        w.set(9, 109, 8, center);
+        let mut h = mounted();
+        let mut at = [9.5, 122., 8.5];
+        let mut damage = 0;
+        for t in 0..50 {
+            h.control(2, t, 0., Some(([0.; 2], false)));
+            let RideStep::Moving { fall, .. } = h.drive(&mut w, &mut at, t, t, 1.) else {
+                panic!("unexpected dismount")
+            };
+            damage += fall;
+        }
+        assert_eq!(at[1], 110.);
+        assert_eq!(damage, expected, "{ledge:?} {center:?}");
+    }
+}

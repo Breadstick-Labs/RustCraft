@@ -2,6 +2,37 @@
 //! features of their placed models.
 use super::*;
 
+pub(super) fn flower_pot(c: &mut Sprite) {
+    // A rolled lip and a dark, open well read even at hotbar scale.
+    c.stamp(
+        [2, 2],
+        &[
+            b"..45666543..",
+            b".5711000114.",
+            b"661222211135",
+            b"571112222145",
+            b"467766665543",
+            b"344555544332",
+            b".2133333221.",
+            b".3554444332.",
+            b".3454544322.",
+            b"..35444332..",
+            b"..34443322..",
+            b"..12222211..",
+        ],
+        &[
+            [53, 23, 22],
+            [84, 34, 28],
+            [119, 51, 37],
+            [149, 63, 44],
+            [178, 82, 53],
+            [205, 102, 68],
+            [228, 132, 89],
+            [248, 163, 113],
+        ],
+    );
+}
+
 pub(super) fn bed(c: &mut Sprite, meta: u64) {
     // Held items and drops use a 16px sprite. Keep the same angle as
     // the paired slot model and leave open space under the side rail.
@@ -396,7 +427,7 @@ pub(super) fn bucket(c: &mut Sprite, id: u16) {
         ],
     );
     // A low dark well, ripples, glowing seams and foam each have their own
-    // highlight pattern. The same steel rim surrounds all four surfaces.
+    // highlight pattern. Snow mounds above the steel rim.
     let (colors, surface) = match id {
         326 => (
             [[23, 90, 165], [41, 149, 218], [151, 226, 247]],
@@ -414,6 +445,15 @@ pub(super) fn bucket(c: &mut Sprite, id: u16) {
                 b".1211001210.",
                 b"110122211100",
                 b".0011101210.",
+            ],
+        ),
+        652 => (
+            [[136, 180, 212], [206, 231, 248], [251, 255, 255]],
+            [
+                b"..02222211..",
+                b".1222111220.",
+                b"221112221110",
+                b".1100111000.",
             ],
         ),
         335 => (
@@ -436,6 +476,10 @@ pub(super) fn bucket(c: &mut Sprite, id: u16) {
         ),
     };
     c.stamp([2, 3], &surface, &colors);
+    if id == 652 {
+        c.stamp([4, 1], &[b"...22...", b".222221.", b"21122110"], &colors);
+        c.stamp([9, 7], &[b"12221", b".10.0", b".1..."], &colors);
+    }
 }
 
 pub(super) fn cart(c: &mut Sprite, id: u16) {

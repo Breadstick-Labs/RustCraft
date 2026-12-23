@@ -61,7 +61,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
     use crate::{CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL, wire::item_set};
     assert_eq!(FISH_PROTOCOL, WALL_PROTOCOL | (1 << 21));
     for (wire, set) in [
-        (APIARY_PROTOCOL, ItemSet::Current),
+        (APIARY_PROTOCOL, ItemSet::Chest),
         (COPPER_PROTOCOL, ItemSet::Copper),
         (CORAL_PROTOCOL, ItemSet::Coral),
         (GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
@@ -332,6 +332,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                         | ItemSet::GlowSquid
                         | ItemSet::Coral
                         | ItemSet::Copper
+                        | ItemSet::Chest
                         | ItemSet::Current
                 )
             );
@@ -355,6 +356,7 @@ fn aquatic_handshake_preserves_all_wall_variants_and_prior_item_tiers() {
                     | ItemSet::GlowSquid
                     | ItemSet::Coral
                     | ItemSet::Copper
+                    | ItemSet::Chest
                     | ItemSet::Current
             )
         );

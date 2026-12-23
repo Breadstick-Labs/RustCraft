@@ -63,7 +63,13 @@ fn flammable(b: Block) -> bool {
                     | 205
                     | 236
                     | 237
-        ) || b.stalk().is_some()
+                    | 250
+                    | 4096
+                    | 4098
+                    | 4099
+                    | 4173
+        ) || b.is_meadow()
+            || b.stalk().is_some()
             || b.garden().is_some_and(|m| m.burns)
             || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
 }
@@ -423,16 +429,33 @@ impl Environment {
                 }
             }
             // An intact but narrower replacement can lose the mounting face.
-            // A lava wave destroys a copper torch without queuing an item.
-            // Retire its light through the same host-side cleanup as mounts.
-            if old.launch_id() == 223 && b.circuit_id() != 50
+            // A lava wave can destroy a torch or tripwire without queuing
+            // an item. Include these cells in host-side cleanup too.
+            if matches!(old.launch_id(), 247 | 248) && old.launch_id() != b.launch_id()
+                || matches!(old.launch_id(), 223 | 4176) && b.circuit_id() != 50
                 || (old.is_solid() || old.is_sign() || old.is_open_trapdoor() || old.is_open_door())
                     && (!b.is_solid() || old.mining_state() != b.mining_state())
             {
                 self.lost_supports.push(p);
             }
+            // Remove the partner before a second outlet in the same wave
+            // can harvest it. A mismatched neighbor belongs to another pair.
+            if let Some((other, expected)) = old.meadow_partner(p)
+                && get(w, other) == expected
+            {
+                self.set(w, t, other, Block::Air);
+            }
+            if old.is_straw_bed()
+                && let Some((other, expected)) = old.bed_partner(p)
+                && get(w, other) == expected
+            {
+                self.set(w, t, other, Block::Air);
+            }
             if (b.is_water() && washable(old))
-                || (matches!(b, Block::Lava | Block::FlowingLava) && old.circuit_id() == 77)
+                || (old.is_straw_bed()
+                    && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
+                || (matches!(b, Block::Lava | Block::FlowingLava)
+                    && matches!(old.circuit_id(), 77 | 4177 | 4188 | 4192 | 4199))
             {
                 self.harvest(w.seed(), t, p, old);
             }
@@ -508,6 +531,9 @@ impl Environment {
         occupants: FarmOccupants<'_>,
     ) -> bool {
         let b = get(w, p);
+        if b == Block::Grass {
+            return self.feed_grass(w, t, p);
+        }
         if b.launch_id() == 203 && plant_supported(w, p, b) {
             return self.feed_bamboo(w, t, p, occupants);
         }
@@ -516,6 +542,9 @@ impl Environment {
         }
         if !plant_supported(w, p, b) {
             return false;
+        }
+        if b.is_meadow() || matches!(b, Block::GrassTuft | Block::Fern) {
+            return self.feed_meadow(w, t, p, b);
         }
         if b.is_garden() {
             return self.feed_garden(w, t, p, b);
@@ -643,13 +672,22 @@ impl Environment {
         }
     }
 
-    fn catch_rain(&mut self, w: &mut World, t: u64, p @ [x, y, z]: Cell, level: u8) {
+    fn catch_precipitation(&mut self, w: &mut World, t: u64, p @ [x, y, z]: Cell, b: Block) {
+        let next = match self.weather.local(w, x, z) {
+            Some(Precipitation::Rain) if let Some(level) = b.cauldron_level() => {
+                Block::cauldron(level + 1)
+            }
+            Some(Precipitation::Snow) if b == Block::Cauldron || b.powder_level().is_some() => {
+                Block::powder_cauldron(b.powder_level().unwrap_or_default() + 1)
+            }
+            _ => return,
+        };
         // A vessel has no head clearance. Check from the lip, including
         // overhead fluid, only for a winning draw in an inhabited section.
-        if self.weather.local(w, x, z) == Some(Precipitation::Rain)
-            && upper_blocks(w, [x, y + 1, z]).all(|(_, b)| !b.is_solid() && !b.is_fluid())
+        if upper_blocks(w, [x, y + 1, z])
+            .all(|(_, b)| !b.is_solid() && !b.is_fluid() && b != Block::PowderSnow)
         {
-            self.set(w, t, p, Block::cauldron(level + 1));
+            self.set(w, t, p, next);
         }
     }
 
@@ -664,13 +702,18 @@ impl Environment {
 
         // The hollow rim cannot support a snow layer. Contained
         // water never freezes or participates in the surface pass.
-        if cover != Block::Air || base.cauldron_level().is_some() {
+        if cover != Block::Air || base.launch_id() == 118 {
             return;
         }
+        // Earlier saves retain their midday thaw and weather rules.
+        // In new worlds only block light melts ice, on random ticks.
+        use rustcraft_voxel::Generator;
+        let legacy = !matches!(w.generator(), Generator::CURRENT | Generator::WILDERNESS);
         let (target, replacement) =
             if cold && (17_000..=20_000).contains(&hour) && base == Block::Water {
                 (p, Block::Ice)
-            } else if self.weather == Weather::Clear
+            } else if legacy
+                && self.weather == Weather::Clear
                 && (5000..=7500).contains(&hour)
                 && base == Block::Ice
             {
@@ -680,7 +723,9 @@ impl Environment {
             } else {
                 return;
             };
-        if upper_blocks(w, [p[0], above[1] + 1, p[2]]).all(|(_, b)| !b.is_solid()) {
+        if upper_blocks(w, [p[0], above[1] + 1, p[2]]).all(|(_, b)| !b.is_solid())
+            && (legacy || !rustcraft_voxel::lighting::receives_block_light(w, target, 10))
+        {
             self.set(w, t, target, replacement);
         }
     }
@@ -719,17 +764,21 @@ impl Environment {
         for (i, q) in nearby.into_iter().enumerate() {
             let candidate = get(w, q);
             let spark = r.rotate_left(i as u32 * 7);
-            let catches = if candidate.bee_home() {
-                spark % 300 < if candidate.launch_id() == 236 { 30 } else { 5 }
-            } else if candidate.stalk().is_some() {
-                spark % 300 < 60
-            } else {
-                spark % 12 < 2
+            let catches = match candidate.launch_id() {
+                236 | 4098 => spark % 300 < 30,
+                237 | 4096 => spark % 300 < 5,
+                4099 => spark % 300 < 60,
+                _ if candidate.stalk().is_some() => spark % 300 < 60,
+                _ => spark % 12 < 2,
             };
             if catches && flammable(candidate) {
                 let roll = r.rotate_left(i as u32);
                 // Within the shared spread tick use carpet's relative
                 // ignition and burnout weights for flame versus ash.
+                if candidate.is_straw_bed() {
+                    self.set(w, t, q, Block::Fire);
+                    continue;
+                }
                 let burned_out = if get(w, q).launch_id() == 171 {
                     const IGNITE: u64 = 60;
                     const BURN: u64 = 20;
@@ -786,6 +835,8 @@ impl Environment {
         if let Some((other, expected)) = block.bed_partner(p) {
             if get(w, other) != expected {
                 self.set(w, t, p, Block::Air);
+            } else if block.is_straw_bed() {
+                self.schedule_fluid(w, t, p, block);
             } else if !get(w, down).is_solid() && self.set(w, t, p, Block::Air) {
                 self.set(w, t, other, Block::Air);
                 self.detached
@@ -793,7 +844,19 @@ impl Environment {
             }
             return;
         }
-        if block.is_upper_door() {
+        // Either half can outlive a replacement. Only clear the orphan
+        // itself, leaving the replacement and any drop to the original edit.
+        if block.launch_id() == 228
+            && let Some((other, expected)) = block.door_partner(p)
+        {
+            if get(w, other) != expected {
+                self.set(w, t, p, Block::Air);
+                return;
+            }
+            if block.is_upper_door() {
+                return;
+            }
+        } else if block.is_upper_door() {
             let lower = get(w, down);
             if lower.launch_id() != block.launch_id() || lower.is_upper_door() {
                 self.set(w, t, p, Block::Air);
@@ -818,7 +881,16 @@ impl Environment {
             self.expose_coral(w, t.saturating_sub(1), p, coral);
         } else if let Some(offset) = block.support()
             && !crate::placement::supports(w, add(p, offset), block, offset)
-            && self.set(w, t, p, Block::Air)
+            && self.set(
+                w,
+                t,
+                p,
+                if block.is_waterlogged() {
+                    Block::Water
+                } else {
+                    Block::Air
+                },
+            )
         {
             if let Some((upper, expected)) = block.door_partner(p)
                 && get(w, upper) == expected
@@ -851,6 +923,13 @@ impl Environment {
             } else {
                 self.pending.schedule(t + 30 + r % 10, p);
             }
+        }
+        // A broken half left by a direct terrain edit has no second harvest.
+        if let Some((other, expected)) = block.meadow_partner(p)
+            && get(w, other) != expected
+        {
+            self.set(w, t, p, Block::Air);
+            return;
         }
         if !plant_supported(w, p, block) {
             self.uproot(w, t, p, block);
@@ -900,6 +979,52 @@ mod tests {
         assert_eq!(l.bee_count(p), 0);
         l.tick(&mut w, &[]);
         assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), bees);
+    }
+
+    #[test]
+    fn resource_blocks_catch_fire_at_their_respective_spread_rates() {
+        let mut w = World::new(65);
+        let mut env = Environment::default();
+        let p = [15, 116, 0];
+        let q = add(p, ADJ[0]);
+        w.set(15, 115, 0, Block::Netherrack);
+        w.set(15, 116, 0, Block::Fire);
+        for (block, threshold) in [
+            (Block::CoalBlock, 5),
+            (Block::DriedKelpBlock, 30),
+            (Block::HayBlock, 60),
+            (Block::HayBlockX, 60),
+            (Block::HayBlockZ, 60),
+        ] {
+            for spark in [threshold, threshold - 1] {
+                w.set(q[0], q[1], q[2], block);
+                let tick = (0..10000)
+                    .find(|t| Environment::fire_roll(&w, *t, p) % 300 == spark)
+                    .unwrap();
+                env.burn(&mut w, tick, p);
+                assert_eq!(get(&mut w, q) == block, spark == threshold);
+            }
+        }
+        for block in [
+            Block::BoneBlock,
+            Block::RawGoldBlock,
+            Block::RawIronBlock,
+            Block::NetheriteBlock,
+        ] {
+            assert!(!flammable(block));
+        }
+    }
+
+    #[test]
+    fn petrified_slab_resists_fire_even_though_it_looks_like_oak() {
+        assert!(flammable(Block::WoodenSlab));
+        assert!(flammable(Block::OakSlab));
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4148..=4153))
+        {
+            assert!(!flammable(b), "{b:?}");
+        }
     }
 
     #[test]
@@ -1147,8 +1272,8 @@ mod tests {
     }
 
     #[test]
-    fn a_frozen_river_freezes_at_night_and_thaws_under_the_midday_sky() {
-        let mut w = World::new(7);
+    fn legacy_frozen_river_freezes_at_night_and_thaws_under_the_midday_sky() {
+        let mut w = World::with_generator(7, rustcraft_voxel::Generator::Landmarks);
         let mut env = Environment::default();
         let p = [3, 116, 15];
         w.set(3, 116, 15, Block::Water);
@@ -1163,5 +1288,9 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod melt_tests;
+#[cfg(test)]
+mod mounted_lights;
 #[cfg(test)]
 mod reef_tests;

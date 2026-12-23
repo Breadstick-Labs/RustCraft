@@ -7,7 +7,7 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
-        50 | 223 => match shape.parts()[0].min {
+        50 | 223 | 4176 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],
             [_, 4, 12] => &WALL_TORCHES[1],
             [0, 4, _] => &WALL_TORCHES[2],
@@ -15,8 +15,19 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             _ => &STANDING_TORCH,
         },
         117 => super::brewing::parts(block),
-        214 => &CHAINS[block.chain_axis().unwrap()],
-        221 => match block.rod_facing().unwrap() {
+        214 | 254 => &CHAINS[block.chain_axis().unwrap()],
+        4174 | 4175 | 4179..=4186 => {
+            if block.lantern_hanging() == Some(true) {
+                &HANGING
+            } else {
+                &LANTERN
+            }
+        }
+        221 | 4177 => match block
+            .rod_facing()
+            .or_else(|| block.end_rod_facing().map(|dir| dir.map(|d| -d)))
+            .unwrap()
+        {
             [1, 0, 0] => &RODS[0],
             [-1, 0, 0] => &RODS[1],
             [0, 1, 0] => &RODS[2],
@@ -51,6 +62,28 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
 const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
 }
+
+// The shoulder and glass follow the picking boxes exactly. A freely
+// standing lamp has a small bail. A suspended one hangs by two linked
+// loops with perpendicular openings up to the underside of its support.
+const LANTERN: [Bounds; 5] = [
+    piece([5, 0, 5], [11, 7, 11]),
+    piece([6, 7, 6], [10, 9, 10]),
+    piece([6, 9, 7], [7, 11, 8]),
+    piece([9, 9, 7], [10, 11, 8]),
+    piece([6, 11, 7], [10, 12, 8]),
+];
+const HANGING: [Bounds; 9] = [
+    piece([5, 1, 5], [11, 8, 11]),
+    piece([6, 8, 6], [10, 10, 10]),
+    piece([6, 10, 7], [7, 13, 8]),
+    piece([9, 10, 7], [10, 13, 8]),
+    piece([6, 13, 7], [10, 14, 8]),
+    piece([7, 12, 6], [8, 13, 10]),
+    piece([7, 13, 6], [8, 16, 7]),
+    piece([7, 13, 9], [8, 16, 10]),
+    piece([7, 15, 7], [8, 16, 9]),
+];
 
 // The square terminal occupies the last four texels along the axis.
 // Signed faces use identical cap geometry in the world and on a pickup.
@@ -210,6 +243,18 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         part.max[2 - axis] - part.min[2 - axis]
     };
     match block.launch_id() {
+        // Copper links have distinct projected planes along all three axes.
+        254 => axis as u32,
+        4177 => {
+            // The purple foot is the wide end. The opposite terminal
+            // is white, even when the shaft points sideways or down.
+            let facing = block.end_rod_facing().unwrap();
+            if part.max.iter().zip(part.min).all(|(hi, lo)| *hi - lo <= 4) {
+                2
+            } else {
+                u32::from(facing[axis] == if positive { 1 } else { -1 })
+            }
+        }
         221 => {
             let facing = block.rod_facing().unwrap();
             if part.max.iter().zip(part.min).any(|(hi, lo)| *hi - lo > 4) {
@@ -220,7 +265,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
                 2
             }
         }
-        50 | 223 => match part.min[1] {
+        50 | 223 | 4176 => match part.min[1] {
             0 | 4 => 0,
             8 if part.max[1] == 11 => 0,
             7 | 11 => 2,
@@ -260,7 +305,7 @@ mod tests {
         for block in Block::ALL
             .iter()
             .copied()
-            .filter(|b| matches!(b.launch_id(), 50 | 117 | 122 | 221 | 223))
+            .filter(|b| matches!(b.launch_id(), 50 | 117 | 122 | 221 | 223 | 4176 | 4177))
         {
             let shape = shape::at(block, [Block::Air; 4], false);
             let parts = visual_parts(block, &shape);
@@ -307,6 +352,83 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fixtures_keep_their_mounts_and_contact_faces_in_world_and_portable_models() {
+        use crate::terrain::{face_tile, partial_block, tile_index};
+        use crate::textures::fixtures;
+        let mut counts = [0; 3];
+        for &b in Block::ALL {
+            let id = b.launch_id();
+            if !matches!(id, 4174..=4177 | 4179..=4186) {
+                continue;
+            }
+            assert!(partial_block(b), "{b:?}");
+            let shape = shape::at(b, [Block::Air; 4], false);
+            let parts = visual_parts(b, &shape);
+            let hanging = b.lantern_hanging();
+            for face in 0..3 {
+                let expected = if hanging == Some(true) && face == 0 {
+                    fixtures::hanging(id)
+                } else {
+                    fixtures::selector(id, face)
+                };
+                assert_eq!(Some(tile_index(face_tile(b, face))), expected, "{b:?}");
+            }
+            if let Some(hung) = hanging {
+                counts[0] += 1;
+                assert_eq!(&parts[..2], shape.parts());
+                assert_eq!(parts[0].min[1], u8::from(hung));
+                let top = parts.iter().map(|p| p.max[1]).max().unwrap();
+                assert_eq!(top, if hung { 16 } else { 12 }, "{b:?}");
+                for layer in u8::from(hung)..top {
+                    assert!(parts.iter().any(|p| p.min[1] <= layer && layer < p.max[1]));
+                }
+                for (i, p) in parts.iter().enumerate() {
+                    for earlier in &parts[..i] {
+                        assert!(
+                            (0..3)
+                                .any(|k| p.max[k] <= earlier.min[k] || p.min[k] >= earlier.max[k]),
+                            "{b:?} overlap"
+                        );
+                    }
+                }
+            } else if let Some(dir) = b.end_rod_facing() {
+                counts[1] += 1;
+                let axis = dir.iter().position(|&x| x != 0).unwrap();
+                let high = dir[axis] > 0;
+                let [shaft, collar] = parts else {
+                    panic!("missing collar on {b:?}")
+                };
+                assert_eq!(part_face(b, shaft, axis, high), 1);
+                assert_eq!(part_face(b, shaft, (axis + 1) % 3, true), 0);
+                assert_eq!(part_face(b, collar, axis, !high), 2);
+                assert_eq!(collar.min[axis], if high { 0 } else { 12 });
+                assert_eq!(shaft.min[axis], if high { 4 } else { 0 });
+            } else {
+                counts[2] += 1;
+                let torch = Block::Torch.attached(b.support().unwrap()).unwrap();
+                let other = shape::at(torch, [Block::Air; 4], false);
+                assert_eq!(parts, visual_parts(torch, &other));
+                assert_eq!(part_face(b, parts.last().unwrap(), 1, true), 1);
+            }
+        }
+        assert_eq!(counts, [40, 6, 5]);
+    }
+
+    #[test]
+    fn hanging_lanterns_share_a_face_with_the_bottom_link_of_a_vertical_chain() {
+        // A shared edge can look connected head-on but leaves the loop open.
+        assert!(HANGING.iter().any(|bail| {
+            bail.max[1] == 16
+                && CHAINS[1].iter().any(|link| {
+                    link.min[1] == 0
+                        && [0, 2]
+                            .into_iter()
+                            .all(|i| bail.min[i] < link.max[i] && link.min[i] < bail.max[i])
+                })
+        }));
     }
 
     #[test]

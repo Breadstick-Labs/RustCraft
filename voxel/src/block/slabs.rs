@@ -139,14 +139,29 @@ profiles! {
     WaxedExposedCutCopper: 5 => [WaxedExposedCutCopperSlab, UpperWaxedExposedCutCopperSlab, DoubleWaxedExposedCutCopperSlab, WetWaxedExposedCutCopperSlab, WetUpperWaxedExposedCutCopperSlab],
     WaxedWeatheredCutCopper: 6 => [WaxedWeatheredCutCopperSlab, UpperWaxedWeatheredCutCopperSlab, DoubleWaxedWeatheredCutCopperSlab, WetWaxedWeatheredCutCopperSlab, WetUpperWaxedWeatheredCutCopperSlab],
     WaxedOxidizedCutCopper: 7 => [WaxedOxidizedCutCopperSlab, UpperWaxedOxidizedCutCopperSlab, DoubleWaxedOxidizedCutCopperSlab, WetWaxedOxidizedCutCopperSlab, WetUpperWaxedOxidizedCutCopperSlab],
+    PurpurBlock: 0 => [PurpurSlab, UpperPurpurSlab, DoublePurpurSlab, WetPurpurSlab, WetUpperPurpurSlab],
+    Planks: 0 => [PetrifiedOakSlab, UpperPetrifiedOakSlab, DoublePetrifiedOakSlab, WetPetrifiedOakSlab, WetUpperPetrifiedOakSlab],
+    MudBricks: 0 => [MudBrickSlab, UpperMudBrickSlab, DoubleMudBrickSlab, WetMudBrickSlab, WetUpperMudBrickSlab],
+    Prismarine: 0 => [PrismarineSlab, UpperPrismarineSlab, DoublePrismarineSlab, WetPrismarineSlab, WetUpperPrismarineSlab],
+    PrismarineBricks: 0 => [PrismarineBrickSlab, UpperPrismarineBrickSlab, DoublePrismarineBrickSlab, WetPrismarineBrickSlab, WetUpperPrismarineBrickSlab],
+    PackedIceBricks: 0 => [PackedIceBrickSlab, UpperPackedIceBrickSlab, DoublePackedIceBrickSlab, WetPackedIceBrickSlab, WetUpperPackedIceBrickSlab],
+    SnowBricks: 0 => [SnowBrickSlab, UpperSnowBrickSlab, DoubleSnowBrickSlab, WetSnowBrickSlab, WetUpperSnowBrickSlab],
+    DarkPrismarine: 0 => [DarkPrismarineSlab, UpperDarkPrismarineSlab, DoubleDarkPrismarineSlab, WetDarkPrismarineSlab, WetUpperDarkPrismarineSlab],
+    Cinnabar: 0 => [CinnabarSlab, UpperCinnabarSlab, DoubleCinnabarSlab, WetCinnabarSlab, WetUpperCinnabarSlab],
+    PolishedCinnabar: 0 => [PolishedCinnabarSlab, UpperPolishedCinnabarSlab, DoublePolishedCinnabarSlab, WetPolishedCinnabarSlab, WetUpperPolishedCinnabarSlab],
+    CinnabarBricks: 0 => [CinnabarBrickSlab, UpperCinnabarBrickSlab, DoubleCinnabarBrickSlab, WetCinnabarBrickSlab, WetUpperCinnabarBrickSlab],
+    Sulfur: 0 => [SulfurSlab, UpperSulfurSlab, DoubleSulfurSlab, WetSulfurSlab, WetUpperSulfurSlab],
+    PolishedSulfur: 0 => [PolishedSulfurSlab, UpperPolishedSulfurSlab, DoublePolishedSulfurSlab, WetPolishedSulfurSlab, WetUpperPolishedSulfurSlab],
+    SulfurBricks: 0 => [SulfurBrickSlab, UpperSulfurBrickSlab, DoubleSulfurBrickSlab, WetSulfurBrickSlab, WetUpperSulfurBrickSlab],
 }
 
 impl Block {
     pub const fn can_waterlog(self) -> bool {
         self.is_wall()
+            || self.lantern_hanging().is_some()
             || matches!(
                 self.launch_id(),
-                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229
+                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254
             )
             || self.propagule()
             || self.is_lower_slab()
@@ -167,6 +182,9 @@ impl Block {
         if matches!(self.launch_id(), 226 | 227) {
             return self.lattice_water(wet);
         }
+        if let Some(hanging) = self.lantern_hanging() {
+            return self.lantern_pose(hanging, wet);
+        }
         if self.launch_id() == 221 {
             return self.rod_water(wet);
         }
@@ -178,7 +196,7 @@ impl Block {
             return board.block().unwrap();
         }
         if let Some(axis) = self.chain_axis() {
-            return Self::chain(axis, wet);
+            return self.chain_pose(axis, wet);
         }
         if matches!(self.launch_id(), 85 | 96) {
             return self.fixture_water(wet);

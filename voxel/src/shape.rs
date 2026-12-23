@@ -132,7 +132,10 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
         neighbor == block
             || neighbor == Block::Glass
             || (neighbor.is_solid()
-                && !matches!(neighbor.launch_id(), 85 | 107 | 113 | 203 | 213 | 214))
+                && !matches!(
+                    neighbor.launch_id(),
+                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173
+                ))
     } else {
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
         neighbor.launch_id() == block.launch_id()
@@ -306,7 +309,7 @@ pub fn item(block: Block) -> Shape {
     let mut shape = Shape::empty();
     match block.launch_id() {
         65 | 101 | 102 | 160 | 226 => shape.add([0, 0, 7], [16, 16, 9]),
-        50 | 75 | 76 | 223 => shape.add([7, 0, 7], [9, 11, 9]),
+        50 | 75 | 76 | 223 | 4176 => shape.add([7, 0, 7], [9, 11, 9]),
         _ if block.is_wall() => return walls::item(),
         85 | 113 => {
             shape = at(block, [block, block, Block::Air, Block::Air], false);
@@ -337,7 +340,13 @@ pub const fn layer_height(block: Block) -> Option<u8> {
 /// The contained water is visible and pickable through the opening.
 /// Keep it out of the solid shell used by collision and terrain meshes.
 pub fn cauldron_water(block: Block) -> Option<Bounds> {
-    let level = block.cauldron_level()?;
+    block.cauldron_level()?;
+    cauldron_contents(block)
+}
+
+/// Contents share a surface height but only water can fill a bottle.
+pub fn cauldron_contents(block: Block) -> Option<Bounds> {
+    let level = block.cauldron_level().or(block.powder_level())?;
     (level > 0).then_some(Bounds {
         min: [2, 5, 2],
         max: [14, 5 + 3 * level, 14],
@@ -387,7 +396,7 @@ pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> b
 pub fn supports_trail(base: Block, part: Block) -> bool {
     base.is_solid()
         && match base.launch_id() {
-            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 | 226 => false,
+            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 | 226 | 4173 => false,
             _ if base.is_wall() => false,
             88 | 156 => true,
             118 => matches!(part.launch_id(), 27 | 28 | 66 | 211),
@@ -397,10 +406,11 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
 }
 
 /// The same rule for passive signal transmission and dust steps.
-/// Glowstone blocks skylight but behaves like glass in a circuit.
+/// Glowstone and sea lanterns block skylight but behave like glass in a circuit.
 pub(crate) fn conducts_redstone(b: Block) -> bool {
     b.is_solid()
-        && b != Block::Glowstone
+        && b.copper_bulb().is_none()
+        && !matches!(b, Block::Glowstone | Block::SeaLantern)
         && crate::lighting::opacity(b) == 15
         && at(b, [Block::Air; 4], true).full()
 }
@@ -470,6 +480,12 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     if let Some(sign) = block.sign() {
         return signs::board(sign, collision);
     }
+    if let Some(hanging) = block.lantern_hanging() {
+        let y = u8::from(hanging);
+        shape.add([5, y, 5], [11, y + 7, 11]);
+        shape.add([6, y + 7, 6], [10, y + 9, 10]);
+        return shape;
+    }
     if let Some(axis) = block.chain_axis() {
         let mut lo = [6; 3];
         let mut hi = [10; 3];
@@ -509,7 +525,11 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 shape.add([1, 9, 1], [15, 10, 8]);
             }
         }
-        26 | 149 => shape.add([0, 0, 0], [16, 9, 16]),
+        4173 if !collision && block.is_bed_head() => {
+            shape.add([0, 0, 0], [16, 9, 16]);
+            shape.add([1, 9, 1], [15, 10, 8]);
+        }
+        26 | 149 | 4173 => shape.add([0, 0, 0], [16, 9, 16]),
         27 | 28 | 66 | 211 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {
             let d = block.head_direction().unwrap_or([0, 1, 0]);
@@ -531,12 +551,17 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add(plate.min, plate.max);
             shape.add(rod.min, rod.max);
         }
-        50 | 223 if !matches!(block, Block::Torch | Block::CopperTorch) => {
+        50 | 223 | 4176
+            if !matches!(block, Block::Torch | Block::CopperTorch | Block::SoulTorch) =>
+        {
             shape.add([6, 4, 0], [10, 15, 4])
         }
-        50 | 75 | 76 | 223 => shape.add([6, 0, 6], [10, 11, 10]),
-        221 => {
-            let facing = block.rod_facing().unwrap();
+        50 | 75 | 76 | 223 | 4176 => shape.add([6, 0, 6], [10, 11, 10]),
+        221 | 4177 => {
+            let facing = block
+                .rod_facing()
+                .or_else(|| block.end_rod_facing())
+                .unwrap();
             let mut lo = [6; 3];
             let mut hi = [10; 3];
             for (axis, delta) in facing.iter().enumerate() {
@@ -573,6 +598,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
         }
         65 => shape.add([0, 0, 0], [16, 16, 2]),
+        247 => shape.add([5, 0, 0], [11, 10, 6]),
+        // Selection rounds up to sixteenths. Entity contact uses the exact 5/32 top.
+        248 if block.tripwire_attached() => shape.add([0, 1, 0], [16, 3, 16]),
+        248 => shape.add([0, 0, 0], [16, 8, 16]),
         69 => shape.add([4, 0, 4], [12, 10, 12]),
         70 | 72 | 179 | 207 | 208 => shape.add([1, 0, 1], [15, 1, 15]),
         178 | 206 => {
@@ -693,6 +722,12 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([2, 5, 0], [14, 16, 2]);
             shape.add([2, 5, 14], [14, 16, 16]);
         }
+        4187 | 4188 => shape.add([3, 0, 3], [13, 10, 13]),
+        4192 | 4199 => shape.add([0, 0, 0], [16, 3, 16]),
+        4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),
+        4189..=4191 | 4194 | 4196..=4198 => shape.add([2, 0, 2], [14, 16, 14]),
+        250 => shape.add([5, 0, 5], [11, 10, 11]),
+        249 => shape.add([5, 0, 5], [11, 6, 11]),
         238 if collision => shape.add([1, 0, 1], [15; 3]),
         _ => shape.add([0; 3], [16; 3]),
     }
@@ -855,5 +890,15 @@ fn copper_lattice_support_and_conduction_are_independent() {
                 assert_eq!(supports_trail(b, Rail), id != 226, "{b:?}");
             }
         }
+    }
+}
+
+#[test]
+fn sea_lanterns_block_sunlight_without_conducting_redstone() {
+    use Block::*;
+    for (block, conducts) in [(SeaLantern, false), (Prismarine, true)] {
+        assert!(at(block, [Air; 4], true).full());
+        assert_eq!(crate::lighting::opacity(block), 15);
+        assert_eq!(conducts_redstone(block), conducts);
     }
 }

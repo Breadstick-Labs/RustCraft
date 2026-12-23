@@ -8,7 +8,8 @@ fn bed(w: &World, head: Cell) -> bool {
     };
     let foot = if block == Block::Bed {
         head
-    } else if block.is_bed_head()
+    } else if !block.is_straw_bed()
+        && block.is_bed_head()
         && let Some((foot, other)) = block.bed_partner(head)
         && w.loaded_block(foot) == Some(other)
     {
@@ -82,4 +83,18 @@ pub(in crate::life::wildlife) fn child(
         _ => Origin::at(w, at),
     };
     Outfit::newcomer(origin).code()
+}
+
+#[test]
+fn a_straw_bed_is_not_villager_housing() {
+    let mut w = World::new(79);
+    let head = [0, 116, 0];
+    for z in 0..2 {
+        w.set(0, 115, z, Block::Stone);
+    }
+    for foot in [Block::YellowBedFootNorth, Block::StrawBedFootNorth] {
+        w.set(0, 116, 1, foot);
+        w.set(0, 116, 0, foot.bed_partner([0, 116, 1]).unwrap().1);
+        assert_eq!(bed(&w, head), foot == Block::YellowBedFootNorth);
+    }
 }

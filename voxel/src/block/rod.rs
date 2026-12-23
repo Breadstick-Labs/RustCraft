@@ -17,7 +17,31 @@ const FIRST: usize = Block::LightningRod as usize;
 const _: () =
     assert!(Block::WetChargedWaxedOxidizedLightningRodWest as usize + 1 == FIRST + 2 * WET);
 
+const END_RODS: [Block; 6] = [
+    Block::EndRod,
+    Block::EndRodDown,
+    Block::EndRodNorth,
+    Block::EndRodEast,
+    Block::EndRodSouth,
+    Block::EndRodWest,
+];
+
 impl Block {
+    /// Direction from the wide base to the white tip. End rods have no support requirement.
+    pub fn end_rod_facing(self) -> Option<[i32; 3]> {
+        if self.launch_id() != 4177 {
+            return None;
+        }
+        END_RODS.iter().position(|&b| b == self).map(|i| FACING[i])
+    }
+
+    pub(super) fn end_rod_attached(mount: [i32; 3]) -> Option<Self> {
+        FACING
+            .iter()
+            .position(|&d| d.map(|v| -v) == mount)
+            .map(|i| END_RODS[i])
+    }
+
     pub(super) const fn rod_finish(self) -> u8 {
         ((self as usize - FIRST) % FINISHES) as u8
     }

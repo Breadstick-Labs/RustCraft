@@ -99,7 +99,7 @@ fn glowing_body_uses_the_complete_pose_while_stealth_retains_only_gear() {
     let pose = |tile| Vertex {
         pos: [0.; 3],
         color: [1.; 3],
-        tile: pack_tile(tile) | (511 << 9) | (7 << 20),
+        tile: pack_tile(tile) | (255 << 9) | (7 << 20),
     };
     let mut mesh: Vec<_> = [400, 401, 480, 433, 511, 868].map(pose).into();
     let mut contours = Contours::default();

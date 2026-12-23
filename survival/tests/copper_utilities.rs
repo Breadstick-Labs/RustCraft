@@ -385,6 +385,16 @@ fn a_dispenser_waxes_the_facing_copper_once_and_ejects_other_combs() {
             Block::WaxedWeatheredLightningRodWest,
             true,
         ),
+        (
+            Block::WetExposedCopperLantern,
+            Block::WetWaxedExposedCopperLantern,
+            true,
+        ),
+        (
+            Block::WaxedOxidizedCopperLantern,
+            Block::WaxedOxidizedCopperLantern,
+            false,
+        ),
         (Block::RawCopperBlock, Block::RawCopperBlock, false),
         (Block::Stone, Block::Stone, false),
     ]
@@ -674,4 +684,138 @@ fn a_closer_drain_keeps_the_copper_torch_dry() {
     assert_eq!(w.get(-16, 115, 0), Block::CopperTorch);
     assert_eq!(l.nearest_light(aim.feet), Some(p));
     assert_eq!(count_drops(&l, 223), 0);
+}
+
+#[test]
+fn copper_lantern_recipes_require_a_copper_torch_and_wax_the_matching_finish() {
+    let mut grid = CraftGrid::default();
+    grid.slots.fill(Some(Stack::one(606)));
+    for torch in [50, 4176] {
+        grid.slots[4] = Some(Stack::one(torch));
+        assert_eq!(grid.result(true), None);
+    }
+    grid.slots[4] = Some(Stack::one(223));
+    assert_eq!(grid.result(false), None);
+    assert_eq!(
+        grid.collect(true, &mut Inventory::default()),
+        Some(Stack::one(4179))
+    );
+    assert_eq!(grid.slots, [None; 9]);
+    for id in 4179..=4182 {
+        for reverse in [false, true] {
+            let mut grid = CraftGrid::default();
+            grid.slots[0] = Some(Stack::one(603));
+            grid.slots[1] = Some(Stack::one(id + 4));
+            assert_eq!(grid.result(false), None);
+            grid.slots[1] = Some(Stack::one(id));
+            if reverse {
+                grid.slots.swap(0, 1);
+            }
+            assert_eq!(
+                grid.collect(false, &mut Inventory::default()),
+                Some(Stack::one(id + 4))
+            );
+            assert_eq!(grid.slots, [None; 9]);
+        }
+    }
+}
+
+#[test]
+fn copper_lanterns_keep_their_mount_water_and_light_through_finish_changes() {
+    use rustcraft_survival::environment::{Environment, Weather};
+    use rustcraft_voxel::maps::Atlas;
+
+    let mut w = World::new(57);
+    let mut struck = World::new(7);
+    let (mut atlas, mut map) = (Atlas::default(), 0);
+    let aim = Aim {
+        feet: [16.5, 120., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([16, 120, 0], [16, 120, 1])),
+        can_place: true,
+    };
+    for finish in 0u16..8 {
+        for side in [[0, -1, 0], [0, 1, 0]] {
+            for wet in [false, true] {
+                let pose = |f| {
+                    Block::from_launch_id(4179 + f)
+                        .unwrap()
+                        .attached(side)
+                        .unwrap()
+                        .with_waterlogged(wet)
+                };
+                let b = pose(finish);
+                assert_eq!(
+                    b.patina(),
+                    Block::from_item(219, finish.into()).unwrap().patina()
+                );
+                assert_eq!(b.copper(), None);
+                assert_eq!(Instrument::above(b), Instrument::Harp);
+                assert_eq!(b.ticks_randomly(), finish < 3);
+                w.set(4, 118, 4, b);
+                let pixels = atlas.survey(&w, &mut map, [4, 4]);
+                assert_eq!(pixels[pixels.len() / 2], 117);
+
+                // Seed 57 selects this cell and passes the weathering roll.
+                w.set(15, 114 + side[1], -1, Block::Stone);
+                w.set(15, 114, -1, b);
+                Environment::default().tick(&mut w, 4502, &[[15.5, 114., -0.5]]);
+                assert_eq!(
+                    w.get(15, 114, -1),
+                    pose(if finish < 3 { finish + 1 } else { finish })
+                );
+
+                // An exposed floor lantern can take a direct strike.
+                if side[1] == -1 {
+                    struck.set(0, 119, 0, Block::Stone);
+                    struck.set(0, 120, 0, b);
+                    struck.set(0, 121, 0, Block::Air);
+                    let mut storm = Environment::default();
+                    storm.tick(&mut struck, 0, &[]);
+                    storm.weather = Weather::Thunder;
+                    storm.tick(&mut struck, 7, &[[32.5, 121., 32.5]]);
+                    assert_eq!(storm.lightning.unwrap().at, [0, 121, 0]);
+                    assert_eq!(
+                        struck.get(0, 120, 0),
+                        pose(if finish < 4 { 0 } else { finish })
+                    );
+                }
+                for (tool, action, next) in [
+                    (603, FieldAction::Wax, finish | 4),
+                    if finish >= 4 {
+                        (258, FieldAction::RemoveWax, finish - 4)
+                    } else {
+                        (258, FieldAction::Scrape, finish.saturating_sub(1))
+                    },
+                ] {
+                    w.set(16, 120 + side[1], 0, Block::Stone);
+                    w.set(16, 120, 0, b);
+                    let mut life = Life::default();
+                    let mut actor = Explorer::default();
+                    actor.pack.items.belt[0] = Some(Stack::one(tool));
+                    for set in [ItemSet::Chest, ItemSet::Current] {
+                        actor.item_set = set;
+                        let out = life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+                        let changed = set == ItemSet::Current && finish != next;
+                        assert_eq!(out.field_action, changed.then_some(action));
+                        let expected = pose(if changed { next } else { finish });
+                        assert_eq!(w.get(16, 120, 0), expected);
+                        assert_eq!(expected.emission(), 15);
+                        if tool == 603 {
+                            assert_eq!(
+                                actor.pack.items.belt[0],
+                                (!changed).then_some(Stack::one(603))
+                            );
+                        } else {
+                            assert_eq!(
+                                actor.pack.items.belt[0].unwrap().damage(),
+                                u16::from(changed)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

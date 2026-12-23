@@ -335,6 +335,9 @@ mod tests {
             (150, 255, None),
             (580, 49, None),
             (581, 65535, None),
+            (4096, 0, Some(0)),
+            (4096, 1, None),
+            (8191, 0, None),
         ] {
             let check = |life: &Life| {
                 let doc = to_value(life).unwrap();
@@ -608,7 +611,7 @@ mod acceptance {
     }
 
     #[test]
-    fn garden_cargo_keeps_its_identity_even_without_a_newer_wood_item() {
+    fn garden_and_newer_block_cargo_keep_their_identity_without_a_newer_wood_item() {
         use super::{Fleet, TAG};
         use rustcraft_voxel::vehicles::VehicleKind;
         use serde_json::{from_value, json, to_value};
@@ -616,7 +619,14 @@ mod acceptance {
         w.set(8, 115, 8, Block::Stone);
         w.set(8, 116, 8, Block::Rail);
         w.set(AT[0], AT[1], AT[2], Block::Dispenser);
-        for id in 182..=201 {
+        for id in (182..=201)
+            .chain(242..=246)
+            .chain([249, 250])
+            .chain(644..=652)
+            .chain([656])
+            .chain(4096..=4177)
+            .chain(4179..=4186)
+        {
             let mut life = Life::default();
             let cart = life
                 .fleet

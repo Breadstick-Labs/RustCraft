@@ -7,6 +7,15 @@ use super::{
 use crate::progress::Mode;
 use rustcraft_voxel::player::standing_on;
 
+// The side used for waking must not overwrite the permanent checkpoint.
+// Like activity and occupancy this belongs to the live session only.
+#[derive(Clone, Debug)]
+pub(super) struct StrawRest {
+    foot: Cell,
+    other_side: bool,
+    pub(super) abandoned: bool,
+}
+
 fn halves(world: &mut World, target: Cell) -> Option<(Cell, Cell)> {
     if target[0].unsigned_abs() >= 16_000_000
         || target[2].unsigned_abs() >= 16_000_000
@@ -67,7 +76,7 @@ fn exit(world: &mut World, head: Cell, foot: Cell, other_side: bool) -> Option<P
         let z = head[2] + dz * along + dx * side * sign;
         for below in 0..=2 {
             let y = head[1] - below;
-            if at(world, [x, y, z]).launch_id() == 26 {
+            if at(world, [x, y, z]).is_bed() {
                 break;
             }
             if let Some(p) = standing_on(world, [x, y, z])
@@ -88,6 +97,7 @@ impl Explorer {
     pub(crate) fn home_position(&mut self, world: &mut World) -> Point {
         if let Some(saved) = self.bed {
             if let Some((head, foot)) = halves(world, saved)
+                && !at(world, head).is_straw_bed()
                 && let Some(p) = exit(world, head, foot, self.bed_other_side)
             {
                 return p;
@@ -99,6 +109,35 @@ impl Explorer {
 }
 
 impl Life {
+    fn consume_straw(&mut self, world: &mut World, head: Cell) {
+        if let Some(rest) = self.straw_beds.remove(&head)
+            && halves(world, head) == Some((head, rest.foot))
+            && at(world, head).is_straw_bed()
+        {
+            self.change(world, head, Block::Air);
+        }
+    }
+
+    pub(super) fn clear_abandoned_beds(&mut self, world: &mut World) {
+        let abandoned: Vec<_> = self
+            .straw_beds
+            .iter()
+            .filter_map(|(&head, rest)| rest.abandoned.then_some(head))
+            .collect();
+        for head in abandoned {
+            self.consume_straw(world, head);
+        }
+    }
+
+    /// End a session before disconnecting or changing worlds. A bed broken
+    /// externally has already yielded its item and cannot be consumed again.
+    pub fn leave_bed(&mut self, world: &mut World, actor: &mut Explorer) {
+        if let Activity::Resting { head, .. } = actor.interaction.activity {
+            actor.interaction.activity = Activity::Idle;
+            self.consume_straw(world, head);
+        }
+    }
+
     pub(super) fn safe_to_rest(&self, head: Cell, mode: Mode) -> bool {
         if mode == Mode::Creative {
             return true;
@@ -157,8 +196,11 @@ impl Life {
             return;
         }
         // A reachable bed is useful as a checkpoint even during daylight.
-        actor.bed = Some(head);
-        actor.bed_other_side = other;
+        let straw = at(world, head).is_straw_bed();
+        if !straw {
+            actor.bed = Some(head);
+            actor.bed_other_side = other;
+        }
         if !self.sleep_window() {
             actor.interaction.tell(Feedback::NightOnly, self.time);
         } else if !self.safe_to_rest(head, actor.mode) {
@@ -166,6 +208,16 @@ impl Life {
         } else {
             if let Some(seats) = &mut self.occupied {
                 seats.insert(head);
+            }
+            if straw {
+                self.straw_beds.insert(
+                    head,
+                    StrawRest {
+                        foot,
+                        other_side: other,
+                        abandoned: false,
+                    },
+                );
             }
             actor.vitals.damaged_since_rest = false;
             actor.interaction.notice = None;
@@ -180,7 +232,9 @@ impl Life {
     }
 
     pub(super) fn valid_rest(&self, world: &mut World, head: Cell, foot: Cell, mode: Mode) -> bool {
-        halves(world, head) == Some((head, foot)) && self.safe_to_rest(head, mode)
+        halves(world, head) == Some((head, foot))
+            && at(world, head).is_straw_bed() == self.straw_beds.contains_key(&head)
+            && self.safe_to_rest(head, mode)
     }
 
     /// Reserve each occupied bed once, before any simultaneous Use requests.
@@ -204,6 +258,7 @@ impl Life {
         world: &mut World,
         players: impl Iterator<Item = &'a mut Explorer>,
     ) {
+        self.clear_abandoned_beds(world);
         if self.occupied.take().is_some_and(|seats| seats.is_empty()) {
             return;
         }
@@ -214,6 +269,7 @@ impl Life {
         for actor in players {
             if actor.vitals.health == 0 || actor.journey.ending == crate::encounter::Ending::Reading
             {
+                self.leave_bed(world, actor);
                 continue;
             }
             population += 1;
@@ -227,12 +283,16 @@ impl Life {
             else {
                 continue;
             };
+            let side = self
+                .straw_beds
+                .get(&head)
+                .map_or(actor.bed_other_side, |rest| rest.other_side);
             if actor.vitals.damaged_since_rest
                 || !self.valid_rest(world, head, foot, actor.mode)
                 || (self.time.wrapping_sub(started) >= REST_TICKS
-                    && exit(world, head, foot, actor.bed_other_side).is_none())
+                    && exit(world, head, foot, side).is_none())
             {
-                actor.interaction.activity = Activity::Idle;
+                self.leave_bed(world, actor);
                 actor.interaction.tell(Feedback::Interrupted, self.time);
                 continue;
             }
@@ -241,7 +301,7 @@ impl Life {
                 ready += 1;
             }
             first_day = first_day.min(day);
-            sleepers.push((actor, head, foot, elapsed));
+            sleepers.push((actor, head, foot, elapsed, side));
         }
         if ready == 0 {
             return;
@@ -258,7 +318,7 @@ impl Life {
             }
             self.environment.after_sleep(self.time, world.seed());
         }
-        for (actor, head, foot, elapsed) in sleepers {
+        for (actor, head, foot, elapsed, side) in sleepers {
             if !advance {
                 if elapsed < REST_TICKS {
                     continue;
@@ -271,10 +331,10 @@ impl Life {
                     continue;
                 }
             }
-            actor.interaction.activity = Activity::Idle;
             // A partial vote can wake another player before their landing
             // or final exit check. Leave the unfinished descent to physics.
-            let wake = exit(world, head, foot, actor.bed_other_side);
+            let wake = exit(world, head, foot, side);
+            self.leave_bed(world, actor);
             if actor.falling || wake.is_none() {
                 actor.interaction.tell(Feedback::Interrupted, self.time);
                 continue;

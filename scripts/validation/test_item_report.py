@@ -23,6 +23,12 @@ class SignPages(unittest.TestCase):
         self.assertEqual(report.material_key(dict(material=212, variant=0, base=True)), "600:0")
         self.assertEqual(report.material_key(dict(material=214, variant=0)), "214:0")
 
+    def test_tripwire_states_use_the_portable_hook_and_string_pages(self):
+        for material, item in [(247, 642), (248, 287)]:
+            for base in (True, False):
+                self.assertEqual(report.material_key(dict(material=material, variant=0, base=base)),
+                                 f"{item}:0")
+
 
 class ItemReportTests(unittest.TestCase):
     def setUp(self):
@@ -142,11 +148,11 @@ class ItemReportTests(unittest.TestCase):
         panes = {k: str(i)*64 for i, k in enumerate(("inner-left", "inner-right", "outer-left", "outer-right"))}
         row = self.manifest["states"][1]
         record = row["stair_turns"] = dict(sheet=name, row=0, sha256=panes)
-        for item in (164, 166, 169, 173, 175, 177, 224):
+        for item in (164, 166, 169, 173, 175, 177, 224, 244, 246):
             row["item_id"] = item
             with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
                 self.check()
-        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225):
+        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225, 245):
             row["item_id"] = item
             self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
         (self.old / name).write_bytes(header)

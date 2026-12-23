@@ -122,9 +122,11 @@ class Probes(unittest.TestCase):
             run.require("states", ["a", "a"], ["a", "b"])
 
     def test_meal_cues_follow_the_hand_and_the_actual_container(self):
-        cases = {"food": {"366": {"food_gain": 6, "container": None}}, "meal_cue": {}}
+        cases = {"food": {"366": {"food_gain": 6, "container": None},
+                          "656": {"food_gain": 1, "container": None}}, "meal_cue": {}}
         for item, chewing, finish, container, food, duration, heard in (
             (366, "Bite", "Finish", None, 6, 32, (9, 17, 25)),
+            (656, "Bite", "Finish", None, 1, 16, (9,)),
             (335, "Sip", "Gulp", 325, 0, 32, (9, 17, 25)),
             (620, "Sip", "Gulp", 374, 6, 40, (11, 21, 31)),
         ):
@@ -142,6 +144,8 @@ class Probes(unittest.TestCase):
         run.validate_meal_cues(cases)
         for key, field, value in [("366/31", "sounds", [[31, "Finish"]]),
                                   ("366/32", "cutoffs", [16, 16, 16, 17]),
+                                  ("656/8", "sounds", [[4, "Bite"]]), ("656/16", "active", 32),
+                                  ("656/16", "completed", False), ("656/17", "food_gain", 0),
                                   ("366/9", "replays", 35), ("366/32", "food_gain", 0), ("335/32", "in_hand", 335),
                                   ("335/1", "active", 32), ("366/8", "completed", 0),
                                   ("620/10", "sounds", [[10, "Sip"]]), ("620/32", "completed", True),
@@ -290,6 +294,20 @@ class Probes(unittest.TestCase):
         self.assertEqual(by_id["35"]["fuel_ticks"], "100")
         self.assertEqual(by_id["324"]["max_stack"], "64")
         self.assertEqual(by_id["324"]["fuel_ticks"], "200")
+
+    def test_crafting_preserves_block_material_tags_and_legacy_hook_metadata(self):
+        for item in (242, 243, 244, 245, 246, 249, 250, 254, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 656, 4096, 4102, 4103, 4110, 4111, 4121):
+            with self.subTest(item=item):
+                row = dict(type="shapeless", width="0", height="0", input_id_meta_count="1:0:1",
+                           output_id_meta_count=f"{item}:0:1")
+                tag = 0 if item in (642, 643) else {"material": 0}
+                output = dict(id=item, meta=tag, count=1)
+                craft = dict(width=0, height=0, inputs=[[1, 0]], output=output)
+                cases = {"craft": {"0": craft}}
+                run.validate_content(cases, [], [row])
+                output["meta"] = {"material": 0} if item in (642, 643) else 0
+                with self.assertRaisesRegex(ValueError, "craft/0/output"):
+                    run.validate_content(cases, [], [row])
 
     def test_content_compares_grid_metadata_quantities_and_fuel(self):
         items = [dict(id="7", reference_name="Tile", max_stack="2", max_damage_value="0", fuel_ticks="10")]

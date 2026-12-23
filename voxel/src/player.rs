@@ -41,7 +41,7 @@ pub struct Player {
     #[serde(default, with = "checkpoint", skip_serializing_if = "Option::is_none")]
     launch: Option<[f32; 2]>,
     // A sampled displacement is never positional save or protocol data.
-    // It only informs a projectile released from the end of this sweep.
+    // Used for projectile release and horizontal momentum on ice.
     #[serde(skip)]
     sweep: ([f32; 3], [f32; 3]),
     #[serde(skip)]
@@ -73,6 +73,7 @@ pub struct Motion {
     pub jump_speed: f32,
     pub slow_falling: bool,
     pub weaving: bool,
+    pub leather_boots: bool,
 }
 impl Default for Motion {
     fn default() -> Self {
@@ -82,6 +83,7 @@ impl Default for Motion {
             jump_speed: 8.3,
             slow_falling: false,
             weaving: false,
+            leather_boots: false,
         }
     }
 }
@@ -117,7 +119,7 @@ impl Player {
         self.descent = Descent::default();
     }
     /// Velocity in blocks per game tick, excluding relocations, wall
-    /// corrections and step-up height. Used only at the time of release.
+    /// corrections and step-up height. Discarded on relocation.
     pub fn throw_motion(&self) -> [f32; 3] {
         if self.sweep.0 == self.feet {
             self.sweep.1
@@ -268,6 +270,8 @@ impl Player {
         let wet = body.swimming;
         let ladder = body.climbing;
         let web = body.web;
+        let powder = body.powder_snow.is_some();
+        let walk_on_powder = control.leather_boots && !self.sneaking;
         let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
         let traction = honey_factor(world, self.feet);
@@ -275,6 +279,8 @@ impl Player {
             * control.speed
             * if web {
                 WALK_SPEED * if control.weaving { 0.5 } else { 0.25 }
+            } else if powder {
+                WALK_SPEED * 0.25
             } else if wet {
                 2.8
             } else if traction < 1. {
@@ -293,7 +299,9 @@ impl Player {
         // A fresh spawn or a removed floor can disagree with the last
         // grounded flag. Always check the launch surface on a jump.
         let supported = !jump && was_grounded
-            || (jump || input != Vec2::ZERO) && support(world, self.feet).is_some();
+            || (jump || input != Vec2::ZERO)
+                && (support(world, self.feet).is_some()
+                    || walk_on_powder && p.y.fract() == 0. && contact::powder_below(world, p, p.y));
         if jump && supported {
             self.velocity = control.jump_speed * traction;
             // Carry the takeoff direction through turns using the same swept,
@@ -306,6 +314,12 @@ impl Player {
         }
         self.velocity = if web {
             (self.velocity - 2. * dt).clamp(-0.8, 0.8)
+        } else if powder {
+            if jump && walk_on_powder {
+                2.35
+            } else {
+                (self.velocity - 12. * dt).clamp(-1.5, 2.35)
+            }
         } else if ladder {
             let pushing =
                 motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
@@ -350,6 +364,29 @@ impl Player {
                 }
             }
         }
+        // Sample just below half a block so a low cover retains the
+        // traction of its base. Use resolved travel, never requested speed
+        // through a wall. A piston launch already supplies its own carry.
+        if self.grounded
+            && !wet
+            && !web
+            && !ladder
+            && !self.sneaking
+            && self.launch.is_none()
+            && let Some(friction) = world
+                .get(
+                    p.x.floor() as i32,
+                    (p.y - 0.5001).floor() as i32,
+                    p.z.floor() as i32,
+                )
+                .ice_friction()
+        {
+            let carry = (0.91 * friction).powf(dt * 20.);
+            let previous = self.throw_motion();
+            for axis in [0, 2] {
+                delta[axis] += (previous[axis] * (20. * dt) - delta[axis]) * carry;
+            }
+        }
         let intended = delta;
         let flow = world.water_current(self.feet, 0.5);
         if let Some(current) = flow {
@@ -364,6 +401,18 @@ impl Player {
         }
         let incoming = self.velocity;
         self.move_by(world, p, delta, can_step);
+        // At normal gravity a fall of 2.5 blocks reaches ~11 m/s.
+        // Longer falls sink into powder even in leather boots.
+        let top = p.y.floor();
+        if walk_on_powder
+            && (-11.0..=0.).contains(&incoming)
+            && self.feet[1] <= top
+            && contact::powder_below(world, self.feet.into(), top)
+        {
+            self.feet[1] = top;
+            self.velocity = 0.;
+            self.grounded = true;
+        }
         if let Some(mut carry) = self.launch {
             let drag = (if self.grounded { 0.52f32 } else { 0.91f32 }).powf(dt * 20.);
             for (i, axis) in [0usize, 2].into_iter().enumerate() {
@@ -388,6 +437,7 @@ impl Player {
                     self.descent.peak = Some(self.feet[1]);
                 }
                 self.descent.honey_landing = floor == Some(Block::HoneyBlock);
+                self.descent.hay_landing = floor.is_some_and(Block::is_hay_bale);
                 self.descent.touchdown = Some((self.feet[1], bed));
             }
             // The impact remains observable for this substep. On the
@@ -848,7 +898,7 @@ fn ray_hit(
             .parts()
             .iter()
             .copied()
-            .chain(crate::shape::cauldron_water(b))
+            .chain(crate::shape::cauldron_contents(b))
             .chain(strands.into_iter().flatten())
             .filter_map(|part| part.intersection(local, dir, range))
             .chain(water)
@@ -902,6 +952,40 @@ fn shape_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frost_sliding_tracks_the_last_sweep_and_a_low_cover() {
+        let mut w = World::new(32);
+        let mut coast = |floor, low| {
+            for x in 0..=15 {
+                w.set(x, 115, 0, floor);
+                w.set(x, 116, 0, if low { Block::BrickSlab } else { Block::Air });
+            }
+            let mut p = Player::new(w.seed());
+            p.relocate([1.5, if low { 116.5 } else { 116. }, 0.5]);
+            p.yaw = 0.;
+            for _ in 0..90 {
+                p.step(&mut w, Vec2::X, false, 1. / 60.);
+            }
+            let start = p.feet[0];
+            for _ in 0..45 {
+                p.step(&mut w, Vec2::ZERO, false, 1. / 60.);
+            }
+            assert!(p.grounded());
+            p.feet[0] - start
+        };
+        let packed = coast(Block::PackedIce, false);
+        assert!(packed > 1.);
+        assert_eq!(packed, coast(Block::PackedIce, true));
+        assert!(coast(Block::BlueIce, false) > packed);
+        for b in [
+            Block::ChiseledPackedIce,
+            Block::PackedIceBricks,
+            Block::SnowBricks,
+        ] {
+            assert_eq!(coast(b, false), 0.);
+        }
+    }
+
     #[test]
     fn analog_motion_is_proportional_and_diagonals_are_capped() {
         let mut world = World::new(32);

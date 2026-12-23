@@ -64,6 +64,25 @@ impl Creature {
     }
 }
 
+impl Explorer {
+    /// In Creative keep the empty bucket and add at most one sample.
+    pub(super) fn take_powder(&mut self, slot: usize) {
+        let filled = Stack::one(652);
+        let items = &mut self.pack.items;
+        if self.mode != crate::progress::Mode::Creative {
+            items.belt[slot] = Some(filled);
+        } else if !items
+            .belt
+            .iter()
+            .chain(&items.bag)
+            .flatten()
+            .any(|s| *s == filled)
+        {
+            let _ = items.insert(filled);
+        }
+    }
+}
+
 impl Life {
     /// Return the container left after a successful pour or source pickup.
     /// Hands and powered dispensers must agree on what can be collected.
@@ -73,6 +92,9 @@ impl Life {
         }
         let old = at(w, p);
         let (next, result) = match id {
+            325 if old == Block::PowderSnow => (Block::Air, 652),
+            652 if matches!(old, Block::Air | Block::SnowLayer) => (Block::PowderSnow, 325),
+            652 if old.is_water() => return Some(325),
             325 if old.is_waterlogged() => (old.with_waterlogged(false), 326),
             325 if old == Block::Water => (Block::Air, 326),
             325 if old == Block::Lava => (Block::Air, 327),
@@ -300,9 +322,12 @@ impl Life {
             user: Some(aim.feet),
         };
         if id == 351
+            && (a.item_set == crate::ItemSet::Current
+                || !soil.is_meadow()
+                    && !matches!(soil, Block::Grass | Block::Fern | Block::GrassTuft))
             && (!soil.is_garden() || garden)
             && (!soil.is_joinery() || a.item_set.supports_joinery())
-            && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
+            && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15 && s.valid())
             && (self.environment.feed_near(w, self.time, h, occupants)
                 || self.environment.grow_tree(w, self.time, h, soil, occupants)
                 || (a.item_set.supports_corals()
@@ -311,6 +336,7 @@ impl Life {
             consume(&mut a.pack.items.belt[aim.slot]);
             a.journal.use_item(id);
             out.changed = Some(h);
+            self.release_detached(w);
             out.field_action = Some(FieldAction::Grow);
             return true;
         }
@@ -330,10 +356,20 @@ impl Life {
             }
             return true;
         }
+        if (id == 652 || id == 325 && soil == Block::PowderSnow)
+            && (!a.item_set.allows(Stack::one(652))
+                || a.pack.items.belt[aim.slot] != Some(Stack::one(id)))
+        {
+            return true;
+        }
         if let Some(bucket_at) = crate::placement::bucket_target(id, soil, (h, p))
             && let Some(result) = self.use_bucket(w, bucket_at, id)
         {
-            a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+            if result == 652 {
+                a.take_powder(aim.slot);
+            } else {
+                a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+            }
             a.journal.use_item(id);
             out.changed = Some(bucket_at);
             if result == 326 {
@@ -538,7 +574,7 @@ impl Life {
             Feedback::Healed
         } else if matches!(e.body, Body::Young(_)) {
             let remaining = (DAY as u32).saturating_sub(e.age);
-            if remaining == 0 {
+            if remaining == 0 || self.flowers.locked(id) {
                 Feedback::Recovering
             } else {
                 e.age += remaining.div_ceil(10);
@@ -592,6 +628,15 @@ impl Life {
             kind.accepts_food(held)
         };
         if edible {
+            if kind == Creature::Bee
+                && held == 250
+                && a.pack.items.belt[slot].is_some_and(|s| s.meta == 12)
+            {
+                self.flowers.fed_bees.insert(e.id, 40);
+                consume(&mut a.pack.items.belt[slot]);
+                a.journal.use_item(held);
+                return true;
+            }
             self.feed(a, slot, i, kind, held);
             return true;
         }

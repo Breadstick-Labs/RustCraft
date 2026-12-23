@@ -16,6 +16,7 @@ fn carrying(a: &Explorer, items: ItemSet) -> bool {
         .chain(&pack.grid.slots)
         .chain([&pack.cursor])
         .chain(&a.gear.armor)
+        .chain(a.ender_slots())
         .flatten()
         .any(|&s| !items.allows(s))
 }
@@ -46,6 +47,93 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// The earliest protocol 24 readers only know dry, lower stairs and slabs.
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    if items != ItemSet::Current {
+        match block.launch_id() {
+            242 => return Some(Block::Dirt),
+            243 => return Some(Block::Bricks),
+            246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
+            // Render the hook against its actual wall where the reader
+            // supports mounted switches. A cord never emits power itself.
+            247 if items.supports_switches() => return Block::OakButton.attached(block.support()?),
+            247 if items.allows(Stack::one(178)) => {
+                return Block::PolishedBlackstoneButton.attached(block.support()?);
+            }
+            247 => return Some(Block::StoneButton),
+            248 => return Some(Block::RedstoneWire),
+            249 if block.potted_plant().is_some() => return Some(Block::Flower),
+            249 => return Some(Block::BrownMushroom),
+            250 if matches!(block.variant(), 6 | 8..=10 | 12) => return Some(Block::Rose),
+            250 => return Some(Block::Flower),
+            // Older palettes have no paired flowers. Match their silhouette
+            // with two cutouts and retain all four quarters of ground cover.
+            4192 | 4199 if items.supports_gardens() => {
+                return Some(Block::litter(block.plant_turn()?, block.flower_count()?));
+            }
+            4189 => return Some(Block::Fern),
+            4188 | 4198 => return Some(Block::TallGrass),
+            4193 | 4195 | 4197 => return Some(Block::DeadBush),
+            4187 | 4190 | 4191 | 4194 => return Some(Block::Rose),
+            4192 | 4196 | 4199 => return Some(Block::Flower),
+            254 if items.supports_inscriptions() => {
+                return Some(Block::chain(block.chain_axis()?, block.is_waterlogged()));
+            }
+            254 => return Some(Block::Stone),
+            4096 | 4100 => return Some(Block::Obsidian),
+            4097 => return Some(Block::Sandstone),
+            4098 => return Some(Block::MossyCobblestone),
+            4099 => return Some(Block::Planks),
+            4101 => return Some(Block::GoldOre),
+            4102 => return Some(Block::IronOre),
+            4103 => return Some(Block::Obsidian),
+            4104 => return Some(Block::CoalOre),
+            4105 => return Some(Block::DiamondOre),
+            4106 | 4110 => return Some(Block::GoldOre),
+            4107 => return Some(Block::IronOre),
+            4108 => return Some(Block::LapisOre),
+            4109 if block.is_lit_redstone_ore() => return Some(Block::GlowingOre),
+            4109 => return Some(Block::RedstoneOre),
+            4111 => return Some(Block::MossyCobblestone),
+            4112 => return Some(Block::StoneBricks),
+            4113 => return Some(Block::Obsidian),
+            4114 => return Some(Block::Glowstone),
+            4122..=4125 => return Some(Block::RedTerracotta),
+            4148 | 4149 => return Some(Block::MagentaTerracotta),
+            4152 => return Some(Block::Obsidian),
+            4135..=4138 => return Some(Block::YellowTerracotta),
+            4154 | 4155 | 4171 | 4172 => return Some(Block::Ice),
+            4159 | 4178 => return Some(Block::Snow),
+            // A water level would advertise bottle and irrigation actions.
+            118 if block.powder_level().is_some() => return Some(Block::Cauldron),
+            // Both halves have the same walking height as a legacy bed.
+            // Project separately so even old single-cell clients see the full length.
+            4173 => return Some(Block::Bed),
+            4176 => return Block::Torch.attached(block.support()?),
+            // Preserve the direction of a narrow rod and the fluid in a
+            // suspended lamp on clients that already support chain axes.
+            4177 if items.supports_inscriptions() => {
+                let axis = block.end_rod_facing()?.iter().position(|&d| d != 0)?;
+                return Some(Block::chain(axis, false));
+            }
+            4177 => return Some(Block::Torch),
+            4174 | 4175 | 4179..=4186
+                if items.supports_inscriptions()
+                    && (block.is_waterlogged() || block.lantern_hanging() == Some(true)) =>
+            {
+                return Some(Block::chain(1, block.is_waterlogged()));
+            }
+            4174 | 4175 | 4179..=4186 if block.is_waterlogged() => return Some(Block::Water),
+            4174 | 4175 | 4179..=4186 => return Some(Block::Torch),
+            4163..=4170 if block.emission() > 0 => return Some(Block::Glowstone),
+            4163 | 4167 => return Some(Block::OrangeTerracotta),
+            4164 | 4168 => return Some(Block::BrownTerracotta),
+            4165 | 4169 => return Some(Block::GreenTerracotta),
+            4166 | 4170 => return Some(Block::CyanTerracotta),
+            4121 | 4132..=4134 | 4145..=4147 | 4158 | 4162 => {
+                return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged()));
+            }
+            _ => {}
+        }
+    }
     if !items.supports_apiary() {
         if matches!(block.launch_id(), 239..=241) {
             return Some(Block::Stone);
@@ -179,7 +267,21 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         // Old readers know the original one-cell bed. It shares the saw's
         // solid 9/16 height. Never run a bed action against this placeholder.
         149 if !items.allows(Stack::one(149)) => Some(Block::Bed),
-        138 | 145 | 147 | 164 | 169 | 175 | 224
+        138
+        | 145
+        | 147
+        | 164
+        | 169
+        | 175
+        | 224
+        | 244
+        | 4115..=4117
+        | 4126..=4128
+        | 4139..=4141
+        | 4150
+        | 4153
+        | 4156
+        | 4160
             if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let slab = if block.is_double_slab() {
@@ -194,7 +296,20 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             };
             Some(slab.with_waterlogged(!old && block.is_waterlogged()))
         }
-        141 | 146 | 148 | 165 | 170 | 176 | 225
+        141
+        | 146
+        | 148
+        | 165
+        | 170
+        | 176
+        | 225
+        | 245
+        | 4118..=4120
+        | 4129..=4131
+        | 4142..=4144
+        | 4151
+        | 4157
+        | 4161
             if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let step = block.stair()?;
@@ -244,7 +359,11 @@ impl<S> Simulation<S> {
             _ => true,
         };
         ensure!(
-            supported || protocol == crate::wire::AGENT_PROTOCOL,
+            supported
+                || matches!(
+                    protocol,
+                    crate::wire::AGENT_PROTOCOL | crate::wire::BLOCK_PROTOCOL
+                ),
             "Update RustCraft to join. This world requires newer terrain support."
         );
         Ok(())
@@ -349,8 +468,8 @@ impl<S> Simulation<S> {
                     .any(|layer| layer.world.edited_positions().any(|pos| layer
                         .world
                         .column_edits(pos)
-                        .any(|(_, b)| matches!(b.launch_id(), 213 | 214)))),
-            "Update RustCraft to join. This world contains iron chains or wall hanging signs."
+                        .any(|(_, b)| matches!(b.launch_id(), 213 | 214 | 254)))),
+            "Update RustCraft to join. This world contains chains or wall hanging signs."
         );
         ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
@@ -424,7 +543,7 @@ pub(super) fn action(
                             .dispenser_stacks(cell)
                             .any(|(id, meta, count)| !items.allows(Stack { id, meta, count })))
                     || (block.launch_id() == 117 && locked_stand(life, cell, items))
-                    || (block == Block::Chest && locked_chest(life, cell, items))
+                    || (block.is_chest() && locked_chest(life, cell, items))
                     || (block.launch_id() == 210
                         && !life.hopper_accessible(&Station::Hopper(cell), items))
                     || (block.is_furnace()
@@ -461,6 +580,7 @@ pub(super) fn action(
                             || (b.is_inscription_addition() && !items.supports_inscriptions())
                             || (b.is_garden() && !items.supports_gardens())
                             || (b.coral().is_some() && !items.supports_corals())
+                            || b.state_id() >= Block::PackedMud.state_id()
                             || (!items.supports_copper() && b.is_copper_addition())
                             || (!items.supports_apiary() && (b.bee_home() || matches!(b,Block::BeeSpawner|Block::HoneyBlock)))
                             // Indirect pours can also upgrade raw oak into a wet pose.
@@ -479,7 +599,7 @@ pub(super) fn action(
         Click(..) | QuickMove(_) | MoveStack(..) | SwapBelt(..) | TakeOutput(_) | Spread(_) => {
             match a.station {
                 Station::Brew(p) => items.supports_stands() && !locked_stand(life, p, items),
-                Station::Chest(p) => !locked_chest(life, p, items),
+                Station::Chest(_) => life.viewer_storage(a).into_iter().flatten().flatten().all(|s| items.allows(s)),
                 Station::Hopper(_) | Station::HopperCart(_) => life.hopper_accessible(&a.station,items),
                 Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
                 Station::Pack | Station::Table(_)
@@ -511,6 +631,20 @@ impl Frame {
         use rustcraft_survival::life::{Body, Creature};
 
         let mut affected = false;
+        if items != ItemSet::Current {
+            self.devices
+                .retain(|event| !event.sound.requires_block_palette());
+        }
+        // The one-shot placement sound carries the original state number,
+        // independently of the terrain patches projected below.
+        if items != ItemSet::Current
+            && self
+                .placement
+                .is_some_and(|(_, id)| id >= Block::PackedMud.state_id())
+        {
+            self.placement = None;
+            affected = true;
+        }
         if !items.supports_hoppers() {
             for e in &mut self.entities {
                 if let Body::Vehicle(kind, _) = &mut e.body
@@ -755,6 +889,10 @@ impl Frame {
             if (!items.supports_copper() && note.instrument.trumpet().is_some())
                 || (note.instrument == Instrument::Guitar && !items.allows(Stack::one(145)))
                 || (note.instrument == Instrument::Bit && items == ItemSet::Original)
+                || (matches!(
+                    note.instrument,
+                    Instrument::Banjo | Instrument::Xylophone | Instrument::Chime
+                ) && items != ItemSet::Current)
             {
                 note.instrument = Instrument::Harp;
                 affected = true;
@@ -787,8 +925,208 @@ impl Frame {
 }
 
 #[test]
+fn profile_notes_keep_their_pitch_and_use_a_known_instrument_on_older_clients() -> Result<()> {
+    use rustcraft_voxel::machines::{DeviceEvent, DeviceSound, Note, ResourceSound};
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    for protocol in [
+        crate::BLOCK_PROTOCOL,
+        crate::NATURAL_PROTOCOL,
+        crate::CHEST_PROTOCOL,
+        crate::COPPER_PROTOCOL,
+        crate::CORAL_PROTOCOL,
+    ] {
+        let tier = crate::wire::item_set(protocol);
+        let mut frame = realm
+            .frame(&id, &mut Baseline::default())?
+            .with_protocol(protocol);
+        frame.placement = Some((1, Block::HayBlockX.state_id()));
+        let sounds = [
+            DeviceSound::Lever(true),
+            DeviceSound::TripwireAttach,
+            DeviceSound::TripwireDetach,
+            DeviceSound::TripwireClick(true),
+            DeviceSound::TripwireClick(false),
+            DeviceSound::MudFall(false),
+            DeviceSound::MudFall(true),
+            DeviceSound::PotFall,
+            DeviceSound::ResourceFall(ResourceSound::Grass),
+            DeviceSound::CopperFall(rustcraft_voxel::CopperSound::Chain),
+            DeviceSound::CopperFall(rustcraft_voxel::CopperSound::Bulb),
+            DeviceSound::CopperBulb(false),
+            DeviceSound::CopperBulb(true),
+        ];
+        frame.devices = sounds
+            .into_iter()
+            .map(|sound| DeviceEvent {
+                at: [0, 110, 0],
+                tick: 1,
+                sound,
+            })
+            .collect();
+        frame.notes = [Block::HayBlock, Block::BoneBlock, Block::PackedIce]
+            .into_iter()
+            .map(|b| Note {
+                at: [0, 110, 0],
+                tick: 1,
+                pitch: 14,
+                instrument: Instrument::above(b),
+            })
+            .collect();
+        let mut warned = false;
+        frame.legacy_view(tier, &mut warned);
+        assert_eq!(
+            frame.placement,
+            (tier == ItemSet::Current).then_some((1, Block::HayBlockX.state_id()))
+        );
+        let expected = if tier == ItemSet::Current {
+            &sounds[..]
+        } else {
+            &sounds[..1]
+        };
+        assert_eq!(
+            frame
+                .devices
+                .iter()
+                .map(|event| event.sound)
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(frame.notes.len(), 3);
+        for (note, voice) in
+            frame
+                .notes
+                .iter()
+                .zip([Instrument::Banjo, Instrument::Xylophone, Instrument::Chime])
+        {
+            assert_eq!(note.pitch, 14);
+            assert_eq!(
+                note.instrument,
+                if tier == ItemSet::Current {
+                    voice
+                } else {
+                    Instrument::Harp
+                }
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_crafting() {
+    use rustcraft_survival::stonecutting::{Cut, Target};
+    let mut world = World::new(43);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    for i in 1292..=1321 {
+        let stack = ItemSet::Current.palette(i).unwrap();
+        assert!(stack.requires_block_palette());
+        for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
+            assert!(!older.allows(stack));
+            assert_eq!(older.palette(i), None);
+        }
+    }
+    // The recipe ingredients are both known to the previous client.
+    actor.item_set = ItemSet::Chest;
+    actor.station = Station::Pack;
+    actor.pack.grid.slots[0] = Some(Stack::one(156));
+    actor.pack.grid.slots[1] = Some(Stack::one(296));
+    assert_eq!(actor.pack.grid.result(false), Some(Stack::one(242)));
+    for c in [
+        Command::CreativeSlot(1292),
+        Command::CreativeSlot(1297),
+        Command::CreativeSlot(1310),
+        Command::Click(Slot::CraftResult, false),
+        Command::QuickMove(Slot::CraftResult),
+        Command::SwapBelt(Slot::CraftResult, 0),
+        Command::TakeOutput(Slot::CraftResult),
+        Command::Cut(Cut {
+            station: [0, 116, 0],
+            input: Stack::one(243),
+            result: Stack::one(246),
+            target: Target::Inventory,
+        }),
+    ] {
+        assert!(
+            action(&life, &actor, &world, &aim, false, Some(c))
+                .1
+                .is_none(),
+            "{c:?}"
+        );
+    }
+    actor.station = Station::Closed;
+    actor.pack.items.belt[0] = Some(Stack::one(326));
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| b.state_id() >= Block::PackedMud.state_id())
+    {
+        assert!(proxy(b, ItemSet::Current).is_none());
+        assert!(proxy(b, ItemSet::Chest).is_some());
+        world.set(0, 116, 0, b);
+        for cmd in [
+            Command::Use,
+            Command::RepeatUse,
+            Command::Attack,
+            Command::PickBlock,
+        ] {
+            let (mine, cmd) = action(&life, &actor, &world, &aim, true, Some(cmd));
+            assert!(!mine && cmd.is_none(), "{b:?}");
+        }
+        world.set(0, 116, 0, Block::Stone);
+        world.set(0, 116, 1, b);
+        let blocked = Aim {
+            can_place: false,
+            ..aim
+        };
+        assert!(
+            action(&life, &actor, &world, &blocked, false, Some(Command::Use))
+                .1
+                .is_none(),
+            "{b:?}"
+        );
+    }
+    for id in [287, 642] {
+        assert!(ItemSet::Chest.allows(Stack::one(id)));
+        assert_eq!(ItemSet::Original.allows(Stack::one(id)), id == 287);
+    }
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 247 | 248))
+    {
+        let fallback = proxy(b, ItemSet::Original).unwrap();
+        assert_eq!(
+            fallback,
+            if b.launch_id() == 247 {
+                Block::StoneButton
+            } else {
+                Block::RedstoneWire
+            }
+        );
+        if b.launch_id() == 247 {
+            assert_eq!(proxy(b, ItemSet::Chest).unwrap().support(), b.support());
+        }
+    }
+    assert!(!carrying(&actor, ItemSet::Chest));
+    let mut ender = [None; 27];
+    ender[26] = Some(Stack::one(246));
+    actor.restore_ender_slots(ender);
+    assert!(carrying(&actor, ItemSet::Chest));
+    assert!(!carrying(&actor, ItemSet::Current));
+}
+
+#[test]
 fn pre_apiary_clients_cannot_create_or_edit_new_chest_variants() {
-    for id in [95].into_iter().chain(239..=241).chain(621..=642) {
+    for id in [95].into_iter().chain(239..=241).chain(621..=643) {
         let stack = Stack::one(id);
         assert!(ItemSet::Current.allows(stack));
         assert!(!ItemSet::Copper.allows(stack));
@@ -1254,7 +1592,7 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
     assert_eq!(crate::wire::item_set(COPPER_PROTOCOL), ItemSet::Copper);
     assert_eq!(
         crate::wire::item_set(crate::APIARY_PROTOCOL),
-        ItemSet::Current
+        ItemSet::Chest
     );
     assert!(old.allows(Stack::one(602)) && old.allows(Stack::one(513)));
     for id in [
@@ -1285,7 +1623,7 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
         (crate::GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
         (CORAL_PROTOCOL, old),
         (COPPER_PROTOCOL, ItemSet::Copper),
-        (crate::APIARY_PROTOCOL, ItemSet::Current),
+        (crate::APIARY_PROTOCOL, ItemSet::Chest),
     ] {
         let mut f = r
             .frame(&id, &mut Baseline::default())?
@@ -1369,7 +1707,7 @@ fn copper_frames_keep_prior_visitors_read_only_and_filter_new_sounds() -> Result
             (crate::GLOW_SQUID_PROTOCOL, ItemSet::GlowSquid),
             (CORAL_PROTOCOL, old),
             (COPPER_PROTOCOL, ItemSet::Copper),
-            (crate::APIARY_PROTOCOL, ItemSet::Current),
+            (crate::APIARY_PROTOCOL, ItemSet::Chest),
         ] {
             actor.item_set = tier;
             let current = tier.supports_copper();

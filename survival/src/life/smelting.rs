@@ -20,6 +20,8 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (172 | 320 | 350 | 364 | 366 | crate::fish::COOKED_SALMON, 0) => 7, // terracotta, food
         (265 | 331 | 605, 0) => 14, // iron, redstone, copper
         (264 | 266 | 388, 0) | (351, 2) => POINT, // diamond, gold, emerald, green dye
+        (651, 0) => 2,       // popped chorus fruit
+        (647, 0) => 2 * POINT, // netherite scrap
         _ => 0,
     };
     u16::from(count) * rate
@@ -30,7 +32,10 @@ impl Life {
     pub(super) fn collect_smelted(&mut self, actor: &mut Explorer, p: Cell) {
         let f = self.forge(p);
         let Some(product) = f.output else { return };
-        if actor.pack.click(Slot::SmeltResult, false, false, Some(f)) {
+        if actor
+            .pack
+            .click_for(actor.item_set, Slot::SmeltResult, false, false, Some(f))
+        {
             let left = f.output;
             self.claim_smelted(actor, p, product, left);
         }

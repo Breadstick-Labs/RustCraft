@@ -20,6 +20,7 @@ pub(super) struct CameraUniform {
     box_max: [f32; 4],
     player_offset: [f32; 4],
     pub(super) lids: super::ChestLids,
+    material_frames: [f32; 4],
 }
 
 // Each axis has two half-length segments at nine grid points. XOR
@@ -38,6 +39,17 @@ fn stair_edges(mask: u8) -> [u32; 3] {
         }
     }
     edges
+}
+
+// Work in whole game ticks before reducing to f32. The 330 second
+// prismarine cycle spans midnight, even late in a long-running save.
+fn material_frames(clock: u64) -> [f32; 4] {
+    [
+        (clock % 6600) as f32 / 300.,
+        (clock % 80) as f32 / 10.,
+        0.,
+        0.,
+    ]
 }
 
 impl CameraUniform {
@@ -111,6 +123,7 @@ impl CameraUniform {
             box_min,
             box_max,
             lids: [[[0.; 4]; 2]; 32],
+            material_frames: material_frames(scene.clock),
             player_offset: scene
                 .player_offset
                 .map_or([0.; 4], |p| p.extend(1.).to_array()),
@@ -142,6 +155,23 @@ mod tests {
     use glam::{Mat4, Vec3};
     use rustcraft_survival::travel::Dimension;
     use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn ocean_tiles_advance_and_wrap_on_independent_clocks() {
+        assert_eq!(material_frames(0), [0.; 4]);
+        assert_eq!(material_frames(5)[1], 0.5);
+        assert_eq!(material_frames(75)[1], 7.5);
+        assert_eq!(material_frames(80)[1], 0.);
+        assert_eq!(material_frames(150)[0], 0.5);
+        assert_eq!(material_frames(6450)[0], 21.5);
+        assert_eq!(material_frames(6600)[0], 0.);
+        assert_eq!(material_frames(DAY)[0], 14.);
+        for tick in [79, 6599, DAY - 1, u64::MAX] {
+            let [rock, light, _, _] = material_frames(tick);
+            assert!((0.0..22.0).contains(&rock));
+            assert!((0.0..8.0).contains(&light));
+        }
+    }
 
     #[test]
     fn stair_outline_has_each_exposed_edge_once_and_no_coplanar_seams() {
@@ -195,7 +225,8 @@ mod tests {
     #[test]
     fn view_offsets_follow_the_shader_layout() {
         assert_eq!(offset_of!(CameraUniform, lids), 256);
-        assert_eq!(size_of::<CameraUniform>(), 1280);
+        assert_eq!(offset_of!(CameraUniform, material_frames), 1280);
+        assert_eq!(size_of::<CameraUniform>(), 1296);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
         assert_eq!(offset_of!(CameraUniform, inverse_view_proj), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);

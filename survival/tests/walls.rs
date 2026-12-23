@@ -222,8 +222,10 @@ fn wall_target_and_server_commit_agree_for_all_modes_and_actual_sources() {
     player.relocate(HIT.feet);
     player.pitch = -0.1;
     player.yaw = 0.;
-    for i in 0..9 {
-        let s = wall(i);
+    for s in (0..9)
+        .map(wall)
+        .chain([246, 4121, 4132, 4133, 4134, 4145, 4146, 4147, 4158, 4162].map(Stack::one))
+    {
         for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
             a.mode = mode;
             for old in [Block::Air, Block::Water, Block::FlowingWater] {
@@ -296,8 +298,8 @@ fn adding_a_post_cannot_trap_a_player_just_below_the_new_block() {
 #[test]
 fn wet_wall_openings_allow_water_contact_and_buckets_but_posts_remain_solid() {
     let mut w = World::new(4);
-    for i in 0..9 {
-        let wet = placement::block(wall(i)).unwrap().with_waterlogged(true);
+    for stack in (0..9).map(wall).chain([Stack::one(4121)]) {
+        let wet = placement::block(stack).unwrap().with_waterlogged(true);
         w.set(16, 116, 0, wet);
         for (x, z, water) in [(0.05, 0.05, true), (0.5, 0.5, false), (0.96, 0.5, true)] {
             let at = [16. + x, 116.2, z];
@@ -544,13 +546,18 @@ fn a_slab_below_the_guest_must_not_pull_a_pane_into_them() {
 
 #[test]
 fn support_edits_cannot_widen_a_run_into_an_occupant() {
-    for item in [1, 101, 102, 160, 50, 70, 72, 76] {
+    for item in [1, 101, 102, 160, 50, 70, 72, 76, 223] {
         let mut w = World::new(17);
         let mut life = Life::default();
         let mut actor = Explorer::default();
-        let feet = if matches!(item, 50 | 70 | 72 | 76) {
+        let feet = if matches!(item, 50 | 70 | 72 | 76 | 223) {
+            let wall = if item == 223 {
+                Block::WetPrismarineWall
+            } else {
+                Block::BrickWall
+            };
             for x in 15..=17 {
-                w.set(x, 115, 0, Block::BrickWall);
+                w.set(x, 115, 0, wall);
             }
             [16.5, 114.1, 1.015]
         } else {
@@ -587,8 +594,8 @@ fn support_edits_cannot_widen_a_run_into_an_occupant() {
 #[test]
 fn a_wet_wall_feeds_a_channel_until_a_sticky_piston_moves_the_masonry_only() {
     use Block::*;
-    for i in 0..9 {
-        let dry = placement::block(wall(i)).unwrap();
+    for stack in (0..9).map(wall).chain([Stack::one(4121)]) {
+        let dry = placement::block(stack).unwrap();
         let wet = dry.with_waterlogged(true);
         let mut w = World::new(64);
         let mut life = Life::default();

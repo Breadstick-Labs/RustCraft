@@ -34,7 +34,7 @@ fn crystal(
             out.push(Vertex {
                 pos: at.into(),
                 color: color.into(),
-                tile: 510 | (511 << 9),
+                tile: 510 | crate::terrain::BRIGHT,
             });
         }
     }

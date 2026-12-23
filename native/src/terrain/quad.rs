@@ -1,7 +1,7 @@
 //! One GPU instance per terrain quad. The four corners share one material,
 //! RGB tint and light sample. Keep X and Z at full world precision even for
 //! curved tracks and other models whose coordinates do not lie on a grid.
-use super::{ChunkPos, Column, ColumnVertex, HIGH_Y, WIDTH, mesh_column};
+use super::{ChunkPos, Column, ColumnVertex, WIDTH, mesh_column};
 use std::mem::{size_of, size_of_val};
 
 #[repr(C)]
@@ -15,7 +15,9 @@ pub(crate) struct ColumnQuad {
 }
 
 const AO: u16 = 3 << 10;
-const SLOPE: u16 = 1 << 14;
+// Rectangles use 16 height bits, one turn bit and eight shade bits.
+// Slopes use three ten-bit offsets. Both leave bit 31 free for the tag.
+const SLOPE: u32 = 1 << 31;
 
 impl ColumnQuad {
     pub(crate) fn translucent(&self) -> bool {
@@ -24,12 +26,14 @@ impl ColumnQuad {
 
     fn new(face: &[ColumnVertex; 4]) -> Self {
         let [a, b, c, d] = *face;
-        debug_assert!(face.iter().all(|v| v.color_light == a.color_light
-            && v.material & !(AO | HIGH_Y) == a.material & !(AO | HIGH_Y)));
+        debug_assert!(
+            face.iter()
+                .all(|v| v.color_light == a.color_light && v.material & !AO == a.material & !AO)
+        );
         let mut quad = Self {
             xz: face.map(|v| v.xz),
             color_light: a.color_light,
-            material: a.material & !HIGH_Y,
+            material: a.material,
             height: a.height,
             corners: 0,
         };
@@ -39,7 +43,7 @@ impl ColumnQuad {
         if (by == ay && dy == cy) || (by == cy && dy == ay) {
             quad.corners = u32::from(c.height)
                 | (u32::from(by == cy) << 16)
-                | (u32::from(c.material & HIGH_Y) << 3)
+                | (c.high_y << 17)
                 | (u32::from((a.material & AO) >> 10) << 22)
                 | (u32::from((b.material & AO) >> 10) << 24)
                 | (u32::from((c.material & AO) >> 10) << 26)
@@ -48,17 +52,16 @@ impl ColumnQuad {
             // Non-rectangular faces (fluid, plants, sloped rail parts) are
             // local to a block, with uniform shade and independent heights.
             // Three signed ten-bit offsets retain every 1/256-block step.
-            debug_assert!(face.iter().all(|v| v.material & !HIGH_Y == quad.material));
+            debug_assert!(face.iter().all(|v| v.material == quad.material));
             let offset = |y: i32| {
                 let biased = y - ay + 512;
                 debug_assert!((0..1024).contains(&biased));
                 biased as u32
             };
-            quad.material |= SLOPE;
-            quad.corners = offset(by) | (offset(cy) << 10) | (offset(dy) << 20);
+            quad.corners = SLOPE | offset(by) | (offset(cy) << 10) | (offset(dy) << 20);
         }
         // A's high bit is common to both layouts. C's uses rectangle bit 17.
-        quad.corners |= u32::from(a.material & HIGH_Y) << 16;
+        quad.corners |= a.high_y << 30;
         quad
     }
 }
@@ -130,7 +133,7 @@ impl ColumnQuad {
     // For each axis independently, the four coordinates are AACC or
     // ACCA. Use exact bits (including signed zero), never interpolation.
     fn rectangle(&self) -> Option<Rectangle> {
-        if self.material & SLOPE != 0 {
+        if self.corners & SLOPE != 0 {
             return None;
         }
         let [a, b, c, d] = self.xz.map(|p| p.map(f32::to_bits));
@@ -223,8 +226,8 @@ mod tests {
     // material bits that affect the opaque and translucent draw ranges.
     fn decode(q: &ColumnQuad, vertex: usize) -> ColumnVertex {
         let mut height = u32::from(q.height) | ((q.corners >> 14) & 0x10000);
-        let mut material = q.material & !SLOPE;
-        if q.material & SLOPE != 0 {
+        let mut material = q.material;
+        if q.corners & SLOPE != 0 {
             if vertex != 0 {
                 let delta = (q.corners >> (10 * (vertex - 1))) & 1023;
                 height = (height + delta).wrapping_sub(512) & 0x1ffff;
@@ -241,7 +244,8 @@ mod tests {
             xz: q.xz[vertex],
             color_light: q.color_light,
             height: height as u16,
-            material: material | ((height >> 2) as u16 & HIGH_Y),
+            material,
+            high_y: height >> 16,
         }
     }
 
@@ -293,13 +297,21 @@ mod tests {
     #[test]
     fn packed_faces_keep_both_height_orders_and_all_four_corner_shades() {
         assert_eq!(std::mem::size_of::<ColumnQuad>(), 44);
-        for (index, tint) in [(24, 0), (60, VARIANT_TINT), (904, 0), (1346, VARIANT_TINT)] {
+        for (index, tint) in [
+            (24, 0),
+            (60, VARIANT_TINT),
+            (904, 0),
+            (1346, VARIANT_TINT),
+            (2048, 0),
+            (4094, VARIANT_TINT),
+        ] {
             for ao in 0u32..=255 {
                 for heights in [[0, 0, 65535, 65535], [65535, 0, 0, 65535], [32; 4]] {
                     let face = std::array::from_fn(|i| ColumnVertex {
                         xz: [-25000.25 + i as f32 * 0.125, 17000.75],
                         color_light: [31, 115, 252, 0xea],
                         height: heights[i],
+                        high_y: 0,
                         material: ColumnVertex::new(
                             [0.; 3],
                             [0.; 3],
@@ -326,7 +338,10 @@ mod tests {
                 xz: [-(i as f32) * 0.07, 3.125],
                 color_light: [0, 0, 0, 0x1f],
                 height: heights[i],
-                material: 24 | (2 << 10),
+                high_y: 0,
+                material: ColumnVertex::new([0.; 3], [0.; 3], pack_tile(4094) | VARIANT_TINT, 0, 2)
+                    .material
+                    | (1 << 15),
             });
             check(&face);
         }
@@ -334,29 +349,32 @@ mod tests {
 
     #[test]
     fn signed_faces_and_slopes_round_trip_across_both_height_wraps() {
-        assert_eq!(std::mem::size_of::<ColumnVertex>(), 16);
-        for heights in [
-            [-64., -64., 320., 320.],
-            [320., -64., -64., 320.],
-            [0., 256., 256., 0.],
-            [-64.125, -64., -63.75, -63.5],
-            [-0.5, -1.25, -0.75, -1.],
-            [254.75, 255.25, 254.5, 255.],
-            [319.75, 320.25, 320.5, 320.],
-        ] {
-            let face = heights.map(|y| {
-                let mut v = ColumnVertex::new(
-                    [0., y, 0.],
-                    [1.; 3],
-                    pack_tile(1346) | VARIANT_TINT,
-                    0xab,
-                    2,
-                );
-                v.material |= 1 << 15;
-                assert_eq!(v.position()[1], y);
-                v
-            });
-            check(&face);
+        assert_eq!(std::mem::size_of::<ColumnVertex>(), 20);
+        for tile in [1346, 2048, 4094] {
+            for heights in [
+                [-64., -64., 320., 320.],
+                [320., -64., -64., 320.],
+                [0., 256., 256., 0.],
+                [-64.125, -64., -63.75, -63.5],
+                [-0.5, -1.25, -0.75, -1.],
+                [254.75, 255.25, 254.5, 255.],
+                [319.75, 320.25, 320.5, 320.],
+            ] {
+                let face = heights.map(|y| {
+                    let mut v = ColumnVertex::new(
+                        [0., y, 0.],
+                        [1.; 3],
+                        pack_tile(tile) | VARIANT_TINT,
+                        0xab,
+                        2,
+                    );
+                    v.material |= 1 << 15;
+                    assert_eq!(v.position()[1], y);
+                    v
+                });
+                check(&face);
+                check_upload(&[ColumnQuad::new(&face)]);
+            }
         }
     }
 
@@ -377,7 +395,7 @@ mod tests {
         let mut model = face(0, pack_tile(0));
         model.xz[0][0] = model.xz[0][0].next_down();
         let mut quads = vec![model];
-        quads.extend((0..4).map(|turn| face(turn, pack_tile(1346) | VARIANT_TINT)));
+        quads.extend((0..4).map(|turn| face(turn, pack_tile(4094) | VARIANT_TINT)));
         quads.push(face(1, pack_tile(24)));
         let draws = ColumnMesh::pack(&quads).draws;
         assert_eq!((draws.full, draws.rectangles, draws.water), (1, 4, 1));

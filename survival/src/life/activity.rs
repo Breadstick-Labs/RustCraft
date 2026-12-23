@@ -9,7 +9,17 @@ pub const REST_TICKS: u64 = 101;
 
 /// Simulation time stays distinct from the fixed 0..32 peer pose range.
 pub const fn meal_ticks(item: u16) -> u64 {
-    if item == 620 { 40 } else { MEAL_TICKS }
+    match item {
+        620 => 40,
+        656 => 16,
+        _ => MEAL_TICKS,
+    }
+}
+
+// A gesture carries only the latest cue. Keep one snapshot window
+// between sounds, including the final bite and the finish.
+pub(super) fn bite_interval(duration: u64) -> u64 {
+    (duration / 4).max(rustcraft_voxel::SOUND_WINDOW)
 }
 
 pub fn consumable(id: u16) -> bool {
@@ -182,8 +192,9 @@ impl Life {
             return !mining && matches!(cmd, Some(Command::EndMeal));
         }
         let cmd = cmd.filter(|c| !matches!(c, Command::RepeatUse));
-        a.interaction.activity = Activity::Idle;
         if !active {
+            self.leave_bed(w, a);
+            a.interaction.activity = Activity::Idle;
             return false;
         }
         match action {
@@ -193,6 +204,7 @@ impl Life {
                 slot,
                 item,
             } => {
+                a.interaction.activity = Activity::Idle;
                 let hand = a.pack.items.belt.get(aim.slot).copied().flatten();
                 if usize::from(slot) != aim.slot
                     || hand.is_none_or(|s| {
@@ -213,7 +225,7 @@ impl Life {
                         // A held stack queues the next serving immediately.
                         // Until its first bite, keep the receipt for the
                         // serving that actually completed.
-                        let just_finished = elapsed <= duration / 4
+                        let just_finished = elapsed <= bite_interval(duration)
                             && matches!(a.interaction.notice,
                                 Some((Feedback::Ate(..) | Feedback::FinishedBottle, at)) if at == started);
                         if !just_finished {
@@ -238,6 +250,9 @@ impl Life {
                     self.drink_honey(a, aim);
                 } else {
                     a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
+                    if item == 335 {
+                        self.flowers.players.clear(a.owner);
+                    }
                 }
                 if a.mode == Mode::Creative {
                     a.pack.items.belt[aim.slot] = hand;
@@ -276,6 +291,7 @@ impl Life {
                     || !self.valid_rest(w, head, foot, a.mode)
                     || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse))
                 {
+                    self.leave_bed(w, a);
                     a.interaction.tell(Feedback::Interrupted, self.time);
                     return mining || matches!(cmd, Some(Command::Use | Command::Attack));
                 }

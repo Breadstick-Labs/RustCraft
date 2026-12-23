@@ -19,12 +19,12 @@ fn court(me: Mob, mate: Point) -> Plan {
 
 impl Brain {
     /// Count time spent actually grazing, not travel or time spent behind
-    /// an obstacle. Grass stays intact, including player-built pastures.
+    /// an obstacle. Grass blocks stay intact. A dry tuft is consumed on completion.
     pub(super) fn graze(&mut self, w: &mut World, e: &mut Entity, s: &Senses) -> bool {
         let [x, y, z] = cell(e.at);
         if self.plan.goal != Goal::Forage
             || !self.plan.reached(e.at)
-            || w.get(x, y - 1, z) != Block::Grass
+            || w.get(x, y - 1, z) != Block::Grass && !w.get(x, y, z).dry_grass()
         {
             self.grazing = 0;
             return false;
@@ -92,7 +92,8 @@ impl Brain {
                 let below = w.get(x, y - 1, z);
                 let here = w.get(x, y, z);
                 match me.kind {
-                    Sheep | Horse => below == Block::Grass,
+                    Sheep => below == Block::Grass || here.dry_grass(),
+                    Horse => below == Block::Grass,
                     Cow => {
                         !here.is_fluid()
                             && [[1, 0], [-1, 0], [0, 1], [0, -1]]

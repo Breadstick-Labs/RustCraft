@@ -1,4 +1,5 @@
 //! Real QUIC, browser and text clients, including a strict base-24 reader.
+mod blocks;
 mod garden;
 mod joinery;
 mod quarry;

@@ -71,8 +71,8 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
             let tile = icon_tile(b, crate::terrain::face_index(b, axis, true) as usize);
             let (x, y) = icon_texel(tile as u32, 0, 0);
             for corner in face {
-                assert_eq!((corner.uv.x * ICON_SIZE[0] as f32) as u32 / 16, x / 16);
-                assert_eq!((corner.uv.y * ICON_SIZE[1] as f32) as u32 / 16, y / 16);
+                assert_eq!((corner.uv.x * 2048.) as u32 / 16, x / 16);
+                assert_eq!((corner.uv.y * 2048.) as u32 / 16, y / 16);
             }
         }
     }
@@ -121,10 +121,7 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                 .iter()
                 .map(|part| {
                     let uv = part[8].uv;
-                    (
-                        (uv.x * ICON_SIZE[0] as f32) as u32 / 16,
-                        (uv.y * ICON_SIZE[1] as f32) as u32 / 16,
-                    )
+                    ((uv.x * 2048.) as u32 / 16, (uv.y * 2048.) as u32 / 16)
                 })
                 .collect::<Vec<_>>();
             for (material, expected) in [(Block::Planks, 4), (Block::Wool, 1), (head, 1), (foot, 1)]
@@ -138,6 +135,38 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn straw_bed_shows_both_halves_and_the_bolster_in_both_looks() {
+    let square = Rect::from_min_size(egui::pos2(11., 4.), egui::Vec2::splat(36.));
+    for look in crate::textures::Look::ALL {
+        let ctx = egui::Context::default();
+        install(&ctx, &look.terrain());
+        let vertices = draw(&ctx, square, Stack::one(4173));
+        assert_eq!(vertices.len(), 3 * 3 * 4);
+        let mut extent = Rect::NOTHING;
+        for v in &vertices {
+            assert!(square.contains(v.pos));
+            extent.extend_with(v.pos);
+        }
+        assert!((extent.center() - square.center()).length() < 0.05);
+        assert!(extent.width() > square.width() * 0.86);
+        let [head, roll, foot] = vertices.as_chunks::<12>().0 else {
+            unreachable!()
+        };
+        let top = |part: &[egui::epaint::Vertex; 12]| {
+            let uv = part[8].uv;
+            let icon = block_icon(&ctx, Block::StrawBedHeadNorth).unwrap();
+            [
+                (uv.x * icon.size[0] as f32) as u32 / 16,
+                (uv.y * icon.size[1] as f32) as u32 / 16,
+            ]
+        };
+        assert_eq!(top(head), top(roll));
+        assert_ne!(top(head), top(foot));
+        assert!(roll[8].pos.y < foot[8].pos.y);
     }
 }
 
@@ -166,7 +195,7 @@ fn quilt_stitches_leave_the_pillow_visible() {
     for look in crate::textures::Look::ALL {
         let terrain = look.terrain();
         let (icons, _) = icon_pixels(&terrain);
-        let top = |block, i: u32| icons[icon_texel(icon_tile(block, 1) as u32, i % 16, i / 16)].0;
+        let top = |block, i: u32| icon_pixel(&icons, icon_tile(block, 1) as u32, i % 16, i / 16).0;
         let brightest = (0..256).map(|i| top(Block::Bed, i)[1]).max().unwrap();
         assert!(brightest < 145, "{look:?} green {brightest}");
         let white = Block::from_item(26, 14).unwrap();
@@ -319,14 +348,94 @@ fn expanding_the_block_palette_preserves_complete_power_of_two_tiles() {
     }
     for tile in 0..16384 {
         let (x, y) = icon_texel(tile, 15, 15);
-        let [w, h] = if tile < ICON_TILES as u32 {
-            ICON_SIZE
-        } else {
-            icon_size(tile as usize + 1)
-        };
+        assert_eq!(icon_address(tile as usize), (0, tile));
+        let [w, h] = icon_size(tile as usize + 1);
         assert!(x < w as u32 && y < h as u32);
         assert_eq!((x % 16, y % 16), (15, 15));
         assert_eq!(x / 256 * 2048 + y / 16 * 16 + x % 256 / 16, tile);
+    }
+}
+
+#[test]
+fn icon_pages_never_split_a_block_or_reuse_an_address() {
+    // Maximum possible u16 registry, even if all new states use three unique tiles.
+    let tiles = 16 + 3 * (u16::MAX as usize + 1);
+    let mut seen = std::collections::HashSet::new();
+    for first in (16..tiles).step_by(3) {
+        let (page, start) = icon_address(first);
+        let [width, height] = page_size(tiles, page);
+        assert!(width <= 2048 && height <= 2048);
+        for face in 0..3 {
+            let address = icon_address(first + face);
+            assert_eq!(address, (page, start + face as u32));
+            let (x, y) = icon_texel(address.1, 15, 15);
+            assert!(x < width as u32 && y < height as u32);
+            assert!(seen.insert((page, x, y)));
+        }
+    }
+    assert_eq!(icon_address(16383), (0, 16383));
+    assert_eq!(icon_address(16384), (1, 0));
+    assert_eq!(icon_address(32766), (1, 16382));
+    assert_eq!(icon_address(32767), (2, 0));
+    for start in [16384, 32767] {
+        let (page, _) = icon_address(start);
+        for (extra, size) in [
+            (3, [256, 16]),
+            (15, [256, 16]),
+            (18, [256, 32]),
+            (2046, [256, 2048]),
+            (2049, [512, 2048]),
+            (16383, [2048, 2048]),
+        ] {
+            assert_eq!(page_size(start + extra, page), size);
+        }
+    }
+}
+
+#[test]
+fn projected_faces_sample_the_compact_page_across_a_row_boundary() {
+    // Place a three-material cube in the sixth slot on the new page.
+    // Its front is in row zero, side and cap in row one.
+    let ctx = egui::Context::default();
+    let mut images = empty_pages(16384 + 18);
+    assert_eq!(images.len(), 2);
+    assert_eq!(images[0].dimensions(), (2048, 2048));
+    assert_eq!(images[1].dimensions(), (256, 32));
+    for (face, ox, oy) in [(0, 240, 0), (1, 0, 16), (2, 16, 16)] {
+        for y in 0..16 {
+            for x in 0..16 {
+                images[1][(ox + x, oy + y)] = image::Rgba([face, x as u8, y as u8, 255]);
+            }
+        }
+    }
+    let pages = upload_pages(&ctx, images);
+    let output = ctx.run(Default::default(), |_| {});
+    let icon = BlockIcon::new(Block::Pumpkin, 16384 + 15, &pages);
+    assert_ne!(icon.texture, pages[0].id());
+    let (_, upload) = output
+        .textures_delta
+        .set
+        .iter()
+        .find(|(id, _)| *id == icon.texture)
+        .unwrap();
+    assert_eq!(upload.options, egui::TextureOptions::NEAREST);
+    let egui::ImageData::Color(image) = &upload.image else {
+        panic!("missing color texture")
+    };
+    let mut mesh = egui::Mesh::with_texture(icon.texture);
+    let cube = rustcraft_voxel::shape::item(Block::Pumpkin);
+    project_part(&mut mesh, &icon, &cube.parts()[0], |x, y, z| {
+        project(86, x, y, z).to_pos2()
+    });
+    let [front, side, top] = mesh.vertices.as_chunks::<4>().0 else {
+        panic!("three quads")
+    };
+    for (quad, face, left, right) in [(front, 0, 0, 15), (side, 2, 15, 0), (top, 1, 0, 15)] {
+        for (i, x, y) in [(0, left, 0), (1, right, 0), (2, right, 15), (3, left, 15)] {
+            let uv = quad[i].uv;
+            let sample = image[((uv.x * 256.) as usize, (uv.y * 32.) as usize)];
+            assert_eq!(sample, Color32::from_rgb(face, x, y));
+        }
     }
 }
 
@@ -340,7 +449,8 @@ fn an_asymmetric_pack_keeps_the_grain_and_glass_alpha_at_both_edges() {
             if x % 16 == 0 { 0 } else { 171 },
         ])
     });
-    let (pixels, visible) = icon_pixels(&pack);
+    let (pages, visible) = icon_pixels(&pack);
+    let pixels = &pages[0];
     let ctx = egui::Context::default();
     install(&ctx, &pack);
     for id in [17, 20] {
@@ -575,7 +685,11 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
     use crate::textures::{Look, copper};
     for source in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
         let (sheet, visible) = icon_pixels(&source);
-        assert!(sheet.width() <= 2048 && sheet.height() <= 2048);
+        assert!(
+            sheet
+                .iter()
+                .all(|p| p.width() <= 2048 && p.height() <= 2048)
+        );
         for &board in &Block::ALL[FIRST_SIGN..AFTER_SIGNS] {
             let plank = board.wood_kind().unwrap().planks;
             assert_eq!(visible[board as usize], visible[plank as usize]);
@@ -586,7 +700,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                 );
                 for i in 0..256 {
                     let pixel =
-                        |b| sheet[icon_texel(icon_tile(b, face as usize) as u32, i % 16, i / 16)];
+                        |b| icon_pixel(&sheet, icon_tile(b, face as usize) as u32, i % 16, i / 16);
                     assert_eq!(pixel(board), pixel(plank), "{board:?} {face} {i}");
                 }
             }
@@ -612,7 +726,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                 for y in 0..16 {
                     for x in 0..16 {
                         assert_eq!(
-                            sheet[icon_texel(tile as u32, x, y)],
+                            icon_pixel(&sheet, tile as u32, x, y),
                             expected[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
                             "{panel:?} {face} {x} {y}"
                         );

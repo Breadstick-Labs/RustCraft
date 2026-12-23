@@ -17,8 +17,8 @@ pub(crate) fn append(
         match grip(Some(stack)) {
             Grip::Block | Grip::Panel | Grip::Torch => {
                 avatars::miniature(out, [0.; 3], 0., stack);
-                let plant = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
-                    .is_some_and(crate::terrain::plant);
+                let block = rustcraft_voxel::Block::from_item(stack.id, stack.meta);
+                let plant = block.is_some_and(crate::terrain::plant);
                 let width = if plant { 0.41 } else { 0.28 };
                 size *= 16. / width;
                 // Hold short plants by their stem and support thin fixtures
@@ -32,7 +32,7 @@ pub(crate) fn append(
                     (158, 2 | 3 | 6) => 2.5,
                     (31 | 32 | 104 | 105 | 115, _) => 2.5,
                     (27 | 28 | 66 | 70 | 72 | 96 | 111 | 179 | 207 | 208 | 211 | 229, _) => 3.5,
-                    (44 | 137 | 138 | 145 | 147 | 164 | 169 | 175 | 224, _) => 2.,
+                    _ if block.is_some_and(|b| b.is_lower_slab()) => 2.,
                     (117, _) => 3.,
                     (55 | 63 | 68 | 69 | 77 | 93 | 94 | 178 | 206, _) => 4.,
                     _ => 0.,

@@ -43,13 +43,13 @@ pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
 }
 pub(crate) const fn sprite_item(id: u16) -> bool {
-    id >= 256 || sprite_block(id)
+    !rustcraft_survival::placement::is_block_id(id) || sprite_block(id)
 }
 
 pub(crate) const fn sprite_block(id: u16) -> bool {
     matches!(
         id,
-        190 | 195..=201 | 203 | 210 | 214 | 215 | 217 | 228 | 323 | 324 | 600
+        190 | 195..=201 | 203 | 210 | 214 | 215 | 217 | 228 | 249 | 254 | 323 | 324 | 600
     )
 }
 
@@ -150,7 +150,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
             let block = rustcraft_voxel::Block::from_item(id, meta).unwrap();
             crate::terrain::color(block, 1, true).map(|v| (255. * v) as u8)
         }
-        5 | 47 | 53 | 65 | 86 | 91 => [189, 143, 85],
+        5 | 47 | 53 | 65 | 86 | 91 | 4153 => [189, 143, 85],
         7 | 49 | 119 | 122 => [68, 58, 78],
         8 | 9 => [65, 140, 186],
         10 | 11 | 51 => [237, 115, 41],
@@ -159,6 +159,8 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         15 | 42 => STEEL,
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
+        4173 => crate::textures::straw::pigment(),
+        4174..=4177 | 4179..=4186 => crate::textures::fixtures::pigment(id),
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         35 | 147 | 148 | 171 => crate::terrain::FLEECE[meta as usize & 15],
         160 | 253 => DYES[(meta as usize) & 15],
@@ -166,6 +168,13 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         172 => rustcraft_voxel::maps::TERRACOTTA[16],
         235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
         37 => GOLD,
+        250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
+        4187..=4199 => crate::textures::meadow::pigment(id),
+        4096..=4102 => crate::textures::resources::pigment(id),
+        4103..=4110 => crate::textures::ores::pigment(id),
+        4111..=4121 => crate::textures::prism::pigment(id),
+        4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
+        4122..=4152 | 4154..=4162 | 4171 | 4172 => crate::textures::finishes::pigment(id),
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
         45 | 108 => [177, 95, 72],
         56 | 57 => DIAMOND,
@@ -179,12 +188,48 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     }
 }
 const STATES: usize = rustcraft_voxel::Block::ALL.len();
-// Keep tile boundaries exactly representable. Once a 256 px strip reaches
-// 2048 px, add columns so large block palettes still fit low-end adapters.
-const fn icon_size(tiles: usize) -> [usize; 2] {
-    let capacity = tiles.next_power_of_two();
-    let height = if capacity > 2048 { 2048 } else { capacity };
+// One egui mesh uses one texture. The 16 extra glaze tiles leave room
+// for exactly 5,456 ordinary triplets on page zero. On subsequent pages
+// leave the last tile empty so a triplet never straddles two textures.
+const PAGE_TILES: usize = (2048 / 16) * (2048 / 16);
+const EXTRA_PAGE_TILES: usize = PAGE_TILES / 3 * 3;
+const fn icon_address(tile: usize) -> (usize, u32) {
+    if tile < PAGE_TILES {
+        (0, tile as u32)
+    } else {
+        let offset = tile - PAGE_TILES;
+        (
+            1 + offset / EXTRA_PAGE_TILES,
+            (offset % EXTRA_PAGE_TILES) as u32,
+        )
+    }
+}
+
+// Keep tile boundaries exactly representable. The last page can be as
+// small as one 256 x 16 row. Append strips after the first 2048 pixels.
+fn icon_size(tiles: usize) -> [usize; 2] {
+    let capacity = tiles.max(16).next_power_of_two();
+    let height = capacity.min(2048);
     [256 * (capacity / height), height]
+}
+
+fn page_size(tiles: usize, page: usize) -> [usize; 2] {
+    let (last, end) = icon_address(tiles - 1);
+    icon_size(if page == last {
+        end as usize + 1
+    } else {
+        PAGE_TILES
+    })
+}
+
+fn empty_pages(tiles: usize) -> Vec<image::RgbaImage> {
+    let (last, _) = icon_address(tiles - 1);
+    (0..=last)
+        .map(|page| {
+            let [w, h] = page_size(tiles, page);
+            image::RgbaImage::new(w as u32, h as u32)
+        })
+        .collect()
 }
 
 // Keep every older tile, including the sixteen fourth glaze turns.
@@ -224,8 +269,7 @@ const fn panel_slot(id: usize) -> usize {
     }
 }
 const ICON_TILES: usize = (FIRST_SIGN + SIGN_GROUPS + panel_slot(STATES) - AFTER_SIGNS) * 3 + 16;
-const ICON_SIZE: [usize; 2] = icon_size(ICON_TILES);
-const _: () = assert!(ICON_SIZE[0] <= 2048 && ICON_SIZE[1] <= 2048);
+const _: () = assert!(GLAZE + 16 <= PAGE_TILES && (PAGE_TILES - 16).is_multiple_of(3));
 
 fn sign_group(block: rustcraft_voxel::Block) -> Option<usize> {
     if !(FIRST_SIGN..AFTER_SIGNS).contains(&(block as usize)) {
@@ -269,6 +313,12 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         slot * 3 + 16 + face
     }
 }
+#[cfg(test)]
+fn icon_pixel(pages: &[image::RgbaImage], tile: u32, x: u32, y: u32) -> image::Rgba<u8> {
+    let (page, local) = icon_address(tile as usize);
+    pages[page][icon_texel(local, x, y)]
+}
+
 #[test]
 fn honey_inventory_faces_keep_the_full_amber_layer_in_both_looks() {
     use crate::textures::{Look, apiary};
@@ -282,7 +332,10 @@ fn honey_inventory_faces_keep_the_full_amber_layer_in_both_looks() {
             let tile = icon_tile(HoneyBlock, face as usize) as u32;
             for y in 0..16 {
                 for x in 0..16 {
-                    assert_eq!(icons[icon_texel(tile, x, y)], row[((8 + face) * 16 + x, y)]);
+                    assert_eq!(
+                        icon_pixel(&icons, tile, x, y),
+                        row[((8 + face) * 16 + x, y)]
+                    );
                 }
             }
         }
@@ -290,7 +343,7 @@ fn honey_inventory_faces_keep_the_full_amber_layer_in_both_looks() {
 }
 
 struct Icons {
-    atlas: egui::TextureHandle,
+    pages: Vec<egui::TextureHandle>,
     visible: [bool; STATES],
 }
 
@@ -308,9 +361,9 @@ fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
 
 // Bake the faces for every block state, including variants. This is only
 // done on pack changes. Shared tile indices keep slabs and stair faces in sync.
-fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) {
+fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STATES]) {
     use rustcraft_voxel::Block;
-    let mut out = image::RgbaImage::new(ICON_SIZE[0] as u32, ICON_SIZE[1] as u32);
+    let mut pages = empty_pages(ICON_TILES);
     let mut visible = [false; STATES];
     let mut signs = [None; SIGN_GROUPS];
     let variants = crate::textures::variants::row(pixels);
@@ -323,10 +376,18 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let reef = crate::textures::reef::sheet(pixels);
     let copper = crate::textures::copper::inventory_sheet(pixels);
     let chests = crate::textures::chests::sheet(pixels);
+    let earth = crate::textures::earth::sheet(pixels);
+    let pots = crate::textures::pots::sheet_with_plants(pixels, &variants, &canopy);
+    let flora = crate::textures::flora::sheet(pixels);
+    let resources = crate::textures::resources::sheet(pixels);
+    let chain = crate::textures::chain::sheet(pixels);
     let apiary = crate::textures::apiary::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
     let masonry = crate::textures::masonry::row(pixels);
     let quarry = crate::textures::quarry::sheet(pixels);
+    let ores = crate::textures::ores::sheet(pixels, &quarry);
+    let prism = crate::textures::prism::sheet(pixels);
+    let finishes = crate::textures::finishes::sheets(pixels);
     let joinery = crate::textures::joinery::sheet(pixels);
     let cutter = crate::terrain::stonecutter::row(pixels);
     for &block in Block::ALL {
@@ -360,7 +421,9 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
         };
         for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
-            let tile = crate::terrain::tile_index(packed);
+            // Cropping a paired flower to its lower cell hides the blossom.
+            let tile = crate::textures::meadow::icon(block.launch_id())
+                .unwrap_or_else(|| crate::terrain::tile_index(packed));
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
                 (&glaze, tile)
@@ -372,6 +435,22 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (&reef, index)
             } else if let Some(index) = crate::textures::chests::index(tile) {
                 (&chests, index)
+            } else if let Some(index) = crate::textures::earth::index(tile) {
+                (&earth, index)
+            } else if let Some(index) = crate::textures::pots::index(tile) {
+                (&pots, index)
+            } else if let Some(index) = crate::textures::flora::index(tile) {
+                (&flora, index)
+            } else if let Some(index) = crate::textures::chain::index(tile) {
+                (&chain, index)
+            } else if let Some(index) = crate::textures::ores::index(tile) {
+                (&ores, index)
+            } else if let Some(index) = crate::textures::prism::index(tile) {
+                (&prism, index)
+            } else if let Some((sheet, index)) = crate::textures::finishes::index(tile) {
+                (&finishes[sheet].1, index)
+            } else if let Some(index) = crate::textures::resources::index(tile) {
+                (&resources, index)
             } else if let Some(index) = crate::textures::apiary::index(tile) {
                 (&apiary, index)
             } else if let Some(index) = crate::terrain::brewing::index(tile) {
@@ -397,7 +476,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             } else {
                 (pixels, tile)
             };
-            let dest = icon_tile(block, face as usize) as u32;
+            let (page, dest) = icon_address(icon_tile(block, face as usize));
+            let out = &mut pages[page];
             let tint = (packed & crate::terrain::VARIANT_TINT != 0)
                 .then(|| crate::textures::variants::tint_for(block));
             let mut painted = false;
@@ -433,19 +513,30 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
         }
         visible[id] = available;
     }
-    (out, visible)
+    (pages, visible)
 }
+
+fn upload_pages(ctx: &egui::Context, pages: Vec<image::RgbaImage>) -> Vec<egui::TextureHandle> {
+    pages
+        .into_iter()
+        .map(|pixels| {
+            let size = [pixels.width() as usize, pixels.height() as usize];
+            ctx.load_texture(
+                "Inventory faces",
+                egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_raw()),
+                egui::TextureOptions::NEAREST,
+            )
+        })
+        .collect()
+}
+
 pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
     let (pixels, visible) = icon_pixels(pixels);
-    let atlas = ctx.load_texture(
-        "Inventory faces",
-        egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, pixels.as_raw()),
-        egui::TextureOptions::NEAREST,
-    );
+    let pages = upload_pages(ctx, pixels);
     ctx.data_mut(|data| {
         data.insert_temp(
             egui::Id::new("item-atlas"),
-            std::sync::Arc::new(Icons { atlas, visible }),
+            std::sync::Arc::new(Icons { pages, visible }),
         )
     });
 }
@@ -469,9 +560,34 @@ pub fn quad(mesh: &mut egui::Mesh, points: [egui::Pos2; 4], uv: Rect, shade: u8)
 pub(crate) struct BlockIcon {
     pub texture: egui::TextureId,
     block: rustcraft_voxel::Block,
+    first: u32,
+    size: [usize; 2],
 }
 
 impl BlockIcon {
+    fn new(block: rustcraft_voxel::Block, tile: usize, pages: &[egui::TextureHandle]) -> Self {
+        let (page, first) = icon_address(tile);
+        let atlas = &pages[page];
+        Self {
+            texture: atlas.id(),
+            block,
+            first,
+            size: atlas.size(),
+        }
+    }
+
+    #[cfg(test)]
+    fn for_test(block: rustcraft_voxel::Block) -> Self {
+        let (page, first) = icon_address(icon_tile(block, 0));
+        let size = page_size(ICON_TILES, page);
+        Self {
+            texture: egui::TextureId::default(),
+            block,
+            first,
+            size,
+        }
+    }
+
     // Variant tiles may start on any column, including a single shared
     // plant tile. Resolve from the same assignments as the game mesh.
     pub fn face(&self, tile: u32) -> usize {
@@ -489,8 +605,14 @@ impl BlockIcon {
     }
 
     pub fn uv(&self, face: usize, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        let (u, v) = icon_texel(icon_tile(self.block, face) as u32, 0, 0);
-        let [width, height] = ICON_SIZE.map(|n| n as f32);
+        let tile = if face < 3 {
+            self.first + face as u32
+        } else {
+            // The historical fourth glaze and upright bark tiles are on page zero.
+            icon_tile(self.block, face) as u32
+        };
+        let (u, v) = icon_texel(tile, 0, 0);
+        let [width, height] = self.size.map(|n| n as f32);
         Rect::from_min_size(
             egui::pos2(
                 (u as f32 + x + 0.05) / width,
@@ -505,10 +627,7 @@ pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> 
     let icons = installed_icons(ctx)?;
     let id = block as usize;
     (icons.visible[id] || block.is_wall() || matches!(block.launch_id(), 35 | 147 | 148 | 171))
-        .then_some(BlockIcon {
-            texture: icons.atlas.id(),
-            block,
-        })
+        .then(|| BlockIcon::new(block, icon_tile(block, 0), &icons.pages))
 }
 
 fn installed_icons(ctx: &egui::Context) -> Option<std::sync::Arc<Icons>> {
@@ -532,8 +651,9 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
         // Thin shafts need enough width to keep their two surfaces distinct.
-        221 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
-        223 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
+        221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
+        4174 | 4175 | 4179..=4186 => egui::vec2((x - z) * 0.88, (x + z) * 0.32 - y * 0.96),
+        223 | 4176 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
         // Keep the narrow rim legible on a six-unit button face.
         206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
@@ -729,15 +849,15 @@ fn project_part(
 
 // A portable bed represents both cells. Keep the head at the far end
 // and draw the low supports before the quilt that covers their tops.
-fn bed(c: &Canvas<'_>, meta: u64) -> Option<()> {
+fn bed(c: &Canvas<'_>, stack: Stack) -> Option<()> {
     use rustcraft_voxel::{Block, shape};
     // The pillow belongs to a composite sprite. Preserve the whole-bed
     // fallback when the pack omits its wool, even with solid wool icons.
-    if !installed_icons(c.p.ctx())?.visible[Block::Wool as usize] {
+    if stack.id != 4173 && !installed_icons(c.p.ctx())?.visible[Block::Wool as usize] {
         return None;
     }
     let mut mesh = egui::Mesh::default();
-    for (block, offset) in crate::terrain::bed_halves(meta)? {
+    for (block, offset) in crate::terrain::bed_halves(stack.id, stack.meta)? {
         let shape = shape::item(block);
         let point = |x, y, z| {
             let d = project(26, x, y, z + offset) * 0.7;
@@ -775,7 +895,7 @@ fn block(c: &Canvas<'_>, s: Stack) {
         c.rect([7., 1.], [9., 4.], WHITE);
         return;
     }
-    if matches!(s.id, 37 | 38 | 6 | 31) {
+    if matches!(s.id, 37 | 38 | 6 | 31 | 250) {
         c.rect([7., 6.], [9., 15.], [64, 126, 55]);
         c.rect([4., 9.], [8., 11.], [98, 156, 65]);
         c.rect([9., 8.], [12., 10.], [85, 139, 61]);
@@ -853,11 +973,11 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
     } else {
         s
     };
-    if !sprite_item(s.id) {
-        block(&Canvas { p, r }, s);
+    if matches!(s.id, 355 | 4173) && bed(&Canvas { p, r }, s).is_some() {
         return;
     }
-    if s.id == 355 && bed(&Canvas { p, r }, s.meta).is_some() {
+    if !sprite_item(s.id) {
+        block(&Canvas { p, r }, s);
         return;
     }
     if let Some(image) = dyed_tack(s) {
@@ -905,7 +1025,7 @@ fn inventory_pigment_tracks_each_material_shade_and_cutout() {
     let samples = |block| {
         assert!(visible[block as usize]);
         let tile = icon_tile(block, 0) as u32;
-        [0, 1, 2].map(|x| baked[icon_texel(tile, x, 0)].0)
+        [0, 1, 2].map(|x| icon_pixel(&baked, tile, x, 0).0)
     };
     assert_eq!(samples(Stone), paint);
     assert_eq!(
@@ -940,11 +1060,17 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     let mut pack = crate::textures::original();
     pack[(48, 0)] = image::Rgba([0, 17, 43, 255]);
     let (pixels, visible) = icon_pixels(&pack);
-    assert!(pixels.height().is_power_of_two());
-    assert!(pixels.len() / (4 * 16 * 16) >= ICON_TILES);
+    assert!(pixels.iter().all(|p| p.height().is_power_of_two()));
+    assert!(
+        pixels
+            .iter()
+            .map(|p| p.len() / (4 * 16 * 16))
+            .sum::<usize>()
+            >= ICON_TILES
+    );
     let face = |b: Block| {
         let i = b as u32 * 3;
-        pixels[icon_texel(i, 0, 0)]
+        icon_pixel(&pixels, i, 0, 0)
     };
     assert_eq!(face(Block::Stone), image::Rgba([0, 17, 43, 255]));
     assert_eq!(face(Block::BrickSlab), face(Block::Bricks));
@@ -959,7 +1085,7 @@ fn bed_quilts_keep_their_color_in_both_looks_and_have_dedicated_item_sprites() {
     use std::collections::HashSet;
     let mut origins: HashSet<_> = rustcraft_survival::ITEMS
         .iter()
-        .filter(|d| d.id >= 256 && d.id != 355)
+        .filter(|d| sprite_item(d.id) && d.id != 355)
         .map(|d| sprite_origin(Stack::one(d.id)))
         .collect();
     let mut items = HashSet::new();
@@ -984,7 +1110,7 @@ fn bed_quilts_keep_their_color_in_both_looks_and_have_dedicated_item_sprites() {
                 assert!(visible[block as usize]);
                 let tile = block as u32 * 3 + side;
                 (0..256)
-                    .map(|i| pixels[icon_texel(tile, i % 16, i / 16)].0)
+                    .map(|i| icon_pixel(&pixels, tile, i % 16, i / 16).0)
                     .collect::<Vec<_>>()
             };
             assert_eq!(face(foot, 1), face(head, 1));
@@ -1021,7 +1147,7 @@ fn stone_slab_slots_still_honor_custom_faces_independently() {
                 );
                 for i in 0..256 {
                     assert_eq!(
-                        atlas[icon_texel(tile as u32, i % 16, i / 16)].0,
+                        icon_pixel(&atlas, tile as u32, i % 16, i / 16).0,
                         [id as u8, face as u8, i as u8, 255]
                     );
                 }
@@ -1044,7 +1170,7 @@ fn plank_icons_retain_the_pack_grain_in_both_looks() {
                 let mut range = (255, 0);
                 let mut total = 0;
                 for i in 0..256 {
-                    let pixel = pixels[icon_texel(tile, i % 16, i / 16)];
+                    let pixel = icon_pixel(&pixels, tile, i % 16, i / 16);
                     range.0 = range.0.min(pixel[1]);
                     range.1 = range.1.max(pixel[1]);
                     total += u32::from(pixel[1]);
@@ -1089,10 +1215,7 @@ fn flat_icons_only_require_the_face_shown_in_the_slot() {
 fn equipped_faces_resolve_variant_tiles_in_inventory() {
     use rustcraft_voxel::Block;
     for &block in &Block::ALL[1..] {
-        let icon = BlockIcon {
-            texture: egui::TextureId::default(),
-            block,
-        };
+        let icon = BlockIcon::for_test(block);
         for face in 0..3 {
             let tile = crate::terrain::face_tile(block, face);
             let index = icon.face(tile | crate::terrain::MINIATURE | (255 << 9));
@@ -1136,7 +1259,7 @@ fn missing_or_faded_wool_faces_preserve_pigment_and_shape_in_inventory() {
             assert!(block_icon(&ctx, block).is_some(), "{id}:{meta}");
             for (face, paint) in faces.iter().copied().enumerate() {
                 let tile = icon_tile(block, face) as u32;
-                let texel = pixels[icon_texel(tile, 4, 11)];
+                let texel = icon_pixel(&pixels, tile, 4, 11);
                 let lit = if meta == 0 {
                     paint
                 } else {
@@ -1175,7 +1298,7 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
                     let tile = block as u32 * 3 + face;
                     let mut colors = Vec::new();
                     for i in 0..256 {
-                        let px = baked[icon_texel(tile, i % 16, i / 16)];
+                        let px = icon_pixel(&baked, tile, i % 16, i / 16);
                         let expected = variants::tint(pack[(source * 16 + i % 16, i / 16)], block);
                         assert_eq!(px, expected);
                         colors.push(px.0);
@@ -1188,6 +1311,327 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
         }
     }
     assert_eq!(seen.len(), 64);
+}
+
+#[test]
+fn flower_icons_keep_the_full_bloom_while_pots_use_the_smaller_cutout() {
+    use crate::{
+        terrain,
+        textures::{Look, flora, pots},
+    };
+    use rustcraft_voxel::Block;
+
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let art = flora::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        for meta in 0..13 {
+            let block = Block::from_item(250, meta).unwrap();
+            assert!(visible[block as usize], "{block:?}");
+            assert_eq!(flat_icon_face(block), Some(0));
+            let face = terrain::tile_index(terrain::face_tile(block, 0));
+            let slot = flora::index(face).unwrap();
+            assert_eq!(slot, meta as u32);
+            assert_eq!(flora::index(pots::plant_tile(block)), Some(slot + 13));
+            let icon = icon_tile(block, 0) as u32;
+            for y in 0..16 {
+                for x in 0..16 {
+                    assert_eq!(
+                        icon_pixel(&icons, icon, x, y),
+                        art[(16 * slot + x, y)],
+                        "{block:?} ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn resource_icons_and_turned_faces_match_the_packed_terrain_in_both_looks() {
+    use crate::{
+        terrain,
+        textures::{Look, resources},
+    };
+    use rustcraft_voxel::Block;
+    assert_eq!((resources::FIRST, resources::TOP), (1852, 1536));
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let painted = resources::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        let mut count = 0;
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4096..=4102))
+        {
+            count += 1;
+            assert!(visible[b as usize], "{b:?}");
+            assert_eq!(material_stack(b), Stack::one(b.launch_id()));
+            if let Some((_, axis)) = b.stone_pillar() {
+                for normal in 0..3 {
+                    for positive in [true, false] {
+                        let f = terrain::face_index(b, normal, positive);
+                        assert_eq!(f, [[1, 2, 2], [0, 1, 0], [2, 0, 1]][axis][normal], "{b:?}");
+                    }
+                }
+            }
+            for f in 0..3 {
+                let tile = terrain::tile_index(terrain::face_tile(b, f));
+                let slot = u32::from(b.launch_id() - 4096) * 3 + f;
+                assert_eq!(resources::index(tile), Some(slot));
+                let icon = icon_tile(b, f as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, icon, x, y),
+                            painted[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{b:?} f{f} ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(count, 11);
+    }
+}
+
+#[test]
+fn ore_inventory_and_world_share_all_27_faces_in_both_looks() {
+    use crate::{
+        terrain,
+        textures::{Look, ores, quarry},
+    };
+    use rustcraft_voxel::Block;
+    assert!(sprite_item(647));
+    assert_eq!(
+        sprite_origin(Stack::one(647)),
+        [(949 % 16) * 16, (949 / 16) * 16]
+    );
+    assert_eq!((ores::FIRST, ores::TOP), (1897, 1600));
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let painted = ores::sheet(&pack, &quarry::sheet(&pack));
+        let (icons, visible) = icon_pixels(&pack);
+        let mut seen = [false; 27];
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4103..=4110))
+        {
+            let id = b.launch_id();
+            assert!(!sprite_item(id));
+            assert!(visible[b as usize], "{b:?}");
+            assert_eq!(material_stack(b), Stack::one(id));
+            for f in 0..3 {
+                let tile = terrain::tile_index(terrain::face_tile(b, f));
+                let first = if b == Block::DeepslateGlowingOre {
+                    24
+                } else {
+                    u32::from(id - 4103) * 3
+                };
+                let slot = first + f;
+                assert_eq!(ores::index(tile), Some(slot), "{b:?} f{f}");
+                assert!(!std::mem::replace(&mut seen[slot as usize], true));
+                let icon = icon_tile(b, f as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, icon, x, y),
+                            painted[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{b:?} f{f} ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, [true; 27]);
+    }
+}
+
+#[test]
+fn masonry_faces_agree_across_cuts_icons_and_terrain() {
+    use crate::{
+        terrain,
+        textures::{Look, finishes, prism},
+    };
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let paints = finishes::sheets(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        let mut count = 0;
+        for &block in Block::ALL {
+            let id = block.launch_id();
+            let expected = match id {
+                4148 | 4150 | 4151 => (1, 0, true),
+                4149 => (1, 3, true),
+                4152 => (1, 6, true),
+                4153 => {
+                    assert!(visible[block as usize]);
+                    for face in 0..3 {
+                        assert_eq!(
+                            terrain::face_tile(block, face),
+                            terrain::face_tile(Block::Planks, face)
+                        );
+                        let plank = icon_tile(Block::Planks, face as usize) as u32;
+                        let slab = icon_tile(block, face as usize) as u32;
+                        for y in 0..16 {
+                            for x in 0..16 {
+                                assert_eq!(
+                                    icon_pixel(&icons, slab, x, y),
+                                    icon_pixel(&icons, plank, x, y)
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
+                4154 => (2, 0, false),
+                4155..=4158 => (2, 1, false),
+                4159..=4162 => (2, 2, false),
+                4171 => (2, 3, false),
+                4172 => (2, 4, false),
+                4163..=4170 => {
+                    let lamp = block.copper_bulb().unwrap();
+                    (
+                        3,
+                        4 * u32::from(lamp.finish % 4)
+                            + 2 * u32::from(lamp.lit)
+                            + 16 * u32::from(lamp.powered),
+                        true,
+                    )
+                }
+                4122..=4147 => {
+                    let relative = u32::from(id - 4122);
+                    let form = relative % 13;
+                    let cut = if form < 4 { form } else { (form - 4) % 3 };
+                    (0, (relative / 13 * 4 + cut) * 3, true)
+                }
+                _ => continue,
+            };
+            count += 1;
+            assert!(visible[block as usize], "{block:?}");
+            for face in 0..3 {
+                let tile = terrain::tile_index(terrain::face_tile(block, face));
+                let (sheet, slot) = finishes::index(tile).unwrap();
+                let (top, pixels) = &paints[sheet];
+                assert_eq!(
+                    (sheet, slot),
+                    (
+                        expected.0,
+                        expected.1
+                            + if expected.0 == 3 {
+                                face.min(1)
+                            } else if expected.2 {
+                                face
+                            } else {
+                                0
+                            }
+                    ),
+                    "{block:?}"
+                );
+                assert_eq!(tile - prism::FIRST, *top - prism::TOP + slot);
+                let icon = icon_tile(block, face as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, icon, x, y),
+                            pixels[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{block:?} {face} ({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(count, 255);
+    }
+}
+
+#[test]
+fn ocean_cuts_share_their_parent_swatch_in_both_packs() {
+    use crate::{
+        terrain,
+        textures::{Look, prism},
+    };
+    use rustcraft_voxel::Block;
+    for (id, slot) in [(648, 950), (649, 951), (650, 952), (651, 953), (652, 954)] {
+        assert!(sprite_item(id));
+        assert_eq!(
+            sprite_origin(Stack::one(id)),
+            [(slot % 16) * 16, (slot / 16) * 16]
+        );
+    }
+    assert_eq!((prism::FIRST, prism::TOP), (1929, 1632));
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let painted = prism::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        let mut cases = 0;
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4111..=4121))
+        {
+            cases += 1;
+            let id = b.launch_id();
+            assert!(!sprite_item(id));
+            assert!(visible[b as usize], "{b:?}");
+            let slot = [0, 22, 23, 24, 0, 22, 23, 0, 22, 23, 0][usize::from(id - 4111)];
+            for face in 0..3 {
+                let tile = terrain::tile_index(terrain::face_tile(b, face));
+                assert_eq!(prism::index(tile), Some(slot), "{b:?} f{face}");
+                let icon = icon_tile(b, face as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, icon, x, y),
+                            painted[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{b:?} f{face} ({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 69);
+    }
+}
+
+#[test]
+fn mud_icons_sample_the_same_tiles_as_every_world_pose() {
+    use crate::{
+        terrain,
+        textures::{Look, earth},
+    };
+    use rustcraft_voxel::Block;
+
+    // Row origins shared with block_color in voxel.wgsl. Growing the atlas
+    // must leave the previous row and every existing selector undisturbed.
+    assert_eq!(crate::textures::chests::TOP, 1376);
+    assert_eq!((earth::FIRST, earth::TOP), (1792, 1456));
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let pixels = earth::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 242..=246))
+        {
+            assert!(visible[b as usize], "{b:?}");
+            for face in 0..3 {
+                let tile = terrain::tile_index(terrain::face_tile(b, face));
+                let slot = u32::from(b != Block::PackedMud);
+                assert_eq!(earth::index(tile), Some(slot), "{b:?}");
+                let icon = icon_tile(b, face as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, icon, x, y),
+                            pixels[(16 * slot + x, y)],
+                            "{b:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -1204,8 +1648,8 @@ fn wall_icons_keep_their_parent_faces_and_a_visible_profile_after_pack_changes()
                 let material = icon_tile(parent, face) as u32;
                 for i in 0..256 {
                     assert_eq!(
-                        icons[icon_texel(tile, i % 16, i / 16)],
-                        icons[icon_texel(material, i % 16, i / 16)],
+                        icon_pixel(&icons, tile, i % 16, i / 16),
+                        icon_pixel(&icons, material, i % 16, i / 16),
                         "{b:?} {face}"
                     );
                 }
@@ -1216,16 +1660,16 @@ fn wall_icons_keep_their_parent_faces_and_a_visible_profile_after_pack_changes()
     let (icons, _) = icon_pixels(&pack);
     let mut colors = std::collections::BTreeSet::new();
     for b in Block::ALL.iter().copied().filter(|b| b.is_wall()) {
-        colors.insert(icons[icon_texel(icon_tile(b, 0) as u32, 8, 8)].0);
+        colors.insert(icon_pixel(&icons, icon_tile(b, 0) as u32, 8, 8).0);
         for face in 0..3 {
             let tile = icon_tile(b, face) as u32;
             assert!(
-                (0..256).all(|i| icons[icon_texel(tile, i % 16, i / 16)][3] == 255),
+                (0..256).all(|i| icon_pixel(&icons, tile, i % 16, i / 16)[3] == 255),
                 "{b:?}"
             );
         }
     }
-    assert_eq!(colors.len(), 26);
+    assert_eq!(colors.len(), 36);
 }
 
 #[test]
@@ -1246,7 +1690,7 @@ fn masonry_slab_icons_read_extended_faces_in_both_looks() {
             let face = icon_tile(block, 0) as u32;
             for y in 0..16 {
                 for x in 0..16 {
-                    assert_eq!(icons[icon_texel(face, x, y)], row[(16 * index + x, y)]);
+                    assert_eq!(icon_pixel(&icons, face, x, y), row[(16 * index + x, y)]);
                 }
             }
         }
@@ -1272,10 +1716,7 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
                 count: 1,
             };
             let block = Block::from_item(235, color).unwrap();
-            let icon = BlockIcon {
-                texture: egui::TextureId::default(),
-                block,
-            };
+            let icon = BlockIcon::for_test(block);
             assert!(visible[block as usize]);
             for rotation in 0..4 {
                 let selector = terrain::face_tile(block, rotation);
@@ -1283,7 +1724,7 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
                 assert!(matches!(selector, 434..=479 | 481..=498));
                 let index = selector - 434 - u32::from(selector > 480);
                 assert_eq!(index, u32::from(block.variant()) + 16 * rotation);
-                let face = icon.face(selector | terrain::MINIATURE | (511 << 9));
+                let face = icon.face(selector | terrain::MINIATURE | crate::terrain::BRIGHT);
                 assert_eq!(face as u32, rotation);
                 let target = icon_tile(block, face) as u32;
                 for y in 0..16 {
@@ -1296,7 +1737,7 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
                         }
                         let texel = motifs[((index % 16) * 16 + u, v)];
                         assert_eq!(texel[3], 255);
-                        assert_eq!(icons[icon_texel(target, x, y)], texel);
+                        assert_eq!(icon_pixel(&icons, target, x, y), texel);
                     }
                 }
             }
@@ -1325,7 +1766,7 @@ fn dark_glass_keeps_a_visible_rim_on_dark_slots() {
         for id in [160, 253] {
             let block = Block::from_item(id, 15).unwrap();
             let face = icon_tile(block, 0) as u32;
-            let pixels = (0..256).map(|i| atlas[icon_texel(face, i % 16, i / 16)].0);
+            let pixels = (0..256).map(|i| icon_pixel(&atlas, face, i % 16, i / 16).0);
             let bright = pixels.filter(|p| p[3] > 200 && p[1] >= 95).count();
             assert!(
                 bright >= 16,
@@ -1366,7 +1807,7 @@ fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
                     for i in 0..256 {
                         let sample = |tile: u32| (tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16);
                         let alpha = pack[sample(src)][3];
-                        let out = baked[icon_texel(dst, i % 16, i / 16)];
+                        let out = icon_pixel(&baked, dst, i % 16, i / 16);
                         assert_eq!(out[3], 87 + (138 * u16::from(alpha) / 255) as u8);
                         if alpha == 0 {
                             coverage[0] = true;
@@ -1418,10 +1859,7 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
             };
             counts[direction] += 1;
             assert!(visible[block as usize]);
-            let icon = BlockIcon {
-                texture: egui::TextureId::default(),
-                block,
-            };
+            let icon = BlockIcon::for_test(block);
             let upright = block.attached([0, 1, 0]).unwrap();
             for axis in 0..3 {
                 for sign in [true, false] {
@@ -1455,14 +1893,14 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
                         let texel = sheet[(index % 16 * 16 + x, index / 16 * 16 + y)];
                         assert_eq!(
                             texel,
-                            pixels[icon_texel(target, x, y)],
+                            icon_pixel(&pixels, target, x, y),
                             "{block:?} face {face}"
                         );
                         let (u, v) = if turn { (y, x) } else { (x, y) };
                         let parent = icon_tile(upright, if cap { face as usize } else { 0 }) as u32;
                         assert_eq!(
                             texel,
-                            pixels[icon_texel(parent, u, v)],
+                            icon_pixel(&pixels, parent, u, v),
                             "{block:?} axis {axis}"
                         );
                         if idx == 2 {
@@ -1500,7 +1938,7 @@ fn switch_icons_reuse_the_full_plank_or_metal_face_in_both_looks() {
             let face = |block, side| {
                 let tile = icon_tile(block, side) as u32;
                 (0..256)
-                    .map(|n| pixels[icon_texel(tile, n % 16, n / 16)].0)
+                    .map(|n| icon_pixel(&pixels, tile, n % 16, n / 16).0)
                     .collect::<Vec<_>>()
             };
             for side in 0..3 {
@@ -1527,7 +1965,11 @@ fn copper_icon_pixels_and_crops_follow_each_runtime_face_in_both_looks() {
     ] {
         let sheet = copper::inventory_sheet(&pack);
         let (icons, visible) = icon_pixels(&pack);
-        assert!(icons.width() <= 2048 && icons.height() <= 2048);
+        assert!(
+            icons
+                .iter()
+                .all(|p| p.width() <= 2048 && p.height() <= 2048)
+        );
         for &b in Block::ALL.iter().filter(|b| b.is_copper_addition()) {
             assert!(visible[b as usize], "{b:?}");
             for f in 0..3 {
@@ -1536,7 +1978,7 @@ fn copper_icon_pixels_and_crops_follow_each_runtime_face_in_both_looks() {
                 for y in 0..16 {
                     for x in 0..16 {
                         assert_eq!(
-                            icons[icon_texel(address, x, y)],
+                            icon_pixel(&icons, address, x, y),
                             sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
                             "{b:?} {f} {x} {y}"
                         );
@@ -1614,7 +2056,7 @@ fn copper_panel_tile_groups_preserve_all_older_and_later_addresses() {
         }
         for face in 0..3 {
             let index = icon_tile(b, face);
-            let (x, y) = icon_texel(index as u32, 15, 15);
+            let (x, y) = icon_texel(icon_address(index).1, 15, 15);
             assert!(index < ICON_TILES && x < 2048 && y < 2048, "{b:?}");
         }
     }
@@ -1654,7 +2096,7 @@ fn chest_inventory_and_held_models_cover_both_packs() {
             for meta in 0..if id == 241 { 8 } else { 1 } {
                 let stack = Stack { id, meta, count: 1 };
                 assert!(stack.valid(), "{stack:?}");
-                if id < 256 {
+                if !sprite_item(id) {
                     let block = rustcraft_voxel::Block::from_item(id, meta).unwrap();
                     assert!(visible[block as usize], "{stack:?}");
                 } else {

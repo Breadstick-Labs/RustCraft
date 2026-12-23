@@ -1,9 +1,9 @@
 //! Independent LZ4 blocks for negotiated native snapshots. Requests, login,
 //! WebSockets and legacy frames keep their original length and payload.
 use super::{
-    CAGE_COMPACT_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COMPACT_PROTOCOL,
-    HEIGHT_COMPACT_PROTOCOL, HEIGHT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL,
-    NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, ensure,
+    BLOCK_PROTOCOL, CAGE_COMPACT_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COMPACT_BLOCK_PROTOCOL,
+    COMPACT_PROTOCOL, HEIGHT_COMPACT_PROTOCOL, HEIGHT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL,
+    LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, ensure,
 };
 use lz4_flex::block;
 
@@ -17,25 +17,18 @@ pub(crate) struct FrameProtocol {
 
 impl FrameProtocol {
     pub(crate) fn new(version: u32, native: bool) -> Self {
-        let compact = native
-            && matches!(
-                version,
-                COMPACT_PROTOCOL
-                    | LANDMARK_COMPACT_PROTOCOL
-                    | NATURAL_COMPACT_PROTOCOL
-                    | CAGE_COMPACT_PROTOCOL
-                    | HEIGHT_COMPACT_PROTOCOL
-            );
+        let plain = match version {
+            COMPACT_BLOCK_PROTOCOL if native => BLOCK_PROTOCOL,
+            HEIGHT_COMPACT_PROTOCOL if native => HEIGHT_PROTOCOL,
+            CAGE_COMPACT_PROTOCOL if native => CAGE_PROTOCOL,
+            NATURAL_COMPACT_PROTOCOL if native => NATURAL_PROTOCOL,
+            LANDMARK_COMPACT_PROTOCOL if native => LANDMARK_PROTOCOL,
+            COMPACT_PROTOCOL if native => CHEST_PROTOCOL,
+            _ => version,
+        };
         Self {
-            version: match (native, version) {
-                (true, HEIGHT_COMPACT_PROTOCOL) => HEIGHT_PROTOCOL,
-                (true, CAGE_COMPACT_PROTOCOL) => CAGE_PROTOCOL,
-                (true, NATURAL_COMPACT_PROTOCOL) => NATURAL_PROTOCOL,
-                (true, COMPACT_PROTOCOL) => CHEST_PROTOCOL,
-                (true, LANDMARK_COMPACT_PROTOCOL) => LANDMARK_PROTOCOL,
-                _ => version,
-            },
-            compact,
+            version: plain,
+            compact: plain != version,
         }
     }
 }
@@ -89,7 +82,7 @@ mod tests {
         let cages = FrameProtocol::new(CAGE_COMPACT_PROTOCOL, true);
         assert!(cages.compact);
         assert_eq!(cages.version, CAGE_PROTOCOL);
-        assert_eq!(item_set(cages.version), ItemSet::Current);
+        assert_eq!(item_set(cages.version), ItemSet::Chest);
         assert!(crate::wire::supports_chests(cages.version));
         assert_eq!(
             previous_protocol(CAGE_COMPACT_PROTOCOL),
@@ -110,7 +103,7 @@ mod tests {
         let newest = FrameProtocol::new(LANDMARK_COMPACT_PROTOCOL, true);
         assert!(newest.compact);
         assert_eq!(newest.version, LANDMARK_PROTOCOL);
-        assert_eq!(item_set(newest.version), ItemSet::Current);
+        assert_eq!(item_set(newest.version), ItemSet::Chest);
         assert_eq!(
             previous_protocol(LANDMARK_COMPACT_PROTOCOL),
             Some(COMPACT_PROTOCOL)
@@ -119,7 +112,20 @@ mod tests {
         let frames = FrameProtocol::new(COMPACT_PROTOCOL, true);
         assert!(frames.compact);
         assert_eq!(frames.version, CHEST_PROTOCOL);
-        assert_eq!(item_set(frames.version), ItemSet::Current);
+        assert_eq!(item_set(frames.version), ItemSet::Chest);
+        let current = FrameProtocol::new(COMPACT_BLOCK_PROTOCOL, true);
+        assert!(current.compact);
+        assert_eq!(current.version, BLOCK_PROTOCOL);
+        assert_eq!(item_set(current.version), ItemSet::Current);
+        assert_eq!(
+            previous_protocol(COMPACT_BLOCK_PROTOCOL),
+            Some(HEIGHT_COMPACT_PROTOCOL)
+        );
+        assert_eq!(previous_protocol(BLOCK_PROTOCOL), Some(HEIGHT_PROTOCOL));
+        assert!(!FrameProtocol::new(BLOCK_PROTOCOL, true).compact);
+        let web_block = FrameProtocol::new(COMPACT_BLOCK_PROTOCOL, false);
+        assert!(!web_block.compact);
+        assert!(!crate::wire::supports_emeralds(web_block.version));
         assert_eq!(previous_protocol(COMPACT_PROTOCOL), Some(CHEST_PROTOCOL));
         assert!(!Welcome::Rejected("Invalid invite".into()).protocol_rejected());
         assert!(!FrameProtocol::new(CHEST_PROTOCOL, true).compact);

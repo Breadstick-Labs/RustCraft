@@ -110,7 +110,7 @@ impl Model {
 // this flag survives the renderer's terrain-light sample for a moving item.
 pub(crate) fn luminous(vertices: &mut [Vertex]) {
     for vertex in vertices {
-        vertex.tile = 510 | (511 << 9);
+        vertex.tile = 510 | crate::terrain::BRIGHT;
     }
 }
 
@@ -180,9 +180,9 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     // Eyes retain some light in dark portal rooms. Other items pick up the
     // same terrain light as nearby actors when their instance is submitted.
     let light = match (model, ornate) {
-        (Model::Eye, true) => 0xfc,
-        (Model::Eye, false) => 0xf9,
-        _ => 511,
+        (Model::Eye, true) => 0xfc << 9,
+        (Model::Eye, false) => 0xf9 << 9,
+        _ => crate::terrain::BRIGHT,
     };
     let depth = Vec3::Z * if ornate { 0.18 } else { 0.34 };
     let radius = if ornate { 0.47 } else { 0.60 };
@@ -193,7 +193,7 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
         for side in [-1., 1.] {
             let face = |p: Vec3| Vertex {
                 pos: (size * p).to_array(),
-                tile: 480 | (light << 9),
+                tile: 480 | light,
                 color: [u + side * p.x * extent[0], v - p.y * extent[1], 1.],
             };
             let (a, b) = if side < 0. { (a, b) } else { (b, a) };
@@ -230,7 +230,7 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
             } else {
                 Vertex {
                     pos: (size * p).to_array(),
-                    tile: 480 | (light << 9),
+                    tile: 480 | light,
                     color: [u + p.x * p.z * 1.3 * extent[0], v - p.y * extent[1], 1.],
                 }
             }
@@ -980,6 +980,7 @@ mod tests {
                     if face[0].tile & 511 != 480 {
                         continue;
                     }
+                    assert_eq!(crate::terrain::tile_index(face[0].tile), 480);
                     assert!(normal.dot(a) > 0., "cap wound inwards");
                     let [u, v, w] = face.map(|p| Vec3::from(p.color));
                     for i in 0..=12 {

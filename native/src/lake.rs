@@ -140,6 +140,7 @@ impl Lake {
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &Default::default(),
+                daylight: view.daylight,
                 tick: (seconds * 20.) as u64,
                 world,
             },

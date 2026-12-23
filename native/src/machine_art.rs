@@ -474,7 +474,7 @@ fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
             };
             if panel.tile != 511 {
                 v.project_face(panel.axis);
-                v.tile = panel.tile | MINIATURE | (511 << 9);
+                v.tile = panel.tile | MINIATURE | crate::terrain::BRIGHT;
             }
             v.pos = transform(Vec3::from(v.pos)).to_array();
             mesh.push(v);

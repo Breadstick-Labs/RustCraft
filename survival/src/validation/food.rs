@@ -10,7 +10,7 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 23] = [
+const FOODS: [(u16, u8, u16); 24] = [
     (199, 2, 4),
     (260, 4, 24),
     (282, 6, 72),
@@ -34,6 +34,7 @@ const FOODS: [(u16, u8, u16); 23] = [
     (518, 1, 2),
     (584, 6, 144),
     (585, 3, 36),
+    (656, 1, 6),
 ];
 
 const AIM: Aim = Aim {
@@ -60,7 +61,7 @@ fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) -> u64 {
     assert_eq!(
         ticks,
         if before < 20 || matches!(id, 322 | 335) {
-            32
+            if id == 656 { 16 } else { 32 }
         } else {
             0
         }
@@ -202,7 +203,7 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
     let mut world = World::new(43);
     let meals = FOODS
         .into_iter()
-        .map(|(id, points, _)| (id, points, 32))
+        .map(|(id, points, _)| (id, points, if id == 656 { 16 } else { 32 }))
         .chain([(335, 0, 32), (620, 6, 40)]);
     for (id, points, duration) in meals {
         let (chew, finish) = if matches!(id, 335 | 620) {

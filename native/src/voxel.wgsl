@@ -11,6 +11,7 @@ struct View {
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
+    material_frames: vec4<f32>, // fractional prismarine and sea lantern frames
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -21,8 +22,10 @@ struct View {
 @group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 545>;
 @group(0) @binding(5) var coats: texture_2d<f32>;
 
-// Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
-const TILE_MASK = 2047u;
+// Vertex packing in terrain.rs. Bits 9..16 hold light unless the motion
+// code is 1020..1023, in which case they carry the low eight motion bits.
+const TILE_MASK = 4095u;
+const BRIGHT = 1020u << 20u;
 const VARIANT_TINT = 1u << 18u;
 const MINIATURE = 1u << 19u;
 
@@ -60,9 +63,9 @@ fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface 
     out.color = color;
     // Reassemble the split selector above the motion and lighting fields.
     // All ones remains a flat color even after a motion index is attached.
-    let selector = (tile & 511u) | ((tile >> 30u) << 9u);
+    let selector = (tile & 511u) | ((tile >> 30u) << 9u) | ((tile >> 6u) & 2048u);
     out.tile = select(selector, 511u, selector == TILE_MASK) | (tile & (VARIANT_TINT | MINIATURE));
-    out.light = (tile >> 9u) & 511u;
+    out.light = select((tile >> 9u) & 255u, 511u, (tile & BRIGHT) == BRIGHT);
     return out;
 }
 
@@ -339,7 +342,8 @@ fn creature_surface(
         local.y,
         local.x * facing.x + local.z * facing.y,
     );
-    var out = surface(vertex, rotated + center, color, (lighting & 511u) << 9u);
+    var out = surface(vertex, rotated + center, color, 0u);
+    out.light = lighting & 511u;
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
@@ -405,7 +409,7 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     // A and C store their 17th fixed-point bits in corner bits 30 and 17.
     var height = packed.y | ((corners >> 14u) & 65536u);
     var shade = (material >> 10u) & 3u;
-    if (material & 0x4000u) != 0u {
+    if (corners & 0x80000000u) != 0u {
         if vertex != 0u {
             let offset = (corners >> (10u * (vertex - 1u))) & 1023u;
             height = (height + offset - 512u) & 131071u;
@@ -422,7 +426,7 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     let y = select(f32(height), f32(height) - 131072., height >= 98304u);
     let pos = vec3(xz.x, y / 256. - 1., xz.y);
     let tile = (material & 511u) | ((material & 512u) << 9u)
-        | ((material & 0x3000u) << 18u) | (rgba.a << 9u);
+        | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     // Rotate about the lower rear edge of the lid. Keep the unposed position for
     // texture projection so the grain and clasp stay fixed to the lid.
@@ -486,7 +490,8 @@ fn actor_surface(
 ) -> Surface {
     var at = pos;
     // Indices start at one. A solid-color vertex may have all bits set.
-    let index = (tile >> 20u) & 1023u;
+    let code = (tile >> 20u) & 1023u;
+    let index = select(code, ((code & 3u) << 8u) | ((tile >> 9u) & 255u), (tile & BRIGHT) == BRIGHT);
     if index > 0u && index <= 545u {
         let offset = offsets[index - 1u];
         // Only the local standing avatar carries this flag. Keep other
@@ -633,7 +638,14 @@ fn copper(tile: u32) -> bool {
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
         || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
-        || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u);
+        || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
+        || (tile >= 1792u && tile < 1817u)
+        || (tile >= 1826u && tile < 1924u)
+        || (tile >= 1929u && tile < 2185u);
+}
+
+fn finish_origin(slot: u32) -> vec2<i32> {
+    return vec2<i32>(i32(slot % 16u) * 16, 1632 + i32(slot / 16u) * 16);
 }
 
 fn block_color(
@@ -672,6 +684,8 @@ fn block_color(
         uv += fract(vec2(dot(cell, vec3(5., 3., 9.)), dot(cell, vec3(7., 11., 3.))) / 16.);
     }
     var origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
+    var next_origin = vec2<i32>(0);
+    var fade = 0.;
     var pos = vec2<i32>(floor(fract(uv) * 16.));
     if glazed(tile) {
         let index = tile - 434u - select(0u, 1u, tile > 480u);
@@ -716,7 +730,34 @@ fn block_color(
         origin = vec2<i32>(i32(index % 16u) * 16, 1264 + i32(index / 16u) * 16);
     } else if tile >= 1712u && tile < 1789u {
         let index = tile - 1712u;
-        origin = vec2<i32>(i32(index % 16u) * 16, i32(textureDimensions(atlas).y) - 80 + i32(index / 16u) * 16);
+        origin = vec2<i32>(i32(index % 16u) * 16, 1376 + i32(index / 16u) * 16);
+    } else if tile >= 1792u && tile < 1794u {
+        origin = vec2<i32>(i32(tile - 1792u) * 16, 1456);
+    } else if tile >= 1794u && tile < 1817u {
+        let slot = tile - 1794u;
+        origin = vec2<i32>(i32(slot % 16u) * 16, 1472 + i32(slot / 16u) * 16);
+    } else if tile >= 1826u && tile < 1852u {
+        let slot = tile - 1826u;
+        origin = vec2<i32>(i32(slot % 16u) * 16, 1504 + i32(slot / 16u) * 16);
+    } else if tile >= 1852u && tile < 1873u {
+        let slot = tile - 1852u;
+        origin = vec2<i32>(i32(slot % 16u) * 16, 1536 + i32(slot / 16u) * 16);
+    } else if tile >= 1873u && tile < 1897u {
+        let slot = tile - 1873u;
+        origin = vec2<i32>(i32(slot % 16u) * 16, 1568 + i32(slot / 16u) * 16);
+    } else if tile == 1929u || tile == 1953u {
+        let lamp = tile == 1953u;
+        let base_slot = select(0u, 24u, lamp);
+        let count = select(22u, 8u, lamp);
+        let frame = select(camera.material_frames.x, camera.material_frames.y, lamp);
+        origin = finish_origin(base_slot + u32(frame));
+        next_origin = finish_origin(base_slot + (u32(frame) + 1u) % count);
+        fade = fract(frame);
+    } else if tile >= 1929u && tile < 2185u {
+        origin = finish_origin(tile - 1929u);
+    } else if tile >= 1897u && tile < 1924u {
+        let slot = tile - 1897u;
+        origin = vec2<i32>(i32(slot % 16u) * 16, 1600 + i32(slot / 16u) * 16);
     } else if tile >= 1696u && tile <= 1706u {
         origin = vec2<i32>(i32(tile - 1696u) * 16, 1296);
     } else if masonry(tile) {
@@ -739,10 +780,16 @@ fn block_color(
         }
         origin = vec2<i32>(i32(index) * 16, 432);
     }
-    let texel = textureLoad(atlas, origin + pos, 0);
+    var texel = textureLoad(atlas, origin + pos, 0);
+    if fade > 0. {
+        texel = mix(texel, textureLoad(atlas, next_origin + pos, 0), fade);
+    }
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
-    let variant_plant = (tile >= 384u && tile < 388u) || (tile >= 704u && tile < 713u);
+    let variant_plant = (tile >= 384u && tile < 388u) || (tile >= 704u && tile < 713u)
+        || (tile >= 1798u && tile < 1817u)
+        || (tile >= 1826u && tile < 1852u)
+        || (tile >= 2121u && tile < 2185u);
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.

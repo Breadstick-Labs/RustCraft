@@ -69,7 +69,10 @@ impl Life {
         // One check per wild individual per second, sharing the existing
         // simulation clocks. No world reads and no loot on distance removal.
         self.entities.retain(|e| {
-            if !e.glow_squid() || !self.glow_squids.get(&e.id).is_some_and(|v| v.wild) {
+            if !e.glow_squid()
+                || self.flowers.locked(e.id)
+                || !self.glow_squids.get(&e.id).is_some_and(|v| v.wild)
+            {
                 return true;
             }
             let near = |distance| players.iter().any(|p| in_radius(e.at, p.feet, distance));

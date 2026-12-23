@@ -373,13 +373,15 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
-                    item: id @ (325..=327 | 519..=522),
+                    item: id @ (325..=327 | 519..=522 | 652),
                     direction,
                     meta,
                 } if direction != [0; 3] => {
                     let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
                     let bucket = Stack { id, meta, count: 1 };
-                    let result = if bucket.fish_item() {
+                    let result = if !bucket.valid() || !bucket.fish_item() && meta != 0 {
+                        None
+                    } else if bucket.fish_item() {
                         self.release_fish(w, at, bucket)
                     } else {
                         self.use_bucket(w, at, id)
@@ -1318,7 +1320,7 @@ impl Life {
             // neighboring cell behind a hit or under another passenger.
             if aim.can_place
                 && hand.is_some_and(|s| s.meta == 0 && s.valid())
-                && at(w, h).is_water()
+                && rustcraft_voxel::vehicles::boat_surface(at(w, h))
                 && rustcraft_voxel::player::surface_distance(w, h, eye, aim.direction).is_some()
                 && self
                     .fleet

@@ -50,7 +50,8 @@ fn category(id: u16) -> Tab {
         | 338
         | 361
         | 362
-        | 372 => Nature,
+        | 372
+        | 4187..=4199 => Nature,
         23
         | 25
         | 27..=29
@@ -104,6 +105,7 @@ fn category(id: u16) -> Tab {
         | 290..=294
         | 298..=317
         | 325..=327
+        | 652
         | 332
         | 333
         | 345..=347
@@ -114,7 +116,8 @@ fn category(id: u16) -> Tab {
         | 381
         | 580..=582
         | 588 => Gear,
-        1..=255 | 321 | 323 | 324 | 330 | 379 | 380 => Build,
+        321 | 323 | 324 | 330 | 379 | 380 => Build,
+        _ if rustcraft_survival::placement::is_block_id(id) => Build,
         _ => Materials,
     }
 }
@@ -212,4 +215,6 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
         .collect::<Vec<_>>();
     assert_eq!(switches.len(), 32);
     assert!(switches.into_iter().all(|s| Devices.accepts(s)));
+    assert!(Build.accepts(Stack::one(4096)));
+    assert!(!Build.accepts(Stack::one(263)));
 }

@@ -99,6 +99,14 @@ impl Wardrobe {
                     || crate::textures::canopy::index(tile).is_some()
                     || crate::textures::masonry::index(tile).is_some()
                     || crate::textures::quarry::index(tile).is_some()
+                    || crate::textures::earth::index(tile).is_some()
+                    || crate::textures::pots::index(tile).is_some()
+                    || crate::textures::flora::index(tile).is_some()
+                    || crate::textures::resources::index(tile).is_some()
+                    || crate::textures::chain::index(tile).is_some()
+                    || crate::textures::ores::index(tile).is_some()
+                    || crate::textures::prism::index(tile).is_some()
+                    || crate::textures::finishes::index(tile).is_some()
                     || crate::terrain::stonecutter::index(tile).is_some() =>
                 {
                     block.as_ref().map(|b| b.texture)

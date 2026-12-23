@@ -12,6 +12,7 @@ pub enum PressureBody {
     Player,
     Creature { radius: f32, height: f32 },
     Loose,
+    Pickup,
     Cart,
     Boat,
 }
@@ -21,7 +22,7 @@ impl PressureBody {
         match self {
             Self::Player => (HALF, PLAYER_HEIGHT),
             Self::Creature { radius, height } => (radius, height),
-            Self::Loose => (PICKUP_RADIUS, 2. * PICKUP_RADIUS),
+            Self::Loose | Self::Pickup => (PICKUP_RADIUS, 2. * PICKUP_RADIUS),
             Self::Cart => (0.49, 0.4),
             Self::Boat => (0.43, 0.45),
         }
@@ -64,6 +65,37 @@ impl PressureBody {
         shape.parts().iter().any(|part| part.overlaps(low, high))
     }
 
+    // A dropped stack clipped into solid terrain cannot trip a wire. Only
+    // inspect the pickup's footprint after a potential wire hit, and include
+    // the taller collision bounds of posts in the cell below.
+    fn clipped_pickup(self, w: &World, [x, y, z]: [f32; 3]) -> bool {
+        use crate::vehicles::occupied_cells;
+        if !matches!(self, Self::Pickup) {
+            return false;
+        }
+        let (r, h) = self.dimensions();
+        let read = |p| {
+            w.loaded_block(p)
+                .or_else(|| w.edited_block(p))
+                .unwrap_or(Block::Air)
+        };
+        for ix in occupied_cells(x, -r..r) {
+            for iz in occupied_cells(z, -r..r) {
+                for iy in occupied_cells(y, -1.0..h) {
+                    let p = [ix, iy, iz];
+                    let block = read(p);
+                    if block.is_solid() {
+                        let shape = crate::shape::resolve(block, p, true, read);
+                        if self.intersects_shape([x, y, z], p, &shape) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn sensor(self, block: Block) -> Option<(f32, f32)> {
         // Inset from each side and height above the base. The plate
         // keeps its footprint when depressed. Rails sense the chassis
@@ -72,6 +104,7 @@ impl PressureBody {
             28 if matches!(self, Self::Cart) => Some((0.2, RAIL_TOP)),
             70 if !matches!(self, Self::Player | Self::Creature { .. }) => None,
             70 | 72 => Some((1. / 16., PLATE_TOP)),
+            248 => Some((0., 0.5)),
             _ => None,
         }
     }
@@ -126,7 +159,7 @@ impl Machines {
         }
         // The high end of an inclined detector reaches into the next cell.
         let cart = matches!(body, PressureBody::Cart);
-        let top = if cart { RAIL_TOP + 1. } else { PLATE_TOP };
+        let top = if cart { RAIL_TOP + 1. } else { 0.5 };
         let first = (y.floor() as i32).saturating_sub(i32::from(cart));
         for iy in first..=(y + h).floor() as i32 {
             let base = iy as f32;
@@ -148,6 +181,14 @@ impl Machines {
                         v > i as f32 + inset - r && v < i as f32 + (1. - inset) + r
                     };
                     if !inside(x, ix) || !inside(z, iz) {
+                        continue;
+                    }
+                    // The line can be newly connected before its pose is published.
+                    if tag(block) == 248
+                        && (self.nodes.get(&p).is_some_and(|n| n.setting != 0)
+                            && (y >= base + 5. / 32. || y + h <= base + 1. / 16.)
+                            || body.clipped_pickup(w, [x, y, z]))
+                    {
                         continue;
                     }
                     let path = self.detector_path(w, p, block);
@@ -202,9 +243,9 @@ impl Machines {
         n.manual = true;
         n.detector_rise = rise.map(|d| DetectorRise(d.map(|v| v as i8)));
         if n.pending.is_none_or(|(due, _)| due <= time) {
-            // Preserve the 20-tick sampling phase. Retire a renewed
-            // deadline so a steady contact never reloads an evicted column.
-            let due = time.saturating_add(20);
+            // Keep the sampling phase. Retire a renewed deadline so a
+            // steady contact never reloads an evicted column.
+            let due = time.saturating_add(if n.id == 248 { 10 } else { 20 });
             let previous = n.pending.replace((due, 0));
             if let Some((old, _)) = previous {
                 self.cancel_deadline(p, old);

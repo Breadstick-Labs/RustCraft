@@ -22,6 +22,9 @@ fn home(id: u16, n: usize) -> Home {
             .map(|i| Resident {
                 age: 97 + i as u32,
                 young: i == 0,
+                growth: None,
+                wither_ticks: None,
+                fed_ticks: None,
                 health: 7 + i as u8,
                 nectar: i != 0,
                 remaining: 15 + i as u16,
@@ -39,6 +42,29 @@ fn item(l: &mut Life) -> Stack {
 
 fn valid(l: &Life, a: &Explorer) -> bool {
     Life::valid_apiaries([(Dimension::Overworld, l)], [a])
+}
+
+#[test]
+fn apiary_resident_flower_state_is_optional_and_bounded() {
+    let legacy = serde_json::to_value(&home(236, 1).residents[0]).unwrap();
+    for key in ["growth", "wither_ticks", "fed_ticks"] {
+        assert!(legacy.get(key).is_none());
+    }
+    let mut bee: Resident = serde_json::from_value(legacy).unwrap();
+    assert!(bee.valid());
+    for ticks in [0, 1, 40, 41] {
+        bee.wither_ticks = Some(ticks);
+        bee.fed_ticks = None;
+        assert_eq!(bee.valid(), (1..=40).contains(&ticks));
+        bee.wither_ticks = None;
+        bee.fed_ticks = Some(ticks);
+        assert_eq!(bee.valid(), (1..=40).contains(&ticks));
+    }
+    bee.fed_ticks = None;
+    bee.growth = Some(Default::default());
+    assert!(bee.valid());
+    bee.young = false;
+    assert!(!bee.valid());
 }
 
 #[test]

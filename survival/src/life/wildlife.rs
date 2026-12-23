@@ -499,6 +499,10 @@ impl Life {
             if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
                 // A completed graze clears both records even in a checkpoint
                 // that only has the appearance bit.
+                let p = cell(e.at);
+                if at(w, p).dry_grass() {
+                    self.environment.set(w, self.time, p, Block::Air);
+                }
                 self.environment.shorn.remove(&me.id);
                 e.fleece &= 15;
             }
@@ -580,7 +584,11 @@ impl Life {
             if e.health == 0 {
                 continue;
             }
-            e.age = e.age.saturating_add(1);
+            if matches!(e.body, Body::Young(_)) && self.flowers.locked(e.id) {
+                e.age = 0;
+            } else {
+                e.age = e.age.saturating_add(1);
+            }
             if !matches!(e.body, Body::Thrown { .. } | Body::Missile { .. }) {
                 self.environment
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
@@ -595,6 +603,31 @@ impl Life {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
+                if simulated
+                    && (w.has_wither_roses()
+                        || !self.flowers.mobs.empty()
+                        || !self.flowers.fed_bees.is_empty())
+                {
+                    let touched = w.has_wither_roses()
+                        && rustcraft_voxel::player::body_contact(
+                            e.at,
+                            mob.radius(),
+                            mob.height(),
+                            |p| w.edited_block(p).unwrap_or(Block::Air),
+                        )
+                        .wither_rose;
+                    if self.flowers.tick_mob(
+                        e.id,
+                        now,
+                        touched,
+                        self.rules.difficulty != crate::Difficulty::Peaceful,
+                    ) {
+                        e.health -= self.alchemy.damage(e, 1);
+                        if e.health == 0 {
+                            continue;
+                        }
+                    }
+                }
                 if mob.kind == Creature::Bee && !simulated {
                     e.age = e.age.saturating_sub(1);
                     continue;
@@ -617,6 +650,17 @@ impl Life {
                         Exposure::Sleeping(&mut natural)
                     };
                     self.alchemy.freeze(w, e, exposure);
+                    if e.health == 0 {
+                        continue;
+                    }
+                } else if simulated {
+                    let exposed = at(w, cell(e.at)) == Block::PowderSnow
+                        && !self.burning.contains_key(&e.id)
+                        && !self
+                            .horses
+                            .get(&e.id)
+                            .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather));
+                    self.alchemy.powder_contact(e, mob.kind, exposed);
                     if e.health == 0 {
                         continue;
                     }
@@ -707,6 +751,7 @@ impl Life {
                     }
                 }
                 if simulated {
+                    self.environment.step_on_ore(w, now, mob.at);
                     if matches!(mob.kind, Creature::Spider | Creature::CaveSpider) {
                         mob.threat = self
                             .environment
@@ -724,6 +769,9 @@ impl Life {
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
                 let previous = cell(e.at);
                 let landed = self.pickups.advance(w, e);
+                if landed {
+                    self.environment.step_on_ore(w, now, e.at);
+                }
                 if e.age < 6000 {
                     drops.push(index);
                     regroup |=
@@ -745,6 +793,7 @@ impl Life {
             .filter(|e| matches!(e.body, Body::Creature(_) | Body::Young(_)))
             .map(|e| e.id)
             .collect();
+        self.flowers.prune(self.time, &living);
         self.apiary.flight.retain(|id, _| living.contains(id));
         self.horses.retain(|id, _| living.contains(id));
         self.swimmers.retain(|id, _| living.contains(id));

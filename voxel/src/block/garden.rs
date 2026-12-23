@@ -83,7 +83,7 @@ impl Block {
 
     // For a portable base the ordinal is zero. Its non-portable states
     // form one consecutive run starting at the second pose.
-    const fn pose(self, second: Self) -> u8 {
+    pub(super) const fn pose(self, second: Self) -> u8 {
         if self.state_id() < second.state_id() {
             0
         } else {
@@ -91,7 +91,7 @@ impl Block {
         }
     }
 
-    const fn at_pose(self, second: Self, pose: u8) -> Self {
+    pub(super) const fn at_pose(self, second: Self, pose: u8) -> Self {
         if pose == 0 {
             self
         } else {
@@ -173,6 +173,8 @@ impl Block {
     /// Clockwise quarter turns from north.
     pub const fn plant_turn(self) -> Option<u8> {
         let second = match self.launch_id() {
+            4192 => Self::PinkPetalsEast,
+            4199 => Self::WildflowersEast,
             198 => Self::LeafLitterEast,
             200 => Self::SmallDripleafEast,
             201 => Self::BigDripleafEast,

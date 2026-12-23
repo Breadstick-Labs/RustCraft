@@ -14,6 +14,10 @@ def validate_furnace_credit(cases):
     batches["513:0"] = 2
     batches.update(dict.fromkeys(("218:0", "218:1", "604:0"), 14))
     batches["516:0"] = 7
+    batches.update({"645:0": 20, "646:0": 14, "650:0": 2})
+    # Debris, six deep ores and Nether gold, in material order.
+    batches.update({f"{i}:0": total for i, total in
+                    enumerate((40, 2, 20, 20, 14, 4, 14, 20), 4103)})
     batches.update({"142:0": 20, "143:0": 20})
     batches.update({f"{i}:0": 2 for i in (1, 24, 87, 98, 112)})
     batches.update({f"159:{meta}": 2 for meta in range(16)})

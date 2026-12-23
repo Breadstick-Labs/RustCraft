@@ -134,6 +134,15 @@ impl Life {
         };
         e.fleece = flight.appearance();
         e.age = r.age;
+        if let Some(ticks) = r.wither_ticks {
+            self.flowers.mobs.expose(e.id, self.time, u64::from(ticks));
+        }
+        if let Some(ticks) = r.fed_ticks {
+            self.flowers.fed_bees.insert(e.id, ticks);
+        }
+        if let Some(growth) = r.growth {
+            self.flowers.growth.insert(e.id, growth);
+        }
         if r.cooldown != 0 {
             self.environment
                 .cooldown
@@ -325,6 +334,9 @@ impl Life {
                 health: e.health,
                 age: e.age,
                 young: matches!(e.body, Body::Young(_)),
+                growth: self.flowers.growth.remove(&id),
+                wither_ticks: self.flowers.mobs.suspend(id, self.time),
+                fed_ticks: self.flowers.fed_bees.remove(&id),
                 nectar: f.nectar,
                 remaining: apiary::WORK,
                 flower: f.flower,

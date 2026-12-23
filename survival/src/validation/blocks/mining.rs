@@ -325,6 +325,15 @@ fn only_an_eligible_harvest_issues_one_collectible_reward() {
         (Block::DeepslateCopperOre, 0, 0),
         (Block::RedstoneOre, 1, 5),
         (Block::GlowingOre, 1, 5),
+        (Block::AncientDebris, 0, 0),
+        (Block::DeepslateCoalOre, 0, 2),
+        (Block::DeepslateDiamondOre, 3, 7),
+        (Block::DeepslateGoldOre, 0, 0),
+        (Block::DeepslateIronOre, 0, 0),
+        (Block::DeepslateLapisOre, 2, 5),
+        (Block::DeepslateRedstoneOre, 1, 5),
+        (Block::DeepslateGlowingOre, 1, 5),
+        (Block::NetherGoldOre, 0, 1),
         (Block::Spawner, 15, 43),
     ] {
         for (kind, held, mode) in [
@@ -341,7 +350,7 @@ fn only_an_eligible_harvest_issues_one_collectible_reward() {
             let mut ticks = 0;
             loop {
                 ticks += 1;
-                assert!(ticks <= 500);
+                assert!(ticks <= if b == Block::AncientDebris { 3001 } else { 500 });
                 life.time += 1;
                 let out = life.act(&mut w, &mut actor, aim(false), true, None);
                 if out.changed == Some(CELL) {

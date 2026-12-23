@@ -78,7 +78,10 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([4])
         .chain([2; 8])
         .chain([2; 3]) // leaves to litter
-        .chain([2, 14, 14, 14]); // horse armor, two ores and raw copper
+        .chain([2, 14, 14, 14]) // horse armor, two ores and raw copper
+        .chain([20, 14]) // raw gold and raw iron
+        .chain([40, 2, 20, 20, 14, 4, 14, 20]) // debris, deepslate ores and Nether gold
+        .chain([2]); // popped chorus fruit
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
@@ -330,7 +333,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 107);
+    assert_eq!(inputs.len(), 118);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -426,12 +429,17 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                 }
             }
         }
+        // Two kinds of horse armor cannot top up. Replacements keep
+        // progress for identical inputs and within each shared recipe.
+        let pairs = inputs.len().pow(2);
+        let stackable = inputs.len() - 2;
+        let compatible = inputs.len() + 4 * 10 * 9 + 12 * 11;
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 105, 11344)
+                (0, stackable, pairs - stackable)
             } else {
-                (10850, 599, 0)
+                (pairs - compatible, compatible, 0)
             }
         );
         record(
@@ -535,4 +543,42 @@ fn copper_armor_never_starts_an_unknown_recipe_for_a_previous_visitor() {
         click(&mut l, &mut w, &mut b, TakeOutput(SmeltResult));
         assert_eq!(b.pack.cursor, Some(nugget));
     }
+}
+
+#[test]
+fn legacy_viewers_cannot_claim_scrap_or_its_experience() {
+    use crate::ItemSet;
+    let (mut l, mut w, mut a, mut b) = start(Stack::one(4103), Stack::one(263));
+    advance(&mut l, &mut w, 200);
+    for items in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
+        a.item_set = items;
+        for cmd in [
+            Command::Click(Slot::SmeltResult, false),
+            Command::Click(Slot::SmeltResult, true),
+            Command::TakeOutput(Slot::SmeltResult),
+            Command::SwapBelt(Slot::SmeltResult, 0),
+            Command::QuickMove(Slot::SmeltResult),
+        ] {
+            click(&mut l, &mut w, &mut a, cmd);
+            assert_eq!(a.pack.cursor, None);
+            assert!(
+                a.pack
+                    .items
+                    .belt
+                    .iter()
+                    .chain(&a.pack.items.bag)
+                    .all(Option::is_none)
+            );
+            assert_eq!(xp(&a), 0);
+            assert_eq!(l.forge(SITE).output, Some(Stack::one(647)));
+        }
+    }
+    click(
+        &mut l,
+        &mut w,
+        &mut b,
+        Command::QuickMove(Slot::SmeltResult),
+    );
+    assert_eq!(b.pack.items.belt[0], Some(Stack::one(647)));
+    assert_eq!(xp(&b), 2);
 }

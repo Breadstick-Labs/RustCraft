@@ -1,5 +1,7 @@
 //! Four-bit block and sky channels. A fifteen-cell halo makes a center column's
 //! result independent of mesh order, including emitters around diagonal borders.
+mod profiles;
+
 use crate::{Block, Column, WIDTH};
 use std::collections::VecDeque;
 
@@ -16,11 +18,31 @@ const STEPS: [isize; 6] = [
 ];
 pub const fn opacity(b: Block) -> u8 {
     match b.water_material().launch_id() {
-        137 | 138 | 140 | 141 | 145..=148 | 164 | 169 | 175 | 224 if !b.is_double_slab() => 0,
+        137
+        | 138
+        | 140
+        | 141
+        | 145..=148
+        | 164
+        | 169
+        | 175
+        | 224
+        | 244
+        | 4115..=4117
+        | 4126..=4128
+        | 4139..=4141
+        | 4150
+        | 4153
+        | 4156
+        | 4160
+            if !b.is_double_slab() =>
+        {
+            0
+        }
         8 | 9 | 79 => 3,
         // Cage bars diffuse skylight in every occupied state.
         18 | 30 | 52 | 154 | 193 | 194 | 238 => 1,
-        185 | 188..=192 | 195..=201 => 0,
+        185 | 188..=192 | 195..=201 | 4178 => 0,
         0
         | 6
         | 20
@@ -73,21 +95,129 @@ pub const fn opacity(b: Block) -> u8 {
         | 229
         | 223
         | 225
-        | 253 => 0,
+        | 245
+        | 246
+        | 247
+        | 248
+        | 249
+        | 250
+        | 253
+        | 254
+        | 4118..=4121
+        | 4129..=4134
+        | 4142..=4147
+        | 4151
+        | 4157
+        | 4158
+        | 4161
+        | 4162
+        | 4173..=4177
+        | 4179..=4199 => 0,
         _ => 15,
     }
 }
-// Pack the two material properties used by every cell of a light solve.
+// During the scan profiles stop direct sky like solid blocks. A temporary
+// emission puts them on the existing work queue without another per-cell
+// test. Resolve these entries before either channel can spread.
+const PROFILE: u8 = 0xf2;
 const OPTICS: [u8; Block::ALL.len()] = {
     let mut table = [0; Block::ALL.len()];
     let mut i = 0;
     while i < table.len() {
         let block = Block::ALL[i];
-        table[block as usize] = (opacity(block) << 4) | block.emission();
+        table[block as usize] = if profiles::directional(block) {
+            assert!(block.emission() == 0);
+            PROFILE
+        } else {
+            (opacity(block) << 4) | block.emission()
+        };
         i += 1;
     }
     table
 };
+
+// The open-sky shortcut and cache invalidation must also consider
+// directionality, including turns induced by adjacent stair placements.
+pub(crate) fn passes_sky(b: Block) -> bool {
+    OPTICS[b as usize] >> 4 == 0
+}
+
+pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
+    let a = OPTICS[old as usize];
+    let b = OPTICS[new as usize];
+    a >> 4 != b >> 4
+        || (a == PROFILE && profiles::directional(old))
+        || (b == PROFILE && profiles::directional(new))
+}
+
+/// Test incoming block light at a snow, ice or precipitation site. Only
+/// thresholds 10..=15 are needed, so a reverse flood can stop after five
+/// steps even for a level-15 source. Never generate a neighbor for a tick.
+///
+/// Unlike the rendered light field, Java weather treats water and ice as
+/// ordinary one-step paths. Skylight never contributes.
+pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8) -> bool {
+    assert!((10..=15).contains(&minimum));
+    const DIRS: [[i32; 3]; 6] = [
+        [-1, 0, 0],
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+        [0, -1, 0],
+        [0, 1, 0],
+    ];
+    let mut seen = [[[false; 11]; 11]; 11];
+    seen[5][5][5] = true;
+    // Only the inner four shells and the origin can enter the queue.
+    let mut queue = [([0; 3], 0); 129];
+    let (mut start, mut end) = (0, 1);
+    for required in minimum + 1..=15 {
+        let frontier = end;
+        for i in start..frontier {
+            let (offset, mask) = queue[i];
+            for (dir, delta) in DIRS.into_iter().enumerate() {
+                let next = std::array::from_fn(|j| offset[j] + delta[j]);
+                let [x, y, z] = next.map(|v| (v + 5) as usize);
+                if seen[x][y][z] {
+                    continue;
+                }
+                let p = std::array::from_fn(|j| origin[j] + next[j]);
+                if !world.contains_y(p[1]) {
+                    continue;
+                }
+                let Some(block) = world.loaded_block(p) else {
+                    continue;
+                };
+                let other = if profiles::directional(block) {
+                    profiles::octants(block, || {
+                        [0, 1, 2, 3].map(|k| {
+                            let d = DIRS[k];
+                            world
+                                .loaded_block(std::array::from_fn(|j| p[j] + d[j]))
+                                .unwrap_or(Block::Air)
+                        })
+                    })
+                } else {
+                    0
+                };
+                if !profiles::open(mask, other, dir) {
+                    continue;
+                }
+                seen[x][y][z] = true;
+                // Opaque sources can still illuminate this face.
+                if block.emission() >= required {
+                    return true;
+                }
+                if required < 15 && opacity(block) < 15 {
+                    queue[end] = (next, other);
+                    end += 1;
+                }
+            }
+        }
+        start = frontier;
+    }
+    false
+}
 
 pub struct ColumnLight {
     min_y: i32,
@@ -165,7 +295,29 @@ impl ColumnLight {
                 }
             }
         }
-        Self::spread(&mut levels, &attenuation, &mut light_sources, 0);
+        let masks = profiles::resolve(&mut light_sources, &columns, &mut levels, &mut attenuation);
+        // Keep both floods free of face checks on ordinary terrain.
+        if masks.is_empty() {
+            Self::propagate::<false>(&mut levels, &attenuation, &masks, highest, light_sources);
+        } else {
+            Self::propagate::<true>(&mut levels, &attenuation, &masks, highest, light_sources);
+        }
+        Self {
+            levels,
+            min_y,
+            max_y,
+            solved,
+        }
+    }
+
+    fn propagate<const SHAPED: bool>(
+        levels: &mut [u8],
+        attenuation: &[u8],
+        masks: &[u8],
+        highest: usize,
+        mut light_sources: VecDeque<usize>,
+    ) {
+        Self::spread::<SHAPED>(levels, attenuation, masks, &mut light_sources, 0);
         let mut edges = VecDeque::new();
         // Direct sunlight already accounts for vertical attenuation. Only a
         // horizontal neighbor can start a brighter path into a shaded cell.
@@ -179,7 +331,17 @@ impl ColumnLight {
                 .max(levels[i - SIDE])
                 .max(levels[i + SIDE])
                 >> 4;
-            let incoming = neighbor.saturating_sub(attenuation[i]);
+            let mut incoming = neighbor.saturating_sub(attenuation[i]);
+            if incoming > sky && SHAPED {
+                // A blocked brightest side can hide a dimmer open path.
+                incoming = 0;
+                for (dir, off) in STEPS[..4].iter().enumerate() {
+                    let next = i.wrapping_add_signed(*off);
+                    if profiles::open(masks[i], masks[next], dir) {
+                        incoming = incoming.max((levels[next] >> 4).saturating_sub(attenuation[i]));
+                    }
+                }
+            }
             if incoming > sky {
                 levels[i] = (levels[i] & 15) | (incoming << 4);
                 if incoming > 1 {
@@ -187,25 +349,27 @@ impl ColumnLight {
                 }
             }
         }
-        Self::spread(&mut levels, &attenuation, &mut edges, 4);
-        Self {
-            levels,
-            min_y,
-            max_y,
-            solved,
-        }
+        Self::spread::<SHAPED>(levels, attenuation, masks, &mut edges, 4);
     }
-    fn spread(levels: &mut [u8], attenuation: &[u8], queue: &mut VecDeque<usize>, shift: u32) {
+    fn spread<const SHAPED: bool>(
+        levels: &mut [u8],
+        attenuation: &[u8],
+        masks: &[u8],
+        queue: &mut VecDeque<usize>,
+        shift: u32,
+    ) {
         let keep = !(15 << shift);
         while let Some(i) = queue.pop_front() {
             let current = (levels[i] >> shift) & 15;
             if current <= 1 {
                 continue;
             }
-            for off in STEPS {
+            for (dir, off) in STEPS.into_iter().enumerate() {
                 let next = i.wrapping_add_signed(off);
                 let proposed = current.saturating_sub(attenuation[next]);
-                if proposed > ((levels[next] >> shift) & 15) {
+                if proposed > ((levels[next] >> shift) & 15)
+                    && (!SHAPED || profiles::open(masks[i], masks[next], dir))
+                {
                     levels[next] = (levels[next] & keep) | (proposed << shift);
                     if proposed > 1 {
                         queue.push_back(next);

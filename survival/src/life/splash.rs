@@ -42,6 +42,10 @@ pub(super) struct Alchemy {
     affected: BTreeMap<u64, Vec<Dose>>,
     #[serde(skip)]
     natural_heat: BTreeMap<u64, conditions::Heat>,
+    // Physical exposure is not a potion. Never synthesize an effect in
+    // older saves or send an active dose to describe a terrain contact.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    powder: BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     conditions: BTreeMap<u64, Condition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -114,6 +118,7 @@ impl Suspended {
 impl Alchemy {
     pub(super) fn house_bee(&mut self, id: u64) -> Suspended {
         self.natural_heat.remove(&id);
+        self.powder.remove(&id);
         let mut effects = self.affected.remove(&id).unwrap_or_default();
         // The current step already used this dose. finish_step ages only
         // the bees still outside at the end of that same step.
@@ -148,6 +153,7 @@ impl Alchemy {
         self.affected.remove(&id);
         self.conditions.remove(&id);
         self.natural_heat.remove(&id);
+        self.powder.remove(&id);
     }
 
     fn absorb(&mut self, id: u64, dose: Dose, modern: bool) {
@@ -209,6 +215,7 @@ impl Alchemy {
     }
     pub(super) fn infect(&mut self, id: u64) {
         self.natural_heat.remove(&id);
+        self.powder.remove(&id);
         if let Some(effects) = self.affected.get_mut(&id) {
             effects.retain(|d| conditions::accepts(Creature::Zombie, d.effect));
             if let Some(c) = self.conditions.get_mut(&id) {
@@ -358,6 +365,10 @@ impl Alchemy {
             age_effects(effects);
             !effects.is_empty() && (!now.is_multiple_of(20) || entities.iter().any(|e| e.id == *id))
         });
+        if now.is_multiple_of(20) {
+            self.powder
+                .retain(|id, _| entities.iter().any(|e| e.id == *id));
+        }
         self.natural_heat.retain(|id, _| {
             self.affected
                 .get(id)

@@ -25,6 +25,20 @@ fn slabs() -> impl Iterator<Item = Stack> {
         (169, 10),
         (175, 3),
         (224, 8),
+        (244, 1),
+        (4115, 1),
+        (4116, 1),
+        (4117, 1),
+        (4126, 1),
+        (4127, 1),
+        (4128, 1),
+        (4139, 1),
+        (4140, 1),
+        (4141, 1),
+        (4150, 1),
+        (4153, 1),
+        (4156, 1),
+        (4160, 1),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |meta| stack(id, meta)))
@@ -54,7 +68,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     assert_eq!(Block::DownPolishedBlackstonePressurePlate.state_id(), 2680);
     assert_eq!(
         Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
-        460
+        530
     );
     for (id, count) in [
         (43, 6),
@@ -68,6 +82,20 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
         (169, 10),
         (175, 3),
         (224, 8),
+        (244, 1),
+        (4115, 1),
+        (4116, 1),
+        (4117, 1),
+        (4126, 1),
+        (4127, 1),
+        (4128, 1),
+        (4139, 1),
+        (4140, 1),
+        (4141, 1),
+        (4150, 1),
+        (4153, 1),
+        (4156, 1),
+        (4160, 1),
     ] {
         for invalid in [count, 15, 16, 255, u64::MAX]
             .into_iter()
@@ -83,7 +111,10 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     for s in slabs() {
         let name = labels::name(Some(s));
         assert!(names.insert(name.clone()), "{name}");
-        assert!(creative::search(&name).any(|(_, full, _)| full == Stack { count: 64, ..s }));
+        assert_eq!(
+            creative::search(&name).any(|(_, full, _)| full == Stack { count: 64, ..s }),
+            s.id != 4153
+        );
         let lower = placement::block(s).unwrap();
         let slab = lower.slab().unwrap();
         for b in [
@@ -130,7 +161,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut restored = World::from_bytes(&bytes).unwrap();
-    assert_eq!(states.len(), 460);
+    assert_eq!(states.len(), 530);
     for b in states {
         assert_eq!(restored.get(i32::from(b.state_id()) - 360, 116, -16), b);
     }
@@ -221,7 +252,7 @@ fn wire_climbs_a_top_slab_and_only_descends_a_double() {
 #[test]
 fn each_source_cuts_six_only_at_the_table_and_two_nether_slabs_carve_one_block() {
     let mut pack = Inventory::default();
-    for s in slabs().filter(|s| *s != stack(44, 2)) {
+    for s in slabs().filter(|s| *s != stack(44, 2) && s.id != 4153) {
         let full = placement::block(s).unwrap().slab().unwrap().source;
         let ingredient = stack(full.launch_id(), u64::from(full.variant()));
         for row in [0, 3, 6] {
@@ -459,7 +490,13 @@ fn adjacent_target_merge_checks_material_and_rejects_body_overlap() {
     let mut actor = Explorer::default();
     w.set(16, 116, -1, Block::Stone);
     w.set(16, 116, 0, Block::OakSlab);
-    for s in [stack(138, 1), stack(44, 2), stack(137, 1), stack(138, 0)] {
+    for s in [
+        stack(138, 1),
+        stack(44, 2),
+        stack(137, 1),
+        stack(4153, 0),
+        stack(138, 0),
+    ] {
         actor.pack.items.belt[0] = Some(s);
         let target = placement::target(&mut w, &p, Some(s)).unwrap();
         assert_eq!(target.hit, (WALL, PLACE));

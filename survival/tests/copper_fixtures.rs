@@ -612,3 +612,45 @@ fn dispenser_waxes_exactly_one_pair_and_unsupported_door_drops_once() {
         }
     }
 }
+
+#[test]
+fn orphaned_copper_panels_clear_without_erasing_replacements_or_dropping_twice() {
+    use rustcraft_survival::life::Body;
+    let mut w = World::new(65);
+    let foot = [-16, 116, 15];
+    let head = [-16, 117, 15];
+    w.set(-16, 115, 15, Block::Stone);
+    for finish in 0..8 {
+        let lower = place(228, finish);
+        let upper = lower.door_partner(foot).unwrap().1;
+        let foreign = place(228, finish ^ 4).door_partner(foot).unwrap().1;
+        for (target, replacement, expected) in [
+            (head, Block::Air, [Block::Air, Block::Air]),
+            (head, Block::Stone, [Block::Air, Block::Stone]),
+            (foot, Block::Stone, [Block::Stone, Block::Air]),
+            (head, foreign, [Block::Air, Block::Air]),
+            (head, upper.with_hinge(false), [Block::Air, Block::Air]),
+        ] {
+            let mut life = Life::default();
+            w.set(-16, 117, 15, Block::Air);
+            register(&mut w, &mut life.machines, foot, lower);
+            assert_eq!(w.get(-16, 117, 15), upper);
+            assert!(life.change(&mut w, target, replacement));
+            for _ in 0..3 {
+                life.tick(&mut w, &[[-15.5, 116., 18.5]]);
+                life.take_changes();
+            }
+            assert_eq!(
+                [w.get(-16, 116, 15), w.get(-16, 117, 15)],
+                expected,
+                "{lower:?} replaced {target:?} with {replacement:?}"
+            );
+            assert!(
+                !life
+                    .entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Drop(s) if s.id == 228))
+            );
+        }
+    }
+}

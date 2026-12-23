@@ -13,6 +13,9 @@ pub enum Instrument {
     ExposedTrumpet,
     WeatheredTrumpet,
     OxidizedTrumpet,
+    Xylophone,
+    Banjo,
+    Chime,
 }
 
 impl Instrument {
@@ -31,7 +34,7 @@ impl Instrument {
     }
 
     pub fn above(block: Block) -> Self {
-        if matches!(block.launch_id(), 221 | 226..=229) {
+        if matches!(block.launch_id(), 221 | 226..=229 | 254 | 4163..=4170) {
             return Self::Harp;
         }
         if let Some(copper) = block.copper() {
@@ -79,7 +82,7 @@ impl Instrument {
             144 => Self::Bit,
             35 | 147 | 148 => Self::Guitar,
             12 | 13 | 88 | 252 => Self::Snare,
-            20 | 89 | 102 | 160 | 253 => Self::Hat,
+            20 | 89 | 102 | 160 | 253 | 4114 => Self::Hat,
             1
             | 4
             | 7
@@ -115,7 +118,17 @@ impl Instrument {
             | 172
             | 216
             | 235
-            | 251 => Self::Drum,
+            | 243..=246
+            | 251
+            | 4096
+            | 4101
+            | 4102
+            | 4104..=4113
+            | 4115..=4151
+            | 4153 => Self::Drum,
+            4097 => Self::Xylophone,
+            4099 => Self::Banjo,
+            4154..=4158 | 4171 => Self::Chime,
             217 if block.variant() >= 5 => Self::Drum,
             _ => Self::Harp,
         }

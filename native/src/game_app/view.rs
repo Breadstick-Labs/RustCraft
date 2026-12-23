@@ -459,6 +459,7 @@ impl Desktop {
                     view_yaw: self.player.yaw,
                     encounter: &self.encounter,
                     furnishings: &self.furnishings,
+                    daylight: self.life.daylight(),
                     tick: self.life.time,
                     world: &self.world,
                 },

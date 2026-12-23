@@ -106,6 +106,7 @@ impl Explorer {
                 * (1. - f32::from(self.gear.frost()) / 280.),
             slow_falling: self.gear.active(Effect::SlowFalling).is_some(),
             weaving: self.gear.active(Effect::Weaving).is_some(),
+            leather_boots: self.gear.armor[3].is_some_and(|s| s.id == 301 && s.valid()),
         };
         let stride = player.step_with_motion(w, direction.into(), jump, DT, control);
         Effort { sprint, stride }

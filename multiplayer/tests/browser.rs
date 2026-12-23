@@ -3,13 +3,13 @@ use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    APIARY_PROTOCOL, CAGE_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL,
-    FISH_PROTOCOL, Frame, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HEIGHT_PROTOCOL, HOPPER_PROTOCOL,
-    Hello, INSCRIPTION_PROTOCOL, Input, JOINERY_PROTOCOL, LANDMARK_PROTOCOL, NATURAL_PROTOCOL,
-    PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, Welcome,
+    APIARY_PROTOCOL, BLOCK_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL,
+    FISH_PROTOCOL, Frame, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello,
+    INSCRIPTION_PROTOCOL, Input, JOINERY_PROTOCOL, PROTOCOL, QUARRY_PROTOCOL, Request,
+    STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
-    web_proof,
+    supports_chests, web_proof,
 };
 use std::{fs, io::Write, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::net::TcpStream;

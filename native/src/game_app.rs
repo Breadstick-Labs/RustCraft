@@ -425,6 +425,7 @@ impl eframe::App for Desktop {
     fn on_exit(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         self.detach_guests();
+        self.finish_local_rest();
         self.finish_save();
         self.save();
         if !self.finish_save() {

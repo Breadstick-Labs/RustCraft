@@ -19,7 +19,7 @@ mod save;
 mod world;
 
 pub use block::{
-    Block, CopperFixture, CopperMaterial, CopperSound, Coral, CoralForm, GardenDrop,
+    Block, CopperBulb, CopperFixture, CopperMaterial, CopperSound, Coral, CoralForm, GardenDrop,
     GardenMaterial, GardenSound, GardenTool, Patina, Tilt, signs, wood,
 };
 pub use column::{ChunkPos, Column, HEIGHT, WIDTH};

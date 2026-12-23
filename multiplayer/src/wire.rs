@@ -108,6 +108,16 @@ pub(crate) const NATURAL_COMPACT_PROTOCOL: u32 = LANDMARK_COMPACT_PROTOCOL | (1 
 pub const CAGE_PROTOCOL: u32 = NATURAL_PROTOCOL | (1 << 2);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const CAGE_COMPACT_PROTOCOL: u32 = NATURAL_COMPACT_PROTOCOL | (1 << 2);
+/// The graphical scene still carries chest lids. Require agreement on the
+/// append-only state count before sending later block and item identities.
+/// Older servers reject unknown hellos before admission, so mismatched
+/// palettes can fall back to the fixed height set in either direction.
+/// Bit 29 alone distinguishes this family from the original, collection
+/// and text protocols. The low byte remains available for transport flags.
+pub const BLOCK_PROTOCOL: u32 =
+    (1 << 29) | ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | PROTOCOL;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const COMPACT_BLOCK_PROTOCOL: u32 = BLOCK_PROTOCOL | (1 << 7);
 
 /// Signed world heights and generator-relative u32 cell indices. Postcard
 /// encodes previous in-range indices with the same unsigned varint bytes.
@@ -118,7 +128,12 @@ pub(crate) const HEIGHT_COMPACT_PROTOCOL: u32 = CAGE_COMPACT_PROTOCOL | (1 << 1)
 pub fn supports_chests(protocol: u32) -> bool {
     matches!(
         protocol,
-        CHEST_PROTOCOL | LANDMARK_PROTOCOL | NATURAL_PROTOCOL | CAGE_PROTOCOL | HEIGHT_PROTOCOL
+        CHEST_PROTOCOL
+            | LANDMARK_PROTOCOL
+            | NATURAL_PROTOCOL
+            | CAGE_PROTOCOL
+            | HEIGHT_PROTOCOL
+            | BLOCK_PROTOCOL
     )
 }
 
@@ -127,8 +142,9 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        APIARY_PROTOCOL => ItemSet::Current,
-        p if supports_chests(p) => ItemSet::Current,
+        BLOCK_PROTOCOL => ItemSet::Current,
+        HEIGHT_PROTOCOL | CAGE_PROTOCOL | NATURAL_PROTOCOL | LANDMARK_PROTOCOL | CHEST_PROTOCOL
+        | APIARY_PROTOCOL => ItemSet::Chest,
         COPPER_PROTOCOL => ItemSet::Copper,
         CORAL_PROTOCOL => ItemSet::Coral,
         GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
@@ -168,6 +184,7 @@ pub fn supports_inscriptions(protocol: u32) -> bool {
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
+            | BLOCK_PROTOCOL
     )
 }
 
@@ -188,6 +205,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
+            | BLOCK_PROTOCOL
     )
 }
 
@@ -224,6 +242,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
+            | BLOCK_PROTOCOL
     )
 }
 
@@ -254,11 +273,14 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | NATURAL_PROTOCOL
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
+            | BLOCK_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        #[cfg(not(target_arch = "wasm32"))]
+        COMPACT_BLOCK_PROTOCOL => Some(HEIGHT_COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
         HEIGHT_COMPACT_PROTOCOL => Some(CAGE_COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
@@ -273,6 +295,7 @@ pub fn previous_protocol(current: u32) -> Option<u32> {
         CAGE_PROTOCOL => Some(NATURAL_PROTOCOL),
         NATURAL_PROTOCOL => Some(LANDMARK_PROTOCOL),
         LANDMARK_PROTOCOL => Some(CHEST_PROTOCOL),
+        BLOCK_PROTOCOL => Some(HEIGHT_PROTOCOL),
         CHEST_PROTOCOL => Some(APIARY_PROTOCOL),
         APIARY_PROTOCOL => Some(COPPER_PROTOCOL),
         COPPER_PROTOCOL => Some(CORAL_PROTOCOL),

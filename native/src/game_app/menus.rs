@@ -377,6 +377,7 @@ impl Desktop {
             if action(ui, "Save and return to title") {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.detach_guests();
+                self.finish_local_rest();
                 self.saves.leaving = true;
                 self.save();
             }

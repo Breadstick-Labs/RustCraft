@@ -12,6 +12,7 @@ pub struct World {
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
+    pub(crate) wither_roses: usize,
     pub(crate) spawners: crate::spawners::Index,
     columns: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
@@ -30,6 +31,7 @@ impl World {
             seed,
             generator,
             edits: Arc::default(),
+            wither_roses: 0,
             spawners: Default::default(),
             columns: HashMap::new(),
             light_cache: Default::default(),
@@ -47,6 +49,12 @@ impl World {
     pub fn contains_y(&self, y: i32) -> bool {
         self.generator.contains_y(y)
     }
+    /// Wither roses only occur in the edit layer. Skip mob contact scans
+    /// entirely until one has been placed in this dimension.
+    pub fn has_wither_roses(&self) -> bool {
+        self.wither_roses != 0
+    }
+
     pub fn generator(&self) -> crate::Generator {
         self.generator
     }
@@ -187,6 +195,21 @@ impl World {
         self.edits.get(&ChunkPos::at(x, z))?.get(&ix).copied()
     }
 
+    /// A far hook or wire can change pose while its column is streamed out.
+    /// Reuse the sparse replication path instead of generating the terrain.
+    pub(crate) fn set_tripwire_pose(&mut self, [x, y, z]: [i32; 3], block: Block) -> bool {
+        debug_assert!(matches!(block.launch_id(), 247 | 248));
+        let pos = ChunkPos::at(x, z);
+        if self.columns.contains_key(&pos) {
+            return self.set(x, y, z, block);
+        }
+        if !self.contains_y(y) {
+            return false;
+        }
+        let index = (((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
+        self.apply_edits(pos, &[(index, block)])
+    }
+
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
         if !self.contains_y(y) {
             return false;
@@ -201,21 +224,27 @@ impl World {
             return false;
         }
         if !self.light_cache.is_empty() {
-            if crate::lighting::opacity(old) != crate::lighting::opacity(block) {
+            if crate::lighting::changes_occlusion(old, block) {
                 self.invalidate_lighting(pos);
             } else if old.emission() != block.emission() {
                 self.invalidate_emission(pos, x, z, old.emission().max(block.emission()));
             }
         }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
-        Arc::make_mut(edits).insert(index, block);
+        let prior = Arc::make_mut(edits).insert(index, block);
+        if prior == Some(Block::WitherRose) {
+            self.wither_roses -= 1;
+        }
+        if block == Block::WitherRose {
+            self.wither_roses += 1;
+        }
         if old.configured_spawner() || block.configured_spawner() {
             self.spawners.set(pos, index, block);
         }
         true
     }
 
-    // With unchanged opacity only the emitter can affect the light field.
+    // With unchanged occlusion only the emitter can affect the light field.
     // Each step costs at least one, so skip columns where even the stronger
     // of the old and new levels would already have fallen to zero.
     fn invalidate_emission(&mut self, pos: ChunkPos, x: usize, z: usize, level: u8) {
@@ -257,9 +286,9 @@ impl World {
             // a nine-column solve for each field on the same growth tick.
             if sky_strength >= 15 {
                 let column = self.column(pos);
-                if (y..column.min_y() + column.occupied_height() as i32).all(|h| {
-                    crate::lighting::opacity(column.get_signed(local(x), h, local(z))) == 0
-                }) {
+                if (y..column.min_y() + column.occupied_height() as i32)
+                    .all(|h| crate::lighting::passes_sky(column.get_signed(local(x), h, local(z))))
+                {
                     return 15;
                 }
             }

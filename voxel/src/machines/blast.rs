@@ -42,6 +42,16 @@ fn resistance(block: Block) -> f32 {
     {
         return resistance;
     }
+    if matches!(block.launch_id(), 242..=246) && !block.is_waterlogged() {
+        return 3.;
+    }
+    match block.water_material().launch_id() {
+        4154..=4158 | 4171 => return 0.5,
+        4159..=4162 => return 0.6,
+        4172 => return 2.8,
+        4178 => return 0.25,
+        _ => {}
+    }
     if let Some(source) = block.wall_source()
         && !block.is_waterlogged()
     {
@@ -65,6 +75,7 @@ fn resistance(block: Block) -> f32 {
         && !block.is_waterlogged()
     {
         return match slab.source {
+            _ if slab.lower == Block::PetrifiedOakSlab => 6.,
             Block::EndStoneBricks => 9.,
             b if matches!(b.launch_id(), 5 | 35 | 205 | 251) => resistance(b),
             _ => 6.,
@@ -93,8 +104,22 @@ fn resistance(block: Block) -> f32 {
         | 134..=136
         | 144
         | 214
-        | 216 => 6.0,
-        215 | 217 => 0.0,
+        | 216
+        | 4096
+        | 4101
+        | 4102
+        | 4111..=4113
+        | 4122..=4125
+        | 4135..=4138
+        | 4148
+        | 4149
+        | 4152 => 6.0,
+        4097 => 2.0,
+        4098 => 2.5,
+        4099 => 0.5,
+        4100 | 4103 => 1200.0,
+        4104..=4110 => 3.0,
+        215 | 217 | 247 | 248 => 0.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
         3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 156 | 206..=208 | 252 => {
             0.5
@@ -110,15 +135,15 @@ fn resistance(block: Block) -> f32 {
         7 | 119 | 120 => 3600000.0,
         8 | 9 | 11 => 100.0,
         17 | 118 | 151..=153 | 204 => 2.0,
-        18 | 26 | 80 | 99 | 100 | 106 => 0.2,
-        20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 => 0.3,
-        23 | 61 | 62 | 149 => 3.5,
+        18 | 26 | 80 | 99 | 100 | 106 | 4173 => 0.2,
+        20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 | 4114 => 0.3,
+        23 | 61 | 62 | 149 | 4174 | 4175 | 4179..=4186 => 3.5,
         24 | 25 | 35 | 130 | 132 => 0.8,
         27 | 28 | 66 | 154 | 155 | 211 => 0.7,
         30 => 4.0,
         236 => 0.3,
         222 | 237 => 0.6,
-        223 | 238 => 0.0,
+        223 | 238 | 249 => 0.0,
         47 => 1.5,
         49 | 116 => 1200.0,
         52 | 71 => 5.0,
@@ -131,6 +156,20 @@ fn resistance(block: Block) -> f32 {
         97 => 0.75,
         121 | 122 | 133 => 9.0,
         _ => 0.,
+    }
+}
+
+#[test]
+fn purpur_soulshale_and_petrified_oak_use_stone_resistance_when_dry() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4148..=4153))
+    {
+        assert_eq!(
+            resistance(b),
+            if b.is_waterlogged() { 100. } else { 6. },
+            "{b:?}"
+        );
     }
 }
 
@@ -165,13 +204,15 @@ fn stair_resistance_covers_water_wood_and_every_masonry_finish() {
             continue;
         };
         let dry = match b.launch_id() {
-            53 | 141 => 3.,
+            53 | 141 | 245 => 3.,
             146 => 1.8,
             148 => 0.8,
             140 if b.variant() == 3 => 0.8,
             140 if b.variant() == 5 => 9.,
             165 if matches!(b.variant(), 6 | 8) => 0.8,
             170 if b.variant() >= 7 => 0.75,
+            4157 => 0.5,
+            4161 => 0.6,
             _ => 6.,
         };
         assert_eq!(resistance(b), if step.wet { 100. } else { dry }, "{b:?}");
@@ -461,6 +502,40 @@ fn reef_growth_has_no_dry_resistance_and_cubes_match_stone() {
 }
 
 #[test]
+fn coal_block_has_the_same_blast_resistance_as_solid_stone() {
+    assert_eq!(resistance(Block::CoalBlock), 6.);
+    assert_eq!(resistance(Block::CoalBlock), resistance(Block::Stone));
+}
+
+#[test]
+fn mud_bricks_resist_blasts_as_masonry_or_as_contained_water() {
+    for &block in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 242..=246))
+    {
+        assert_eq!(
+            resistance(block),
+            if block.is_waterlogged() { 100. } else { 3. },
+            "{block:?}"
+        );
+    }
+}
+
+#[test]
+fn copper_lanterns_keep_lantern_resistance_in_every_finish() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4179..=4186))
+    {
+        assert_eq!(
+            resistance(b),
+            if b.is_waterlogged() { 100. } else { 3.5 },
+            "{b:?}"
+        );
+    }
+}
+
+#[test]
 fn copper_profiles_use_their_actual_water_resistance() {
     let mut count = [0; 2];
     for &b in Block::ALL
@@ -522,5 +597,85 @@ fn copper_source_attenuates_a_real_blast_before_the_block_behind_it() {
             assert_eq!(shoot(x, b), dry, "{x} {b:?}");
             assert_eq!(shoot(x, b.with_waterlogged(true)), source, "{x} {b:?}");
         }
+    }
+}
+
+#[test]
+fn resource_blocks_retain_blast_resistance_across_poses() {
+    for (id, expected) in [
+        (4097, 2.),
+        (4098, 2.5),
+        (4099, 0.5),
+        (4100, 1200.),
+        (4101, 6.),
+        (4102, 6.),
+        (4103, 1200.),
+        (4104, 3.),
+        (4105, 3.),
+        (4106, 3.),
+        (4107, 3.),
+        (4108, 3.),
+        (4109, 3.),
+        (4110, 3.),
+    ] {
+        for &b in Block::ALL.iter().filter(|b| b.launch_id() == id) {
+            assert_eq!(resistance(b), expected, "{b:?}");
+        }
+    }
+}
+
+#[test]
+fn prismarine_profiles_resist_blasts_but_sea_lanterns_shatter_like_glass() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4111..=4121))
+    {
+        let expected = if b == Block::SeaLantern {
+            0.3
+        } else if b.is_waterlogged() {
+            100.
+        } else {
+            6.
+        };
+        assert_eq!(resistance(b), expected, "{b:?}");
+    }
+}
+
+#[test]
+fn volcanic_masonry_resists_blasts_in_all_finishes_and_poses() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4122..=4147))
+    {
+        assert_eq!(
+            resistance(b),
+            if b.is_waterlogged() { 100. } else { 6. },
+            "{b:?}"
+        );
+    }
+}
+
+#[test]
+fn frost_profiles_preserve_resistance_until_waterlogged() {
+    for &b in Block::ALL {
+        let expected = match b.launch_id() {
+            4154..=4158 | 4171 => 0.5,
+            4159..=4162 => 0.6,
+            4172 => 2.8,
+            4178 => 0.25,
+            _ => continue,
+        };
+        assert_eq!(
+            resistance(b),
+            if b.is_waterlogged() { 100. } else { expected },
+            "{b:?}"
+        );
+    }
+}
+
+#[test]
+fn straw_bed_halves_are_equally_fragile() {
+    for &b in Block::ALL.iter().filter(|b| b.is_straw_bed()) {
+        assert_eq!(resistance(b), 0.2, "{b:?}");
     }
 }

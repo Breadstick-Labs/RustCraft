@@ -7,6 +7,7 @@ mod canopy;
 mod chests;
 mod collections;
 mod devices;
+mod fireflies;
 mod footsteps;
 mod freight;
 mod interaction;
@@ -31,6 +32,7 @@ enum Cue {
     Till,
     Grow,
     Canopy,
+    Fireflies,
     PickBerries,
     ClipVine,
     Flatten,
@@ -86,6 +88,7 @@ fn render(t: Tone) -> Vec<f32> {
             return chests::render(block, opening, t.gain, t.variant);
         }
         Cue::Canopy => return canopy::render(t.gain, t.variant),
+        Cue::Fireflies => return fireflies::render(t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
         Cue::PickBerries => (512., 0.41, 0.028),
         Cue::ClipVine => (1096., 0.73, 0.024),

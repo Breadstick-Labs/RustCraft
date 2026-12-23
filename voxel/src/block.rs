@@ -1928,6 +1928,314 @@ with_boards! {{
         TrialSlowBoggedSpawner,
         TrialBreezeSpawner
     ];
+
+    PackedMud = 242 => [],
+    MudBricks = 243 => [],
+    MudBrickSlab = 244 => [],
+    MudBrickStairs = 245 => [],
+    MudBrickWall = 246 => [];
+    UpperMudBrickSlab = MudBrickSlab => [DoubleMudBrickSlab, WetMudBrickSlab, WetUpperMudBrickSlab],
+    MudBrickStairsNorth = MudBrickStairs => [MudBrickStairsEast, MudBrickStairsWest],
+    UpperMudBrickStairs = MudBrickStairs => [UpperMudBrickStairsNorth, UpperMudBrickStairsEast, UpperMudBrickStairsWest],
+    WetMudBrickStairs = MudBrickStairs => [WetMudBrickStairsNorth, WetMudBrickStairsEast, WetMudBrickStairsWest],
+    WetUpperMudBrickStairs = MudBrickStairs => [WetUpperMudBrickStairsNorth, WetUpperMudBrickStairsEast, WetUpperMudBrickStairsWest],
+    WetMudBrickWall = MudBrickWall => [];
+
+    TripwireHook = 247 => [];
+    TripwireHookEast = TripwireHook => [
+        TripwireHookSouth, TripwireHookWest,
+        AttachedHook, AttachedHookEast, AttachedHookSouth, AttachedHookWest,
+        PoweredHook, PoweredHookEast, PoweredHookSouth, PoweredHookWest
+    ];
+    Tripwire = 248 => [];
+    AttachedTripwire = Tripwire => [PoweredTripwire, PoweredAttachedTripwire];
+    FlowerPot = 249 => [];
+    PottedDandelion = FlowerPot => [
+        PottedOakSapling, PottedSpruceSapling, PottedBirchSapling,
+        PottedJungleSapling, PottedAcaciaSapling, PottedDarkOakSapling,
+        PottedMangrovePropagule, PottedCherrySapling, PottedPaleOakSapling,
+        PottedPoplarSapling, PottedAzaleaBush, PottedFloweringAzaleaBush,
+        PottedBamboo, PottedCactus, PottedDeadBush,
+        PottedFern, PottedBrownMushroom, PottedRedMushroom,
+        PottedCrimsonFungus, PottedWarpedFungus, PottedCrimsonRoots,
+        PottedWarpedRoots
+    ];
+
+    Allium = 250 => [
+        AzureBluet, BlueOrchid, Cornflower, GoldenDandelion, LilyOfTheValley,
+        OrangeTulip, OxeyeDaisy, PinkTulip, Poppy, RedTulip, WhiteTulip, WitherRose
+    ];
+    PottedAllium = FlowerPot => [
+        PottedAzureBluet, PottedBlueOrchid, PottedCornflower, PottedGoldenDandelion,
+        PottedLilyOfTheValley, PottedOrangeTulip, PottedOxeyeDaisy, PottedPinkTulip,
+        PottedPoppy, PottedRedTulip, PottedWhiteTulip, PottedWitherRose
+    ];
+
+    CoalBlock = 4096 => [];
+    ;
+
+    BoneBlock = 4097 => [];
+    BoneBlockX = BoneBlock => [BoneBlockZ];
+    DriedKelpBlock = 4098 => [],
+    HayBlock = 4099 => [];
+    HayBlockX = HayBlock => [HayBlockZ];
+    NetheriteBlock = 4100 => [],
+    RawGoldBlock = 4101 => [],
+    RawIronBlock = 4102 => [];
+    ;
+
+    // Each axis repeats the portable finishes, first dry then waterlogged.
+    CopperChain = 254 => [
+        ExposedCopperChain, WeatheredCopperChain,
+        OxidizedCopperChain, WaxedCopperChain,
+        WaxedExposedCopperChain, WaxedWeatheredCopperChain,
+        WaxedOxidizedCopperChain
+    ];
+    CopperChainX = CopperChain => [
+        ExposedCopperChainX, WeatheredCopperChainX,
+        OxidizedCopperChainX, WaxedCopperChainX,
+        WaxedExposedCopperChainX, WaxedWeatheredCopperChainX,
+        WaxedOxidizedCopperChainX, CopperChainZ,
+        ExposedCopperChainZ, WeatheredCopperChainZ,
+        OxidizedCopperChainZ, WaxedCopperChainZ,
+        WaxedExposedCopperChainZ, WaxedWeatheredCopperChainZ,
+        WaxedOxidizedCopperChainZ, WetCopperChain,
+        WetExposedCopperChain, WetWeatheredCopperChain,
+        WetOxidizedCopperChain, WetWaxedCopperChain,
+        WetWaxedExposedCopperChain, WetWaxedWeatheredCopperChain,
+        WetWaxedOxidizedCopperChain, WetCopperChainX,
+        WetExposedCopperChainX, WetWeatheredCopperChainX,
+        WetOxidizedCopperChainX, WetWaxedCopperChainX,
+        WetWaxedExposedCopperChainX, WetWaxedWeatheredCopperChainX,
+        WetWaxedOxidizedCopperChainX, WetCopperChainZ,
+        WetExposedCopperChainZ, WetWeatheredCopperChainZ,
+        WetOxidizedCopperChainZ, WetWaxedCopperChainZ,
+        WetWaxedExposedCopperChainZ, WetWaxedWeatheredCopperChainZ,
+        WetWaxedOxidizedCopperChainZ
+    ];
+
+    AncientDebris = 4103 => [],
+    DeepslateCoalOre = 4104 => [],
+    DeepslateDiamondOre = 4105 => [],
+    DeepslateGoldOre = 4106 => [],
+    DeepslateIronOre = 4107 => [],
+    DeepslateLapisOre = 4108 => [],
+    DeepslateRedstoneOre = 4109 => [];
+    DeepslateGlowingOre = DeepslateRedstoneOre => [];
+    NetherGoldOre = 4110 => [];
+    ;
+
+    Prismarine = 4111 => [],
+    PrismarineBricks = 4112 => [],
+    DarkPrismarine = 4113 => [],
+    SeaLantern = 4114 => [],
+    PrismarineSlab = 4115 => [],
+    PrismarineBrickSlab = 4116 => [],
+    DarkPrismarineSlab = 4117 => [],
+    PrismarineStairs = 4118 => [],
+    PrismarineBrickStairs = 4119 => [],
+    DarkPrismarineStairs = 4120 => [],
+    PrismarineWall = 4121 => [];
+    UpperPrismarineSlab = PrismarineSlab => [DoublePrismarineSlab, WetPrismarineSlab, WetUpperPrismarineSlab],
+    UpperPrismarineBrickSlab = PrismarineBrickSlab => [DoublePrismarineBrickSlab, WetPrismarineBrickSlab, WetUpperPrismarineBrickSlab],
+    UpperDarkPrismarineSlab = DarkPrismarineSlab => [DoubleDarkPrismarineSlab, WetDarkPrismarineSlab, WetUpperDarkPrismarineSlab],
+    PrismarineStairsNorth = PrismarineStairs => [PrismarineStairsEast, PrismarineStairsWest],
+    UpperPrismarineStairs = PrismarineStairs => [UpperPrismarineStairsNorth, UpperPrismarineStairsEast, UpperPrismarineStairsWest],
+    WetPrismarineStairs = PrismarineStairs => [WetPrismarineStairsNorth, WetPrismarineStairsEast, WetPrismarineStairsWest],
+    WetUpperPrismarineStairs = PrismarineStairs => [WetUpperPrismarineStairsNorth, WetUpperPrismarineStairsEast, WetUpperPrismarineStairsWest],
+    PrismarineBrickStairsNorth = PrismarineBrickStairs => [PrismarineBrickStairsEast, PrismarineBrickStairsWest],
+    UpperPrismarineBrickStairs = PrismarineBrickStairs => [UpperPrismarineBrickStairsNorth, UpperPrismarineBrickStairsEast, UpperPrismarineBrickStairsWest],
+    WetPrismarineBrickStairs = PrismarineBrickStairs => [WetPrismarineBrickStairsNorth, WetPrismarineBrickStairsEast, WetPrismarineBrickStairsWest],
+    WetUpperPrismarineBrickStairs = PrismarineBrickStairs => [WetUpperPrismarineBrickStairsNorth, WetUpperPrismarineBrickStairsEast, WetUpperPrismarineBrickStairsWest],
+    DarkPrismarineStairsNorth = DarkPrismarineStairs => [DarkPrismarineStairsEast, DarkPrismarineStairsWest],
+    UpperDarkPrismarineStairs = DarkPrismarineStairs => [UpperDarkPrismarineStairsNorth, UpperDarkPrismarineStairsEast, UpperDarkPrismarineStairsWest],
+    WetDarkPrismarineStairs = DarkPrismarineStairs => [WetDarkPrismarineStairsNorth, WetDarkPrismarineStairsEast, WetDarkPrismarineStairsWest],
+    WetUpperDarkPrismarineStairs = DarkPrismarineStairs => [WetUpperDarkPrismarineStairsNorth, WetUpperDarkPrismarineStairsEast, WetUpperDarkPrismarineStairsWest],
+    WetPrismarineWall = PrismarineWall => [];
+
+    Cinnabar = 4122 => [],
+    PolishedCinnabar = 4123 => [],
+    CinnabarBricks = 4124 => [],
+    ChiseledCinnabar = 4125 => [],
+    CinnabarSlab = 4126 => [],
+    PolishedCinnabarSlab = 4127 => [],
+    CinnabarBrickSlab = 4128 => [],
+    CinnabarStairs = 4129 => [],
+    PolishedCinnabarStairs = 4130 => [],
+    CinnabarBrickStairs = 4131 => [],
+    CinnabarWall = 4132 => [],
+    PolishedCinnabarWall = 4133 => [],
+    CinnabarBrickWall = 4134 => [];
+    UpperCinnabarSlab = CinnabarSlab => [DoubleCinnabarSlab, WetCinnabarSlab, WetUpperCinnabarSlab],
+    UpperPolishedCinnabarSlab = PolishedCinnabarSlab => [DoublePolishedCinnabarSlab, WetPolishedCinnabarSlab, WetUpperPolishedCinnabarSlab],
+    UpperCinnabarBrickSlab = CinnabarBrickSlab => [DoubleCinnabarBrickSlab, WetCinnabarBrickSlab, WetUpperCinnabarBrickSlab],
+    CinnabarStairsNorth = CinnabarStairs => [CinnabarStairsEast, CinnabarStairsWest],
+    UpperCinnabarStairs = CinnabarStairs => [UpperCinnabarStairsNorth, UpperCinnabarStairsEast, UpperCinnabarStairsWest],
+    WetCinnabarStairs = CinnabarStairs => [WetCinnabarStairsNorth, WetCinnabarStairsEast, WetCinnabarStairsWest],
+    WetUpperCinnabarStairs = CinnabarStairs => [WetUpperCinnabarStairsNorth, WetUpperCinnabarStairsEast, WetUpperCinnabarStairsWest],
+    PolishedCinnabarStairsNorth = PolishedCinnabarStairs => [PolishedCinnabarStairsEast, PolishedCinnabarStairsWest],
+    UpperPolishedCinnabarStairs = PolishedCinnabarStairs => [UpperPolishedCinnabarStairsNorth, UpperPolishedCinnabarStairsEast, UpperPolishedCinnabarStairsWest],
+    WetPolishedCinnabarStairs = PolishedCinnabarStairs => [WetPolishedCinnabarStairsNorth, WetPolishedCinnabarStairsEast, WetPolishedCinnabarStairsWest],
+    WetUpperPolishedCinnabarStairs = PolishedCinnabarStairs => [WetUpperPolishedCinnabarStairsNorth, WetUpperPolishedCinnabarStairsEast, WetUpperPolishedCinnabarStairsWest],
+    CinnabarBrickStairsNorth = CinnabarBrickStairs => [CinnabarBrickStairsEast, CinnabarBrickStairsWest],
+    UpperCinnabarBrickStairs = CinnabarBrickStairs => [UpperCinnabarBrickStairsNorth, UpperCinnabarBrickStairsEast, UpperCinnabarBrickStairsWest],
+    WetCinnabarBrickStairs = CinnabarBrickStairs => [WetCinnabarBrickStairsNorth, WetCinnabarBrickStairsEast, WetCinnabarBrickStairsWest],
+    WetUpperCinnabarBrickStairs = CinnabarBrickStairs => [WetUpperCinnabarBrickStairsNorth, WetUpperCinnabarBrickStairsEast, WetUpperCinnabarBrickStairsWest],
+    WetCinnabarWall = CinnabarWall => [],
+    WetPolishedCinnabarWall = PolishedCinnabarWall => [],
+    WetCinnabarBrickWall = CinnabarBrickWall => [];
+
+    Sulfur = 4135 => [],
+    PolishedSulfur = 4136 => [],
+    SulfurBricks = 4137 => [],
+    ChiseledSulfur = 4138 => [],
+    SulfurSlab = 4139 => [],
+    PolishedSulfurSlab = 4140 => [],
+    SulfurBrickSlab = 4141 => [],
+    SulfurStairs = 4142 => [],
+    PolishedSulfurStairs = 4143 => [],
+    SulfurBrickStairs = 4144 => [],
+    SulfurWall = 4145 => [],
+    PolishedSulfurWall = 4146 => [],
+    SulfurBrickWall = 4147 => [];
+    UpperSulfurSlab = SulfurSlab => [DoubleSulfurSlab, WetSulfurSlab, WetUpperSulfurSlab],
+    UpperPolishedSulfurSlab = PolishedSulfurSlab => [DoublePolishedSulfurSlab, WetPolishedSulfurSlab, WetUpperPolishedSulfurSlab],
+    UpperSulfurBrickSlab = SulfurBrickSlab => [DoubleSulfurBrickSlab, WetSulfurBrickSlab, WetUpperSulfurBrickSlab],
+    SulfurStairsNorth = SulfurStairs => [SulfurStairsEast, SulfurStairsWest],
+    UpperSulfurStairs = SulfurStairs => [UpperSulfurStairsNorth, UpperSulfurStairsEast, UpperSulfurStairsWest],
+    WetSulfurStairs = SulfurStairs => [WetSulfurStairsNorth, WetSulfurStairsEast, WetSulfurStairsWest],
+    WetUpperSulfurStairs = SulfurStairs => [WetUpperSulfurStairsNorth, WetUpperSulfurStairsEast, WetUpperSulfurStairsWest],
+    PolishedSulfurStairsNorth = PolishedSulfurStairs => [PolishedSulfurStairsEast, PolishedSulfurStairsWest],
+    UpperPolishedSulfurStairs = PolishedSulfurStairs => [UpperPolishedSulfurStairsNorth, UpperPolishedSulfurStairsEast, UpperPolishedSulfurStairsWest],
+    WetPolishedSulfurStairs = PolishedSulfurStairs => [WetPolishedSulfurStairsNorth, WetPolishedSulfurStairsEast, WetPolishedSulfurStairsWest],
+    WetUpperPolishedSulfurStairs = PolishedSulfurStairs => [WetUpperPolishedSulfurStairsNorth, WetUpperPolishedSulfurStairsEast, WetUpperPolishedSulfurStairsWest],
+    SulfurBrickStairsNorth = SulfurBrickStairs => [SulfurBrickStairsEast, SulfurBrickStairsWest],
+    UpperSulfurBrickStairs = SulfurBrickStairs => [UpperSulfurBrickStairsNorth, UpperSulfurBrickStairsEast, UpperSulfurBrickStairsWest],
+    WetSulfurBrickStairs = SulfurBrickStairs => [WetSulfurBrickStairsNorth, WetSulfurBrickStairsEast, WetSulfurBrickStairsWest],
+    WetUpperSulfurBrickStairs = SulfurBrickStairs => [WetUpperSulfurBrickStairsNorth, WetUpperSulfurBrickStairsEast, WetUpperSulfurBrickStairsWest],
+    WetSulfurWall = SulfurWall => [],
+    WetPolishedSulfurWall = PolishedSulfurWall => [],
+    WetSulfurBrickWall = SulfurBrickWall => [];
+    // The existing 44:2 slab is a craftable mixed-wood block. Keep its
+    // saves and recipes separate from the stone-like petrified slab.
+    PurpurBlock = 4148 => [],
+    PurpurPillar = 4149 => [],
+    PurpurSlab = 4150 => [],
+    PurpurStairs = 4151 => [],
+    ChiseledSoulshale = 4152 => [],
+    PetrifiedOakSlab = 4153 => [];
+    PurpurPillarX = PurpurPillar => [PurpurPillarZ],
+    UpperPurpurSlab = PurpurSlab => [DoublePurpurSlab, WetPurpurSlab, WetUpperPurpurSlab],
+    PurpurStairsNorth = PurpurStairs => [PurpurStairsEast, PurpurStairsWest],
+    UpperPurpurStairs = PurpurStairs => [UpperPurpurStairsNorth, UpperPurpurStairsEast, UpperPurpurStairsWest],
+    WetPurpurStairs = PurpurStairs => [WetPurpurStairsNorth, WetPurpurStairsEast, WetPurpurStairsWest],
+    WetUpperPurpurStairs = PurpurStairs => [WetUpperPurpurStairsNorth, WetUpperPurpurStairsEast, WetUpperPurpurStairsWest],
+    UpperPetrifiedOakSlab = PetrifiedOakSlab => [DoublePetrifiedOakSlab, WetPetrifiedOakSlab, WetUpperPetrifiedOakSlab];
+
+    ChiseledPackedIce = 4154 => [],
+    PackedIceBricks = 4155 => [],
+    PackedIceBrickSlab = 4156 => [],
+    PackedIceBrickStairs = 4157 => [],
+    PackedIceBrickWall = 4158 => [],
+    SnowBricks = 4159 => [],
+    SnowBrickSlab = 4160 => [],
+    SnowBrickStairs = 4161 => [],
+    SnowBrickWall = 4162 => [],
+    PackedIce = 4171 => [],
+    BlueIce = 4172 => [];
+    UpperPackedIceBrickSlab = PackedIceBrickSlab => [DoublePackedIceBrickSlab, WetPackedIceBrickSlab, WetUpperPackedIceBrickSlab],
+    PackedIceBrickStairsNorth = PackedIceBrickStairs => [PackedIceBrickStairsEast, PackedIceBrickStairsWest],
+    UpperPackedIceBrickStairs = PackedIceBrickStairs => [UpperPackedIceBrickStairsNorth, UpperPackedIceBrickStairsEast, UpperPackedIceBrickStairsWest],
+    WetPackedIceBrickStairs = PackedIceBrickStairs => [WetPackedIceBrickStairsNorth, WetPackedIceBrickStairsEast, WetPackedIceBrickStairsWest],
+    WetUpperPackedIceBrickStairs = PackedIceBrickStairs => [WetUpperPackedIceBrickStairsNorth, WetUpperPackedIceBrickStairsEast, WetUpperPackedIceBrickStairsWest],
+    WetPackedIceBrickWall = PackedIceBrickWall => [],
+    UpperSnowBrickSlab = SnowBrickSlab => [DoubleSnowBrickSlab, WetSnowBrickSlab, WetUpperSnowBrickSlab],
+    SnowBrickStairsNorth = SnowBrickStairs => [SnowBrickStairsEast, SnowBrickStairsWest],
+    UpperSnowBrickStairs = SnowBrickStairs => [UpperSnowBrickStairsNorth, UpperSnowBrickStairsEast, UpperSnowBrickStairsWest],
+    WetSnowBrickStairs = SnowBrickStairs => [WetSnowBrickStairsNorth, WetSnowBrickStairsEast, WetSnowBrickStairsWest],
+    WetUpperSnowBrickStairs = SnowBrickStairs => [WetUpperSnowBrickStairsNorth, WetUpperSnowBrickStairsEast, WetUpperSnowBrickStairsWest],
+    WetSnowBrickWall = SnowBrickWall => [];
+    CopperBulb = 4163 => [];
+    PoweredCopperBulb = CopperBulb => [LitCopperBulb, LitPoweredCopperBulb];
+    ExposedCopperBulb = 4164 => [];
+    PoweredExposedCopperBulb = ExposedCopperBulb => [LitExposedCopperBulb, LitPoweredExposedCopperBulb];
+    WeatheredCopperBulb = 4165 => [];
+    PoweredWeatheredCopperBulb = WeatheredCopperBulb => [LitWeatheredCopperBulb, LitPoweredWeatheredCopperBulb];
+    OxidizedCopperBulb = 4166 => [];
+    PoweredOxidizedCopperBulb = OxidizedCopperBulb => [LitOxidizedCopperBulb, LitPoweredOxidizedCopperBulb];
+    WaxedCopperBulb = 4167 => [];
+    PoweredWaxedCopperBulb = WaxedCopperBulb => [LitWaxedCopperBulb, LitPoweredWaxedCopperBulb];
+    WaxedExposedCopperBulb = 4168 => [];
+    PoweredWaxedExposedCopperBulb = WaxedExposedCopperBulb => [LitWaxedExposedCopperBulb, LitPoweredWaxedExposedCopperBulb];
+    WaxedWeatheredCopperBulb = 4169 => [];
+    PoweredWaxedWeatheredCopperBulb = WaxedWeatheredCopperBulb => [LitWaxedWeatheredCopperBulb, LitPoweredWaxedWeatheredCopperBulb];
+    WaxedOxidizedCopperBulb = 4170 => [];
+    PoweredWaxedOxidizedCopperBulb = WaxedOxidizedCopperBulb => [LitWaxedOxidizedCopperBulb, LitPoweredWaxedOxidizedCopperBulb];
+    StrawBedFootNorth = 4173 => [];
+    StrawBedHeadNorth = StrawBedFootNorth => [
+        StrawBedFootEast, StrawBedHeadEast, StrawBedFootSouth, StrawBedHeadSouth,
+        StrawBedFootWest, StrawBedHeadWest
+    ];
+
+    Lantern = 4174 => [],
+    SoulLantern = 4175 => [],
+    SoulTorch = 4176 => [],
+    EndRod = 4177 => [];
+    HangingLantern = Lantern => [WetLantern, WetHangingLantern],
+    HangingSoulLantern = SoulLantern => [WetSoulLantern, WetHangingSoulLantern],
+    SoulWallTorchNorth = SoulTorch => [SoulWallTorchEast, SoulWallTorchSouth, SoulWallTorchWest],
+    EndRodDown = EndRod => [EndRodNorth, EndRodEast, EndRodSouth, EndRodWest];
+
+    CopperLantern = 4179 => [];
+    HangingCopperLantern = CopperLantern => [WetCopperLantern, WetHangingCopperLantern];
+    ExposedCopperLantern = 4180 => [];
+    HangingExposedCopperLantern = ExposedCopperLantern => [WetExposedCopperLantern, WetHangingExposedCopperLantern];
+    WeatheredCopperLantern = 4181 => [];
+    HangingWeatheredCopperLantern = WeatheredCopperLantern => [WetWeatheredCopperLantern, WetHangingWeatheredCopperLantern];
+    OxidizedCopperLantern = 4182 => [];
+    HangingOxidizedCopperLantern = OxidizedCopperLantern => [WetOxidizedCopperLantern, WetHangingOxidizedCopperLantern];
+    WaxedCopperLantern = 4183 => [];
+    HangingWaxedCopperLantern = WaxedCopperLantern => [WetWaxedCopperLantern, WetHangingWaxedCopperLantern];
+    WaxedExposedCopperLantern = 4184 => [];
+    HangingWaxedExposedCopperLantern = WaxedExposedCopperLantern => [WetWaxedExposedCopperLantern, WetHangingWaxedExposedCopperLantern];
+    WaxedWeatheredCopperLantern = 4185 => [];
+    HangingWaxedWeatheredCopperLantern = WaxedWeatheredCopperLantern => [WetWaxedWeatheredCopperLantern, WetHangingWaxedWeatheredCopperLantern];
+    WaxedOxidizedCopperLantern = 4186 => [];
+    HangingWaxedOxidizedCopperLantern = WaxedOxidizedCopperLantern => [WetWaxedOxidizedCopperLantern, WetHangingWaxedOxidizedCopperLantern];
+    PowderSnow = 4178 => [];
+    PowderCauldronOne = Cauldron => [PowderCauldronTwo, PowderCauldronFull];
+
+    CactusFlower = 4187 => [],
+    FireflyBush = 4188 => [],
+    LargeFern = 4189 => [],
+    Lilac = 4190 => [],
+    Peony = 4191 => [],
+    PinkPetals = 4192 => [],
+    RedShrub = 4193 => [],
+    RoseBush = 4194 => [],
+    ShortDryGrass = 4195 => [],
+    Sunflower = 4196 => [],
+    TallDryGrass = 4197 => [],
+    DoubleTallGrass = 4198 => [],
+    Wildflowers = 4199 => [];
+    LargeFernUpper = LargeFern => [],
+    LilacUpper = Lilac => [],
+    PeonyUpper = Peony => [],
+    PinkPetalsEast = PinkPetals => [
+        PinkPetalsSouth, PinkPetalsWest,
+        PinkPetals2North, PinkPetals2East, PinkPetals2South, PinkPetals2West,
+        PinkPetals3North, PinkPetals3East, PinkPetals3South, PinkPetals3West,
+        PinkPetals4North, PinkPetals4East, PinkPetals4South, PinkPetals4West
+    ],
+    RoseBushUpper = RoseBush => [],
+    SunflowerUpper = Sunflower => [],
+    DoubleTallGrassUpper = DoubleTallGrass => [],
+    WildflowersEast = Wildflowers => [
+        WildflowersSouth, WildflowersWest,
+        Wildflowers2North, Wildflowers2East, Wildflowers2South, Wildflowers2West,
+        Wildflowers3North, Wildflowers3East, Wildflowers3South, Wildflowers3West,
+        Wildflowers4North, Wildflowers4East, Wildflowers4South, Wildflowers4West
+    ];
 }
 
 mod activator;
@@ -1939,14 +2247,17 @@ pub use coral::{Coral, CoralForm};
 mod copper;
 mod copper_fixture;
 pub use copper_fixture::CopperFixture;
+mod lantern;
 mod rod;
-pub use copper::{CopperMaterial, CopperSound, Patina};
+pub use copper::{CopperBulb, CopperMaterial, CopperSound, Patina};
+mod flower_pot;
 mod fungus;
 mod garden;
 pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
 mod hopper;
 mod joinery;
 mod mangrove;
+mod meadow;
 mod orientation;
 mod quarry;
 pub mod signs;
@@ -1957,6 +2268,16 @@ mod timber;
 mod walls;
 pub mod wood;
 impl Block {
+    /// Only unworked ice carries sliding momentum. Carving or laying
+    /// bricks restores ordinary traction even on a double slab.
+    pub const fn ice_friction(self) -> Option<f32> {
+        match self {
+            Self::Ice | Self::PackedIce => Some(0.98),
+            Self::BlueIce => Some(0.989),
+            _ => None,
+        }
+    }
+
     /// Stable registry index for saves and network overlays. Item IDs are separate.
     pub const fn state_id(self) -> u16 {
         self as u16
@@ -2002,6 +2323,26 @@ impl Block {
             Self::CauldronOne => Some(1),
             Self::CauldronTwo => Some(2),
             Self::CauldronFull => Some(3),
+            _ => None,
+        }
+    }
+
+    pub const fn powder_cauldron(level: u8) -> Self {
+        match level {
+            0 => Self::Cauldron,
+            1 => Self::PowderCauldronOne,
+            2 => Self::PowderCauldronTwo,
+            3 => Self::PowderCauldronFull,
+            _ => panic!("invalid powder snow level"),
+        }
+    }
+
+    /// Keep water-only interactions from drawing bottles from powder.
+    pub const fn powder_level(self) -> Option<u8> {
+        match self {
+            Self::PowderCauldronOne => Some(1),
+            Self::PowderCauldronTwo => Some(2),
+            Self::PowderCauldronFull => Some(3),
             _ => None,
         }
     }
@@ -2189,6 +2530,9 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        if id == Self::PowderSnow.launch_id() {
+            return None;
+        }
         if matches!(id, 236 | 237) {
             // A resident record is owned by the simulation. Keep a visible count
             // and level on the item so inventories can render it independently.
@@ -2259,6 +2603,9 @@ impl Block {
         }
         if let Some(sign) = self.sign() {
             return sign.kind;
+        }
+        if self.is_copper_chain() {
+            return self.chain_finish();
         }
         if self.launch_id() == 214 {
             return 0;
@@ -2444,12 +2791,28 @@ impl Block {
         }
     }
 
-    /// Plants, ore light, copper and rain collectors share one sampler.
+    pub const fn is_lit_redstone_ore(self) -> bool {
+        matches!(self, Self::GlowingOre | Self::DeepslateGlowingOre)
+    }
+
+    /// Only a dark ore can enter the lit state. Repeated touches leave the
+    /// existing random tick registration alone.
+    pub const fn light_redstone_ore(self) -> Option<Self> {
+        match self {
+            Self::RedstoneOre => Some(Self::GlowingOre),
+            Self::DeepslateRedstoneOre => Some(Self::DeepslateGlowingOre),
+            _ => None,
+        }
+    }
+
+    /// Plants, ore light, copper, rain collectors, snow and ice share one sampler.
     pub const fn ticks_randomly(self) -> bool {
         self.ticks_as_plant()
             || self.can_oxidize()
-            || matches!(self, Self::GlowingOre)
+            || self.is_lit_redstone_ore()
+            || matches!(self, Self::SnowLayer | Self::Ice)
             || matches!(self.cauldron_level(), Some(0..=2))
+            || matches!(self.powder_level(), Some(1..=2))
     }
     pub const fn ticks_as_plant(self) -> bool {
         self.launch_id() == 203
@@ -2466,6 +2829,10 @@ impl Block {
     pub const fn is_fluid(self) -> bool {
         matches!(self.launch_id(), 8..=11)
     }
+    pub const fn is_hay_bale(self) -> bool {
+        matches!(self, Self::HayBlock | Self::HayBlockX | Self::HayBlockZ)
+    }
+
     pub fn is_solid(self) -> bool {
         if self.is_garden() {
             return match self.launch_id() {
@@ -2478,10 +2845,11 @@ impl Block {
             };
         }
         !self.is_fluid()
+            && !self.is_meadow()
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206
-                    ..=208 | 211 | 212 | 215 | 217 | 223
+                    ..=208 | 211 | 212 | 215 | 217 | 223 | 247 | 248 | 250 | 4176
             )
             && self != Self::BambooShoot
             && !self.is_open_door()
@@ -2515,6 +2883,7 @@ impl Block {
                     | Self::SugarCane
                     | Self::Sunreed
                     | Self::Cobweb
+                    | Self::PowderSnow
                     | Self::RedstoneTorch
                     | Self::UnlitRedstoneTorch
                     | Self::StonePlate
@@ -2532,11 +2901,22 @@ impl Block {
         if self.berries() {
             return 14;
         }
+        if let Some(bulb) = self.copper_bulb() {
+            return if bulb.lit {
+                [15, 12, 8, 4][bulb.finish as usize % 4]
+            } else {
+                0
+            };
+        }
         if self.launch_id() == 123 {
             return (self.state_id() - Self::Tideglass.state_id()) as u8;
         }
         match self {
             Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
+            Self::FireflyBush => 2,
+            b if matches!(b.launch_id(), 4174 | 4179..=4186) => 15,
+            b if matches!(b.launch_id(), 4175 | 4176) => 10,
+            b if b.launch_id() == 4177 => 14,
             b if b.launch_id() == 240 => 7,
             Self::Waylamp | Self::HallCoffer => 12,
             Self::Fire
@@ -2544,6 +2924,7 @@ impl Block {
             | Self::FlowingLava
             | Self::Shroomlight
             | Self::Glowstone
+            | Self::SeaLantern
             | Self::JackOLantern
             | Self::EndPortal => 15,
             Self::Torch
@@ -2561,7 +2942,8 @@ impl Block {
             | Self::LitFurnaceEast
             | Self::LitFurnaceWest => 13,
             Self::NetherPortal => 11,
-            Self::GlowingOre | Self::PoweredRepeater => 9,
+            Self::PoweredRepeater => 9,
+            _ if self.is_lit_redstone_ore() => 9,
             Self::RedstoneTorch => 7,
             Self::BrownMushroom | Self::EndPortalFrame | Self::DragonEgg => 1,
             b if b.launch_id() == 117 => 1,

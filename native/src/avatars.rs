@@ -13,7 +13,7 @@ mod worn;
 
 pub use creatures::CreatureModel;
 
-use crate::terrain::Vertex;
+use crate::terrain::{BRIGHT, Vertex};
 use glam::Vec3;
 use rustcraft_net::Peer;
 
@@ -246,7 +246,7 @@ pub(crate) fn skin_box(
                         top + 0.01 + b * (height - 0.02),
                         shade,
                     ],
-                    tile: (400 + layer) | (511 << 9),
+                    tile: (400 + layer) | BRIGHT,
                 });
             }
         }
@@ -314,7 +314,7 @@ pub(crate) fn miniature_block(
             if inward {
                 face.reverse();
             }
-            let tile = crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
+            let tile = crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | BRIGHT;
             for v in face {
                 if crop {
                     v.project_face(i / 2);
@@ -349,8 +349,8 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
             door(out, at, yaw, b);
             return;
         }
-        if s.id == 26
-            && let Some(halves) = crate::terrain::bed_halves(s.meta)
+        if b.is_bed()
+            && let Some(halves) = crate::terrain::bed_halves(s.id, s.meta)
         {
             for (block, offset) in halves {
                 miniature_block(out, at, yaw, block, Some(offset));
@@ -376,7 +376,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                     [u + 0.01 + a * 15.98, v + 0.01 + (1. - b) * 15.98, 1.],
                     |b| crate::terrain::color(b, 1, true),
                 ),
-                tile: tile | (511 << 9),
+                tile: tile | BRIGHT,
             });
         }
     }
@@ -398,8 +398,7 @@ fn door(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, block: rustcraft_voxel::B
         );
         for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
             let index = if i / 2 == 2 { panel } else { 2 };
-            let tile =
-                crate::terrain::face_tile(block, index) | crate::terrain::MINIATURE | (511 << 9);
+            let tile = crate::terrain::face_tile(block, index) | crate::terrain::MINIATURE | BRIGHT;
             for v in face {
                 v.tile = tile;
             }

@@ -76,6 +76,21 @@ pub(in crate::life) fn chill(counter: &mut u16, fragile: bool) -> u8 {
     }
 }
 
+/// Exposure saturates visibly at 140. The next 40 counts retain the
+/// phase of the damage pulse, just as for the stronger freezing potion.
+pub(in crate::life) fn powder_chill(counter: &mut u16, inside: bool, fragile: bool) -> u8 {
+    if !inside {
+        *counter = (*counter).min(140).saturating_sub(2);
+    } else {
+        *counter += 1;
+        if *counter >= 180 {
+            *counter = 140;
+            return if fragile { 5 } else { 1 };
+        }
+    }
+    0
+}
+
 pub(in crate::life) fn resist(damage: u8, amplifier: u8, credit: &mut u8) -> u8 {
     let incoming =
         u16::from(damage) * u16::from(4u8.saturating_sub(amplifier)) + u16::from(*credit);
@@ -85,18 +100,18 @@ pub(in crate::life) fn resist(damage: u8, amplifier: u8, credit: &mut u8) -> u8 
 
 impl Gear {
     pub(super) fn age(&mut self) {
-        age_effects(&mut self.effects);
         if self.effects.is_empty() {
-            self.clear_effects();
             return;
         }
+        let freezing = self.active(Effect::Freezing).is_some();
+        age_effects(&mut self.effects);
         if self.active(Effect::Weakness).is_none() {
             self.remainders.live_weakness = false;
         }
         if self.active(Effect::Resistance).is_none() {
             self.remainders.resistance = 0;
         }
-        if self.active(Effect::Freezing).is_none() {
+        if freezing && self.active(Effect::Freezing).is_none() {
             self.remainders.cold = 0;
         }
     }
@@ -137,11 +152,7 @@ impl Gear {
     }
 
     pub fn frost(&self) -> u8 {
-        if self.active(Effect::Freezing).is_some() {
-            self.remainders.cold.min(140) as u8
-        } else {
-            0
-        }
+        self.remainders.cold.min(140) as u8
     }
 
     /// Client-side movement prediction needs only the visible buildup.
@@ -149,19 +160,21 @@ impl Gear {
         self.remainders.cold = u16::from(amount.min(140));
     }
 
-    pub(in crate::life) fn chill(&mut self, burning: bool) -> u8 {
-        if burning
-            || self
-                .armor
-                .iter()
-                .flatten()
-                .any(|s| matches!(s.id, 298..=301))
-            || self.active(Effect::Freezing).is_none()
-        {
+    pub(in crate::life) fn chill(&mut self, burning: bool, powder: bool) -> u8 {
+        let leather = self
+            .armor
+            .iter()
+            .flatten()
+            .any(|s| matches!(s.id, 298..=301));
+        let potion = self.active(Effect::Freezing).is_some();
+        if burning || potion && leather {
             self.remainders.cold = 0;
-            return 0;
+            0
+        } else if potion {
+            chill(&mut self.remainders.cold, false)
+        } else {
+            powder_chill(&mut self.remainders.cold, powder && !leather, false)
         }
-        chill(&mut self.remainders.cold, false)
     }
 
     pub(super) fn resistance(&mut self, damage: u8) -> u8 {

@@ -1,7 +1,7 @@
 //! Original contact sounds. A soft, short low knock carries the weight.
 //! The surface adds a damped resonance and a handful of filtered grains.
 //! Breaks scatter those grains across the tail. Taps never play the fracture.
-use rustcraft_voxel::{Block, GardenSound};
+use rustcraft_voxel::{Block, GardenSound, machines::ResourceSound};
 
 pub(super) mod garden;
 use std::f32::consts::TAU;
@@ -21,6 +21,15 @@ pub(super) enum Impact {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Surface {
     Garden(GardenSound),
+    Bone,
+    Netherite,
+    Debris,
+    GoldOre,
+    Cinnabar,
+    Sulfur,
+    ChiseledSoulshale,
+    PackedIce,
+    BlueIce,
     Stone,
     WetGrass,
     Reef,
@@ -51,8 +60,12 @@ enum Surface {
     Copper,
     Grate,
     Chain,
+    Bulb,
+    Lantern,
     Glass,
     Dirt,
+    PackedMud,
+    MudBrick,
     Grass,
     Leaves,
     Sand,
@@ -65,6 +78,24 @@ enum Surface {
 impl Surface {
     fn of(block: Block) -> Self {
         use rustcraft_voxel::wood::Sound;
+        if let Some(resource) = ResourceSound::of(block) {
+            return match resource {
+                ResourceSound::Stone => Self::Stone,
+                ResourceSound::Bone => Self::Bone,
+                ResourceSound::Grass => Self::Grass,
+                ResourceSound::Netherite => Self::Netherite,
+                ResourceSound::Debris => Self::Debris,
+                ResourceSound::Deepslate => Self::Deepslate,
+                ResourceSound::GoldOre => Self::GoldOre,
+                ResourceSound::Glass => Self::Glass,
+                ResourceSound::Cinnabar => Self::Cinnabar,
+                ResourceSound::Sulfur => Self::Sulfur,
+                ResourceSound::ChiseledSoulshale => Self::ChiseledSoulshale,
+                ResourceSound::PackedIce => Self::PackedIce,
+                ResourceSound::BlueIce => Self::BlueIce,
+                ResourceSound::Snow => Self::Snow,
+            };
+        }
         if let Some(coral) = block.coral() {
             return if !coral.alive() {
                 Self::Stone
@@ -80,6 +111,8 @@ impl Surface {
                 rustcraft_voxel::CopperSound::Deepslate => Self::Deepslate,
                 rustcraft_voxel::CopperSound::Copper => Self::Copper,
                 rustcraft_voxel::CopperSound::Grate => Self::Grate,
+                rustcraft_voxel::CopperSound::Chain => Self::Chain,
+                rustcraft_voxel::CopperSound::Bulb => Self::Bulb,
             };
         }
         if let Some(m) = block.garden() {
@@ -134,6 +167,9 @@ impl Surface {
             .or_else(|| block.stair().map(|s| s.source()))
             .or_else(|| block.slab().map(|s| s.source))
             .unwrap_or(block);
+        if material == Block::MudBricks {
+            return Self::MudBrick;
+        }
         if matches!(
             material,
             Block::NetherBricks
@@ -159,7 +195,9 @@ impl Surface {
             | 100
             | 103..=105
             | 110
-            | 115 => Self::Grass,
+            | 115
+            | 250
+            | 4187..=4199 => Self::Grass,
             3 | 60 | 82 | 88 => Self::Dirt,
             5
             | 25
@@ -187,13 +225,19 @@ impl Surface {
             | 213
             | 223
             | 236
-            | 237 => Self::Wood,
+            | 237
+            | 247 => Self::Wood,
             214 => Self::Chain,
+            4174 | 4175 | 4179..=4186 => Self::Lantern,
+            4176 | 4177 => Self::Wood,
             8..=11 => Self::Water,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
             17 | 151..=154 => Self::Bark,
             155 | 156 => Self::Dirt,
+            242 => Self::PackedMud,
+            // String and the clay pot (including its planted poses) use stone.
+            248 | 249 => Self::Stone,
             157 if block.nylium() => Self::Nylium,
             157 => Self::Wart,
             158 if block.nether_vine() != 0 => Self::Tendril,
@@ -204,7 +248,7 @@ impl Surface {
             27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 | 207 | 208 | 210
             | 211 => Self::Metal,
             143 => Self::Deepslate,
-            78 | 80 => Self::Snow,
+            78 | 80 | 4178 => Self::Snow,
             _ => Self::Stone,
         }
     }
@@ -213,6 +257,17 @@ impl Surface {
     fn voice(self) -> (f32, f32, f32, f32, f32) {
         match self {
             Self::Garden(sound) => garden::voice(sound),
+            // A hollow, dry click and a heavy alloy with a low, damped ring.
+            Self::Bone => (628., 0.52, 0.012, 0.39, 0.77),
+            Self::Netherite => (264., 0.41, 0.043, 0.26, 0.91),
+            Self::Debris => (192., 0.43, 0.037, 0.25, 1.28),
+            Self::GoldOre => (411., 0.29, 0.023, 0.48, 1.12),
+            // Cinnabar rings above a dry, granular sulfur impact.
+            Self::Cinnabar => (386., 0.48, 0.029, 0.38, 0.93),
+            Self::Sulfur => (243., 0.23, 0.018, 0.32, 1.44),
+            Self::ChiseledSoulshale => (168., 0.52, 0.048, 0.22, 1.07),
+            Self::PackedIce => (676., 0.33, 0.027, 0.46, 1.03),
+            Self::BlueIce => (944., 0.45, 0.047, 0.51, 0.78),
             Self::NetherBrick => (469., 0.49, 0.034, 0.40, 0.86),
             Self::Deepslate => (227., 0.39, 0.026, 0.25, 1.12),
             Self::Nylium => (219., 0.26, 0.021, 0.21, 1.34),
@@ -244,8 +299,14 @@ impl Surface {
             Self::Grate => (679., 0.38, 0.049, 0.44, 0.91),
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
             Self::Chain => (834., 0.43, 0.067, 0.41, 0.64),
+            Self::Lantern => (742., 0.51, 0.063, 0.38, 0.53),
+            Self::Bulb => (568., 0.76, 0.072, 0.35, 0.33),
             Self::Glass => (808., 0.27, 0.055, 0.42, 0.63),
             Self::Dirt => (129., 0.21, 0.019, 0.21, 1.58),
+            // Packed earth has a muffled thud. Dry edges add a short,
+            // higher knock and a finer crumble to the cut brick shapes.
+            Self::PackedMud => (181., 0.28, 0.015, 0.18, 1.53),
+            Self::MudBrick => (321., 0.42, 0.023, 0.29, 1.21),
             Self::Grass => (152., 0.13, 0.016, 0.37, 1.47),
             Self::Leaves => (296., 0.09, 0.010, 0.49, 1.52),
             Self::Sand => (192., 0.09, 0.013, 0.28, 1.80),
@@ -272,6 +333,10 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let gain = gain
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).0,
+            (Surface::Bone, Impact::Place | Impact::Break) => 0.9,
+            (Surface::Netherite, Impact::Place | Impact::Break) => 0.95,
+            (Surface::PackedMud, _) => 0.3,
+            (Surface::MudBrick, _) => 0.5,
             (Surface::Chain, Impact::Place | Impact::Break) => 0.5,
             (Surface::Chain, Impact::Tap) => 0.8,
             (Surface::WetGrass, Impact::Place | Impact::Break) => 0.8,
@@ -287,9 +352,18 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
+    let standard_pitch =
+        matches!(block.launch_id(), 248..=250 | 4187..=4199) || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
+            (Surface::PackedMud, Impact::Step) => 0.95,
+            (Surface::PackedMud | Surface::MudBrick, Impact::Tap) => 0.5,
+            (Surface::PackedMud | Surface::MudBrick, Impact::Place | Impact::Break) => 0.8,
+            (Surface::Netherite, Impact::Place | Impact::Break) if variant & 1 == 1 => 0.72,
+            (Surface::Cinnabar | Surface::Sulfur, _) => 1.,
+            (_, Impact::Tap) if standard_pitch => 0.5,
+            (_, Impact::Place | Impact::Break) if standard_pitch => 0.8,
             (_, Impact::Tap) if block.copper().is_some() => 0.5,
             (_, Impact::Place | Impact::Break) if block.copper().is_some() => 0.8,
             (Surface::Metal, Impact::Tap) if block.launch_id() == 207 => 0.75,
@@ -327,7 +401,11 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let step = hit == Impact::Step;
     let fracture = hit == Impact::Break;
     let wet = surface == Surface::Water;
-    let shards = fracture && surface == Surface::Glass;
+    let shards = fracture
+        && matches!(
+            surface,
+            Surface::Glass | Surface::PackedIce | Surface::BlueIce
+        );
     let speed = 1. + 0.091 * rng.next();
     let pitch = pitch * speed * if step { 0.77 } else { 1. };
     let weight = weight * (1. + 0.09 * rng.next());
@@ -381,6 +459,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
                 && matches!(
                     surface,
                     Surface::Gravel
+                        | Surface::MudBrick
                         | Surface::Garden(GardenSound::Gravel)
                         | Surface::Wood
                         | Surface::Bark
@@ -437,6 +516,30 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earthen_profiles_hooks_and_potted_plants_keep_their_contact_material() {
+        use Block::*;
+        use Impact::*;
+        for action in [Step, Tap, Place, Break] {
+            let play = |block| render(action, block, 1., 17);
+            let brick = play(MudBricks);
+            let packed = play(PackedMud);
+            assert!(brick != packed && packed != play(Mud) && brick != play(Bricks));
+            let wood = play(Planks);
+            let stone = play(CopperOre);
+            assert!(wood != stone && play(PottedDandelion) != play(Flower));
+            for &block in Block::ALL {
+                let expected = match block.launch_id() {
+                    244..=246 => &brick,
+                    247 => &wood,
+                    248 | 249 => &stone,
+                    _ => continue,
+                };
+                assert!(&play(block) == expected, "{block:?}");
+            }
+        }
+    }
 
     #[test]
     fn reef_materials_distinguish_living_colonies_from_the_stony_skeleton() {
@@ -524,6 +627,7 @@ mod tests {
             (Block::GlassPane, Glass),
             (Block::FlowingWater, Water),
             (Block::SnowLayer, Snow),
+            (Block::PowderSnow, Snow),
             (Block::OpenWoodDoor, Wood),
             (Block::OpenIronDoor, Metal),
         ] {
@@ -589,6 +693,9 @@ mod tests {
                     Block::Stone
                 };
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
+            } else if block.launch_id() == 4153 {
+                // Petrified oak uses the plank texture but sounds like stone.
+                assert!(Surface::of(block) == Stone, "{block:?}");
             } else if let Some(parent) = block
                 .wall_source()
                 .or_else(|| block.slab().map(|s| s.source))
@@ -642,12 +749,14 @@ mod tests {
             let control = match block.launch_id() {
                 220 | 221 | 224..=226 => Block::CopperBlock,
                 227 => Block::CopperGrate,
+                254 => Block::IronChain,
+                4163..=4170 => Block::CopperBulb,
                 223 => Block::Torch,
                 _ => continue,
             };
             for hit in [Step, Tap, Place, Break] {
                 let sound = render(hit, block, 1., 6);
-                if block.launch_id() == 227 {
+                if matches!(block.launch_id(), 227 | 4163..=4170) {
                     assert!(sound.iter().any(|sample| sample.abs() > 0.01));
                     assert!(sound != render(hit, Block::CopperBlock, 1., 6));
                     assert!(sound != render(hit, Block::IronBars, 1., 6));
@@ -656,7 +765,29 @@ mod tests {
             }
             count += 1;
         }
-        assert_eq!(count, 413);
+        assert_eq!(count, 413 + 48 + 32);
+    }
+
+    #[test]
+    fn fixture_voices_survive_hanging_water_and_weather() {
+        let mut seen = 0;
+        for &b in Block::ALL {
+            let sample = match b.launch_id() {
+                4174 | 4175 | 4179..=4186 => Block::Lantern,
+                4176 | 4177 => Block::Torch,
+                _ => continue,
+            };
+            for hit in [Impact::Place, Impact::Break, Impact::Step, Impact::Tap] {
+                let actual = render(hit, b, 1., 6);
+                assert!(actual == render(hit, sample, 1., 6), "{b:?}");
+                assert!(actual.iter().any(|v| v.abs() > 0.01));
+                if sample == Block::Lantern {
+                    assert!(actual != render(hit, Block::CopperBlock, 1., 6));
+                }
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 51);
     }
 
     #[test]
@@ -725,12 +856,48 @@ mod tests {
         }
     }
     #[test]
+    fn bundles_and_flowers_rustle_while_resource_columns_keep_their_voice_when_turned() {
+        for &b in Block::ALL {
+            let expected = match b.launch_id() {
+                250 | 4098 | 4099 | 4187..=4199 => Surface::Grass,
+                4096 | 4101 | 4102 => Surface::Stone,
+                4097 => Surface::Bone,
+                4100 => Surface::Netherite,
+                4103 => Surface::Debris,
+                4104..=4109 => Surface::Deepslate,
+                4110 => Surface::GoldOre,
+                4114 => Surface::Glass,
+                4111..=4113 | 4115..=4121 | 4148..=4151 | 4153 => Surface::Stone,
+                4122..=4134 => Surface::Cinnabar,
+                4135..=4147 => Surface::Sulfur,
+                4152 => Surface::ChiseledSoulshale,
+                4154..=4158 | 4171 => Surface::PackedIce,
+                4159..=4162 => Surface::Snow,
+                4172 => Surface::BlueIce,
+                _ => continue,
+            };
+            assert!(Surface::of(b) == expected, "{b:?}");
+            for hit in [Impact::Tap, Impact::Step, Impact::Place, Impact::Break] {
+                let base = Block::from_launch_id(b.launch_id()).unwrap();
+                assert_eq!(render(hit, b, 1., 27), render(hit, base, 1., 27), "{b:?}");
+            }
+        }
+    }
+
+    #[test]
     fn contacts_are_immediate_varied_and_quieter_before_fracture() {
         use Block::*;
         use Impact::*;
         let mut sounds = std::collections::HashSet::new();
         for block in [
             Stone,
+            BoneBlock,
+            Cinnabar,
+            Sulfur,
+            ChiseledSoulshale,
+            PackedIce,
+            BlueIce,
+            NetheriteBlock,
             DeepslateEmeraldOre,
             CrackedDeepslateTiles,
             DeepslateBricks,
@@ -750,6 +917,8 @@ mod tests {
             OakHangingSign,
             Glass,
             Dirt,
+            PackedMud,
+            MudBricks,
             Grass,
             Leaves,
             Sand,
@@ -777,7 +946,8 @@ mod tests {
                             .all(|(a, b)| *a == 0.5 * b)
                     );
                     assert!(
-                        sounds.insert(full[..96].iter().map(|s| s.to_bits()).collect::<Vec<_>>())
+                        sounds.insert(full[..96].iter().map(|s| s.to_bits()).collect::<Vec<_>>()),
+                        "{block:?} {variant} {i}"
                     );
                     energy[i] = full.iter().map(|x| x * x).sum::<f32>();
                 }

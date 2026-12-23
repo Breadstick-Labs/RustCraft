@@ -54,6 +54,14 @@ impl Desktop {
             return;
         }
         self.audio.canopy(&self.world, feet, previous, now, gain);
+        self.audio.fireflies(
+            &self.world,
+            feet,
+            previous,
+            now,
+            self.life.world_time(),
+            gain,
+        );
         let local = (self.explorer.interaction.gesture(now), 0.);
         let nearby = peers.iter().map(|peer| {
             let distance = glam::Vec3::from(feet).distance(peer.feet.into());
@@ -274,7 +282,7 @@ impl Desktop {
             && let Some(slot) = &mut self.slot
         {
             self.life
-                .depart_world(&self.world, &mut self.explorer, self.player.feet);
+                .depart_world(&mut self.world, &mut self.explorer, self.player.feet);
             let feet = slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
             if result.travel.is_some() && matches!(cmd, Some(Command::Respawn)) {
                 self.player = Player::in_world(&self.world);

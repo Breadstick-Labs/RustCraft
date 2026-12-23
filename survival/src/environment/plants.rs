@@ -1,11 +1,13 @@
-//! Sample inhabited sections with plants, glowing ore or open vessels. A random tick is
+//! Sample inhabited sections with randomly ticking blocks. A random tick is
 //! a chance for one voxel, independent of frame rate and player count.
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
 use std::collections::VecDeque;
 mod bamboo;
+mod flowers;
 mod fungi;
 mod garden;
+mod meadow;
 mod moss;
 
 const UP: Cell = [0, 1, 0];
@@ -38,6 +40,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             ground.bamboo_soil() || ground.launch_id() == 203
         }
         _ if b.is_garden() => garden::supported(w, p, b),
+        _ if b.is_meadow() => meadow::supported(w, p, b),
         Block::SugarCane => {
             let ground = get(w, soil);
             ground == b
@@ -84,6 +87,13 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             garden_soil(ground)
                 || b.propagule()
                     && (matches!(ground, Block::Clay | Block::Mud) || ground.root_axis().is_some())
+        }
+        b if b.launch_id() == 250 => {
+            let ground = get(w, soil);
+            garden_soil(ground)
+                || ground == Block::Mud
+                || ground.root_axis().is_some()
+                || b == Block::WitherRose && matches!(ground, Block::Netherrack | Block::SoulSand)
         }
         Block::Flower | Block::Rose | Block::TallGrass | Block::GrassTuft | Block::Fern => {
             garden_soil(get(w, soil))
@@ -385,7 +395,7 @@ impl Environment {
         chosen.sort_unstable();
         // Sampling is with replacement. Keep independent plant chances
         // but never deposit two levels in one vessel in a single tick.
-        chosen.dedup_by(|a, b| a == b && get(w, *a).cauldron_level().is_some());
+        chosen.dedup_by(|a, b| a == b && get(w, *a).launch_id() == 118);
         for p in chosen {
             self.advance_plant(w, t, hour, p, occupants);
         }
@@ -405,16 +415,30 @@ impl Environment {
         occupants: FarmOccupants<'_>,
     ) {
         let b = get(w, p);
-        if let Some(level) = b.cauldron_level() {
+        if let Some(level) = b.cauldron_level().or(b.powder_level()) {
             // Three draws per 4096 cells at 20 Hz. Accept one quarter
             // of sampled wet ticks, about 4.55 minutes of rain per level.
             if level < 3 && roll(w.seed(), t, p) >> 62 == 0 {
-                self.catch_rain(w, t, p, level);
+                self.catch_precipitation(w, t, p, b);
             }
             return;
         }
-        if b == Block::GlowingOre {
-            self.set(w, t, p, Block::RedstoneOre);
+        if matches!(b, Block::SnowLayer | Block::Ice) {
+            // Snow needs level 12 here. Ice needs 12 on any neighbor,
+            // equivalent to 11 incoming here after one step.
+            let minimum = if b == Block::Ice { 11 } else { 12 };
+            if rustcraft_voxel::lighting::receives_block_light(w, p, minimum) {
+                let melted = if b == Block::Ice && !w.generator().is_nether() {
+                    Block::Water
+                } else {
+                    Block::Air
+                };
+                self.set(w, t, p, melted);
+            }
+            return;
+        }
+        if b.is_lit_redstone_ore() {
+            self.set(w, t, p, b.mining_state());
             return;
         }
         if b.natural_leaves() {
@@ -496,11 +520,22 @@ impl Environment {
         } else if matches!(b, Block::SugarCane | Block::Cactus)
             && above[1] < w.max_y()
             && get(w, above) == Block::Air
-            && !(get(w, add(p, DOWN)) == b && get(w, add(p, [0, -2, 0])) == b)
         {
+            let capped = get(w, add(p, DOWN)) == b && get(w, add(p, [0, -2, 0])) == b;
+            if capped && b == Block::SugarCane {
+                return;
+            }
             let age = self.growth.entry(p).or_default();
             if *age < 15 {
                 *age += 1;
+            } else if b == Block::Cactus
+                && bits % 100 < if capped { 25 } else { 10 }
+                && SIDES.iter().all(|&d| get(w, add(above, d)) == Block::Air)
+            {
+                self.growth.remove(&p);
+                self.set(w, t, above, Block::CactusFlower);
+            } else if capped {
+                self.growth.remove(&p);
             } else if b != Block::Cactus || !occupants.blocks(above, b) {
                 self.growth.remove(&p);
                 // A cactus that grows into a side obstruction breaks on its
@@ -918,6 +953,9 @@ mod tests {
                 }
             }
             assert_eq!(w.get(15, 115, 0), Block::Air);
+            if block == Block::Cactus {
+                assert_eq!(env.growth.remove(&[15, 114, 0]), Some(2));
+            }
             assert!(env.growth.is_empty());
         }
     }

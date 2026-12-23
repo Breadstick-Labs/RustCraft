@@ -35,7 +35,8 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 80);
+    assert_eq!(result.len(), 81);
+    assert!(result.contains(&Stack::one(656)));
     assert!(result.contains(&Stack::one(620)));
     assert!(result.contains(&Stack::one(199)));
     result
@@ -109,7 +110,11 @@ fn check_target(
     let mut cancelled = 0;
     for &serving in servings {
         let key = format!("{}:{}", serving.id, serving.meta);
-        let duration = if serving.id == 620 { 40 } else { 32 };
+        let duration = match serving.id {
+            620 => 40,
+            656 => 16,
+            _ => 32,
+        };
         for release in [duration - 1, duration] {
             let mut actor = Explorer {
                 owner: 13,

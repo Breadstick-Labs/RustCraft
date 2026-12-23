@@ -27,11 +27,12 @@ impl HarvestRoll {
         match material.launch_id() {
             52 => 15 + (roll % 15 + mix(roll) % 15) as u32,
             _ if silk => 0,
-            16 => (roll % 3) as u32,
-            21 => 2 + (roll % 4) as u32,
+            16 | 4104 => (roll % 3) as u32,
+            21 | 4108 => 2 + (roll % 4) as u32,
             _ if material == Block::NetherQuartzOre => 2 + (roll % 4) as u32,
-            56 | 142 | 143 => 3 + (roll % 5) as u32,
-            73 | 74 => 1 + (roll % 5) as u32,
+            56 | 142 | 143 | 4105 => 3 + (roll % 5) as u32,
+            4110 => (roll % 2) as u32,
+            73 | 74 | 4109 => 1 + (roll % 5) as u32,
             _ => 0,
         }
     }
@@ -85,7 +86,8 @@ impl HarvestRoll {
             };
         }
         if silk
-            && (material == Block::Podzol
+            && (material.dry_grass()
+                || material == Block::Podzol
                 || material
                     .garden()
                     .is_some_and(|m| m.drop == rustcraft_voxel::GardenDrop::ClipOrSilk))
@@ -95,8 +97,10 @@ impl HarvestRoll {
         if material.nylium() && silk && base.is_some() {
             return crate::placement::pick(material);
         }
-        if silk && material.copper().is_some_and(|c| c.ore) {
-            // Silk Touch cannot promote a wood or gold pick to stone tier.
+        if silk
+            && (matches!(block, 14 | 15 | 4103..=4110) || material.copper().is_some_and(|c| c.ore))
+        {
+            // Silk Touch cannot bypass the minimum pick tier.
             base?;
             return crate::placement::pick(material);
         }
@@ -130,7 +134,10 @@ impl HarvestRoll {
                 | 103
                 | 110
                 | 160
-                | 253 => return crate::placement::pick(material),
+                | 253
+                | 4114
+                | 4171
+                | 4172 => return crate::placement::pick(material),
                 97 => return Some(Stack::one(1)),
                 _ => {}
             }
@@ -144,7 +151,7 @@ impl HarvestRoll {
         let rank = if silk { 0 } else { spells.level(35).min(3) };
         let fortune = u64::from(rank);
         let roll = match block {
-            31 | 32 | 59 | 104 | 105 | 115 | 180 => self.plant,
+            31 | 32 | 59 | 104 | 105 | 115 | 180 | 4189 | 4198 => self.plant,
             _ => self.ordinary,
         };
         match block {
@@ -166,13 +173,15 @@ impl HarvestRoll {
                 stack.count += (roll % 4) as u8;
                 stack.count *= (mix(roll) % (2 + fortune)).max(1) as u8;
             }
-            16 | 21 | 56 | 142 | 143 => {
-                if block == 21 {
-                    stack.count += (roll % 6) as u8;
+            14..=16 | 21 | 56 | 142 | 143 | 4104..=4108 | 4110 => {
+                match block {
+                    21 | 4108 => stack.count += (roll % 6) as u8,
+                    4110 => stack.count += (roll % 5) as u8,
+                    _ => {}
                 }
                 stack.count *= (mix(roll) % (2 + fortune)).max(1) as u8;
             }
-            31 if stack.id == 295 => {
+            31 | 4189 | 4198 if stack.id == 295 => {
                 if !roll.is_multiple_of(8) {
                     return None;
                 }
@@ -181,7 +190,12 @@ impl HarvestRoll {
             32 if stack.id == 280 => stack.count = (roll % 3) as u8,
             59 if age == 7 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
             180 if age == 7 => stack.count = 2 + Self::successes(roll, 3 + rank, 4, 7),
-            73 | 74 => stack.count += (roll % (2 + fortune)) as u8,
+            73 | 74 | 4109 => stack.count += (roll % (2 + fortune)) as u8,
+            4114 => {
+                // The base draw and Fortune bonus are independent, then capped.
+                stack.count =
+                    (stack.count + (roll % 2) as u8 + (mix(roll) % (1 + fortune)) as u8).min(5);
+            }
             89 | 103 => {
                 let (spread, cap) = if block == 89 { (3, 4) } else { (5, 9) };
                 stack.count = (stack.count + (roll % (spread + fortune)) as u8).min(cap);
@@ -199,6 +213,50 @@ impl HarvestRoll {
 mod tests {
     use super::*;
     use crate::{environment::harvest_leaves, harvest};
+
+    #[test]
+    fn meadow_seed_rolls_and_dry_grass_silk() {
+        use super::super::harvest_state;
+        use Block::*;
+        let spells = |effect, rank| {
+            (0..20)
+                .map(|i| Enchantments(u64::from(rank) << (3 * i)))
+                .find(|s| s.level(effect) == rank)
+                .unwrap()
+        };
+        for b in [ShortDryGrass, TallDryGrass] {
+            let roll = HarvestRoll::new(0, 0, CELL);
+            let ordinary = harvest_state(b, 278, false, true).unwrap().drop;
+            assert_eq!(ordinary, None);
+            assert_eq!(
+                roll.product(b, 0, spells(33, 1), ordinary),
+                crate::placement::pick(b)
+            );
+        }
+        for b in [
+            LargeFern,
+            LargeFernUpper,
+            DoubleTallGrass,
+            DoubleTallGrassUpper,
+        ] {
+            let base = harvest_state(b, 0, false, true).unwrap().drop;
+            for rank in 0..=3 {
+                let mut outcomes = [0; 8];
+                for plant in 0..8192 {
+                    let roll = HarvestRoll { ordinary: 1, plant };
+                    let drop = roll.product(b, 0, spells(35, rank), base);
+                    assert_eq!(drop.is_some(), plant % 8 == 0);
+                    if let Some(s) = drop {
+                        assert_eq!(s.id, 295);
+                        outcomes[usize::from(s.count)] += 1;
+                    }
+                }
+                for (i, count) in outcomes.into_iter().enumerate() {
+                    assert_eq!(count > 0, (1..=1 + 2 * usize::from(rank)).contains(&i));
+                }
+            }
+        }
+    }
 
     #[test]
     fn grove_drops_use_the_actual_segment_and_tool() {
@@ -254,6 +312,69 @@ mod tests {
     // failure where two rolls give a bias toward the middle of the range.
     const N: u64 = 32_768;
     const CELL: Cell = [3, 37, -17];
+
+    #[test]
+    fn ore_tiers_gate_enchantments_and_fortune_uses_the_right_distribution() {
+        use super::super::harvest_state;
+        use Block::*;
+        let spell = |effect, rank| {
+            (0..20)
+                .map(|i| Enchantments(u64::from(rank) << (3 * i)))
+                .find(|s| s.level(effect) == rank)
+                .unwrap()
+        };
+        for (b, weak, min, max) in [
+            (AncientDebris, 257, 1, 1),
+            (DeepslateCoalOre, 271, 1, 1),
+            (DeepslateDiamondOre, 274, 1, 1),
+            (DeepslateGoldOre, 274, 1, 1),
+            (GoldOre, 274, 1, 1),
+            (DeepslateIronOre, 285, 1, 1),
+            (IronOre, 285, 1, 1),
+            (DeepslateLapisOre, 285, 4, 9),
+            (DeepslateRedstoneOre, 274, 4, 5),
+            (DeepslateGlowingOre, 274, 4, 5),
+            (NetherGoldOre, 271, 2, 6),
+        ] {
+            let draw = HarvestRoll::new(11, 55, CELL);
+            let rejected = harvest_state(b, weak, false, true).unwrap().drop;
+            for ench in [spell(33, 1), spell(35, 3)] {
+                assert_eq!(draw.product(b, 0, ench, rejected), None, "{b:?}");
+            }
+            let base = harvest_state(b, 278, false, true).unwrap().drop;
+            for rank in 0..=3 {
+                let ench = spell(35, rank);
+                let mut expected = [0u64; 37];
+                match b {
+                    AncientDebris => expected[1] = 1,
+                    DeepslateRedstoneOre | DeepslateGlowingOre => {
+                        expected[min..=max + usize::from(rank)].fill(1);
+                    }
+                    _ => {
+                        for amount in min..=max {
+                            for bonus in 0..=rank + 1 {
+                                expected[amount * usize::from(bonus.max(1))] += 1;
+                            }
+                        }
+                    }
+                }
+                let mut observed = [0u64; 37];
+                for t in 0..N {
+                    let roll = HarvestRoll::new(13, t, CELL);
+                    let drop = roll.product(b, 0, ench, base).unwrap();
+                    observed[usize::from(drop.count)] += 1;
+                }
+                let total: u64 = expected.iter().sum();
+                for (actual, freq) in observed.into_iter().zip(expected) {
+                    let mean = N * freq / total;
+                    assert!(
+                        actual.abs_diff(mean) <= mean / 8,
+                        "{b:?} fortune {rank}: {actual} vs {mean}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn copper_ores_require_stone_and_repeat_only_whole_fortune_multipliers() {
@@ -410,13 +531,15 @@ mod tests {
     }
 
     #[test]
-    fn fortune_caps_follow_one_expanded_roll_and_no_empty_stack_escapes() {
+    fn fortune_caps_follow_their_drop_distributions_and_no_empty_stack_escapes() {
         let spells = (0..4096)
             .filter_map(|seed| crate::enchant::roll(278, 40, seed))
             .find(|s| s.level(35) == 3)
             .unwrap();
         for (b, age, min, weights) in [
             (Block::Glowstone, 7, 2, &[1, 1, 4][..]),
+            // 2–3 crystals plus an independent 0–3 bonus, capped at five.
+            (Block::SeaLantern, 7, 2, &[1, 2, 2, 3]),
             (Block::Melon, 7, 3, &[1, 1, 1, 1, 1, 1, 2]),
             (Block::NetherWart, 6, 1, &[1]),
             (Block::NetherWart, 7, 2, &[1, 1, 1, 1, 1, 1]),

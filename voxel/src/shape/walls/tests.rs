@@ -111,7 +111,17 @@ fn wall_axes_join_bars_and_glass_reciprocally_and_lower_spanning_gates() {
 
 #[test]
 fn top_change_reaches_the_foot_of_a_full_height_wall_run_without_recursion() {
-    for cover in [Air, Stone, BrickWall, StonePlate, Torch, Slab, UpperSlab] {
+    for cover in [
+        Air,
+        Stone,
+        BrickWall,
+        StonePlate,
+        Torch,
+        CopperTorch,
+        CopperWallTorchNorth,
+        Slab,
+        UpperSlab,
+    ] {
         let read = |[x, y, z]: [i32; 3]| {
             assert!((crate::Generator::Tall.min_y()..crate::Generator::Tall.max_y()).contains(&y));
             if y == crate::Generator::Tall.max_y() - 1 {
@@ -133,7 +143,10 @@ fn top_change_reaches_the_foot_of_a_full_height_wall_run_without_recursion() {
         });
         assert_eq!(base.arms, 3);
         assert_eq!(base.high, 3);
-        assert_eq!(base.post, matches!(cover, StonePlate | Torch | BrickWall));
+        assert_eq!(
+            base.post,
+            matches!(cover, StonePlate | Torch | CopperTorch | BrickWall)
+        );
         for (p, form) in descending {
             let expected = shape::resolve(read(p), p, false, read);
             assert_eq!(form.geometry(false).parts(), expected.parts());

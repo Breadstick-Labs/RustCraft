@@ -361,6 +361,15 @@ impl Life {
         }
         let original = (source, target);
         if swap {
+            // Number keys bypass deposit(). A shared slot can change
+            // after an older viewer opens the window.
+            if source
+                .iter()
+                .chain(target.iter())
+                .any(|&s| !items.allows(s))
+            {
+                return;
+            }
             std::mem::swap(&mut source, &mut target);
         } else if source.is_some() {
             deposit(items, to, &mut source, &mut target, false);
@@ -385,7 +394,7 @@ impl Life {
         match (slot, &actor.station) {
             (Slot::CraftResult, Station::Pack | Station::Table(_)) => {
                 let table = matches!(actor.station, Station::Table(_));
-                if !actor.item_set.supports_apiary()
+                if actor.item_set != crate::ItemSet::Current
                     && pack
                         .grid
                         .result(table)
@@ -415,7 +424,7 @@ impl Life {
                 let furnace = self.forge(*p);
                 let Some(stack) = furnace.output else { return };
                 if dest.is_none_or(|s| s.matches(stack))
-                    && Pack::transfer(&mut furnace.output, dest, false)
+                    && Pack::transfer_for(actor.item_set, &mut furnace.output, dest, false)
                 {
                     let left = furnace.output;
                     self.claim_smelted(actor, *p, stack, left);

@@ -124,6 +124,30 @@ impl Alchemy {
         }
     }
 
+    pub(in crate::life) fn powder_contact(
+        &mut self,
+        e: &mut Entity,
+        kind: Creature,
+        exposed: bool,
+    ) {
+        if !exposed && !self.powder.contains_key(&e.id) {
+            return;
+        }
+        if !accepts(kind, Effect::Freezing) {
+            return;
+        }
+        let counter = self.powder.entry(e.id).or_default();
+        let damage = equipment::conditions::powder_chill(
+            counter,
+            exposed,
+            matches!(kind, Creature::Blaze | Creature::MagmaCube),
+        );
+        if *counter == 0 {
+            self.powder.remove(&e.id);
+        }
+        e.health = e.health.saturating_sub(self.damage(e, damage));
+    }
+
     pub(in crate::life) fn freeze(
         &mut self,
         w: &mut World,
@@ -136,6 +160,7 @@ impl Alchemy {
         let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
             return;
         };
+        self.powder.remove(&e.id);
         let warm = self.warm(w, e, exposure);
         let counter = &mut self.conditions.entry(e.id).or_default().cold;
         if warm {
@@ -154,9 +179,14 @@ impl Alchemy {
         if let Some(c) = self.conditions.get(&e.id) {
             speed *= 1. - f32::from(c.cold.min(140)) / 280.;
         }
-        if !matches!(kind, Creature::Spider | Creature::CaveSpider)
-            && at(w, cell(e.at)) == Block::Cobweb
-        {
+        if let Some(&cold) = self.powder.get(&e.id) {
+            speed *= 1. - f32::from(cold.min(140)) / 280.;
+        }
+        let block = at(w, cell(e.at));
+        if block == Block::PowderSnow && kind != Creature::Silverfish {
+            speed *= 0.25;
+        }
+        if !matches!(kind, Creature::Spider | Creature::CaveSpider) && block == Block::Cobweb {
             speed *= if self.active(e.id, Effect::Weaving).is_some() {
                 0.5
             } else {

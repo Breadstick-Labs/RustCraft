@@ -6,6 +6,12 @@ impl Block {
     /// or waterlogged azalea leaf does not satisfy the plant predicate.
     pub const fn bee_plant(self) -> bool {
         use Block::*;
+        if self.is_meadow() {
+            return matches!(self.launch_id(), 4187 | 4190..=4192 | 4194 | 4196 | 4199);
+        }
+        if self.launch_id() == 250 {
+            return !matches!(self, GoldenDandelion);
+        }
         matches!(
             self,
             Flower
