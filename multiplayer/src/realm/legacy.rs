@@ -137,7 +137,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4164 | 4168 => return Some(Block::BrownTerracotta),
             4165 | 4169 => return Some(Block::GreenTerracotta),
             4166 | 4170 => return Some(Block::CyanTerracotta),
-            4121 | 4132..=4134 | 4145..=4147 | 4158 | 4162 => {
+            4217 | 4222 => return Some(Block::Bricks),
+            4218 => return Some(Block::OrangeTerracotta),
+            4121 | 4132..=4134 | 4145..=4147 | 4158 | 4162 | 4221 => {
                 return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged()));
             }
             _ => {}
@@ -291,6 +293,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         | 4153
         | 4156
         | 4160
+        | 4219
             if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let slab = if block.is_double_slab() {
@@ -319,6 +322,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         | 4151
         | 4157
         | 4161
+        | 4220
             if newer_wood || !items.allows(Stack::one(block.launch_id())) =>
         {
             let step = block.stair()?;

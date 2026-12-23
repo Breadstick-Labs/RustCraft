@@ -222,10 +222,12 @@ fn wall_target_and_server_commit_agree_for_all_modes_and_actual_sources() {
     player.relocate(HIT.feet);
     player.pitch = -0.1;
     player.yaw = 0.;
-    for s in (0..9)
-        .map(wall)
-        .chain([246, 4121, 4132, 4133, 4134, 4145, 4146, 4147, 4158, 4162].map(Stack::one))
-    {
+    for s in (0..9).map(wall).chain(
+        [
+            246, 4121, 4132, 4133, 4134, 4145, 4146, 4147, 4158, 4162, 4221,
+        ]
+        .map(Stack::one),
+    ) {
         for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
             a.mode = mode;
             for old in [Block::Air, Block::Water, Block::FlowingWater] {

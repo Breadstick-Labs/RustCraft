@@ -270,6 +270,7 @@ impl MapSheet {
                     4152 => WOOD_START + 11,          // Warped stem
                     4154 | 4155 | 4171 | 4172 => 228, // Ice
                     4159 | 4178 => 229,               // Snow
+                    4217 | 4218 | 4222 => 144 + 1,    // Orange terracotta
                     242 => GardenColor::Dirt as u8,
                     243 => 144 + 8, // Light gray terracotta
                     157 => match b.variant() {

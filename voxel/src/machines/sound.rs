@@ -82,6 +82,7 @@ impl ResourceSound {
             4154..=4158 | 4171 => Self::PackedIce,
             4159..=4162 => Self::Snow,
             4172 => Self::BlueIce,
+            4217 | 4219..=4222 => Self::Stone,
             _ => return None,
         })
     }

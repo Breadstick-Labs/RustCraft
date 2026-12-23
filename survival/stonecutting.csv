@@ -377,3 +377,7 @@ packed_ice_bricks,packed_ice_brick_stairs,1
 packed_ice_bricks,packed_ice_brick_slab,2
 packed_ice_bricks,packed_ice_brick_wall,1
 packed_ice_bricks,chiseled_packed_ice,1
+resin_bricks,resin_brick_slab,2
+resin_bricks,resin_brick_stairs,1
+resin_bricks,resin_brick_wall,1
+resin_bricks,chiseled_resin_bricks,1

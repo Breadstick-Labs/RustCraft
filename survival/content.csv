@@ -312,3 +312,11 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4214,Green Candle,green_candle,green_candle,64,0,0
 4215,Red Candle,red_candle,red_candle,64,0,0
 4216,Black Candle,black_candle,black_candle,64,0,0
+653,Resin Clump,,resin_clump,64,0,0
+654,Resin Brick,,resin_brick,64,0,0
+4217,Chiseled Resin Bricks,chiseled_resin_bricks,chiseled_resin_bricks,64,0,0
+4218,Block of Resin,resin_block,resin_block,64,0,0
+4219,Resin Brick Slab,resin_brick_slab,resin_brick_slab,64,0,0
+4220,Resin Brick Stairs,resin_brick_stairs,resin_brick_stairs,64,0,0
+4221,Resin Brick Wall,resin_brick_wall,resin_brick_wall,64,0,0
+4222,Resin Bricks,resin_bricks,resin_bricks,64,0,0

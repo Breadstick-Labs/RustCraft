@@ -996,3 +996,11 @@ CANDLE014,shapeless,,,4213:0:1,Brown Candle,4200:0:1 + 351:3:1,Candle + Brown Dy
 CANDLE015,shapeless,,,4214:0:1,Green Candle,4200:0:1 + 351:2:1,Candle + Green Dye
 CANDLE016,shapeless,,,4215:0:1,Red Candle,4200:0:1 + 351:1:1,Candle + Red Dye
 CANDLE017,shapeless,,,4216:0:1,Black Candle,4200:0:1 + 351:0:1,Candle + Black Dye
+RSN001,shaped,3,3,4218:0:1,Block of Resin,653:0:1 | 653:0:1 | 653:0:1 / 653:0:1 | 653:0:1 | 653:0:1 / 653:0:1 | 653:0:1 | 653:0:1,Resin Clump | Resin Clump | Resin Clump / Resin Clump | Resin Clump | Resin Clump / Resin Clump | Resin Clump | Resin Clump
+RSN002,shapeless,,,653:0:9,Resin Clump,4218:0:1,Block of Resin
+RSN003,furnace,,,654:0:1,Resin Brick,653:0:1,Resin Clump
+RSN004,shaped,2,2,4222:0:1,Resin Bricks,654:0:1 | 654:0:1 / 654:0:1 | 654:0:1,Resin Brick | Resin Brick / Resin Brick | Resin Brick
+RSN005,shaped,3,1,4219:0:6,Resin Brick Slab,4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | Resin Bricks | Resin Bricks
+RSN006,shaped,3,3,4220:0:4,Resin Brick Stairs,4222:0:1 | - | - / 4222:0:1 | 4222:0:1 | - / 4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | _ | _ / Resin Bricks | Resin Bricks | _ / Resin Bricks | Resin Bricks | Resin Bricks
+RSN007,shaped,3,2,4221:0:6,Resin Brick Wall,4222:0:1 | 4222:0:1 | 4222:0:1 / 4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | Resin Bricks | Resin Bricks / Resin Bricks | Resin Bricks | Resin Bricks
+RSN008,shaped,1,2,4217:0:1,Chiseled Resin Bricks,4219:0:1 / 4219:0:1,Resin Brick Slab / Resin Brick Slab

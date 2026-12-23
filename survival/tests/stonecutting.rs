@@ -138,7 +138,7 @@ fn every_choice_spends_exactly_one_and_preserves_result_color_and_quantity() {
                     4
                 } else if matches!(
                     result.id,
-                    44 | 137 | 145 | 164 | 169 | 175 | 224 | 244 | 4115..=4117 | 4126..=4128 | 4139..=4141 | 4150 | 4156
+                    44 | 137 | 145 | 164 | 169 | 175 | 224 | 244 | 4115..=4117 | 4126..=4128 | 4139..=4141 | 4150 | 4156 | 4219
                 ) {
                     2
                 } else {
@@ -178,7 +178,7 @@ fn every_choice_spends_exactly_one_and_preserves_result_color_and_quantity() {
             );
         }
     }
-    assert_eq!((sources, cuts), (85, 378));
+    assert_eq!((sources, cuts), (86, 382));
     assert_eq!(choices(Stack::one(1)).count(), 11);
     for bad in [
         pile(251, 16, 1),

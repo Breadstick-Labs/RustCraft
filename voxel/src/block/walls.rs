@@ -67,6 +67,7 @@ impl Block {
                 &[PackedIceBricks],
             ),
             4162 => (SnowBrickWall, WetSnowBrickWall, &[SnowBricks]),
+            4221 => (ResinBrickWall, WetResinBrickWall, &[ResinBricks]),
             _ => return None,
         })
     }

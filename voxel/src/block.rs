@@ -2359,6 +2359,18 @@ with_boards! {{
     GreenCandleCake = Cake => [LitGreenCandleCake],
     RedCandleCake = Cake => [LitRedCandleCake],
     BlackCandleCake = Cake => [LitBlackCandleCake];
+    ChiseledResinBricks = 4217 => [],
+    ResinBlock = 4218 => [],
+    ResinBrickSlab = 4219 => [],
+    ResinBrickStairs = 4220 => [],
+    ResinBrickWall = 4221 => [],
+    ResinBricks = 4222 => [];
+    UpperResinBrickSlab = ResinBrickSlab => [DoubleResinBrickSlab, WetResinBrickSlab, WetUpperResinBrickSlab],
+    ResinBrickStairsNorth = ResinBrickStairs => [ResinBrickStairsEast, ResinBrickStairsWest],
+    UpperResinBrickStairs = ResinBrickStairs => [UpperResinBrickStairsNorth, UpperResinBrickStairsEast, UpperResinBrickStairsWest],
+    WetResinBrickStairs = ResinBrickStairs => [WetResinBrickStairsNorth, WetResinBrickStairsEast, WetResinBrickStairsWest],
+    WetUpperResinBrickStairs = ResinBrickStairs => [WetUpperResinBrickStairsNorth, WetUpperResinBrickStairsEast, WetUpperResinBrickStairsWest],
+    WetResinBrickWall = ResinBrickWall => [];
 }
 
 mod activator;

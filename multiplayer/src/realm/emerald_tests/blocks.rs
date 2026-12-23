@@ -26,7 +26,25 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
         .collect();
     assert_eq!(
         cells.len(),
-        25 + 16 + 24 + 26 + 11 + 48 + 9 + 69 + 146 + 31 + 51 + 32 + 8 + 19 + 32 + 4 + 49 + 204 + 34
+        25 + 16
+            + 24
+            + 26
+            + 11
+            + 48
+            + 9
+            + 69
+            + 146
+            + 31
+            + 51
+            + 32
+            + 8
+            + 19
+            + 32
+            + 4
+            + 49
+            + 204
+            + 34
+            + 26
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {

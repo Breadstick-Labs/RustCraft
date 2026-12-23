@@ -941,6 +941,15 @@ const MATERIALS: &[Material] = materials![
         WetPurpurStairs,
         WetUpperPurpurStairs
     ),
+    (
+        ResinBricks,
+        0,
+        ResinBrickStairs,
+        ResinBrickStairsNorth,
+        UpperResinBrickStairs,
+        WetResinBrickStairs,
+        WetUpperResinBrickStairs
+    ),
 ];
 
 /// Facing is the high side, clockwise from north. The top half is

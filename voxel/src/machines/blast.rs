@@ -113,13 +113,15 @@ fn resistance(block: Block) -> f32 {
         | 4135..=4138
         | 4148
         | 4149
-        | 4152 => 6.0,
+        | 4152
+        | 4217
+        | 4222 => 6.0,
         4097 => 2.0,
         4098 => 2.5,
         4099 => 0.5,
         4100 | 4103 => 1200.0,
         4104..=4110 => 3.0,
-        215 | 217 | 247 | 248 => 0.0,
+        215 | 217 | 247 | 248 | 4218 => 0.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
         3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 156 | 206..=208 | 252 => {
             0.5
@@ -156,6 +158,23 @@ fn resistance(block: Block) -> f32 {
         97 => 0.75,
         121 | 122 | 133 => 9.0,
         _ => 0.,
+    }
+}
+
+#[test]
+fn resin_is_fragile_until_fired_into_brickwork() {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4217..=4222))
+    {
+        let expected = if b == Block::ResinBlock {
+            0.
+        } else if b.is_waterlogged() {
+            100.
+        } else {
+            6.
+        };
+        assert_eq!(resistance(b), expected, "{b:?}");
     }
 }
 

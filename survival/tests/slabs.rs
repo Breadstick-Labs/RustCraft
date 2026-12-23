@@ -39,6 +39,7 @@ fn slabs() -> impl Iterator<Item = Stack> {
         (4153, 1),
         (4156, 1),
         (4160, 1),
+        (4219, 1),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |meta| stack(id, meta)))
@@ -68,7 +69,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     assert_eq!(Block::DownPolishedBlackstonePressurePlate.state_id(), 2680);
     assert_eq!(
         Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
-        530
+        535
     );
     for (id, count) in [
         (43, 6),
@@ -96,6 +97,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
         (4153, 1),
         (4156, 1),
         (4160, 1),
+        (4219, 1),
     ] {
         for invalid in [count, 15, 16, 255, u64::MAX]
             .into_iter()
@@ -161,7 +163,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut restored = World::from_bytes(&bytes).unwrap();
-    assert_eq!(states.len(), 530);
+    assert_eq!(states.len(), 535);
     for b in states {
         assert_eq!(restored.get(i32::from(b.state_id()) - 360, 116, -16), b);
     }

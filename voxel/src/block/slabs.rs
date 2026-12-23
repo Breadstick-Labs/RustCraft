@@ -153,6 +153,7 @@ profiles! {
     Sulfur: 0 => [SulfurSlab, UpperSulfurSlab, DoubleSulfurSlab, WetSulfurSlab, WetUpperSulfurSlab],
     PolishedSulfur: 0 => [PolishedSulfurSlab, UpperPolishedSulfurSlab, DoublePolishedSulfurSlab, WetPolishedSulfurSlab, WetUpperPolishedSulfurSlab],
     SulfurBricks: 0 => [SulfurBrickSlab, UpperSulfurBrickSlab, DoubleSulfurBrickSlab, WetSulfurBrickSlab, WetUpperSulfurBrickSlab],
+    ResinBricks: 0 => [ResinBrickSlab, UpperResinBrickSlab, DoubleResinBrickSlab, WetResinBrickSlab, WetUpperResinBrickSlab],
 }
 
 impl Block {

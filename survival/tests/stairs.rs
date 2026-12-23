@@ -47,6 +47,7 @@ fn materials() -> impl Iterator<Item = Stack> {
         (4151, 1),
         (4157, 1),
         (4161, 1),
+        (4220, 1),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |m| stack(id, m)))
@@ -94,6 +95,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
         (4151, 1),
         (4157, 1),
         (4161, 1),
+        (4220, 1),
     ] {
         for m in [limit, 15, 16, 255, u64::MAX]
             .into_iter()
@@ -181,7 +183,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 102 * 16);
+    assert_eq!(saved.len(), 103 * 16);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();
@@ -362,6 +364,7 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
             | Block::PolishedSulfur
             | Block::SulfurBricks
             | Block::PurpurBlock
+            | Block::ResinBricks
             | Block::MossyStoneBricks
             | Block::MossyCobblestone => 6,
             Block::EndStoneBricks => 12,

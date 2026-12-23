@@ -20,7 +20,7 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (172 | 320 | 350 | 364 | 366 | crate::fish::COOKED_SALMON, 0) => 7, // terracotta, food
         (265 | 331 | 605, 0) => 14, // iron, redstone, copper
         (264 | 266 | 388, 0) | (351, 2) => POINT, // diamond, gold, emerald, green dye
-        (651, 0) => 2,       // popped chorus fruit
+        (651 | 654, 0) => 2, // popped chorus fruit, resin brick
         (647, 0) => 2 * POINT, // netherite scrap
         _ => 0,
     };

@@ -752,7 +752,9 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 4104
             | 4110
             | 4148..=4151
-            | 4153 => Some(1),
+            | 4153
+            | 4217
+            | 4219..=4222 => Some(1),
             15 | 21 | 22 | 42 | 218..=221 | 224 | 225 | 227 | 229 | 4107 | 4108 | 4163..=4170 => {
                 Some(2)
             }

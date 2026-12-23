@@ -81,7 +81,7 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([2, 14, 14, 14]) // horse armor, two ores and raw copper
         .chain([20, 14]) // raw gold and raw iron
         .chain([40, 2, 20, 20, 14, 4, 14, 20]) // debris, deepslate ores and Nether gold
-        .chain([2]); // popped chorus fruit
+        .chain([2, 2]); // popped chorus fruit, resin brick
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Horse armor cannot stack. Feed each piece as the prior one
