@@ -104,15 +104,28 @@ impl Mob {
     pub(super) fn archer(self) -> bool {
         matches!(
             self.kind,
-            Creature::Skeleton | Creature::Stray | Creature::Bogged
+            Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched
         )
     }
 
     pub(super) fn eye_height(self) -> f32 {
         if self.kind == Creature::Pig && self.young {
             0.40625
-        } else if self.archer() && !self.young {
-            1.74
+        } else if self.archer()
+            || matches!(
+                self.kind,
+                Creature::Zombie
+                    | Creature::Pigman
+                    | Creature::Husk
+                    | Creature::Frostbite
+                    | Creature::Drowned
+                    | Creature::Spider
+                    | Creature::CaveSpider
+                    | Creature::Enderman
+                    | Creature::Endermite
+            )
+        {
+            self.kind.species().dimensions(self.young)[2]
         } else {
             self.height() * 0.85
         }
@@ -137,12 +150,13 @@ impl Mob {
             Horse => return horses::height(self.young),
             GlowSquid => return glow::size(self.young),
             Bee => return if self.young { 0.25 } else { 0.5 },
-            Enderman => 2.7,
+            Enderman | Zombie | Pigman | Husk | Drowned | Frostbite | Endermite | Spider
+            | CaveSpider => return self.kind.species().dimensions(self.young)[1],
             _ if self.kind == Villager || self.infected => {
                 return if self.young { 0.98 } else { 1.95 };
             }
-            Skeleton | Stray | Bogged => 1.99,
-            Zombie | Husk | SnowGolem | Pigman => 1.8,
+            Skeleton | Stray | Bogged | Parched => 1.99,
+            SnowGolem => 1.8,
             Breeze => 1.77,
             Shulker => 1.,
             HappyGhast => return if self.young { 0.95 } else { 4. },
@@ -153,7 +167,7 @@ impl Mob {
             Pig => return if self.young { 0.45 } else { 0.9 },
             Creeper => 1.7,
             Blaze => 1.6,
-            Spider | CaveSpider | Silverfish => 0.65,
+            Silverfish => 0.65,
             Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
             Cow | Sheep | Mooshroom => 1.3,
             _ => return self.kind.species().dimensions(self.young)[1],
@@ -218,10 +232,10 @@ impl Mob {
             }
             Creeper => 0.3,
             _ if self.young => self.kind.species().dimensions(true)[0] * 0.5,
-            Chicken | CaveSpider | Silverfish => 0.2,
+            Chicken | Silverfish => 0.2,
             Ghast => 0.95,
             Shulker => 0.5,
-            Spider | Slime | MagmaCube => 0.42,
+            Slime | MagmaCube => 0.42,
             _ => self.kind.species().dimensions(false)[0] * 0.5,
         }
     }
@@ -355,7 +369,9 @@ impl Entity {
     /// Aim originates at the eyes, independent of the direction of travel.
     pub(in crate::life) fn gaze_height(&self) -> f32 {
         match self.body {
-            Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged) => 1.74,
+            Body::Creature(
+                Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched,
+            ) => 1.74,
             Body::SaddledPig | Body::Creature(Creature::Pig) => 0.765,
             Body::Young(Creature::Pig) => 0.40625,
             _ => self.collision_body().map_or(1., |m| m.eye_height()),
@@ -573,9 +589,12 @@ pub(super) fn landing(
     Some(dest)
 }
 
-// Silverfish can cross a flush powder surface without falling through.
+// Light creatures and frostbites can cross a flush powder surface without falling through.
 fn powder_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
-    if kind != Creature::Silverfish {
+    if !matches!(
+        kind,
+        Creature::Silverfish | Creature::Frostbite | Creature::Endermite
+    ) {
         return None;
     }
     let [x, y, z] = cell(p);

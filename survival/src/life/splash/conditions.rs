@@ -4,18 +4,37 @@ use super::*;
 use crate::environment::mix;
 use equipment::conditions::{chill, resist};
 
+pub(super) fn undead(kind: Creature) -> bool {
+    use Creature::*;
+    matches!(
+        kind,
+        Zombie
+            | Husk
+            | Frostbite
+            | Pigman
+            | Drowned
+            | ZombieHorse
+            | ZombieNautilus
+            | CamelHusk
+            | Zoglin
+            | Skeleton
+            | Stray
+            | Bogged
+            | Parched
+            | WitherSkeleton
+            | SkeletonHorse
+            | Wither
+            | Phantom
+    )
+}
+
 pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
     use Creature::*;
     match effect {
-        Effect::Freezing => !matches!(
-            kind,
-            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | SnowGolem
-        ),
-        Effect::Poison => !matches!(
-            kind,
-            Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider
-        ),
-        Effect::Regeneration => !matches!(kind, Zombie | Skeleton | Husk | Stray | Bogged | Pigman),
+        Effect::Freezing => !undead(kind) && !matches!(kind, PolarBear | SnowGolem),
+        Effect::Poison => !undead(kind) && !matches!(kind, Nautilus | Spider | CaveSpider),
+        Effect::Regeneration => !undead(kind),
+        Effect::Weakness => kind != Parched,
         Effect::Weaving => !matches!(kind, Spider | CaveSpider),
         Effect::Oozing => kind != Slime,
         Effect::Infested => kind != Silverfish,

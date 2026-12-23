@@ -18,6 +18,7 @@ mod hatch;
 mod herd;
 pub mod horses;
 mod hostile;
+mod loadout;
 mod losses;
 mod navigation;
 mod nearby;
@@ -439,15 +440,12 @@ impl Life {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
             }
             let terrain = at(w, cell(e.at));
-            let mut speed = self.alchemy.terrain_speed(terrain, e, me.kind);
+            let speed = self.alchemy.terrain_speed(terrain, e, me.kind);
             let thorns = |e: &Entity| {
                 matches!(terrain.sweet_berry_age(), Some(1..))
                     && now.is_multiple_of(10)
                     && ((me.at[0] - e.at[0]).abs() >= 0.003 || (me.at[2] - e.at[2]).abs() >= 0.003)
             };
-            if me.infected && me.young {
-                speed *= 1.5;
-            }
             if me.kind == Creature::Creeper {
                 let fuse = self.creeper_fuses.entry(me.id).or_default();
                 if brain.prime(w, &senses, fuse) {
@@ -682,7 +680,10 @@ impl Life {
             }
             if !matches!(
                 e.body,
-                Body::Thrown { .. } | Body::Missile { .. } | Body::ShulkerBullet { .. }
+                Body::Thrown { .. }
+                    | Body::Missile { .. }
+                    | Body::Shot { .. }
+                    | Body::ShulkerBullet { .. }
             ) {
                 self.environment
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
@@ -865,13 +866,19 @@ impl Life {
                     && sun
                     && matches!(
                         mob.kind,
-                        Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Zombie
+                        Creature::Skeleton
+                            | Creature::Stray
+                            | Creature::Bogged
+                            | Creature::Zombie
+                            | Creature::Drowned
+                            | Creature::Frostbite
                     )
                     && !self.alchemy.fireproof(e.id)
                     && !matches!(at(w, cell(e.at)), Block::Cobweb)
                     && !matches!(at(w, cell(terrain::above(e.at, 1.))), Block::Cobweb)
                     && !terrain::water(at(w, cell(e.at)))
                     && terrain::exposed(w, e.at)
+                    && e.kit.armor(0) == ArmorMaterial::None
                     && !self.recovery.shaded(w, mob, now)
                 {
                     let end = self.burning.entry(e.id).or_default();
@@ -891,7 +898,16 @@ impl Life {
                 }
                 if mob.young
                     && !mob.infected
-                    && !matches!(mob.kind, Creature::Slime | Creature::MagmaCube)
+                    && !matches!(
+                        mob.kind,
+                        Creature::Slime
+                            | Creature::MagmaCube
+                            | Creature::Zombie
+                            | Creature::Husk
+                            | Creature::Drowned
+                            | Creature::Pigman
+                            | Creature::Frostbite
+                    )
                     && e.age >= mob.kind.growth_ticks()
                 {
                     // Age continues in distant pens. Check clearance when the

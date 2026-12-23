@@ -57,15 +57,22 @@ fn endermen_need_a_clear_gaze_and_teleport_only_onto_dry_ground() {
     for y in Y..=Y + 3 {
         w.set(6, y, 0, Block::Air);
     }
-    for x in -4..=0 {
-        for z in -4..=4 {
+    for _ in 0..5 {
+        life.tick_players(&mut w, [(&actor, &p)]);
+    }
+    let before = mob(&life, id).at;
+    assert!(dist(before, p.feet) > 100.);
+    // Looking directly at an angry Enderman arrests its approach. Water
+    // can still force an escape, and only dry destinations are suitable.
+    for x in 6..=12 {
+        for z in -6..=6 {
             w.set(x, Y, z, Block::Water);
         }
     }
     life.tick_players(&mut w, [(&actor, &p)]);
     let at = mob(&life, id).at;
-    assert!(dist(at, p.feet) < 16.);
-    assert!(at[0] >= 1.);
+    assert!(dist(at, before) > 16.);
+    assert!(!terrain::water(w.get(cell(at)[0], Y, cell(at)[2])));
     assert_eq!(at[1], Y as f32);
     assert!(matches!(
         life.brains[&id].plan.focus,
@@ -393,7 +400,9 @@ fn gourds_carved_head_prevents_new_enderman_gaze_but_does_not_cancel_anger() {
     assert!(life.brains[&id].alarm.is_none());
     actor.gear.armor[0] = None;
     actor.pack.items.belt[0] = mask;
-    life.tick_players(&mut w, [(&actor, &p)]);
+    for _ in 0..5 {
+        life.tick_players(&mut w, [(&actor, &p)]);
+    }
     assert!(life.brains[&id].alarm.is_some());
     actor.gear.armor[0] = actor.pack.items.belt[0].take();
     life.tick_players(&mut w, [(&actor, &p)]);
@@ -469,11 +478,11 @@ fn every_mounted_head_drops_the_portable_item_after_a_blast() {
 #[test]
 fn wearing_the_matching_head_halves_initial_detection_range() {
     for (kind, head) in [(Creeper, 4320), (Skeleton, 4324), (Zombie, 4326)] {
-        let half = if kind == Zombie { 9 } else { 8 };
+        let half = if kind == Zombie { 17 } else { 8 };
         for (worn, range, detected) in [
             (head, half, true),
             (head, half + 1, false),
-            (head, 10, false),
+            (head, 10, kind == Zombie),
             (4321, 10, true),
         ] {
             let (mut life, mut w) = arena();

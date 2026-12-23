@@ -13,6 +13,7 @@ pub(super) enum Action {
     Eat(u64, u64),
     Sting(Mob, Mob),
     Missile(Point, Point, bool, u64),
+    Shot(Point, Point, ShotKind, u64),
     BeeSting(u64, u64),
     Bullet(Point, Observer),
     NetherShot(Point, Point, u16),
@@ -62,13 +63,22 @@ impl Brain {
                     }
                     return;
                 }
-                if matches!(me.kind, Wolf | Zombie) {
+                if me.kind == Wolf || self.pursuit.is_some() {
+                    if me.kind != Wolf
+                        && !self
+                            .pursuit
+                            .as_ref()
+                            .is_some_and(|h| h.permits_contact(s.now))
+                    {
+                        return;
+                    }
                     if dist(me.at, other.at) < 2.3
                         && clear_line(w, above(me.at, 0.65), above(other.at, 0.65))
                     {
                         actions.push(Action::Strike(id, me));
                         self.strike = Some((s.now, other.at));
                         self.next_attack = s.now + 20;
+                        self.record_contact(s.now);
                     }
                     return;
                 }
@@ -124,7 +134,7 @@ impl Life {
         if !self
             .entities
             .iter()
-            .any(|e| matches!(e.body, Body::Missile { .. }))
+            .any(|e| matches!(e.body, Body::Missile { .. } | Body::Shot { .. }))
         {
             return;
         }
@@ -143,13 +153,12 @@ impl Life {
         let mut hits = Vec::new();
         let mut knots = Vec::new();
         for e in &mut self.entities {
-            let Body::Missile {
-                mut velocity,
-                arrow,
-            } = e.body
-            else {
-                continue;
+            let (mut velocity, arrow, shot) = match e.body {
+                Body::Missile { velocity, arrow } => (velocity, arrow, None),
+                Body::Shot { kind, velocity } => (velocity, false, Some(kind)),
+                _ => continue,
             };
+            let hostile = arrow || shot.is_some();
             let mut flight = self.arrow_flights.remove(&e.id).unwrap_or_else(|| Flight {
                 source: self
                     .apiary
@@ -160,25 +169,31 @@ impl Life {
             });
             // An unconsumed contact means its avatar left before taking
             // its turn. Never replay the shot on a later actor or tick.
-            let lifetime = if arrow { 1200 } else { 100 };
+            let lifetime = if hostile { 1200 } else { 100 };
             if e.age > lifetime
                 || e.health == 0
                 || flight.pending.is_some()
+                || (shot.is_some() && flight.source.is_none())
                 || velocity.iter().any(|d| !d.is_finite() || d.abs() > 8.)
             {
                 e.health = 0;
                 continue;
             }
             if !active(e.at, players) {
-                if arrow {
+                if hostile {
                     self.arrow_flights.insert(e.id, flight);
                 }
                 continue;
             }
             let start = e.at;
+            let shot_step = shot.map(|kind| {
+                let (segment, next) = kind.step(velocity, at(w, cell(start)).is_water());
+                velocity = segment;
+                (kind, next)
+            });
             let wall = arrows::contact(w, start, velocity);
             let mut sweep = Sweep::new(start, velocity, e.age, wall.as_ref());
-            if arrow {
+            if hostile {
                 for p in players
                     .iter()
                     .filter(|p| p.active && p.vulnerable && flight.deflected != Some(p.owner))
@@ -195,7 +210,7 @@ impl Life {
                 }
             }
             for &(m, lid) in &bodies {
-                if arrow {
+                if hostile {
                     if flight.source.is_some_and(|(id, _)| id == m.id) {
                         continue;
                     }
@@ -222,12 +237,15 @@ impl Life {
             }
             match sweep.hit {
                 Some(BodyHit::Player(owner)) => {
+                    if let Some(kind) = shot {
+                        e.body = Body::Shot { kind, velocity };
+                    }
                     flight.ready = true;
                     flight.pending = Some((self.time, owner));
                     self.arrow_flights.insert(e.id, flight);
                 }
                 Some(BodyHit::Creature(id))
-                    if arrow
+                    if (arrow || shot == Some(ShotKind::Trident))
                         && bodies.iter().any(|(m, lid)| {
                             m.id == id && m.kind == Creature::Shulker && lid.is_none()
                         }) =>
@@ -240,18 +258,21 @@ impl Life {
                         .max(0.001);
                     let before = (sweep.fraction() - 0.051 / speed).max(0.);
                     e.at = std::array::from_fn(|i| start[i] + velocity[i] * before);
-                    e.body = Body::Missile {
-                        velocity: arrows::flight::advance(w, e.at, velocity.map(|v| -0.1 * v)),
-                        arrow,
+                    let velocity = arrows::flight::advance(w, e.at, velocity.map(|v| -0.1 * v));
+                    e.body = match shot {
+                        Some(kind) => Body::Shot { kind, velocity },
+                        None => Body::Missile { velocity, arrow },
                     };
                     self.arrow_flights.insert(e.id, flight);
                 }
                 Some(BodyHit::Creature(id)) => {
-                    hits.push((id, arrow, flight, velocity));
+                    hits.push((id, arrow, shot, flight, velocity));
                     e.health = 0;
                 }
                 None if wall.is_some() => {
-                    if arrow && let Some(hit) = wall {
+                    if (arrow || shot == Some(ShotKind::Trident))
+                        && let Some(hit) = wall
+                    {
                         crate::life::village::projectile(
                             &mut self.notes,
                             self.time,
@@ -266,6 +287,14 @@ impl Life {
                     e.health = 0;
                 }
                 None => {
+                    if let Some((kind, next)) = shot_step {
+                        self.arrow_flights.insert(e.id, flight);
+                        e.body = Body::Shot {
+                            kind,
+                            velocity: next,
+                        };
+                        continue;
+                    }
                     if arrow {
                         self.arrow_flights.insert(e.id, flight);
                         velocity = arrows::flight::advance(w, start, velocity);
@@ -279,7 +308,8 @@ impl Life {
         for post in knots {
             self.cut_knot(post);
         }
-        for (id, arrow, flight, velocity) in hits {
+        for (id, arrow, shot, flight, velocity) in hits {
+            let hostile = arrow || shot.is_some();
             let Some(e) = self
                 .entities
                 .iter_mut()
@@ -290,7 +320,7 @@ impl Life {
             let Some(me) = Mob::snapshot(e, &self.environment, night, self.time) else {
                 continue;
             };
-            if !arrow {
+            if !hostile {
                 if me.kind == Creature::Shulker {
                     continue;
                 }
@@ -300,11 +330,13 @@ impl Life {
                     continue;
                 }
             }
-            if arrow && me.kind == Creature::Enderman {
+            if hostile && me.kind == Creature::Enderman {
                 Brain::dodge(&mut self.brains, e, self.time);
                 continue;
             }
-            let amount = if arrow {
+            let amount = if let Some(kind) = shot {
+                kind.damage(velocity)
+            } else if arrow {
                 combat::arrow_damage(velocity, false, 0)
             } else {
                 3
@@ -316,8 +348,8 @@ impl Life {
                 .horses
                 .get_mut(&id)
                 .map_or(raw, |h| h.physical_damage(raw));
-            let damage = self.alchemy.damage(e, e.shell_damage(raw));
-            if arrow && fresh && damage > 0 {
+            let damage = self.alchemy.damage(e, e.physical_damage(raw));
+            if hostile && fresh && damage > 0 {
                 let [x, _, z] = velocity;
                 let scale = 0.4 / x.hypot(z).max(0.001);
                 Brain::hit_motion(
@@ -330,12 +362,12 @@ impl Life {
                 );
             }
             e.health = e.health.saturating_sub(damage);
-            if !arrow || damage == 0 {
+            if !hostile || damage == 0 {
                 continue;
             }
             let point = e.at;
             if e.health == 0 {
-                if me.kind == Creature::Creeper {
+                if arrow && me.kind == Creature::Creeper {
                     let disc = 2256 + (mix(w.seed() ^ self.time ^ id) % 11) as u16;
                     self.drop_stack(point, Stack::one(disc));
                 }
@@ -347,7 +379,7 @@ impl Life {
             if let Some((source, _)) = flight.source {
                 if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);
-                } else if me.archer() || me.kind == Creature::Creeper {
+                } else if me.archer() || me.hunter() || me.kind == Creature::Creeper {
                     let brain = self
                         .brains
                         .entry(id)
@@ -432,8 +464,9 @@ impl Life {
                 }
                 Action::Drop(point, stack) => self.drop_stack(point, stack),
                 Action::BeeSting(bee, target) => self.sting_attacker(w, bee, target),
-                Action::Missile(point, velocity, arrow, shooter) => {
-                    let Some(Body::Creature(kind)) = self
+                Action::Missile(point, velocity, _, shooter)
+                | Action::Shot(point, velocity, _, shooter) => {
+                    let Some(Body::Creature(kind) | Body::Young(kind)) = self
                         .entities
                         .iter()
                         .find(|e| e.id == shooter && e.health > 0)
@@ -441,8 +474,13 @@ impl Life {
                     else {
                         continue;
                     };
-                    self.entity(point, Body::Missile { velocity, arrow }, 1);
-                    if arrow {
+                    let body = match action {
+                        Action::Missile(_, _, arrow, _) => Body::Missile { velocity, arrow },
+                        Action::Shot(_, _, kind, _) => Body::Shot { velocity, kind },
+                        _ => unreachable!(),
+                    };
+                    self.entity(point, body, 1);
+                    if !matches!(body, Body::Missile { arrow: false, .. }) {
                         let id = self.entities.last().unwrap().id;
                         self.arrow_flights.insert(
                             id,

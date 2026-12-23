@@ -100,7 +100,11 @@ impl Brain {
             .release
             .filter(|(tick, _)| matches!(now.checked_sub(*tick), Some(0..=7)));
         let roll = s.draw(w);
-        let refuge = if s.sunny { self.refuge(w, s) } else { None };
+        let refuge = if s.sunny && me.kind != Creature::Parched {
+            self.refuge(w, s)
+        } else {
+            None
+        };
         if let Some(plan) = refuge
             && plan.destination != me.at
         {
@@ -190,11 +194,15 @@ impl Brain {
             *ticks = ticks.saturating_add(1).min(DRAW);
             if *ticks == DRAW && visible && aligned {
                 let target = above(mark.feet, mark.height / 3.);
-                let velocity = launch(start, target, difficulty, roll);
+                let velocity = launch(start, target, difficulty, roll, 0.2);
                 actions.push(Action::Missile(start, velocity, true, me.id));
                 self.release = Some((now, mark.feet));
-                self.next_attack = now + if me.kind == Creature::Bogged { 70 } else { 40 }
-                    - if difficulty == Difficulty::Hard {
+                self.next_attack =
+                    now + if matches!(me.kind, Creature::Bogged | Creature::Parched) {
+                        70
+                    } else {
+                        40
+                    } - if difficulty == Difficulty::Hard {
                         20
                     } else {
                         0
@@ -212,9 +220,15 @@ impl Brain {
     }
 }
 
-fn launch(start: Point, target: Point, difficulty: Difficulty, roll: u64) -> Point {
+pub(super) fn launch(
+    start: Point,
+    target: Point,
+    difficulty: Difficulty,
+    roll: u64,
+    rise: f32,
+) -> Point {
     let mut line: Point = std::array::from_fn(|i| target[i] - start[i]);
-    line[1] += 0.2 * line[0].hypot(line[2]);
+    line[1] += rise * line[0].hypot(line[2]);
     let len = dist(line, [0.; 3]).sqrt().max(0.001);
     let spread = 0.0172275
         * match difficulty {

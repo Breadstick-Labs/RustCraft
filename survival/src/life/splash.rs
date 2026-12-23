@@ -322,15 +322,7 @@ impl Alchemy {
             };
             let before = e.health;
             let cap = vitality_cap(e, kind, owners, mounts);
-            let undead = matches!(
-                kind,
-                Creature::Zombie
-                    | Creature::Skeleton
-                    | Creature::Pigman
-                    | Creature::Husk
-                    | Creature::Stray
-                    | Creature::Bogged
-            );
+            let undead = conditions::undead(kind);
             if live {
                 let killer = self.live_creature(e, kind, cap, undead);
                 if e.health == 0 {
@@ -365,7 +357,7 @@ impl Alchemy {
                             e.health = e.health.saturating_add(instant.into()).min(cap);
                         }
                     }
-                    Effect::Poison | Effect::Regeneration if undead => {}
+                    _ if !conditions::accepts(kind, d.effect) => {}
                     _ => self.absorb(e.id, d, false),
                 }
             }

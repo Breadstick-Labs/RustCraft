@@ -120,9 +120,10 @@ impl Life {
         if damage == 0 {
             return;
         }
-        e.health = e
-            .health
-            .saturating_sub(self.alchemy.damage(e, self.recovery.protect(id, damage)));
+        e.health = e.health.saturating_sub(
+            self.alchemy
+                .damage(e, e.physical_damage(self.recovery.protect(id, damage))),
+        );
         if !matches!(
             target.kind,
             Zombie | Skeleton | Husk | Stray | Bogged | Pigman | Spider | CaveSpider

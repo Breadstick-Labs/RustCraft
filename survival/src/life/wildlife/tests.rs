@@ -82,6 +82,7 @@ mod animals;
 mod archery;
 mod attention;
 mod body_motion;
+mod chase;
 mod cubes;
 mod decisions;
 mod ecology;

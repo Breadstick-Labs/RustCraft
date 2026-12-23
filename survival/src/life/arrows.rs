@@ -22,6 +22,25 @@ pub(super) struct Contact {
     pub(super) support: Cell,
 }
 
+impl ShotKind {
+    /// Thrown ice accelerates before moving. A trident uses the shaft order
+    /// but loses much less momentum than a wooden shaft underwater.
+    pub(super) fn step(self, mut v: Point, in_water: bool) -> (Point, Point) {
+        match self {
+            Self::IceBall => {
+                v[1] -= 0.03;
+                let next = v.map(|x| x * if in_water { 0.8 } else { 0.99 });
+                (next, next)
+            }
+            Self::Trident => {
+                let mut next = v.map(|x| x * 0.99);
+                next[1] -= 0.05;
+                (v, next)
+            }
+        }
+    }
+}
+
 impl Entity {
     /// Studio's empty turntable has no blocks or actors in the flight path.
     /// Advance one unobstructed tick with the live integration order.
@@ -35,6 +54,19 @@ impl Entity {
             self.at = std::array::from_fn(|axis| self.at[axis] + velocity[axis]);
             *velocity = flight::velocity_after_step(*velocity, false);
             self.age = self.age.saturating_add(1);
+        }
+        if let Body::Shot { kind, velocity } = &mut self.body {
+            let (delta, next) = kind.step(*velocity, false);
+            self.at = std::array::from_fn(|axis| self.at[axis] + delta[axis]);
+            *velocity = next;
+            self.age = self.age.saturating_add(1);
+        }
+    }
+
+    pub fn projectile_sample(&self) -> Option<(Point, u32)> {
+        match self.body {
+            Body::Shot { velocity, .. } => Some((velocity, self.age)),
+            _ => self.arrow_sample(),
         }
     }
 
@@ -158,7 +190,7 @@ impl Life {
         if !self.arrow_flights.is_empty() {
             let mut live = std::collections::BTreeSet::new();
             for e in &mut self.entities {
-                if e.arrow_sample().is_none() || e.health == 0 {
+                if e.projectile_sample().is_none() || e.health == 0 {
                     continue;
                 }
                 if self

@@ -96,6 +96,10 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::Missile { arrow, .. } => {
                 (if arrow { "Arrow" } else { "Projectile" }.into(), 0., 0.1)
             }
+            Body::Shot { kind, .. } => match kind {
+                rustcraft_survival::life::ShotKind::IceBall => ("Ice ball".into(), 0., 0.125),
+                rustcraft_survival::life::ShotKind::Trident => ("Trident".into(), 0., 0.25),
+            },
             Body::ShulkerBullet { .. } => ("Shulker bullet".into(), 0., 0.15625),
             Body::Thrown { .. } => ("Thrown item".into(), 0., 0.1),
             Body::FallingBlock { id, .. } => (format!("Falling block {id}"), 0., 0.49),

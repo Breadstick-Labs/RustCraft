@@ -90,15 +90,7 @@ impl Alchemy {
         let (Body::Creature(kind) | Body::Young(kind)) = victim.body else {
             return 0;
         };
-        let undead = matches!(
-            kind,
-            Creature::Zombie
-                | Creature::Pigman
-                | Creature::Skeleton
-                | Creature::Husk
-                | Creature::Stray
-                | Creature::Bogged
-        );
+        let undead = super::conditions::undead(kind);
         for dose in doses(item) {
             match dose.effect {
                 Effect::Healing | Effect::Harming => {

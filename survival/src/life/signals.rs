@@ -171,6 +171,9 @@ impl Life {
                 .get(&e.id)
                 .map_or(0, |brain| brain.squid_ink(self.time));
         }
+        if e.zombie_villager().is_some() {
+            e.kit = self.recovery.patient_kit(e.id, e.kit);
+        }
         let burning = e.health > 0 && self.burning.get(&e.id).is_some_and(|&end| end > self.time);
         let brain = self.brains.get(&e.id);
         let gaze = brain.and_then(|b| b.gaze(self.time));

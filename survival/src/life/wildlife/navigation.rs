@@ -181,12 +181,19 @@ impl Navigation {
         // Keep the full curve with ordinary speed effects on a ridden pig.
         let cap = if s.ridden && me.kind == Creature::Pig {
             0.37
+        } else if me.kind == Creature::Enderman {
+            0.46
+        } else if me.hunter() && me.young {
+            0.3
         } else {
             0.25
         };
         let stride = (plan.speed * speed).min(cap);
         let current = at(w, cell(e.at));
         if me.kind.fish()
+            || me.kind == Creature::Drowned
+                && water(current)
+                && water(at(w, cell(plan.destination)))
             || me.kind == Creature::HappyGhast
             || me.kind == Creature::Frog && me.young
             || me.kind == Creature::Turtle && plan.goal == Goal::Swim
@@ -227,6 +234,18 @@ impl Navigation {
                 ground = Some(ground.unwrap_or(f32::NEG_INFINITY).max(floor.min(e.at[1])));
             }
         }
+        if matches!(me.kind, Creature::Spider | Creature::CaveSpider)
+            && plan.goal == Goal::Pursue
+            && ground.is_some()
+            && self.vertical <= 0.
+            && s.now >= self.jump_at
+            && stride > 0.
+            && (4.0..=16.0).contains(&dist(me.at, plan.destination))
+            && s.draw(w).is_multiple_of(3)
+        {
+            self.vertical = traction * 0.283;
+            self.jump_at = s.now + 20;
+        }
         if cube && ground.is_some() && self.vertical <= 0. && s.now >= self.jump_at && stride > 0. {
             let fiery = me.kind == Creature::MagmaCube;
             self.vertical = traction * if fiery { 0.32 } else { 0.24 };
@@ -258,6 +277,11 @@ impl Navigation {
         } else {
             let fall = if at(w, cell(e.at)) == Block::PowderSnow {
                 0.075
+            } else if matches!(me.kind, Creature::Spider | Creature::CaveSpider)
+                && e.at[1] > plan.destination[1] + 1.3
+            {
+                // Clingers ease down a tall drop. Ordinary leaps retain their arc.
+                0.15
             } else if me.kind == Creature::Chicken {
                 0.09
             } else {
@@ -436,7 +460,7 @@ fn walk_step(w: &mut World, me: Mob, start: Point, next: Point, jumping: bool) -
     // Climbers can carry their center across the lip once their front feet
     // reach the top. Cubes need room to clear their own jump arc.
     let down = match me.kind {
-        Creature::Spider | Creature::CaveSpider => 3.25,
+        Creature::Spider | Creature::CaveSpider => 4.25,
         _ if jumping => 2.5,
         _ => 1.25,
     };

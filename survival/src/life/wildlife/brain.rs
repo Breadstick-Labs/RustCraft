@@ -104,6 +104,10 @@ pub(in crate::life) struct Brain {
     pub(super) last_seen: Option<(Point, u64)>,
     pub(super) next_attack: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pursuit: Option<Box<hostile::Pursuit>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) stare: Option<(u64, u64, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bow: Option<Box<hostile::Bow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) attention: Option<Box<attention::Attention>>,
@@ -151,10 +155,23 @@ pub(in crate::life) struct Brain {
 
 impl Brain {
     pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
-        if let Some((tick, target)) = self.release.or(self.strike)
+        if let Some((tick, target)) = self
+            .strike
+            .into_iter()
+            .chain(self.release)
+            .max_by_key(|p| p.0)
             && let Some(age @ 0..=7) = now.checked_sub(tick)
         {
             return Some((MobSignal::Strike(age as u8), target));
+        }
+        if let Some(h) = &self.pursuit {
+            return h.signal(now);
+        }
+        if let Some((_, _, updated)) = self.stare
+            && updated == now
+            && let Some((point, _)) = self.last_seen
+        {
+            return Some((MobSignal::Rest, point));
         }
         if let Some(bow) = &self.bow {
             return bow.signal(now);
@@ -220,8 +237,10 @@ impl Brain {
             strike: None,
             release: None,
             bow: None,
+            pursuit: None,
+            stare: None,
             attention: None,
-            next_attack: if me.archer() {
+            next_attack: if me.archer() || me.hunter() {
                 now
             } else {
                 now + 5 + mix(me.id) % 12
@@ -265,6 +284,7 @@ impl Brain {
             self.next_thought = s.now;
         }
         if s.me.archer()
+            || s.me.hunter()
             || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
@@ -306,9 +326,15 @@ impl Brain {
                 Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
-                Skeleton | Stray | Bogged => self.archery(w, s, difficulty, actions),
-                Zombie | Husk | Breeze | Spider | CaveSpider | Silverfish | Slime | Enderman
-                | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
+                Skeleton | Stray | Bogged | Parched if e.weapon() == Weapon::Bow => {
+                    self.pursuit = None;
+                    self.archery(w, s, difficulty, actions)
+                }
+                Skeleton | Stray | Bogged | Parched | Zombie | Husk | Frostbite | Drowned
+                | Pigman | Enderman | Endermite | Spider | CaveSpider => {
+                    self.hunt(w, s, e.weapon(), difficulty, actions)
+                }
+                Breeze | Silverfish | Slime | MagmaCube | Blaze | Ghast => self.monster(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
                 Axolotl | Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
@@ -318,10 +344,9 @@ impl Brain {
                 CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
                     self.roam(w, s, 0.055, 12.)
                 }
-                Creaking | Drowned | ElderGuardian | Endermite | Evoker | Frostbite | Guardian
-                | Hoglin | Illusioner | Parched | Phantom | Piglin | PiglinBrute | Pillager
-                | Ravager | Vex | Vindicator | Warden | Witch | Wither | WitherSkeleton
-                | Zoglin => self.monster(w, s),
+                Creaking | ElderGuardian | Evoker | Guardian | Hoglin | Illusioner | Phantom
+                | Piglin | PiglinBrute | Pillager | Ravager | Vex | Vindicator | Warden | Witch
+                | Wither | WitherSkeleton | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -448,20 +473,19 @@ impl Brain {
         {
             return;
         }
-        let damage = match self.kind {
-            Creature::Slime if matches!(e.body, Body::Young(_)) => return,
-            Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
-            Creature::CaveSpider => 2,
-            Creature::Zombie
-            | Creature::Spider
-            | Creature::Pigman
-            | Creature::Blaze
-            | Creature::MagmaCube
-            | Creature::Wolf
-            | Creature::Slime
-            | Creature::Silverfish => 3,
-            Creature::Enderman => 5,
-            _ => return,
+        let damage = if self.pursuit.is_some() {
+            arrows::flight::scaled(self.hit_strength(e), combat.2)
+        } else {
+            match self.kind {
+                Creature::Slime if matches!(e.body, Body::Young(_)) => return,
+                Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
+                Creature::Blaze
+                | Creature::MagmaCube
+                | Creature::Wolf
+                | Creature::Slime
+                | Creature::Silverfish => 3,
+                _ => return,
+            }
         };
         let health = actor.vitals.health;
         let damage = combat.1.attack(combat.0, e.id, damage);
@@ -469,15 +493,18 @@ impl Brain {
         if !actor.guard_hit(now, incoming, damage) {
             actor.hurt(damage, 0, true);
         }
-        if self.kind == Creature::CaveSpider && actor.vitals.health < health {
-            actor.poison = actor.poison.max(match combat.2 {
-                Difficulty::Hard => 300,
-                Difficulty::Normal => 140,
-                _ => 0,
-            });
-        }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
+        self.record_contact(now);
+        if actor.vitals.health < health
+            && let Some(dose) = self.melee_dose(e.weapon(), combat.2)
+        {
+            if self.kind == Creature::CaveSpider {
+                actor.poison = actor.poison.max(dose.ticks);
+            } else {
+                actor.apply(dose);
+            }
+        }
     }
 }
 
@@ -534,7 +561,12 @@ impl Life {
             Creature::Spider
             | Creature::CaveSpider
             | Creature::Zombie
+            | Creature::Husk
+            | Creature::Frostbite
+            | Creature::Drowned
+            | Creature::Endermite
             | Creature::Skeleton
+            | Creature::Parched
             | Creature::Bogged
             | Creature::Stray => (0., 300),
             Creature::Squid | Creature::GlowSquid => (0., 40),

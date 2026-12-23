@@ -1,8 +1,10 @@
 //! Target selection, pursuit, ranged tactics and conditional aggression.
 use super::*;
 mod archery;
+mod chase;
 pub(super) use archery::Bow;
 use brain::{Alarm, Focus};
+pub(super) use chase::Pursuit;
 use std::collections::BTreeMap;
 use terrain::{exposed, landing, water};
 
@@ -10,29 +12,6 @@ impl Brain {
     pub(super) fn monster(&mut self, w: &mut World, s: &Senses) -> Plan {
         use Creature::*;
         let me = s.me;
-        match me.kind {
-            Pigman | Enderman if self.alarm.is_some() || me.threat => {
-                return self.retaliate(w, s, if me.kind == Enderman { 0.15 } else { 0.112 });
-            }
-            Pigman => {
-                if let Some(egg) = s.work {
-                    return Plan::go(Goal::Forage, egg, 0.078).within(0.1);
-                }
-                return self
-                    .group(s, 5.)
-                    .unwrap_or_else(|| self.roam(w, s, 0.058, 14.));
-            }
-            Enderman => return self.roam(w, s, 0.06, 14.),
-            Spider | CaveSpider | Zombie if self.alarm.is_some() => {
-                return self.retaliate(w, s, 0.115);
-            }
-            Spider | CaveSpider if !me.threat => {
-                return self
-                    .shelter(w, s)
-                    .unwrap_or_else(|| self.roam(w, s, 0.04, 9.));
-            }
-            _ => {}
-        }
         let range = match me.kind {
             Ghast | Blaze => 32.,
             Silverfish => 9.,
@@ -49,12 +28,6 @@ impl Brain {
                 && (matches!(self.plan.focus,Some(Focus::Player(id)) if id==p.owner)
                     || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
         });
-        if me.kind == Zombie
-            && player.is_none()
-            && let Some(villager) = s.visible_kind(w, 14., Villager)
-        {
-            return herd::chase(villager, 0.078);
-        }
         let Some(player) = player else {
             if let Some((point, until)) = self.last_seen
                 && until > s.now
@@ -67,12 +40,7 @@ impl Brain {
             if let Some(alarm) = self.alarm {
                 return Plan::go(Goal::Investigate, alarm.origin, 0.095).within(1.);
             }
-            if matches!(me.kind, Zombie | Husk)
-                && let Some(egg) = s.work
-            {
-                return Plan::go(Goal::Forage, egg, 0.078).within(0.1);
-            }
-            if matches!(me.kind, Silverfish | Zombie)
+            if matches!(me.kind, Silverfish)
                 && let Some(group) = self.group(s, 5.)
             {
                 return group;
@@ -86,8 +54,6 @@ impl Brain {
             Blaze => skirmish(s, player.feet, 5., 10., 0.091, 2.6),
             _ => {
                 let (speed, stop) = match me.kind {
-                    Spider => (0.115, 0.8),
-                    CaveSpider => (0.134, 0.7),
                     Silverfish => (0.109, 0.6),
                     Slime => (0.121, 0.7),
                     MagmaCube => (0.142, 0.8),
@@ -95,9 +61,7 @@ impl Brain {
                 };
                 // Nearby pursuers fan out around their quarry instead of all
                 // converging on one point. Leave room for melee reach.
-                if matches!(me.kind, Zombie | Silverfish | Spider | CaveSpider)
-                    && s.closest(3., |m| m.kind == me.kind).is_some()
-                {
+                if matches!(me.kind, Silverfish) && s.closest(3., |m| m.kind == me.kind).is_some() {
                     let angle = (mix(me.id) % 360) as f32 * std::f32::consts::PI / 180.;
                     let [x, y, z] = player.feet;
                     let flank = [x + angle.cos() * 0.8, y, z + angle.sin() * 0.8];
@@ -193,34 +157,6 @@ impl Brain {
         self.roam(w, s, 0.065, 12.)
     }
 
-    pub(super) fn watch_gaze(&mut self, w: &mut World, s: &Senses, angry: &mut BTreeMap<u64, u64>) {
-        let head = above(s.me.at, 2.5);
-        for player in s
-            .players
-            .iter()
-            .filter(|p| p.vulnerable && p.helmet != 4256)
-        {
-            let len = dist(player.eye, head).sqrt();
-            if !(0.1..(24. * player.visibility).max(2.)).contains(&len) {
-                continue;
-            }
-            let dot = (0..3)
-                .map(|i| (head[i] - player.eye[i]) * player.gaze[i])
-                .sum::<f32>();
-            if dot > len * 0.998 && clear_line(w, player.eye, head) {
-                let until = s.now + 800;
-                self.alarm = Some(Alarm {
-                    owner: player.owner,
-                    origin: player.feet,
-                    until,
-                });
-                angry.insert(s.me.id, until);
-                self.next_thought = s.now;
-                break;
-            }
-        }
-    }
-
     pub(super) fn relocate(&mut self, w: &mut World, s: &Senses) -> Option<Point> {
         if s.now < self.next_blink {
             return None;
@@ -236,12 +172,13 @@ impl Brain {
             }
             Creature::Enderman => {
                 let wet = water(at(w, cell(me.at)));
-                let pursuing =
-                    self.plan.goal == Goal::Pursue && dist(me.at, self.plan.destination) > 8. * 8.;
+                let pursuing = self.pursuit.as_ref().is_some_and(|h| h.blink(s.now, me.at));
                 if !std::mem::take(&mut self.evade)
                     && !wet
                     && !pursuing
-                    && !s.now.wrapping_add(me.id).is_multiple_of(240)
+                    && (self.pursuit.is_some()
+                        || self.stare.is_some()
+                        || !s.now.wrapping_add(me.id).is_multiple_of(240))
                 {
                     return None;
                 }
@@ -263,6 +200,7 @@ impl Brain {
             let x = (around[0] + dx * radius).floor() + 0.5;
             let z = (around[2] + dz * radius).floor() + 0.5;
             if let Some(dest) = landing(w, me, [x, around[1], z], 3., 2.)
+                && (self.kind != Creature::Enderman || !water(at(w, cell(dest))))
                 && s.players.iter().all(|p| dist(dest, p.feet) > 1.)
                 && s.neighbors().all(|m| dist(dest, m.at) > 0.75)
                 && (self.kind != Creature::Wolf

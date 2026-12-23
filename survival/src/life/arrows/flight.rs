@@ -52,6 +52,7 @@ impl Flight {
     pub fn coating(self) -> Option<Dose> {
         let (effect, ticks) = match self.source?.1 {
             Creature::Stray => (Effect::Slowness, 600),
+            Creature::Parched => (Effect::Weakness, 600),
             Creature::Bogged => (Effect::Poison, 100),
             _ => return None,
         };
@@ -138,7 +139,19 @@ impl Sweep {
 }
 
 pub(in crate::life) fn damage(v: Point, difficulty: Difficulty) -> u8 {
-    let normal = combat::arrow_damage(v, false, 0);
+    scaled(combat::arrow_damage(v, false, 0), difficulty)
+}
+
+impl ShotKind {
+    pub(in crate::life) fn damage(self, v: Point) -> u8 {
+        match self {
+            Self::IceBall => (dist(v, [0.; 3]).sqrt() * 1.3).ceil() as u8,
+            Self::Trident => 8,
+        }
+    }
+}
+
+pub(in crate::life) fn scaled(normal: u8, difficulty: Difficulty) -> u8 {
     match difficulty {
         Difficulty::Easy => normal.min(normal / 2 + 1),
         Difficulty::Hard => normal.saturating_add(normal / 2),

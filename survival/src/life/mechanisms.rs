@@ -726,7 +726,7 @@ impl Life {
             let alive = entity.health > 0;
             entity.health = entity
                 .health
-                .saturating_sub(self.alchemy.damage(entity, entity.shell_damage(damage)));
+                .saturating_sub(self.alchemy.damage(entity, entity.physical_damage(damage)));
             // Select one newly killed victim per charged creeper. Rank by ID
             // and blast seed so entity iteration order cannot bias the drop.
             if let Some(source) = charged_creeper
@@ -1220,7 +1220,7 @@ impl Life {
                             .horses
                             .get_mut(&e.id)
                             .map_or(damage, |h| h.physical_damage(damage));
-                        let damage = self.alchemy.damage(e, e.shell_damage(damage));
+                        let damage = self.alchemy.damage(e, e.physical_damage(damage));
                         if damage > 0
                             && let Some(contact) = ice_hit
                         {

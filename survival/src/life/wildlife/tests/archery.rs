@@ -21,6 +21,8 @@ fn draw_and_recovery_survive_reload_and_follow_difficulty() {
         (Stray, Difficulty::Normal, 60),
         (Bogged, Difficulty::Normal, 90),
         (Bogged, Difficulty::Hard, 70),
+        (Parched, Difficulty::Normal, 90),
+        (Parched, Difficulty::Hard, 70),
     ] {
         let (mut l, mut w) = arena();
         l.rules.difficulty = difficulty;
@@ -223,7 +225,7 @@ fn turned_shaft_does_not_hit_the_guard_again_or_apply_poison_after_reload() {
 
 #[test]
 fn raised_shield_stops_the_first_normal_shot_at_ten_blocks_exactly_once() {
-    for kind in [Skeleton, Stray, Bogged] {
+    for kind in [Skeleton, Stray, Bogged, Parched] {
         let mut l = Life::default();
         l.rules.spawn_animals = false;
         l.rules.spawn_monsters = false;
@@ -268,6 +270,7 @@ fn raised_shield_stops_the_first_normal_shot_at_ten_blocks_exactly_once() {
             l.tick_avatar(&mut w, &mut a, &mut p, false);
             assert_eq!(a.vitals.health, 20, "{kind:?} tick {tick}");
             assert_eq!(a.gear.active(Effect::Slowness), None);
+            assert_eq!(a.gear.active(Effect::Weakness), None);
             assert_eq!(a.gear.active(Effect::Poison), None);
             assert_eq!(
                 a.pack.items.belt[0].unwrap().meta,
@@ -615,4 +618,24 @@ fn follow_through_survives_a_lost_target_even_when_the_release_frame_is_skipped(
             assert!(!released(&l));
         }
     }
+}
+
+#[test]
+fn parched_arrows_weaken_a_wounded_target_but_never_a_shield() {
+    let (mut l, mut w) = arena();
+    let (mut a, mut p) = player(8, 0);
+    fast_arrow(&mut l, Parched);
+    reload(&mut l);
+    l.tick_players(&mut w, [(&a, &p)]);
+    l.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert!(a.vitals.health < 20);
+    assert_eq!(
+        a.gear
+            .effects
+            .iter()
+            .find(|d| d.effect == Effect::Weakness)
+            .unwrap()
+            .ticks,
+        600
+    );
 }

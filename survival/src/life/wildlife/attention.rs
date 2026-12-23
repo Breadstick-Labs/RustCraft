@@ -22,13 +22,17 @@ fn visible(w: &mut World, me: Mob, eye: Point) -> bool {
     terrain::archer_sight(w, above(me.at, me.eye_height()), eye)
 }
 
-fn nearest(s: &Senses, range: f32, mut eligible: impl FnMut(Observer) -> bool) -> Option<Observer> {
+pub(super) fn nearest(
+    s: &Senses,
+    range: f32,
+    mut eligible: impl FnMut(Observer) -> bool,
+) -> Option<Observer> {
     let me = s.me;
     s.players
         .iter()
         .copied()
         .filter(|p| {
-            let disguise = if me.kind.head_item() == Some(p.helmet) {
+            let disguise = if !me.infected && me.kind.head_item() == Some(p.helmet) {
                 0.5
             } else {
                 1.
@@ -218,7 +222,7 @@ pub(super) struct Mark {
 }
 
 impl Mark {
-    fn player(p: Observer) -> Self {
+    pub(super) fn player(p: Observer) -> Self {
         Self {
             focus: Focus::Player(p.owner),
             feet: p.feet,
@@ -235,11 +239,14 @@ impl Mark {
         }
     }
     pub(super) fn find(s: &Senses, focus: Focus) -> Option<Self> {
+        Self::within(s, focus, REACH)
+    }
+    pub(super) fn within(s: &Senses, focus: Focus, range: f32) -> Option<Self> {
         match focus {
             Focus::Player(owner) => s.player(owner).filter(|p| p.vulnerable).map(Self::player),
             Focus::Creature(id) => s.neighbors().find(|m| m.id == id).map(Self::creature),
         }
-        .filter(|m| dist(s.me.at, m.feet) <= REACH * REACH)
+        .filter(|m| dist(s.me.at, m.feet) <= range * range)
     }
     pub(super) fn visible(self, w: &mut World, me: Mob) -> bool {
         visible(w, me, self.eye)

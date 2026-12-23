@@ -426,6 +426,17 @@ pub enum Body {
     ShulkerBullet {
         velocity: Point,
     },
+    /// The shooter and the pending impact stay on the authority.
+    Shot {
+        kind: ShotKind,
+        velocity: Point,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ShotKind {
+    IceBall,
+    Trident,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -1063,7 +1074,7 @@ impl Life {
             .entities
             .iter()
             .filter(move |e| {
-                e.arrow_sample().is_none()
+                e.projectile_sample().is_none()
                     || (e.health > 0
                         && !self
                             .arrow_flights
@@ -1122,6 +1133,7 @@ impl Life {
             Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
             Body::Missile { velocity, .. }
             | Body::Thrown { velocity, .. }
+            | Body::Shot { velocity, .. }
             | Body::ShulkerBullet { velocity }
                 if velocity != [0.; 3] =>
             {
@@ -1702,7 +1714,7 @@ impl Life {
                 }
                 continue;
             }
-            if let Some((velocity, _)) = e.arrow_sample() {
+            if let Some((velocity, _)) = e.projectile_sample() {
                 let Some(flight) = self.arrow_flights.get_mut(&e.id) else {
                     continue;
                 };
@@ -1719,6 +1731,9 @@ impl Life {
                     continue;
                 };
                 let damage = match e.body {
+                    Body::Shot { kind, .. } => {
+                        arrows::flight::scaled(kind.damage(velocity), self.rules.difficulty)
+                    }
                     Body::Thrown { .. } => combat::arrow_damage(
                         velocity,
                         self.drawn_arrows.get(&e.id).is_some_and(|d| d.0),
@@ -1727,8 +1742,22 @@ impl Life {
                     _ => arrows::flight::damage(velocity, self.rules.difficulty),
                 };
                 if a.guard_hit(self.time, velocity, damage) {
+                    if matches!(
+                        e.body,
+                        Body::Shot {
+                            kind: ShotKind::IceBall,
+                            ..
+                        }
+                    ) {
+                        self.arrow_flights.remove(&e.id);
+                        e.health = 0;
+                        continue;
+                    }
                     flight.deflected = Some(a.owner);
                     if let Body::Missile {
+                        velocity: outgoing, ..
+                    }
+                    | Body::Shot {
                         velocity: outgoing, ..
                     }
                     | Body::Thrown {
@@ -1751,7 +1780,10 @@ impl Life {
                             attacker = Some(source);
                         }
                     }
-                    a.vitals.fatal(FatalHit::Arrow);
+                    a.vitals.fatal(match (e.body, flight.source) {
+                        (Body::Shot { .. }, Some((_, kind))) => FatalHit::Mob(kind),
+                        _ => FatalHit::Arrow,
+                    });
                 }
                 self.arrow_flights.remove(&e.id);
                 self.apiary.shooters.remove(&e.id);
@@ -1769,8 +1801,8 @@ impl Life {
             } else if matches!(e.body, Body::Creature(Creature::Pufferfish)) {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
             } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
-                && dist(feet, e.at) <= 2.3
                 && let Some(brain) = self.brains.get_mut(&e.id)
+                && brain.contact_range(e, feet, self.time)
             {
                 brain.contact(
                     w,
@@ -1900,7 +1932,7 @@ impl Life {
             damage = h.physical_damage(damage);
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
         }
-        let damage = self.alchemy.damage(e, e.shell_damage(damage));
+        let damage = self.alchemy.damage(e, e.physical_damage(damage));
         if e.glow_squid() && damage > 0 {
             e.squirt();
         }

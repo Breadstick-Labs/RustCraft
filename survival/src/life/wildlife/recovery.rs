@@ -139,6 +139,19 @@ impl Life {
     }
 
     pub(super) fn creature_strike(&mut self, w: &World, id: u64, source: Mob) {
+        let mut base = if source.hunter() {
+            source.kind.species().hit
+        } else {
+            2
+        };
+        let mut dose = None;
+        if (source.hunter() || source.archer())
+            && let Some(brain) = self.brains.get(&source.id)
+            && let Some(attacker) = self.entities.iter().find(|e| e.id == source.id)
+        {
+            base = brain.hit_strength(attacker);
+            dose = brain.melee_dose(attacker.weapon(), self.rules.difficulty);
+        }
         let Some(e) = self
             .entities
             .iter_mut()
@@ -146,18 +159,27 @@ impl Life {
         else {
             return;
         };
-        let bite = source.kind == Creature::Zombie;
+        let undead = matches!(
+            source.kind,
+            Creature::Zombie | Creature::Frostbite | Creature::Husk | Creature::Drowned
+        );
+        let bite = undead && e.villager().is_some();
         // A second attacker may already have converted this target.
-        if bite && e.villager().is_none() {
+        if undead && e.zombie_villager().is_some() {
             return;
         }
-        let damage = self
-            .recovery
-            .attack(&self.alchemy, source.id, if bite { 3 } else { 2 });
+        let damage = self.recovery.attack(&self.alchemy, source.id, base);
         let damage = self
             .alchemy
-            .damage(e, e.shell_damage(self.recovery.protect(id, damage)));
+            .damage(e, e.physical_damage(self.recovery.protect(id, damage)));
         e.health = e.health.saturating_sub(damage);
+        if damage > 0
+            && e.health > 0
+            && let Some(dose) = dose
+            && let Body::Creature(kind) | Body::Young(kind) = e.body
+        {
+            self.alchemy.apply_coating(id, kind, dose);
+        }
         if damage > 0 && e.health > 0 && e.bee() {
             let point = e.at;
             self.alarmed_by_mob(point, source.id);
