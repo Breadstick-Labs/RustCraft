@@ -1,9 +1,6 @@
-//! Real signed clients across station-capable and historical handshakes.
+//! Signed clients use the same cutter with private inputs and inventories.
 use super::*;
-use crate::{
-    CUTTER_PROTOCOL, EQUESTRIAN_PROTOCOL, SHAPE_PROTOCOL,
-    agent::{Action, Verb},
-};
+use crate::agent::{Action, Verb};
 use rustcraft_survival::stonecutting::{Cut, Target as Destination};
 
 const SITE: [i32; 3] = [130, 72, 92];
@@ -32,21 +29,6 @@ fn choose(input: Stack, result: Stack) -> Input {
         target: Destination::Cursor,
     }))
 }
-async fn exchange_cutter(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    let frame =
-        browser::exchange_version(web, Request { input, chat: None }, CUTTER_PROTOCOL).await?;
-    assert_eq!(
-        frame.explorer.item_set,
-        rustcraft_survival::ItemSet::Cutters
-    );
-    Ok(frame)
-}
-async fn horse(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    let frame =
-        browser::exchange_version(web, Request { input, chat: None }, EQUESTRIAN_PROTOCOL).await?;
-    assert_eq!(frame.explorer.item_set, rustcraft_survival::ItemSet::Horses);
-    Ok(frame)
-}
 #[track_caller]
 fn restored(frame: &Frame, stone: u8, slabs: u8) {
     let a = &frame.explorer;
@@ -67,8 +49,7 @@ fn restored(frame: &Frame, stone: u8, slabs: u8) {
 }
 
 #[tokio::test]
-async fn the_village_saw_requires_new_terrain_and_preserves_each_clients_private_work() -> Result<()>
-{
+async fn the_village_saw_preserves_each_clients_private_work_across_restart() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let host = start(
@@ -77,21 +58,7 @@ async fn the_village_saw_requires_new_terrain_and_preserves_each_clients_private
         Mode::Survival,
     )
     .await?;
-    assert_eq!(
-        crate::previous_protocol(CUTTER_PROTOCOL),
-        Some(EQUESTRIAN_PROTOCOL)
-    );
-    assert_eq!(
-        crate::previous_protocol(EQUESTRIAN_PROTOCOL),
-        Some(SHAPE_PROTOCOL)
-    );
-    for old in [EMERALD_PROTOCOL, SHAPE_PROTOCOL, EQUESTRIAN_PROTOCOL] {
-        let (_, welcome) = join(&host, old).await?;
-        assert!(!welcome.protocol_rejected());
-        assert!(matches!(welcome,Welcome::Rejected(s) if s.contains("stonecutter")));
-    }
-    assert!(host.player_names().await.is_empty());
-    let (mut web, welcome) = join(&host, CUTTER_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(a) if a.generator==Generator::MasonVillages));
     let (mut client, arrival) =
         Client::connect(Target::direct(host.address, String::new()), "Mason", root).await?;
@@ -121,15 +88,9 @@ async fn the_village_saw_requires_new_terrain_and_preserves_each_clients_private
     .await;
     let open = Station::Stonecutter(SITE);
     assert_eq!(client.exchange(visit(true)).await?.explorer.station, open);
-    assert_eq!(
-        exchange_cutter(&mut web, visit(false))
-            .await?
-            .explorer
-            .station,
-        open
-    );
+    assert_eq!(reply(&mut web, visit(false)).await?.explorer.station, open);
     let insert = command(Command::QuickMove(Slot::Belt(0)));
-    let guest = exchange_cutter(&mut web, insert).await?;
+    let guest = reply(&mut web, insert).await?;
     let native = client.exchange(insert).await?;
     for frame in [&native, &guest] {
         assert!(!frame.horses.animals.is_empty());
@@ -152,14 +113,10 @@ async fn the_village_saw_requires_new_terrain_and_preserves_each_clients_private
         assert_eq!(frame.explorer.pack.grid.slots[0], Some(stack(1, 4)));
         assert_eq!(frame.explorer.pack.cursor, Some(pairs));
     }
-    let guest = exchange_cutter(&mut web, choose(stack(1, 7), pairs)).await?;
+    let guest = reply(&mut web, choose(stack(1, 7), pairs)).await?;
     assert_eq!(guest.explorer.pack.grid.slots[0], Some(stack(1, 6)));
     assert_eq!(guest.explorer.pack.cursor, Some(pairs));
-    restored(
-        &exchange_cutter(&mut web, command(Command::Close)).await?,
-        6,
-        2,
-    );
+    restored(&reply(&mut web, command(Command::Close)).await?, 6, 2);
     // Leave QUIC mid-cut with material in both cursor and cutter input.
     drop((client, web));
     host.shutdown().await?;
@@ -170,9 +127,9 @@ async fn the_village_saw_requires_new_terrain_and_preserves_each_clients_private
     let after = client.exchange(Input::default()).await?;
     assert!(!after.horses.animals.is_empty());
     restored(&after, 4, 2);
-    let (mut web, welcome) = join(&host, CUTTER_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
-    restored(&exchange_cutter(&mut web, Input::default()).await?, 6, 2);
+    restored(&reply(&mut web, Input::default()).await?, 6, 2);
     host.with_realm(|r| {
         r.explorers
             .get_mut(&web_id)
@@ -186,11 +143,9 @@ async fn the_village_saw_requires_new_terrain_and_preserves_each_clients_private
     drop((client, web));
     host.shutdown().await?;
     let host = start(root, None, Mode::Survival).await?;
-    let (_, deny) = join(&host, EQUESTRIAN_PROTOCOL).await?;
-    assert!(matches!(deny,Welcome::Rejected(s) if s.contains("stonecutter")));
-    let (mut web, welcome) = join(&host, CUTTER_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome,Welcome::Ready(a) if a.generator==Generator::Nether));
-    restored(&exchange_cutter(&mut web, Input::default()).await?, 6, 2);
+    restored(&reply(&mut web, Input::default()).await?, 6, 2);
     drop(web);
     host.shutdown().await
 }
@@ -268,12 +223,11 @@ async fn text_player_chooses_a_quantity_from_authoritative_slots() -> Result<()>
 }
 
 #[tokio::test]
-async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters_or_new_stacks()
--> Result<()> {
+async fn stonecutters_on_older_terrain_can_be_used_shared_and_crafted() -> Result<()> {
     use crate::client::Target;
     use Block::*;
     use Command::*;
-    use Slot::{Bag, Belt, CraftResult};
+    use Slot::{Belt, CraftResult};
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let mut w = World::with_generator(42, Generator::EmeraldHighlands);
@@ -304,29 +258,12 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
     w.set(7, 115, 0, WhiteWoolSlab.slab().unwrap().double);
     let id = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
     let host = start(root, Some(w), Mode::Creative).await?;
-    let (mut prior, joined) = Client::connect_version(
-        Target::direct(host.address, String::new()),
-        &root.join("prior"),
-        EQUESTRIAN_PROTOCOL,
-    )
-    .await?;
+    let (mut web, joined) = join(&host, PROTOCOL).await?;
     assert!(matches!(joined, Welcome::Ready(_)));
-    for _ in 0..2 {
-        let frame = prior.exchange(Input::default()).await?;
-        assert_eq!(frame.explorer.item_set, rustcraft_survival::ItemSet::Horses);
-    }
-    drop(prior);
-    let (mut old, joined) = join(&host, EQUESTRIAN_PROTOCOL).await?;
-    assert!(matches!(joined, Welcome::Ready(_)));
-    let (mut new, _) =
+    let (mut native, _) =
         Client::connect(Target::direct(host.address, String::new()), "Maker", root).await?;
     let cutter = Stack::one(149);
-    let index = creative::PALETTE
-        .iter()
-        .position(|&s| s == (149, 0))
-        .unwrap() as u16;
     host.with_realm(|r| {
-        assert!(r.give(id, cutter).is_err());
         for (&key, peer) in &mut r.online {
             peer.relocate([if key == id { 0.5 } else { 7.5 }, 115., 3.5]);
         }
@@ -334,15 +271,14 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
             .get_mut(&Dimension::Overworld)
             .unwrap()
             .life
-            .drop_stack([0.5, 115., 3.5], cutter);
+            .drop_stack([2.5, 115., 3.5], cutter);
     })
     .await;
     host.console("give Maker 149 1").await?;
-    let original = new.exchange(Input::default()).await?;
-    let note = new.exchange(command(Use)).await?;
+    let original = native.exchange(Input::default()).await?;
+    let note = native.exchange(command(Use)).await?;
     assert_eq!(note.notes.last().unwrap().instrument, Instrument::Guitar);
-    let f = horse(&mut old, Input::default()).await?;
-    assert!(f.chat.iter().any(|s| s.contains("read-only beds")));
+    let f = reply(&mut web, Input::default()).await?;
     assert_eq!(f.peers[0].held, Some(cutter));
     assert!(
         f.entities
@@ -356,82 +292,46 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
     );
     for (x, b) in saws.into_iter().enumerate() {
         let pos = [x as i32, 116, 0];
-        assert_eq!(patch(&f, pos), Some(Bed.state_id()));
+        assert_eq!(patch(&f, pos), Some(b.state_id()));
         assert_eq!(patch(&original, pos), Some(b.state_id()));
     }
-    for cmd in [Use, RepeatUse, PickBlock, Attack] {
-        let f = horse(
-            &mut old,
-            Input {
-                pitch: -0.1,
-                ..command(cmd)
-            },
-        )
-        .await?;
-        assert_eq!(f.explorer.station, Station::Closed);
-        assert!(f.chat.is_empty());
-        assert!(f.explorer.pack.cursor.is_none());
-        assert_eq!(f.explorer.pack.items, Default::default());
-    }
-    horse(
-        &mut old,
+    let opened = reply(
+        &mut web,
         Input {
             pitch: -0.1,
-            edit: Some(Edit::Mine([0, 116, 0])),
-            ..Default::default()
+            ..command(Use)
         },
     )
     .await?;
-    horse(&mut old, command(Inventory)).await?;
-    for action in [
-        CreativeSlot(index),
-        CreativePick(index, false),
-        CreativeAssign(index, 0),
-        CatalogSlot {
-            slot: 0,
-            expected: None,
-            index: Some(index),
-        },
-    ] {
-        let a = horse(&mut old, command(action)).await?.explorer;
-        assert!(a.pack.cursor.is_none());
-        assert_eq!(a.pack.items, Default::default());
-    }
-    horse(&mut old, command(Close)).await?;
+    assert_eq!(opened.explorer.station, Station::Stonecutter([0, 116, 0]));
+    reply(&mut web, command(Close)).await?;
     host.with_realm(|r| {
-        let layer = &r.layers[&Dimension::Overworld];
-        assert_eq!(layer.world.edited_block([0, 116, 0]), Some(Stonecutter));
-        assert!(
-            layer
-                .life
-                .entities
-                .iter()
-                .any(|e| matches!(e.body,Body::Drop(s) if s==cutter))
-        );
         for peer in r.online.values_mut() {
             peer.relocate([4.5, 115., 3.5]);
         }
     })
     .await;
-    assert!(horse(&mut old, command(Use)).await?.chest.is_some());
-    assert!(new.exchange(command(Use)).await?.chest.is_some());
-    let store = new.exchange(command(QuickMove(Belt(0)))).await?;
+    assert!(reply(&mut web, command(Use)).await?.chest.is_some());
+    assert!(native.exchange(command(Use)).await?.chest.is_some());
+    let store = native.exchange(command(QuickMove(Belt(0)))).await?;
     assert_eq!(store.chest.unwrap()[0], Some(cutter));
-    for cmd in [
-        Click(Slot::Chest(0), false),
-        QuickMove(Slot::Chest(0)),
-        MoveStack(Slot::Chest(0), Bag(2)),
-        SwapBelt(Slot::Chest(0), 0),
-    ] {
-        let protected = horse(&mut old, command(cmd)).await?;
-        assert_eq!(protected.chest.unwrap()[0], Some(cutter));
-        assert!(protected.explorer.pack.cursor.is_none());
-        assert_eq!(protected.explorer.pack.items, Default::default());
-    }
-    horse(&mut old, command(Close)).await?;
+    let taken = reply(&mut web, command(QuickMove(Slot::Chest(0)))).await?;
+    assert!(taken.chest.unwrap()[0].is_none());
+    assert!(
+        taken
+            .explorer
+            .pack
+            .items
+            .belt
+            .iter()
+            .chain(&taken.explorer.pack.items.bag)
+            .any(|s| *s == Some(cutter))
+    );
+    assert!(native.exchange(Input::default()).await?.chest.unwrap()[0].is_none());
+    reply(&mut web, command(Close)).await?;
     host.with_realm(|r| r.online.get_mut(&id).unwrap().relocate([5.5, 115., 3.5]))
         .await;
-    let f = horse(&mut old, command(Use)).await?;
+    let f = reply(&mut web, command(Use)).await?;
     assert_eq!(f.explorer.station, Station::Table([5, 116, 0]));
     host.with_realm(|r| {
         let grid = &mut r.explorers.get_mut(&id).unwrap().pack.grid;
@@ -440,45 +340,33 @@ async fn horse_client_can_keep_its_shapes_on_an_older_map_but_cannot_use_cutters
         assert_eq!(grid.result(true), Some(cutter));
     })
     .await;
-    for action in [
-        Click(CraftResult, false),
-        Click(CraftResult, true),
-        QuickMove(CraftResult),
-        MoveStack(CraftResult, Bag(3)),
-        SwapBelt(CraftResult, 0),
-        TakeOutput(CraftResult),
-    ] {
-        let a = horse(&mut old, command(action)).await?.explorer;
-        assert_eq!(a.pack.grid.result(true), Some(cutter));
-        assert!(a.pack.cursor.is_none());
-        assert_eq!(a.pack.items, Default::default());
-    }
-    horse(&mut old, command(Close)).await?;
-    drop((old, new));
-    host.shutdown().await?;
-    let host = start(root, None, Mode::Creative).await?;
-    let (mut latest, joined) = join(&host, CUTTER_PROTOCOL).await?;
-    assert!(matches!(joined, Welcome::Ready(_)));
-    host.console("give Guest 149 1").await?;
-    let f = exchange_cutter(&mut latest, Input::default()).await?;
-    assert!(f.explorer.pack.items.belt.contains(&Some(cutter)));
-    drop(latest);
-    host.shutdown().await?;
-    let host = start(root, None, Mode::Creative).await?;
-    let (_, rejected) = join(&host, EQUESTRIAN_PROTOCOL).await?;
-    assert!(matches!(rejected,Welcome::Rejected(s) if s.contains("saved inventory")));
-    assert!(host.player_names().await.is_empty());
-    let (mut latest, joined) = join(&host, CUTTER_PROTOCOL).await?;
-    assert!(matches!(joined, Welcome::Ready(_)));
-    assert!(
-        exchange_cutter(&mut latest, Input::default())
-            .await?
-            .explorer
-            .pack
-            .items
+    let made = reply(&mut web, command(TakeOutput(CraftResult))).await?;
+    assert!(made.explorer.pack.grid.slots.iter().all(Option::is_none));
+    assert_eq!(made.explorer.pack.cursor, Some(cutter));
+    let closed = reply(&mut web, command(Close)).await?;
+    assert!(closed.explorer.pack.cursor.is_none());
+    let count = |f: &Frame| {
+        let items = &f.explorer.pack.items;
+        items
             .belt
-            .contains(&Some(cutter))
-    );
+            .iter()
+            .chain(&items.bag)
+            .flatten()
+            .filter(|s| s.id == cutter.id)
+            .map(|s| u16::from(s.count))
+            .sum::<u16>()
+    };
+    assert_eq!(count(&closed), 2);
+    drop((web, native));
+    host.shutdown().await?;
+    let host = start(root, None, Mode::Creative).await?;
+    let (mut latest, joined) = join(&host, PROTOCOL).await?;
+    assert!(matches!(joined, Welcome::Ready(_)));
+    let restored = reply(&mut latest, Input::default()).await?;
+    assert_eq!(restored.explorer.pack.items, closed.explorer.pack.items);
+    host.console("give Guest 149 1").await?;
+    let given = reply(&mut latest, Input::default()).await?;
+    assert_eq!(count(&given), 3);
     drop(latest);
     host.shutdown().await
 }

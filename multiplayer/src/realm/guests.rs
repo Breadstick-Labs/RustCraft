@@ -275,6 +275,20 @@ mod tests {
         let a = dir.join("a");
         let b = dir.join("b");
         let key = identity::player_key(&a)?.verifying_key().to_bytes();
+        // An incompatible peer must fail on the network task itself, before
+        // the owner ticks the world or allocates a guest.
+        for version in [
+            crate::PROTOCOL - 1,
+            crate::wire::COMPACT_PROTOCOL ^ (1 << 8),
+            crate::wire::AGENT_PROTOCOL,
+        ] {
+            let (_, rejection) = Client::connect_version(target.clone(), &a, version).await?;
+            assert!(
+                matches!(rejection, crate::Welcome::Rejected(reason) if reason.contains("version mismatch"))
+            );
+        }
+        assert_eq!(driver.sharing().unwrap().guests().count(), 0);
+        assert_eq!(before, (driver.tick(), slot.player.feet));
         let (mut first, _) = drive(
             &mut slot,
             &mut driver,

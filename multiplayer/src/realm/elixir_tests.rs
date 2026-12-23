@@ -1,100 +1,29 @@
-//! Negotiate both the new and previous layouts at one live host.
+//! Compare shared potion effects over QUIC and WebSocket.
 use super::*;
 use crate::{
-    ELIXIR_PROTOCOL, QUARRY_PROTOCOL, Request,
+    Request,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
-use futures_util::{SinkExt, StreamExt};
 use rustcraft_survival::{
     ItemSet, Stack,
     alchemy::{Delivery, Dose, Effect, Formula, Grade, Kind},
 };
 use rustcraft_voxel::Block;
-use tokio_tungstenite::tungstenite::Message;
 
-async fn receive(web: &mut browser::Browser, protocol: u32) -> Result<Frame> {
-    web.send(Message::Binary(
-        postcard::to_allocvec(&Request {
+async fn receive(web: &mut browser::Browser) -> Result<Frame> {
+    browser::exchange(
+        web,
+        Request {
             input: Input::default(),
             chat: None,
-        })?
-        .into(),
-    ))
-    .await?;
-    let bytes = web.next().await.context("missing frame")??.into_data();
-    let frame = if protocol == ELIXIR_PROTOCOL {
-        let (contents, tail) = postcard::take_from_bytes(&bytes)?;
-        assert!(tail.is_empty());
-        Frame::with_elixirs(contents).context("invalid effects")?
-    } else {
-        let (contents, tail) = postcard::take_from_bytes(&bytes)?;
-        assert!(tail.is_empty());
-        Frame::with_quarry(contents).context("invalid older frame")?
-    };
-    Ok(frame.with_protocol(protocol))
-}
-
-#[test]
-fn previous_tiers_see_only_the_bottles_they_understand() {
-    assert_eq!(ELIXIR_PROTOCOL, QUARRY_PROTOCOL | (1 << 19));
-    assert_eq!(
-        crate::previous_protocol(ELIXIR_PROTOCOL),
-        Some(QUARRY_PROTOCOL)
-    );
-    assert_eq!(crate::wire::item_set(ELIXIR_PROTOCOL), ItemSet::Elixirs);
-    assert!(crate::supports_horses(ELIXIR_PROTOCOL));
-    assert!(crate::supports_emeralds(ELIXIR_PROTOCOL));
-    // The elixir palette ended at the slime block. Slots stay fixed
-    // as new protocols append families. Oak signs and doors each
-    // occupied one slot with a single item before their stack limits grew.
-    const ELIXIR_SLOTS: u16 = 997;
-    assert_eq!(
-        rustcraft_survival::creative::key(usize::from(ELIXIR_SLOTS - 1)),
-        Some("slime_block")
-    );
-    for (slot, stack, _) in rustcraft_survival::creative::search("") {
-        assert!(ItemSet::Current.allows(stack));
-        let legacy = match slot {
-            180 | 181 => {
-                let (id, count) = if slot == 180 { (323, 16) } else { (324, 64) };
-                let single = Stack::one(id);
-                assert_eq!(stack, Stack { count, ..single });
-                assert!(ItemSet::Elixirs.allows(single) && ItemSet::Quarry.allows(single));
-                single
-            }
-            _ => stack,
-        };
-        let palette = (slot < ELIXIR_SLOTS).then_some(legacy);
-        assert_eq!(ItemSet::Elixirs.palette(slot.into()), palette, "{slot}");
-        assert_eq!(
-            ItemSet::Elixirs.allows(stack),
-            palette == Some(stack),
-            "{slot}: {stack:?}"
-        );
-        assert_eq!(
-            ItemSet::Quarry.allows(stack),
-            palette == Some(stack) && !stack.elixir_item(),
-            "{slot}: {stack:?}"
-        );
-    }
-    let mut stand = rustcraft_survival::alchemy::BrewingStand::default();
-    stand.bottles[0] = Some(Stack {
-        meta: 16,
-        ..Stack::one(373)
-    });
-    stand.ingredient = Some(Stack::one(1));
-    assert!(!stand.accessible(ItemSet::Quarry));
-    stand.ingredient = Some(Stack::one(518));
-    assert!(stand.accessible(ItemSet::Quarry));
-    assert!(!stand.accessible(ItemSet::Walls));
-    stand.ingredient = None;
-    stand.bottles[1] = Some(Stack::one(580));
-    assert!(!stand.accessible(ItemSet::Quarry));
+        },
+    )
+    .await
 }
 
 #[tokio::test]
-async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_restart() -> Result<()> {
+async fn brewed_clouds_reach_both_transports_and_survive_host_restart() -> Result<()> {
     let root = tempfile::tempdir()?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
@@ -117,8 +46,6 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
             Some("127.0.0.1:0".parse().unwrap()),
         )
     };
-    // Reopen a world all three peers can generate, then exercise the
-    // original potion tier alongside the current and quarry readers.
     let import = root.path().join("quarry.rcvox");
     World::with_generator(79, rustcraft_voxel::Generator::Quarry).save(&import)?;
     let host = start(Config {
@@ -132,8 +59,8 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
         root.path(),
     )
     .await?;
-    let mut watcher = horse_tests::join(&host, 45, "Watcher", ELIXIR_PROTOCOL).await?;
-    let mut old = horse_tests::join(&host, 46, "Diver", QUARRY_PROTOCOL).await?;
+    let mut watcher = horse_tests::join(&host, 45, "Watcher").await?;
+    let mut diver = horse_tests::join(&host, 46, "Diver").await?;
     let recipe = Formula::find(Kind::NightVision, Grade::Long).unwrap();
     let bottle = recipe.stack(Delivery::Lingering);
     host.with_realm(|r| {
@@ -182,9 +109,6 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
                 }
             }
         }
-        let key = r.online.iter().find(|(_, p)| p.name == "Brewer").unwrap().0;
-        assert!(r.check_legacy(key, ItemSet::Quarry).is_err());
-        assert!(r.check_legacy(key, ItemSet::Current).is_ok());
     })
     .await;
     let mut frame = brewer
@@ -197,8 +121,8 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
     assert!(frame.explorer.pack.items.belt[0].is_none());
     assert_eq!(frame.explorer.item_set, ItemSet::Current);
     assert!(frame.elixirs.peers.iter().any(|p| p.invisible && p.glowing));
-    let legacy = receive(&mut old, QUARRY_PROTOCOL).await?;
-    assert_eq!(legacy.explorer.item_set, ItemSet::Quarry);
+    let first_view = receive(&mut diver).await?;
+    assert_eq!(first_view.explorer.item_set, ItemSet::Current);
     // Both transports saw the same two authoritative edits in their first patch.
     let sample = |f: &Frame, x| {
         f.patches
@@ -208,20 +132,18 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
             .iter()
             .find_map(|&(i, b)| (i == (116 * 16 + 3) * 16 + x).then_some(b))
     };
-    for (x, original, shown) in [
-        (1u32, Block::Carrots7, Block::Wheat),
-        (2, Block::SlimeBlock, Block::Stone),
-    ] {
-        assert_eq!(sample(&frame, x), Some(original.state_id()));
-        assert_eq!(sample(&legacy, x), Some(shown.state_id()));
+    for (x, block) in [(1u32, Block::Carrots7), (2, Block::SlimeBlock)] {
+        assert_eq!(sample(&frame, x), Some(block.state_id()));
+        assert_eq!(sample(&first_view, x), Some(block.state_id()));
     }
-    assert_eq!(legacy.explorer.gear.effects.len(), 1);
-    assert_eq!(
-        legacy.explorer.gear.effects[0].effect,
-        Effect::WaterBreathing
-    );
-    assert!(legacy.elixirs.peers.is_empty());
-    assert!(host.console("give Diver 581 1").await.is_err());
+    for effect in [
+        Effect::Invisibility,
+        Effect::Glowing,
+        Effect::WaterBreathing,
+    ] {
+        assert_eq!(first_view.explorer.gear.active(effect), Some(0));
+    }
+    host.console("give Diver 581 1").await?;
     for _ in 0..60 {
         if !frame.elixirs.clouds.is_empty() {
             break;
@@ -231,13 +153,14 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
     assert_eq!(frame.elixirs.clouds.len(), 1);
     assert_eq!(frame.elixirs.clouds[0].source, bottle);
     assert_eq!(frame.explorer.gear.active(Effect::NightVision), Some(0));
-    let seen = receive(&mut watcher, ELIXIR_PROTOCOL).await?;
-    assert_eq!(seen.explorer.item_set, ItemSet::Elixirs);
+    let seen = receive(&mut watcher).await?;
+    assert_eq!(seen.explorer.item_set, ItemSet::Current);
     assert_eq!(seen.elixirs.clouds[0].source, bottle);
     assert_eq!(seen.elixirs.peers.len(), 2);
-    let legacy = receive(&mut old, QUARRY_PROTOCOL).await?;
-    assert!(legacy.elixirs.clouds.is_empty());
-    drop((brewer, watcher, old));
+    let equipped = receive(&mut diver).await?;
+    assert_eq!(equipped.elixirs.clouds[0].source, bottle);
+    assert_eq!(equipped.explorer.pack.items.belt[0], Some(Stack::one(581)));
+    drop((brewer, watcher, diver));
     host.shutdown().await?;
     let host = start(config).await?;
     let (mut brewer, _) = Client::connect(
@@ -258,7 +181,7 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
 }
 
 #[test]
-fn the_snowball_body_has_a_compatible_prefix_and_only_one_valid_carrier() -> Result<()> {
+fn a_snowball_has_only_one_valid_projectile_carrier() -> Result<()> {
     use rustcraft_survival::{alchemy::ICE_BALL, life::Body};
     let dir = tempfile::tempdir()?;
     let mut r = Realm::open(dir.path(), "79", None)?;
@@ -272,17 +195,14 @@ fn the_snowball_body_has_a_compatible_prefix_and_only_one_valid_carrier() -> Res
     let village = (&f, &f.collections, &f.leads, &f.village);
     let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
     let scene = ((horses, &f.fish), &f.village.orders);
-    let legacy = postcard::to_allocvec(&scene)?;
-    let old = Frame::with_quarry(postcard::from_bytes(&legacy)?).unwrap();
+    let bytes = postcard::to_allocvec(&(scene, &f.elixirs))?;
+    let current = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
     assert!(
-        old.entities
+        current
+            .entities
             .iter()
             .any(|e| e.id == shot && matches!(e.body, Body::Thrown { item: 332, .. }))
     );
-    assert!(old.elixirs.shots.is_empty());
-    let bytes = postcard::to_allocvec(&(scene, &f.elixirs))?;
-    assert!(bytes.starts_with(&legacy));
-    let current = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
     assert_eq!(current.elixirs.projectile(shot), Some(Stack::one(ICE_BALL)));
     let mut invalid = f.elixirs.clone();
     invalid.shots[0].1 = Stack::one(582);
@@ -305,7 +225,7 @@ fn the_snowball_body_has_a_compatible_prefix_and_only_one_valid_carrier() -> Res
 }
 
 #[test]
-fn slime_launch_uses_the_new_tail_and_clears_on_departure() -> Result<()> {
+fn slime_launch_survives_a_round_trip_and_clears_on_departure() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = Realm::open(dir.path(), "79", None)?;
     let id = [42; 32];
@@ -321,11 +241,7 @@ fn slime_launch_uses_the_new_tail_and_clears_on_departure() -> Result<()> {
     let village = (&f, &f.collections, &f.leads, &f.village);
     let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
     let scene = ((horses, &f.fish), &f.village.orders);
-    let legacy = postcard::to_allocvec(&scene)?;
-    let old = Frame::with_quarry(postcard::from_bytes(&legacy)?).unwrap();
-    assert_eq!(old.player.launch_velocity(), None);
     let bytes = postcard::to_allocvec(&(scene, &f.elixirs))?;
-    assert!(bytes.starts_with(&legacy));
     let current = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
     assert_eq!(current.player.launch_velocity(), launch);
     let mut invalid = f.elixirs.clone();

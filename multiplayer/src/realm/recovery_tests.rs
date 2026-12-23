@@ -1,13 +1,11 @@
-//! Exercise the negotiated village frame with independent QUIC and WebSocket
+//! Exercise the village rescue with independent QUIC and WebSocket
 //! identities. The host is the only participant that can credit a rescue.
 use super::*;
 use crate::{
-    Request, SCENE_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
+    Request,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
-use ed25519_dalek::SigningKey;
-use futures_util::{SinkExt, StreamExt};
 use rustcraft_survival::{
     Stack,
     life::{
@@ -16,23 +14,9 @@ use rustcraft_survival::{
     },
 };
 use rustcraft_voxel::Block;
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
-};
 
 async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    let request = Request { input, chat: None };
-    web.send(Message::Binary(postcard::to_allocvec(&request)?.into()))
-        .await?;
-    let bytes = web
-        .next()
-        .await
-        .context("missing village frame")??
-        .into_data();
-    let (tuple, tail) = postcard::take_from_bytes(&bytes)?;
-    assert!(tail.is_empty());
-    Frame::with_village(tuple).context("Invalid village view")
+    browser::exchange(web, Request { input, chat: None }).await
 }
 
 async fn clients(
@@ -49,26 +33,14 @@ async fn clients(
     .await?;
     let (native, _) =
         Client::connect(Target::direct(host.address, String::new()), "Healer", path).await?;
-    let mut req = format!("ws://{}", host.web_address.unwrap()).into_client_request()?;
-    req.headers_mut()
-        .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
-    let (socket, _) = connect_async(req).await?;
-    let key = SigningKey::from_bytes(&[44; 32]);
-    let (web, welcome) =
-        browser::authenticate_version(socket, &key, "Bystander", "", VILLAGE_PROTOCOL).await?;
-    assert!(matches!(welcome, Welcome::Ready(_)));
+    let web = horse_tests::join(&host, 44, "Bystander").await?;
     Ok((host, native, web))
 }
 
 #[tokio::test]
 async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_discount()
 -> Result<()> {
-    assert_eq!(
-        crate::previous_protocol(VILLAGE_PROTOCOL),
-        Some(SCENE_PROTOCOL)
-    );
     let dir = tempfile::tempdir()?;
-    // This peer negotiates a historical extension on a compatible save.
     let course = dir.path().join("uplands.rcvox");
     World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
     let config = Config {

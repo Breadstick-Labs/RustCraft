@@ -1,23 +1,10 @@
-//! Scene compatibility. The old reader must consume
-//! exactly the negotiated prefix even when the back contains four rows.
+//! Validate sign state and share both faces across transports.
 use super::*;
-use crate::{HOPPER_PROTOCOL, INSCRIPTION_PROTOCOL};
-use rustcraft_survival::{ItemSet, Stack};
+use rustcraft_survival::Stack;
 use rustcraft_voxel::Block;
 
 #[test]
-fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_side() -> Result<()> {
-    assert_eq!(INSCRIPTION_PROTOCOL, HOPPER_PROTOCOL | (1 << 13));
-    assert_eq!(
-        crate::previous_protocol(INSCRIPTION_PROTOCOL),
-        Some(HOPPER_PROTOCOL)
-    );
-    assert_eq!(crate::wire::item_set(HOPPER_PROTOCOL), ItemSet::Hoppers);
-    assert_eq!(
-        crate::wire::item_set(INSCRIPTION_PROTOCOL),
-        ItemSet::Inscriptions
-    );
-    assert_eq!(ItemSet::default(), ItemSet::Current);
+fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut r = Realm::open(root.path(), "111", None)?;
     let id = [63; 32];
@@ -78,49 +65,21 @@ fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_sid
     let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
     let elixirs = (((horses, &f.fish), &f.village.orders), &f.elixirs);
     let scene = (elixirs, &f.brewing);
-    let before = postcard::to_allocvec(&scene)?;
-    let (snapshot, rest) = postcard::take_from_bytes(&before)?;
-    assert!(rest.is_empty());
-    let old = Frame::with_stand(snapshot)
-        .unwrap()
-        .with_protocol(HOPPER_PROTOCOL);
-    assert_eq!(old.explorer.item_set, ItemSet::Hoppers);
-    assert!(!old.explorer.editing_back());
-    assert!(old.furnishings.signs.face(&p, true).is_none());
-    assert_eq!(old.furnishings.signs[&p], line);
-    assert_eq!(old.furnishings.signs.dye(&p, false), 0);
-    assert_eq!(old.furnishings.signs.dye(&p, true), 0);
-    let text = f.furnishings.signs.inscriptions(&f.explorer);
-    let bytes = postcard::to_allocvec(&(scene, text))?;
-    assert!(bytes.starts_with(&before));
-    let (snapshot, rest) = postcard::take_from_bytes(&bytes)?;
-    assert!(rest.is_empty());
-    let current = Frame::with_inscriptions(snapshot)
-        .unwrap()
-        .with_protocol(INSCRIPTION_PROTOCOL);
-    assert!(current.explorer.editing_back());
-    assert_eq!(current.furnishings.signs[&p], line);
-    assert_eq!(current.furnishings.signs.dye(&p, false), 4);
-    assert_eq!(current.furnishings.signs.dye(&p, true), 12);
-    assert_eq!(
-        current.furnishings.signs.face(&p, true).unwrap(),
-        &std::array::from_fn(|_| "水".repeat(15))
-    );
-    assert!(!current.furnishings.signs.glowing(&p, true));
-    assert!(!crate::supports_glow_ink(INSCRIPTION_PROTOCOL));
-    assert!(crate::supports_glow_ink(crate::GLOW_SQUID_PROTOCOL));
-    assert!(crate::supports_glow_ink(crate::CORAL_PROTOCOL));
-    assert!(crate::supports_glow_ink(crate::COPPER_PROTOCOL));
-    assert!(crate::supports_glow_ink(crate::APIARY_PROTOCOL));
     let boards = (scene, f.furnishings.signs.inscriptions(&f.explorer));
     let lit = postcard::to_allocvec(&(&boards, f.furnishings.signs.glowing_faces()))?;
-    assert!(lit.starts_with(&bytes));
     let (extended, rest) = postcard::take_from_bytes(&lit)?;
     assert!(rest.is_empty());
     let viewer = Frame::with_glow_ink(extended).unwrap();
+    assert!(viewer.explorer.editing_back());
+    assert_eq!(viewer.furnishings.signs[&p], line);
+    assert_eq!(viewer.furnishings.signs.dye(&p, false), 4);
+    assert_eq!(viewer.furnishings.signs.dye(&p, true), 12);
+    assert_eq!(
+        viewer.furnishings.signs.face(&p, true).unwrap(),
+        &std::array::from_fn(|_| "水".repeat(15))
+    );
     assert!(viewer.furnishings.signs.glowing(&p, true));
     assert!(!viewer.furnishings.signs.glowing(&p, false));
-    assert_eq!(viewer.furnishings.signs.dye(&p, true), 12);
     for bad in [
         vec![(p, [false, false])],
         vec![(p, [false, true]); 2],
@@ -143,89 +102,59 @@ fn historical_sign_packets_stay_plain_and_the_extension_restores_one_writing_sid
 }
 
 #[test]
-fn old_visitors_cannot_load_a_saved_beam_or_a_stack_of_signs() -> Result<()> {
+fn sign_inventory_and_unloaded_beams_survive_checkpoint() -> Result<()> {
     let root = tempfile::tempdir()?;
     let previous = super::coral_tests::previous_landscape(root.path(), 111)?;
     let mut r = Realm::open(root.path(), "111", Some(&previous))?;
     let id = [68; 32];
     r.join(id, "Reader".into(), 1)?;
     let stack = Stack::one(323);
-    let actor = r.explorers.get_mut(&id).unwrap();
-    actor.pack.items.belt[0] = Some(stack);
-    r.check_legacy(&id, ItemSet::Hoppers)?;
-    for held in [
+    let held = [
         Stack { count: 2, ..stack },
         Stack { meta: 1, ..stack },
         Stack::one(600),
         Stack::one(214),
         Stack::one(452),
         Stack::one(601),
-    ] {
-        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(held);
-        assert!(r.check_legacy(&id, ItemSet::Hoppers).is_err());
-        r.check_legacy(&id, ItemSet::Inscriptions)?;
-        r.check_legacy(&id, ItemSet::Current)?;
+    ];
+    for (slot, item) in held.into_iter().enumerate() {
+        r.explorers.get_mut(&id).unwrap().pack.items.belt[slot] = Some(item);
     }
-    r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = None;
-    for b in [
+    let blocks = [
         Block::StandingSign,
         Block::OakHangingSign,
         Block::OakWallHangingSign,
         Block::WetIronChainX,
-    ] {
-        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
-        layer.world.set(-17, 115, 16, b);
-        layer.world.unload(ChunkPos::at(-17, 16));
-        assert_eq!(
-            r.check_legacy(&id, ItemSet::Hoppers).is_err(),
-            matches!(b.launch_id(), 213 | 214)
-        );
-        r.check_legacy(&id, ItemSet::Inscriptions)?;
-        r.check_legacy(&id, ItemSet::Current)?;
+    ];
+    let world = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for (i, block) in blocks.into_iter().enumerate() {
+        world.set(-17, 115 + i as i32, 16, block);
+    }
+    world.unload(ChunkPos::at(-17, 16));
+    r.checkpoint().write()?;
+    drop(r);
+    let mut reopened = Realm::open(root.path(), "111", None)?;
+    reopened.join(id, "Reader".into(), 1)?;
+    let frame = reopened.frame(&id, &mut Baseline::default())?;
+    for (slot, item) in held.into_iter().enumerate() {
+        assert_eq!(frame.explorer.pack.items.belt[slot], Some(item));
+    }
+    let world = &mut reopened
+        .layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world;
+    for (i, block) in blocks.into_iter().enumerate() {
+        assert_eq!(world.get(-17, 115 + i as i32, 16), block);
     }
     Ok(())
 }
 
-#[test]
-fn old_sign_readers_never_receive_unsupported_landing_events() -> Result<()> {
-    use rustcraft_voxel::{
-        machines::{DeviceEvent, DeviceSound::*},
-        wood::Sound,
-    };
-    let root = tempfile::tempdir()?;
-    let mut r = Realm::open(root.path(), "72", None)?;
-    let id = [100; 32];
-    r.join(id, "Listener".into(), 1)?;
-    for items in [
-        ItemSet::Original,
-        ItemSet::Joinery,
-        ItemSet::Stillroom,
-        ItemSet::Switches,
-        ItemSet::Garden,
-        ItemSet::Hoppers,
-    ] {
-        let mut f = r.frame(&id, &mut Baseline::default())?;
-        f.devices = [BeamFall(Sound::Bamboo), ChainFall, Lever(true)]
-            .map(|sound| DeviceEvent {
-                tick: f.simulation_clock,
-                at: [0; 3],
-                sound,
-            })
-            .to_vec();
-        let mut warned = false;
-        f.legacy_view(items, &mut warned);
-        assert_eq!(f.devices.len(), 1);
-        assert_eq!(f.devices[0].sound, Lever(true));
-    }
-    Ok(())
-}
-
-/// Both transports must append exactly the same tail. Older readers see
-/// the harmless oak proxy and cannot open the newer board for writing.
+/// Both transports must see the same text and dyes on both sides of the board.
 #[tokio::test]
-async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Result<()> {
+async fn paired_sign_editors_share_both_faces_across_restart() -> Result<()> {
     use crate::{
-        Request, Welcome,
+        Request,
         client::{Client, Target},
         host::{Config, RunningHost},
     };
@@ -249,8 +178,8 @@ async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Re
         }
         line
     }
-    async fn send(web: &mut browser::Browser, protocol: u32, input: Input) -> Result<Frame> {
-        browser::exchange_version(web, Request { input, chat: None }, protocol).await
+    async fn send(web: &mut browser::Browser, input: Input) -> Result<Frame> {
+        browser::exchange(web, Request { input, chat: None }).await
     }
     fn edit(value: &str) -> Command {
         Command::EditSign {
@@ -259,21 +188,12 @@ async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Re
             text: line(value),
         }
     }
-    fn expect(frame: &Frame, expected: ItemSet) {
-        assert_eq!(frame.explorer.item_set, expected);
+    fn expect(frame: &Frame) {
         let signs = &frame.furnishings.signs;
         assert_eq!(signs[&BOARD][0], "South");
-        if expected.supports_inscriptions() {
-            assert_eq!(signs.face(&BOARD, true).unwrap()[0], "North");
-            assert_eq!(signs.dye(&BOARD, false), 4);
-            assert_eq!(signs.dye(&BOARD, true), 12);
-        } else {
-            assert_eq!(frame.explorer.item_set, ItemSet::Hoppers);
-            assert!(matches!(frame.explorer.station, Station::Closed));
-            assert!(signs.face(&BOARD, true).is_none());
-            assert_eq!(signs.dye(&BOARD, false), 0);
-            assert_eq!(signs.dye(&BOARD, true), 0);
-        }
+        assert_eq!(signs.face(&BOARD, true).unwrap()[0], "North");
+        assert_eq!(signs.dye(&BOARD, false), 4);
+        assert_eq!(signs.dye(&BOARD, true), 12);
     }
     let dir = tempfile::tempdir()?;
     let config = Config {
@@ -298,13 +218,9 @@ async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Re
         )
     };
     let host = start(config.clone()).await?;
-    let target = || Target::direct(host.address, String::new());
-    let (mut front, _) = Client::connect(target(), "South", dir.path()).await?;
-    let mut back = horse_tests::join(&host, 82, "North", INSCRIPTION_PROTOCOL).await?;
-    let mut reader = horse_tests::join(&host, 83, "Previous", HOPPER_PROTOCOL).await?;
-    let (mut prior, welcome) =
-        Client::connect_version(target(), &dir.path().join("old"), HOPPER_PROTOCOL).await?;
-    assert!(matches!(welcome, Welcome::Ready(_)));
+    let target = Target::direct(host.address, String::new());
+    let (mut front, _) = Client::connect(target, "South", dir.path()).await?;
+    let mut back = horse_tests::join(&host, 82, "North").await?;
     host.with_realm(|r| {
         let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
         layer.life.rules.spawn_monsters = false;
@@ -333,56 +249,38 @@ async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Re
             let (z, meta) = match online.name.as_str() {
                 "South" => (1.5, 4),
                 "North" => (-4.5, 12),
-                "Previous" => (-5.5, 0),
-                _ => (2.5, 0),
+                name => panic!("unexpected player {name}"),
             };
             online.relocate([0.5, 116., z]);
-            if meta != 0 {
-                r.explorers.get_mut(id).unwrap().pack.items.belt[1] = Some(Stack {
-                    meta,
-                    ..Stack::one(351)
-                });
-            }
+            r.explorers.get_mut(id).unwrap().pack.items.belt[1] = Some(Stack {
+                meta,
+                ..Stack::one(351)
+            });
         }
     })
     .await;
     let a = front.exchange(aim(false, 0, Command::Use)).await?;
-    let b = send(&mut back, INSCRIPTION_PROTOCOL, aim(true, 0, Command::Use)).await?;
+    let b = send(&mut back, aim(true, 0, Command::Use)).await?;
     assert_eq!(a.explorer.station, Station::Sign(BOARD));
     assert_eq!(b.explorer.station, Station::Sign(BOARD));
     assert!(!a.explorer.editing_back() && b.explorer.editing_back());
     let full = front.exchange(aim(false, 0, edit("ABCDEFGHIJK"))).await?;
     assert!(full.furnishings.signs[&BOARD][0].is_empty());
     front.exchange(aim(false, 0, edit("South"))).await?;
-    send(&mut back, INSCRIPTION_PROTOCOL, aim(true, 0, edit("North"))).await?;
+    send(&mut back, aim(true, 0, edit("North"))).await?;
     front.exchange(aim(false, 0, Command::Close)).await?;
-    send(
-        &mut back,
-        INSCRIPTION_PROTOCOL,
-        aim(true, 0, Command::Close),
-    )
-    .await?;
+    send(&mut back, aim(true, 0, Command::Close)).await?;
     let a = front.exchange(aim(false, 1, Command::Use)).await?;
     assert_eq!(a.explorer.pack.items.belt[1], None);
-    let b = send(&mut back, INSCRIPTION_PROTOCOL, aim(true, 1, Command::Use)).await?;
+    let b = send(&mut back, aim(true, 1, Command::Use)).await?;
     assert_eq!(b.explorer.pack.items.belt[1], None);
-    expect(&b, ItemSet::Inscriptions);
-    for cmd in [Command::Use, Command::WriteSign(0, line("overwrite"))] {
-        expect(&prior.exchange(aim(false, 0, cmd)).await?, ItemSet::Hoppers);
-        expect(
-            &send(&mut reader, HOPPER_PROTOCOL, aim(true, 0, cmd)).await?,
-            ItemSet::Hoppers,
-        );
-    }
-    expect(&front.exchange(Input::default()).await?, ItemSet::Current);
-    drop((front, back, reader, prior));
+    expect(&b);
+    expect(&front.exchange(Input::default()).await?);
+    drop((front, back));
     host.shutdown().await?;
     let resumed = start(config).await?;
-    let mut saved = horse_tests::join(&resumed, 82, "North", INSCRIPTION_PROTOCOL).await?;
-    expect(
-        &send(&mut saved, INSCRIPTION_PROTOCOL, Input::default()).await?,
-        ItemSet::Inscriptions,
-    );
+    let mut saved = horse_tests::join(&resumed, 82, "North").await?;
+    expect(&send(&mut saved, Input::default()).await?);
     resumed
         .with_realm(|r| {
             let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
@@ -398,7 +296,7 @@ async fn paired_sign_editors_survive_restart_and_protect_earlier_readers() -> Re
 }
 
 #[test]
-fn old_pours_cannot_upgrade_an_oak_sign_behind_a_clicked_face() {
+fn pours_waterlog_oak_signs_behind_a_clicked_face() {
     use rustcraft_survival::fish::Fish;
     const SITE: [i32; 3] = [0, 116, -2];
     const FEET: [f32; 3] = [0.5, 116., 0.5];
@@ -414,34 +312,15 @@ fn old_pours_cannot_upgrade_an_oak_sign_behind_a_clicked_face() {
     w.set(0, 116, -3, Block::Stone);
     for b in [Block::StandingSign, Block::WallSign] {
         for held in [Stack::one(326), Fish::Cod.bucket(3).unwrap()] {
-            for tier in [
-                ItemSet::Garden,
-                ItemSet::Hoppers,
-                ItemSet::Inscriptions,
-                ItemSet::GlowSquid,
-                ItemSet::Coral,
-                ItemSet::Current,
-            ] {
-                let mut life = Life::default();
-                w.set(0, 116, -2, b);
-                life.furnishings.signs.insert(SITE, Default::default());
-                let mut actor = Explorer::default();
-                actor.item_set = tier;
-                actor.pack.items.belt[0] = Some(held);
-                let (_, cmd) = legacy::action(&life, &actor, &w, &aim, false, Some(Command::Use));
-                let expected = matches!(
-                    tier,
-                    ItemSet::Inscriptions | ItemSet::GlowSquid | ItemSet::Coral | ItemSet::Current
-                );
-                assert_eq!(cmd.is_some(), expected);
-                let result = life.act(&mut w, &mut actor, aim, false, cmd);
-                assert_eq!(result.changed, expected.then_some(SITE));
-                assert_eq!(w.get(0, 116, -2), b.with_waterlogged(expected));
-                assert_eq!(
-                    actor.pack.items.belt[0],
-                    Some(if expected { Stack::one(325) } else { held })
-                );
-            }
+            let mut life = Life::default();
+            w.set(0, 116, -2, b);
+            life.furnishings.signs.insert(SITE, Default::default());
+            let mut actor = Explorer::default();
+            actor.pack.items.belt[0] = Some(held);
+            let result = life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            assert_eq!(result.changed, Some(SITE));
+            assert_eq!(w.get(0, 116, -2), b.with_waterlogged(true));
+            assert_eq!(actor.pack.items.belt[0], Some(Stack::one(325)));
         }
     }
 }
@@ -521,10 +400,6 @@ fn ink_feedback_reaches_the_writer_without_a_block_revision() -> Result<()> {
         let reader = r.frame(&B, &mut Baseline::default())?;
         assert!(reader.field_actions.is_empty());
         assert!(reader.interaction.notice.is_none());
-        let mut prior = r.frame(&A, &mut Baseline::default())?;
-        prior.legacy_view(ItemSet::Inscriptions, &mut false);
-        assert!(prior.field_actions.is_empty());
-        assert!(prior.interaction.notice.is_none());
     }
     Ok(())
 }

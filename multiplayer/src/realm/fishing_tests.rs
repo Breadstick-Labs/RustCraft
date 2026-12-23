@@ -197,34 +197,23 @@ fn check(r: &Realm, caught: bool, ground_at: Option<u64>, counts: [u16; 2]) -> R
 }
 
 #[test]
-fn lucky_ink_catch_follows_the_anglers_item_set_across_restart() -> Result<()> {
-    use crate::{HOPPER_PROTOCOL, INSCRIPTION_PROTOCOL, wire::item_set};
+fn luck_changes_the_catch_and_the_reward_survives_restart() -> Result<()> {
     use rustcraft_survival::{
         ItemSet,
         alchemy::{Delivery, Effect, Formula, Grade, Kind},
     };
 
-    let older = item_set(HOPPER_PROTOCOL);
-    let newer = item_set(INSCRIPTION_PROTOCOL);
-    for (angler, viewer, lucky, id, count) in [
-        (older, newer, true, 351, 10),
-        (newer, older, false, 518, 1),
-        (newer, older, true, 601, 10),
-        (ItemSet::Current, older, true, 601, 10),
-    ] {
+    for (lucky, id, count) in [(false, 518, 1), (true, 601, 10)] {
         let reward = Stack { id, meta: 0, count };
-        assert!(reward.valid() && angler.allows(reward));
+        assert!(reward.valid() && ItemSet::Current.allows(reward));
         let dir = tempfile::tempdir()?;
         let terrain = dir.path().join("dock.rcvox");
         World::with_generator(10445, rustcraft_voxel::Generator::LushCaves).save(&terrain)?;
         let connect = |import: Option<&Path>| -> Result<Realm> {
             let mut r = Realm::open(dir.path(), "10445", import)?;
-            for (id, name, tier) in [(ANGLER, "Angler", angler), (VIEWER, "Viewer", viewer)] {
-                if tier != ItemSet::Current {
-                    r.check_legacy(&id, tier)?;
-                }
+            for (id, name) in [(ANGLER, "Angler"), (VIEWER, "Viewer")] {
                 r.join(id, name.into(), 2)?;
-                r.set_item_set(id, tier);
+                assert_eq!(r.explorers[&id].item_set, ItemSet::Current);
             }
             Ok(r)
         };
@@ -259,7 +248,7 @@ fn lucky_ink_catch_follows_the_anglers_item_set_across_restart() -> Result<()> {
                 Body::Drop(s) => Some(s),
                 _ => None,
             });
-            assert_eq!(drops.next(), ground.then_some(reward), "{angler:?}");
+            assert_eq!(drops.next(), ground.then_some(reward), "lucky={lucky}");
             assert!(drops.next().is_none());
             let mut pack = expected.clone();
             if !ground {

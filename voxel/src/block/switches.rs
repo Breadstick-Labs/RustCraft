@@ -22,23 +22,6 @@ impl Block {
             && self.state_id() <= HeavyWeightedPressurePlate15.state_id()
     }
 
-    /// A read-only substitute for a peer missing this palette. Mounted
-    /// buttons require a reader that understands the blackstone poses.
-    pub fn old_switch(self, mounted: bool) -> Option<Self> {
-        match self.launch_id() {
-            206 if mounted => {
-                Some(Self::BUTTONS[self.button_pose()][usize::from(self.pressed_button())])
-            }
-            206 => Some(if self.pressed_button() {
-                DownButton
-            } else {
-                StoneButton
-            }),
-            72 | 207 | 208 => Some(Self::wood_plate(0, self.plate_signal()? > 0)),
-            _ => None,
-        }
-    }
-
     pub(super) fn wood_button_kind(self) -> usize {
         (self as usize - OakButton as usize) / 24
     }

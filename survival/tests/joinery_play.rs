@@ -356,11 +356,14 @@ fn devices_preserve_manual_override_and_emit_one_local_transition_on_signal_edge
             assert_eq!(e.radius(), 16.);
             assert_eq!(e.gain([32.5, 110.5, 0.5]), None);
             assert_eq!(
-                e.sound.legacy().unwrap(),
-                match id {
-                    64 => DeviceSound::WoodDoor(true),
-                    96 => DeviceSound::Hatch(true),
-                    _ => DeviceSound::Gate(true),
+                e.sound,
+                match (id, k.sound) {
+                    (64, wood::Sound::Wood) => DeviceSound::WoodDoor(true),
+                    (96, wood::Sound::Wood) => DeviceSound::Hatch(true),
+                    (107, wood::Sound::Wood) => DeviceSound::Gate(true),
+                    (64, sound) => DeviceSound::SpeciesDoor(sound, true),
+                    (96, sound) => DeviceSound::SpeciesHatch(sound, true),
+                    (_, sound) => DeviceSound::SpeciesGate(sound, true),
                 }
             );
             let full = matches!(k.meta, 10 | 11) || id == 96 && matches!(k.meta, 7 | 12);

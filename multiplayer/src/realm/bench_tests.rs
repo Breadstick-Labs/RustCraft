@@ -389,8 +389,8 @@ fn archaeology_agent_and_peer_share_one_find_through_reconnect() -> Result<()> {
 }
 
 #[test]
-fn archaeology_falling_frames_only_project_for_older_readers() -> Result<()> {
-    use rustcraft_survival::{ItemSet, life::Body};
+fn falling_archaeology_blocks_keep_their_identity_for_both_players() -> Result<()> {
+    use rustcraft_survival::life::Body;
     let dir = tempfile::tempdir()?;
     let mut r = setup(dir.path(), Mode::Survival)?;
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
@@ -412,14 +412,10 @@ fn archaeology_falling_frames_only_project_for_older_readers() -> Result<()> {
         ids.sort_unstable();
         ids
     };
-    for (id, set, expected) in [
-        (A, ItemSet::Chest, [12, 13]),
-        (B, ItemSet::Current, [4335, 4336]),
-    ] {
-        let mut frame = r.frame(&id, &mut Baseline::default())?;
-        frame.legacy_view(set, &mut false);
+    for id in [A, B] {
+        let frame = r.frame(&id, &mut Baseline::default())?;
         let received: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
-        assert_eq!(ids(&received), expected);
+        assert_eq!(ids(&received), [4335, 4336]);
     }
     Ok(())
 }

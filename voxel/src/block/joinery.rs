@@ -109,29 +109,6 @@ impl Block {
             self
         }
     }
-    /// Read-only view for clients without species and hinge metadata.
-    /// Preserve actual panel, swing and axis geometry. An upper horizontal
-    /// hatch has no historical counterpart, so project a solid barrier.
-    pub fn old_fixture(self) -> Option<Self> {
-        let turn = self.rotation();
-        Some(match self.launch_id() {
-            64 => {
-                let flip = usize::from(self.is_open_door() && self.left_hinge()) * 2;
-                Self::wood_door(
-                    0,
-                    turn + flip,
-                    false,
-                    self.is_upper_door(),
-                    self.is_open_door(),
-                )
-            }
-            85 => Self::Fence,
-            96 if self.is_upper_hatch() && !self.is_open_trapdoor() => Self::Stone,
-            96 => Self::hatch(0, turn, false, self.is_open_trapdoor(), false),
-            107 => Self::gate(0, turn % 2, self.is_open_gate()),
-            _ => return None,
-        })
-    }
 
     /// Horizontal edge occupied by a closed door or open hatch, or
     /// the direction toward which a gate opens.

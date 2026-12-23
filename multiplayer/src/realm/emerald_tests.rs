@@ -1,4 +1,4 @@
-//! Real QUIC, browser and text clients, including a strict base-24 reader.
+//! Matching QUIC, browser and text clients on new and historical terrain.
 mod blocks;
 mod garden;
 mod joinery;
@@ -10,20 +10,15 @@ mod timber;
 mod walls;
 use super::*;
 use crate::{
-    COLLECTION_PROTOCOL, EMERALD_PROTOCOL, PROTOCOL, Request, SCENE_PROTOCOL, VILLAGE_PROTOCOL,
-    Welcome,
+    PROTOCOL, Request, Welcome,
     client::{AgentClient, Client, Target},
     host::{Config, RunningHost},
 };
 use ed25519_dalek::SigningKey;
-use futures_util::{SinkExt, StreamExt};
 use rustcraft_survival::{Slot, Stack, creative, life::Body, progress::Mode};
 use rustcraft_voxel::{Block, Generator, machines::Instrument};
 use std::path::Path;
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
-};
+use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
 
 async fn start(root: &Path, world: Option<World>, mode: Mode) -> Result<RunningHost> {
     let import = root.join("uplands.rcvox");
@@ -66,23 +61,41 @@ async fn join(host: &RunningHost, protocol: u32) -> Result<(browser::Browser, We
     .await
 }
 
-async fn legacy(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    web.send(Message::Binary(
-        postcard::to_allocvec(&Request { input, chat: None })?.into(),
-    ))
-    .await?;
-    let bytes = web.next().await.context("missing base frame")??.into_data();
-    let (frame, tail): (Frame, _) = postcard::take_from_bytes(&bytes)?;
-    assert!(tail.is_empty());
-    assert!(
-        frame
-            .patches
-            .iter()
-            .flat_map(|p| &p.cells)
-            .all(|&(_, s)| s < 938)
+async fn reply(web: &mut browser::Browser, input: Input) -> Result<Frame> {
+    let frame = browser::exchange(web, Request { input, chat: None }).await?;
+    assert_eq!(
+        frame.explorer.item_set,
+        rustcraft_survival::ItemSet::Current
     );
-    assert!(frame.notes.iter().all(|n| n.instrument != Instrument::Bit));
     Ok(frame)
+}
+
+fn version_mismatch(welcome: Welcome) {
+    let Welcome::Rejected(reason) = welcome else {
+        panic!("incompatible client admitted");
+    };
+    assert!(reason.contains("version mismatch"), "{reason}");
+}
+
+async fn reject_both(host: &RunningHost, root: &Path, protocol: u32) -> Result<()> {
+    let before = host
+        .with_realm(|r| (r.explorers.len(), r.offline.len()))
+        .await;
+    version_mismatch(join(host, protocol).await?.1);
+    let (_, welcome) = Client::connect_version(
+        Target::direct(host.address, String::new()),
+        &root.join("incompatible"),
+        protocol,
+    )
+    .await?;
+    version_mismatch(welcome);
+    assert!(host.player_names().await.is_empty());
+    host.with_realm(|r| {
+        assert!(r.online.is_empty());
+        assert_eq!((r.explorers.len(), r.offline.len()), before);
+    })
+    .await;
+    Ok(())
 }
 
 fn command(c: Command) -> Input {
@@ -106,27 +119,27 @@ fn patch(frame: &Frame, [x, y, z]: [i32; 3]) -> Option<u16> {
 }
 
 #[tokio::test]
-async fn emerald_admission_checks_the_overworld_before_join_even_while_away() -> Result<()> {
+async fn emerald_home_and_nether_return_require_matching_clients() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    let legacy = World::with_generator(79, Generator::EmeraldHighlands);
-    let host = start(root, Some(legacy), Mode::Survival).await?;
-    assert_eq!(
-        crate::previous_protocol(EMERALD_PROTOCOL),
-        Some(VILLAGE_PROTOCOL)
-    );
+    let world = World::with_generator(79, Generator::EmeraldHighlands);
+    let host = start(root, Some(world), Mode::Survival).await?;
     for version in [
-        PROTOCOL,
-        COLLECTION_PROTOCOL,
-        SCENE_PROTOCOL,
-        VILLAGE_PROTOCOL,
+        24,             // pre-preview graphics
+        24 | (1 << 31), // pre-preview text
+        PROTOCOL - 1,
+        PROTOCOL + 1,
+        PROTOCOL ^ (1 << 8), // different block count
+        PROTOCOL | (1 << 27),
+        crate::wire::COMPACT_PROTOCOL ^ (1 << 8),
+        crate::wire::AGENT_PROTOCOL ^ (1 << 8),
+        crate::wire::AGENT_PROTOCOL | (1 << 7),
     ] {
-        let (_, rejection) = join(&host, version).await?;
-        assert!(!rejection.protocol_rejected());
-        assert!(matches!(rejection,Welcome::Rejected(s) if s.contains("Update RustCraft")));
+        reject_both(&host, root, version).await?;
     }
-    let (_, unknown) = join(&host, PROTOCOL | (1 << 27)).await?;
-    assert!(unknown.protocol_rejected());
+    for native in [crate::wire::COMPACT_PROTOCOL, crate::wire::AGENT_PROTOCOL] {
+        version_mismatch(join(&host, native).await?.1);
+    }
     assert!(host.player_names().await.is_empty());
     let mut agent = AgentClient::connect(
         Target::direct(host.address, String::new()),
@@ -137,14 +150,10 @@ async fn emerald_admission_checks_the_overworld_before_join_even_while_away() ->
     let text = agent.exchange(Some(&Default::default())).await?;
     let view: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(view["screen"], "play");
-    let (mut web, welcome) = join(&host, EMERALD_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(a) if a.generator==Generator::EmeraldHighlands));
-    let request = || Request {
-        input: Input::default(),
-        chat: None,
-    };
     assert!(
-        browser::exchange_emerald(&mut web, request())
+        reply(&mut web, Input::default())
             .await?
             .explorer
             .journey
@@ -165,12 +174,9 @@ async fn emerald_admission_checks_the_overworld_before_join_even_while_away() ->
     drop((agent, web));
     host.shutdown().await?;
     let host = start(root, None, Mode::Survival).await?;
-    assert!(
-        matches!(join(&host,VILLAGE_PROTOCOL).await?.1,Welcome::Rejected(s) if s.contains("Update RustCraft"))
-    );
-    let (mut web, welcome) = join(&host, EMERALD_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome,Welcome::Ready(a) if a.generator==Generator::Nether));
-    let f = browser::exchange_emerald(&mut web, request()).await?;
+    let f = reply(&mut web, Input::default()).await?;
     assert!(f.explorer.journey.emerald_market(f.generator));
     drop(web);
     host.shutdown().await
@@ -290,7 +296,7 @@ async fn emerald_ore_mined_in_place_replicates_and_keeps_its_reward_once() -> Re
 }
 
 #[tokio::test]
-async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()> {
+async fn emerald_edits_notes_and_shared_chest_survive_matching_rejoins() -> Result<()> {
     use crate::client::Target;
     use Block::*;
     let dir = tempfile::tempdir()?;
@@ -315,32 +321,25 @@ async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()
     }
     world.set(0, 115, 0, EmeraldBlock);
     let host = start(root, Some(world), Mode::Creative).await?;
-    let (mut old, welcome) = join(&host, PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome,Welcome::Ready(a) if a.generator==Generator::Uplands));
-    let (mut new, _) =
+    let (mut native, _) =
         Client::connect(Target::direct(host.address, String::new()), "Builder", root).await?;
     let id = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
     host.with_realm(|realm| {
         for (key, peer) in &mut realm.online {
             peer.relocate([if key == &id { 5.5 } else { 0.5 }, 115., 3.5]);
         }
-        assert!(realm.give(id, Stack::one(388)).is_err());
         realm
             .layers
             .get_mut(&Dimension::Overworld)
             .unwrap()
             .life
-            .drop_stack([5.5, 115., 3.5], Stack::one(388));
+            .drop_stack([7.5, 115., 3.5], Stack::one(388));
     })
     .await;
     host.console("give Builder 388 1").await?;
-    let frame = legacy(&mut old, Input::default()).await?;
-    assert!(
-        frame
-            .chat
-            .iter()
-            .any(|msg| msg.contains("Update RustCraft"))
-    );
+    let frame = reply(&mut web, Input::default()).await?;
     assert_eq!(patch(&frame, [1, 116, 0]), Some(DiamondBlock.state_id()));
     assert_eq!(frame.peers[0].held, Some(Stack::one(388)));
     assert!(
@@ -349,111 +348,61 @@ async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()
             .iter()
             .any(|e| matches!(e.body,Body::Drop(s) if s==Stack::one(388)))
     );
-    let current = new.exchange(Input::default()).await?;
+    let current = native.exchange(Input::default()).await?;
     for (x, b) in [(3, EmeraldOre), (4, DeepslateEmeraldOre), (5, EmeraldBlock)] {
-        assert_eq!(patch(&frame, [x, 116, 0]), Some(Stone.state_id()));
+        assert_eq!(patch(&frame, [x, 116, 0]), Some(b.state_id()));
         assert_eq!(patch(&current, [x, 116, 0]), Some(b.state_id()));
     }
-    let played = new.exchange(command(Command::Use)).await?;
+    let played = native.exchange(command(Command::Use)).await?;
     assert_eq!(played.notes.last().unwrap().instrument, Instrument::Bit);
-    let heard = legacy(&mut old, command(Command::PickBlock)).await?;
-    assert_eq!(heard.notes.last().unwrap().instrument, Instrument::Harp);
-    assert!(heard.chat.is_empty());
-    let miss = legacy(
-        &mut old,
-        Input {
-            edit: Some(Edit::Mine([5, 116, 0])),
-            ..Default::default()
-        },
-    )
-    .await?;
-    assert!(miss.explorer.pack.items.belt[0].is_none());
+    let heard = reply(&mut web, command(Command::PickBlock)).await?;
+    assert_eq!(heard.notes.last().unwrap().instrument, Instrument::Bit);
+    assert_eq!(heard.explorer.pack.items.belt[0], Some(Stack::one(144)));
     let i = creative::PALETTE
         .iter()
         .position(|&(id, _)| id == 388)
         .unwrap() as u16;
-    for cmd in [
-        Command::Inventory,
-        Command::CreativeSlot(i),
-        Command::CreativeAssign(i, 0),
-        Command::CreativePick(i, false),
-        Command::CatalogSlot {
-            slot: 0,
-            index: Some(i),
-            expected: None,
-        },
-        Command::Close,
-    ] {
-        let a = legacy(&mut old, command(cmd)).await?.explorer;
-        assert_eq!(a.pack.items, Default::default());
-        assert!(a.pack.cursor.is_none());
-    }
+    reply(&mut web, command(Command::Inventory)).await?;
+    let selected = reply(&mut web, command(Command::CreativeSlot(i))).await?;
+    assert_eq!(
+        selected.explorer.pack.items.belt[0],
+        creative::stack(i.into())
+    );
+    reply(&mut web, command(Command::Close)).await?;
     host.with_realm(|realm| {
         let layer = &realm.layers[&Dimension::Overworld];
         assert_eq!(layer.world.edited_block([5, 116, 0]), Some(EmeraldBlock));
-        assert!(
-            layer
-                .life
-                .entities
-                .iter()
-                .any(|e| matches!(e.body,Body::Drop(s) if s==Stack::one(388)))
-        );
         for peer in realm.online.values_mut() {
             peer.relocate([2.5, 115., 3.5]);
         }
     })
     .await;
     let open = command(Command::Use);
-    assert!(legacy(&mut old, open).await?.chest.is_some());
-    assert!(new.exchange(open).await?.chest.is_some());
-    let stored = new
+    assert!(reply(&mut web, open).await?.chest.is_some());
+    assert!(native.exchange(open).await?.chest.is_some());
+    let stored = native
         .exchange(command(Command::QuickMove(Slot::Belt(0))))
         .await?;
     assert_eq!(stored.chest.unwrap()[0], Some(Stack::one(388)));
-    for cmd in [
-        Command::QuickMove(Slot::Chest(0)),
-        Command::Click(Slot::Chest(0), false),
-        Command::MoveStack(Slot::Chest(0), Slot::Belt(0)),
-        Command::SwapBelt(Slot::Chest(0), 0),
-    ] {
-        let protected = legacy(&mut old, command(cmd)).await?;
-        assert_eq!(protected.chest.unwrap()[0], Some(Stack::one(388)));
-        assert_eq!(protected.explorer.pack.items, Default::default());
-        assert!(protected.explorer.pack.cursor.is_none());
-    }
-    // Closing a protected window must not expose a different path via
-    // Creative's instantaneous block break.
-    legacy(&mut old, command(Command::Close)).await?;
-    legacy(
-        &mut old,
-        Input {
-            edit: Some(Edit::Mine([2, 116, 0])),
-            ..Default::default()
-        },
-    )
-    .await?;
-    let reopened = legacy(&mut old, open).await?;
-    assert_eq!(reopened.chest.unwrap()[0], Some(Stack::one(388)));
-    let after = new
+    let taken = reply(&mut web, command(Command::Click(Slot::Chest(0), false))).await?;
+    assert_eq!(taken.explorer.pack.cursor, Some(Stack::one(388)));
+    assert!(taken.chest.unwrap()[0].is_none());
+    assert!(native.exchange(Input::default()).await?.chest.unwrap()[0].is_none());
+    let returned = reply(&mut web, command(Command::Click(Slot::Chest(0), false))).await?;
+    assert!(returned.explorer.pack.cursor.is_none());
+    assert_eq!(returned.chest.unwrap()[0], Some(Stack::one(388)));
+    let after = native
         .exchange(command(Command::QuickMove(Slot::Chest(0))))
         .await?;
     assert_eq!(after.explorer.pack.items.belt[0], Some(Stack::one(388)));
-    drop((new, old));
+    drop((native, web));
     host.shutdown().await?;
-    // Simulate the same identity returning with a newer client, using a
-    // modern stack, then trying to downgrade again after another restart.
     let host = start(root, None, Mode::Creative).await?;
-    let (mut web, joined) = join(&host, EMERALD_PROTOCOL).await?;
+    let (mut web, joined) = join(&host, PROTOCOL).await?;
     assert!(matches!(joined, Welcome::Ready(_)));
     host.console("give Guest 144 5").await?;
-    let got = browser::exchange_emerald(
-        &mut web,
-        Request {
-            input: Input::default(),
-            chat: None,
-        },
-    )
-    .await?;
+    let got = reply(&mut web, Input::default()).await?;
+    assert_eq!(got.explorer.pack.items.belt[0], creative::stack(i.into()));
     assert!(!got.explorer.journey.home_emeralds);
     assert!(
         got.explorer
@@ -467,26 +416,16 @@ async fn emerald_legacy_peer_preserves_new_stacks_and_mixed_edits() -> Result<()
     drop(web);
     host.shutdown().await?;
     let host = start(root, None, Mode::Creative).await?;
-    assert!(
-        matches!(join(&host,PROTOCOL).await?.1,Welcome::Rejected(msg) if msg.contains("Update RustCraft"))
-    );
-    let (mut web, joined) = join(&host, EMERALD_PROTOCOL).await?;
+    let (mut web, joined) = join(&host, PROTOCOL).await?;
     assert!(matches!(joined, Welcome::Ready(_)));
-    let kept = browser::exchange_emerald(
-        &mut web,
-        Request {
-            input: Input::default(),
-            chat: None,
-        },
-    )
-    .await?;
+    let kept = reply(&mut web, Input::default()).await?;
     assert_eq!(kept.explorer.pack.items, got.explorer.pack.items);
     drop(web);
     host.shutdown().await
 }
 
 #[tokio::test]
-async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Result<()> {
+async fn browser_collects_diamond_and_emerald_drops_and_shares_native_furnace() -> Result<()> {
     use crate::client::Target;
     use Block::*;
     let dir = tempfile::tempdir()?;
@@ -500,21 +439,14 @@ async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Re
     }
     world.set(0, 116, 0, Furnace);
     let host = start(dir.path(), Some(world), Mode::Survival).await?;
-    let (mut old, welcome) = join(&host, PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
-    let (mut new, _) = Client::connect(
+    let (mut native, _) = Client::connect(
         Target::direct(host.address, String::new()),
         "Smith",
         dir.path(),
     )
     .await?;
-    for id in [142, 143, 144, 388] {
-        let denied = host
-            .console(&format!("give Guest {id} 1"))
-            .await
-            .unwrap_err();
-        assert!(denied.to_string().contains("emerald-capable"));
-    }
     let id = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
     host.with_realm(|realm| {
         realm
@@ -529,30 +461,29 @@ async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Re
     })
     .await;
     // Wait beyond the normal pickup delay with all five drops in reach.
-    let mut f = legacy(&mut old, Input::default()).await?;
+    let mut f = reply(&mut web, Input::default()).await?;
     let start = f.simulation_clock;
     for _ in 0..14 {
-        f = legacy(&mut old, Input::default()).await?;
+        f = reply(&mut web, Input::default()).await?;
     }
     assert!(f.simulation_clock >= start + 10);
-    assert_eq!(f.explorer.pack.items.belt[0], Some(Stack::one(264)));
-    for item in [142, 143, 144, 388] {
+    let items = f.explorer.pack.items;
+    assert_eq!(items.belt.iter().flatten().count(), 5);
+    for item in [142, 143, 144, 388, 264] {
+        assert!(items.belt.contains(&Some(Stack::one(item))));
         assert!(
-            f.entities
+            !f.entities
                 .iter()
                 .any(|e| matches!(e.body, Body::Drop(s) if s.id == item))
         );
     }
-    let items = f.explorer.pack.items;
-    assert_eq!(items.belt.iter().flatten().count(), 1);
-    assert!(!items.bag.iter().flatten().any(|s| s.is_emerald()));
     for c in [
         Command::Inventory,
         Command::Click(Slot::CraftResult, false),
         Command::QuickMove(Slot::CraftResult),
         Command::Close,
     ] {
-        let got = legacy(&mut old, command(c)).await?.explorer.pack;
+        let got = reply(&mut web, command(c)).await?.explorer.pack;
         assert_eq!(got.items, items);
         assert!(got.cursor.is_none());
     }
@@ -565,14 +496,15 @@ async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Re
     })
     .await;
     let open = command(Command::Use);
-    assert!(legacy(&mut old, open).await?.furnace.is_some());
-    assert!(new.exchange(open).await?.furnace.is_some());
+    assert!(reply(&mut web, open).await?.furnace.is_some());
+    assert!(native.exchange(open).await?.furnace.is_some());
     for i in [0, 1] {
-        new.exchange(command(Command::QuickMove(Slot::Belt(i))))
+        native
+            .exchange(command(Command::QuickMove(Slot::Belt(i))))
             .await?;
     }
-    let denied = legacy(&mut old, command(Command::QuickMove(Slot::SmeltInput))).await?;
-    assert_eq!(denied.furnace.unwrap().input, Some(Stack::one(143)));
+    let loaded = reply(&mut web, Input::default()).await?;
+    assert_eq!(loaded.furnace.unwrap().input, Some(Stack::one(143)));
     host.with_realm(|realm| {
         let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
         for _ in 0..200 {
@@ -580,19 +512,9 @@ async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Re
         }
     })
     .await;
-    for c in [
-        Command::TakeOutput(Slot::SmeltResult),
-        Command::QuickMove(Slot::SmeltResult),
-        Command::Click(Slot::SmeltResult, false),
-        Command::MoveStack(Slot::SmeltResult, Slot::Belt(0)),
-        Command::SwapBelt(Slot::SmeltResult, 1),
-    ] {
-        let got = legacy(&mut old, command(c)).await?;
-        assert_eq!(got.furnace.unwrap().output, Some(Stack::one(388)));
-        assert_eq!(got.explorer.pack.items, items);
-        assert!(got.explorer.pack.cursor.is_none());
-    }
-    let claimed = new
+    let ready = reply(&mut web, Input::default()).await?;
+    assert_eq!(ready.furnace.unwrap().output, Some(Stack::one(388)));
+    let claimed = native
         .exchange(command(Command::QuickMove(Slot::SmeltResult)))
         .await?;
     assert!(claimed.furnace.unwrap().output.is_none());
@@ -602,10 +524,11 @@ async fn legacy_player_can_pick_up_a_diamond_but_cannot_claim_an_emerald() -> Re
             .pack
             .items
             .belt
-            .iter()
-            .flatten()
-            .any(|s| s.id == 388)
+            .contains(&Some(Stack::one(388)))
     );
-    drop((old, new));
+    let after = reply(&mut web, command(Command::QuickMove(Slot::SmeltResult))).await?;
+    assert!(after.furnace.unwrap().output.is_none());
+    assert_eq!(after.explorer.pack.items, items);
+    drop((web, native));
     host.shutdown().await
 }

@@ -1,65 +1,34 @@
-//! Exercise a real QUIC rider and a late-joining WebSocket observer. A
-//! shapes-only client must still receive exactly its negotiated frame.
+//! Exercise a QUIC rider and two late-joining WebSocket observers.
 use super::*;
 use crate::{
-    EQUESTRIAN_PROTOCOL, Request, SHAPE_PROTOCOL, Welcome,
+    Request, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
 use ed25519_dalek::SigningKey;
-use futures_util::{SinkExt, StreamExt};
 use rustcraft_survival::{
     Slot, Stack,
     life::{Body, Creature, Ride},
 };
 use rustcraft_voxel::Block;
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
-};
+use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
 
 const FEET: [f32; 3] = [0.5, 116., 2.5];
 const MOUNT: [f32; 3] = [0.5, 116., -0.5];
 
-pub(super) async fn join(
-    host: &RunningHost,
-    key: u8,
-    name: &str,
-    version: u32,
-) -> Result<browser::Browser> {
+pub(super) async fn join(host: &RunningHost, key: u8, name: &str) -> Result<browser::Browser> {
     let mut req = format!("ws://{}", host.web_address.unwrap()).into_client_request()?;
     req.headers_mut()
         .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
     let (socket, _) = connect_async(req).await?;
-    let (web, greeting) = browser::authenticate_version(
-        socket,
-        &SigningKey::from_bytes(&[key; 32]),
-        name,
-        "",
-        version,
-    )
-    .await?;
+    let (web, greeting) =
+        browser::authenticate(socket, &SigningKey::from_bytes(&[key; 32]), name, "").await?;
     assert!(matches!(greeting, Welcome::Ready(_)));
     Ok(web)
 }
 
-async fn exchange(web: &mut browser::Browser, input: Input, horses: bool) -> Result<Frame> {
-    web.send(Message::Binary(
-        postcard::to_allocvec(&Request { input, chat: None })?.into(),
-    ))
-    .await?;
-    let bytes = web
-        .next()
-        .await
-        .context("missing horse frame")??
-        .into_data();
-    if horses {
-        Frame::with_horses(postcard::from_bytes(&bytes)?).context("invalid horse scene")
-    } else {
-        let (tuple, tail) = postcard::take_from_bytes(&bytes)?;
-        assert!(tail.is_empty());
-        Frame::with_emeralds(tuple).context("invalid older scene")
-    }
+async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
+    browser::exchange(web, Request { input, chat: None }).await
 }
 
 fn use_slot(slot: u8) -> Input {
@@ -143,12 +112,11 @@ fn yard(realm: &mut Realm) -> u64 {
     id
 }
 
-// Armor requires the newer inventory, while a completed gold nugget is
-// available on older clients. Re-check the shared furnace on each command.
+// Both viewers can inspect the armor, but only one can collect the nugget.
 async fn reclaim_gold(
     host: &RunningHost,
     guest: &mut browser::Browser,
-    old: &mut browser::Browser,
+    smith: &mut browser::Browser,
 ) -> Result<()> {
     let feet = [3.5, 116., 1.5];
     host.with_realm(|realm| {
@@ -161,23 +129,22 @@ async fn reclaim_gold(
         }
     })
     .await;
-    assert!(host.console("give Older 418 1").await.is_err());
     host.console("give Guest 418 1").await?;
     host.console("give Guest 263 1").await?;
     let input = |c| Input {
         command: Some(c),
         ..Default::default()
     };
-    for (peer, current) in [(&mut *guest, true), (&mut *old, false)] {
-        let opened = exchange(peer, input(Command::Use), current).await?;
+    for peer in [&mut *guest, &mut *smith] {
+        let opened = exchange(peer, input(Command::Use)).await?;
         assert!(opened.furnace.is_some());
     }
     for slot in [0, 1] {
-        exchange(guest, input(Command::QuickMove(Slot::Belt(slot))), true).await?;
+        exchange(guest, input(Command::QuickMove(Slot::Belt(slot)))).await?;
     }
-    let denied = exchange(old, input(Command::QuickMove(Slot::SmeltInput)), false).await?;
-    assert_eq!(denied.furnace.unwrap().input, Some(Stack::one(418)));
-    assert_eq!(denied.explorer.pack.items.belt[0], None);
+    let loaded = exchange(smith, Input::default()).await?;
+    assert_eq!(loaded.furnace.unwrap().input, Some(Stack::one(418)));
+    assert_eq!(loaded.explorer.pack.items.belt[0], None);
     host.with_realm(|realm| {
         let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
         for _ in 0..200 {
@@ -185,23 +152,17 @@ async fn reclaim_gold(
         }
     })
     .await;
-    let got = exchange(old, input(Command::QuickMove(Slot::SmeltResult)), false).await?;
+    let got = exchange(smith, input(Command::QuickMove(Slot::SmeltResult))).await?;
     assert_eq!(got.furnace.unwrap().output, None);
     assert_eq!(got.explorer.pack.items.belt[0], Some(Stack::one(371)));
-    let duplicate = exchange(guest, input(Command::QuickMove(Slot::SmeltResult)), true).await?;
+    let duplicate = exchange(guest, input(Command::QuickMove(Slot::SmeltResult))).await?;
     assert_eq!(duplicate.explorer.pack.items.belt[0], None);
     Ok(())
 }
 
 #[tokio::test]
-async fn rider_guest_and_previous_client_share_one_horse_without_sharing_controls() -> Result<()> {
-    assert_eq!(
-        crate::previous_protocol(EQUESTRIAN_PROTOCOL),
-        Some(SHAPE_PROTOCOL)
-    );
+async fn rider_and_guests_share_one_horse_without_sharing_controls() -> Result<()> {
     let root = tempfile::tempdir()?;
-    // Exercise historical admission on the last world revision that all
-    // three clients understand. Fresh villages also require the new saw.
     let map = root.path().join("pasture.rcvox");
     World::with_generator(79, rustcraft_voxel::Generator::EmeraldHighlands).save(&map)?;
     let config = Config {
@@ -243,8 +204,8 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
             assert!(matches!(f.explorer.mount,Some(Ride::Horse(i)) if i==id));
         }
     }
-    let mut guest = join(&host, 33, "Guest", EQUESTRIAN_PROTOCOL).await?;
-    let mut old = join(&host, 34, "Older", SHAPE_PROTOCOL).await?;
+    let mut guest = join(&host, 33, "Guest").await?;
+    let mut smith = join(&host, 34, "Smith").await?;
     host.with_realm(|realm| {
         for (id, p) in &mut realm.online {
             if p.name != "Rider" {
@@ -254,19 +215,22 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
         }
     })
     .await;
-    let f = exchange(&mut guest, use_slot(0), true).await?;
+    let f = exchange(&mut guest, use_slot(0)).await?;
     assert!(f.explorer.mount.is_none());
     let seen = f.horses.animal(id).unwrap();
     assert!(seen.tame);
     assert_eq!(seen.tack.saddle, Some(Stack::one(329)));
     assert_eq!(seen.tack.armor.unwrap().meta, 0x244b38);
     assert_eq!(f.peers[seen.rider.unwrap() as usize - 1].name, "Rider");
-    let hidden = exchange(&mut old, use_slot(0), false).await?;
-    assert!(hidden.explorer.mount.is_none());
-    assert!(hidden.entities.iter().all(|e| !matches!(
-        e.body,
-        Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
-    )));
+    let other = exchange(&mut smith, use_slot(0)).await?;
+    assert!(other.explorer.mount.is_none());
+    assert!(
+        other
+            .entities
+            .iter()
+            .any(|e| e.id == id && matches!(e.body, Body::Creature(Creature::Horse)))
+    );
+    assert_eq!(other.horses.animal(id).unwrap().tack, seen.tack);
     for _ in 0..6 {
         rider
             .exchange(Input {
@@ -278,7 +242,7 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
     let f = rider.exchange(Input::default()).await?;
     assert!(f.player.feet[2] < MOUNT[2] - 1.);
     let spot = f.entities.iter().find(|e| e.id == id).unwrap().at;
-    let g = exchange(&mut guest, Input::default(), true).await?;
+    let g = exchange(&mut guest, Input::default()).await?;
     assert_eq!(g.entities.iter().find(|e| e.id == id).unwrap().at, spot);
     let exit = rider
         .exchange(Input {
@@ -298,7 +262,7 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
     );
     drop(rider);
     for _ in 0..50 {
-        if exchange(&mut guest, Input::default(), true)
+        if exchange(&mut guest, Input::default())
             .await?
             .horses
             .animal(id)
@@ -310,7 +274,7 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
         }
     }
     assert!(
-        exchange(&mut guest, Input::default(), true)
+        exchange(&mut guest, Input::default())
             .await?
             .horses
             .animal(id)
@@ -318,9 +282,9 @@ async fn rider_guest_and_previous_client_share_one_horse_without_sharing_control
             .rider
             .is_none()
     );
-    reclaim_gold(&host, &mut guest, &mut old).await?;
+    reclaim_gold(&host, &mut guest, &mut smith).await?;
     drop(guest);
-    drop(old);
+    drop(smith);
     host.shutdown().await?;
     let host = start(Config {
         import: None,

@@ -1,23 +1,10 @@
-//! Real signed clients. Wall geometry cannot be projected safely to a
-//! fence, so an old session pauses only placement while it is connected.
+//! Wall placement, collision, and persistence on matching native and browser clients.
 use super::*;
-use crate::{CUTTER_PROTOCOL, WALL_PROTOCOL};
 
 const HERE: [i32; 3] = [0, 116, 1];
-async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    browser::exchange_version(web, Request { input, chat: None }, WALL_PROTOCOL).await
-}
-async fn cutter(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    browser::exchange_version(web, Request { input, chat: None }, CUTTER_PROTOCOL).await
-}
 
 #[tokio::test]
-async fn older_cutter_reader_keeps_its_inventory_and_cannot_claim_or_receive_a_wall_state()
--> Result<()> {
-    assert_eq!(
-        crate::previous_protocol(WALL_PROTOCOL),
-        Some(CUTTER_PROTOCOL)
-    );
+async fn browser_cuts_and_observes_native_wall_placement_before_and_after_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let mut w = World::with_generator(51, Generator::MasonVillages);
@@ -32,21 +19,9 @@ async fn older_cutter_reader_keeps_its_inventory_and_cannot_claim_or_receive_a_w
     w.set(5, 116, 0, Block::Stonecutter);
     let id = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
     let host = start(root, Some(w), Mode::Survival).await?;
-    let (mut old, welcome) = join(&host, CUTTER_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
-    let (mut prior, welcome) = Client::connect_version(
-        Target::direct(host.address, String::new()),
-        &root.join("prior"),
-        CUTTER_PROTOCOL,
-    )
-    .await?;
-    assert!(matches!(welcome, Welcome::Ready(_)));
-    for _ in 0..2 {
-        let f = prior.exchange(Input::default()).await?;
-        assert_eq!(f.explorer.item_set, rustcraft_survival::ItemSet::Cutters);
-    }
-    drop(prior);
-    let (mut new, _) =
+    let (mut native, _) =
         Client::connect(Target::direct(host.address, String::new()), "Mason", root).await?;
     let wall = Stack {
         id: 150,
@@ -54,7 +29,6 @@ async fn older_cutter_reader_keeps_its_inventory_and_cannot_claim_or_receive_a_w
         count: 1,
     };
     host.with_realm(|r| {
-        assert!(r.give(id, wall).is_err());
         for (&key, p) in &mut r.online {
             let e = r.explorers.get_mut(&key).unwrap();
             e.reset_fall();
@@ -64,18 +38,18 @@ async fn older_cutter_reader_keeps_its_inventory_and_cannot_claim_or_receive_a_w
         }
     })
     .await;
-    let f = cutter(
-        &mut old,
+    let f = reply(
+        &mut web,
         Input {
             pitch: -0.1,
             ..command(Command::Use)
         },
     )
     .await?;
-    assert_eq!(f.explorer.item_set, rustcraft_survival::ItemSet::Cutters);
+    assert_eq!(f.explorer.item_set, rustcraft_survival::ItemSet::Current);
     assert_eq!(f.explorer.station, Station::Stonecutter([5, 116, 0]));
     assert_eq!(f.peers[0].held, Some(wall));
-    let f = cutter(&mut old, command(Command::QuickMove(Slot::Belt(0)))).await?;
+    let f = reply(&mut web, command(Command::QuickMove(Slot::Belt(0)))).await?;
     assert_eq!(f.explorer.pack.grid.slots[0], Some(Stack::one(4)));
     let cut = |result| {
         command(Command::Cut(rustcraft_survival::stonecutting::Cut {
@@ -85,62 +59,31 @@ async fn older_cutter_reader_keeps_its_inventory_and_cannot_claim_or_receive_a_w
             target: rustcraft_survival::stonecutting::Target::Cursor,
         }))
     };
-    let f = cutter(&mut old, cut(wall)).await?;
+    let f = reply(&mut web, cut(Stack { count: 2, ..wall })).await?;
     assert_eq!(f.explorer.pack.grid.slots[0], Some(Stack::one(4)));
     assert!(f.explorer.pack.cursor.is_none());
-    let f = cutter(&mut old, cut(Stack::one(67))).await?;
-    assert_eq!(f.explorer.pack.cursor, Some(Stack::one(67)));
-    cutter(&mut old, command(Command::Close)).await?;
+    let f = reply(&mut web, cut(wall)).await?;
+    assert_eq!(f.explorer.pack.cursor, Some(wall));
+    assert!(f.explorer.pack.grid.slots[0].is_none());
+    reply(&mut web, command(Command::Close)).await?;
     let use_wall = Input {
         pitch: -0.1,
         ..command(Command::Use)
     };
-    let f = new.exchange(use_wall).await?;
-    assert!(
-        f.chat.iter().any(|s| s.contains("Wall placement paused")),
-        "{:?}",
-        f.chat
-    );
-    assert_eq!(f.explorer.pack.items.belt[0], Some(wall));
-    let prior = cutter(&mut old, Input::default()).await?;
-    assert!(
-        prior
-            .patches
-            .iter()
-            .flat_map(|p| &p.cells)
-            .all(|&(_, s)| s < Block::BrickWall.state_id())
-    );
-    host.with_realm(|r| {
-        assert_eq!(
-            r.layers[&Dimension::Overworld].world.loaded_block(HERE),
-            Some(Block::Air)
-        )
-    })
-    .await;
-    drop(old);
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        while host.player_names().await.len() != 1 {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await?;
-    let f = new.exchange(use_wall).await?;
+    let f = native.exchange(use_wall).await?;
     assert_eq!(f.explorer.pack.items.belt[0], None);
     assert_eq!(f.explorer.item_set, rustcraft_survival::ItemSet::Current);
     assert_eq!(patch(&f, HERE), Some(Block::CobblestoneWall.state_id()));
-    let (_, denied) = join(&host, CUTTER_PROTOCOL).await?;
-    assert!(matches!(denied,Welcome::Rejected(s) if s.contains("masonry walls")));
-    drop(new);
+    let seen = reply(&mut web, Input::default()).await?;
+    assert_eq!(patch(&seen, HERE), Some(Block::CobblestoneWall.state_id()));
+    drop((web, native));
     host.shutdown().await?;
     let host = start(root, None, Mode::Survival).await?;
-    let (_, denied) = join(&host, CUTTER_PROTOCOL).await?;
-    assert!(matches!(denied,Welcome::Rejected(s) if s.contains("masonry walls")));
-    assert!(host.player_names().await.is_empty());
-    let (mut current, welcome) = join(&host, WALL_PROTOCOL).await?;
+    let (mut current, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
-    let f = exchange(&mut current, Input::default()).await?;
+    let f = reply(&mut current, Input::default()).await?;
     assert_eq!(patch(&f, HERE), Some(Block::CobblestoneWall.state_id()));
-    assert!(f.explorer.pack.items.belt.contains(&Some(Stack::one(67))));
+    assert!(f.explorer.pack.items.belt.contains(&Some(wall)));
     drop(current);
     host.shutdown().await
 }
@@ -173,9 +116,7 @@ async fn wet_and_dry_wall_states_cross_chunk_borders_and_survive_server_reload()
             Mode::Creative,
         )
         .await?;
-        let (_, reject) = join(&host, CUTTER_PROTOCOL).await?;
-        assert!(matches!(reject,Welcome::Rejected(s) if s.contains("masonry walls")));
-        let (mut web, welcome) = join(&host, WALL_PROTOCOL).await?;
+        let (mut web, welcome) = join(&host, PROTOCOL).await?;
         assert!(matches!(welcome, Welcome::Ready(_)));
         let (mut quic, _) =
             Client::connect(Target::direct(host.address, String::new()), "Wall", root).await?;
@@ -186,7 +127,7 @@ async fn wet_and_dry_wall_states_cross_chunk_borders_and_survive_server_reload()
         })
         .await;
         for f in [
-            exchange(&mut web, Input::default()).await?,
+            reply(&mut web, Input::default()).await?,
             quic.exchange(Input::default()).await?,
         ] {
             for &(p, b) in &cells {
@@ -216,7 +157,7 @@ async fn moving_a_guest_clear_of_a_widening_post_allows_the_same_build_across_a_
     w.set(16, 116, -1, Block::Stone);
     let guest = SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes();
     let host = start(root, Some(w), Mode::Survival).await?;
-    let (mut web, welcome) = join(&host, WALL_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     let (mut builder, _) =
         Client::connect(Target::direct(host.address, String::new()), "Builder", root).await?;
@@ -241,7 +182,7 @@ async fn moving_a_guest_clear_of_a_widening_post_allows_the_same_build_across_a_
     };
     let f = builder.exchange(input).await?;
     assert_eq!(f.explorer.pack.items.belt[0], Some(wall));
-    let before = exchange(&mut web, Input::default()).await?;
+    let before = reply(&mut web, Input::default()).await?;
     assert_ne!(
         patch(&before, [16, 116, 0]),
         Some(Block::BrickWall.state_id())
@@ -261,7 +202,7 @@ async fn moving_a_guest_clear_of_a_widening_post_allows_the_same_build_across_a_
     .await;
     let f = builder.exchange(input).await?;
     assert_eq!(f.explorer.pack.items.belt[0], None);
-    let after = exchange(&mut web, Input::default()).await?;
+    let after = reply(&mut web, Input::default()).await?;
     for frame in [f, after] {
         assert_eq!(
             patch(&frame, [16, 116, 0]),

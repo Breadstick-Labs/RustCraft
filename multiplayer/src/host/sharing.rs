@@ -226,17 +226,11 @@ impl Sharing {
                             generation == self.generation.load(Ordering::Acquire),
                             "Invitation expired"
                         );
-                        sim.check_terrain(hello.protocol)?;
                         self.admissions.authorize(addr, &hello)?;
                         let key = hello.key;
                         ensure!(!banned.contains(&key), "You are banned from this world");
-                        let items = wire::item_set(hello.protocol);
-                        if items != rustcraft_survival::ItemSet::Current {
-                            sim.check_legacy(&key, items)?;
-                        }
                         let (arrival, baseline) =
                             sim.admit_guest(key, hello.name.clone(), self.invite.capacity)?;
-                        sim.set_item_set(key, items);
                         sim.set_skin(key, hello.skin);
                         self.chat.joined(key, hello.name.clone());
                         self.seats.insert(
@@ -283,11 +277,6 @@ impl Sharing {
             if let Some(reply) = seat.reply.take() {
                 let frame = sim.frame(id, &mut seat.baseline).map(|mut f| {
                     f.chat = self.chat.drained(id);
-                    if let Some(material) = sim.take_placement_warning(id) {
-                        f.chat.push(format!(
-                            "{material} placement paused while an older client is connected."
-                        ));
-                    }
                     f
                 });
                 let _ = reply.send(frame);
@@ -311,7 +300,7 @@ async fn connect(
     let (tx, rx) = timeout(TIMEOUT, conn.accept_bi()).await??;
     let proof = identity::binding(&conn)?;
     let mut link = Link::Native(conn.clone(), tx, rx);
-    let (hello, protocol) = timeout(TIMEOUT, link.hello()).await??;
+    let (hello, compact) = timeout(TIMEOUT, link.hello()).await??;
     let id = hello.key;
     let (token, mut kicked) = watch::channel(());
     let admission = async {
@@ -342,7 +331,6 @@ async fn connect(
     };
     let exchange = async {
         timeout(TIMEOUT, link.send(&Welcome::Ready(arrival))).await??;
-        let mut warned = false;
         loop {
             let packet: wire::Request = timeout(Duration::from_secs(10), link.read(1024)).await??;
             let (reply, rx) = oneshot::channel();
@@ -356,7 +344,7 @@ async fn connect(
                 .ok()
                 .context("World busy")?;
             let frame = timeout(TIMEOUT, rx).await???;
-            send_frame(&mut link, frame, protocol, &mut warned).await?;
+            send_frame(&mut link, frame, compact).await?;
         }
     };
     tokio::select! {

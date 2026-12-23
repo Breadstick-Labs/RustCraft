@@ -1,20 +1,13 @@
 use super::*;
 use crate::{
-    JOINERY_PROTOCOL, Request, STAND_PROTOCOL,
+    Request,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
 use rustcraft_survival::{ItemSet, alchemy::BrewingStand, life::Spread};
 
 #[test]
-fn paid_stands_preserve_the_original_four_fields_and_every_old_sweep_position() -> Result<()> {
-    assert_eq!(STAND_PROTOCOL, JOINERY_PROTOCOL | (1 << 16));
-    assert_eq!(
-        crate::previous_protocol(STAND_PROTOCOL),
-        Some(JOINERY_PROTOCOL)
-    );
-    assert!(crate::wire::item_set(STAND_PROTOCOL).supports_stands());
-    assert!(!crate::wire::item_set(JOINERY_PROTOCOL).supports_stands());
+fn brewing_and_furnace_slots_have_distinct_sweep_positions() -> Result<()> {
     for (slot, item, index) in [
         (Slot::Brew(0), 373, 103),
         (Slot::Brew(1), 373, 104),
@@ -46,64 +39,6 @@ fn paid_stands_preserve_the_original_four_fields_and_every_old_sweep_position() 
     Ok(())
 }
 
-#[test]
-fn older_sessions_cannot_use_a_stale_window_or_mine_a_stand_with_hidden_fuel() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut r = prepare(dir.path(), Mode::Survival, bottle(8193))?;
-    let old = crate::wire::item_set(JOINERY_PROTOCOL);
-    let aim = Aim {
-        feet: [0.5, 116., 0.5],
-        hit: Some((SITE, [0, 116, -1])),
-        slot: 0,
-        direction: [0., -0.5, -0.85],
-        can_place: false,
-    };
-    r.explorers.get_mut(&B).unwrap().item_set = old;
-    let layer = &r.layers[&Dimension::Overworld];
-    for cmd in [
-        Command::QuickMove(Slot::Brew(4)),
-        Command::Click(Slot::Brew(0), false),
-        Command::MoveStack(Slot::Brew(3), Slot::Belt(1)),
-        Command::SwapBelt(Slot::Brew(4), 0),
-        Command::Use,
-        Command::RepeatUse,
-        Command::PickBlock,
-    ] {
-        let (mine, action) = legacy::action(
-            &layer.life,
-            &r.explorers[&B],
-            &layer.world,
-            &aim,
-            true,
-            Some(cmd),
-        );
-        assert!(!mine && action.is_none(), "{cmd:?}");
-    }
-    r.set_item_set(B, old);
-    assert!(matches!(r.explorers[&B].station, Station::Closed));
-    assert!(r.explorers[&B].gear.stand.is_none());
-    assert_eq!(r.explorers[&B].pack.items.belt[0], bottle(8193));
-    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
-    layer
-        .world
-        .set(SITE[0], SITE[1], SITE[2], Block::BrewingStand);
-    let stand = &mut layer.life.brewing[0].1;
-    stand.bottles.fill(None);
-    stand.ingredient = None;
-    stand.tick();
-    assert_eq!(stand.fuel.charges, 19);
-    let (mine, action) = legacy::action(
-        &layer.life,
-        &r.explorers[&B],
-        &layer.world,
-        &aim,
-        true,
-        Some(Command::PickBlock),
-    );
-    assert!(!mine && action.is_none());
-    Ok(())
-}
-
 fn action(command: Option<Command>) -> Input {
     Input {
         pitch: -0.55,
@@ -112,26 +47,20 @@ fn action(command: Option<Command>) -> Input {
     }
 }
 
-async fn exchange(
-    web: &mut browser::Browser,
-    command: Option<Command>,
-    version: u32,
-) -> Result<Frame> {
-    browser::exchange_version(
+async fn exchange(web: &mut browser::Browser, command: Option<Command>) -> Result<Frame> {
+    browser::exchange(
         web,
         Request {
             input: action(command),
             chat: None,
         },
-        version,
     )
     .await
 }
 
 #[tokio::test]
-async fn quic_and_web_share_a_paid_batch_while_the_previous_wire_receives_only_117() -> Result<()> {
+async fn quic_and_web_share_a_paid_batch_and_withdraw_the_powder_once() -> Result<()> {
     let root = tempfile::tempdir()?;
-    // Old clients can brew on bamboo terrain. Lush caves need newer terrain code.
     let import = root.path().join("workshop.rcvox");
     World::with_generator(49, rustcraft_voxel::Generator::Bamboo).save(&import)?;
     let mut config = Config {
@@ -162,12 +91,11 @@ async fn quic_and_web_share_a_paid_batch_while_the_previous_wire_receives_only_1
         root.path(),
     )
     .await?;
-    let mut guest = horse_tests::join(&host, 85, "Guest", STAND_PROTOCOL).await?;
-    let mut old = horse_tests::join(&host, 86, "Earlier", JOINERY_PROTOCOL).await?;
-    let (mut desktop, _) = Client::connect_version(
+    let mut guest = horse_tests::join(&host, 85, "Guest").await?;
+    let (mut desktop, _) = Client::connect(
         Target::direct(host.address, String::new()),
-        &root.path().join("prior"),
-        JOINERY_PROTOCOL,
+        "Assistant",
+        &root.path().join("assistant"),
     )
     .await?;
     host.with_realm(|r| {
@@ -212,7 +140,7 @@ async fn quic_and_web_share_a_paid_batch_while_the_previous_wire_receives_only_1
             .exchange(action(Some(Command::QuickMove(Slot::Belt(i)))))
             .await?;
     }
-    let web = exchange(&mut guest, Some(Command::Use), STAND_PROTOCOL).await?;
+    let web = exchange(&mut guest, Some(Command::Use)).await?;
     let patch_state = |frame: &Frame| {
         frame
             .patches
@@ -230,41 +158,27 @@ async fn quic_and_web_share_a_paid_batch_while_the_previous_wire_receives_only_1
     assert_eq!(stand.fuel.powder.unwrap().count, 2);
     assert!(stand.remaining > 0);
     assert_eq!(stand.bottles[0], bottle(0));
-    let seen = exchange(&mut old, Some(Command::Use), JOINERY_PROTOCOL).await?;
-    let stale = desktop.exchange(action(Some(Command::Use))).await?;
-    for earlier in [&seen, &stale] {
-        assert!(matches!(earlier.explorer.station, Station::Closed));
-        assert!(earlier.explorer.gear.stand.is_none());
-        assert_eq!(earlier.explorer.item_set, ItemSet::Joinery);
-        assert!(!earlier.explorer.item_set.supports_stands());
-        assert_eq!(patch_state(earlier), Some(Block::BrewingStand.state_id()));
-    }
-    let denied = exchange(
-        &mut old,
-        Some(Command::QuickMove(Slot::Brew(4))),
-        JOINERY_PROTOCOL,
-    )
-    .await?;
-    let local_denied = desktop
-        .exchange(action(Some(Command::QuickMove(Slot::Brew(4)))))
-        .await?;
-    for earlier in [&denied, &local_denied] {
-        assert!(earlier.explorer.pack.items.belt.iter().all(Option::is_none));
-    }
-    let take = exchange(
-        &mut guest,
-        Some(Command::QuickMove(Slot::Brew(4))),
-        STAND_PROTOCOL,
-    )
-    .await?;
+    let seen = desktop.exchange(action(Some(Command::Use))).await?;
+    assert_eq!(patch_state(&seen), Some(Block::BrewLeft.state_id()));
+    assert!(matches!(seen.explorer.station, Station::Brew(SITE)));
+    assert_eq!(
+        seen.explorer.gear.stand.unwrap().fuel.powder,
+        stand.fuel.powder
+    );
+    let take = exchange(&mut guest, Some(Command::QuickMove(Slot::Brew(4)))).await?;
     assert_eq!(take.explorer.pack.items.belt[0], stand.fuel.powder);
     assert_eq!(take.explorer.gear.stand.unwrap().fuel.powder, None);
+    let stale = desktop
+        .exchange(action(Some(Command::QuickMove(Slot::Brew(4)))))
+        .await?;
+    assert!(stale.explorer.pack.items.belt.iter().all(Option::is_none));
+    assert_eq!(stale.explorer.gear.stand.unwrap().fuel.powder, None);
     let latest = brewer.exchange(action(None)).await?;
     let current = latest.explorer.gear.stand.unwrap();
     assert_eq!(current.fuel.charges, 19);
     assert_eq!(current.fuel.powder, None);
     assert!(current.remaining > 0 && current.remaining <= stand.remaining);
-    drop((desktop, old, guest, brewer));
+    drop((desktop, guest, brewer));
     host.shutdown().await?;
     config.import = None;
     let restored = start(config).await?;

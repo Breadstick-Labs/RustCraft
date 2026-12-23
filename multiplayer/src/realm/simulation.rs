@@ -121,15 +121,7 @@ impl<S> Simulation<S> {
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
-        let mut walls_supported = true;
-        let mut quarry_supported = true;
         for id in self.online.keys() {
-            quarry_supported &= self.explorers[id]
-                .item_set
-                .allows(rustcraft_survival::Stack::one(161));
-            walls_supported &= self.explorers[id]
-                .item_set
-                .allows(rustcraft_survival::Stack::one(150));
             members
                 .entry(self.explorers[id].journey.dimension)
                 .or_default()
@@ -220,40 +212,14 @@ impl<S> Simulation<S> {
                         t.clear_of(&other)
                     })
                 });
-                // Check membership again at the authoritative tick. A command
-                // can be queued just before an older client joins. Keep Use
-                // available for stations and animals while preventing new
-                // geometry which an admitted reader could not decode.
-                let blocked = actor.pack.items.belt[p.player.slot].and_then(|s| match s.id {
-                    id if !walls_supported
-                        && rustcraft_voxel::Block::from_launch_id(id)
-                            .is_some_and(rustcraft_voxel::Block::is_wall) =>
-                    {
-                        Some("Wall")
-                    }
-                    178 if !quarry_supported => Some("Blackstone button"),
-                    206 if !quarry_supported => Some("Wooden button"),
-                    _ => None,
-                });
-                if blocked.is_some()
-                    && can_place
-                    && (place || matches!(p.input.command, Some(Command::Use | Command::RepeatUse)))
-                {
-                    p.placement_warning = blocked;
-                }
                 let aim = Aim {
                     feet: p.player.feet,
                     direction: p.player.forward().to_array(),
                     slot: p.player.slot,
                     hit,
-                    can_place: can_place && blocked.is_none(),
+                    can_place,
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
-                let (mine, cmd) = if actor.item_set != rustcraft_survival::ItemSet::Current {
-                    legacy::action(&layer.life, actor, &layer.world, &aim, mine, cmd)
-                } else {
-                    (mine, cmd)
-                };
                 let before_blasts = layer.life.blasts().len();
                 let outcome = if p.logic_access {
                     layer

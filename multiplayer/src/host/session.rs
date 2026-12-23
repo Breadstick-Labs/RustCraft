@@ -3,7 +3,6 @@
 mod agent;
 
 use super::{BrowserConfig, Config, GameHost, HostState, link::Link};
-use crate::wire::compact::FrameProtocol;
 use crate::{
     identity,
     operators::Id,
@@ -83,16 +82,12 @@ impl Admissions {
 }
 
 pub(super) fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
-    validate_profile(&h.skin, &h.name)?;
     ensure!(
-        matches!(
-            h.protocol,
-            PROTOCOL | wire::COLLECTION_PROTOCOL | wire::SCENE_PROTOCOL | wire::VILLAGE_PROTOCOL
-        ) || wire::supports_emeralds(h.protocol)
-            || native && h.protocol == wire::AGENT_PROTOCOL,
-        "Incompatible game protocol. Use RustCraft {} on both the client and server.",
+        h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
+        "RustCraft version mismatch. Use the same RustCraft {} build on the client and server.",
         env!("CARGO_PKG_VERSION")
     );
+    validate_profile(&h.skin, &h.name)?;
     let player = VerifyingKey::from_bytes(&h.key)?;
     player.verify_strict(proof, &Signature::from_slice(&h.signature)?)?;
     Ok(())
@@ -105,14 +100,8 @@ impl GameHost {
         session: &watch::Sender<()>,
         h: Hello,
     ) -> Result<(Arrival, Baseline)> {
-        self.realm.check_terrain(h.protocol)?;
-        let items = wire::item_set(h.protocol);
-        // Reject unsupported terrain before consuming a one-time ticket.
-        if items != rustcraft_survival::ItemSet::Current {
-            self.realm.check_legacy(&h.key, items)?;
-        }
         self.admissions.authorize(addr, &h)?;
-        self.join_player(session, h.key, h.name, h.skin, items)
+        self.join_player(session, h.key, h.name, h.skin)
     }
 
     fn join_player(
@@ -121,13 +110,11 @@ impl GameHost {
         id: Id,
         name: String,
         skin: Vec<u8>,
-        items: rustcraft_survival::ItemSet,
     ) -> Result<(Arrival, Baseline)> {
         self.operators.admit(&id)?;
         let joined = self
             .realm
             .join(id, name.clone(), self.admissions.capacity)?;
-        self.realm.set_item_set(id, items);
         self.realm.set_skin(id, skin);
         self.operators.joined(id, name);
         self.connections.insert(id, session.clone());
@@ -157,13 +144,6 @@ impl GameHost {
         self.connections
             .get(id)
             .is_some_and(|active| active.same_channel(session))
-    }
-
-    fn take_chat(&mut self, id: &Id) -> Vec<String> {
-        if let Some(material) = self.realm.take_placement_warning(id) {
-            self.operators.reply(id, &format!("{material} placement paused. Players using older versions must update RustCraft or leave this world first."));
-        }
-        self.operators.drained(id)
     }
 
     fn chat(&mut self, id: Id, message: &str, tick: u64) {
@@ -223,7 +203,7 @@ async fn play(
     occ: Arc<AtomicU32>,
     mut tick: watch::Receiver<u64>,
 ) -> Result<()> {
-    let (h, protocol) = time::timeout(Duration::from_secs(5), link.hello()).await??;
+    let (h, compact) = time::timeout(Duration::from_secs(5), link.hello()).await??;
     let (session, mut kicked) = watch::channel(());
     let id = h.key;
     let text_only = h.protocol == wire::AGENT_PROTOCOL;
@@ -254,12 +234,11 @@ async fn play(
             return agent::serve(conn, &session, &state, id, &mut tick, tx, rx).await;
         }
         time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
-        let mut warned = false;
         loop {
             let packet: wire::Request =
                 time::timeout(Duration::from_secs(10), link.read(1024)).await??;
             let frame = exchange(&state, id, &session, &mut tick, &mut baseline, packet).await?;
-            send_frame(&mut link, frame, protocol, &mut warned).await?;
+            send_frame(&mut link, frame, compact).await?;
         }
     };
     let result = tokio::select! {
@@ -276,118 +255,27 @@ async fn play(
     result
 }
 
-pub(super) async fn send_frame(
-    link: &mut Link,
-    mut frame: wire::Frame,
-    frames: FrameProtocol,
-    warned: &mut bool,
-) -> Result<()> {
-    let protocol = frames.version;
-    let items = wire::item_set(protocol);
-    if !wire::supports_trials(protocol) && protocol != wire::AGENT_PROTOCOL {
-        frame.hide_sentries();
-    }
-    if items != rustcraft_survival::ItemSet::Current {
-        frame.legacy_view(items, warned);
-    }
-    if wire::supports_chests(protocol) {
-        send_snapshot(link, frame.chest_frame(), frames, items).await
-    } else {
-        send_snapshot(link, frame, frames, items).await
-    }
-}
-
-async fn send_snapshot<P: serde::Serialize + Sync>(
-    link: &mut Link,
-    frame: wire::ProtocolFrame<P>,
-    frames: FrameProtocol,
-    items: rustcraft_survival::ItemSet,
-) -> Result<()> {
-    let protocol = frames.version;
-    if wire::supports_emeralds(protocol) {
-        let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
-        let terrain = (snapshot, frame.explorer.journey.home_emeralds);
-        if wire::supports_quarry(protocol) {
-            let scene = ((terrain, &frame.horses), &frame.fish);
-            let quarry = (scene, &frame.village.orders);
-            if items.supports_stands() {
-                let elixirs = (quarry, &frame.elixirs);
-                let stand = (elixirs, &frame.brewing);
-                if wire::supports_inscriptions(protocol) {
-                    let signs = frame.furnishings.signs.inscriptions(&frame.explorer);
-                    let boards = (stand, signs);
-                    if items.supports_glow_squid() {
-                        let glow = frame.furnishings.signs.glowing_faces();
-                        let scene = (boards, glow);
-                        if wire::supports_blocks(protocol) {
-                            let snapshot = (
-                                (scene, &frame.open_chests),
-                                &frame.furnishings.banners,
-                                &frame.explorer.books,
-                                &frame.campfires,
-                                &frame.furnishings.shelves,
-                            );
-                            if wire::supports_trials(protocol) {
-                                time::timeout(
-                                    WRITE_TIMEOUT,
-                                    link.send_scene(
-                                        frames.compact,
-                                        &(snapshot, &frame.furnishings.pots),
-                                    ),
-                                )
-                                .await??;
-                            } else {
-                                time::timeout(
-                                    WRITE_TIMEOUT,
-                                    link.send_scene(frames.compact, &snapshot),
-                                )
-                                .await??;
-                            }
-                        } else if wire::supports_chests(protocol) {
-                            time::timeout(
-                                WRITE_TIMEOUT,
-                                link.send_scene(frames.compact, &(scene, &frame.open_chests)),
-                            )
-                            .await??;
-                        } else {
-                            time::timeout(WRITE_TIMEOUT, link.send(&scene)).await??;
-                        }
-                    } else {
-                        time::timeout(WRITE_TIMEOUT, link.send(&boards)).await??;
-                    }
-                } else {
-                    time::timeout(WRITE_TIMEOUT, link.send(&stand)).await??;
-                }
-            } else if wire::supports_elixirs(protocol) {
-                time::timeout(WRITE_TIMEOUT, link.send(&(quarry, &frame.elixirs))).await??;
-            } else {
-                time::timeout(WRITE_TIMEOUT, link.send(&quarry)).await??;
-            }
-        } else if items.supports_fish() {
-            let mounts = (terrain, &frame.horses);
-            time::timeout(WRITE_TIMEOUT, link.send(&(mounts, &frame.fish))).await??;
-        } else if wire::supports_horses(protocol) {
-            time::timeout(WRITE_TIMEOUT, link.send(&(terrain, &frame.horses))).await??;
-        } else {
-            time::timeout(WRITE_TIMEOUT, link.send(&terrain)).await??;
-        }
-    } else if protocol == wire::VILLAGE_PROTOCOL {
-        time::timeout(
-            WRITE_TIMEOUT,
-            link.send(&(&frame, &frame.collections, &frame.leads, &frame.village)),
-        )
-        .await??;
-    } else if protocol == wire::SCENE_PROTOCOL {
-        time::timeout(
-            WRITE_TIMEOUT,
-            link.send(&(&frame, &frame.collections, &frame.leads)),
-        )
-        .await??;
-    } else if protocol == wire::COLLECTION_PROTOCOL {
-        time::timeout(WRITE_TIMEOUT, link.send(&(&frame, &frame.collections))).await??;
-    } else {
-        time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
-    }
+pub(super) async fn send_frame(link: &mut Link, frame: wire::Frame, compact: bool) -> Result<()> {
+    let frame = frame.chest_frame();
+    let village = (&frame, &frame.collections, &frame.leads, &frame.village);
+    let terrain = (village, frame.explorer.journey.home_emeralds);
+    let fish = ((terrain, &frame.horses), &frame.fish);
+    let orders = (fish, &frame.village.orders);
+    let stand = ((orders, &frame.elixirs), &frame.brewing);
+    let signs = &frame.furnishings.signs;
+    let boards = (
+        (stand, signs.inscriptions(&frame.explorer)),
+        signs.glowing_faces(),
+    );
+    let blocks = (
+        (boards, &frame.open_chests),
+        &frame.furnishings.banners,
+        &frame.explorer.books,
+        &frame.campfires,
+        &frame.furnishings.shelves,
+    );
+    let scene = (blocks, &frame.furnishings.pots);
+    time::timeout(WRITE_TIMEOUT, link.send_scene(compact, &scene)).await??;
     Ok(())
 }
 
@@ -427,13 +315,13 @@ async fn exchange(
         ensure!(state.active(&id, session), "Session ended");
         (
             state.realm.frame(&id, baseline)?,
-            state.operators.pending(&id) || state.realm.placement_warning(&id),
+            state.operators.pending(&id),
         )
     };
     if has_chat {
         let mut state = state.write().await;
         ensure!(state.active(&id, session), "Session ended");
-        frame.chat = state.take_chat(&id);
+        frame.chat = state.operators.drained(&id);
     }
 
     Ok(frame)
@@ -464,13 +352,7 @@ impl super::RunningHost {
         ensure!(!state.stop_requested && !self.finished(), "World stopped");
         state.reap_owner(&self.occupancy);
         ensure!(state.local_owner.is_none(), "Local owner already connected");
-        let (snapshot, baseline) = state.join_player(
-            &session,
-            id,
-            name,
-            skin,
-            rustcraft_survival::ItemSet::Current,
-        )?;
+        let (snapshot, baseline) = state.join_player(&session, id, name, skin)?;
         state.local_owner = Some((id, session.clone()));
         self.occupancy.store(state.realm.count(), Ordering::Relaxed);
         Ok((
@@ -532,13 +414,7 @@ mod tests {
         };
         let id = [7; 32];
         let (session, _peer) = watch::channel(());
-        let (_, mut baseline) = host.join_player(
-            &session,
-            id,
-            "Player".into(),
-            Vec::new(),
-            rustcraft_survival::ItemSet::Current,
-        )?;
+        let (_, mut baseline) = host.join_player(&session, id, "Player".into(), Vec::new())?;
         let (ticks, mut tick) = watch::channel(0);
         let state = HostState::new(host);
         let view = state.game.try_read()?;

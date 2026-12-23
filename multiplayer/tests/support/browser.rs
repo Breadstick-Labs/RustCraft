@@ -1,10 +1,5 @@
 //! Authenticated binary protocol shared by the integration and load tests.
-use crate::{
-    APIARY_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame,
-    GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL,
-    JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL,
-    TRIAL_PROTOCOL, Welcome, supports_blocks, supports_chests, supports_trials, web_proof,
-};
+use crate::{Frame, Hello, PROTOCOL, Request, Welcome, web_proof};
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
@@ -39,7 +34,7 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     name: &str,
     code: &str,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
-    authenticate_version(socket, key, name, code, TRIAL_PROTOCOL).await
+    authenticate_version(socket, key, name, code, PROTOCOL).await
 }
 
 pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -81,74 +76,11 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web: &mut WebSocketStream<S>,
     req: Request,
 ) -> Result<Frame> {
-    exchange_version(web, req, TRIAL_PROTOCOL).await
-}
-
-pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
-    web: &mut WebSocketStream<S>,
-    req: Request,
-    protocol: u32,
-) -> Result<Frame> {
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
     let msg = web.next().await.context("missing frame")??;
     let data = msg.into_data();
-    let (frame, rest) = if supports_trials(protocol) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_trials(scene), rest)
-    } else if supports_blocks(protocol) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_blocks(scene), rest)
-    } else if supports_chests(protocol) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_chests(scene), rest)
-    } else if matches!(
-        protocol,
-        GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL | COPPER_PROTOCOL | APIARY_PROTOCOL
-    ) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_glow_ink(scene), rest)
-    } else if protocol == INSCRIPTION_PROTOCOL {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_inscriptions(scene), rest)
-    } else if matches!(
-        protocol,
-        STAND_PROTOCOL | SWITCH_PROTOCOL | GARDEN_PROTOCOL | HOPPER_PROTOCOL
-    ) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_stand(scene), rest)
-    } else if matches!(protocol, ELIXIR_PROTOCOL | JOINERY_PROTOCOL) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_elixirs(scene), rest)
-    } else if protocol == QUARRY_PROTOCOL {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_quarry(scene), rest)
-    } else if matches!(protocol, TIMBER_PROTOCOL | FISH_PROTOCOL) {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_fish(scene), rest)
-    } else {
-        let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_horses(scene), rest)
-    };
-    anyhow::ensure!(rest.is_empty(), "unexpected extension for a current client");
-    let frame = frame.context("Invalid world view")?;
-    Ok(frame.with_protocol(protocol))
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) async fn exchange_emerald<S: AsyncRead + AsyncWrite + Unpin>(
-    web: &mut WebSocketStream<S>,
-    req: Request,
-) -> Result<Frame> {
-    web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
-        .await?;
-    let msg = web.next().await.context("missing frame")??;
-    let data = msg.into_data();
-    let (frame, rest) = postcard::take_from_bytes(&data)?;
-    anyhow::ensure!(
-        rest.is_empty(),
-        "unexpected extension for an emerald client"
-    );
-    Frame::with_emeralds(frame).context("Invalid emerald world view")
+    let (scene, rest) = postcard::take_from_bytes(&data)?;
+    anyhow::ensure!(rest.is_empty(), "unexpected trailing data in world view");
+    Frame::with_trials(scene).context("Invalid world view")
 }

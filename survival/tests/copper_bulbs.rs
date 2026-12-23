@@ -97,7 +97,6 @@ fn portable_bulbs_have_one_key_each_and_four_distinct_terrain_states() {
                 m.landing(1, P, b);
                 let sound = m.audible_devices(1, FEET).next().unwrap().sound;
                 assert_eq!(sound, DeviceSound::CopperFall(CopperSound::Bulb));
-                assert!(sound.requires_block_palette() && sound.legacy().is_none());
                 world.set(4, 118, 4, b);
                 let view = atlas.survey(&world, &mut map, [4, 4]);
                 let palette = [
@@ -197,7 +196,6 @@ fn two_pulses_across_a_seam_survive_a_reload_at_every_edge_without_conducting() 
                 assert_eq!(event.sound, DeviceSound::CopperBulb(lit));
                 assert_eq!(event.radius(), 6.);
                 assert_eq!(event.sound.pitch(0), if lit { 1. } else { 0.75 });
-                assert!(event.sound.requires_block_palette() && event.sound.legacy().is_none());
             }
             let mut bytes = Vec::new();
             w.snapshot().write_to(&mut bytes).unwrap();

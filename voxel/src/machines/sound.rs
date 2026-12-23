@@ -147,59 +147,7 @@ impl DeviceSound {
             Some(sound) => Self::SpeciesPlate(sound, on),
         }
     }
-    pub fn before_switches(self) -> Self {
-        match self {
-            Self::WoodButton(_, on) => Self::Button(on),
-            Self::SpeciesPlate(_, on) => Self::WoodPlate(on),
-            Self::WeightedPlate(on) => Self::StonePlate(on),
-            older => older,
-        }
-    }
-    /// Older peers cannot deserialize sounds added with the expanded palette.
-    pub const fn requires_block_palette(self) -> bool {
-        matches!(
-            self,
-            Self::TripwireAttach
-                | Self::TripwireDetach
-                | Self::TripwireClick(_)
-                | Self::MudFall(_)
-                | Self::PotFall
-                | Self::ResourceFall(_)
-                | Self::SculkSensor(_)
-                | Self::SculkShriek
-                | Self::SculkBloom
-                | Self::CopperBulb(_)
-                | Self::CopperFall(crate::CopperSound::Chain | crate::CopperSound::Bulb)
-        )
-    }
 
-    pub fn legacy(self) -> Option<Self> {
-        Some(match self.before_switches() {
-            Self::SpeciesDoor(_, v) => Self::WoodDoor(v),
-            Self::SpeciesHatch(_, v) => Self::Hatch(v),
-            Self::SpeciesGate(_, v) => Self::Gate(v),
-            Self::WoodFall(_)
-            | Self::Dripleaf(_)
-            | Self::GardenFall(_)
-            | Self::BeamFall(_)
-            | Self::ChainFall
-            | Self::CoralFall(_)
-            | Self::CopperFall(_)
-            | Self::CopperHinge { .. }
-            | Self::Apiary(_)
-            | Self::TripwireAttach
-            | Self::TripwireDetach
-            | Self::TripwireClick(_)
-            | Self::MudFall(_)
-            | Self::PotFall
-            | Self::ResourceFall(_)
-            | Self::SculkSensor(_)
-            | Self::SculkShriek
-            | Self::SculkBloom
-            | Self::CopperBulb(_) => return None,
-            old => old,
-        })
-    }
     pub fn pitch(self, seed: u32) -> f32 {
         use DeviceSound::*;
         let mix = seed as f32 / u32::MAX as f32;
@@ -402,8 +350,6 @@ mod tests {
             assert_eq!(sound.volume(), volume);
             assert_eq!(sound.pitch(0), low);
             assert_eq!(sound.pitch(u32::MAX), high);
-            assert_eq!(sound.legacy(), None);
-            assert!(sound.requires_block_palette());
             assert_eq!(
                 DeviceEvent {
                     sound,
@@ -445,7 +391,6 @@ fn garden_device_levels_and_tuning_are_independent_of_the_listener() {
         assert_eq!(bend.volume(), 1.);
         assert_eq!(bend.pitch(0), 0.8);
         assert_eq!(bend.pitch(u32::MAX), 1.2);
-        assert_eq!(bend.legacy(), None);
     }
     for (material, volume, pitch) in [
         (GardenSound::SmallDripleaf, 0.45, 0.9),
@@ -457,6 +402,5 @@ fn garden_device_levels_and_tuning_are_independent_of_the_listener() {
         assert_eq!(sound.volume(), volume);
         assert_eq!(sound.pitch(0), pitch);
         assert_eq!(sound.pitch(u32::MAX), pitch);
-        assert_eq!(sound.legacy(), None);
     }
 }

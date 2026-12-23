@@ -3,13 +3,10 @@ use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    APIARY_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame,
-    GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL, Input,
-    JOINERY_PROTOCOL, PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL,
-    TIMBER_PROTOCOL, TRIAL_PROTOCOL, Welcome,
+    Frame, Hello, Input, PROTOCOL, Request, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
-    supports_blocks, supports_chests, supports_trials, web_proof,
+    web_proof,
 };
 use std::{fs, io::Write, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::net::TcpStream;
@@ -40,15 +37,12 @@ async fn frame(web: &mut Browser, text: &str) -> Result<Frame> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
-    use futures_util::{SinkExt, StreamExt};
     use rustcraft_survival::{
         creative,
         life::{Body, Command},
         progress::Mode,
     };
-    use tokio_tungstenite::tungstenite::Message;
     let dir = tempfile::tempdir()?;
-    // Preserve the collection-only tuple on a released landscape.
     let course = dir.path().join("uplands.rcvox");
     rustcraft_voxel::World::with_generator(64, rustcraft_voxel::Generator::Uplands)
         .save(&course)?;
@@ -78,19 +72,7 @@ async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
     )
     .await?;
     let url = format!("ws://{}", host.web_address.unwrap());
-    let mut request = url.into_client_request()?;
-    request
-        .headers_mut()
-        .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
-    let (socket, _) = connect_async(request).await?;
-    let (mut web, welcome) = browser::authenticate_version(
-        socket,
-        &SigningKey::from_bytes(&[8; 32]),
-        "Browser",
-        "",
-        rustcraft_net::COLLECTION_PROTOCOL,
-    )
-    .await?;
+    let (mut web, welcome) = join(&url, &SigningKey::from_bytes(&[8; 32]), "").await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     let block = creative::stack(0).unwrap();
     let piles = |frame: Frame| {
@@ -123,21 +105,11 @@ async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
         }
     }
     assert!(matches!(result.as_slice(), [(_, 5)]), "{result:?}");
-    let req = Message::Binary(
-        postcard::to_allocvec(&Request {
-            input: Input::default(),
-            chat: None,
-        })?
-        .into(),
-    );
-    let decode = |message: Message| -> Result<Frame> {
-        let data = message.into_data();
-        let (payload, rest) = postcard::take_from_bytes(&data)?;
-        assert!(rest.is_empty());
-        Ok(Frame::with_collections(payload))
+    let request = || Request {
+        input: Input::default(),
+        chat: None,
     };
-    web.send(req.clone()).await?;
-    let snapshot = decode(web.next().await.context("missing pile")??)?;
+    let snapshot = browser::exchange(&mut web, request()).await?;
     assert!(snapshot.collections.is_empty());
     assert_eq!(piles(snapshot), result);
     let mut transfer = None;
@@ -156,8 +128,7 @@ async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
     } if stack.count == 5 && entity == result[0].0)
     );
     receipt.local = !receipt.local;
-    web.send(req).await?;
-    let snapshot = decode(web.next().await.context("missing transfer")??)?;
+    let snapshot = browser::exchange(&mut web, request()).await?;
     assert_eq!(snapshot.collections, [receipt]);
     assert!(piles(snapshot).is_empty());
     drop((web, native));

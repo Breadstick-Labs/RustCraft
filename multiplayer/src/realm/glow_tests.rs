@@ -1,13 +1,12 @@
-//! The species has no new scene extension. The preceding protocol must
-//! still consume the entire frame without observing a new enum member.
+//! Exercise glow squid and configured cages across reloads and transports.
 use super::*;
 use crate::{
-    GLOW_SQUID_PROTOCOL, INSCRIPTION_PROTOCOL, Request,
+    Request,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
 use rustcraft_survival::{
-    ItemSet, Stack,
+    Stack,
     life::{Body, Creature},
 };
 use rustcraft_voxel::Block;
@@ -70,42 +69,23 @@ fn harbor(r: &mut Realm) {
     }
 }
 
-fn check_view(f: &Frame, tier: ItemSet) {
-    assert_eq!(f.explorer.item_set, tier);
-    let current = tier.supports_glow_squid();
+fn check_view(f: &Frame) {
     assert!(f.fish.valid(&f.entities));
     let mut adult = 0;
     let mut young = 0;
-    let mut proxy = 0;
     for e in &f.entities {
         match e.body {
             Body::Creature(Creature::GlowSquid) => adult += 1,
             Body::Young(Creature::GlowSquid) => young += 1,
-            Body::Creature(Creature::Squid) => {
-                assert_eq!(e.fleece, 0);
-                proxy += 1;
-            }
             _ => (),
         }
     }
-    assert_eq!(
-        (adult, young, proxy),
-        if current { (1, 1, 0) } else { (0, 0, 2) }
-    );
-    assert_eq!(
-        f.fish.cage(CAGE).map(|egg| egg.meta),
-        current.then_some(125)
-    );
+    assert_eq!((adult, young), (1, 1));
+    assert_eq!(f.fish.cage(CAGE).map(|egg| egg.meta), Some(125));
 }
 
 #[test]
-fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden_cages()
--> Result<()> {
-    assert_eq!(GLOW_SQUID_PROTOCOL, INSCRIPTION_PROTOCOL | (1 << 12));
-    assert_eq!(
-        crate::previous_protocol(GLOW_SQUID_PROTOCOL),
-        Some(INSCRIPTION_PROTOCOL)
-    );
+fn glow_squid_and_configured_cage_survive_reload_and_reject_invalid_fish_views() -> Result<()> {
     assert_eq!(postcard::to_allocvec(&Creature::GlowSquid)?, [26]);
     assert_eq!(postcard::to_allocvec(&Creature::Pufferfish)?, [25]);
     let id = [71; 32];
@@ -114,51 +94,17 @@ fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden
     let mut r = Realm::open(root.path(), "49", Some(&previous))?;
     r.join(id, "Player".into(), 2)?;
     harbor(&mut r);
-    let old = crate::wire::item_set(INSCRIPTION_PROTOCOL);
-    assert!(old.supports_stands() && old.supports_hoppers() && old.supports_inscriptions());
-    assert!(!old.supports_glow_squid());
-    r.check_legacy(&id, old)?;
-    r.set_item_set(id, old);
-    let layer = &r.layers[&Dimension::Overworld];
-    for command in [
-        Command::Use,
-        Command::RepeatUse,
-        Command::Attack,
-        Command::PickBlock,
-    ] {
-        let (mine, cmd) = legacy::action(
-            &layer.life,
-            &r.explorers[&id],
-            &layer.world,
-            &aim(),
-            true,
-            Some(command),
-        );
-        assert!(!mine && cmd.is_none(), "{command:?}");
-    }
-    let frame = r.frame(&id, &mut Baseline::default())?;
-    let mut old_frame = frame.with_protocol(INSCRIPTION_PROTOCOL);
-    let mut warned = false;
-    old_frame.legacy_view(old, &mut warned);
-    assert!(warned);
-    check_view(&old_frame, ItemSet::Inscriptions);
-    for stack in [Stack::one(602), egg()] {
-        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(stack);
-        assert!(r.check_legacy(&id, old).is_err());
-        r.check_legacy(&id, ItemSet::Coral)?;
-        r.check_legacy(&id, ItemSet::Current)?;
-    }
-    r.set_item_set(id, ItemSet::Current);
+    r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(egg());
+    check_view(&r.frame(&id, &mut Baseline::default())?);
     r.checkpoint().write()?;
     drop(r);
     let mut r = Realm::open(root.path(), "49", None)?;
     r.join(id, "Player".into(), 2)?;
     r.online.get_mut(&id).unwrap().relocate(FEET);
-    assert!(r.check_legacy(&id, old).is_err());
     let layer = &r.layers[&Dimension::Overworld];
     assert!(layer.life.valid_fish());
     let mut f = r.frame(&id, &mut Baseline::default())?;
-    check_view(&f, ItemSet::Current);
+    check_view(&f);
     assert_eq!(f.explorer.pack.items.belt[0], Some(egg()));
     f.fish.cages.push((CAGE, 125));
     assert!(!f.fish.valid(&f.entities));
@@ -173,7 +119,7 @@ fn previous_visitors_keep_their_brewing_abilities_but_cannot_mine_or_edit_hidden
 }
 
 #[tokio::test]
-async fn current_and_earlier_quic_and_browser_peers_share_one_glow_squid_world() -> Result<()> {
+async fn current_quic_and_browser_peers_share_one_glow_squid_world() -> Result<()> {
     let root = tempfile::tempdir()?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
@@ -201,34 +147,16 @@ async fn current_and_earlier_quic_and_browser_peers_share_one_glow_squid_world()
         root.path(),
     )
     .await?;
-    let (mut old_quic, _) = Client::connect_version(
-        Target::direct(host.address, String::new()),
-        &root.path().join("past"),
-        INSCRIPTION_PROTOCOL,
-    )
-    .await?;
-    let mut web = horse_tests::join(&host, 81, "Observer", GLOW_SQUID_PROTOCOL).await?;
-    let mut old_web = horse_tests::join(&host, 82, "Earlier", INSCRIPTION_PROTOCOL).await?;
+    let mut web = horse_tests::join(&host, 81, "Observer").await?;
     host.with_realm(harbor).await;
     let request = || Request {
         input: Input::default(),
         chat: None,
     };
     for _ in 0..2 {
-        check_view(&quic.exchange(Input::default()).await?, ItemSet::Current);
-        check_view(
-            &browser::exchange_version(&mut web, request(), GLOW_SQUID_PROTOCOL).await?,
-            ItemSet::GlowSquid,
-        );
-        check_view(
-            &old_quic.exchange(Input::default()).await?,
-            ItemSet::Inscriptions,
-        );
-        check_view(
-            &browser::exchange_version(&mut old_web, request(), INSCRIPTION_PROTOCOL).await?,
-            ItemSet::Inscriptions,
-        );
+        check_view(&quic.exchange(Input::default()).await?);
+        check_view(&browser::exchange(&mut web, request()).await?);
     }
-    drop((web, old_web, quic, old_quic));
+    drop((web, quic));
     host.shutdown().await
 }

@@ -1,11 +1,35 @@
 //! The new palette and its compact transport include book and chest views.
-//! A client with an earlier palette must receive its own geometry on each tick.
 use super::*;
-use crate::{BLOCK_PROTOCOL, CHEST_PROTOCOL};
-use rustcraft_survival::ItemSet;
 
 #[tokio::test]
-async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() -> Result<()> {
+async fn natural_saves_keep_their_generator_on_both_transports() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let world = World::with_generator(64, Generator::Natural);
+    let host = start(root, Some(world), Mode::Survival).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
+    assert!(matches!(welcome, Welcome::Ready(a) if a.generator == Generator::Natural));
+    let (mut native, arrival) =
+        Client::connect(Target::direct(host.address, String::new()), "Keeper", root).await?;
+    assert_eq!(arrival.generator, Generator::Natural);
+    let request = Request {
+        input: Input::default(),
+        chat: None,
+    };
+    assert_eq!(
+        browser::exchange(&mut web, request).await?.generator,
+        Generator::Natural
+    );
+    assert_eq!(
+        native.exchange(Input::default()).await?.generator,
+        Generator::Natural
+    );
+    drop((native, web));
+    host.shutdown().await
+}
+
+#[tokio::test]
+async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let cells: Vec<_> = Block::ALL
@@ -122,22 +146,12 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
     for i in 1..=6 {
         design = rustcraft_survival::stations::preview([design, Stack::one(351)], i).unwrap();
     }
-    // Reconnect to the same world on each negotiated palette.
-    let mut import = Some(world);
-    for protocol in [
-        CHEST_PROTOCOL,
-        crate::NATURAL_PROTOCOL,
-        crate::CAGE_PROTOCOL,
-        crate::HEIGHT_PROTOCOL,
-        BLOCK_PROTOCOL,
-        crate::VEIN_PROTOCOL,
-        crate::TRIAL_PROTOCOL,
-    ] {
-        let host = start(root, import.take(), Mode::Creative).await?;
+    for (first, import) in [(true, Some(world)), (false, None)] {
+        let host = start(root, import, Mode::Creative).await?;
         // Paired with the live support test below. Read the saved IDs before
         // neighbors, gravity, power, or water can change the fixture.
         host.with_realm(|r| r.palette_snapshot = true).await;
-        let (mut web, welcome) = join(&host, protocol).await?;
+        let (mut web, welcome) = join(&host, PROTOCOL).await?;
         assert!(matches!(welcome, Welcome::Ready(_)));
         let (mut native, _) =
             Client::connect(Target::direct(host.address, String::new()), "Mason", root).await?;
@@ -148,7 +162,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
                 .unwrap()
                 .life
                 .furnishings;
-            if protocol == CHEST_PROTOCOL {
+            if first {
                 decor.banners.insert(banner, design);
                 decor.banners.insert(ominous, Stack::ominous_banner());
                 decor.shelves.insert(mount, display);
@@ -160,267 +174,38 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
             }
         })
         .await;
-        let mut browser = browser::exchange_version(
+        let mut browser = browser::exchange(
             &mut web,
             Request {
                 input: Input::default(),
                 chat: None,
             },
-            protocol,
         )
         .await?;
         let mut current = native.exchange(Input::default()).await?;
         // Four fixture columns can cross the dense-reply cutoff. Each
         // exchange covers at least two columns, so collect both replies.
-        let rest = browser::exchange_version(
+        let rest = browser::exchange(
             &mut web,
             Request {
                 input: Input::default(),
                 chat: None,
             },
-            protocol,
         )
         .await?;
         browser.patches.extend(rest.patches);
         current
             .patches
             .extend(native.exchange(Input::default()).await?.patches);
-        assert_eq!(current.explorer.item_set, ItemSet::Current);
-        let latest = matches!(
-            protocol,
-            BLOCK_PROTOCOL | crate::VEIN_PROTOCOL | crate::TRIAL_PROTOCOL
-        );
-        assert_eq!(current.furnishings.banners.get(&banner), Some(&design));
-        assert_eq!(
-            current.furnishings.banners.get(&ominous),
-            Some(&Stack::ominous_banner())
-        );
-        assert_eq!(
-            browser.furnishings.banners.get(&ominous).copied(),
-            latest.then_some(Stack::ominous_banner())
-        );
-        assert_eq!(current.furnishings.shelves.get(&mount), Some(&display));
-        assert_eq!(
-            browser.furnishings.shelves.get(&mount),
-            latest.then_some(&display)
-        );
-        assert_eq!(
-            browser.furnishings.banners.get(&banner),
-            latest.then_some(&design)
-        );
-        assert_eq!(
-            browser.explorer.item_set,
-            if latest {
-                ItemSet::Current
-            } else {
-                ItemSet::Chest
-            }
-        );
-        for &(p, b) in &cells {
-            assert_eq!(patch(&current, p), Some(b.state_id()), "native {b:?}");
-            let shown = Block::from_state_id(patch(&browser, p).context("missing edit")?).unwrap();
-            if latest {
-                assert_eq!(shown, b);
-            } else {
-                assert!(shown.state_id() < Block::PackedMud.state_id(), "{shown:?}");
-                if matches!(b.launch_id(), 4389..=4393) {
-                    let expected = if b.launch_id() == 4389 {
-                        Block::Glass
-                    } else if b.is_waterlogged() {
-                        Block::Water
-                    } else {
-                        Block::Air
-                    };
-                    assert_eq!(shown, expected, "{b:?}");
-                } else if b.scaffolding().is_some() {
-                    assert_eq!(
-                        shown,
-                        if b.is_waterlogged() {
-                            Block::Water
-                        } else {
-                            Block::Ladder
-                        }
-                    );
-                } else if b.launch_id() == 4380 {
-                    assert_eq!(shown, Block::Glass, "{b:?}");
-                } else if b.launch_id() == 4381 {
-                    let proxy = if b.is_waterlogged() {
-                        Block::Water
-                    } else {
-                        Block::Torch
-                    };
-                    assert_eq!(shown, proxy, "{b:?}");
-                } else if b.launch_id() == 4373 {
-                    let proxy = if b.is_waterlogged() {
-                        Block::Water
-                    } else {
-                        Block::Snow
-                    };
-                    assert_eq!(shown, proxy, "{b:?}");
-                } else if b.is_aquatic_plant() || b.launch_id() == 4334 {
-                    let proxy = if b.is_waterlogged() {
-                        Block::Water
-                    } else if b.lichen_faces().is_some() || b.launch_id() == 4334 {
-                        Block::Vines
-                    } else {
-                        Block::BrownMushroom
-                    };
-                    assert_eq!(shown, proxy, "{b:?}");
-                } else {
-                    assert_eq!(
-                        shown.is_waterlogged(),
-                        b.is_waterlogged(),
-                        "{b:?} shown as {shown:?}"
-                    );
-                }
-                assert_eq!(shown.is_wall(), b.is_wall());
-                if matches!(b.launch_id(), 4294 | 4295) {
-                    assert!(matches!(shown.launch_id(), 61 | 62));
-                    assert_eq!(shown.furnace_front(), b.furnace_front());
-                    assert_eq!(shown.emission(), b.emission());
-                }
-                match b.launch_id() {
-                    4288 => assert_eq!(shown, Block::GoldBlock),
-                    4289 => assert_eq!(shown, Block::Cauldron),
-                    4290 => assert_eq!(shown, Block::Bookshelf),
-                    _ => {}
-                }
-                if b == Block::CakeSix {
-                    assert_eq!(shown, Block::CakeFive);
-                }
-                if b.cake_candle().is_some() {
-                    assert_eq!(shown, Block::Cake);
-                }
-                if let Some((_, lit)) = b.candle() {
-                    assert_eq!(shown.emission() > 0, lit);
-                    assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
-                }
-                if matches!(b.launch_id(), 4223 | 4226) {
-                    assert_eq!(shown, Block::Obsidian);
-                }
-                if let Some(expected) = match b.launch_id() {
-                    4229 => Some(Block::Water),
-                    4230 => Some(Block::Netherrack),
-                    4231 => Some(Block::Dirt),
-                    4232 => Some(Block::Sponge),
-                    4233 => Some(Block::Fire),
-                    4240..=4245 => b.infested_host(),
-                    4246 | 4247 => Some(Block::Slab.with_waterlogged(b.is_waterlogged())),
-                    4248 => Some(Block::YellowTerracotta),
-                    4250 => Some(Block::Planks),
-                    4251 => Some(Block::Granite),
-                    4305 => Some(Block::Flower),
-                    4306 => Some(Block::Rose),
-                    4307 => Some(Block::Log),
-                    4308 => Some(Block::FireCoralFan.with_waterlogged(b.is_waterlogged())),
-                    118 if b == Block::LavaCauldron => Some(Block::Cauldron),
-                    4385 | 4386 => Some(Block::Ice),
-                    4249 | 4252 | 4388 => Some(Block::chain(1, b.is_waterlogged())),
-                    4234 | 4236 => Some(Block::PurpleTerracotta),
-                    4235 | 4237..=4239 | 4387 => {
-                        let dir = b
-                            .amethyst_facing()
-                            .or_else(|| b.ice_crystal_facing())
-                            .unwrap();
-                        Some(Block::chain(
-                            dir.iter().position(|&d| d != 0).unwrap(),
-                            b.is_waterlogged(),
-                        ))
-                    }
-                    _ => None,
-                } {
-                    assert_eq!(shown, expected);
-                }
-                if b == Block::TintedGlass {
-                    assert_eq!(shown, Block::Glass);
-                }
-                if b == Block::SeaLantern || matches!(b.launch_id(), 4224 | 4225 | 4228) {
-                    assert_eq!(shown, Block::Glowstone);
-                }
-                if let Some(dir) = b.end_rod_facing() {
-                    assert_eq!(shown.chain_axis(), dir.iter().position(|&v| v != 0));
-                }
-                if let Some(hanging) = b.lantern_hanging() {
-                    let expected = if hanging || b.is_waterlogged() {
-                        Block::chain(1, b.is_waterlogged())
-                    } else {
-                        Block::Torch
-                    };
-                    assert_eq!(shown, expected, "{b:?}");
-                }
-                if matches!(b.launch_id(), 247 | 4176) {
-                    assert_eq!(shown.support(), b.support());
-                }
-                if b.launch_id() == 248 {
-                    assert_eq!(shown, Block::RedstoneWire);
-                }
-                if b.launch_id() == 250 {
-                    assert!(matches!(shown, Block::Flower | Block::Rose));
-                }
-                if b.launch_id() == 4109 {
-                    assert_eq!(shown.is_lit_redstone_ore(), b.is_lit_redstone_ore());
-                }
-                if let Some(banner) = b.banner() {
-                    let sign = shown.sign().unwrap();
-                    assert_eq!(sign.mount.side(), banner.wall);
-                    assert_eq!(sign.rotation, banner.rotation);
-                }
-                if b.is_head() {
-                    assert_eq!(shown, Block::Slab);
-                }
-                if b.is_meadow() {
-                    if let Some(n) = b.flower_count() {
-                        assert_eq!(shown.litter_count(), Some(n));
-                        assert_eq!(shown.plant_turn(), b.plant_turn());
-                    } else {
-                        assert!(matches!(
-                            shown,
-                            Block::TallGrass
-                                | Block::Fern
-                                | Block::DeadBush
-                                | Block::Rose
-                                | Block::Flower
-                        ));
-                    }
-                }
-                if b == Block::PowderSnow {
-                    assert_eq!(shown, Block::Snow);
-                }
-                if b.powder_level().is_some() {
-                    assert_eq!(shown, Block::Cauldron);
-                }
-                if b.is_straw_bed() {
-                    assert_eq!(shown, Block::Bed);
-                }
-                if let Some(bulb) = b.copper_bulb() {
-                    assert_eq!(shown == Block::Glowstone, bulb.lit);
-                    assert_eq!(shown.emission() != 0, bulb.lit);
-                }
-                if b.copper_statue().is_some() {
-                    assert_eq!(shown, Block::chain(1, b.is_waterlogged()));
-                }
-                if b.is_copper_chain() {
-                    assert_eq!(
-                        shown,
-                        Block::chain(b.chain_axis().unwrap(), b.is_waterlogged())
-                    );
-                }
-                if b.is_flower_pot() {
-                    assert_eq!(
-                        shown,
-                        if b == Block::FlowerPot {
-                            Block::BrownMushroom
-                        } else {
-                            Block::Flower
-                        }
-                    );
-                }
-                assert_eq!(shown.is_upper_slab(), b.is_upper_slab());
-                assert_eq!(shown.is_double_slab(), b.is_double_slab());
-                assert_eq!(
-                    shown.stair().map(|s| (s.facing, s.upper)),
-                    b.stair().map(|s| (s.facing, s.upper))
-                );
+        for frame in [&current, &browser] {
+            assert_eq!(frame.furnishings.banners.get(&banner), Some(&design));
+            assert_eq!(
+                frame.furnishings.banners.get(&ominous),
+                Some(&Stack::ominous_banner())
+            );
+            assert_eq!(frame.furnishings.shelves.get(&mount), Some(&display));
+            for &(p, b) in &cells {
+                assert_eq!(patch(frame, p), Some(b.state_id()), "{b:?}");
             }
         }
         drop((web, native));
@@ -447,17 +232,11 @@ async fn pot_designs_survive_restart_on_current_browser_and_compact_clients() ->
     let view = std::collections::BTreeMap::from([(SITE, pot)]);
     for (first, import) in [(true, Some(world)), (false, None)] {
         let host = start(dir.path(), import, Mode::Creative).await?;
-        let (mut web, _) = join(&host, crate::TRIAL_PROTOCOL).await?;
+        let (mut web, _) = join(&host, PROTOCOL).await?;
         let (mut native, _) = Client::connect(
             Target::direct(host.address, String::new()),
             "Potter",
             dir.path(),
-        )
-        .await?;
-        let (mut old, _) = Client::connect_version(
-            Target::direct(host.address, String::new()),
-            &dir.path().join("old"),
-            crate::VEIN_PROTOCOL,
         )
         .await?;
         host.with_realm(|r| {
@@ -479,24 +258,16 @@ async fn pot_designs_survive_restart_on_current_browser_and_compact_clients() ->
         };
         let now = native.exchange(input).await?;
         assert_eq!(now.furnishings.pots, view);
-        let observed = browser::exchange_version(
+        let observed = browser::exchange(
             &mut web,
             Request {
                 input: Input::default(),
                 chat: None,
             },
-            crate::TRIAL_PROTOCOL,
         )
         .await?;
         assert_eq!(observed.furnishings.pots, view);
-        assert!(
-            old.exchange(Input::default())
-                .await?
-                .furnishings
-                .pots
-                .is_empty()
-        );
-        drop((web, native, old));
+        drop((web, native));
         host.shutdown().await?;
     }
     Ok(())
@@ -518,17 +289,11 @@ async fn cooking_racks_show_on_both_clients_and_survive_a_restart() -> Result<()
     let view = vec![(SITE, [Some(raw), None, None, None])];
     for (first, import) in [(true, Some(world)), (false, None)] {
         let host = start(dir.path(), import, Mode::Creative).await?;
-        let (mut web, _) = join(&host, BLOCK_PROTOCOL).await?;
+        let (mut web, _) = join(&host, PROTOCOL).await?;
         let (mut native, _) = Client::connect(
             Target::direct(host.address, String::new()),
             "Cook",
             dir.path(),
-        )
-        .await?;
-        let (mut old, _) = Client::connect_version(
-            Target::direct(host.address, String::new()),
-            &dir.path().join("old"),
-            crate::HEIGHT_PROTOCOL,
         )
         .await?;
         host.with_realm(|r| {
@@ -550,18 +315,16 @@ async fn cooking_racks_show_on_both_clients_and_survive_a_restart() -> Result<()
         };
         let now = native.exchange(input).await?;
         assert_eq!(now.campfires, view);
-        let observed = browser::exchange_version(
+        let observed = browser::exchange(
             &mut web,
             Request {
                 input: Input::default(),
                 chat: None,
             },
-            BLOCK_PROTOCOL,
         )
         .await?;
         assert_eq!(observed.campfires, view);
-        assert!(old.exchange(Input::default()).await?.campfires.is_empty());
-        drop((web, native, old));
+        drop((web, native));
         host.shutdown().await?;
     }
     Ok(())
@@ -580,7 +343,7 @@ async fn village_books_share_pages_on_compact_and_browser_and_survive_reconnect(
         }
     }
     let host = start(root, Some(world), Mode::Survival).await?;
-    let (mut web, welcome) = join(&host, BLOCK_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     let (mut native, _) =
         Client::connect(Target::direct(host.address, String::new()), "Writer", root).await?;
@@ -631,13 +394,12 @@ async fn village_books_share_pages_on_compact_and_browser_and_survive_reconnect(
         from: 0,
         to: 1,
     };
-    let f = browser::exchange_version(
+    let f = browser::exchange(
         &mut web,
         Request {
             input: aimed(turn),
             chat: None,
         },
-        BLOCK_PROTOCOL,
     )
     .await?;
     assert!(f.explorer.books.held.is_none());
@@ -646,25 +408,26 @@ async fn village_books_share_pages_on_compact_and_browser_and_survive_reconnect(
     host.shutdown().await?;
 
     let host = start(root, None, Mode::Survival).await?;
-    let (mut web, welcome) = join(&host, crate::HEIGHT_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     let (mut native, _) =
         Client::connect(Target::direct(host.address, String::new()), "Writer", root).await?;
-    let steal = Command::TakeBook {
+    let stale = Command::TakeBook {
         at: pos,
-        expected: reading.ticket,
+        expected: 0,
     };
-    let f = browser::exchange_version(
+    let f = browser::exchange(
         &mut web,
         Request {
-            input: aimed(steal),
+            input: aimed(stale),
             chat: None,
         },
-        crate::HEIGHT_PROTOCOL,
     )
     .await?;
-    assert!(f.explorer.books.visible.is_empty());
-    assert_eq!(patch(&f, pos), Some(Block::Bookshelf.state_id()));
+    assert_eq!(f.explorer.books.visible[0].text, "B");
+    assert!(f.explorer.books.held.is_none());
+    let lectern = Block::from_state_id(patch(&f, pos).context("missing lectern")?).unwrap();
+    assert!(matches!(lectern.lectern_state(), Some((_, true, _))));
     let f = native.exchange(Input::default()).await?;
     assert_eq!(f.explorer.books.visible[0].text, "B");
     drop((native, web));
@@ -691,7 +454,7 @@ async fn active_supports_keep_their_fixtures_across_a_chunk_boundary_and_restart
     }
     for import in [Some(world), None] {
         let host = start(root, import, Mode::Creative).await?;
-        let (mut web, welcome) = join(&host, BLOCK_PROTOCOL).await?;
+        let (mut web, welcome) = join(&host, PROTOCOL).await?;
         assert!(matches!(welcome, Welcome::Ready(_)));
         let (mut native, _) =
             Client::connect(Target::direct(host.address, String::new()), "Mason", root).await?;
@@ -703,13 +466,12 @@ async fn active_supports_keep_their_fixtures_across_a_chunk_boundary_and_restart
                 r.tick
             })
             .await;
-        let browser = browser::exchange_version(
+        let browser = browser::exchange(
             &mut web,
             Request {
                 input: Input::default(),
                 chat: None,
             },
-            BLOCK_PROTOCOL,
         )
         .await?;
         let current = native.exchange(Input::default()).await?;
@@ -726,7 +488,7 @@ async fn active_supports_keep_their_fixtures_across_a_chunk_boundary_and_restart
 }
 
 #[tokio::test]
-async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients() -> Result<()> {
+async fn covered_barrel_is_shared_until_broken() -> Result<()> {
     use rustcraft_survival::life::OpenChest;
     const SITE: [i32; 3] = [0, 116, -2];
     let dir = tempfile::tempdir()?;
@@ -740,17 +502,11 @@ async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients()
     world.set(0, 116, -2, Block::BarrelUp);
     world.set(0, 117, -2, Block::Stone);
     let host = start(dir.path(), Some(world), Mode::Creative).await?;
-    let (mut guest, _) = join(&host, BLOCK_PROTOCOL).await?;
+    let (mut guest, _) = join(&host, PROTOCOL).await?;
     let (mut native, _) = Client::connect(
         Target::direct(host.address, String::new()),
         "Keeper",
         dir.path(),
-    )
-    .await?;
-    let (mut old, _) = Client::connect_version(
-        Target::direct(host.address, String::new()),
-        &dir.path().join("old"),
-        crate::HEIGHT_PROTOCOL,
     )
     .await?;
     host.with_realm(|r| {
@@ -766,9 +522,6 @@ async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients()
         pitch: -0.55,
         ..command(c)
     };
-    let previous = old.exchange(press(Command::Use)).await?;
-    assert_eq!(patch(&previous, SITE), Some(Block::Planks.state_id()));
-    assert!(previous.chest.is_none());
     let first = native.exchange(press(Command::Use)).await?;
     assert_eq!(first.chest.unwrap(), vec![None; 27]);
     let placed = native
@@ -779,7 +532,7 @@ async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients()
         input: press(c),
         chat: None,
     };
-    let second = browser::exchange_version(&mut guest, see(Command::Use), BLOCK_PROTOCOL).await?;
+    let second = browser::exchange(&mut guest, see(Command::Use)).await?;
     assert_eq!(second.chest.unwrap()[0], Some(Stack::one(265)));
     assert_eq!(second.open_chests, [OpenChest::Block(SITE)]);
     let one = native.exchange(press(Command::Close)).await?;
@@ -792,12 +545,7 @@ async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients()
             ..Default::default()
         })
         .await?;
-    let after = browser::exchange_version(
-        &mut guest,
-        see(Command::QuickMove(Slot::Chest(0))),
-        BLOCK_PROTOCOL,
-    )
-    .await?;
+    let after = browser::exchange(&mut guest, see(Command::QuickMove(Slot::Chest(0)))).await?;
     assert_eq!(after.explorer.station, Station::Closed);
     assert!(after.chest.is_none() && after.open_chests.is_empty());
     assert_eq!(
@@ -808,49 +556,40 @@ async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients()
             .count(),
         1
     );
-    drop((native, guest, old));
+    drop((native, guest));
     host.shutdown().await
 }
 
 #[tokio::test]
-async fn ominous_creative_selection_requires_current_browser_and_survives_reopen() -> Result<()> {
+async fn ominous_creative_selection_survives_reopen() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let mut import = Some(World::with_generator(32, Generator::EmeraldHighlands));
+    let world = World::with_generator(32, Generator::EmeraldHighlands);
     let flag = Stack {
         count: 16,
         ..Stack::ominous_banner()
     };
     let mut saved = None;
-    for protocol in [
-        crate::HEIGHT_PROTOCOL,
-        BLOCK_PROTOCOL,
-        crate::VEIN_PROTOCOL,
-        crate::TRIAL_PROTOCOL,
-    ] {
-        let host = start(dir.path(), import.take(), Mode::Creative).await?;
-        let (mut web, welcome) = join(&host, protocol).await?;
+    for import in [Some(world), None] {
+        let host = start(dir.path(), import, Mode::Creative).await?;
+        let (mut web, welcome) = join(&host, PROTOCOL).await?;
         assert!(matches!(welcome, Welcome::Ready(_)));
         for cmd in [
             Command::Inventory,
             Command::CreativeSlot(1639),
             Command::Close,
         ] {
-            let frame = browser::exchange_version(
+            let frame = browser::exchange(
                 &mut web,
                 Request {
                     input: command(cmd),
                     chat: None,
                 },
-                protocol,
             )
             .await?;
-            if matches!(cmd, Command::CreativeSlot(_)) && protocol != crate::HEIGHT_PROTOCOL {
+            if matches!(cmd, Command::CreativeSlot(_)) {
                 saved = Some(flag);
             }
-            assert_eq!(
-                frame.explorer.pack.items.belt[0], saved,
-                "{protocol} {cmd:?}"
-            );
+            assert_eq!(frame.explorer.pack.items.belt[0], saved, "{cmd:?}");
         }
         drop(web);
         host.shutdown().await?;

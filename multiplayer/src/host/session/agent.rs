@@ -63,6 +63,6 @@ async fn play(
     let mut host = state.write().await;
     ensure!(host.active(&id, session), "Session ended");
     let mut view = host.realm.agent_view(&id, action)?;
-    view["chat"] = json!(host.take_chat(&id));
+    view["chat"] = json!(host.operators.drained(&id));
     Ok(view)
 }

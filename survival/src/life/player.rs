@@ -462,7 +462,6 @@ fn wood_fall_uses_the_landed_material_once_even_on_a_multitick_descent() {
         let e = events[0];
         assert_eq!(e.at, at);
         assert_eq!(e.sound, DeviceSound::WoodFall(k.sound));
-        assert_eq!(e.sound.legacy(), None);
         assert_eq!(e.sound.volume(), 0.5);
         assert_eq!(e.sound.pitch(123), 0.75);
         assert!(e.gain([30.5, 115.5, -0.5]).is_some());
@@ -697,7 +696,6 @@ fn check_landings(
             assert_eq!(e.at, [15, 115, -1]);
             assert_eq!(e.sound.volume(), 0.5);
             assert_eq!(e.sound.pitch(12), 0.75);
-            assert_eq!(e.sound.legacy(), None);
         }
     }
 }

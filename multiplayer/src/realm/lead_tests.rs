@@ -1,38 +1,19 @@
-//! A rope is shared world state, not a local overlay or an owner identifier.
+//! Both players see the same rope across transports.
 use super::*;
 use crate::{
-    Request, SCENE_PROTOCOL, Welcome,
+    Request,
     client::{Client, Target},
     host::{Config, RunningHost},
 };
-use ed25519_dalek::SigningKey;
-use futures_util::{SinkExt, StreamExt};
 use rustcraft_survival::{
     Stack,
     life::{Body, Creature},
 };
 use rustcraft_voxel::Block;
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
-};
-
-async fn observe(web: &mut browser::Browser) -> Result<Frame> {
-    let packet = postcard::to_allocvec(&Request {
-        input: Input::default(),
-        chat: None,
-    })?;
-    web.send(Message::Binary(packet.into())).await?;
-    let bytes = web.next().await.context("no scene frame")??.into_data();
-    let (scene, tail) = postcard::take_from_bytes(&bytes)?;
-    assert!(tail.is_empty());
-    Ok(Frame::with_scene(scene))
-}
 
 #[tokio::test]
 async fn cow_tether_survives_a_host_restart_and_is_visible_on_both_transports() -> Result<()> {
     let root = tempfile::tempdir()?;
-    // This peer negotiates a historical extension on a compatible save.
     let course = root.path().join("uplands.rcvox");
     World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
     let config = Config {
@@ -61,17 +42,10 @@ async fn cow_tether_survives_a_host_restart_and_is_visible_on_both_transports() 
         root.path(),
     )
     .await?;
-    let mut req = format!("ws://{}", host.web_address.unwrap()).into_client_request()?;
-    req.headers_mut()
-        .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
-    let (socket, _) = connect_async(req).await?;
-    let key = SigningKey::from_bytes(&[8; 32]);
-    let (mut web, welcome) =
-        browser::authenticate_version(socket, &key, "Observer", "", SCENE_PROTOCOL).await?;
-    assert!(matches!(welcome, Welcome::Ready(_)));
+    let mut web = horse_tests::join(&host, 8, "Observer").await?;
     host.with_realm(|realm| {
         for (id, user) in &mut realm.online {
-            if id == &key.verifying_key().to_bytes() {
+            if user.name == "Observer" {
                 user.relocate([3.5, 116., 0.5]);
             } else {
                 user.relocate([0.5, 116., 0.5]);
@@ -103,7 +77,14 @@ async fn cow_tether_survives_a_host_restart_and_is_visible_on_both_transports() 
     assert_eq!(owner.leads.len(), 1);
     assert!(owner.leads[0].local);
     assert!(owner.explorer.pack.items.belt[0].is_none());
-    let observer = observe(&mut web).await?;
+    let observer = browser::exchange(
+        &mut web,
+        Request {
+            input: Input::default(),
+            chat: None,
+        },
+    )
+    .await?;
     assert_eq!(observer.leads.len(), 1);
     let rope = observer.leads[0];
     assert!(!rope.local && !rope.knot);

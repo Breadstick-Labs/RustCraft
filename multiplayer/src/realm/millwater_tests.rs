@@ -177,12 +177,7 @@ const OVER: Dimension = Dimension::Overworld;
 fn legacy_realm(folder: &std::path::Path) -> anyhow::Result<Realm> {
     let path = folder.join("landmarks.rcvox");
     World::with_generator(64, Generator::Landmarks).save(&path)?;
-    let realm = Realm::open(folder, "64", Some(&path))?;
-    realm.check_terrain(crate::LANDMARK_PROTOCOL)?;
-    realm.check_terrain(crate::NATURAL_PROTOCOL)?;
-    realm.check_terrain(crate::CAGE_PROTOCOL)?;
-    assert!(realm.check_terrain(crate::CHEST_PROTOCOL).is_err());
-    Ok(realm)
+    Realm::open(folder, "64", Some(&path))
 }
 
 fn contest(realm: &mut Realm, order: [[u8; 32]; 2]) -> anyhow::Result<[u8; 32]> {

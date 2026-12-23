@@ -24,6 +24,8 @@ mod coral_tests;
 #[cfg(test)]
 mod craft_tests;
 #[cfg(test)]
+mod current_tests;
+#[cfg(test)]
 mod descent_tests;
 #[cfg(test)]
 mod dimension_tests;
@@ -54,7 +56,6 @@ mod horse_tests;
 mod inscription_tests;
 #[cfg(test)]
 mod lead_tests;
-mod legacy;
 #[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
@@ -151,7 +152,6 @@ struct Connected {
     inbox: std::sync::Mutex<Inbox>,
     placement: Option<(u64, u16)>,
     field_actions: Vec<(u64, FieldAction)>,
-    placement_warning: Option<&'static str>,
 }
 
 // The world lock fixes membership and tick while a request is admitted.
@@ -184,7 +184,6 @@ impl Connected {
             skin: None,
             placement: None,
             field_actions: Vec::new(),
-            placement_warning: None,
         }
     }
 
@@ -317,12 +316,7 @@ impl<S> Simulation<S> {
         );
         ensure!(
             self.explorers[&id].item_set.allows(item),
-            "Player needs {} client",
-            if item.is_emerald() {
-                "an emerald-capable"
-            } else {
-                "an updated"
-            }
+            "Invalid item stack"
         );
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
         let remaining = actor.pack.items.insert_for(actor.item_set, item);

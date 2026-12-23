@@ -9,363 +9,17 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-// Protocol 24 includes interaction state, public gestures and partially served cakes.
-pub const PROTOCOL: u32 = 24;
-// An optional graphical handshake. Discovery, unextended players and text
-// sessions keep their protocol-24 packets byte for byte.
-pub const COLLECTION_PROTOCOL: u32 = PROTOCOL | (1 << 30);
-// Earlier protocol-24 clients reject unexpected trailing bytes. Only
-// exchange additional scene data when the handshake opted in to it.
-pub const SCENE_PROTOCOL: u32 = COLLECTION_PROTOCOL | (1 << 29);
-// Resident condition, visible gear and cage variants. Never append this
-// section to a frame negotiated by an earlier scene client.
-pub const VILLAGE_PROTOCOL: u32 = SCENE_PROTOCOL | (1 << 28);
-/// Acknowledges both new terrain generators, emerald states and Bit notes.
-/// The extension appends the home market even when playing in another realm.
-pub const EMERALD_PROTOCOL: u32 = VILLAGE_PROTOCOL | (1 << 27);
-
-/// Same frame layout, with concrete and wool shapes and guitar notes.
-pub const SHAPE_PROTOCOL: u32 = EMERALD_PROTOCOL | (1 << 25);
-
-/// Genuine horse bodies and rider links require agreement on both ends.
-pub const EQUESTRIAN_PROTOCOL: u32 = SHAPE_PROTOCOL | (1 << 26);
-
-/// Acknowledges generator 13, cutter station and input-bound requests.
-pub const CUTTER_PROTOCOL: u32 = EQUESTRIAN_PROTOCOL | (1 << 24);
-
-/// A wall reaches half a cell above its base and can contain a water source.
-/// No earlier block represents its collision, connections and liquid together.
-pub const WALL_PROTOCOL: u32 = CUTTER_PROTOCOL | (1 << 23);
-
-/// Opt into living fish, their items and the tropical pattern side channel.
-pub const FISH_PROTOCOL: u32 = WALL_PROTOCOL | (1 << 21);
-
-/// Woodlands and Nether groves have distinct terrain and persistent states.
-/// The fish side channel is still the last field of the snapshot.
-pub const TIMBER_PROTOCOL: u32 = FISH_PROTOCOL | (1 << 22);
-
-/// Adds the quarry palettes and saved geological generation choices.
-/// Only clients supporting this tier receive visible mason orders.
-pub const QUARRY_PROTOCOL: u32 = TIMBER_PROTOCOL | (1 << 20);
-
-/// Bounded clouds, coated shots and visible status effects.
-pub const ELIXIR_PROTOCOL: u32 = QUARRY_PROTOCOL | (1 << 19);
-
-/// Four-way gates, paired panels and bamboo extend only the registries,
-/// device sounds and supported terrain. The snapshot tail is unchanged.
-pub const JOINERY_PROTOCOL: u32 = ELIXIR_PROTOCOL | (1 << 17);
-
-/// Adds an owner's stand fuel and nearby brewing completions.
-pub const STAND_PROTOCOL: u32 = JOINERY_PROTOCOL | (1 << 16);
-
-/// Switches add saved block poses and species sounds. Keep the brewing snapshot.
-pub const SWITCH_PROTOCOL: u32 = STAND_PROTOCOL | (1 << 15);
-/// Lush terrain, plants, and soil have new state IDs. The frame
-/// continues to end with the current brewing data.
-pub const GARDEN_PROTOCOL: u32 = SWITCH_PROTOCOL | (1 << 18);
-
-/// Reuses the current frame tail. Only compatible readers can receive
-/// the five-slot window or the new terrain and item identifiers.
-pub const HOPPER_PROTOCOL: u32 = GARDEN_PROTOCOL | (1 << 14);
-
-/// A sparse reverse face, editor side and dyes follow the brewing data.
-/// An earlier peer still receives the complete packet it negotiated.
-pub const INSCRIPTION_PROTOCOL: u32 = HOPPER_PROTOCOL | (1 << 13);
-
-/// Glow squid use the existing entity and aquatic cage fields. Earlier
-/// clients still get a squid appearance and cannot act on a hidden cage.
-/// The new scene ends with the sparse list of glowing sign faces.
-pub const GLOW_SQUID_PROTOCOL: u32 = INSCRIPTION_PROTOCOL | (1 << 12);
-
-/// Reef walls and floor fans share a stack. Their terrain state is
-/// recipient-specific, while the existing inscription snapshot is unchanged.
-pub const CORAL_PROTOCOL: u32 = GLOW_SQUID_PROTOCOL | (1 << 11);
-/// Copper uses the same scene as coral. This tier enables additional
-/// block and stack identities, trumpet voices and accepted surface actions.
-pub const COPPER_PROTOCOL: u32 = CORAL_PROTOCOL | (1 << 10);
-
-/// Bee homes and their residents reuse the existing inscription scene.
-pub const APIARY_PROTOCOL: u32 = COPPER_PROTOCOL | (1 << 9);
-/// Public lid positions follow the existing scene, never private slots.
-pub const CHEST_PROTOCOL: u32 = APIARY_PROTOCOL | (1 << 8);
-
-// Native transport option only. The scene is still the chest snapshot.
-// An older server rejects this hello before consuming the admission ticket.
+/// Discovery and the join handshake use the same game revision. Bump it for
+/// incompatible changes, even when the preview's release label stays the same.
+/// The palette size guards state IDs. Bits 7 and 31 select native modes only.
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 25;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const COMPACT_PROTOCOL: u32 = CHEST_PROTOCOL | (1 << 7);
-
-/// Same scene as chest clients. Acknowledges generator IDs 28 through 30.
-pub const LANDMARK_PROTOCOL: u32 = CHEST_PROTOCOL | (1 << 6);
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const LANDMARK_COMPACT_PROTOCOL: u32 = COMPACT_PROTOCOL | (1 << 6);
-/// Natural terrain uses IDs 31 and 32. Older readers still understand landmark saves.
-pub const NATURAL_PROTOCOL: u32 = LANDMARK_PROTOCOL | (1 << 5);
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const NATURAL_COMPACT_PROTOCOL: u32 = LANDMARK_COMPACT_PROTOCOL | (1 << 5);
-
-/// Configured structure cages in generators 35 and 36 reuse the chest scene.
-/// Bits 4 and 3 are already part of the original protocol number (24).
-pub const CAGE_PROTOCOL: u32 = NATURAL_PROTOCOL | (1 << 2);
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const CAGE_COMPACT_PROTOCOL: u32 = NATURAL_COMPACT_PROTOCOL | (1 << 2);
-/// Append banners, books, campfires and shelves after chest lids. Require agreement on the
-/// append-only state count before sending later block and item identities.
-/// Older servers reject unknown hellos before admission, so mismatched
-/// palettes can fall back to the fixed height set in either direction.
-/// Bit 29 alone distinguishes this family from the original, collection
-/// and text protocols. The low byte remains available for transport flags.
-pub const BLOCK_PROTOCOL: u32 =
-    (1 << 29) | ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | PROTOCOL;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const COMPACT_BLOCK_PROTOCOL: u32 = BLOCK_PROTOCOL | (1 << 7);
-
-/// Generators 41 through 45 add ore deposits and new landmark materials.
-/// Keep the state count in bits 8..24 and the native transport bit independent.
-pub const VEIN_PROTOCOL: u32 = BLOCK_PROTOCOL | (1 << 28) | (1 << 27);
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const VEIN_COMPACT_PROTOCOL: u32 = VEIN_PROTOCOL | (1 << 7);
-
-/// Trial rooms, ocean archaeology and new terrain features change cells on 46.
-/// Leave the negotiated palette and native compact flag untouched.
-pub const TRIAL_PROTOCOL: u32 = VEIN_PROTOCOL | (1 << 26);
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const TRIAL_COMPACT_PROTOCOL: u32 = TRIAL_PROTOCOL | (1 << 7);
-
-/// Signed world heights and generator-relative u32 cell indices. Postcard
-/// encodes previous in-range indices with the same unsigned varint bytes.
-pub const HEIGHT_PROTOCOL: u32 = CAGE_PROTOCOL | (1 << 1);
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const HEIGHT_COMPACT_PROTOCOL: u32 = CAGE_COMPACT_PROTOCOL | (1 << 1);
-
-/// The compact transport is stripped by FrameProtocol before scene selection.
-/// The trial tier appends visible pottery designs to the block scene.
-pub fn supports_trials(protocol: u32) -> bool {
-    protocol == TRIAL_PROTOCOL
-}
-
-/// All palette-capable generations carry the full block furnishing tail.
-pub fn supports_blocks(protocol: u32) -> bool {
-    matches!(protocol, BLOCK_PROTOCOL | VEIN_PROTOCOL | TRIAL_PROTOCOL)
-}
-
-pub fn supports_chests(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        CHEST_PROTOCOL
-            | LANDMARK_PROTOCOL
-            | NATURAL_PROTOCOL
-            | CAGE_PROTOCOL
-            | HEIGHT_PROTOCOL
-            | BLOCK_PROTOCOL
-            | VEIN_PROTOCOL
-            | TRIAL_PROTOCOL
-    )
-}
-
-pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
-    use rustcraft_survival::ItemSet;
-    match protocol {
-        #[cfg(not(target_arch = "wasm32"))]
-        AGENT_PROTOCOL => ItemSet::Current,
-        BLOCK_PROTOCOL | VEIN_PROTOCOL | TRIAL_PROTOCOL => ItemSet::Current,
-        HEIGHT_PROTOCOL | CAGE_PROTOCOL | NATURAL_PROTOCOL | LANDMARK_PROTOCOL | CHEST_PROTOCOL
-        | APIARY_PROTOCOL => ItemSet::Chest,
-        COPPER_PROTOCOL => ItemSet::Copper,
-        CORAL_PROTOCOL => ItemSet::Coral,
-        GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
-        INSCRIPTION_PROTOCOL => ItemSet::Inscriptions,
-        HOPPER_PROTOCOL => ItemSet::Hoppers,
-        GARDEN_PROTOCOL => ItemSet::Garden,
-        SWITCH_PROTOCOL => ItemSet::Switches,
-        STAND_PROTOCOL => ItemSet::Stillroom,
-        JOINERY_PROTOCOL => ItemSet::Joinery,
-        ELIXIR_PROTOCOL => ItemSet::Elixirs,
-        QUARRY_PROTOCOL => ItemSet::Quarry,
-        TIMBER_PROTOCOL => ItemSet::Timber,
-        FISH_PROTOCOL => ItemSet::Fish,
-        WALL_PROTOCOL => ItemSet::Walls,
-        CUTTER_PROTOCOL => ItemSet::Cutters,
-        EQUESTRIAN_PROTOCOL => ItemSet::Horses,
-        SHAPE_PROTOCOL => ItemSet::Shapes,
-        EMERALD_PROTOCOL => ItemSet::Emeralds,
-        _ => ItemSet::Original,
-    }
-}
-
-pub fn supports_glow_ink(protocol: u32) -> bool {
-    supports_inscriptions(protocol) && item_set(protocol).supports_glow_squid()
-}
-
-pub fn supports_inscriptions(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        INSCRIPTION_PROTOCOL
-            | GLOW_SQUID_PROTOCOL
-            | CORAL_PROTOCOL
-            | COPPER_PROTOCOL
-            | APIARY_PROTOCOL
-            | CHEST_PROTOCOL
-            | LANDMARK_PROTOCOL
-            | NATURAL_PROTOCOL
-            | CAGE_PROTOCOL
-            | HEIGHT_PROTOCOL
-            | BLOCK_PROTOCOL
-            | VEIN_PROTOCOL
-            | TRIAL_PROTOCOL
-    )
-}
-
-pub fn supports_stands(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        STAND_PROTOCOL
-            | SWITCH_PROTOCOL
-            | GARDEN_PROTOCOL
-            | HOPPER_PROTOCOL
-            | INSCRIPTION_PROTOCOL
-            | GLOW_SQUID_PROTOCOL
-            | CORAL_PROTOCOL
-            | COPPER_PROTOCOL
-            | APIARY_PROTOCOL
-            | CHEST_PROTOCOL
-            | LANDMARK_PROTOCOL
-            | NATURAL_PROTOCOL
-            | CAGE_PROTOCOL
-            | HEIGHT_PROTOCOL
-            | BLOCK_PROTOCOL
-            | VEIN_PROTOCOL
-            | TRIAL_PROTOCOL
-    )
-}
-
-pub fn supports_elixirs(protocol: u32) -> bool {
-    matches!(protocol, ELIXIR_PROTOCOL | JOINERY_PROTOCOL) || supports_stands(protocol)
-}
-
-pub fn supports_quarry(protocol: u32) -> bool {
-    protocol == QUARRY_PROTOCOL || supports_elixirs(protocol)
-}
-
-pub fn supports_horses(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        EQUESTRIAN_PROTOCOL
-            | CUTTER_PROTOCOL
-            | WALL_PROTOCOL
-            | FISH_PROTOCOL
-            | TIMBER_PROTOCOL
-            | QUARRY_PROTOCOL
-            | ELIXIR_PROTOCOL
-            | JOINERY_PROTOCOL
-            | STAND_PROTOCOL
-            | SWITCH_PROTOCOL
-            | GARDEN_PROTOCOL
-            | HOPPER_PROTOCOL
-            | INSCRIPTION_PROTOCOL
-            | GLOW_SQUID_PROTOCOL
-            | CORAL_PROTOCOL
-            | COPPER_PROTOCOL
-            | APIARY_PROTOCOL
-            | CHEST_PROTOCOL
-            | LANDMARK_PROTOCOL
-            | NATURAL_PROTOCOL
-            | CAGE_PROTOCOL
-            | HEIGHT_PROTOCOL
-            | BLOCK_PROTOCOL
-            | VEIN_PROTOCOL
-            | TRIAL_PROTOCOL
-    )
-}
-
-pub fn supports_emeralds(protocol: u32) -> bool {
-    matches!(
-        protocol,
-        EMERALD_PROTOCOL
-            | SHAPE_PROTOCOL
-            | EQUESTRIAN_PROTOCOL
-            | CUTTER_PROTOCOL
-            | WALL_PROTOCOL
-            | FISH_PROTOCOL
-            | TIMBER_PROTOCOL
-            | QUARRY_PROTOCOL
-            | ELIXIR_PROTOCOL
-            | JOINERY_PROTOCOL
-            | STAND_PROTOCOL
-            | SWITCH_PROTOCOL
-            | GARDEN_PROTOCOL
-            | HOPPER_PROTOCOL
-            | INSCRIPTION_PROTOCOL
-            | GLOW_SQUID_PROTOCOL
-            | CORAL_PROTOCOL
-            | COPPER_PROTOCOL
-            | APIARY_PROTOCOL
-            | CHEST_PROTOCOL
-            | LANDMARK_PROTOCOL
-            | NATURAL_PROTOCOL
-            | CAGE_PROTOCOL
-            | HEIGHT_PROTOCOL
-            | BLOCK_PROTOCOL
-            | VEIN_PROTOCOL
-            | TRIAL_PROTOCOL
-    )
-}
-
-pub fn previous_protocol(current: u32) -> Option<u32> {
-    match current {
-        #[cfg(not(target_arch = "wasm32"))]
-        TRIAL_COMPACT_PROTOCOL => Some(VEIN_COMPACT_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        VEIN_COMPACT_PROTOCOL => Some(COMPACT_BLOCK_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        COMPACT_BLOCK_PROTOCOL => Some(HEIGHT_COMPACT_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        HEIGHT_COMPACT_PROTOCOL => Some(CAGE_COMPACT_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        CAGE_COMPACT_PROTOCOL => Some(NATURAL_COMPACT_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        NATURAL_COMPACT_PROTOCOL => Some(LANDMARK_COMPACT_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        LANDMARK_COMPACT_PROTOCOL => Some(COMPACT_PROTOCOL),
-        #[cfg(not(target_arch = "wasm32"))]
-        COMPACT_PROTOCOL => Some(CHEST_PROTOCOL),
-        HEIGHT_PROTOCOL => Some(CAGE_PROTOCOL),
-        CAGE_PROTOCOL => Some(NATURAL_PROTOCOL),
-        NATURAL_PROTOCOL => Some(LANDMARK_PROTOCOL),
-        LANDMARK_PROTOCOL => Some(CHEST_PROTOCOL),
-        TRIAL_PROTOCOL => Some(VEIN_PROTOCOL),
-        VEIN_PROTOCOL => Some(BLOCK_PROTOCOL),
-        BLOCK_PROTOCOL => Some(HEIGHT_PROTOCOL),
-        CHEST_PROTOCOL => Some(APIARY_PROTOCOL),
-        APIARY_PROTOCOL => Some(COPPER_PROTOCOL),
-        COPPER_PROTOCOL => Some(CORAL_PROTOCOL),
-        CORAL_PROTOCOL => Some(GLOW_SQUID_PROTOCOL),
-        GLOW_SQUID_PROTOCOL => Some(INSCRIPTION_PROTOCOL),
-        INSCRIPTION_PROTOCOL => Some(HOPPER_PROTOCOL),
-        HOPPER_PROTOCOL => Some(GARDEN_PROTOCOL),
-        GARDEN_PROTOCOL => Some(SWITCH_PROTOCOL),
-        SWITCH_PROTOCOL => Some(STAND_PROTOCOL),
-        STAND_PROTOCOL => Some(JOINERY_PROTOCOL),
-        JOINERY_PROTOCOL => Some(ELIXIR_PROTOCOL),
-        ELIXIR_PROTOCOL => Some(QUARRY_PROTOCOL),
-        QUARRY_PROTOCOL => Some(TIMBER_PROTOCOL),
-        TIMBER_PROTOCOL => Some(FISH_PROTOCOL),
-        FISH_PROTOCOL => Some(WALL_PROTOCOL),
-        WALL_PROTOCOL => Some(CUTTER_PROTOCOL),
-        CUTTER_PROTOCOL => Some(EQUESTRIAN_PROTOCOL),
-        EQUESTRIAN_PROTOCOL => Some(SHAPE_PROTOCOL),
-        SHAPE_PROTOCOL => Some(EMERALD_PROTOCOL),
-        EMERALD_PROTOCOL => Some(VILLAGE_PROTOCOL),
-        VILLAGE_PROTOCOL => Some(SCENE_PROTOCOL),
-        SCENE_PROTOCOL => Some(COLLECTION_PROTOCOL),
-        COLLECTION_PROTOCOL => Some(PROTOCOL),
-        _ => None,
-    }
-}
-// A distinct handshake prevents an older host from sending a full world to a text client.
+pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
+
 pub const SKIN_BYTES: usize = 64 * 64 * 4;
-/// Per-view budget shared with older clients and their GPU skin arrays.
+/// Per-view budget shared with the client's GPU skin arrays.
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
@@ -553,14 +207,6 @@ pub enum Welcome {
     Agent,
 }
 
-impl Welcome {
-    /// Pre-extension hosts reject the handshake before consuming a ticket.
-    /// Never retry a failed admission, a timeout or an authentication error.
-    pub fn protocol_rejected(&self) -> bool {
-        matches!(self, Self::Rejected(reason) if reason.starts_with("Incompatible game protocol."))
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
     pub gesture: rustcraft_survival::life::Gesture,
@@ -588,11 +234,10 @@ pub struct Patch {
 pub type Frame = ProtocolFrame<()>;
 type PersonalStorage = [Option<rustcraft_survival::Stack>; 27];
 
-/// Postcard is positional. A unit writes zero bytes for the original protocol.
-/// The chest extension already shipped with 27 slots just before the explorer.
+/// The network view carries the owner's 27 personal slots before the explorer.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProtocolFrame<P> {
-    /// Sent alongside the base frame only after both ends opt in.
+    /// Sent alongside the base frame and validated before display.
     #[serde(skip)]
     pub collections: Vec<rustcraft_survival::life::Collection>,
     #[serde(skip)]
@@ -682,7 +327,7 @@ type InscriptionSnapshot<P> = (
 );
 
 impl<P> ProtocolFrame<P> {
-    // Change only the negotiated prefix. Move the arrays and vectors intact.
+    // Move the scene intact when adding or extracting personal storage.
     fn with_storage<T>(self, personal_storage: T) -> ProtocolFrame<T> {
         ProtocolFrame {
             personal_storage,
@@ -725,13 +370,6 @@ impl<P> ProtocolFrame<P> {
 }
 
 impl Frame {
-    /// The item set belongs to this connection. It is omitted from the
-    /// serialized Explorer and must be restored after every packet.
-    pub fn with_protocol(mut self, protocol: u32) -> Self {
-        self.explorer.item_set = item_set(protocol);
-        self
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn chest_frame(self) -> ProtocolFrame<PersonalStorage> {
         let storage = *self.explorer.ender_slots();

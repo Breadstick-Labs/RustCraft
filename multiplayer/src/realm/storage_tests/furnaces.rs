@@ -187,11 +187,6 @@ fn specialized_furnaces_share_progress_and_resume_the_same_recipe_after_restart(
                 (0, None, Some(Stack::one(output)))
             );
         }
-        game.set_item_set(BUILDER, rustcraft_survival::ItemSet::Chest);
-        assert!(matches!(game.explorers[&BUILDER].station, Station::Closed));
-        send(&mut game, BUILDER, Command::Use)?;
-        game.step();
-        assert!(matches!(game.explorers[&BUILDER].station, Station::Closed));
         send(&mut game, READER, Command::QuickMove(Slot::SmeltResult))?;
         game.step();
         assert!(frame(&game, READER)?.furnace.unwrap().output.is_none());

@@ -37,8 +37,7 @@ fn station(game: &mut Realm, block: Block) -> Result<Baseline> {
 }
 
 #[test]
-fn legacy_pick_and_mining_follow_only_the_target_dispenser_contents() -> Result<()> {
-    use rustcraft_survival::ItemSet;
+fn pick_and_mining_follow_only_the_target_dispenser_contents() -> Result<()> {
     use rustcraft_voxel::Generator;
 
     let dir = tempfile::tempdir()?;
@@ -46,9 +45,7 @@ fn legacy_pick_and_mining_follow_only_the_target_dispenser_contents() -> Result<
     World::with_generator(33, Generator::LushCaves).save(&map)?;
     let mut game = Realm::open(dir.path(), "33", Some(&map))?;
     game.mode = Mode::Creative;
-    game.check_legacy(&READER, ItemSet::Hoppers)?;
     station(&mut game, Block::Dispenser)?;
-    game.set_item_set(READER, ItemSet::Hoppers);
 
     let other = [16, 111, 15];
     let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
@@ -70,33 +67,7 @@ fn legacy_pick_and_mining_follow_only_the_target_dispenser_contents() -> Result<
         Ok(())
     };
     game.explorers.get_mut(&READER).unwrap().pack.items.belt[0] = Some(Stack::one(4));
-    // Behind supported cobblestone, either a spruce sign or a second oak sign locks the case.
-    for meta in [1, 0] {
-        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
-        assert!(
-            layer
-                .life
-                .machines
-                .load_dispenser(&mut layer.world, SITE, 323, meta, 16)
-        );
-        act(&mut game, READER, Some(Command::Use), None)?;
-        act(&mut game, READER, Some(Command::PickBlock), None)?;
-        act(&mut game, READER, None, Some(Edit::Mine(SITE)))?;
-        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
-        assert_eq!(layer.world.get(15, 111, 15).launch_id(), 23);
-        assert_eq!(
-            game.explorers[&READER].pack.items.belt[0],
-            Some(Stack::one(4))
-        );
-        assert_eq!(
-            layer
-                .life
-                .machines
-                .take_dispenser_if(SITE, |id, m| id == 323 && m == meta),
-            Some((323, meta))
-        );
-    }
-    // A single oak sign is readable, even with newer cargo next door.
+    assert!(machines.load_dispenser(&mut layer.world, SITE, 323, 1, 16));
     act(&mut game, READER, Some(Command::PickBlock), None)?;
     assert_eq!(
         game.explorers[&READER].pack.items.belt[0],
@@ -108,13 +79,17 @@ fn legacy_pick_and_mining_follow_only_the_target_dispenser_contents() -> Result<
     for cell in [SITE, other] {
         assert_eq!(layer.world.edited_block(cell), Some(Block::Air));
     }
-    assert!(
-        layer
-            .life
-            .entities
-            .iter()
-            .any(|e| matches!(e.body, Body::Drop(s) if s.id == 4 && s.count == 3))
-    );
+    let mut cargo = layer
+        .life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) => Some((s.id, s.meta, s.count)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    cargo.sort_unstable();
+    assert_eq!(cargo, [(4, 0, 1), (323, 0, 1), (323, 1, 1), (601, 0, 1)]);
     Ok(())
 }
 
@@ -417,8 +392,7 @@ fn delayed_single_deposit_cannot_exchange_a_stack_with_another_players_deposit()
 }
 
 #[test]
-fn earthen_host_persists_transactions_and_denies_projected_interactions() -> Result<()> {
-    use rustcraft_survival::ItemSet;
+fn earthen_host_persists_transactions_and_releases_contents_once() -> Result<()> {
     for (b, item, signal) in [
         (Block::chiseled_bookshelf(2, 0), 340, 2),
         (Block::wood_shelf(12, 2, 0, false), 278, 2),
@@ -440,17 +414,6 @@ fn earthen_host_persists_transactions_and_denies_projected_interactions() -> Res
             game.step();
             Ok(())
         };
-        game.set_item_set(READER, ItemSet::Chest);
-        press(&mut game)?;
-        assert_eq!(
-            game.explorers[&READER].pack.items.belt[0],
-            Some(Stack::one(item))
-        );
-        assert_eq!(
-            game.layers[&Dimension::Overworld].life.earthen_signal(SITE),
-            None
-        );
-        game.set_item_set(READER, ItemSet::Current);
         press(&mut game)?;
         assert_eq!(game.explorers[&READER].pack.items.belt[0], None);
         assert!(game.frame(&READER, &mut view)?.chest.is_none());
@@ -548,8 +511,6 @@ fn shulker_break_closes_both_peers_and_rejects_payload_replay() -> Result<()> {
 
 #[test]
 fn automation_windows_share_locks_and_items_across_frames_and_host_restart() -> Result<()> {
-    use rustcraft_survival::ItemSet;
-
     for b in [Block::Crafter, Block::Dropper] {
         let dir = tempfile::tempdir()?;
         let mut game = Realm::open(dir.path(), "33", None)?;
@@ -566,10 +527,6 @@ fn automation_windows_share_locks_and_items_across_frames_and_host_restart() -> 
             game.step();
             Ok(())
         };
-        game.set_item_set(READER, ItemSet::Chest);
-        send(&mut game, READER, Command::Use)?;
-        assert_eq!(game.explorers[&READER].station, Station::Closed);
-        game.set_item_set(READER, ItemSet::Current);
         game.online
             .get_mut(&BUILDER)
             .unwrap()

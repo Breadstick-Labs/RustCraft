@@ -25,19 +25,8 @@ pub use realm::{
 };
 mod wire;
 pub use wire::{
-    APIARY_PROTOCOL, BLOCK_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COLLECTION_PROTOCOL,
-    COPPER_PROTOCOL, CORAL_PROTOCOL, CUTTER_PROTOCOL, ELIXIR_PROTOCOL, EMERALD_PROTOCOL,
-    EQUESTRIAN_PROTOCOL, FISH_PROTOCOL, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HEIGHT_PROTOCOL,
-    HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL, JOINERY_PROTOCOL, LANDMARK_PROTOCOL, MAX_FRAME,
-    NATURAL_PROTOCOL, QUARRY_PROTOCOL, Request, SCENE_PROTOCOL, SHAPE_PROTOCOL, STAND_PROTOCOL,
-    SWITCH_PROTOCOL, TIMBER_PROTOCOL, TRIAL_PROTOCOL, VEIN_PROTOCOL, VILLAGE_PROTOCOL,
-    WALL_PROTOCOL, Welcome, previous_protocol, supports_blocks, supports_chests, supports_elixirs,
-    supports_emeralds, supports_glow_ink, supports_horses, supports_inscriptions, supports_quarry,
-    supports_stands, supports_trials, web_proof,
-};
-pub use wire::{
-    Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,
-    SKIN_BYTES,
+    Arrival, Dimension, Edit, Frame, Hello, Input, InputBuffer, MAX_FRAME, MAX_PEERS, PROTOCOL,
+    Patch, Peer, Request, SKIN_BYTES, Welcome, web_proof,
 };
 
 /// Admission matches the directory. A view's peer budget is independent

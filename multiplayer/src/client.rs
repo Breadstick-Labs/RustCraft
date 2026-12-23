@@ -165,7 +165,7 @@ pub async fn check_local(mut addr: SocketAddr, world: &Path) -> Result<()> {
 }
 
 pub struct Client {
-    protocol: u32,
+    compact: bool,
     _endpoint: quinn::Endpoint,
     connection: quinn::Connection,
     send: quinn::SendStream,
@@ -206,25 +206,15 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::TRIAL_COMPACT_PROTOCOL;
-        let (client, welcome) = loop {
-            let attempt = Self::open(
-                target.clone(),
-                name,
-                identity_dir,
-                skin.clone(),
-                fingerprint,
-                protocol,
-            )
-            .await?;
-            if attempt.1.protocol_rejected()
-                && let Some(previous) = wire::previous_protocol(protocol)
-            {
-                protocol = previous;
-                continue;
-            }
-            break attempt;
-        };
+        let (client, welcome) = Self::open(
+            target,
+            name,
+            identity_dir,
+            skin,
+            fingerprint,
+            wire::COMPACT_PROTOCOL,
+        )
+        .await?;
         match welcome {
             Welcome::Ready(snapshot) => Ok((client, snapshot)),
             Welcome::Rejected(reason) => bail!("{reason}"),
@@ -291,7 +281,7 @@ impl Client {
         .await??;
         Ok((
             Self {
-                protocol,
+                compact: protocol == wire::COMPACT_PROTOCOL,
                 _endpoint: endpoint,
                 connection: conn,
                 send,
@@ -312,7 +302,7 @@ impl Client {
     pub fn split(&mut self) -> (Requests<'_>, Frames<'_>) {
         (
             Requests(&mut self.send, &self.connection),
-            Frames(&mut self.recv, self.protocol),
+            Frames(&mut self.recv, self.compact),
         )
     }
 }
@@ -329,68 +319,16 @@ impl Requests<'_> {
     }
 }
 
-pub struct Frames<'a>(&'a mut quinn::RecvStream, u32);
+pub struct Frames<'a>(&'a mut quinn::RecvStream, bool);
 impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
-        let frames = wire::compact::FrameProtocol::new(self.1, true);
-        let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if wire::supports_trials(frames.version) {
-                Frame::with_trials(
-                    wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
-                )
-                .context("Invalid trial view")
-            } else if wire::supports_blocks(frames.version) {
-                Frame::with_blocks(
-                    wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
-                )
-                .context("Invalid block view")
-            } else if wire::supports_chests(frames.version) {
-                Frame::with_chests(
-                    wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
-                )
-                .context("Invalid chest view")
-            } else if wire::supports_glow_ink(self.1) {
-                Frame::with_glow_ink(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid sign glow")
-            } else if wire::supports_inscriptions(self.1) {
-                Frame::with_inscriptions(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid sign text")
-            } else if wire::supports_stands(self.1) {
-                Frame::with_stand(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid brewing stand")
-            } else if wire::supports_elixirs(self.1) {
-                Frame::with_elixirs(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid potion effects")
-            } else if wire::supports_quarry(self.1) {
-                Frame::with_quarry(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid quarry world view")
-            } else if matches!(self.1, wire::FISH_PROTOCOL | wire::TIMBER_PROTOCOL) {
-                Frame::with_fish(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid fish world view")
-            } else if wire::supports_horses(self.1) {
-                Frame::with_horses(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid horse world view")
-            } else if wire::supports_emeralds(self.1) {
-                Frame::with_emeralds(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid emerald world view")
-            } else if self.1 == wire::VILLAGE_PROTOCOL {
-                Frame::with_village(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid village view")
-            } else if self.1 == wire::SCENE_PROTOCOL {
-                Ok(Frame::with_scene(
-                    wire::receive(self.0, wire::MAX_FRAME).await?,
-                ))
-            } else if self.1 == wire::COLLECTION_PROTOCOL {
-                Ok(Frame::with_collections(
-                    wire::receive(self.0, wire::MAX_FRAME).await?,
-                ))
-            } else {
-                wire::receive(self.0, wire::MAX_FRAME).await
-            }
-        })
+        let packet = tokio::time::timeout(
+            Duration::from_secs(8),
+            wire::read_packet(self.0, wire::MAX_FRAME, self.1),
+        )
         .await??;
-        Ok(frame.with_protocol(frames.version))
+        Frame::with_trials(packet).context("Invalid world view")
     }
 }
 /// Text-only session. This handshake never receives an Arrival or a Frame.

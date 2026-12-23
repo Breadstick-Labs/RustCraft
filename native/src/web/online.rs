@@ -5,10 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
-use rustcraft_net::{
-    COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL,
-    TIMBER_PROTOCOL, TRIAL_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
-};
+use rustcraft_net::{Frame, Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome};
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
 use web_sys::{MessageEvent, WebSocket};
@@ -37,7 +34,6 @@ enum Phase {
 
 struct Connection {
     login: Option<(Box<SigningKey>, Hello)>,
-    protocol: u32,
     socket: WebSocket,
     _callback: Closure<dyn FnMut(MessageEvent)>,
     inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
@@ -95,7 +91,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: TRIAL_PROTOCOL,
+            protocol: PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -140,7 +136,6 @@ impl Connection {
             socket,
             _callback: callback,
             inbox,
-            protocol: hello.protocol,
             login: Some((key, hello)),
             phase: Phase::Challenge,
             input: Default::default(),
@@ -163,7 +158,7 @@ impl Connection {
         self.last = Instant::now();
         let update = match &mut self.phase {
             Phase::Challenge => {
-                let (key, hello) = self.login.as_mut().context("Missing login")?;
+                let (key, mut hello) = self.login.take().context("Missing login")?;
                 let nonce = data
                     .as_slice()
                     .try_into()
@@ -172,25 +167,15 @@ impl Connection {
                     .sign(&rustcraft_net::web_proof(nonce))
                     .to_bytes()
                     .to_vec();
-                let bytes = postcard::to_allocvec(hello)?;
+                let bytes = postcard::to_allocvec(&hello)?;
                 self.phase = Phase::Welcome;
                 self.send(&bytes)?;
                 return Ok(None);
             }
             Phase::Welcome => match packet::<Welcome>(&data)? {
-                response
-                    if response.protocol_rejected()
-                        && let Some(previous) = rustcraft_net::previous_protocol(self.protocol) =>
-                {
-                    let (key, mut hello) = self.login.take().context("Missing login")?;
-                    hello.protocol = previous;
-                    *self = Self::open(&self.socket.url(), key, hello)?;
-                    return Ok(None);
-                }
                 Welcome::Rejected(reason) => bail!("{reason}"),
                 Welcome::Agent => bail!("Expected a graphical game session"),
                 Welcome::Ready(arrival) => {
-                    self.login = None;
                     ensure!(arrival.player.valid(), "Invalid spawn");
                     self.input.push(Input {
                         yaw: arrival.player.yaw,
@@ -203,38 +188,7 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if rustcraft_net::supports_trials(self.protocol) {
-                    Frame::with_trials(packet(&data)?).context("Invalid trial view")?
-                } else if rustcraft_net::supports_blocks(self.protocol) {
-                    Frame::with_blocks(packet(&data)?).context("Invalid block view")?
-                } else if rustcraft_net::supports_chests(self.protocol) {
-                    Frame::with_chests(packet(&data)?).context("Invalid chest view")?
-                } else if rustcraft_net::supports_glow_ink(self.protocol) {
-                    Frame::with_glow_ink(packet(&data)?).context("Invalid sign glow")?
-                } else if rustcraft_net::supports_inscriptions(self.protocol) {
-                    Frame::with_inscriptions(packet(&data)?).context("Invalid sign text")?
-                } else if rustcraft_net::supports_stands(self.protocol) {
-                    Frame::with_stand(packet(&data)?).context("Invalid brewing stand")?
-                } else if rustcraft_net::supports_elixirs(self.protocol) {
-                    Frame::with_elixirs(packet(&data)?).context("Invalid potion effects")?
-                } else if rustcraft_net::supports_quarry(self.protocol) {
-                    Frame::with_quarry(packet(&data)?).context("Invalid quarry world view")?
-                } else if matches!(self.protocol, FISH_PROTOCOL | TIMBER_PROTOCOL) {
-                    Frame::with_fish(packet(&data)?).context("Invalid fish view")?
-                } else if rustcraft_net::supports_horses(self.protocol) {
-                    Frame::with_horses(packet(&data)?).context("Invalid horse view")?
-                } else if rustcraft_net::supports_emeralds(self.protocol) {
-                    Frame::with_emeralds(packet(&data)?).context("Invalid emerald world view")?
-                } else if self.protocol == VILLAGE_PROTOCOL {
-                    Frame::with_village(packet(&data)?).context("Invalid village view")?
-                } else if self.protocol == SCENE_PROTOCOL {
-                    Frame::with_scene(packet(&data)?)
-                } else if self.protocol == COLLECTION_PROTOCOL {
-                    Frame::with_collections(packet(&data)?)
-                } else {
-                    packet(&data)?
-                };
-                let frame = frame.with_protocol(self.protocol);
+                let frame = Frame::with_trials(packet(&data)?).context("Invalid world view")?;
                 Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
             }
         };

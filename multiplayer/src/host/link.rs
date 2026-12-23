@@ -176,12 +176,14 @@ impl Link {
             }
         }
     }
-    pub(super) async fn hello(&mut self) -> Result<(wire::Hello, wire::compact::FrameProtocol)> {
+    pub(super) async fn hello(&mut self) -> Result<(wire::Hello, bool)> {
         let mut hello: wire::Hello = self.read(MAX_HELLO).await?;
-        let frames =
-            wire::compact::FrameProtocol::new(hello.protocol, matches!(self, Self::Native(..)));
-        hello.protocol = frames.version;
-        Ok((hello, frames))
+        // Only an exact native match can request compact frames.
+        let compact = matches!(self, Self::Native(..)) && hello.protocol == wire::COMPACT_PROTOCOL;
+        if compact {
+            hello.protocol = wire::PROTOCOL;
+        }
+        Ok((hello, compact))
     }
 
     pub(super) async fn read<T: DeserializeOwned>(&mut self, limit: usize) -> Result<T> {

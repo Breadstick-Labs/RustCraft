@@ -1,28 +1,11 @@
 use super::*;
-use crate::SHAPE_PROTOCOL;
-
-async fn exchange(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    let f = browser::exchange_emerald(web, Request { input, chat: None }).await?;
-    assert!(
-        f.patches
-            .iter()
-            .flat_map(|p| &p.cells)
-            .all(|&(_, s)| s < 941)
-    );
-    assert!(f.notes.iter().all(|n| n.instrument != Instrument::Guitar));
-    Ok(f)
-}
 
 #[tokio::test]
-async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -> Result<()> {
+async fn both_clients_see_shape_geometry_and_browser_crafts_and_rejoins() -> Result<()> {
     use crate::client::Target;
     use Block::*;
     use Command::*;
     use Slot::*;
-    assert_eq!(
-        crate::previous_protocol(SHAPE_PROTOCOL),
-        Some(EMERALD_PROTOCOL)
-    );
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let mut w = World::with_generator(51, Generator::EmeraldHighlands);
@@ -35,20 +18,20 @@ async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -
     }
     let step = RedWoolStairs.stair().unwrap().block(0, true, false);
     let cases = [
-        (0, NoteBlock, NoteBlock),
-        (1, EmeraldBlock, EmeraldBlock),
-        (2, UpperBlueConcreteSlab, UpperSlab),
-        (3, DoubleCyanWoolSlab, DoubleSlab),
-        (4, step, UpperCobbleStairsNorth),
-        (5, RedConcreteStairs, CobbleStairs),
-        (6, CraftingTable, CraftingTable),
+        NoteBlock,
+        EmeraldBlock,
+        UpperBlueConcreteSlab,
+        DoubleCyanWoolSlab,
+        step,
+        RedConcreteStairs,
+        CraftingTable,
     ];
-    for (x, b, _) in cases {
-        w.set(x, 116, 0, b);
+    for (x, b) in cases.into_iter().enumerate() {
+        w.set(x as i32, 116, 0, b);
     }
     w.set(0, 115, 0, WhiteWoolSlab.slab().unwrap().double);
     let host = start(root, Some(w), Mode::Creative).await?;
-    let (mut web, welcome) = join(&host, EMERALD_PROTOCOL).await?;
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     let (mut builder, _) =
         Client::connect(Target::direct(host.address, String::new()), "Builder", root).await?;
@@ -57,32 +40,20 @@ async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -
         for (key, peer) in &mut r.online {
             peer.relocate([if key == &id { 5.5 } else { 0.5 }, 115., 3.5]);
         }
-        assert!(r.give(id, Stack::one(148)).is_err());
         r.give(id, Stack::one(388)).unwrap();
     })
     .await;
-    let before = exchange(&mut web, Input::default()).await?;
+    let before = reply(&mut web, Input::default()).await?;
     let original = builder.exchange(Input::default()).await?;
-    for (x, b, shown) in cases {
-        assert_eq!(patch(&before, [x, 116, 0]), Some(shown.state_id()));
-        assert_eq!(patch(&original, [x, 116, 0]), Some(b.state_id()));
+    for (x, b) in cases.into_iter().enumerate() {
+        let p = [x as i32, 116, 0];
+        assert_eq!(patch(&before, p), Some(b.state_id()));
+        assert_eq!(patch(&original, p), Some(b.state_id()));
     }
-    assert!(before.chat.iter().any(|s| s.contains("Update RustCraft")));
     let note = builder.exchange(command(Use)).await?;
     assert_eq!(note.notes.last().unwrap().instrument, Instrument::Guitar);
-    let heard = exchange(&mut web, command(PickBlock)).await?;
-    assert_eq!(heard.notes.last().unwrap().instrument, Instrument::Harp);
-    assert!(heard.chat.is_empty());
-    let blocked = exchange(
-        &mut web,
-        Input {
-            edit: Some(Edit::Mine([5, 116, 0])),
-            ..Default::default()
-        },
-    )
-    .await?;
-    assert_eq!(blocked.explorer.pack.items.belt[0], Some(Stack::one(388)));
-    assert!(blocked.explorer.pack.items.belt[1].is_none());
+    let heard = reply(&mut web, Input::default()).await?;
+    assert_eq!(heard.notes.last().unwrap().instrument, Instrument::Guitar);
     host.with_realm(|r| {
         let layer = &r.layers[&Dimension::Overworld];
         assert_eq!(
@@ -92,7 +63,7 @@ async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -
         r.online.get_mut(&id).unwrap().relocate([6.5, 115., 3.5]);
     })
     .await;
-    let opened = exchange(&mut web, command(Use)).await?;
+    let opened = reply(&mut web, command(Use)).await?;
     assert_eq!(opened.explorer.station, Station::Table([6, 116, 0]));
     host.with_realm(|r| {
         let a = r.explorers.get_mut(&id).unwrap();
@@ -106,38 +77,31 @@ async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -
         );
     })
     .await;
-    for cmd in [
-        Click(CraftResult, false),
-        Click(CraftResult, true),
-        QuickMove(CraftResult),
-        MoveStack(CraftResult, Bag(0)),
-        TakeOutput(CraftResult),
-        SwapBelt(CraftResult, 0),
-    ] {
-        let a = exchange(&mut web, command(cmd)).await?.explorer;
-        assert_eq!(a.pack.grid.slots[..3], [Some(Stack::one(35)); 3]);
-        assert_eq!(a.pack.items.belt[0], Some(Stack::one(388)));
-        assert!(a.pack.cursor.is_none());
-    }
-    let a = exchange(&mut web, command(QuickMove(Grid(0))))
+    let made = reply(&mut web, command(QuickMove(CraftResult)))
         .await?
         .explorer;
-    assert!(a.pack.grid.slots[0].is_none());
-    exchange(&mut web, command(Close)).await?;
+    assert!(made.pack.grid.slots.iter().all(Option::is_none));
+    assert_eq!(made.pack.items.belt[0], Some(Stack::one(388)));
+    assert_eq!(
+        made.pack.items.belt[1],
+        Some(Stack {
+            count: 6,
+            ..Stack::one(147)
+        })
+    );
+    assert!(made.pack.cursor.is_none());
+    let again = reply(&mut web, command(QuickMove(CraftResult)))
+        .await?
+        .explorer;
+    assert_eq!(again.pack.items, made.pack.items);
+    reply(&mut web, command(Close)).await?;
     drop((builder, web));
     host.shutdown().await?;
     let host = start(root, None, Mode::Creative).await?;
-    let (mut latest, welcome) = join(&host, SHAPE_PROTOCOL).await?;
+    let (mut latest, welcome) = join(&host, PROTOCOL).await?;
     assert!(matches!(welcome, Welcome::Ready(_)));
     host.console("give Guest 148 1").await?;
-    let f = browser::exchange_emerald(
-        &mut latest,
-        Request {
-            input: Input::default(),
-            chat: None,
-        },
-    )
-    .await?;
+    let f = reply(&mut latest, Input::default()).await?;
     assert!(
         f.explorer
             .pack
@@ -151,8 +115,10 @@ async fn emerald_client_gets_only_known_geometry_and_cannot_claim_new_crafts() -
     drop(latest);
     host.shutdown().await?;
     let host = start(root, None, Mode::Creative).await?;
-    let (_, rejected) = join(&host, EMERALD_PROTOCOL).await?;
-    assert!(matches!(rejected, Welcome::Rejected(s) if s.contains("saved inventory")));
-    assert!(host.player_names().await.is_empty());
+    let (mut web, welcome) = join(&host, PROTOCOL).await?;
+    assert!(matches!(welcome, Welcome::Ready(_)));
+    let restored = reply(&mut web, Input::default()).await?;
+    assert_eq!(restored.explorer.pack.items, f.explorer.pack.items);
+    drop(web);
     host.shutdown().await
 }

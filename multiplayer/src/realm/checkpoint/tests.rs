@@ -182,7 +182,7 @@ fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<(
 }
 
 #[test]
-fn checkpoints_keep_their_dimension_family_and_require_a_matching_reader() -> Result<()> {
+fn checkpoints_keep_their_dimension_family_and_edits() -> Result<()> {
     use rustcraft_voxel::{Generator::*, World};
     for (home, nether, end) in [
         (Cages, CagesNether, NaturalEnd),
@@ -212,25 +212,6 @@ fn checkpoints_keep_their_dimension_family_and_require_a_matching_reader() -> Re
         realm.checkpoint().write()?;
         drop(realm);
         let mut reopened = Realm::open(&folder, "2", None)?;
-        reopened.check_terrain(crate::TRIAL_PROTOCOL)?;
-        assert_eq!(
-            reopened.check_terrain(crate::VEIN_PROTOCOL).is_err(),
-            home == Trials
-        );
-        reopened.check_terrain(crate::wire::AGENT_PROTOCOL)?;
-        let historical = !home.has_copper_veins();
-        assert_eq!(
-            reopened.check_terrain(crate::BLOCK_PROTOCOL).is_ok(),
-            historical
-        );
-        assert_eq!(
-            reopened.check_terrain(crate::HEIGHT_PROTOCOL).is_ok(),
-            historical
-        );
-        assert_eq!(
-            reopened.check_terrain(crate::CAGE_PROTOCOL).is_ok(),
-            home == Cages
-        );
         for (dim, g) in [
             (Dimension::Overworld, home),
             (Dimension::Nether, nether),
@@ -248,7 +229,7 @@ fn checkpoints_keep_their_dimension_family_and_require_a_matching_reader() -> Re
 }
 
 #[test]
-fn parked_dimensions_require_new_terrain_support_and_matching_checkpoints() -> Result<()> {
+fn checkpoints_reject_mismatched_parked_dimensions() -> Result<()> {
     use rustcraft_voxel::{Generator::*, World};
     for (dim, g) in [
         (Dimension::Nether, NetherOres),
@@ -260,11 +241,7 @@ fn parked_dimensions_require_new_terrain_support_and_matching_checkpoints() -> R
         let map = root.path().join("home.rcworld");
         World::with_generator(2, Tall).save(&map)?;
         let mut realm = Realm::open(&folder, "2", Some(&map))?;
-        realm.check_terrain(crate::BLOCK_PROTOCOL)?;
         realm.layers.get_mut(&dim).unwrap().world = World::with_generator(2, g);
-        assert!(realm.check_terrain(crate::BLOCK_PROTOCOL).is_err());
-        realm.check_terrain(crate::TRIAL_PROTOCOL)?;
-        realm.check_terrain(crate::VEIN_PROTOCOL)?;
         realm.checkpoint().write()?;
         drop(realm);
         let err = Realm::open(&folder, "2", None).err().unwrap();
@@ -296,8 +273,8 @@ fn a_destination_snapshot_cannot_be_imported_as_the_home_world() -> Result<()> {
 }
 
 #[test]
-fn tall_rejoin_checks_private_pot_designs_before_downgrade() -> Result<()> {
-    use rustcraft_survival::{ItemSet, Stack};
+fn pot_designs_survive_reload_in_bags_and_personal_storage() -> Result<()> {
+    use rustcraft_survival::Stack;
     use rustcraft_voxel::{Generator, World};
     let root = tempfile::tempdir()?;
     let folder = root.path().join("realm");
@@ -328,14 +305,6 @@ fn tall_rejoin_checks_private_pot_designs_before_downgrade() -> Result<()> {
     drop(realm);
 
     let reopened = Realm::open(&folder, "2", None)?;
-    reopened.check_terrain(crate::HEIGHT_PROTOCOL)?;
-    let old = crate::wire::item_set(crate::HEIGHT_PROTOCOL);
-    reopened.check_legacy(&[44; 32], old)?;
-    for id in [bag, personal] {
-        let rejection = reopened.check_legacy(&id, old).unwrap_err();
-        assert!(rejection.to_string().contains("saved inventory"));
-        reopened.check_legacy(&id, ItemSet::Current)?;
-    }
     assert_eq!(reopened.explorers[&bag].pack.items.bag[26], Some(warm));
     assert_eq!(reopened.explorers[&personal].ender_slots()[26], Some(cold));
     Ok(())

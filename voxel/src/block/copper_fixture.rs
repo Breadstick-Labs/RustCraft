@@ -60,7 +60,7 @@ impl Block {
         })
     }
 
-    /// Preserve collision, mounting face and source on a read-only older client.
+    /// Equivalent oak pose for comparing collision, mounting face and water.
     pub fn copper_as_oak(self) -> Option<Self> {
         let p = self.copper_fixture()?;
         Some(if p.hatch {

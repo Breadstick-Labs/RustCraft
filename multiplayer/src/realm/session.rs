@@ -197,7 +197,6 @@ mod tests {
 
     #[test]
     fn operator_blocks_host_and_owner_validate_grants_before_insertion() -> Result<()> {
-        use rustcraft_survival::ItemSet;
         for mode in [Mode::Survival, Mode::Creative] {
             let mut owner = local(mode)?;
             let mut host = Simulation::new(12, Generator::CURRENT, mode)?;
@@ -212,11 +211,6 @@ mod tests {
                 Stack::one(4391),
             ] {
                 owner.give(gift)?;
-                for set in [ItemSet::Chest, ItemSet::Original] {
-                    host.explorers.get_mut(&id).unwrap().item_set = set;
-                    assert!(host.give(id, gift).is_err());
-                }
-                host.explorers.get_mut(&id).unwrap().item_set = ItemSet::Current;
                 host.give(id, gift)?;
                 for invalid in [
                     Stack { count: 0, ..gift },

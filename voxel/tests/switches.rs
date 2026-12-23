@@ -299,12 +299,8 @@ fn each_activation_and_release_uses_the_placed_material() {
             for (on, t) in [(true, 50), (false, 50 + period)] {
                 m.tick(&mut w, t);
                 let sound = m.audible_devices(t, HERE).find(|e| e.tick == t).unwrap();
-                let (expected, pitch, old) = match id {
-                    206 => (
-                        Sound::WoodButton(group, on),
-                        if on { 0.6 } else { 0.5 },
-                        Sound::Button(on),
-                    ),
+                let (expected, pitch) = match id {
+                    206 => (Sound::WoodButton(group, on), if on { 0.6 } else { 0.5 }),
                     72 => (
                         if group == Wood::Wood {
                             Sound::WoodPlate(on)
@@ -312,13 +308,8 @@ fn each_activation_and_release_uses_the_placed_material() {
                             Sound::SpeciesPlate(group, on)
                         },
                         if on { 0.8 } else { 0.7 },
-                        Sound::WoodPlate(on),
                     ),
-                    _ => (
-                        Sound::WeightedPlate(on),
-                        if on { 0.75 } else { 0.65 },
-                        Sound::StonePlate(on),
-                    ),
+                    _ => (Sound::WeightedPlate(on), if on { 0.75 } else { 0.65 }),
                 };
                 assert_eq!(sound.sound, expected);
                 assert_eq!(
@@ -328,8 +319,6 @@ fn each_activation_and_release_uses_the_placed_material() {
                 assert_eq!(sound.sound.pitch(10), pitch);
                 assert_eq!(sound.sound.pitch(u32::MAX), pitch);
                 assert_eq!(sound.radius(), 16.);
-                assert_eq!(sound.sound.before_switches(), old);
-                assert_eq!(sound.sound.legacy(), Some(old));
                 assert_eq!(cues(&m, t), 1);
             }
         }

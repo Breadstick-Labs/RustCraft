@@ -1,0 +1,449 @@
+//! Current frame contents, player privacy and server-side action checks.
+use super::*;
+use crate::wire::ProtocolFrame;
+use rustcraft_survival::Stack;
+use rustcraft_voxel::Block;
+
+type Slots = [Option<Stack>; 27];
+
+#[test]
+fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let owner = [41; 32];
+    let guest = [42; 32];
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    realm.join(owner, "Owner".into(), 2)?;
+    realm.join(guest, "Guest".into(), 2)?;
+    let base = |r: &Realm| r.frame(&owner, &mut Baseline::default());
+    let observer = |r: &Realm| {
+        r.frame(&guest, &mut Baseline::default())
+            .map(Frame::chest_frame)
+    };
+    let before = postcard::to_allocvec(&base(&realm)?)?;
+    let other = postcard::to_allocvec(&observer(&realm)?)?;
+    let mut slots = [None; 27];
+    slots[26] = Some(Stack::one(246));
+    realm
+        .explorers
+        .get_mut(&owner)
+        .unwrap()
+        .restore_ender_slots(slots);
+    // No second copy in the positional Explorer or in the nearby player's frame.
+    assert_eq!(postcard::to_allocvec(&base(&realm)?)?, before);
+    assert_eq!(postcard::to_allocvec(&observer(&realm)?)?, other);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    realm.join(owner, "Owner".into(), 2)?;
+    realm.join(guest, "Guest".into(), 2)?;
+    for (id, expected) in [(owner, slots), (guest, [None; 27])] {
+        let frame = realm.frame(&id, &mut Baseline::default())?;
+        assert_eq!(frame.explorer.ender_slots(), &expected);
+        let bytes = postcard::to_allocvec(&frame.chest_frame())?;
+        let (decoded, rest) = postcard::take_from_bytes::<ProtocolFrame<Slots>>(&bytes)?;
+        assert!(rest.is_empty());
+        assert_eq!(decoded.personal_storage, expected);
+        assert_eq!(decoded.explorer.ender_slots(), &[None; 27]);
+    }
+    Ok(())
+}
+
+#[test]
+fn peers_see_heads_and_keep_the_metadata_of_equipment_and_pottery() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let viewer = [41; 32];
+    let wearer = [42; 32];
+    realm.join(viewer, "Viewer".into(), 2)?;
+    realm.join(wearer, "Wearer".into(), 2)?;
+    let book = Stack {
+        meta: 1,
+        ..Stack::one(403)
+    };
+    let mut boots = Stack::one(313);
+    boots.enchant(book.spells());
+    let warm = Stack {
+        meta: (1 << 12) | 3,
+        ..Stack::one(4328)
+    };
+    let cold = Stack {
+        meta: (1 << 20) | 6,
+        ..Stack::one(4328)
+    };
+    let slot = realm.online[&wearer].player.slot;
+    for head in 4320..=4326 {
+        let actor = realm.explorers.get_mut(&wearer).unwrap();
+        actor.gear.armor[0] = Some(Stack::one(head));
+        let frame = realm.frame(&viewer, &mut Baseline::default())?;
+        assert_eq!(frame.peers[0].armor[0], head);
+    }
+    for stack in [boots, book, warm, cold] {
+        realm.explorers.get_mut(&wearer).unwrap().pack.items.belt[slot] = Some(stack);
+        let frame = realm.frame(&viewer, &mut Baseline::default())?;
+        let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+        assert_eq!(copy.peers[0].held, Some(stack));
+    }
+    Ok(())
+}
+
+#[test]
+fn sentries_hatchlings_and_falling_blocks_keep_their_identity_in_frames() -> Result<()> {
+    use rustcraft_survival::{
+        alchemy::{Dose, Effect},
+        life::{Body, Creature},
+    };
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let feet = realm.online[&id].player.feet;
+    let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    let kinds = [
+        Creature::HappyGhast,
+        Creature::Frog,
+        Creature::Turtle,
+        Creature::Sniffer,
+    ];
+    for kind in kinds {
+        life.entity(feet, Body::Young(kind), 6);
+        life.entity(feet, Body::Creature(kind), 10);
+    }
+    life.entity(feet, Body::Creature(Creature::Shulker), 30);
+    life.entity(
+        feet,
+        Body::ShulkerBullet {
+            velocity: [0.1, 0., 0.],
+        },
+        1,
+    );
+    for id in [4379, 4388] {
+        life.entity(feet, Body::FallingBlock { id, descent: 81 }, 1);
+    }
+    let effects = [
+        Effect::Levitation,
+        Effect::SlowFalling,
+        Effect::Haste,
+        Effect::ConduitPower,
+    ];
+    for effect in effects {
+        realm
+            .explorers
+            .get_mut(&id)
+            .unwrap()
+            .gear
+            .effects
+            .push(Dose {
+                effect,
+                ticks: 200,
+                amplifier: 0,
+                splash: false,
+            });
+    }
+    let host = realm.frame(&id, &mut Baseline::default())?;
+    let frame: Frame = postcard::from_bytes(&postcard::to_allocvec(&host)?)?;
+    let bodies = || frame.entities.iter().map(|e| e.body);
+    for kind in kinds {
+        assert!(bodies().any(|b| matches!(b, Body::Young(k) if k == kind)));
+        assert!(bodies().any(|b| matches!(b, Body::Creature(k) if k == kind)));
+    }
+    assert!(bodies().any(|b| matches!(b, Body::Creature(Creature::Shulker))));
+    assert!(
+        bodies().any(|b| matches!(b, Body::ShulkerBullet {velocity} if velocity == [0.1, 0., 0.]))
+    );
+    for material in [4379, 4388] {
+        assert!(
+            bodies().any(|b| matches!(b, Body::FallingBlock {id, descent: 81} if id == material))
+        );
+    }
+    for effect in effects {
+        assert_eq!(frame.explorer.gear.active(effect), Some(0));
+    }
+    Ok(())
+}
+
+#[test]
+fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
+    use rustcraft_voxel::{
+        CopperSound,
+        machines::{DeviceEvent, DeviceSound, Instrument, Note, ResourceSound},
+    };
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let mut frame = realm.frame(&id, &mut Baseline::default())?;
+    frame.placement = Some((1, Block::HayBlockX.state_id()));
+    frame.field_actions = vec![
+        (1, FieldAction::Strip),
+        (2, FieldAction::Scrape),
+        (3, FieldAction::RemoveWax),
+        (4, FieldAction::Wax),
+    ];
+    let at = [0, 110, 0];
+    let tick = 1;
+    frame.devices = [
+        DeviceSound::Lever(true),
+        DeviceSound::TripwireAttach,
+        DeviceSound::TripwireDetach,
+        DeviceSound::TripwireClick(true),
+        DeviceSound::TripwireClick(false),
+        DeviceSound::MudFall(false),
+        DeviceSound::MudFall(true),
+        DeviceSound::PotFall,
+        DeviceSound::ResourceFall(ResourceSound::Grass),
+        DeviceSound::ChainFall,
+        DeviceSound::CopperFall(CopperSound::Copper),
+        DeviceSound::CopperFall(CopperSound::Grate),
+        DeviceSound::CopperFall(CopperSound::Chain),
+        DeviceSound::CopperFall(CopperSound::Bulb),
+        DeviceSound::CopperBulb(false),
+        DeviceSound::CopperBulb(true),
+        DeviceSound::SculkSensor(true),
+        DeviceSound::SculkSensor(false),
+        DeviceSound::SculkBloom,
+        DeviceSound::SculkShriek,
+    ]
+    .into_iter()
+    .map(|sound| DeviceEvent { at, tick, sound })
+    .collect();
+    frame.notes = [Block::HayBlock, Block::BoneBlock, Block::PackedIce]
+        .into_iter()
+        .map(|b| Note {
+            at,
+            tick,
+            pitch: 14,
+            instrument: Instrument::above(b),
+        })
+        .collect();
+    let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+    assert_eq!(copy.placement, frame.placement);
+    assert_eq!(copy.field_actions, frame.field_actions);
+    assert_eq!(copy.devices, frame.devices);
+    assert_eq!(copy.notes.len(), 3);
+    for (note, voice) in
+        copy.notes
+            .iter()
+            .zip([Instrument::Banjo, Instrument::Xylophone, Instrument::Chime])
+    {
+        assert_eq!((note.pitch, note.instrument), (14, voice));
+    }
+    Ok(())
+}
+
+#[test]
+fn workshop_quote_round_trip_is_checked_against_the_live_server_input() -> Result<()> {
+    use rustcraft_survival::stonecutting::Target;
+    let mut life = Life::default();
+    let mut world = World::new(44);
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    world.set(0, 116, 0, Block::SmithingTable);
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+    for (slot, id) in actor.pack.grid.slots.iter_mut().zip([662, 276, 644]) {
+        *slot = Some(Stack::one(id));
+    }
+    let view: Explorer = postcard::from_bytes(&postcard::to_allocvec(&actor)?)?;
+    let quote = view.workshop().unwrap();
+    let cmd: Command =
+        postcard::from_bytes(&postcard::to_allocvec(&quote.command(Target::Cursor))?)?;
+    actor.pack.grid.slots[1] = Some(Stack::one(278));
+    life.act(&mut world, &mut actor, aim, false, Some(cmd));
+    assert!(actor.pack.cursor.is_none());
+    assert_eq!(actor.pack.grid.slots[0], Some(Stack::one(662)));
+    actor.pack.grid.slots[1] = Some(Stack::one(276));
+    life.act(&mut world, &mut actor, aim, false, Some(cmd));
+    assert_eq!(actor.pack.cursor, Some(Stack::one(663)));
+    assert!(actor.pack.grid.slots.iter().all(Option::is_none));
+    Ok(())
+}
+
+#[test]
+fn logic_operator_queue_restart_and_live_aim() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    use rustcraft_survival::progress::Mode;
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let id = [8; 32];
+    let guest = [7; 32];
+    ops.joined(id, "Maker".into());
+    ops.joined(guest, "Other".into());
+    let program = "/logic command repeat unconditional always night";
+    assert!(ops.run(Some(id), program, 0).is_err());
+    assert!(ops.run(None, "give Maker 4394", 0).is_err());
+    ops.run(None, "op Maker", 0)?;
+    assert!(ops.run(Some(id), "/give Other 4397", 50).is_err());
+    let mut r = Realm::open_with_rules(dir.path(), "99", None, Mode::Creative, true)?;
+    r.join(id, "Maker".into(), 3)?;
+    let (Action::Give(player, item), _) = ops.run(Some(id), "/give Maker 4394", 100)? else {
+        panic!()
+    };
+    r.give(player, item)?;
+    let actor = r.explorers.get_mut(&id).unwrap();
+    assert!(actor.pack.items.belt.contains(&Some(item)));
+    let slot = actor
+        .pack
+        .items
+        .belt
+        .iter()
+        .position(|s| *s == Some(item))
+        .unwrap() as u8;
+    r.online.get_mut(&id).unwrap().relocate([0.5, 115., 2.5]);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 114, 2, Block::Stone);
+    layer.world.set(0, 116, -1, Block::Stone);
+    let place = Input {
+        slot,
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    let wire = postcard::to_allocvec(&place)?;
+    r.input(&id, postcard::from_bytes(&wire)?)?;
+    ops.run(None, "deop Maker", 150)?;
+    r.refresh_logic_access(|p| ops.is_operator(p));
+    r.step();
+    let block = |r: &mut Realm| {
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(0, 116, 0)
+    };
+    assert_eq!(block(&mut r), Block::Air);
+    ops.run(None, "op Maker", 200)?;
+    r.input(&id, postcard::from_bytes(&wire)?)?;
+    r.refresh_logic_access(|p| ops.is_operator(p));
+    r.step();
+    assert_eq!(block(&mut r), Block::CommandBlock);
+    let (Action::Logic(who, edit), _) = ops.run(Some(id), program, 250)? else {
+        panic!()
+    };
+    assert_eq!(who, id);
+    // A nearer obstruction appearing before application takes precedence.
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(0, 116, 1, Block::Stone);
+    assert!(r.edit_logic(who, edit).is_err());
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(0, 116, 1, Block::Air);
+    assert!(r.edit_logic(who, edit)?.contains("armed"));
+    r.step();
+    r.step();
+    assert_eq!(block(&mut r), Block::RepeatingCommandBlock);
+    assert_eq!(r.layers[&Dimension::Overworld].life.world_time(), 13000);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "99", None)?;
+    r.join(id, "Maker".into(), 3)?;
+    r.set_time(1000);
+    for _ in 0..3 {
+        r.step();
+    }
+    assert_eq!(block(&mut r), Block::RepeatingCommandBlock);
+    assert!(!r.layers[&Dimension::Overworld].life.night());
+    assert!(
+        r.edit_logic(
+            who,
+            rustcraft_survival::life::logic::Edit::parse("inspect").unwrap()
+        )?
+        .contains("inactive")
+    );
+    r.explorers.get_mut(&id).unwrap().mode = Mode::Survival;
+    assert!(r.edit_logic(who, edit).is_err());
+    assert!(r.give(id, item).is_err());
+    for (i, bad) in [
+        "mode 1",
+        "save 0 1 1",
+        "save 4 4 5",
+        "save 1 1 1 extra",
+        "connect 9",
+        "command impulse unconditional power stop",
+        "command repeat conditional always day extra",
+        "inspect 0 116 0",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(
+            ops.run(Some(id), &format!("/logic {bad}"), 300 + 50 * i as u64)
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn logic_game_test_operator_permissions_and_persistent_result() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    use rustcraft_survival::progress::Mode;
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let id = [8; 32];
+    ops.joined(id, "Maker".into());
+    ops.joined([7; 32], "Guest".into());
+    assert!(ops.run(Some(id), "/test run", 0).is_err());
+    assert!(ops.run(None, "test run", 0).is_err());
+    ops.run(None, "op Maker", 0)?;
+    assert!(ops.run(Some(id), "/give Guest 4399", 50).is_err());
+    assert!(ops.run(Some(id), "/give Guest 4400", 50).is_err());
+    assert!(ops.run(Some(id), "/test log /op Guest", 50).is_err());
+    let mut r = Realm::open_with_rules(dir.path(), "99", None, Mode::Creative, true)?;
+    r.join(id, "Maker".into(), 3)?;
+    for item_id in [4399, 4400] {
+        let (Action::Give(player, item), _) =
+            ops.run(Some(id), &format!("/give Maker {item_id}"), 100)?
+        else {
+            panic!()
+        };
+        r.give(player, item)?;
+        assert!(r.explorers[&id].pack.items.belt.contains(&Some(item)));
+    }
+    r.online.get_mut(&id).unwrap().relocate([0.5, 115., 2.5]);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 114, 2, Block::Stone);
+    layer.world.set(0, 116, 0, Block::TestInstanceBlock);
+    layer.world.set(1, 116, 0, Block::TestBlock);
+    layer.world.set(2, 116, 0, Block::TestAccept);
+    let (Action::Logic(who, edit), _) = ops.run(Some(id), "/test run", 150)? else {
+        panic!()
+    };
+    assert_eq!(who, id);
+    let block = |r: &mut Realm| {
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(0, 116, 0)
+    };
+    r.explorers.get_mut(&id).unwrap().mode = Mode::Survival;
+    assert!(r.edit_logic(who, edit).is_err());
+    assert_eq!(block(&mut r), Block::TestInstanceBlock);
+    r.explorers.get_mut(&id).unwrap().mode = Mode::Creative;
+    // Looking at the nearby Start must never run the instance by proximity.
+    r.online.get_mut(&id).unwrap().player.yaw = 0.53;
+    assert!(r.edit_logic(who, edit).is_err());
+    assert_eq!(block(&mut r), Block::TestInstanceBlock);
+    r.online.get_mut(&id).unwrap().player.yaw = 0.;
+    assert!(r.edit_logic(who, edit)?.contains("Running"));
+    assert_eq!(block(&mut r), Block::TestRunning);
+    r.step();
+    assert_eq!(block(&mut r), Block::TestPassed);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "99", None)?;
+    r.join(id, "Maker".into(), 3)?;
+    assert_eq!(block(&mut r), Block::TestPassed);
+    ops.run(None, "deop Maker", 200)?;
+    assert!(ops.run(Some(id), "/test reset", 250).is_err());
+    Ok(())
+}
