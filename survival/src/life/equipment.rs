@@ -443,7 +443,13 @@ impl Life {
                     .cursor
                     .is_none_or(|s| super::transfers::accepts(Slot::Armor(i), s))
             {
-                Pack::transfer_for(a.item_set, &mut a.pack.cursor, dest, right);
+                super::transfers::deposit(
+                    a.item_set,
+                    Slot::Armor(i),
+                    &mut a.pack.cursor,
+                    dest,
+                    right,
+                );
             }
             return true;
         }

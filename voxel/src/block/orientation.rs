@@ -221,6 +221,7 @@ impl Block {
     pub(super) fn turn_to(self, turn: usize) -> Self {
         let toward = ((turn + 2) % 4) as u8;
         match self.launch_id() {
+            4256 => return Self::carved_pumpkin(toward),
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(

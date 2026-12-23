@@ -188,6 +188,40 @@ impl Life {
             }
             return true;
         }
+        if soil == Block::Pumpkin && kind == crate::EquipmentKind::Shears {
+            if a.item_set != crate::ItemSet::Current
+                || !a.pack.items.belt[aim.slot].is_some_and(Stack::valid)
+            {
+                return true;
+            }
+            // A side cut follows the face that was hit. A vertical cut
+            // faces the player just like placing a carved pumpkin.
+            let look = if p[1] == h[1] && h != p {
+                std::array::from_fn(|i| (h[i] - p[i]) as f32)
+            } else {
+                aim.direction
+            };
+            let carved = Block::CarvedPumpkin.facing(look);
+            if self.change(w, h, carved) {
+                let d = [[0., 0., -1.], [1., 0., 0.], [0., 0., 1.], [-1., 0., 0.]]
+                    [usize::from(carved.plant_turn().unwrap())];
+                let at = center(h);
+                self.drop_stack(
+                    std::array::from_fn(|i| at[i] + 0.65 * d[i]),
+                    Stack {
+                        count: 4,
+                        ..Stack::one(361)
+                    },
+                );
+                if a.mode != crate::progress::Mode::Creative {
+                    crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                }
+                a.journal.use_item(id);
+                out.changed = Some(h);
+                self.construct_golem(w, h);
+            }
+            return true;
+        }
         if soil.bee_home() && kind == crate::EquipmentKind::Shears {
             let survival = a.mode != crate::progress::Mode::Creative;
             if a.item_set.supports_apiary() && self.shear_home(w, h, survival.then_some(a.owner)) {

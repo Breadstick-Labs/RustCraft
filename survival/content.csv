@@ -354,3 +354,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 659,Potato,,potato,64,0,0
 660,Baked Potato,,baked_potato,64,0,0
 661,Poisonous Potato,,poisonous_potato,64,0,0
+4256,Carved Pumpkin,carved_pumpkin,carved_pumpkin,64,0,0

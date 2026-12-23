@@ -49,6 +49,7 @@ pub(super) struct Observer {
     pub(super) gaze: Point,
     held: u16,
     bee_lure: bool,
+    carved_mask: bool,
     pub(super) active: bool,
     pub(super) vulnerable: bool,
     visibility: f32,
@@ -63,6 +64,7 @@ impl Observer {
             owner: 0,
             held: 0,
             bee_lure: false,
+            carved_mask: false,
             active: true,
             vulnerable: true,
             visibility: 1.,
@@ -78,6 +80,7 @@ impl Observer {
             eye: player.eye().to_array(),
             gaze: player.forward().to_array(),
             held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
+            carved_mask: actor.gear.armor[0] == Some(crate::Stack::one(4256)),
             bee_lure: actor.item_set.supports_apiary()
                 && actor.pack.items.belt[player.slot].is_some_and(bees::food),
             active,

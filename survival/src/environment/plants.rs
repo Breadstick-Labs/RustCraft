@@ -134,7 +134,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || matches!(floor, Block::Mycelium | Block::Podzol)
                 || full_support(floor) && w.light_at(p, sky) < 13
         }
-        b if matches!(b.launch_id(), 59 | 104 | 105 | 180 | 4255) => {
+        b if matches!(b.launch_id(), 59 | 104 | 105 | 180 | 4255 | 4273 | 4274) => {
             get(w, soil) == Block::Farmland
         }
         Block::NetherWart => get(w, soil) == Block::SoulSand,
@@ -543,6 +543,8 @@ impl Environment {
                     self.set(w, t, p, next);
                 }
             }
+        } else if matches!(b.launch_id(), 4273 | 4274) {
+            self.repair_stem(w, t, p, b);
         } else if matches!(b.launch_id(), 6 | 59 | 104 | 105 | 180 | 4253 | 4255) {
             self.tick_seedling(w, t, hour, p, b, occupants);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
@@ -615,7 +617,10 @@ impl Environment {
             if *age == 0 {
                 self.growth.remove(&p);
             }
-        } else if !matches!(cover.launch_id(), 59 | 104 | 105 | 180 | 4253 | 4255) {
+        } else if !matches!(
+            cover.launch_id(),
+            59 | 104 | 105 | 180 | 4253 | 4255 | 4273 | 4274
+        ) {
             self.compact_plot(w, t, p, occupants);
         }
     }
@@ -659,6 +664,9 @@ impl Environment {
                 && *stage < 7
             {
                 *stage += 1;
+                if *stage == 7 {
+                    self.repair_stem(w, t, p, b);
+                }
             } else {
                 self.grow_fruit(w, t, p, b, mix(bits), occupants);
             }
@@ -679,6 +687,9 @@ impl Environment {
             && *stage < 7
         {
             *stage += 1;
+            if *stage == 7 {
+                self.repair_stem(w, t, p, b);
+            }
             return true;
         }
         b.launch_id() == 199
@@ -708,6 +719,29 @@ impl Environment {
         }
     }
 
+    // An attached stem is always mature. The old save format already
+    // treats a stem without a counter as age seven, including after harvest.
+    pub(super) fn repair_stem(&mut self, w: &mut World, t: u64, p: Cell, current: Block) {
+        let (stem, fruit) = match current.launch_id() {
+            104 | 4274 => (Block::PumpkinStem, Block::Pumpkin),
+            105 | 4273 => (Block::MelonStem, Block::Melon),
+            _ => return,
+        };
+        if self.crop_age(p, current) < 7 {
+            return;
+        }
+        const TURNS: [Cell; 4] = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
+        // Resolve competing fruit east, west, north, then south,
+        // independently of placement order and the growth RNG.
+        let next = [1, 3, 0, 2]
+            .into_iter()
+            .find(|&turn| get(w, add(p, TURNS[turn])) == fruit)
+            .map_or(stem, |turn| stem.attached_stem(turn as u8));
+        if next != current {
+            self.set(w, t, p, next);
+        }
+    }
+
     fn grow_fruit(
         &mut self,
         w: &mut World,
@@ -722,12 +756,16 @@ impl Environment {
         } else {
             Block::Melon
         };
-        if SIDES.iter().any(|&d| get(w, add(p, d)) == fruit) {
+        self.repair_stem(w, t, p, stem);
+        if get(w, p) != stem {
             return;
         }
         let q = add(p, SIDES[(bits % 4) as usize]);
         if get(w, q) == Block::Air
-            && garden_soil(get(w, add(q, DOWN)))
+            && {
+                let soil = get(w, add(q, DOWN));
+                garden_soil(soil) || soil == Block::Mud || soil.root_axis().is_some()
+            }
             && !occupants.blocks(q, fruit)
         {
             self.set(w, t, q, fruit);

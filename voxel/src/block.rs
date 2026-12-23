@@ -2501,6 +2501,12 @@ with_boards! {{
     ];
     Potatoes = 4255 => [];
     Potatoes1 = Potatoes => [Potatoes2, Potatoes3, Potatoes4, Potatoes5, Potatoes6, Potatoes7];
+    CarvedPumpkin = 4256 => [],
+    AttachedMelonStem = 4273 => [],
+    AttachedPumpkinStem = 4274 => [];
+    CarvedPumpkinEast = CarvedPumpkin => [CarvedPumpkinSouth, CarvedPumpkinWest],
+    AttachedMelonStemEast = AttachedMelonStem => [AttachedMelonStemSouth, AttachedMelonStemWest],
+    AttachedPumpkinStemEast = AttachedPumpkinStem => [AttachedPumpkinStemSouth, AttachedPumpkinStemWest];
 }
 
 mod activator;
@@ -2857,7 +2863,7 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
-        if matches!(id, 4178 | 4229 | 4233) {
+        if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274) {
             return None;
         }
         if matches!(id, 236 | 237) {
@@ -3186,7 +3192,7 @@ impl Block {
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206
-                    ..=208 | 211 | 212 | 215 | 217 | 223 | 247 | 248 | 250 | 4176
+                    ..=208 | 211 | 212 | 215 | 217 | 223 | 247 | 248 | 250 | 4176 | 4273 | 4274
             )
             && self != Self::BambooShoot
             && !self.is_open_door()

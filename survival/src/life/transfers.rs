@@ -81,16 +81,20 @@ impl Spread {
     }
 }
 
-fn well(slot: Slot) -> bool {
-    matches!(slot, Slot::Brew(0..=2))
+fn single_slot(slot: Slot) -> bool {
+    matches!(slot, Slot::Brew(0..=2) | Slot::Armor(_))
 }
 
 fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
-    Some(if well(slot) { 1 } else { item(stack.id)?.limit })
+    Some(if single_slot(slot) {
+        1
+    } else {
+        item(stack.id)?.limit
+    })
 }
 
-/// A stack of empty bottles can supply more than one holder, but an
-/// occupied well cannot be topped up or swapped for the entire stack.
+/// Stackable equipment and glass bottles supply one unit per slot.
+/// An occupied slot cannot be topped up or swapped for the entire stack.
 pub(super) fn deposit(
     items: crate::ItemSet,
     slot: Slot,
@@ -98,7 +102,7 @@ pub(super) fn deposit(
     target: &mut Option<Stack>,
     secondary: bool,
 ) -> bool {
-    if well(slot)
+    if single_slot(slot)
         && let Some(hand) = source
     {
         if target.is_some_and(|other| hand.matches(other) || hand.count > 1) {
@@ -137,9 +141,17 @@ pub(super) fn on_palette(cmd: Command) -> bool {
     }
 }
 
+fn armor_slot(stack: Stack) -> Option<u8> {
+    if stack.id == 4256 && stack.valid() {
+        Some(0)
+    } else {
+        crate::equipment(stack.id).armor_slot()
+    }
+}
+
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
-        Slot::Armor(i) => crate::equipment(stack.id).armor_slot() == Some(i),
+        Slot::Armor(i) => armor_slot(stack) == Some(i),
         Slot::Brew(0..=2) => crate::alchemy::holder(stack),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
         Slot::Brew(4) => crate::alchemy::powder(stack),
@@ -349,10 +361,9 @@ impl Life {
         {
             return;
         }
-        // Either end can be a well. Reject reverse swaps of bulk glass
-        // while permitting a single bottle to join an existing pack stack.
-        if swap && well(to) && source.is_some_and(|s| s.count > 1)
-            || well(from)
+        // Check both ends when swapping a stack with a single-item slot.
+        if swap && single_slot(to) && source.is_some_and(|s| s.count > 1)
+            || single_slot(from)
                 && target.is_some_and(|s| {
                     s.count > 1 && (swap || source.is_none_or(|held| !held.matches(s)))
                 })
@@ -491,9 +502,8 @@ impl Life {
             }
         } else {
             let mut targets = Vec::new();
-            let armor_slot = crate::equipment(stack.id)
-                .armor_slot()
-                .filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
+            let armor_slot =
+                armor_slot(stack).filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
             match actor.station {
                 Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
                     targets.push(crate::stonecutting::INPUT)

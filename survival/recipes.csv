@@ -1019,3 +1019,4 @@ DRIP001,shaped,2,2,4251:0:1,Dripstone Block,4252:0:1 | 4252:0:1 / 4252:0:1 | 425
 ORCHARD001,shapeless,,,351:3:1,Brown Dye,658:0:1,Cocoa Beans
 ORCHARD002,shaped,3,1,357:0:8,Cookie,296:0:1 | 658:0:1 | 296:0:1,Wheat | Cocoa Beans | Wheat
 ORCHARD003,furnace,,,660:0:1,Baked Potato,659:0:1,Potato
+GOURD001,shaped,1,2,91:0:1,Jack 'o' Lantern,4256:0:1 / 50:0:1,Carved Pumpkin / Torch

@@ -173,6 +173,9 @@ impl Block {
     /// Clockwise quarter turns from north.
     pub const fn plant_turn(self) -> Option<u8> {
         let second = match self.launch_id() {
+            4256 => Self::CarvedPumpkinEast,
+            4273 => Self::AttachedMelonStemEast,
+            4274 => Self::AttachedPumpkinStemEast,
             4192 => Self::PinkPetalsEast,
             4199 => Self::WildflowersEast,
             4254 => Self::CocoaEast,
@@ -182,6 +185,23 @@ impl Block {
             _ => return None,
         };
         Some(self.pose(second) % 4)
+    }
+
+    pub const fn carved_pumpkin(turn: u8) -> Self {
+        Self::CarvedPumpkin.at_pose(Self::CarvedPumpkinEast, turn % 4)
+    }
+
+    /// Point a mature stem at its fruit, clockwise from north.
+    pub const fn attached_stem(self, turn: u8) -> Self {
+        match self {
+            Self::MelonStem => {
+                Self::AttachedMelonStem.at_pose(Self::AttachedMelonStemEast, turn % 4)
+            }
+            Self::PumpkinStem => {
+                Self::AttachedPumpkinStem.at_pose(Self::AttachedPumpkinStemEast, turn % 4)
+            }
+            _ => panic!("not a fruit stem"),
+        }
     }
 
     pub const fn litter_count(self) -> Option<u8> {

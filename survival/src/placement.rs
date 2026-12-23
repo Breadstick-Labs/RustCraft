@@ -297,7 +297,7 @@ pub const fn is_block_id(id: u16) -> bool {
         | 214..=229
         | 235..=246
         | 249..=254 => true,
-        4178 | 4229 | 4233 | 4253..=4255 => false,
+        4178 | 4229 | 4233 | 4253..=4255 | 4273 | 4274 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -517,8 +517,8 @@ pub fn pick(block: Block) -> Option<Stack> {
         4253 => crate::orchard::SWEET_BERRIES,
         4254 => crate::orchard::COCOA_BEANS,
         4255 => crate::orchard::POTATO,
-        104 => 361,
-        105 => 362,
+        104 | 4274 => 361,
+        105 | 4273 => 362,
         115 => 372,
         b => b,
     };

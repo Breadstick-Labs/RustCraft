@@ -170,7 +170,9 @@ impl HarvestRoll {
         let rank = if silk { 0 } else { spells.level(35).min(3) };
         let fortune = u64::from(rank);
         let roll = match block {
-            31 | 32 | 59 | 104 | 105 | 115 | 180 | 4189 | 4198 | 4253..=4255 => self.plant,
+            31 | 32 | 59 | 104 | 105 | 115 | 180 | 4189 | 4198 | 4253..=4255 | 4273 | 4274 => {
+                self.plant
+            }
             _ => self.ordinary,
         };
         match block {
@@ -226,6 +228,7 @@ impl HarvestRoll {
                 stack.count = (stack.count + (roll % (spread + fortune)) as u8).min(cap);
             }
             99 | 100 => stack.count = (roll % 9).saturating_sub(6) as u8,
+            4273 | 4274 => stack.count = Self::successes(roll, 3, 8, 15),
             104 | 105 => stack.count = Self::successes(roll, 3, age + 1, 15),
             115 if age == 7 => stack.count = 2 + (roll % (3 + fortune)) as u8,
             _ => {}
@@ -586,6 +589,22 @@ mod tests {
             for (&weight, bin) in weights.iter().zip(bins) {
                 let error = bin as f64 / N as f64 - weight as f64 / total;
                 assert!(error.abs() < 0.012, "{b:?} error {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn gourds_attached_stems_always_use_the_mature_roll() {
+        for (stem, seed) in [(Block::MelonStem, 362), (Block::PumpkinStem, 361)] {
+            for t in 0..128 {
+                let roll = HarvestRoll::new(45, t, CELL);
+                let b = stem.attached_stem((t % 4) as u8);
+                let base = super::super::harvest_state(b, 0, false, true).unwrap().drop;
+                assert_eq!(base, Some(Stack::one(seed)));
+                assert_eq!(
+                    roll.product(b, 0, Default::default(), base),
+                    roll.product(stem, 7, Default::default(), base)
+                );
             }
         }
     }

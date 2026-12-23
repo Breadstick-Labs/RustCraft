@@ -42,6 +42,7 @@ fn tool(id: u16) -> u16 {
         | 68
         | 72
         | 84..=86
+        | 4256
         | 91
         | 96
         | 99
@@ -403,7 +404,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         (b == Block::Wheat).then_some(Stack::one(296))
                     );
                 }
-                99 | 100 | 104 | 105 if drops.is_empty() => {}
+                99 | 100 | 104 | 105 | 4273 | 4274 if drops.is_empty() => {}
                 162 if b == Block::NetherQuartzOre => assert_eq!(drops, [Stack::one(560)]),
                 167 if matches!(b, Block::Deepslate | Block::DeepslateX | Block::DeepslateZ) => {
                     assert_eq!(
@@ -516,7 +517,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         4114 => 2..=3,
                         99 | 100 => 1..=2,
                         103 => 3..=7,
-                        104 | 105 => 1..=3,
+                        104 | 105 | 4273 | 4274 => 1..=3,
                         4192 | 4199 => {
                             let n = b.flower_count().unwrap();
                             n..=n

@@ -547,3 +547,82 @@ fn mangroves_need_a_root_landing_and_hanging_sprouts_mature_before_harvest() {
         }
     );
 }
+
+#[test]
+fn gourds_attach_across_seams_and_recover_at_full_age_only_after_the_last_fruit() {
+    for (stem, fruit, wrong) in [(PumpkinStem, Pumpkin, Melon), (MelonStem, Melon, Pumpkin)] {
+        for (turn, d) in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]]
+            .into_iter()
+            .enumerate()
+        {
+            let mut w = World::with_generator(25, Generator::End);
+            let mut env = Environment::default();
+            let dest = add(ROOT, d);
+            let other = add(ROOT, d.map(|v| -v));
+            w.set(15, 109, 0, Farmland);
+            assert!(env.plant(&mut w, 0, ROOT, stem));
+            env.set(&mut w, 1, dest, fruit);
+            assert_eq!(get(&mut w, ROOT), stem);
+            env.set(&mut w, 2, dest, wrong);
+            assert!(env.fertilize(&mut w, ROOT));
+            assert_eq!(get(&mut w, ROOT), stem);
+            env.take_changes();
+            env.set(&mut w, 3, dest, fruit);
+            let attached = stem.attached_stem(turn as u8);
+            assert_eq!(get(&mut w, ROOT), attached);
+            let changes = env.take_changes();
+            assert!(changes.contains(&ROOT) && changes.contains(&dest));
+            reload(&mut w, &mut env);
+            assert_eq!(get(&mut w, ROOT), attached);
+            assert!(!env.fertilize(&mut w, ROOT));
+            assert!(!env.pollinate(&mut w, 4, ROOT));
+            env.plant_tick(&mut w, 4, 6000, [15, 109, 0]);
+            assert_eq!(get(&mut w, [15, 109, 0]), Farmland);
+            env.set(&mut w, 5, other, fruit);
+            assert_eq!(get(&mut w, ROOT), stem.attached_stem(turn as u8 % 2));
+            env.set(&mut w, 6, dest, Air);
+            assert_eq!(get(&mut w, ROOT), stem.attached_stem((turn + 2) as u8));
+            env.set(&mut w, 7, other, Air);
+            assert_eq!(get(&mut w, ROOT), stem);
+            assert_eq!(env.crop_age(ROOT, stem), 7);
+            for soil in [Mud, MuddyMangroveRootsX] {
+                w.set(16, 109, 0, soil);
+                env.grow_fruit(&mut w, 8, ROOT, stem, 0, Default::default());
+                assert_eq!(get(&mut w, [16, 110, 0]), fruit);
+                assert_eq!(get(&mut w, ROOT), stem.attached_stem(1));
+                env.set(&mut w, 9, [16, 110, 0], Air);
+            }
+            env.set(&mut w, 10, dest, fruit);
+            env.set(&mut w, 11, [15, 109, 0], Stone);
+            env.update(&mut w, 12, ROOT, Default::default());
+            assert_eq!(get(&mut w, ROOT), Air);
+            assert_eq!(get(&mut w, dest), fruit);
+            assert!(env.crops.is_empty());
+        }
+    }
+}
+
+#[test]
+fn gourds_competing_fruit_choose_east_west_north_south_at_maturity() {
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Farmland);
+        assert!(env.plant(&mut w, 0, ROOT, stem));
+        for d in SIDES {
+            env.set(&mut w, 1, add(ROOT, d), fruit);
+        }
+        assert_eq!(get(&mut w, ROOT), stem);
+        assert!(env.fertilize(&mut w, ROOT));
+        for (turn, d) in [
+            (1, [1, 0, 0]),
+            (3, [-1, 0, 0]),
+            (0, [0, 0, -1]),
+            (2, [0, 0, 1]),
+        ] {
+            assert_eq!(get(&mut w, ROOT), stem.attached_stem(turn));
+            env.set(&mut w, 2, add(ROOT, d), Air);
+        }
+        assert_eq!(get(&mut w, ROOT), stem);
+    }
+}

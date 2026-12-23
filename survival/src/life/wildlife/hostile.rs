@@ -194,7 +194,7 @@ impl Brain {
 
     pub(super) fn watch_gaze(&mut self, w: &mut World, s: &Senses, angry: &mut BTreeMap<u64, u64>) {
         let head = above(s.me.at, 2.5);
-        for player in s.players.iter().filter(|p| p.vulnerable) {
+        for player in s.players.iter().filter(|p| p.vulnerable && !p.carved_mask) {
             let len = dist(player.eye, head).sqrt();
             if !(0.1..(24. * player.visibility).max(2.)).contains(&len) {
                 continue;

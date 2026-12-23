@@ -128,7 +128,7 @@ pub(crate) fn digging_with(
         21 => (300, Tool::Pick, 2, 351),
         24 => (80, Tool::Pick, 1, 24),
         35 | 147 | 148 => (80, Tool::Shears, 0, block),
-        6 | 31 | 32 | 37..=40 | 59 | 104 | 105 | 83 => (
+        6 | 31 | 32 | 37..=40 | 59 | 104 | 105 | 83 | 4273 | 4274 => (
             0,
             Tool::None,
             0,
@@ -136,8 +136,8 @@ pub(crate) fn digging_with(
                 31 | 32 if shears => block,
                 31 | 59 => 295,
                 32 => 280,
-                104 => 361,
-                105 => 362,
+                104 | 4274 => 361,
+                105 | 4273 => 362,
                 83 => 338,
                 other => other,
             },
@@ -161,7 +161,7 @@ pub(crate) fn digging_with(
         60 => (60, Tool::Shovel, 0, 3),
         80 => (20, Tool::Shovel, 1, 332),
         81 => (40, Tool::None, 0, 81),
-        86 => (100, Tool::Axe, 0, 86),
+        86 | 4256 => (100, Tool::Axe, 0, block),
         103 => (100, Tool::Axe, 0, 360),
         110 => (60, Tool::Shovel, 0, 3),
         _ if material.infested_host().is_some() => {

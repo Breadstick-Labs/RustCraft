@@ -371,3 +371,23 @@ fn contact_impulse_and_visible_strike_are_not_replayed_during_recovery() {
     life.tick_avatar(&mut w, &mut actor, &mut p, false);
     assert_eq!(actor.vitals.death_message(), "Slain by a zombie");
 }
+
+#[test]
+fn gourds_carved_head_prevents_new_enderman_gaze_but_does_not_cancel_anger() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Enderman, 12, 0);
+    let (mut actor, mut p) = player(12, 0);
+    p.yaw = std::f32::consts::FRAC_PI_2;
+    p.pitch = (0.88_f32 / 12.).atan();
+    let mask = Some(crate::Stack::one(4256));
+    actor.gear.armor[0] = mask;
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(life.brains[&id].alarm.is_none());
+    actor.gear.armor[0] = None;
+    actor.pack.items.belt[0] = mask;
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(life.brains[&id].alarm.is_some());
+    actor.gear.armor[0] = actor.pack.items.belt[0].take();
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(life.brains[&id].alarm.is_some());
+}

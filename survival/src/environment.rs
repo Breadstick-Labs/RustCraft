@@ -502,6 +502,15 @@ impl Environment {
             }
             self.changed.insert(p);
             self.wake_in(w.generator(), t, p);
+            if matches!(old, Block::Pumpkin | Block::Melon)
+                || matches!(b, Block::Pumpkin | Block::Melon)
+            {
+                for side in SIDES {
+                    let q = add(p, side);
+                    let neighbor = get(w, q);
+                    self.repair_stem(w, t, q, neighbor);
+                }
+            }
             if (old.launch_id() == 203 || old.bamboo_soil())
                 && b.launch_id() != 203
                 && !b.bamboo_soil()
@@ -695,6 +704,7 @@ impl Environment {
             && *stage < 7
         {
             *stage = 7;
+            self.repair_stem(w, t, p, b);
             return true;
         }
         false
@@ -1096,7 +1106,9 @@ impl Environment {
             self.uproot(w, t, p, block);
             return;
         }
-        if block.nether_vine() != 0 {
+        if matches!(block.launch_id(), 104 | 105 | 4273 | 4274) {
+            self.repair_stem(w, t, p, block);
+        } else if block.nether_vine() != 0 {
             self.repair_vine(w, t, p, block);
         } else if block.is_garden() {
             self.repair_garden(w, t, p, block);

@@ -125,7 +125,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
         return neighbor.is_wall()
             || matches!(neighbor.launch_id(), 101 | 102 | 160 | 226)
             || (neighbor.is_solid()
-                && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103)
+                && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103 | 4256)
                 && full_face(neighbor, offsets[side]));
     }
     if matches!(block.launch_id(), 101 | 102) {
@@ -631,6 +631,15 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                     }
                 }
             }
+            shape.add(min, max);
+        }
+        4273 | 4274 => {
+            let (min, max) = [
+                ([6, 0, 0], [10, 10, 10]),
+                ([6, 0, 6], [16, 10, 10]),
+                ([6, 0, 6], [10, 10, 16]),
+                ([0, 0, 6], [10, 10, 10]),
+            ][usize::from(block.plant_turn().unwrap())];
             shape.add(min, max);
         }
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),

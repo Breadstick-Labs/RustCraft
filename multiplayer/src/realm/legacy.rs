@@ -58,6 +58,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                     Block::UnlitRedstoneTorch
                 });
             }
+            4256 => return Some(Block::Pumpkin),
+            4273 => return Some(Block::MelonStem),
+            4274 => return Some(Block::PumpkinStem),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1911,6 +1914,23 @@ fn orchard_proxies_guard_every_pose_on_earlier_clients() {
             ] {
                 let (mine, cmd) = action(&l, &a, &w, &aim, true, Some(cmd));
                 assert!(!mine && cmd.is_none(), "{real:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn gourds_keep_their_crop_or_solid_on_older_palettes() {
+    use Block::*;
+    for turn in 0..4 {
+        for (block, old) in [
+            (Block::carved_pumpkin(turn), Pumpkin),
+            (PumpkinStem.attached_stem(turn), PumpkinStem),
+            (MelonStem.attached_stem(turn), MelonStem),
+        ] {
+            assert_eq!(proxy(block, ItemSet::Current), None);
+            for set in [ItemSet::Original, ItemSet::Chest] {
+                assert_eq!(proxy(block, set), Some(old));
             }
         }
     }
