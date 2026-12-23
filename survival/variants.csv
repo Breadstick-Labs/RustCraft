@@ -1508,3 +1508,8 @@ slot,id,meta,key,variant_name
 1481,4250,0,barrel,
 1482,4251,0,dripstone_block,
 1483,4252,0,pointed_dripstone,
+1484,657,0,sweet_berries,
+1485,658,0,cocoa_beans,
+1486,659,0,potato,
+1487,660,0,baked_potato,
+1488,661,0,poisonous_potato,

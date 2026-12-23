@@ -174,8 +174,10 @@ impl Life {
             if e.zombie_villager().is_some() || e.glow_squid() {
                 self.recovery.reward(&mut self.encounter, e, self.time);
             }
-            if let Some(at) = crate::life::loot::carrot_loot(e, self.time, 0) {
-                self.drop_stack(at, Stack::one(crate::alchemy::CARROT));
+            if let Some((at, stack)) =
+                crate::life::loot::vegetable_loot(e, self.time, 0, &self.burning)
+            {
+                self.drop_stack(at, stack);
             }
             return;
         }

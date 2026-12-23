@@ -330,6 +330,43 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 | 4233 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
+                4253 => {
+                    let age = b.sweet_berry_age().unwrap();
+                    if age < 2 {
+                        assert!(drops.is_empty(), "{b:?}");
+                    } else {
+                        assert_eq!(drops.len(), 1, "{b:?}");
+                        assert_eq!(drops[0].id, crate::orchard::SWEET_BERRIES);
+                        assert!((age - 1..=age).contains(&drops[0].count));
+                    }
+                }
+                4254 => {
+                    let count = if b.cocoa_age() == Some(2) { 3 } else { 1 };
+                    assert_eq!(
+                        drops,
+                        [Stack {
+                            count,
+                            ..Stack::one(crate::orchard::COCOA_BEANS)
+                        }],
+                        "{b:?}"
+                    );
+                }
+                4255 => {
+                    let mut tubers = 0;
+                    let mut poisonous = 0;
+                    for drop in &drops {
+                        match drop.id {
+                            crate::orchard::POTATO => tubers += drop.count,
+                            crate::orchard::POISONOUS_POTATO => poisonous += drop.count,
+                            _ => panic!("unexpected {b:?} harvest {drop:?}"),
+                        }
+                    }
+                    if b.potato_age() == Some(7) {
+                        assert!((2..=5).contains(&tubers) && poisonous <= 1, "{drops:?}");
+                    } else {
+                        assert_eq!((tubers, poisonous), (1, 0));
+                    }
+                }
                 4246 => assert_eq!(
                     drops,
                     [Stack {

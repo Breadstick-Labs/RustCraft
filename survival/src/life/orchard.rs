@@ -1,0 +1,427 @@
+use super::*;
+use crate::{
+    CraftGrid, Furnace, ItemSet,
+    mining::{self, HarvestRoll},
+    orchard::*,
+    placement,
+};
+
+const P: Cell = [0, 112, -1];
+const SOIL: Cell = [0, 111, -1];
+const AIM: Aim = Aim {
+    feet: [0.5, 112., 0.5],
+    direction: [0., -1., 0.],
+    slot: 0,
+    hit: Some((SOIL, P)),
+    can_place: true,
+};
+
+fn arena() -> World {
+    let mut w = World::new(1438);
+    for x in -2..=2 {
+        for z in -2..=2 {
+            w.set(x, 111, z, Block::Dirt);
+            for y in 112..116 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    w
+}
+
+fn drops(l: &Life, id: u16) -> u8 {
+    l.entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == id => Some(s.count),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
+fn portable_produce_and_recipes_preserve_dye_and_old_item_sets() {
+    for id in SWEET_BERRIES..=POISONOUS_POTATO {
+        let s = Stack::one(id);
+        assert!(s.valid() && ItemSet::Current.allows(s));
+        assert!(!ItemSet::Chest.allows(s) && !ItemSet::Original.allows(s));
+        assert!(!Stack { meta: 1, ..s }.valid());
+        assert_eq!(
+            serde_json::from_str::<Stack>(&serde_json::to_string(&s).unwrap()).unwrap(),
+            s
+        );
+    }
+    for b in (0..4)
+        .map(Block::sweet_berry_bush)
+        .chain((0..12).map(|i| Block::cocoa(i % 4, i / 4)))
+        .chain((0..8).map(Block::potatoes))
+    {
+        let id = match b.launch_id() {
+            4253 => SWEET_BERRIES,
+            4254 => COCOA_BEANS,
+            4255 => POTATO,
+            _ => unreachable!(),
+        };
+        assert_eq!(placement::pick(b), Some(Stack::one(id)));
+        assert!(!Stack::one(b.launch_id()).valid());
+        assert!(!placement::is_block_id(b.launch_id()));
+    }
+    let mut grid = CraftGrid::default();
+    let beans = Some(Stack::one(COCOA_BEANS));
+    grid.slots[1] = beans;
+    let dye = Some(Stack {
+        meta: 3,
+        ..Stack::one(351)
+    });
+    assert_eq!(grid.result(true), dye);
+    grid.slots[0] = Some(Stack::one(296));
+    grid.slots[2] = grid.slots[0];
+    for filling in [beans, dye] {
+        grid.slots[1] = filling;
+        assert_eq!(
+            grid.result(true),
+            Some(Stack {
+                count: 8,
+                ..Stack::one(357)
+            })
+        );
+    }
+    assert_eq!(
+        Furnace::result_for(Stack::one(POTATO)),
+        Some(Stack::one(BAKED_POTATO))
+    );
+    assert_eq!(Furnace::result_for(Stack::one(POISONOUS_POTATO)), None);
+    assert!(Creature::Pig.accepts_food(POTATO));
+    assert!(!Creature::Pig.accepts_food(POISONOUS_POTATO));
+}
+
+#[test]
+fn planting_meals_and_berry_picking_share_the_use_action() {
+    let mut w = arena();
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(SWEET_BERRIES));
+    assert_eq!(
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use))
+            .changed,
+        Some(P)
+    );
+    assert_eq!(at(&mut w, P), Block::SweetBerryBush);
+    assert_eq!(a.pack.items.belt[0], None);
+    let direct = Aim {
+        hit: Some((P, [0, 113, -1])),
+        ..AIM
+    };
+    for age in 1..=3 {
+        a.pack.items.belt[0] = Some(Stack {
+            meta: 15,
+            ..Stack::one(351)
+        });
+        l.time += 1;
+        l.act(&mut w, &mut a, direct, false, Some(Command::Use));
+        assert_eq!(at(&mut w, P), Block::sweet_berry_bush(age));
+        assert_eq!(a.pack.items.belt[0], None);
+    }
+    for age in [3, 2] {
+        w.set(0, 112, -1, Block::sweet_berry_bush(age));
+        l.time += 1;
+        let before = drops(&l, SWEET_BERRIES);
+        l.act(&mut w, &mut a, direct, false, Some(Command::Use));
+        assert_eq!(at(&mut w, P), Block::SweetBerryBush1);
+        assert!((age - 1..=age).contains(&(drops(&l, SWEET_BERRIES) - before)));
+    }
+    w.set(0, 112, -1, Block::Air);
+    w.set(0, 111, -1, Block::Farmland);
+    a.pack.items.belt[0] = Some(Stack::one(POTATO));
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert_eq!(at(&mut w, P), Block::Potatoes);
+    assert!(l.environment.fertilize(&mut w, P));
+    assert!(matches!(at(&mut w, P).potato_age(), Some(2..=5)));
+}
+
+#[test]
+fn cocoa_faces_only_horizontal_jungle_wood_and_retains_orientation() {
+    for (turn, log) in [
+        Block::JungleLog,
+        Block::JungleWoodX,
+        Block::StrippedJungleLogZ,
+        Block::StrippedJungleWood,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut w = arena();
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        let [x, _, z] = Block::cocoa(turn as u8, 0).support().unwrap();
+        let support = [x, 112, z - 1];
+        let aim = Aim {
+            hit: Some((support, P)),
+            feet: [2.5, 112., 1.5],
+            ..AIM
+        };
+        a.pack.items.belt[0] = Some(Stack::one(COCOA_BEANS));
+        w.set(0, 111, -1, log);
+        assert!(
+            l.act(&mut w, &mut a, AIM, false, Some(Command::Use))
+                .changed
+                .is_none()
+        );
+        w.set(x, 112, z - 1, Block::Log);
+        assert!(
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use))
+                .changed
+                .is_none()
+        );
+        w.set(x, 112, z - 1, log);
+        assert_eq!(
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use))
+                .changed,
+            Some(P),
+            "{log:?}"
+        );
+        assert_eq!(a.pack.items.belt[0], None);
+        let occupied = farming::FarmOccupants {
+            user: Some([0.5, 112., -0.5]),
+            ..Default::default()
+        };
+        assert!(!l.environment.feed_near(&mut w, 0, P, occupied));
+        for age in 0..3 {
+            assert_eq!(at(&mut w, P), Block::cocoa(turn as u8, age));
+            assert_eq!(l.environment.fertilize(&mut w, P), age < 2);
+        }
+        l.change(&mut w, support, Block::Air);
+        l.environment.tick(&mut w, 1, &[aim.feet]);
+        l.release_detached(&mut w);
+        assert_eq!(at(&mut w, P), Block::Air);
+        assert_eq!(drops(&l, COCOA_BEANS), 3);
+    }
+}
+
+#[test]
+fn potatoes_need_eight_to_plant_and_nine_to_grow() {
+    let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
+    let mut env = crate::environment::Environment::default();
+    w.set(0, 111, -1, Block::Farmland);
+    assert!(!env.plant(&mut w, 0, P, Block::Potatoes));
+    w.set(6, 112, -1, Block::Torch);
+    assert_eq!(w.light_at(P, 0), 8);
+    assert!(env.plant(&mut w, 0, P, Block::Potatoes));
+    for t in 1..200 {
+        env.plant_tick(&mut w, t, 18000, P);
+    }
+    assert_eq!(at(&mut w, P), Block::Potatoes);
+    w.set(5, 112, -1, Block::Torch);
+    assert_eq!(w.light_at(P, 0), 9);
+    for t in 200..1200 {
+        env.plant_tick(&mut w, t, 18000, P);
+        if at(&mut w, P) == Block::Potatoes7 {
+            break;
+        }
+    }
+    assert_eq!(at(&mut w, P), Block::Potatoes7);
+}
+
+#[test]
+fn darkness_halts_field_crops_but_pods_ripen_underground() {
+    let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
+    let mut env = crate::environment::Environment::default();
+    for (start, end, ground) in [
+        (Block::Cocoa, Block::Cocoa2North, Block::Dirt),
+        (Block::Potatoes, Block::Potatoes7, Block::Farmland),
+        (Block::SweetBerryBush, Block::SweetBerryBush3, Block::Dirt),
+    ] {
+        w.set(0, 112, -2, Block::JungleLog);
+        w.set(0, 111, -1, ground);
+        w.set(0, 112, -1, start);
+        w.set(1, 112, -1, Block::Air);
+        for t in 1..200 {
+            env.plant_tick(&mut w, t, 18000, P);
+        }
+        assert_eq!(
+            at(&mut w, P),
+            if start == Block::Cocoa { end } else { start }
+        );
+        w.set(1, 112, -1, Block::Torch);
+        for t in 200..1200 {
+            env.plant_tick(&mut w, t, 18000, P);
+            if at(&mut w, P) == end {
+                break;
+            }
+        }
+        assert_eq!(at(&mut w, P), end);
+    }
+}
+
+#[test]
+fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
+    for (b, id, range) in [
+        (Block::SweetBerryBush1, SWEET_BERRIES, 0..=0),
+        (Block::SweetBerryBush3, SWEET_BERRIES, 2..=3),
+        (Block::Cocoa2North, COCOA_BEANS, 3..=3),
+        (Block::Potatoes7, POTATO, 2..=5),
+    ] {
+        for method in ["water", "piston", "support", "shears"] {
+            let mut w = arena();
+            let mut l = Life::default();
+            w.set(0, 111, -1, Block::Farmland);
+            if b.cocoa_age().is_some() && method != "support" {
+                w.set(0, 112, -2, Block::JungleLog);
+            }
+            w.set(0, 112, -1, b);
+            match method {
+                "water" => assert_eq!(l.use_bucket(&mut w, P, 326), Some(325)),
+                "shears" => {
+                    let mut a = Explorer::default();
+                    a.pack.items.belt[0] = Some(Stack::one(359));
+                    let aim = Aim {
+                        hit: Some((P, [0, 113, -1])),
+                        ..AIM
+                    };
+                    for _ in 0..40 {
+                        l.time += 1;
+                        l.act(&mut w, &mut a, aim, true, None);
+                        if at(&mut w, P) == Block::Air {
+                            break;
+                        }
+                    }
+                    assert_eq!(at(&mut w, P), Block::Air);
+                }
+                "piston" => {
+                    for (x, block) in [(-2, Block::Lever), (-1, Block::Piston)] {
+                        w.set(x, 112, -1, block);
+                        l.machines
+                            .edit(&mut w, [x, 112, -1], [1., 0., 0.], [-1, 0, 0]);
+                    }
+                    assert!(l.machines.interact(&mut w, [-2, 112, -1], 0));
+                    l.tick(&mut w, &[]);
+                    assert_eq!(at(&mut w, P), Block::PistonHeadEast);
+                }
+                _ => {
+                    l.change(&mut w, SOIL, Block::Air);
+                    l.environment.tick(&mut w, 1, &[AIM.feet]);
+                    assert_eq!(at(&mut w, P), Block::Air);
+                }
+            }
+            l.release_detached(&mut w);
+            l.release_detached(&mut w);
+            assert!(
+                range.contains(&drops(&l, id)),
+                "{b:?} {method} {:?}",
+                l.entities
+            );
+        }
+    }
+}
+
+#[test]
+fn fortune_increases_produce_without_multiplying_pods_or_poison() {
+    for level in 0..=3 {
+        let magic = (0..20)
+            .map(|i| crate::enchant::Enchantments((level as u64) << (3 * i)))
+            .find(|e| e.level(35) == level)
+            .unwrap();
+        let mut total = 0;
+        let mut poison = 0;
+        for t in 0..12000 {
+            let roll = HarvestRoll::new(200, t, P);
+            let product = |b: Block| {
+                let base = mining::harvest_state(b, 0, false, true).unwrap().drop;
+                roll.product(b, b.crop_age().unwrap_or(0), magic, base)
+            };
+            assert_eq!(product(Block::Cocoa), Some(Stack::one(COCOA_BEANS)));
+            assert_eq!(
+                product(Block::Cocoa2West),
+                Some(Stack {
+                    count: 3,
+                    ..Stack::one(COCOA_BEANS)
+                })
+            );
+            assert_eq!(product(Block::SweetBerryBush1), None);
+            for age in 2..=3 {
+                let s = product(Block::sweet_berry_bush(age)).unwrap();
+                assert_eq!(s.id, SWEET_BERRIES);
+                assert!((age - 1..=age + level).contains(&s.count));
+            }
+            assert_eq!(product(Block::Potatoes6), Some(Stack::one(POTATO)));
+            assert_eq!(mining::extra_drop(Block::Potatoes6, 6, roll), None);
+            let s = product(Block::Potatoes7).unwrap();
+            assert_eq!(s.id, POTATO);
+            assert!((2..=5 + level).contains(&s.count));
+            total += u32::from(s.count);
+            if let Some(s) = mining::extra_drop(Block::Potatoes7, 7, roll) {
+                assert_eq!(s, Stack::one(POISONOUS_POTATO));
+                poison += 1;
+            }
+        }
+        assert!((180..=300).contains(&poison));
+        assert!((f64::from(total) / 12000. - (2. + f64::from(3 + level) * 4. / 7.)).abs() < 0.06);
+    }
+}
+
+#[test]
+fn poisonous_meals_and_burning_zombies_keep_independent_rolls() {
+    let mut poisoned = 0;
+    for seed in 0..1000 {
+        let mut a = Explorer::default();
+        a.vitals.food = 10;
+        a.vitals.saturation = 0.;
+        a.pack.items.belt[0] = Some(Stack::one(POISONOUS_POTATO));
+        a.consume_meal(0, POISONOUS_POTATO, seed);
+        assert_eq!(a.vitals.food, 12);
+        assert_eq!(a.vitals.saturation, 1.2);
+        if let Some(dose) = a.gear.effects.first() {
+            assert_eq!(dose.effect, crate::alchemy::Effect::Poison);
+            assert_eq!(dose.ticks, 100);
+            poisoned += 1;
+        }
+    }
+    assert!((540..=660).contains(&poisoned));
+    assert_eq!(smelting::value(Stack::one(BAKED_POTATO), 1), 7);
+    assert_eq!(food::nutrition(POTATO), Some((1, 0.3)));
+    assert_eq!(food::nutrition(BAKED_POTATO), Some((5, 0.6)));
+    assert_eq!(food::nutrition(SWEET_BERRIES), Some((2, 0.1)));
+    let mut l = Life::default();
+    l.spawn_creature(AIM.feet, Creature::Zombie);
+    let e = &l.entities[0];
+    let mut count = 0;
+    for t in 0..12000 {
+        if let Some((_, s)) = loot::vegetable_loot(e, t, 0, &l.burning)
+            && s.id == POTATO
+        {
+            count += 1;
+            let husk = Entity {
+                body: Body::Creature(Creature::Husk),
+                ..*e
+            };
+            assert_eq!(
+                loot::vegetable_loot(&husk, t, 0, &l.burning),
+                Some((e.at, Stack::one(POTATO)))
+            );
+            assert_eq!(
+                loot::vegetable_loot(e, t, 0, &std::collections::BTreeMap::from([(e.id, t + 1)])),
+                Some((e.at, Stack::one(BAKED_POTATO)))
+            );
+        }
+    }
+    assert!((65..=135).contains(&count));
+}
+
+#[test]
+fn only_horizontal_movement_through_established_bushes_hurts() {
+    let mut w = arena();
+    for age in 0..4 {
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        w.set(0, 112, 0, Block::sweet_berry_bush(age));
+        let contact = rustcraft_voxel::player::contact(&mut w, AIM.feet);
+        assert_eq!(contact.sweet_berry_age, Some(age));
+        assert!(contact.breaks_fall());
+        a.last_height = Some(124.);
+        a.last_position = Some([0.5, 113., 0.5]);
+        l.tick_actor(&mut w, &mut a, AIM.feet, false);
+        assert_eq!(a.vitals.health, 20);
+        l.tick_actor(&mut w, &mut a, [0.6, 112., 0.5], true);
+        assert_eq!(a.vitals.health, if age == 0 { 20 } else { 19 });
+    }
+}

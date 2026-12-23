@@ -48,6 +48,7 @@ impl Life {
         }
     }
 
+    /// Returns whether the body touched a thorny bush during this tick.
     pub(super) fn tick_survival(
         &mut self,
         world: &mut World,
@@ -55,7 +56,7 @@ impl Life {
         feet: Point,
         motion: rustcraft_voxel::player::Descent,
         descending: bool,
-    ) {
+    ) -> bool {
         let eye = [
             feet[0],
             feet[1] + if motion.sneaking { 1.50 } else { 1.62 },
@@ -150,12 +151,12 @@ impl Life {
             actor.vitals.air = before_air;
         }
         if actor.vitals.health == 0 {
-            return;
+            return false;
         }
         self.alchemy.actor(actor, feet, self.rules.pvp);
         self.alchemy.live_actor(actor, feet, self.rules.pvp);
         if actor.vitals.health == 0 {
-            return;
+            return false;
         }
         let slow_falling = actor
             .gear
@@ -207,6 +208,7 @@ impl Life {
             && actor.mount.is_none()
             && !slow_falling
             && !soft
+            && body.sweet_berry_age.is_none()
             && (!stopped || motion.touchdown.is_some())
         {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
@@ -267,6 +269,7 @@ impl Life {
         } else {
             peak.max(feet[1])
         });
+        matches!(body.sweet_berry_age, Some(1..))
     }
 
     /// True when the hit got past immunity, even if armor absorbed it.

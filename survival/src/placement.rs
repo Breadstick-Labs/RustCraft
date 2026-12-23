@@ -297,7 +297,7 @@ pub const fn is_block_id(id: u16) -> bool {
         | 214..=229
         | 235..=246
         | 249..=254 => true,
-        4178 | 4229 | 4233 => false,
+        4178 | 4229 | 4233 | 4253..=4255 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -311,6 +311,9 @@ pub fn block(stack: Stack) -> Option<Block> {
         52 => return Some(Block::EmptySpawner),
         59 | 295 => return Some(Block::Wheat0),
         crate::alchemy::CARROT => return Some(Block::Carrots),
+        crate::orchard::POTATO if stack.valid() => return Some(Block::Potatoes),
+        crate::orchard::SWEET_BERRIES if stack.valid() => return Some(Block::SweetBerryBush),
+        crate::orchard::COCOA_BEANS if stack.valid() => return Some(Block::Cocoa),
         361 => 104,
         362 => 105,
         372 => 115,
@@ -376,7 +379,7 @@ pub(crate) fn prepare(
     local: [f32; 3],
 ) -> Option<(Block, Cell)> {
     if !w.contains_y(at[1])
-        || matches!(b.launch_id(), 59 | 104 | 105 | 115 | 180)
+        || matches!(b.launch_id(), 59 | 104 | 105 | 115 | 180 | 4255)
         || (b == Block::SnowLayer && w.get(at[0], at[1] - 1, at[2]) == Block::PowderSnow)
         || (b == Block::LilyPad
             && (at != [hit[0], hit[1] + 1, hit[2]] || w.get(at[0], at[1], at[2]) != Block::Air))
@@ -511,6 +514,9 @@ pub fn pick(block: Block) -> Option<Stack> {
         83 => 338,
         59 => 295,
         180 => crate::alchemy::CARROT,
+        4253 => crate::orchard::SWEET_BERRIES,
+        4254 => crate::orchard::COCOA_BEANS,
+        4255 => crate::orchard::POTATO,
         104 => 361,
         105 => 362,
         115 => 372,

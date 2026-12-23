@@ -254,7 +254,7 @@ impl MapSheet {
                     4187 => 128 + 6,    // Pink
                     4193 => 128 + 14,   // Red
                     4195 | 4197 => 208, // Yellow
-                    250 | 4188..=4199 => GardenColor::Plant as u8,
+                    250 | 4188..=4199 | 4253..=4255 => GardenColor::Plant as u8,
                     4096 | 4100 | 4103 => 128 + 15, // Black
                     4097 => 191,                    // Sand
                     4098 => GardenColor::Green as u8,

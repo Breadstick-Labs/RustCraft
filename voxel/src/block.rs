@@ -2490,6 +2490,17 @@ with_boards! {{
         WetHangingPointedDripstoneMiddle, WetHangingPointedDripstoneBase
     ],
     LavaCauldron = Cauldron => [];
+    // These ages are world poses. Only the harvested produce is portable.
+    SweetBerryBush = 4253 => [];
+    SweetBerryBush1 = SweetBerryBush => [SweetBerryBush2, SweetBerryBush3];
+    Cocoa = 4254 => [];
+    CocoaEast = Cocoa => [
+        CocoaSouth, CocoaWest,
+        Cocoa1North, Cocoa1East, Cocoa1South, Cocoa1West,
+        Cocoa2North, Cocoa2East, Cocoa2South, Cocoa2West
+    ];
+    Potatoes = 4255 => [];
+    Potatoes1 = Potatoes => [Potatoes2, Potatoes3, Potatoes4, Potatoes5, Potatoes6, Potatoes7];
 }
 
 mod activator;
@@ -2515,6 +2526,7 @@ mod hopper;
 mod joinery;
 mod mangrove;
 mod meadow;
+mod orchard;
 mod orientation;
 mod quarry;
 pub mod signs;
@@ -3100,9 +3112,10 @@ impl Block {
         }
     }
     pub const fn crop_age(self) -> Option<u8> {
-        match self.carrot_age() {
-            Some(stage) => Some(stage),
-            None => self.wheat_age(),
+        match self.launch_id() {
+            180 => self.carrot_age(),
+            4255 => self.potato_age(),
+            _ => self.wheat_age(),
         }
     }
 
@@ -3141,6 +3154,8 @@ impl Block {
                 self.launch_id(),
                 6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 115
             )
+            || matches!(self.sweet_berry_age(), Some(0..=2))
+            || matches!(self.cocoa_age(), Some(0..=1))
             || matches!(self.crop_age(), Some(0..=6))
     }
     pub const fn is_fluid(self) -> bool {
@@ -3167,6 +3182,7 @@ impl Block {
         }
         !self.is_fluid()
             && !self.is_meadow()
+            && !matches!(self.launch_id(), 4253 | 4255)
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206

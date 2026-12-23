@@ -37,6 +37,20 @@ impl HarvestRoll {
         }
     }
 
+    pub(crate) fn poisonous_potato(self) -> bool {
+        mix(self.plant ^ u64::from(crate::orchard::POISONOUS_POTATO)).is_multiple_of(50)
+    }
+
+    pub(crate) fn berries(self, age: u8, fortune: u8) -> Stack {
+        debug_assert!((2..=3).contains(&age));
+        Stack {
+            count: age - 1
+                + (self.plant % 2) as u8
+                + (mix(self.plant) % (1 + u64::from(fortune))) as u8,
+            ..Stack::one(crate::orchard::SWEET_BERRIES)
+        }
+    }
+
     fn successes(mut roll: u64, attempts: u8, numerator: u8, denominator: u64) -> u8 {
         let mut count = 0;
         for _ in 0..attempts {
@@ -156,7 +170,7 @@ impl HarvestRoll {
         let rank = if silk { 0 } else { spells.level(35).min(3) };
         let fortune = u64::from(rank);
         let roll = match block {
-            31 | 32 | 59 | 104 | 105 | 115 | 180 | 4189 | 4198 => self.plant,
+            31 | 32 | 59 | 104 | 105 | 115 | 180 | 4189 | 4198 | 4253..=4255 => self.plant,
             _ => self.ordinary,
         };
         match block {
@@ -198,7 +212,9 @@ impl HarvestRoll {
             }
             32 if stack.id == 280 => stack.count = (roll % 3) as u8,
             59 if age == 7 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
-            180 if age == 7 => stack.count = 2 + Self::successes(roll, 3 + rank, 4, 7),
+            4253 => return Some(self.berries(material.sweet_berry_age().unwrap(), rank)),
+            4254 if material.cocoa_age() == Some(2) => stack.count = 3,
+            180 | 4255 if age == 7 => stack.count = 2 + Self::successes(roll, 3 + rank, 4, 7),
             73 | 74 | 4109 => stack.count += (roll % (2 + fortune)) as u8,
             4114 => {
                 // The base draw and Fortune bonus are independent, then capped.

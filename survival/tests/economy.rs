@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1099);
+    assert_eq!(RECIPES.len(), 1101);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -90,11 +90,16 @@ fn recipe_book_matches_player_actions() {
         (208, 1),
         (214, 1),
         (323, 13),
-        (351, 38),
+        (351, 39),
+        (357, 2), // Original dye metadata and the distinct cocoa bean item.
         (452, 1),
         (600, 13),
     ] {
-        assert_eq!(RECIPES.iter().filter(|r| r.output.id == id).count(), count);
+        assert_eq!(
+            RECIPES.iter().filter(|r| r.output.id == id).count(),
+            count,
+            "recipe output {id}"
+        );
     }
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
@@ -120,7 +125,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 73);
+    assert_eq!(SMELTING.len(), 74);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),

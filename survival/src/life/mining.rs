@@ -226,7 +226,8 @@ impl Life {
         if !silk && mined_block.infested_host().is_some() {
             self.release_silverfish(position);
         }
-        if let Some(stack) = crate::mining::extra_drop(mined_block, age) {
+        let roll = HarvestRoll::new(world.seed(), self.time, position);
+        if let Some(stack) = crate::mining::extra_drop(mined_block, age, roll) {
             self.drop_stack(center(position), stack);
         }
         if mined_block.is_leaves() && tool_id != 359 && !silk {
@@ -242,7 +243,6 @@ impl Life {
         }
         out.changed = Some(position);
         if rate.harvestable && !mined_block.bee_home() {
-            let roll = HarvestRoll::new(world.seed(), self.time, position);
             // Pre-material clients can still smelt their original stone ores.
             // A Fortune roll must never multiply the portable ore itself.
             if matches!(block, 14 | 15) && actor.item_set != crate::ItemSet::Current {
@@ -287,7 +287,8 @@ impl Life {
             }
             return;
         }
-        if let Some(stack) = crate::mining::extra_drop(block, age) {
+        let roll = HarvestRoll::new(w.seed(), self.time, p);
+        if let Some(stack) = crate::mining::extra_drop(block, age, roll) {
             self.drop_stack(center(dest), stack);
         }
         let base = match block.launch_id() {
@@ -296,9 +297,7 @@ impl Life {
             70 => Some(Stack::one(70)),
             _ => crate::mining::harvest_state(block, 0, false, true).and_then(|h| h.drop),
         };
-        if let Some(stack) =
-            HarvestRoll::new(w.seed(), self.time, p).product(block, age, Default::default(), base)
-        {
+        if let Some(stack) = roll.product(block, age, Default::default(), base) {
             self.drop_stack(center(dest), stack);
             if block == Block::Cactus {
                 self.pickups.deflect_cactus(w, self.next_id, dest);

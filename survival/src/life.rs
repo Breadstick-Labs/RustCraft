@@ -47,6 +47,8 @@ mod mechanisms;
 pub mod mill;
 mod mining;
 mod movement;
+#[cfg(test)]
+mod orchard;
 pub use movement::{Effort, PHYSICS_HZ};
 mod pickups;
 mod player;
@@ -1281,7 +1283,7 @@ impl Life {
                 0
             }
         });
-        let descending = a.last_position.is_some_and(|old| feet[1] < old[1] - 0.001);
+        let previous = a.last_position;
         self.check_pig_ride(a);
         self.record_progress(a, feet);
         if a.mode == crate::progress::Mode::Creative {
@@ -1307,7 +1309,7 @@ impl Life {
             a.hurt(pending, 2, false);
         }
         if a.vitals.health > 0 {
-            self.tick_contacts(w, a, feet, descending, motion, player);
+            self.tick_contacts(w, a, feet, previous, motion, player);
         }
         if a.vitals.health == 0 {
             self.leave_bed(w, a);
@@ -1322,7 +1324,7 @@ impl Life {
         w: &mut World,
         a: &mut Explorer,
         feet: Point,
-        descending: bool,
+        previous: Option<Point>,
         motion: Descent,
         mut player: Option<&mut Player>,
     ) {
@@ -1355,7 +1357,16 @@ impl Life {
                 a.vitals.hit(1);
             }
         }
-        self.tick_survival(w, a, feet, motion, descending);
+        let descending = previous.is_some_and(|old| feet[1] < old[1] - 0.001);
+        let thorns = self.tick_survival(w, a, feet, motion, descending);
+        if thorns
+            && a.mount.is_none()
+            && previous.is_some_and(|old| {
+                (feet[0] - old[0]).abs() >= 0.003 || (feet[2] - old[2]).abs() >= 0.003
+            })
+        {
+            a.hurt(1, 0, true);
+        }
         let mut attacker = None;
         for e in &mut self.entities {
             if a.vitals.health == 0 {

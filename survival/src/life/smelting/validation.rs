@@ -333,7 +333,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 120);
+    assert_eq!(inputs.len(), 121);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit

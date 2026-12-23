@@ -265,7 +265,9 @@ impl Life {
         if plan.goal != Goal::Gather {
             f.hover = 0;
         }
-        let speed = self.alchemy.terrain_speed(w, e, Creature::Bee);
+        let speed = self
+            .alchemy
+            .terrain_speed(at(w, cell(e.at)), e, Creature::Bee);
         e.at = f.steer(w, s, plan, speed);
         e.fleece = f.appearance();
         brain.plan = plan;

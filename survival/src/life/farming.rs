@@ -56,7 +56,7 @@ impl Creature {
             Bee => matches!(id, 37 | 38 | 192 | 194 | 196),
             Sheep => matches!(id, 296 | 124),
             Chicken => matches!(id, 296 | 295 | 361 | 362),
-            Pig => matches!(id, 296 | crate::alchemy::CARROT),
+            Pig => matches!(id, 296 | crate::alchemy::CARROT | crate::orchard::POTATO),
             Cow | Mooshroom => id == 296,
             Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
             _ => false,
@@ -197,6 +197,18 @@ impl Life {
                 a.journal.use_item(id);
                 out.changed = Some(h);
             }
+            return true;
+        }
+        if let Some(age @ 2..=3) = soil.sweet_berry_age()
+            && a.item_set == crate::ItemSet::Current
+            && (age == 3
+                || !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == 351 && s.meta == 15))
+            && self.change(w, h, Block::sweet_berry_bush(1))
+        {
+            let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, h);
+            self.drop_stack(center(h), roll.berries(age, 0));
+            out.field_action = Some(FieldAction::PickBerries);
+            out.changed = Some(h);
             return true;
         }
         let garden = a.item_set.supports_gardens();

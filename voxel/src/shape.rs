@@ -634,7 +634,21 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add(min, max);
         }
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
-        180 => shape.add([0, 0, 0], [16, block.carrot_age().unwrap() + 2, 16]),
+        180 | 4255 => shape.add([0, 0, 0], [16, block.crop_age().unwrap() + 2, 16]),
+        4253 => match block.sweet_berry_age().unwrap() {
+            0 => shape.add([3, 0, 3], [13, 8, 13]),
+            1 | 2 => shape.add([1, 0, 1], [15, 16, 15]),
+            _ => shape.add([0, 0, 0], [16, 16, 16]),
+        },
+        4254 => {
+            let a = block.cocoa_age().unwrap();
+            let mut min = [6 - a, 7 - 2 * a, 1];
+            let mut max = [10 + a, 12, 5 + 2 * a];
+            for _ in 0..block.plant_turn().unwrap() {
+                (min[0], min[2], max[0], max[2]) = (16 - max[2], min[0], 16 - min[2], max[0]);
+            }
+            shape.add(min, max);
+        }
         64 | 71 | 228 => {
             if block.is_open_door() && block.left_hinge() {
                 shape.add([13, 0, 0], [16, 16, 16]);

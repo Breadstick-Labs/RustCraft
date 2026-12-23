@@ -313,6 +313,10 @@ impl Block {
             return matches!(offset, [0, 1 | -1, 0])
                 .then(|| self.spike_pose(offset[1] > 0, 0, self.is_waterlogged()));
         }
+        if let Some(age) = self.cocoa_age() {
+            let turn = SIDES.iter().position(|&d| d == offset)?;
+            return Some(Self::cocoa(turn as u8, age));
+        }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
         }
@@ -391,6 +395,9 @@ impl Block {
         SIDES.iter().position(|&d| d == offset).map(|i| row[i])
     }
     pub fn support(self) -> Option<[i32; 3]> {
+        if self.cocoa_age().is_some() {
+            return Some(SIDES[self.plant_turn()? as usize]);
+        }
         if let Some(coral) = self.coral() {
             return coral.support();
         }

@@ -71,6 +71,7 @@ fn flammable(b: Block) -> bool {
                     | 4098
                     | 4099
                     | 4173
+                    | 4253
         ) || b.is_meadow()
             || b.stalk().is_some()
             || b.garden().is_some_and(|m| m.burns)
@@ -595,6 +596,7 @@ impl Environment {
             Block::Wheat
                 | Block::Wheat0
                 | Block::Carrots
+                | Block::Potatoes
                 | Block::PumpkinStem
                 | Block::MelonStem
                 | Block::NetherWart
@@ -604,7 +606,7 @@ impl Environment {
         {
             return false;
         }
-        if matches!(crop, Block::Carrots | Block::Wheat | Block::Wheat0) {
+        if crop.crop_age().is_some() {
             let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
                 15
             } else {
@@ -676,6 +678,13 @@ impl Environment {
         if matches!(b, Block::MangroveLeaves | Block::PlacedMangroveLeaves) && p[1] > w.min_y() {
             let below = add(p, [0, -1, 0]);
             return get(w, below) == Block::Air && self.set(w, t, below, Block::sprout(0, false));
+        }
+        if let Some(age @ 0..=2) = b.sweet_berry_age() {
+            return self.set(w, t, p, Block::sweet_berry_bush(age + 1));
+        }
+        if let Some(age @ 0..=1) = b.cocoa_age() {
+            let next = Block::cocoa(b.plant_turn().unwrap(), age + 1);
+            return !occupants.blocks(p, next) && self.set(w, t, p, next);
         }
         if let Some(age @ 0..=6) = b.crop_age() {
             let grow = 2 + (plants::roll(w.seed(), t ^ u64::from(age), p) % 4) as u8;
@@ -1026,7 +1035,8 @@ impl Environment {
             // A neighboring source vanished on the previous step. A machine
             // may also have moved the block without going through set().
             self.expose_coral(w, t.saturating_sub(1), p, coral);
-        } else if let Some(offset) = block.support()
+        } else if block.cocoa_age().is_none() // Detached pods use age-dependent harvest below.
+            && let Some(offset) = block.support()
             && !crate::placement::supports(w, add(p, offset), block, offset)
             && self.set(
                 w,

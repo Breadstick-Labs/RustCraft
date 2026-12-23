@@ -174,7 +174,7 @@ impl Alchemy {
         e.health = e.health.saturating_sub(self.damage(e, amount));
     }
 
-    pub(in crate::life) fn terrain_speed(&self, w: &mut World, e: &Entity, kind: Creature) -> f32 {
+    pub(in crate::life) fn terrain_speed(&self, block: Block, e: &Entity, kind: Creature) -> f32 {
         let mut speed = self.speed(e.id);
         if let Some(c) = self.conditions.get(&e.id) {
             speed *= 1. - f32::from(c.cold.min(140)) / 280.;
@@ -182,7 +182,9 @@ impl Alchemy {
         if let Some(&cold) = self.powder.get(&e.id) {
             speed *= 1. - f32::from(cold.min(140)) / 280.;
         }
-        let block = at(w, cell(e.at));
+        if block.sweet_berry_age().is_some() && kind != Creature::Bee {
+            speed *= 0.34;
+        }
         if block == Block::PowderSnow && kind != Creature::Silverfish {
             speed *= 0.25;
         }

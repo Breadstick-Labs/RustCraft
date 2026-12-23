@@ -8,9 +8,11 @@ use crate::{
 /// Hunger points and saturation modifier. Wolves share the meat values.
 pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
     Some(match id {
-        199 => (2, 0.1),
+        199 | crate::orchard::SWEET_BERRIES => (2, 0.1),
         620 => (6, 0.1),
-        656 => (1, 0.3),
+        656 | crate::orchard::POTATO => (1, 0.3),
+        crate::orchard::BAKED_POTATO => (5, 0.6),
+        crate::orchard::POISONOUS_POTATO => (2, 0.3),
         260 => (4, 0.3),
         crate::alchemy::CARROT => (3, 0.6),
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),
@@ -183,6 +185,7 @@ impl Explorer {
         let (effect, ticks) = match id {
             322 => (Effect::Regeneration, 600),
             375 => (Effect::Poison, 100),
+            crate::orchard::POISONOUS_POTATO if risk() < 6 => (Effect::Poison, 100),
             crate::fish::PUFFER => {
                 for (effect, ticks, amplifier) in [
                     (Effect::Hunger, 300, 2),

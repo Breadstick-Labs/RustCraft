@@ -2,19 +2,38 @@ use super::*;
 use crate::environment::mix;
 
 /// Player and tamed-wolf kills only. The rare drop has three equally
-/// likely choices. The carrot share is (2.5% + Looting percent) / 3.
-pub(super) fn carrot_loot(e: &Entity, time: u64, looting: u8) -> Option<Point> {
-    let (Body::Creature(Creature::Zombie) | Body::Young(Creature::Zombie)) = e.body else {
+/// likely choices. Reserve disjoint shares without changing old carrot rolls.
+pub(super) fn vegetable_loot(
+    e: &Entity,
+    time: u64,
+    looting: u8,
+    burning: &std::collections::BTreeMap<u64, u64>,
+) -> Option<(Point, Stack)> {
+    let (Body::Creature(Creature::Zombie | Creature::Husk)
+    | Body::Young(Creature::Zombie | Creature::Husk)) = e.body
+    else {
         return None;
     };
     let ticket = mix(time ^ e.id.rotate_left(21) ^ u64::from(crate::alchemy::CARROT)) % 600;
-    (ticket < 5 + 2 * u64::from(looting.min(3))).then_some(e.at)
+    let share = 5 + 2 * u64::from(looting.min(3));
+    let id = if ticket < share {
+        crate::alchemy::CARROT
+    } else if ticket >= 600 - share {
+        if burning.get(&e.id).is_some_and(|until| *until > time) {
+            crate::orchard::BAKED_POTATO
+        } else {
+            crate::orchard::POTATO
+        }
+    } else {
+        return None;
+    };
+    Some((e.at, Stack::one(id)))
 }
 
 impl Life {
     pub(super) fn player_loot(&mut self, e: &Entity, looting: u8) {
-        if let Some(at) = carrot_loot(e, self.time, looting) {
-            self.drop_stack(at, Stack::one(crate::alchemy::CARROT));
+        if let Some((at, stack)) = vegetable_loot(e, self.time, looting, &self.burning) {
+            self.drop_stack(at, stack);
         }
     }
 

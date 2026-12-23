@@ -931,7 +931,7 @@ impl Life {
             impacts
         {
             let mut alarm = None;
-            let mut carrot = None;
+            let mut vegetable = None;
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
                 self.cut_knot(p);
@@ -1052,7 +1052,7 @@ impl Life {
                                 e.body
                             && kind.monster()
                         {
-                            carrot = super::loot::carrot_loot(e, self.time, 0);
+                            vegetable = super::loot::vegetable_loot(e, self.time, 0, &self.burning);
                             let entry = self.ranged_kills.entry(*owner).or_default();
                             entry.0 += 1;
                             entry.1 |= kind == Creature::Skeleton
@@ -1072,8 +1072,8 @@ impl Life {
             {
                 self.alchemy.ice_impact(contact);
             }
-            if let Some(at) = carrot {
-                self.drop_stack(at, Stack::one(crate::alchemy::CARROT));
+            if let Some((at, stack)) = vegetable {
+                self.drop_stack(at, stack);
             }
             if let Some((id, owner, origin)) = alarm {
                 self.alarm(id, owner, origin);

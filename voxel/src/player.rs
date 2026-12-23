@@ -269,7 +269,7 @@ impl Player {
         self.descent.observe(p.y, body);
         let wet = body.swimming;
         let ladder = body.climbing;
-        let web = body.web;
+        let web = body.web || body.sweet_berry_age.is_some();
         let powder = body.powder_snow.is_some();
         let walk_on_powder = control.leather_boots && !self.sneaking;
         let was_grounded = self.grounded;
@@ -277,7 +277,9 @@ impl Player {
         let traction = honey_factor(world, self.feet);
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.)
             * control.speed
-            * if web {
+            * if !body.web && body.sweet_berry_age.is_some() {
+                WALK_SPEED * 0.34
+            } else if web {
                 WALK_SPEED * if control.weaving { 0.5 } else { 0.25 }
             } else if powder {
                 WALK_SPEED * 0.25
@@ -571,7 +573,7 @@ impl Player {
                     }
                 } else if p.y != self.feet[1] && body.breaks_fall() {
                     self.descent.observe(p.y, body);
-                    let floor = if body.web {
+                    let floor = if body.web || body.sweet_berry_age.is_some() {
                         -0.8
                     } else if body.climbing {
                         if self.sneaking { 0. } else { -3. }

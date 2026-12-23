@@ -50,13 +50,19 @@ pub struct Contact {
     pub campfire_damage: u8,
     pub climbing: bool,
     pub web: bool,
+    /// The oldest bush touching the body. Even a seedling breaks a fall.
+    pub sweet_berry_age: Option<u8>,
     pub(super) swimming: bool,
     pub(super) honey_side: bool,
 }
 
 impl Contact {
     pub fn breaks_fall(self) -> bool {
-        self.water || self.climbing || self.web || self.powder_snow.is_some()
+        self.water
+            || self.climbing
+            || self.web
+            || self.powder_snow.is_some()
+            || self.sweet_berry_age.is_some()
     }
 
     /// Powder in a vessel melts to water and loses one measure.
@@ -203,6 +209,9 @@ pub fn body_contact(
                     }
                     250 if b == Block::WitherRose => result.wither_rose = true,
                     30 => result.web = true,
+                    4253 => {
+                        result.sweet_berry_age = result.sweet_berry_age.max(b.sweet_berry_age())
+                    }
                     65 | 106 | 158 | 199
                         if (b.launch_id() != 158 || b.nether_vine() != 0)
                             && x == p.x.floor() as i32

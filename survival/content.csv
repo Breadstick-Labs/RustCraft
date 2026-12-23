@@ -349,3 +349,8 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4250,Barrel,barrel,barrel,64,0,300
 4251,Dripstone Block,dripstone_block,dripstone_block,64,0,0
 4252,Pointed Dripstone,pointed_dripstone,pointed_dripstone,64,0,0
+657,Sweet Berries,,sweet_berries,64,0,0
+658,Cocoa Beans,,cocoa_beans,64,0,0
+659,Potato,,potato,64,0,0
+660,Baked Potato,,baked_potato,64,0,0
+661,Poisonous Potato,,poisonous_potato,64,0,0

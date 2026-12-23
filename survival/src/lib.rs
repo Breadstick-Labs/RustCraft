@@ -14,6 +14,7 @@ mod inventory;
 pub mod labels;
 pub mod life;
 mod mining;
+pub mod orchard;
 pub mod placement;
 pub mod progress;
 pub mod rules;

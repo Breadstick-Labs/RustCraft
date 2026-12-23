@@ -42,6 +42,16 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         }
         _ if b.is_garden() => garden::supported(w, p, b),
         _ if b.is_meadow() => meadow::supported(w, p, b),
+        _ if b.sweet_berry_age().is_some() => {
+            let ground = get(w, soil);
+            (garden_soil(ground) && ground != Block::PaleMossBlock)
+                || ground == Block::Mud
+                || ground.root_axis().is_some()
+        }
+        _ if b.cocoa_age().is_some() => {
+            let anchor = get(w, add(p, b.support().unwrap()));
+            matches!(anchor.launch_id(), 17 | 151..=153) && anchor.variant() == 3
+        }
         Block::SugarCane => {
             let ground = get(w, soil);
             ground == b
@@ -124,7 +134,9 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || matches!(floor, Block::Mycelium | Block::Podzol)
                 || full_support(floor) && w.light_at(p, sky) < 13
         }
-        b if matches!(b.launch_id(), 59 | 104 | 105 | 180) => get(w, soil) == Block::Farmland,
+        b if matches!(b.launch_id(), 59 | 104 | 105 | 180 | 4255) => {
+            get(w, soil) == Block::Farmland
+        }
         Block::NetherWart => get(w, soil) == Block::SoulSand,
         _ => true,
     }
@@ -524,7 +536,14 @@ impl Environment {
                     _ => 7,
                 };
             }
-        } else if matches!(b.launch_id(), 6 | 59 | 104 | 105 | 180) {
+        } else if let Some(age @ 0..=1) = b.cocoa_age() {
+            if bits.is_multiple_of(5) {
+                let next = Block::cocoa(b.plant_turn().unwrap(), age + 1);
+                if !occupants.blocks(p, next) {
+                    self.set(w, t, p, next);
+                }
+            }
+        } else if matches!(b.launch_id(), 6 | 59 | 104 | 105 | 180 | 4253 | 4255) {
             self.tick_seedling(w, t, hour, p, b, occupants);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
             // Vines have one state per cell. Extend down a strand or onto a
@@ -596,7 +615,7 @@ impl Environment {
             if *age == 0 {
                 self.growth.remove(&p);
             }
-        } else if !matches!(cover.launch_id(), 59 | 104 | 105 | 180) {
+        } else if !matches!(cover.launch_id(), 59 | 104 | 105 | 180 | 4253 | 4255) {
             self.compact_plot(w, t, p, occupants);
         }
     }
@@ -616,7 +635,11 @@ impl Environment {
         } else {
             0
         };
-        if let Some(age) = b.hanging_propagule() {
+        if let Some(age) = b.sweet_berry_age() {
+            if age < 3 && bits.is_multiple_of(5) && w.light_at(add(p, UP), sky) >= 10 {
+                self.set(w, t, p, Block::sweet_berry_bush(age + 1));
+            }
+        } else if let Some(age) = b.hanging_propagule() {
             if age < 4 {
                 self.set(w, t, p, Block::sprout(age + 1, b.is_waterlogged()));
             }
@@ -645,6 +668,9 @@ impl Environment {
     /// One successful pollen fleck, independent of bone meal's larger boost.
     pub(crate) fn pollinate(&mut self, w: &mut World, t: u64, p: Cell) -> bool {
         let b = get(w, p);
+        if let Some(age @ 0..=2) = b.sweet_berry_age() {
+            return self.set(w, t, p, Block::sweet_berry_bush(age + 1));
+        }
         if let Some(age @ 0..=6) = b.crop_age() {
             return self.ripen(w, p, age + 1);
         }
@@ -711,10 +737,11 @@ impl Environment {
     // An age change needs a new mesh and a replication patch. Leave the
     // water and gravity queues alone until the crop is actually removed.
     pub(super) fn ripen(&mut self, w: &mut World, p: Cell, age: u8) -> bool {
-        let stage = if get(w, p).carrot_age().is_some() {
-            Block::carrots(age)
-        } else {
-            Block::wheat(age)
+        let stage = match get(w, p).launch_id() {
+            180 => Block::carrots(age),
+            4255 => Block::potatoes(age),
+            59 => Block::wheat(age),
+            _ => return false,
         };
         if w.set(p[0], p[1], p[2], stage) {
             self.mark(p);

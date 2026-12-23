@@ -20,6 +20,7 @@ pub(crate) fn washable(b: Block) -> bool {
     matches!(b, Block::BambooShoot | Block::PowderSnow | Block::SoulFire)
         || b.is_straw_bed()
         || b.is_meadow()
+        || matches!(b.launch_id(), 4253..=4255)
         || b.is_flower_pot()
         || matches!(b.launch_id(), 250 | 4177)
         || !b.propagule()
@@ -40,6 +41,7 @@ pub(crate) fn admits_lava(b: Block) -> bool {
     matches!(b, Block::Air | Block::PowderSnow | Block::SoulFire)
         || b.is_straw_bed()
         || b.is_meadow()
+        || matches!(b.launch_id(), 4253..=4255)
         || matches!(b.circuit_id(), 77 | 247 | 248)
         || matches!(b.launch_id(), 223 | 249 | 250 | 4176 | 4177)
 }
@@ -187,13 +189,12 @@ impl Environment {
     /// Floods and support loss pass through the same host-side pickup queue.
     pub(super) fn harvest(&mut self, seed: u64, t: u64, p: Cell, b: Block) {
         let age = self.crop_age(p, b);
-        if let Some(stack) = crate::mining::extra_drop(b, age) {
+        let roll = crate::mining::HarvestRoll::new(seed, t, p);
+        if let Some(stack) = crate::mining::extra_drop(b, age, roll) {
             self.detached.push((p, stack));
         }
         let base = crate::mining::harvest_state(b, 0, false, true).and_then(|info| info.drop);
-        if let Some(stack) =
-            crate::mining::HarvestRoll::new(seed, t, p).product(b, age, Default::default(), base)
-        {
+        if let Some(stack) = roll.product(b, age, Default::default(), base) {
             self.detached.push((p, stack));
         }
     }

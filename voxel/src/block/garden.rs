@@ -175,6 +175,7 @@ impl Block {
         let second = match self.launch_id() {
             4192 => Self::PinkPetalsEast,
             4199 => Self::WildflowersEast,
+            4254 => Self::CocoaEast,
             198 => Self::LeafLitterEast,
             200 => Self::SmallDripleafEast,
             201 => Self::BigDripleafEast,

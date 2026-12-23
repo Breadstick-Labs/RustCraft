@@ -78,6 +78,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4192 | 4199 if items.supports_gardens() => {
                 return Some(Block::litter(block.plant_turn()?, block.flower_count()?));
             }
+            4253 => return Some(Block::TallGrass),
+            4254 => return Some(Block::BrownMushroom),
+            4255 => return block.potato_age().map(Block::wheat),
             4189 => return Some(Block::Fern),
             4188 | 4198 => return Some(Block::TallGrass),
             4193 | 4195 | 4197 => return Some(Block::DeadBush),
@@ -1875,4 +1878,40 @@ fn personal_storage_stays_in_saves_and_only_in_negotiated_chest_frames() -> Resu
     assert_eq!(owner.personal_storage, slots);
     assert_eq!(owner.tick, legacy.tick);
     Ok(())
+}
+
+#[test]
+fn orchard_proxies_guard_every_pose_on_earlier_clients() {
+    let mut w = World::new(43);
+    let l = Life::default();
+    let mut a = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    for (real, shown) in (0..8)
+        .map(|age| (Block::potatoes(age), Block::wheat(age)))
+        .chain((0..4).map(|age| (Block::sweet_berry_bush(age), Block::TallGrass)))
+        .chain((0..12).map(|i| (Block::cocoa(i % 4, i / 4), Block::BrownMushroom)))
+    {
+        w.set(0, 116, 0, real);
+        assert_eq!(proxy(real, ItemSet::Current), None);
+        for items in [ItemSet::Chest, ItemSet::Quarry, ItemSet::Original] {
+            a.item_set = items;
+            assert_eq!(proxy(real, items), Some(shown));
+            assert_eq!(proxy(shown, items), None);
+            for cmd in [
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+                Command::PickBlock,
+            ] {
+                let (mine, cmd) = action(&l, &a, &w, &aim, true, Some(cmd));
+                assert!(!mine && cmd.is_none(), "{real:?}");
+            }
+        }
+    }
 }

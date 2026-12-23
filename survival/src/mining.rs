@@ -10,7 +10,14 @@ pub struct Harvest {
 }
 
 /// Extra items shared by mining, piston displacement and water.
-pub(crate) fn extra_drop(material: rustcraft_voxel::Block, age: u8) -> Option<Stack> {
+pub(crate) fn extra_drop(
+    material: rustcraft_voxel::Block,
+    age: u8,
+    roll: HarvestRoll,
+) -> Option<Stack> {
+    if material.potato_age() == Some(7) && roll.poisonous_potato() {
+        return Some(Stack::one(crate::orchard::POISONOUS_POTATO));
+    }
     if material.launch_id() == 59 && age == 7 {
         return Some(Stack::one(296));
     }
@@ -136,6 +143,18 @@ pub(crate) fn digging_with(
             },
         ),
         180 => (0, Tool::None, 0, crate::alchemy::CARROT),
+        4253 => (
+            0,
+            Tool::None,
+            0,
+            if matches!(material.sweet_berry_age(), Some(2..=3)) {
+                crate::orchard::SWEET_BERRIES
+            } else {
+                0
+            },
+        ),
+        4254 => (20, Tool::Axe, 0, crate::orchard::COCOA_BEANS),
+        4255 => (0, Tool::None, 0, crate::orchard::POTATO),
         4189 | 4198 => (0, Tool::None, 0, if shears { 31 } else { 295 }),
         4195 | 4197 if !shears => (0, Tool::None, 0, 0),
         181 | 238 | 249 | 250 | 4187..=4199 => (0, Tool::None, 0, block),
@@ -368,7 +387,7 @@ pub(crate) fn digging_with(
         (Tool::Shears, 35 | 147 | 148) => 10,
         (Tool::Shears, 18 | 193 | 194) => 30,
         (_, 30) if blade => 30,
-        (_, 18 | 106 | 193 | 194) if blade => 3,
+        (_, 18 | 106 | 193 | 194 | 4254) if blade => 3,
         _ if class == preferred => 2 * u32::from(speed),
         _ => 2,
     };

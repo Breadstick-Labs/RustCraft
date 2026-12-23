@@ -421,7 +421,13 @@ impl Life {
             if me.kind == Creature::Enderman {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
             }
-            let mut speed = self.alchemy.terrain_speed(w, e, me.kind);
+            let terrain = at(w, cell(e.at));
+            let mut speed = self.alchemy.terrain_speed(terrain, e, me.kind);
+            let thorns = |e: &Entity| {
+                matches!(terrain.sweet_berry_age(), Some(1..))
+                    && now.is_multiple_of(10)
+                    && ((me.at[0] - e.at[0]).abs() >= 0.003 || (me.at[2] - e.at[2]).abs() >= 0.003)
+            };
             if me.infected && me.young {
                 speed *= 1.5;
             }
@@ -467,7 +473,11 @@ impl Life {
                     {
                         h.tow(w, &mut e.at, anchor);
                     }
-                    let damage = self.alchemy.fall(e.id, fall / 2);
+                    let damage = if terrain.sweet_berry_age().is_some() {
+                        u8::from(thorns(e))
+                    } else {
+                        self.alchemy.fall(e.id, fall / 2)
+                    };
                     e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
                     if e.at[1] < w.min_y() as f32 - 64. {
                         e.health = 0;
@@ -505,6 +515,9 @@ impl Life {
                 if e.health == 0 {
                     continue;
                 }
+            }
+            if thorns(e) {
+                e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
             }
             if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
                 // A completed graze clears both records even in a checkpoint

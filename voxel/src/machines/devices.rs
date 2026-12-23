@@ -163,7 +163,7 @@ impl Machines {
             || b.is_fire()
             || b.is_straw_bed()
             || b.is_meadow()
-            || matches!(b.launch_id(), 4235..=4239)
+            || matches!(b.launch_id(), 4235..=4239 | 4253..=4255)
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
