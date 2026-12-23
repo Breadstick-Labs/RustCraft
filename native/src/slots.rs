@@ -369,9 +369,13 @@ impl Slot {
         world: &mut World,
         life: &mut rustcraft_survival::life::Life,
         actor: &mut rustcraft_survival::life::Explorer,
-        travel: Travel,
+        mut travel: Travel,
     ) -> [f32; 3] {
         let old = Dimension::of(world);
+        actor.resolve_anchor(&mut travel, self.parked.get_mut(&Dimension::Nether));
+        if old == travel.dest {
+            return life.arrive(world, actor, travel);
+        }
         actor.journey.home_emeralds = actor.journey.emerald_market(world.generator());
         let home = self
             .parked
@@ -774,6 +778,54 @@ fn extra_file(checkpoint: Option<bool>, dim: Dimension) -> String {
 mod dimension_tests {
     use super::*;
     use rustcraft_voxel::{Block, Generator};
+    #[test]
+    fn passage_return_to_a_saved_anchor_or_stay_home_if_it_is_missing() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for available in [false, true] {
+            let (mut slot, world) = Slot::create(dir.path(), format!("Anchor {available}"), 77)?;
+            let path = slot.path.clone();
+            let site = [512, 80, 0];
+            slot.info.explorer.anchor = Some(site);
+            if available {
+                let mut nether = World::with_generator(world.seed(), world.generator().nether());
+                nether.set(512, 80, 0, Block::RespawnAnchor1);
+                nether.set(512, 79, -1, Block::Stone);
+                nether.set(512, 80, -1, Block::Air);
+                nether.set(512, 81, -1, Block::Air);
+                slot.parked.insert(Dimension::Nether, nether);
+                slot.info
+                    .other_life
+                    .insert(Dimension::Nether, Default::default());
+            }
+            slot.save(&world)?;
+            drop(slot);
+            let (mut slot, mut world) = Slot::open(path)?;
+            let mut actor = slot.info.explorer.clone();
+            let mut life = slot.info.life.clone();
+            assert_eq!(actor.anchor, Some(site));
+            let feet = slot.travel(
+                &mut world,
+                &mut life,
+                &mut actor,
+                Travel {
+                    dest: Dimension::Nether,
+                    from: [0, 90, 0],
+                    return_home: true,
+                },
+            );
+            if available {
+                assert_eq!(feet, [512.5, 80., -0.5]);
+                assert_eq!(world.get(512, 80, 0), Block::RespawnAnchor);
+                assert_eq!(actor.journey.dimension, Dimension::Nether);
+            } else {
+                assert_eq!(feet, Player::at_spawn(&mut world).feet);
+                assert_eq!(actor.anchor, None);
+                assert_eq!(actor.journey.dimension, Dimension::Overworld);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn returning_from_a_saved_end_keeps_the_belt_and_avoids_a_blocked_spawn() -> io::Result<()> {
         use rustcraft_survival::{Stack, life::Life};

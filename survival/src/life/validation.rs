@@ -8,6 +8,7 @@ mod gravity;
 mod height;
 mod maps;
 mod notes;
+mod passage;
 mod pressure;
 mod receipts;
 mod signs;

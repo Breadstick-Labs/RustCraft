@@ -214,6 +214,8 @@ fn notice_text(note: Feedback) -> &'static str {
         WolfFull => "Stand your wolf up to breed",
         BedSite => "Beds need two clear spaces on level ground",
         AimBed => "Aim a little higher at the mattress",
+        AnchorSet => "Respawn set at Nether anchor",
+        AnchorMissing => "Anchor missing, empty or blocked · Returned to world spawn",
         BedBlocked => "Bed is missing a half or there’s no room to wake",
         TooFar => "Move closer to the bed",
         Occupied => "Someone is already sleeping here",

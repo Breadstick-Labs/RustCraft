@@ -877,6 +877,7 @@ pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
                 | Block::Cactus
                 | Block::NetherPortal
                 | Block::EndPortal
+                | Block::EndGateway
         )
     {
         return None;
@@ -911,6 +912,7 @@ pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
                     | Block::Cactus
                     | Block::NetherPortal
                     | Block::EndPortal
+                    | Block::EndGateway
             )
         {
             return None;

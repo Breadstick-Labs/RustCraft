@@ -1682,3 +1682,6 @@ slot,id,meta,key,variant_name
 1631,689,0,nether_star,
 1632,690,0,heart_of_the_sea,
 1633,691,0,nautilus_shell,
+1634,4383,0,lodestone,
+1635,4384,0,respawn_anchor,
+,692,0,lodestone_compass,

@@ -355,16 +355,32 @@ impl Life {
 
         self.release_life(actor, feet);
         actor.vitals = Vitals::default();
-        if actor.journey.dimension != Dimension::Overworld {
+        let here = Dimension::of(world);
+        if here == Dimension::Nether && actor.anchor.is_some() {
+            if let Some(exit) = self.spawn_at_anchor(world, actor, true) {
+                actor.journey.teleported(Dimension::Nether);
+                result.teleport = Some(exit);
+                return result;
+            }
+            actor.anchor = None;
+            actor.bed = None;
+            actor.journey.missing_anchor = true;
+        }
+        let dest = if actor.anchor.is_some() {
+            Dimension::Nether
+        } else {
+            Dimension::Overworld
+        };
+        if actor.journey.dimension != dest {
             result.travel = Some(Travel {
-                dest: Dimension::Overworld,
+                dest,
                 from: cell(feet),
                 return_home: true,
             });
         } else {
             result.teleport = Some(actor.home_position(world));
         }
-        actor.journey.teleported(Dimension::Overworld);
+        actor.journey.teleported(dest);
         result
     }
 }

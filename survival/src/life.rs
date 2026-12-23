@@ -53,6 +53,7 @@ mod legacy;
 mod loot;
 mod maps;
 mod mechanisms;
+mod passage;
 mod village;
 pub(crate) use village::BONE_MEAL;
 pub use village::{BookView, Manuscript, Reading};
@@ -265,6 +266,9 @@ pub struct Explorer {
     #[serde(skip)]
     moving: bool,
     pub bed: Option<Cell>,
+    /// Authoritative save only. A frame keeps the original bed layout.
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
+    pub anchor: Option<Cell>,
     #[serde(default)]
     bed_other_side: bool,
     #[serde(skip)]
@@ -421,6 +425,12 @@ pub struct Life {
     pub mill: Option<mill::Mill>,
     #[serde(default)]
     pub encounter: crate::encounter::Encounter,
+    #[serde(default)]
+    pub(crate) gateway_birth: Option<u64>,
+    #[serde(default)]
+    gateway_ready: [u64; 2],
+    #[serde(skip)]
+    action_blasts: usize,
     #[serde(default)]
     pub furnishings: crate::furnishings::Furnishings,
     #[serde(default)]
@@ -1163,6 +1173,7 @@ impl Life {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
         self.blasts.clear();
+        self.action_blasts = 0;
         self.recent_blasts
             .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
         self.affection.retain(|_, until| *until > self.time);
@@ -1395,6 +1406,7 @@ impl Life {
         motion: Descent,
         player: Option<&mut Player>,
     ) {
+        a.check_lodestones(w);
         self.alchemy.avatar(a, feet, false);
         self.validate_station(w, a, feet);
         self.rider_landing(a);
@@ -1512,7 +1524,12 @@ impl Life {
                 }
             }
         }
-        if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
+        if let Some(damage) = self
+            .blasts
+            .iter()
+            .take(self.blasts.len().saturating_sub(self.action_blasts))
+            .map(|burst| burst.damage(w, feet))
+            .max()
             && damage > 0
         {
             a.hurt(damage, 3, true);
@@ -1881,9 +1898,12 @@ impl Life {
         if result.teleport.is_none()
             && a.mount.is_none()
             && a.vitals.health > 0
-            && let Some(exit) = rustcraft_voxel::structures::gateway_destination(w, aim.feet)
+            && result.travel.is_none()
+            && let Some(exit) = self.enter_gateway(w, aim.feet)
         {
             a.reset_fall();
+            a.pending_fall = 0;
+            a.falling = false;
             result.teleport = Some(exit);
         }
         result
@@ -2156,6 +2176,17 @@ impl Life {
             && let Some(out) = self
                 .use_flower_pot(w, a, aim, target)
                 .or_else(|| self.use_village(w, a, aim, target, player))
+        {
+            return out;
+        }
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && !(original.is_some() && player.is_some_and(|p| p.sneaking))
+            && let Some((target, _)) = aim.hit
+            && dist(aim.feet, center(target)) <= 36.
+            && a.mount.is_none()
+            && !self.arrivals.contains_key(&a.owner)
+            && let Some(out) = self.use_passage(w, a, aim, target)
         {
             return out;
         }

@@ -254,6 +254,7 @@ impl<S> Simulation<S> {
                 } else {
                     (mine, cmd)
                 };
+                let before_blasts = layer.life.blasts().len();
                 let outcome =
                     layer
                         .life
@@ -329,6 +330,16 @@ impl<S> Simulation<S> {
                         outcome.travel.is_some() && matches!(cmd, Some(Command::Respawn)),
                     ));
                 }
+                if layer.life.blasts().len() > before_blasts {
+                    for (&other, &feet) in ids.iter().zip(&positions) {
+                        let peer = self.explorers.get_mut(&other).unwrap();
+                        if other != id && peer.journey.dimension == dim {
+                            layer
+                                .life
+                                .action_damage(&mut layer.world, peer, feet, before_blasts);
+                        }
+                    }
+                }
             }
             layer.life.finish_sleep_tick(
                 &mut layer.world,
@@ -374,7 +385,15 @@ impl<S> Simulation<S> {
                 }
             }
         }
-        for (id, source, travel, gate, respawn) in transfers {
+        for (id, source, mut travel, gate, respawn) in transfers {
+            // Check each transfer in turn. The previous player may just
+            // have spent the last charge in this shared destination.
+            self.explorers.get_mut(&id).unwrap().resolve_anchor(
+                &mut travel,
+                self.layers
+                    .get_mut(&Dimension::Nether)
+                    .map(|layer| &mut layer.world),
+            );
             if gate {
                 let residents = members
                     .get(&travel.dest)

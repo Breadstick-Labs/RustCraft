@@ -272,7 +272,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380 | 4381
+                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380..=4384
             )
             && !matches!(
                 b,
@@ -490,5 +490,16 @@ impl Machines {
         self.fuses.entry(time + 80).or_default().push_back(p);
         self.wake(p);
         true
+    }
+}
+
+#[test]
+fn passage_blocks_resist_pistons() {
+    let machines = Machines::default();
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4382..=4384))
+    {
+        assert!(!machines.movable([0; 3], b));
     }
 }

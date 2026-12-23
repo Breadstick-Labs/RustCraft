@@ -499,3 +499,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 689,Nether Star,,nether_star,64,0,0
 690,Heart of the Sea,,heart_of_the_sea,64,0,0
 691,Nautilus Shell,,nautilus_shell,64,0,0
+4383,Lodestone,lodestone,lodestone,64,0,0
+4384,Respawn Anchor,respawn_anchor,respawn_anchor,64,0,0
+692,Lodestone Compass,,lodestone_compass,64,0,0

@@ -198,6 +198,7 @@ impl Life {
         // A reachable bed is useful as a checkpoint even during daylight.
         let straw = at(world, head).is_straw_bed();
         if !straw {
+            actor.anchor = None;
             actor.bed = Some(head);
             actor.bed_other_side = other;
         }

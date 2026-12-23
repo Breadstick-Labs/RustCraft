@@ -41,8 +41,18 @@ pub(super) fn instrument(
 ) {
     use rustcraft_voxel::maps::{WINDOW, ink};
     match held {
-        Some(345) => {
-            let spawn = layer.world.generator().spawn(layer.world.seed());
+        Some(345 | 692) => {
+            let spawn = if held == Some(692) {
+                let Some(point) =
+                    actor.pack.items.belt[p.slot].and_then(|s| s.lodestone_target(&layer.world))
+                else {
+                    view["compass_spinning"] = json!(true);
+                    return;
+                };
+                point
+            } else {
+                layer.world.generator().spawn(layer.world.seed())
+            };
             let dx = spawn[0] as f32 - p.feet[0];
             let dz = spawn[2] as f32 - p.feet[2];
             let turn = dx.atan2(-dz) - p.yaw;

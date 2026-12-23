@@ -3179,6 +3179,26 @@ with_boards! {{
         BeaconSpeedRegen, BeaconHasteRegen, BeaconResistanceRegen, BeaconJumpRegen, BeaconStrengthRegen
     ],
     WetConduit = Conduit => [];
+    EndGateway = 4382 => [], Lodestone = 4383 => [], RespawnAnchor = 4384 => [];
+    RespawnAnchor1 = RespawnAnchor => [RespawnAnchor2, RespawnAnchor3, RespawnAnchor4];
+}
+
+impl Block {
+    pub const fn anchor_charges(self) -> Option<u8> {
+        if self.launch_id() == 4384 {
+            Some((self as u16 - Self::RespawnAnchor as u16) as u8)
+        } else {
+            None
+        }
+    }
+
+    pub const fn respawn_anchor(charges: u8) -> Option<Self> {
+        if charges <= 4 {
+            Some(Self::ALL[Self::RespawnAnchor as usize + charges as usize])
+        } else {
+            None
+        }
+    }
 }
 
 mod automation;
@@ -3989,6 +4009,7 @@ impl Block {
                     | Self::DetectorRail
                     | Self::NetherPortal
                     | Self::EndPortal
+                    | Self::EndGateway
                     | Self::Vines
                     | Self::SnowLayer
                     | Self::PumpkinStem
@@ -4049,6 +4070,10 @@ impl Block {
                 }
             }
             Self::CryingObsidian => 10,
+            Self::RespawnAnchor1 => 3,
+            Self::RespawnAnchor2 => 7,
+            Self::RespawnAnchor3 => 11,
+            Self::RespawnAnchor4 | Self::EndGateway => 15,
             b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
             Self::MagmaBlock => 3,
             b if b.launch_id() == 4278 => 7,

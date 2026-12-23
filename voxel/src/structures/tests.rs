@@ -177,9 +177,18 @@ fn gateway_arrivals_are_safe_and_never_bounce() {
     for generator in [
         Generator::EndIslands,
         Generator::NaturalEnd,
+        Generator::TallEnd,
         Generator::FurnishedEnd,
     ] {
         let mut w = World::with_generator(123, generator);
+        if generator == Generator::FurnishedEnd {
+            let sites = gateway_sites(&mut w).expect("unmodified pads");
+            for [x, y, z] in sites {
+                let feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+                assert_eq!(gateway_destination(&mut w, feet), None);
+                w.set(x, y, z, Block::EndGateway);
+            }
+        }
         for i in 0..2 {
             let [x, y, z] = terrain::GATES[i];
             let p = [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5];

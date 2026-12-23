@@ -255,10 +255,16 @@ impl Dragon {
             for wx in x - 3..=x + 3 {
                 for wy in y - 1..=y + 2 {
                     for wz in z - 3..=z + 3 {
+                        let block = world.get(wx, wy, wz);
                         if !matches!(
-                            world.get(wx, wy, wz),
-                            Block::Air | Block::Obsidian | Block::EndStone | Block::Bedrock
-                        ) && world.set(wx, wy, wz, Block::Air)
+                            block,
+                            Block::Air
+                                | Block::Obsidian
+                                | Block::EndStone
+                                | Block::Bedrock
+                                | Block::EndGateway
+                        ) && block.anchor_charges().is_none()
+                            && world.set(wx, wy, wz, Block::Air)
                         {
                             out.changes.push([wx, wy, wz]);
                         }

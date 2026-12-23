@@ -478,3 +478,96 @@ fn a_blocked_crossing_keeps_the_source_pack_until_a_fresh_attempt() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn passage_simultaneous_respawns_share_one_saved_nether_charge() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Shared anchor", None)?;
+    let peers = [([13; 32], "North"), ([14; 32], "South")];
+    let site = [320, 100, 0];
+    for (id, name) in peers {
+        realm.join(id, name.into(), 2)?;
+        realm.explorers.get_mut(&id).unwrap().anchor = Some(site);
+    }
+    let w = &mut realm.layers.get_mut(&Dimension::Nether).unwrap().world;
+    w.set(320, 100, 0, Block::RespawnAnchor1);
+    w.set(320, 99, -1, Block::Stone);
+    w.set(320, 100, -1, Block::Air);
+    w.set(320, 101, -1, Block::Air);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "Other", None)?;
+    for (id, name) in peers {
+        realm.join(id, name.into(), 2)?;
+        let a = realm.explorers.get_mut(&id).unwrap();
+        assert_eq!(a.anchor, Some(site));
+        a.vitals.health = 0;
+        realm.input(
+            &id,
+            Input {
+                command: Some(Command::Respawn),
+                ..Default::default()
+            },
+        )?;
+    }
+    realm.step();
+    let mut used = 0;
+    for (id, _) in peers {
+        let actor = &realm.explorers[&id];
+        assert_eq!(actor.vitals.health, 20);
+        if actor.journey.dimension == Dimension::Nether {
+            used += 1;
+            assert_eq!(realm.online[&id].player.feet, [320.5, 100., -0.5]);
+            assert_eq!(actor.anchor, Some(site));
+        } else {
+            assert_eq!(actor.journey.dimension, Dimension::Overworld);
+            assert_eq!(actor.anchor, None);
+        }
+    }
+    assert_eq!(used, 1);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "Other", None)?;
+    let w = &mut realm.layers.get_mut(&Dimension::Nether).unwrap().world;
+    assert_eq!(w.get(320, 100, 0), Block::RespawnAnchor);
+    Ok(())
+}
+
+#[test]
+fn passage_anchor_explosion_hits_bystanders_once_on_either_side_of_actor_turn() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Blast", None)?;
+    let peers = [([11; 32], -1), ([12; 32], 0), ([13; 32], 1)];
+    for (id, x) in peers {
+        realm.join(id, format!("Peer{}", id[0]), 3)?;
+        let p = &mut realm.online.get_mut(&id).unwrap().player;
+        p.relocate([x as f32 + 0.5, 110., 2.5]);
+        p.yaw = 0.;
+        p.pitch = 0.;
+    }
+    let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for x in -2..=2 {
+        for z in -2..=3 {
+            w.set(x, 109, z, Block::Obsidian);
+            for y in 110..=113 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    w.set(0, 111, 0, Block::RespawnAnchor1);
+    realm.input(
+        &[12; 32],
+        Input {
+            command: Some(Command::Use),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    assert_eq!(realm.layers[&Dimension::Overworld].life.blasts().len(), 1);
+    for (id, _) in peers {
+        let a = &realm.explorers[&id];
+        assert_eq!(a.vitals.health, 0);
+        assert_eq!(a.journal.deaths, 1);
+    }
+    Ok(())
+}

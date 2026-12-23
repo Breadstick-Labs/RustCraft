@@ -119,7 +119,10 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
         let pick = placement::pick(b);
         assert_eq!(
             pick.is_none(),
-            matches!(id, 0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233),
+            matches!(
+                id,
+                0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382
+            ),
             "{b:?}"
         );
         assert!(pick.is_none_or(Stack::valid), "{b:?}");
@@ -218,8 +221,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
         let id = b.launch_id();
         let held = tool(id);
         let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
-        let protected =
-            b.is_hall_fixture() || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229);
+        let protected = b.is_hall_fixture()
+            || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229 | 4382);
         assert_eq!(ticks.is_none(), protected, "{b:?}");
         let mut observations =
             json!({"material":id,"name":format!("{b:?}"),"tool":held,"ticks":ticks,"drops":drops});

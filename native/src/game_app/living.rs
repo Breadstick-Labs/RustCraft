@@ -242,12 +242,6 @@ impl Desktop {
             &mut self.player,
             moving,
         );
-        if !self.life.blasts().is_empty() {
-            self.blast_feedback(
-                self.life.time.saturating_sub(1),
-                &self.life.blast_effects(p),
-            );
-        }
         let hit = rustcraft_survival::placement::target(
             &mut self.world,
             &self.player,
@@ -284,6 +278,12 @@ impl Desktop {
             cmd,
             Some(&self.player),
         );
+        if !self.life.blasts().is_empty() {
+            self.blast_feedback(
+                self.life.time.saturating_sub(1),
+                &self.life.blast_effects(p),
+            );
+        }
         if let Some(order) = order
             && self.gameplay_audio()
         {

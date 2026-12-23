@@ -10,7 +10,11 @@ fn adjacent([x, y, z]: Cell) -> [Cell; 4] {
     [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]]
 }
 
-fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
+fn site_seed(seed: u64, [x, y, z]: Cell) -> u64 {
+    mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33))
+}
+
+fn initial_contents(seed: u64, p: Cell, source: ChestSource) -> Chest {
     let mut chest = [None; 27];
     use rustcraft_voxel::structures::Kind::*;
     let loot: &[(u16, u8)] = match source {
@@ -65,8 +69,7 @@ fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
             (368, 1),
         ],
     };
-    let mut r =
-        mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33));
+    let mut r = site_seed(seed, p);
     let site = r;
     for _ in 0..(2 + r % 4) {
         r = mix(r.wrapping_add(1));
@@ -196,6 +199,27 @@ impl Life {
                 && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
             {
                 *slot = Some(Stack::one(690));
+            }
+            // An independent roll leaves every existing slot in place.
+            if matches!(
+                (generator, source),
+                (
+                    Generator::CopperVeins,
+                    Some(ChestSource::Landmark(Kind::RuinedPortal))
+                ) | (
+                    Generator::NetherOres,
+                    Some(ChestSource::Landmark(Kind::NetherRuinedPortal))
+                )
+            ) {
+                let roll = mix(site_seed(seed, p) ^ 4383);
+                if !roll.is_multiple_of(3)
+                    && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
+                {
+                    *slot = Some(Stack {
+                        count: 1 + (roll >> 63) as u8,
+                        ..Stack::one(4383)
+                    });
+                }
             }
             slots
         });

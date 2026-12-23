@@ -194,6 +194,12 @@ impl Life {
                 self.environment.mark(cell);
             }
             if let Some((at, xp)) = outcome.experience {
+                if let Some(sites) = rustcraft_voxel::structures::gateway_sites(w) {
+                    for p in sites {
+                        self.change(w, p, Block::EndGateway);
+                    }
+                    self.gateway_birth = Some(self.time);
+                }
                 for i in 0..20 {
                     let angle = i as f32 * std::f32::consts::TAU / 20.;
                     self.encounter.rewards.push(Reward {

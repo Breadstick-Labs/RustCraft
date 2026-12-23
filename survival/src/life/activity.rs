@@ -108,6 +108,8 @@ pub enum Feedback {
     BedSite,
     AimBed,
     SignGlow(bool),
+    AnchorSet,
+    AnchorMissing,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.

@@ -100,7 +100,7 @@ pub(crate) fn digging_with(
     let block = material.launch_id();
     // Hardness in hundredths, preferred tool, required material tier and ordinary drop.
     let (hardness, preferred, tier, drop) = match block {
-        0 | 7..=11 | 90 | 119 | 120 | 4229 => return None,
+        0 | 7..=11 | 90 | 119 | 120 | 4229 | 4382 => return None,
         1 => (150, Tool::Pick, 1, 4),
         2 => (60, Tool::Shovel, 0, 3),
         3 => (50, Tool::Shovel, 0, 3),
@@ -211,7 +211,7 @@ pub(crate) fn digging_with(
         48 => (200, Tool::Pick, 1, 48),
         85 => (200, Tool::Axe, 0, 85),
         27 | 28 | 66 | 211 => (70, Tool::Pick, 0, block),
-        23 | 4377 => (350, Tool::Pick, 1, block),
+        23 | 4377 | 4383 => (350, Tool::Pick, 1, block),
         4378 => (150, Tool::Pick, 0, block),
         25 => (80, Tool::Axe, 0, 25),
         29 | 33 => (50, Tool::Pick, 0, block),
@@ -230,7 +230,7 @@ pub(crate) fn digging_with(
         4286 => (300, Tool::Pick, 1, block),
         4287 => (50, Tool::Hoe, 0, block),
         46 => (0, Tool::None, 0, 46),
-        49 | 4223 => (5000, Tool::Pick, 4, block),
+        49 | 4223 | 4384 => (5000, Tool::Pick, 4, block),
         4224 | 4225 | 4227 | 4228 => (30, Tool::None, 0, block),
         4226 => (5500, Tool::None, 0, 0),
         4234 => (150, Tool::Pick, 1, block),

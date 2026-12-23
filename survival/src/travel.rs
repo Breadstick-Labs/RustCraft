@@ -50,6 +50,10 @@ pub struct Journey {
     // and the persisted ending flag only controls the first showing.
     #[serde(skip)]
     crossed_exit: bool,
+    // Like crossed_exit, this notice must survive source cleanup but use
+    // the destination clock. It is consumed in the same simulation step.
+    #[serde(skip)]
+    pub(crate) missing_anchor: bool,
     /// Derived from the saved Overworld when resuming or entering a portal.
     /// The host also supplies it to graphical clients away from home.
     #[serde(skip)]
@@ -133,6 +137,12 @@ impl Life {
         // in that same layer, where the current throw is still valid.
         self.cancel_pearls(a.owner);
         let crossed_exit = std::mem::take(&mut a.journey.crossed_exit);
+        if std::mem::take(&mut a.journey.missing_anchor) && t.return_home {
+            a.interaction.notice = Some((crate::life::Feedback::AnchorMissing, self.time));
+        }
+        if t.return_home && crossed_exit {
+            a.journal.award(crate::progress::Goal::Dragon);
+        }
         match t.dest {
             Dimension::Nether => {
                 a.journal.award(crate::progress::Goal::Nether);
@@ -140,14 +150,14 @@ impl Life {
             Dimension::End => {
                 a.journal.award(crate::progress::Goal::End);
             }
-            Dimension::Overworld if t.return_home && crossed_exit => {
-                a.journal.award(crate::progress::Goal::Dragon);
-            }
             _ => {}
         }
         a.mount = None;
         a.reset_fall();
         match t.dest {
+            Dimension::Nether if t.return_home => self
+                .spawn_at_anchor(world, a, !crossed_exit)
+                .unwrap_or_else(|| rustcraft_voxel::player::Player::at_spawn(world).feet),
             Dimension::End => self.end_landing(world),
             Dimension::Overworld if t.return_home => a.home_position(world),
             dest => self.linked_landing(world, t.from, dest == Dimension::Nether),

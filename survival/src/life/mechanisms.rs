@@ -583,6 +583,9 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if item == 89 && meta == 0 && direction != [0; 3] && self.charge_anchor(w, at) {
+                        continue;
+                    }
                     if stack.is_shulker_box() && direction != [0; 3] {
                         let below = [at[0], at[1] - 1, at[2]];
                         let face = if super::at(w, below) == Block::Air {

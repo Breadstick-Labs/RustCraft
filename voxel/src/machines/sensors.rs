@@ -162,6 +162,7 @@ impl Machines {
             .or_else(|| b.copper_statue().map(|statue| statue.comparator_output()))
             .or_else(|| b.compost_level())
             .or_else(|| b.cauldron_level())
+            .or_else(|| b.anchor_charges().map(|_| b.emission()))
             .or_else(|| b.powder_level())
             .or_else(|| b.honey())
             .or_else(|| b.cake_slices().map(|s| if s == 6 { 14 } else { s * 2 }))
@@ -327,5 +328,15 @@ impl Machines {
             }
             _ => {}
         }
+    }
+}
+
+#[test]
+fn passage_anchor_measurements_include_zero() {
+    let machines = Machines::default();
+    for (n, power) in [0, 3, 7, 11, 15].into_iter().enumerate() {
+        let b = Block::respawn_anchor(n as u8).unwrap();
+        assert_eq!(machines.measurement([0; 3], b, [1, 0, 0]), Some(power));
+        assert_eq!(Instrument::above(b), Instrument::Drum);
     }
 }

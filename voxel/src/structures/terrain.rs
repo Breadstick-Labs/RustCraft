@@ -6,20 +6,60 @@ use crate::{
 
 pub(super) const GATES: [[i32; 3]; 2] = [[60, 67, 0], [1152, 64, 0]];
 
+/// Only the new End converts the two existing landing pads after the
+/// dragon fight. Historical worlds retain their glowstone-only trigger.
+pub fn uses_gateway_blocks(generator: Generator) -> bool {
+    generator == Generator::FurnishedEnd
+}
+
+/// Trigger cells directly above the two generated pads.
+pub fn gateway_cells() -> [[i32; 3]; 2] {
+    GATES.map(|[x, y, z]| [x, y + 1, z])
+}
+
+/// Both endpoints are checked before either is written. Never restore a
+/// missing floor or overwrite a player edit, even in an unloaded column.
+pub fn gateway_sites(w: &mut World) -> Option<[[i32; 3]; 2]> {
+    if !uses_gateway_blocks(w.generator()) {
+        return None;
+    }
+    let sites = gateway_cells();
+    for [x, y, z] in sites {
+        if w.edited_block([x, y, z]).is_some()
+            || w.edited_block([x, y - 1, z]).is_some()
+            || w.get(x, y - 1, z) != Block::Glowstone
+            || w.get(x, y, z) != Block::Air
+            || w.get(x, y + 1, z) != Block::Air
+        {
+            return None;
+        }
+    }
+    Some(sites)
+}
+
+pub fn gateway_index([x, y, z]: [i32; 3]) -> Option<usize> {
+    gateway_cells().iter().position(|&p| p == [x, y, z])
+}
+
 /// A return step lands off the trigger. A player can disable either endpoint
 /// by breaking its light or blocking the destination.
 pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]> {
-    if !matches!(
-        world.generator().landmark_layout(),
-        Generator::EndIslands | Generator::NaturalEnd
-    ) {
+    if !uses_gateway_blocks(world.generator())
+        && !matches!(
+            world.generator(),
+            Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd
+        )
+    {
         return None;
     }
     let [x, y, z] = feet.map(|v| v.floor() as i32);
-    let i = GATES
-        .iter()
-        .position(|&[a, b, c]| x == a && z == c && y == b + 1)?;
+    let i = gateway_index([x, y, z])?;
     let [a, b, c] = GATES[1 - i];
+    if uses_gateway_blocks(world.generator())
+        && (world.get(x, y, z) != Block::EndGateway || world.get(a, b + 1, c) != Block::EndGateway)
+    {
+        return None;
+    }
     (world.get(x, y - 1, z) == Block::Glowstone
         && world.get(a, b, c) == Block::Glowstone
         && world.get(a + 1, b, c) == Block::Bedrock

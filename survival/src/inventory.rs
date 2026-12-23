@@ -355,7 +355,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and item-set guards.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 644..=671 | 675..=691 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 644..=671 | 675..=692 | FIRST_EXTENDED_BLOCK..)
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -458,7 +458,7 @@ impl Stack {
     fn data_item(self) -> bool {
         matches!(
             self.id,
-            373 | 386 | 682 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+            373 | 386 | 682 | 692 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) || self.fish_item()
             || self.is_banner()
             || self.is_shulker_box()
@@ -522,6 +522,7 @@ impl Stack {
                 373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
                     crate::alchemy::Formula::read(self).is_some()
                 }
+                692 => self.meta == 0 || self.lodestone_binding().is_some(),
                 386 => self.meta == 0 || (4..(1 << 53)).contains(&self.meta) && self.meta & 3 != 3,
                 181
                 | 238

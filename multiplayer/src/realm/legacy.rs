@@ -203,6 +203,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4380 => return Some(Block::Glass),
             4381 if block.is_waterlogged() => return Some(Block::Water),
             4381 => return Some(Block::Torch),
+            4382 => return Some(Block::EndPortal),
+            4383 => return Some(Block::StoneBricks),
+            4384 => return Some(Block::Obsidian),
             4301 => return Some(Block::PurpleWool),
             4302 => return Some(Block::Fence),
             4303 => return Some(Block::BrownMushroomBlock),
@@ -1072,6 +1075,18 @@ impl Frame {
                 self.placement = None;
                 affected = true;
             }
+        }
+        if items != ItemSet::Current
+            && matches!(
+                self.interaction.notice,
+                Some((
+                    rustcraft_survival::life::Feedback::AnchorSet
+                        | rustcraft_survival::life::Feedback::AnchorMissing,
+                    _
+                ))
+            )
+        {
+            self.interaction.notice = None;
         }
         if !items.supports_glow_squid() {
             if matches!(
@@ -2660,4 +2675,16 @@ fn channel_legacy_poses_payments_and_effects() -> Result<()> {
     assert!(frame.explorer.gear.effects.is_empty());
     assert!(frame.elixirs.peers.iter().all(|s| s.effect.is_none()));
     Ok(())
+}
+
+#[test]
+fn passage_old_palettes_receive_only_familiar_blocks() {
+    for (b, fallback) in [
+        (Block::EndGateway, Block::EndPortal),
+        (Block::Lodestone, Block::StoneBricks),
+        (Block::RespawnAnchor, Block::Obsidian),
+        (Block::RespawnAnchor4, Block::Obsidian),
+    ] {
+        assert_eq!(proxy(b, ItemSet::Chest), Some(fallback));
+    }
 }
