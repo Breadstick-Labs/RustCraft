@@ -199,7 +199,7 @@ def validate_delivery(cases):
     arrows.update({f"581/{i}": profile(i, "Tipped") for i in formulas})
     hits = coverage(cases, "elixir_shot", arrows.keys())
     pickups = coverage(cases, "elixir_pickup", arrows.keys())
-    targets = {"Pigman": 20, "Enderman": 40}
+    targets = {"Pigman": 20, "Creeper": 20, "Enderman": 40}
     mobs = coverage(cases, "elixir_creature_shot", (k + "/" + name for k in arrows for name in targets))
     for case, effects in arrows.items():
         health, _, active = impact(20, 7, effects)
@@ -210,7 +210,10 @@ def validate_delivery(cases):
         expect(pickups[case], "elixir_pickup/" + case, tick599=original,
                tick600=stack(262) if item == 581 else original)
         for name, maximum in targets.items():
-            hp, damage, active = impact(maximum, 8, effects, undead=name == "Pigman")
+            if name == "Enderman":
+                hp, damage, active = maximum, 0, []
+            else:
+                hp, damage, active = impact(maximum, 8, effects, undead=name == "Pigman")
             target = case + "/" + name
             expect(mobs[target], "elixir_creature_shot/" + target, damage=damage, health=hp, effects=active)
 

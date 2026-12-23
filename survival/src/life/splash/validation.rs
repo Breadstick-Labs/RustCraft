@@ -476,6 +476,13 @@ fn arrows_affect_mobs_without_changing_instant_inversion_or_cure_immunity() {
                 assert!(effects.is_empty());
                 assert!(!l.creature_recovery.contains_key(&victim));
                 assert!(l.brains.contains_key(&victim));
+                record(
+                    "elixir_creature_shot",
+                    format!("{}/{}/{kind:?}", ammo.id, ammo.meta),
+                    json!({
+                        "effects":effects, "health":target.health, "damage":hp - target.health
+                    }),
+                );
                 continue;
             }
             let physical = l.creature_recovery[&victim].1;

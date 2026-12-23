@@ -328,6 +328,6 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
         }
     }
     assert_eq!(hives, 1);
-    // The original 152 layouts, ten additional boat types and the tripwire hook.
-    assert_eq!(uses, 152 + 10 + 1);
+    // The original layouts minus Tideglass and Mill Counter, plus boats and the tripwire hook.
+    assert_eq!(uses, 152 - 2 + 10 + 1);
 }
