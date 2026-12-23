@@ -65,7 +65,8 @@ fn needs_reading(b: Block) -> bool {
 
 impl Machines {
     /// Terrain and structure blocks can predate their circuit. Register
-    /// adjacent inputs on an actual edit without loading another column.
+    /// adjacent inputs and level-sensitive loads even when the first edit
+    /// removes their source, without loading another column.
     pub(super) fn register_sensors(&mut self, w: &World, p: Cell) {
         for d in NEIGHBORS {
             let q = offset(p, d, 1);
@@ -73,7 +74,7 @@ impl Machines {
                 continue;
             }
             if let Some(b) = w.loaded_block(q).or_else(|| w.edited_block(q))
-                && (matches!(b.launch_id(), 4284 | 4285)
+                && (matches!(b.launch_id(), 4275 | 4277 | 4284 | 4285)
                     || b.observer_face() == Some(d.map(|v| -v)))
             {
                 if b.launch_id() == 4284 {

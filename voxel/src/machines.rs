@@ -588,7 +588,7 @@ impl Machines {
         }
         Some(old)
     }
-    // Generated bulbs, bells and heads have terrain state but no circuit node. Adopt only the
+    // Generated loads have terrain state but no circuit node. Adopt only the
     // ones reachable from a new source, without generating a neighboring column.
     fn register_generated_loads(&mut self, w: &World, p: Cell) {
         let source = self.nodes.get(&p);
@@ -598,7 +598,9 @@ impl Machines {
             for d in NEIGHBORS {
                 let q = offset(center, d, 1);
                 if let Some(b) = w.loaded_block(q).or_else(|| w.edited_block(q))
-                    && (b.copper_bulb().is_some() || b.launch_id() == 4288 || b.is_head())
+                    && (b.copper_bulb().is_some()
+                        || matches!(b.launch_id(), 4275 | 4277 | 4288)
+                        || b.is_head())
                 {
                     self.nodes.entry(q).or_insert_with(|| Node::new(b));
                 }

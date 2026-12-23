@@ -171,6 +171,9 @@ impl Machines {
         if let Some(event) = n.vibration.take() {
             n.setting = event.frequency;
             n.signal = power;
+            // Terrain sensors can fire without a placement edit to register
+            // an adjacent comparator or observer before the phase change.
+            self.register_sensors(w, p);
             // Change the phase first so this receiver cannot listen to its
             // own crystal while relaying the original event across a seam.
             self.write(w, p, b.sculk_phase(1));

@@ -383,3 +383,26 @@ fn water_returns_one_wall_torch_while_lava_only_clears_the_output() {
         );
     }
 }
+
+#[test]
+fn terrain_loads_respond_to_first_power_and_loss_across_a_seam() {
+    let mut w = World::new(43);
+    let mut m = Machines::default();
+    let hatch = |high| Block::iron_hatch(1, true, high, high, true);
+    w.set(16, 116, 0, RedstoneLamp);
+    w.set(15, 117, 0, hatch(false));
+    put(&mut w, &mut m, P, RedstoneBlock);
+    m.tick(&mut w, 0);
+    assert_eq!(w.get(16, 116, 0), LitRedstoneLamp);
+    assert_eq!(w.get(15, 117, 0), hatch(true));
+
+    // A generated power source can be mined before any circuit has run.
+    let mut m = Machines::default();
+    put(&mut w, &mut m, P, Air);
+    m.tick(&mut w, 1);
+    assert_eq!(w.get(15, 117, 0), hatch(false));
+    assert_eq!(w.get(16, 116, 0), LitRedstoneLamp);
+    m = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+    m.tick(&mut w, 5);
+    assert_eq!(w.get(16, 116, 0), RedstoneLamp);
+}

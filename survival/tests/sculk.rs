@@ -335,3 +335,31 @@ fn sculk_game_loop_places_arms_triggers_and_clears_sensor() {
     life.tick_actor(&mut w, &mut a, [15.5, 116.5, 0.5], false);
     assert!(w.get(15, 116, 0).sculk_active());
 }
+
+#[test]
+fn a_terrain_sensor_wakes_unregistered_receivers_on_its_first_vibration() {
+    let (mut w, mut m) = (World::new(9), Machines::default());
+    w.set(15, 116, 0, SculkSensor);
+    w.set(16, 116, 0, Block::comparator([1, 0, 0], false, false));
+    w.set(17, 116, 0, RedstoneLamp);
+    let eyes = [0, 0, 1];
+    w.set(15, 116, -1, Block::observer(eyes, false));
+    m.vibrate(&mut w, [14, 116, 0], 0, 6, true);
+    m.tick(&mut w, 1);
+    assert_eq!(m.sculk_frequency(P), 6);
+    reload(&mut w, &mut m);
+    m.tick(&mut w, 2);
+    assert_eq!(m.signal([16, 116, 0]), 0);
+    assert_eq!(w.get(15, 116, -1), Block::observer(eyes, false));
+    m.tick(&mut w, 3);
+    assert_eq!(m.signal([16, 116, 0]), 6);
+    assert_eq!(w.get(17, 116, 0), LitRedstoneLamp);
+    assert_eq!(w.get(15, 116, -1), Block::observer(eyes, true));
+    m.tick(&mut w, 5);
+    assert_eq!(w.get(15, 116, -1), Block::observer(eyes, false));
+    m.tick(&mut w, 31);
+    m.tick(&mut w, 33);
+    assert_eq!(m.signal([16, 116, 0]), 0);
+    m.tick(&mut w, 37);
+    assert_eq!(w.get(17, 116, 0), RedstoneLamp);
+}

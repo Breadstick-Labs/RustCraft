@@ -14,6 +14,40 @@ fn site_seed(seed: u64, [x, y, z]: Cell) -> u64 {
     mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33))
 }
 
+fn add_city_sculk(seed: u64, p: Cell, slots: &mut Chest) {
+    use rustcraft_voxel::{
+        ChunkPos, Generator,
+        structures::{Kind, sites_in},
+    };
+    // Only the two side chamber templates use the city loot table. The
+    // center chest at +8 has fixed contents and shares the same source tag.
+    let sites = sites_in(Generator::CopperVeins, seed, ChunkPos::at(p[0], p[2]));
+    if !sites
+        .iter()
+        .any(|s| s.kind == Kind::AncientCity && matches!(p[1] - s.origin[1], 1 | 2))
+    {
+        return;
+    }
+    // Project just the three sculk entries from the shared 87-weight pool.
+    // Unrelated rolls leave the original inventory untouched.
+    let mut r = mix(site_seed(seed, p) ^ 0x73_6375_6c6b);
+    for _ in 0..5 + r % 6 {
+        r = mix(r.wrapping_add(1));
+        let (id, min, range) = match r % 87 {
+            4..=5 => (4331, 1, 2),
+            23..=25 => (4330, 4, 7),
+            26..=28 => (4332, 1, 3),
+            _ => continue,
+        };
+        if let Some(slot) = slots.iter_mut().find(|s| s.is_none()) {
+            *slot = Some(Stack {
+                count: min + ((r >> 32) % range) as u8,
+                ..Stack::one(id)
+            });
+        }
+    }
+}
+
 fn initial_contents(seed: u64, p: Cell, source: ChestSource) -> Chest {
     let mut chest = [None; 27];
     use rustcraft_voxel::structures::Kind::*;
@@ -199,6 +233,11 @@ impl Life {
                 && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
             {
                 *slot = Some(Stack::one(690));
+            }
+            if generator == Generator::CopperVeins
+                && source == Some(ChestSource::Landmark(Kind::AncientCity))
+            {
+                add_city_sculk(seed, p, &mut slots);
             }
             // Bastions expose one generic chest source. Roll crying obsidian
             // independently so an anchor is craftable without rerolling loot.
