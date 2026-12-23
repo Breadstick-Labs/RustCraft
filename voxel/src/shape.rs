@@ -68,6 +68,11 @@ pub struct Shape {
     count: usize,
 }
 impl Shape {
+    pub fn from_bounds(bounds: Bounds) -> Self {
+        let mut shape = Self::empty();
+        shape.add(bounds.min, bounds.max);
+        shape
+    }
     pub fn parts(&self) -> &[Bounds] {
         &self.parts[..self.count]
     }

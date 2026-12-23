@@ -30,6 +30,7 @@ pub use activity::{
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
 mod sensors;
+mod shulkers;
 mod signals;
 pub use signals::{DEATH_TICKS, MobSignal};
 pub mod equipment;
@@ -379,6 +380,8 @@ pub struct Life {
     compost_roll: u64,
     #[serde(default, skip_serializing_if = "wildlife::Relics::empty")]
     relics: wildlife::Relics,
+    #[serde(default, skip_serializing_if = "shulkers::Shulkers::unused")]
+    shulkers: shulkers::Shulkers,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -742,6 +745,9 @@ impl Life {
             && !(old.is_anvil() && b.is_anvil())
         {
             self.reconcile_station(p, Block::Air);
+        }
+        if b.is_shulker_box() {
+            self.register_shulker(w, p, b);
         }
         if b.launch_id() == 210 {
             self.hoppers.register(p);
@@ -1576,7 +1582,8 @@ impl Life {
         self.collect_arrows(a, feet);
         self.entities.retain_mut(|e| {
             if e.health == 0 {
-                return false;
+                // The world step settles damaged containers exactly once.
+                return matches!(e.body, Body::Drop(s) if s.has_payload());
             }
             let Body::Drop(stack) = e.body else {
                 return true;
@@ -2195,6 +2202,7 @@ impl Life {
             && !self.retired_home(s)
             // Washing modifies the selected item itself. Replacing it with
             // the snapshot would restore the dye after spending water.
+            && !(s.is_shulker_box() && a.pack.items.belt[aim.slot] == Some(Stack {id: 4337, ..s}))
             && !(s.id == 512 && s.meta != 0 && a.pack.items.belt[aim.slot] == Some(Stack::one(512)))
         {
             a.pack.items.belt[aim.slot] = Some(s);

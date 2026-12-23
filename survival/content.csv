@@ -449,3 +449,21 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 680,Arms Up Pottery Sherd,,arms_up_pottery_sherd,64,0,0
 681,Brewer Pottery Sherd,,brewer_pottery_sherd,64,0,0
 682,Suspicious Stew,,suspicious_stew,1,0,0
+4337,Shulker Box,shulker_box,shulker_box,1,0,0
+4338,White Shulker Box,white_shulker_box,white_shulker_box,1,0,0
+4339,Orange Shulker Box,orange_shulker_box,orange_shulker_box,1,0,0
+4340,Magenta Shulker Box,magenta_shulker_box,magenta_shulker_box,1,0,0
+4341,Light Blue Shulker Box,light_blue_shulker_box,light_blue_shulker_box,1,0,0
+4342,Yellow Shulker Box,yellow_shulker_box,yellow_shulker_box,1,0,0
+4343,Lime Shulker Box,lime_shulker_box,lime_shulker_box,1,0,0
+4344,Pink Shulker Box,pink_shulker_box,pink_shulker_box,1,0,0
+4345,Gray Shulker Box,gray_shulker_box,gray_shulker_box,1,0,0
+4346,Light Gray Shulker Box,light_gray_shulker_box,light_gray_shulker_box,1,0,0
+4347,Cyan Shulker Box,cyan_shulker_box,cyan_shulker_box,1,0,0
+4348,Purple Shulker Box,purple_shulker_box,purple_shulker_box,1,0,0
+4349,Blue Shulker Box,blue_shulker_box,blue_shulker_box,1,0,0
+4350,Brown Shulker Box,brown_shulker_box,brown_shulker_box,1,0,0
+4351,Green Shulker Box,green_shulker_box,green_shulker_box,1,0,0
+4352,Red Shulker Box,red_shulker_box,red_shulker_box,1,0,0
+4353,Black Shulker Box,black_shulker_box,black_shulker_box,1,0,0
+683,Shulker Shell,,shulker_shell,64,0,0

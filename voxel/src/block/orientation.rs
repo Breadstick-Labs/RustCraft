@@ -477,6 +477,9 @@ impl Block {
         if self.launch_id() == 221 {
             return self.rod_attached(offset);
         }
+        if self.is_shulker_box() {
+            return Some(self.shulker_pose(offset.map(|v| -v)));
+        }
         if self.amethyst_facing().is_some() {
             return self.amethyst_attached(offset);
         }

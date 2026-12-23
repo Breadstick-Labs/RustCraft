@@ -51,6 +51,10 @@ impl Life {
                         }
                         self.earthen_signal(q).unwrap_or(0)
                     }
+                    // The box can be measured even when its lid is blocked.
+                    4337..=4353 => self
+                        .chest(q)
+                        .map_or(0, |slots| fullness(27, slots.iter().flatten().copied())),
                     54 | 239 | 241 | 4250 => self.accessible_halves(w, q).map_or(0, |halves| {
                         let cells = halves.into_iter().flatten();
                         for cell in cells.clone() {
@@ -94,6 +98,34 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparators_read_each_shulker_even_with_a_blocked_lid() {
+        for id in 4337..=4353 {
+            let mut w = World::new(77);
+            let mut l = Life::default();
+            let rear = [15, 115, 1];
+            let p = [16, 115, 1];
+            w.set(15, 116, 1, Block::Stone);
+            w.set(16, 114, 1, Block::Stone);
+            let b = Block::from_launch_id(id).unwrap();
+            l.change(&mut w, rear, b);
+            assert!(!l.clear_lid(&mut w, rear, b));
+            l.change(&mut w, p, Block::Comparator);
+            l.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+            for (i, (item, want)) in [(None, 0), (Some(Stack::one(257)), 15), (None, 0)]
+                .into_iter()
+                .enumerate()
+            {
+                l.environment.chests.insert(rear, [item; 27]);
+                for t in 0..=3 {
+                    l.time = i as u64 * 4 + t;
+                    l.step_machines(&mut w, &[]);
+                }
+                assert_eq!(l.machines.signal(p), want, "{b:?}");
+            }
+        }
+    }
 
     #[test]
     fn sensors_read_covered_barrels_and_each_composter_level() {

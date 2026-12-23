@@ -36,7 +36,9 @@ impl Life {
             4289 => Port::Composter(p),
             4327 | 4328 => Port::Earthen(p),
             23 => Port::Dispenser(p),
-            54 | 239 | 241 | 4250 => self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest),
+            54 | 239 | 241 | 4250 | 4337..=4353 => {
+                self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest)
+            }
             _ if b.is_furnace() => {
                 w.retain_furnace(p);
                 Port::Furnace(p)
@@ -65,6 +67,9 @@ impl Life {
             Port::Earthen(p) => self.fill_earthen(w, p, s, None),
             Port::Free | Port::Covered => false,
             Port::Chest(cells) => cells.into_iter().flatten().any(|p| {
+                if s.is_shulker_box() && self.shulkers.contains(p) {
+                    return false;
+                }
                 self.environment
                     .chests
                     .get_mut(&p)

@@ -563,16 +563,13 @@ impl Life {
             }
         }
         for a in players {
-            if !apiary::possessions(a)
-                .chain(a.ender_slots().iter().flatten().copied())
-                .all(|s| {
-                    s.id != 386
-                        || s.valid()
-                            && (s.meta == 0
-                                || expected.get(&s.meta) == Some(&a.journey.dimension)
-                                    && held.insert(s.meta))
-                })
-            {
+            if !apiary::possessions(a).all(|s| {
+                s.id != 386
+                    || s.valid()
+                        && (s.meta == 0
+                            || expected.get(&s.meta) == Some(&a.journey.dimension)
+                                && held.insert(s.meta))
+            }) {
                 return false;
             }
         }

@@ -352,3 +352,21 @@ fn earthen_ports_keep_book_order_and_one_physical_stack_after_reload() {
             .is_none()
     );
 }
+
+#[test]
+fn shulker_covered_hopper_access_refuses_boxes_but_transfers_ordinary_goods() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::BlackShulkerBox);
+    put(&mut l, &mut w, DOWN, Block::ShulkerBox);
+    put(&mut l, &mut w, offset(UP, [0, 1, 0]), Block::Glass);
+    assert!(!l.open_storage(&mut w, UP));
+    *l.storage_slot(UP, 26).unwrap() = stack(264, 1);
+    slots(&mut l, P)[0] = stack(4353, 1);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[1], stack(264, 1));
+    assert_eq!(l.chest(UP).unwrap()[26], None);
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.chest(DOWN).unwrap()[0], stack(264, 1));
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4353, 1));
+    assert_eq!(l.hopper(P).unwrap()[1], None);
+}

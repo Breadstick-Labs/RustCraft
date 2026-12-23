@@ -84,7 +84,7 @@ impl Checkpoint {
                     .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
                 self.explorers.values(),
             ),
-            "Invalid bee home custody"
+            "Invalid bee home custody or shulker box inventory"
         );
         Ok(())
     }

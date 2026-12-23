@@ -111,13 +111,18 @@ pub(super) struct Apiary {
     pub shooters: BTreeMap<u64, u64>,
 }
 
-fn distinct<'de, K: Deserialize<'de> + Ord, V: Deserialize<'de>, D: serde::Deserializer<'de>>(
+pub(super) fn distinct<
+    'de,
+    K: Deserialize<'de> + Ord,
+    V: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+>(
     d: D,
 ) -> Result<BTreeMap<K, V>, D::Error> {
     let mut map = BTreeMap::new();
     for (key, value) in Vec::<(K, V)>::deserialize(d)? {
         if map.insert(key, value).is_some() {
-            return Err(serde::de::Error::custom("duplicate apiary key"));
+            return Err(serde::de::Error::custom("duplicate storage key"));
         }
     }
     Ok(map)

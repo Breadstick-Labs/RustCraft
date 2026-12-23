@@ -59,6 +59,7 @@ fn needs_reading(b: Block) -> bool {
             | 4295
             | 4327
             | 4328
+            | 4337..=4353
     )
 }
 

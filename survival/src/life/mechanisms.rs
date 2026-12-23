@@ -582,6 +582,28 @@ impl Life {
                         meta,
                         count: 1,
                     };
+                    if stack.is_shulker_box() && direction != [0; 3] {
+                        let below = [at[0], at[1] - 1, at[2]];
+                        let face = if super::at(w, below) == Block::Air {
+                            direction
+                        } else {
+                            [0, 1, 0]
+                        };
+                        if self.exact_home(stack)
+                            && w.contains_y(at[1])
+                            && crate::placement::replaceable(super::at(w, at))
+                            && let Some(block) = Block::from_launch_id(item)
+                            && self.change(w, at, block.shulker_pose(face))
+                        {
+                            self.unpack_home(at, stack);
+                        } else {
+                            let device = std::array::from_fn(|i| at[i] - direction[i]);
+                            if !self.machines.load_dispenser(w, device, item, meta, 1) {
+                                self.drop_stack(loose_outlet(w, at, direction), stack);
+                            }
+                        }
+                        continue;
+                    }
                     if stack == Stack::one(374)
                         && direction != [0; 3]
                         && self.take_honey(w, at, None).is_some()
@@ -686,6 +708,8 @@ impl Life {
                         Stack::one(4328)
                     },
                 );
+            } else if block.is_shulker_box() && !self.shulker_filled(p) {
+                self.drop_stack(center(p), Stack::one(block.launch_id()));
             }
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));
@@ -1303,7 +1327,7 @@ impl Life {
                         && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
                     {
                         a.cart_lid = Some((v.id, self.time));
-                        if !free || s.hive_bees().is_some_and(|n| n > 0) {
+                        if !free || s.has_payload() {
                             consume(hand);
                         }
                     }

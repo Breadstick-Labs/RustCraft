@@ -68,6 +68,7 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
         373 if hand.meta == 0 => ("Cauldron full", None),
         374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
         374 => ("Cauldron empty", None),
+        4338..=4353 if level > 0 => ("wash shulker box", Some((level - 1, 4337))),
         512 if hand.valid() && hand.meta != 0 && level > 0 => {
             ("wash horse armor", Some((level - 1, 512)))
         }
@@ -613,6 +614,10 @@ impl Life {
                     a.journal.use_item(hand.id);
                     out.changed = Some(h);
                     // Washing removes color from the same piece in any mode.
+                    if item == 4337 {
+                        a.pack.items.belt[slot] = Some(Stack { id: item, ..hand });
+                        return true;
+                    }
                     if item == 512 {
                         a.pack.items.belt[slot] = Some(Stack::one(item));
                         return true;

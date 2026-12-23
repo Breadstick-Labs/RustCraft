@@ -2,6 +2,7 @@ use super::*;
 
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     b.is_furnace()
+        || b.is_shulker_box()
         || matches!(
             b.launch_id(),
             23 | 25 | 54 | 239..=241 | 58 | 63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293 | 4296..=4300 | 4327 | 4328
@@ -43,8 +44,13 @@ impl Life {
                 self.windows.pairs.remove(&cell);
             }
         }
+        if self.shulkers.contains(p) && !block.is_shulker_box() {
+            self.windows.ids.remove(&p);
+        }
+        self.detach_shulker(p, block, p);
         if !block.is_chest()
             && !block.is_barrel()
+            && !block.is_shulker_box()
             && let Some(store) = self.environment.chests.remove(&p)
         {
             self.windows.ids.remove(&p);
@@ -119,6 +125,7 @@ impl Life {
                 if let Some(b) = w.edited_block(p)
                     && !b.is_chest()
                     && !b.is_barrel()
+                    && !b.is_shulker_box()
                 {
                     stale.push((p, b));
                 }

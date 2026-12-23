@@ -113,7 +113,9 @@ impl Life {
             (selected, face.furnace_state(false))
         };
         let creative = actor.mode == crate::progress::Mode::Creative;
-        if mined_block.is_hall_fixture() {
+        if mined_block.is_hall_fixture()
+            || mined_block.is_shulker_box() && actor.item_set != crate::ItemSet::Current
+        {
             actor.reset_mining();
             return;
         }
@@ -195,6 +197,7 @@ impl Life {
         let starting_material = mining.material.furnace_state(false).launch_id();
         actor.reset_mining();
         let age = self.environment.crop_age(position, mined_block);
+        let packed = mined_block.is_shulker_box() && self.shulker_filled(position);
         let replacement = if mined_block == Block::Ice
             && spells.level(33) == 0
             && !world.generator().is_nether()
@@ -246,7 +249,7 @@ impl Life {
             }
         }
         out.changed = Some(position);
-        if rate.harvestable && !mined_block.bee_home() {
+        if rate.harvestable && !packed && !mined_block.bee_home() {
             // Pre-material clients can still smelt their original stone ores.
             // A Fortune roll must never multiply the portable ore itself.
             if matches!(block, 14 | 15) && actor.item_set != crate::ItemSet::Current {
@@ -289,6 +292,15 @@ impl Life {
             return;
         }
         let dest = rustcraft_voxel::machines::Machines::drop_outlet(w, p, d).unwrap_or(p);
+        if block.is_shulker_box() {
+            let filled = self.shulker_filled(p);
+            self.detach_shulker(p, Block::Air, dest);
+            self.reconcile_station(p, Block::Air);
+            if !filled {
+                self.drop_stack(center(dest), Stack::one(block.launch_id()));
+            }
+            return;
+        }
         if block.is_leaves() {
             for stack in crate::environment::leaf_drops(w.seed(), self.time, p, block) {
                 self.drop_stack(center(dest), stack);

@@ -561,6 +561,7 @@ impl Life {
         // causes can reach the same ID in one step. Newly dropped items and
         // split forms take their first turn on the next tick.
         let mut fallen = Vec::new();
+        let mut spilled = Vec::new();
         self.entities.retain(|e| {
             if e.health == 0 && e.bee() {
                 self.apiary.flight.remove(&e.id);
@@ -579,12 +580,25 @@ impl Life {
             if (e.health == 0 || e.age >= 6000)
                 && let Body::Drop(item) = e.body
             {
+                if let Some(contents) = self.shulkers.take(item) {
+                    for stack in contents.into_iter().flatten() {
+                        if e.health == 0 && e.at[1] >= w.min_y() as f32 - 64. {
+                            spilled.push((e.at, stack));
+                        } else {
+                            self.apiary.discard(stack);
+                            self.library.discard(stack);
+                        }
+                    }
+                }
                 self.apiary.discard(item);
                 self.library.discard(item);
                 return false;
             }
             e.health > 0
         });
+        for (at, stack) in spilled {
+            self.drop_stack(at, stack);
+        }
         for e in fallen {
             self.finish_creature(w, e, 0);
         }

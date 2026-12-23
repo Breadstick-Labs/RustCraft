@@ -162,6 +162,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 });
             }
             4335 | 4336 => return block.brush_host(),
+            4337..=4353 => return Some(Block::Stone),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1358,6 +1359,38 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
     actor.restore_ender_slots(ender);
     assert!(carrying(&actor, ItemSet::Chest));
     assert!(!carrying(&actor, ItemSet::Current));
+}
+
+#[test]
+fn shulker_boxes_are_read_only_solid_proxies_for_older_palettes() {
+    let mut world = World::new(43);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let p = [0, 116, 0];
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((p, [0, 116, 1])),
+        can_place: true,
+    };
+    let mut poses = 0;
+    for &block in Block::ALL.iter().filter(|b| b.is_shulker_box()) {
+        poses += 1;
+        world.set(p[0], p[1], p[2], block);
+        assert_eq!(proxy(block, ItemSet::Current), None);
+        for items in [ItemSet::Chest, ItemSet::Original] {
+            actor.item_set = items;
+            assert_eq!(proxy(block, items), Some(Block::Stone));
+            assert!(!items.allows(Stack::one(block.launch_id())));
+            assert!(!items.allows(Stack::one(683)));
+            for cmd in [Command::Use, Command::PickBlock, Command::Attack] {
+                let (mine, cmd) = action(&life, &actor, &world, &aim, true, Some(cmd));
+                assert!(!mine && cmd.is_none());
+            }
+        }
+    }
+    assert_eq!(poses, 102);
 }
 
 #[test]

@@ -281,6 +281,18 @@ impl CraftGrid {
         {
             return horse_dye::mix(&self.slots);
         }
+        if let Some(&shell) = self.slots.iter().flatten().find(|s| s.is_shulker_box()) {
+            let dye = self.slots.iter().flatten().find(|s| !s.is_shulker_box())?;
+            return (self.slots.iter().flatten().count() == 2
+                && shell.valid()
+                && dye.id == 351
+                && dye.valid()
+                && dye.meta < 16)
+                .then(|| Stack {
+                    id: 4353 - dye.meta as u16,
+                    ..shell
+                });
+        }
         let mut it = self.slots.iter().flatten();
         if let (Some(a), Some(b), None) = (it.next(), it.next(), it.next())
             && a.id == b.id

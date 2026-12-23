@@ -474,3 +474,73 @@ fn earthen_host_persists_transactions_and_denies_projected_interactions() -> Res
     }
     Ok(())
 }
+
+#[test]
+fn shulker_break_closes_both_peers_and_rejects_payload_replay() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "99", None)?;
+    game.mode = Mode::Creative;
+    let mut view = station(&mut game, Block::RedShulkerBox)?;
+    game.online
+        .get_mut(&BUILDER)
+        .unwrap()
+        .player
+        .relocate([15.8, 110., 18.5]);
+    let command = |game: &mut Realm, cmd| -> Result<()> {
+        game.input(
+            &READER,
+            Input {
+                command: Some(cmd),
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        Ok(())
+    };
+    command(&mut game, Command::Use)?;
+    assert_eq!(game.frame(&READER, &mut view)?.chest.unwrap().len(), 27);
+    game.explorers.get_mut(&READER).unwrap().pack.cursor = Some(Stack::one(264));
+    command(&mut game, Command::Click(Slot::Chest(26), false))?;
+    assert_eq!(
+        game.frame(&READER, &mut view)?.chest.unwrap()[26],
+        Some(Stack::one(264))
+    );
+    game.input(
+        &BUILDER,
+        Input {
+            edit: Some(Edit::Mine(SITE)),
+            ..Default::default()
+        },
+    )?;
+    game.step();
+    command(&mut game, Command::Click(Slot::Chest(26), false))?;
+    let frame = game.frame(&READER, &mut view)?;
+    assert!(matches!(frame.explorer.station, Station::Closed));
+    assert!(frame.chest.is_none());
+    assert_eq!(frame.explorer.pack.cursor, None);
+    let mut drops = frame.entities.iter().filter_map(|e| match e.body {
+        Body::Drop(s) => Some(s),
+        _ => None,
+    });
+    let held = drops.next().unwrap();
+    assert!(held.is_shulker_box() && held.has_payload());
+    assert_eq!(drops.next(), None);
+    assert!(game.give(BUILDER, held).is_err());
+    game.checkpoint().write()?;
+    game.explorers.get_mut(&BUILDER).unwrap().pack.items.bag[0] = Some(held);
+    game.leave(&BUILDER);
+    assert!(game.checkpoint().write().is_err());
+    drop(game);
+    let restored = Realm::open(dir.path(), "ignored", None)?;
+    assert_eq!(restored.explorers[&BUILDER].pack.items.bag[0], None);
+    assert_eq!(
+        restored.layers[&Dimension::Overworld]
+            .life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body,Body::Drop(s) if s==held))
+            .count(),
+        1
+    );
+    Ok(())
+}

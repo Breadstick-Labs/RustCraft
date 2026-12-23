@@ -164,8 +164,7 @@ impl Life {
             && self
                 .machines
                 .load_dispenser(w, p, held.id, held.meta, actor.item_set.limit(item))
-            && (actor.mode != crate::progress::Mode::Creative
-                || held.hive_bees().is_some_and(|n| n > 0))
+            && (actor.mode != crate::progress::Mode::Creative || held.has_payload())
         {
             consume(slot);
         }
@@ -173,7 +172,12 @@ impl Life {
     }
 
     pub(super) fn prepare_storage(&mut self, w: &mut World, p: Cell) {
-        self.prepare_chest(w.seed(), p, w.chest_source(p));
+        let block = at(w, p);
+        if block.is_shulker_box() {
+            self.register_shulker(w, p, block);
+        } else {
+            self.prepare_chest(w.seed(), p, w.chest_source(p));
+        }
     }
 
     pub(super) fn prepare_chest(&mut self, seed: u64, p: Cell, source: Option<ChestSource>) {
@@ -189,7 +193,9 @@ impl Life {
     pub(super) fn hopper_chest(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
         let block = w.loaded_block(p)?;
         if block != Block::Chest {
-            if !(block.is_chest() || block.is_barrel()) || block.launch_id() == 240 {
+            if !(block.is_chest() || block.is_barrel() || block.is_shulker_box())
+                || block.launch_id() == 240
+            {
                 return None;
             }
             let cells = explicit_pair(p, block, |q| w.loaded_block(q))?;
@@ -234,6 +240,9 @@ impl Life {
         p: Cell,
     ) -> Option<[Option<Cell>; 2]> {
         let block = at(w, p);
+        if block.is_shulker_box() {
+            return self.clear_lid(w, p, block).then_some([Some(p), None]);
+        }
         // Barrels always expose a single inventory, even under a solid ceiling.
         if block.is_barrel() {
             return Some([Some(p), None]);
@@ -438,6 +447,7 @@ impl Life {
                 near(p)
                     && (!at(w, p).is_barrel() || actor.item_set.allows(Stack::one(4250)))
                     && at(w, p).launch_id() != 240
+                    && (!at(w, p).is_shulker_box() || actor.item_set == crate::ItemSet::Current)
                     && self.accessible_halves(w, p).is_some_and(|cells| {
                         self.chest(p).is_some()
                             && self.halves(p) == cells

@@ -274,7 +274,7 @@ impl<S> Simulation<S> {
     pub(crate) fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(
-            item.hive_bees().is_none_or(|n| n == 0 && item.valid()),
+            !item.has_payload() && item.hive_bees().is_none_or(|_| item.valid()),
             "Cannot create an occupied home by id"
         );
         ensure!(

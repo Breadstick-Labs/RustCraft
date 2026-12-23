@@ -355,7 +355,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and item-set guards.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 644..=671 | 675..=682 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 644..=671 | 675..=683 | FIRST_EXTENDED_BLOCK..)
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -364,6 +364,15 @@ impl Stack {
 
     pub const fn apiary_item(self) -> bool {
         matches!(self.id, 236..=238 | 620) || self.id == 383 && self.meta == 127
+    }
+
+    pub const fn is_shulker_box(self) -> bool {
+        matches!(self.id, 4337..=4353)
+    }
+
+    /// A Creative template may never mint a second copy of private contents.
+    pub fn has_payload(self) -> bool {
+        self.is_shulker_box() && self.meta != 0 || self.hive_bees().is_some_and(|n| n > 0)
     }
 
     pub fn hive_bees(self) -> Option<u8> {
@@ -452,6 +461,7 @@ impl Stack {
             373 | 386 | 682 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) || self.fish_item()
             || self.is_banner()
+            || self.is_shulker_box()
             || self.hive_bees().is_some()
             || Armor::from_item(self.id).is_some()
     }
@@ -525,6 +535,7 @@ impl Stack {
                 | 644..=662
                 | 675..=677
                 | 680..=681
+                | 683
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,

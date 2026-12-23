@@ -49,9 +49,7 @@ impl Spread {
     /// Use the same limit and portion for the drag preview and the host.
     /// With a Creative template even a single item can paint every target.
     pub fn placement(self, slot: Slot, held: Stack, dest: Option<Stack>) -> Option<Stack> {
-        if !Self::fits(slot, held, dest)
-            || self.is_creative() && held.hive_bees().is_some_and(|n| n > 0)
-        {
+        if !Self::fits(slot, held, dest) || self.is_creative() && held.has_payload() {
             return None;
         }
         let limit = capacity(slot, held)?;
@@ -255,6 +253,7 @@ impl Life {
                 for (bit, slot) in Spread::addresses() {
                     let Some(held) = cursor else { break };
                     if targets.0 & bit != 0
+                        && !(held.is_shulker_box() && self.shulker_slot(actor, slot))
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
                         && station_accepts(&actor.station, slot, next)
@@ -371,11 +370,15 @@ impl Life {
         let Some(mut target) = self.slot_value(actor, to) else {
             return;
         };
-        if source.is_some_and(|s| {
-            !station_accepts(&actor.station, to, s) || !to.visible_product(items, s)
-        }) || target.is_some_and(|s| {
-            !station_accepts(&actor.station, from, s) || !from.visible_product(items, s)
-        }) {
+        if source.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, to)
+            || target.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, from)
+            || source.is_some_and(|s| {
+                !station_accepts(&actor.station, to, s) || !to.visible_product(items, s)
+            })
+            || target.is_some_and(|s| {
+                !station_accepts(&actor.station, from, s) || !from.visible_product(items, s)
+            })
+        {
             return;
         }
         // Check both ends when swapping a stack with a single-item slot.
@@ -569,6 +572,7 @@ impl Life {
                         break;
                     }
                     if let Some(mut target) = self.slot_value(actor, to)
+                        && !(stack.is_shulker_box() && self.shulker_slot(actor, to))
                         && target.is_none() == empty
                         && to.visible_product(items, stack)
                         && target.is_none_or(|s| s.matches(stack))

@@ -59,21 +59,37 @@ pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Sta
         .chain(&pack.items.bag)
         .chain(&pack.grid.slots)
         .chain(&actor.gear.armor)
+        .chain(actor.ender_slots())
         .flatten()
         .copied()
         .chain(pack.cursor)
 }
 
 #[must_use = "restore the portable homes in the destination life"]
-pub struct MovingHomes(Vec<(u64, Parcel)>, Vec<(u64, village::Volume)>);
+pub struct MovingHomes {
+    homes: Vec<(u64, Parcel)>,
+    books: Vec<(u64, village::Volume)>,
+    boxes: Vec<(u64, crate::environment::Chest)>,
+}
 
 impl Life {
     /// Called after a successful gate check and before publishing the
     /// arrival, never on a denied trip or an ordinary disconnection.
     pub fn take_homes(&mut self, actor: &Explorer) -> MovingHomes {
         let mut homes = Vec::new();
-        if !self.apiary.packed.is_empty() {
+        let mut boxes = Vec::new();
+        if !self.shulkers.packed.is_empty() {
             for item in possessions(actor) {
+                if let Some(contents) = self.shulkers.take(item) {
+                    boxes.push((item.meta, contents));
+                }
+            }
+        }
+        if !self.apiary.packed.is_empty() {
+            let packed = boxes
+                .iter()
+                .flat_map(|(_, slots)| slots.iter().flatten().copied());
+            for item in possessions(actor).chain(packed) {
                 if let Some(id) = ticket(item)
                     && self.exact_home(item)
                     && let Some(home) = self.apiary.packed.remove(&id)
@@ -82,22 +98,35 @@ impl Life {
                 }
             }
         }
-        MovingHomes(
+        let books = self.library.take(
+            possessions(actor).chain(
+                boxes
+                    .iter()
+                    .flat_map(|(_, slots)| slots.iter().flatten().copied()),
+            ),
+        );
+        MovingHomes {
             homes,
-            self.library
-                .take(possessions(actor).chain(actor.ender_slots().iter().flatten().copied())),
-        )
+            boxes,
+            books,
+        }
     }
 
     pub fn bring_homes(&mut self, homes: MovingHomes) {
-        self.library.bring(homes.1);
-        for (id, home) in homes.0 {
+        self.library.bring(homes.books);
+        for (id, slots) in homes.boxes {
+            self.shulkers.packed.entry(id).or_insert(slots);
+        }
+        for (id, home) in homes.homes {
             // Save admission and the issuing dimension prevent collisions.
             self.apiary.packed.entry(id).or_insert(home);
         }
     }
 
     pub(in crate::life) fn exact_home(&self, item: Stack) -> bool {
+        if item.is_shulker_box() {
+            return self.shulkers.accepts(item);
+        }
         item.hive_bees().is_none()
             || item.valid()
                 && ticket(item).is_none_or(|id| {
@@ -110,6 +139,9 @@ impl Life {
 
     /// Call after changing the voxel, before releasing the hand.
     pub(in crate::life) fn unpack_home(&mut self, p: Cell, item: Stack) {
+        if let Some(contents) = self.shulkers.take(item) {
+            self.environment.chests.insert(p, contents);
+        }
         if item.hive_bees().is_none() {
             return;
         }
@@ -128,11 +160,18 @@ impl Life {
     /// Restore custody after the survival action, before Creative could
     /// replace a spent payload with its original hand snapshot.
     pub(in crate::life) fn retired_home(&self, item: Stack) -> bool {
-        ticket(item).is_some_and(|id| !self.apiary.packed.contains_key(&id))
+        !self.shulkers.accepts(item)
+            || ticket(item).is_some_and(|id| !self.apiary.packed.contains_key(&id))
     }
 
     /// Creative replacement and a despawn are genuine deletions.
     pub(in crate::life) fn discard_home(&mut self, item: Stack) {
+        if let Some(contents) = self.shulkers.take(item) {
+            for stack in contents.into_iter().flatten() {
+                self.apiary.discard(stack);
+                self.library.discard(stack);
+            }
+        }
         self.apiary.discard(item);
         self.library.discard(item);
     }
@@ -155,6 +194,7 @@ impl Life {
             .flatten()
             .flatten()
             .copied()
+            .chain(self.shulkers.packed.values().flatten().flatten().copied())
             .chain(self.hoppers.stacks())
             .chain(self.earthen.stacks())
             .chain(self.environment.detached.iter().map(|&(_, item)| item));
@@ -172,12 +212,14 @@ impl Life {
         layers: impl IntoIterator<Item = (Dimension, &'a Self)>,
         players: impl IntoIterator<Item = &'a Explorer>,
     ) -> bool {
+        let mut boxes = crate::life::shulkers::Audit::default();
         let mut issued = BTreeMap::new();
         let mut holders = BTreeSet::new();
         let mut expected = BTreeMap::new();
         for (dimension, life) in layers {
             let apiary = &life.apiary;
-            if apiary.issued > MAX_ISSUED
+            if !boxes.layer(dimension, life)
+                || apiary.issued > MAX_ISSUED
                 || !life
                     .environment
                     .grown_nests
@@ -216,10 +258,9 @@ impl Life {
                     return false;
                 }
             }
-            if !life
-                .physical_stacks()
-                .all(|s| custody(&mut holders, &expected, dimension, s))
-            {
+            if !life.physical_stacks().all(|s| {
+                boxes.holder(dimension, s) && custody(&mut holders, &expected, dimension, s)
+            }) {
                 return false;
             }
         }
@@ -231,13 +272,14 @@ impl Life {
             return false;
         }
         for actor in players {
-            if !possessions(actor)
-                .all(|s| custody(&mut holders, &expected, actor.journey.dimension, s))
-            {
+            if !possessions(actor).all(|s| {
+                boxes.holder(actor.journey.dimension, s)
+                    && custody(&mut holders, &expected, actor.journey.dimension, s)
+            }) {
                 return false;
             }
         }
-        expected.len() == holders.len()
+        boxes.complete() && expected.len() == holders.len()
     }
 }
 

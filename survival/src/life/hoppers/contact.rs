@@ -138,7 +138,7 @@ impl Contact {
     pub(super) fn finish(self, life: &mut Life) {
         if !self.drops.is_empty() || !self.loose.is_empty() {
             life.entities
-                .retain(|e| e.health != 0 || !matches!(e.body, Body::Drop(_)));
+                .retain(|e| e.health != 0 || !matches!(e.body, Body::Drop(s) if s.count == 0));
         }
     }
 }
@@ -196,6 +196,9 @@ impl Life {
             return false;
         }
         if left == 0 {
+            // Only retire items actually taken by a hopper. Other dead
+            // drops can still own a box that must spill after a blast.
+            e.body = Body::Drop(Stack { count: 0, ..stack });
             e.health = 0;
             self.pickups.remove(id);
             self.hoppers.visits.remove(&id);

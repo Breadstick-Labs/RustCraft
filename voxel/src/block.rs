@@ -3091,6 +3091,40 @@ with_boards! {{
         DesertWellSand3Up, DesertWellSand3Down, DesertWellSand3North,
         DesertWellSand3East, DesertWellSand3South, DesertWellSand3West
     ];
+    ShulkerBox = 4337 => [],
+    WhiteShulkerBox = 4338 => [],
+    OrangeShulkerBox = 4339 => [],
+    MagentaShulkerBox = 4340 => [],
+    LightBlueShulkerBox = 4341 => [],
+    YellowShulkerBox = 4342 => [],
+    LimeShulkerBox = 4343 => [],
+    PinkShulkerBox = 4344 => [],
+    GrayShulkerBox = 4345 => [],
+    LightGrayShulkerBox = 4346 => [],
+    CyanShulkerBox = 4347 => [],
+    PurpleShulkerBox = 4348 => [],
+    BlueShulkerBox = 4349 => [],
+    BrownShulkerBox = 4350 => [],
+    GreenShulkerBox = 4351 => [],
+    RedShulkerBox = 4352 => [],
+    BlackShulkerBox = 4353 => [];
+    ShulkerBoxDown = ShulkerBox => [ShulkerBoxNorth, ShulkerBoxEast, ShulkerBoxSouth, ShulkerBoxWest],
+    WhiteShulkerBoxDown = WhiteShulkerBox => [WhiteShulkerBoxNorth, WhiteShulkerBoxEast, WhiteShulkerBoxSouth, WhiteShulkerBoxWest],
+    OrangeShulkerBoxDown = OrangeShulkerBox => [OrangeShulkerBoxNorth, OrangeShulkerBoxEast, OrangeShulkerBoxSouth, OrangeShulkerBoxWest],
+    MagentaShulkerBoxDown = MagentaShulkerBox => [MagentaShulkerBoxNorth, MagentaShulkerBoxEast, MagentaShulkerBoxSouth, MagentaShulkerBoxWest],
+    LightBlueShulkerBoxDown = LightBlueShulkerBox => [LightBlueShulkerBoxNorth, LightBlueShulkerBoxEast, LightBlueShulkerBoxSouth, LightBlueShulkerBoxWest],
+    YellowShulkerBoxDown = YellowShulkerBox => [YellowShulkerBoxNorth, YellowShulkerBoxEast, YellowShulkerBoxSouth, YellowShulkerBoxWest],
+    LimeShulkerBoxDown = LimeShulkerBox => [LimeShulkerBoxNorth, LimeShulkerBoxEast, LimeShulkerBoxSouth, LimeShulkerBoxWest],
+    PinkShulkerBoxDown = PinkShulkerBox => [PinkShulkerBoxNorth, PinkShulkerBoxEast, PinkShulkerBoxSouth, PinkShulkerBoxWest],
+    GrayShulkerBoxDown = GrayShulkerBox => [GrayShulkerBoxNorth, GrayShulkerBoxEast, GrayShulkerBoxSouth, GrayShulkerBoxWest],
+    LightGrayShulkerBoxDown = LightGrayShulkerBox => [LightGrayShulkerBoxNorth, LightGrayShulkerBoxEast, LightGrayShulkerBoxSouth, LightGrayShulkerBoxWest],
+    CyanShulkerBoxDown = CyanShulkerBox => [CyanShulkerBoxNorth, CyanShulkerBoxEast, CyanShulkerBoxSouth, CyanShulkerBoxWest],
+    PurpleShulkerBoxDown = PurpleShulkerBox => [PurpleShulkerBoxNorth, PurpleShulkerBoxEast, PurpleShulkerBoxSouth, PurpleShulkerBoxWest],
+    BlueShulkerBoxDown = BlueShulkerBox => [BlueShulkerBoxNorth, BlueShulkerBoxEast, BlueShulkerBoxSouth, BlueShulkerBoxWest],
+    BrownShulkerBoxDown = BrownShulkerBox => [BrownShulkerBoxNorth, BrownShulkerBoxEast, BrownShulkerBoxSouth, BrownShulkerBoxWest],
+    GreenShulkerBoxDown = GreenShulkerBox => [GreenShulkerBoxNorth, GreenShulkerBoxEast, GreenShulkerBoxSouth, GreenShulkerBoxWest],
+    RedShulkerBoxDown = RedShulkerBox => [RedShulkerBoxNorth, RedShulkerBoxEast, RedShulkerBoxSouth, RedShulkerBoxWest],
+    BlackShulkerBoxDown = BlackShulkerBox => [BlackShulkerBoxNorth, BlackShulkerBoxEast, BlackShulkerBoxSouth, BlackShulkerBoxWest];
 }
 
 mod village;
@@ -3110,6 +3144,7 @@ mod coral;
 mod relic;
 mod sculk;
 mod sensors;
+mod shulker;
 mod wild_growth;
 mod workshop;
 pub use coral::{Coral, CoralForm};
@@ -3477,6 +3512,14 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        if matches!(id, 4337..=4353) {
+            // Zero denotes an empty box. A filled one carries a server-issued
+            // serial plus two dimension bits, exact even through JSON numbers.
+            if metadata != 0 && (!(4..1 << 53).contains(&metadata) || metadata & 3 == 3) {
+                return None;
+            }
+            return Self::from_launch_id(id);
+        }
         if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274 | 4280 | 4283)
             || (matches!(id, 4294 | 4295 | 4317..=4319) && metadata != 0)
         {

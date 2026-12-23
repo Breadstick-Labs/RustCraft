@@ -408,6 +408,40 @@ fn invalid_books_legacy_actions_and_cross_dimension_ownership() {
 }
 
 #[test]
+fn an_authored_book_moves_with_a_packed_ender_chest_box_and_expires_with_it() {
+    let (mut l, mut w, mut a) = setup(Block::ShulkerBox);
+    a.pack.items.belt[0] = Some(book(0));
+    l.act(&mut w, &mut a, AIM, false, Some(write(0, 0, 0, 'X')));
+    let authored = a.pack.items.belt[0].take().unwrap();
+    assert_ne!(authored.meta, 0);
+    a.ender[3] = Some(authored);
+    assert!(Life::valid_books([(Dimension::Overworld, &l)], [&a]));
+    l.environment.chests.entry(P).or_insert([None; 27])[8] = a.ender[3].take();
+    assert!(l.change(&mut w, P, Block::Air));
+    let packed = l
+        .entities
+        .iter()
+        .find_map(|e| match e.body {
+            Body::Drop(s) if s.is_shulker_box() => Some(s),
+            _ => None,
+        })
+        .unwrap();
+    l.entities.clear();
+    a.ender[3] = Some(packed);
+    let mut n = Life::default();
+    n.bring_homes(l.take_homes(&a));
+    a.journey.dimension = Dimension::Nether;
+    let layers = [(Dimension::Overworld, &l), (Dimension::Nether, &n)];
+    assert!(Life::valid_books(layers, [&a]));
+    assert!(Life::valid_apiaries(layers, [&a]));
+    n.discard_home(a.ender[3].take().unwrap());
+    assert!(Life::valid_books(
+        [(Dimension::Overworld, &l), (Dimension::Nether, &n)],
+        [&a]
+    ));
+}
+
+#[test]
 fn blank_lecterns_and_malformed_books_do_not_bypass_page_limits() {
     let (mut l, mut w, mut a) = setup(Block::Lectern);
     a.pack.items.belt[0] = Some(book(0));

@@ -203,6 +203,7 @@ impl Machines {
         b.is_fluid()
             || b.is_fire()
             || b.launch_id() == 4288
+            || b.is_shulker_box()
             || b.is_straw_bed()
             || b.is_meadow()
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255)
