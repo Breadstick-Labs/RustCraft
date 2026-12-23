@@ -143,7 +143,7 @@ impl Life {
             kind: held.meta as u8,
             mount,
             rotation,
-            wet: site == Block::Water,
+            wet: site.is_water_source(),
         };
         let Some(mut block) = board.block() else {
             return out;

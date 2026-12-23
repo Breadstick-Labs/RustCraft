@@ -14,7 +14,7 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (560, 0) => 4,                          // nether quartz
         (162 | 163, 4) | (167, 0 | 5 | 6) | (174, 2 | 7) => 2,
         (371 | 606, 0) => 2, // gold and copper nuggets reclaimed from horse armor
-        (263, 1) => 3,       // charcoal
+        (263, 1) | (19, 0) => 3, // charcoal, dry sponge
         (351, 4) => 4,       // lapis
         (336, 0) => 6,       // brick
         (172 | 320 | 350 | 364 | 366 | crate::fish::COOKED_SALMON, 0) => 7, // terracotta, food

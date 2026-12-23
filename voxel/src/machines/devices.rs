@@ -160,13 +160,14 @@ impl Machines {
 
     fn displaced(b: Block) -> bool {
         b.is_fluid()
+            || b.is_fire()
             || b.is_straw_bed()
             || b.is_meadow()
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
-                6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
+                6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 65 | 69 | 70 | 72
                 | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250)
     }
 
@@ -313,7 +314,7 @@ impl Machines {
             let sealed = displaced.is_some_and(|(at, block)| {
                 !block.is_fluid()
                     && block.coral().is_none()
-                    && !matches!(block, Block::Fire | Block::Vines)
+                    && !matches!(block, Block::Fire | Block::SoulFire | Block::Vines)
                     && Self::drop_outlet(w, at, d).is_none()
             });
             if sealed || !push(w, Stroke::extension(head, d, n)) {

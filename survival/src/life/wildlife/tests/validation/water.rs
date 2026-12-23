@@ -232,3 +232,28 @@ fn two_chicks_share_a_basin_without_spending_the_same_measure_twice() {
         }
     }
 }
+
+#[test]
+fn currents_move_swimmers_and_magma_heats_only_vulnerable_feet() {
+    use Block::*;
+    let (base, mut w) = arena();
+    for (kind, floor, body, expected) in [
+        (Cow, MagmaBlock, Air, 9),
+        (MagmaCube, MagmaBlock, Air, 10),
+        (Cow, SoulSoil, SoulFire, 8),
+        (Cow, SoulSand, BubbleColumn, 10),
+    ] {
+        let mut life = base.clone();
+        life.time = 9;
+        w.set(0, Y - 1, 0, floor);
+        w.set(0, Y, 0, body);
+        life.entity(point(0, 0), Body::Creature(kind), 10);
+        let id = life.next_id;
+        life.tick(&mut w, &[point(5, 0)]);
+        assert_eq!(mob(&life, id).health, expected, "{kind:?} {body:?}");
+        assert_eq!(life.burning.contains_key(&id), body == SoulFire);
+        if body == BubbleColumn {
+            assert!(mob(&life, id).at[1] > Y as f32);
+        }
+    }
+}

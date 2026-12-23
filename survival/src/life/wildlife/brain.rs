@@ -279,7 +279,7 @@ impl Brain {
         }
         if s.now.is_multiple_of(20) {
             match self.kind {
-                Squid if !terrain::water(at(w, cell(e.at))) => {
+                Squid if !terrain::breathable_water(at(w, cell(e.at))) => {
                     e.health = e.health.saturating_sub(1);
                 }
                 SnowGolem if !hot(w, e.at) && !terrain::water(at(w, cell(e.at))) => {

@@ -46,10 +46,11 @@ fn resistance(block: Block) -> f32 {
         return 3.;
     }
     match block.water_material().launch_id() {
-        4154..=4158 | 4171 => return 0.5,
-        4159..=4162 => return 0.6,
+        4154..=4158 | 4171 | 4230 | 4231 => return 0.5,
+        4159..=4162 | 4232 => return 0.6,
         4172 => return 2.8,
         4178 => return 0.25,
+        4233 => return 0.,
         _ => {}
     }
     if let Some(source) = block.wall_source()
@@ -678,8 +679,8 @@ fn volcanic_masonry_resists_blasts_in_all_finishes_and_poses() {
 fn frost_profiles_preserve_resistance_until_waterlogged() {
     for &b in Block::ALL {
         let expected = match b.launch_id() {
-            4154..=4158 | 4171 => 0.5,
-            4159..=4162 => 0.6,
+            4154..=4158 | 4171 | 4230 | 4231 => 0.5,
+            4159..=4162 | 4232 => 0.6,
             4172 => 2.8,
             4178 => 0.25,
             _ => continue,

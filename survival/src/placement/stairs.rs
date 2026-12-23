@@ -34,7 +34,7 @@ pub(crate) fn stair_edit(
     let side = at[1] - hit[1];
     let upper = side < 0 || (side == 0 && height > 0.5);
     let stair = material.facing(direction).stair()?;
-    let placed = stair.block(stair.facing, upper, old == Block::Water);
+    let placed = stair.block(stair.facing, upper, old.is_water_source());
     let (growth, mask) = shape::WallGrowth::project_with_stair_mask(at, placed, read);
     Some(StairEdit {
         at,

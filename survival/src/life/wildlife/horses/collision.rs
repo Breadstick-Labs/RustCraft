@@ -139,7 +139,7 @@ pub(in crate::life) fn exit(world: &mut World, at: Point, yaw: f32) -> Option<Po
         if [-0.01, 0., 1.].into_iter().any(|h| {
             matches!(
                 block(world, h),
-                Block::Fire | Block::Cactus | Block::Lava | Block::FlowingLava
+                Block::Fire | Block::SoulFire | Block::Cactus | Block::Lava | Block::FlowingLava
             )
         }) {
             continue;

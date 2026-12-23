@@ -19,7 +19,7 @@ use release::Spray;
 
 // A splash or wind burst puts out flames without leaving a water source.
 fn extinguished(block: Block) -> Option<Block> {
-    if block == Block::Fire {
+    if block.is_fire() {
         return Some(Block::Air);
     }
     if let Some((id, true)) = block.cake_candle() {

@@ -327,3 +327,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4227,Tinted Glass,tinted_glass,tinted_glass,64,0,0
 4228,Verdant Froglight,verdant_froglight,verdant_froglight,64,0,0
 655,Amethyst Shard,,amethyst_shard,64,0,0
+4230,Magma Block,magma_block,magma_block,64,0,0
+4231,Soul Soil,soul_soil,soul_soil,64,0,0
+4232,Wet Sponge,wet_sponge,wet_sponge,64,0,0

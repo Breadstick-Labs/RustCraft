@@ -2380,6 +2380,12 @@ with_boards! {{
     OchreFroglightX = OchreFroglight => [OchreFroglightZ],
     PearlescentFroglightX = PearlescentFroglight => [PearlescentFroglightZ],
     VerdantFroglightX = VerdantFroglight => [VerdantFroglightZ];
+    BubbleColumn = 4229 => [],
+    MagmaBlock = 4230 => [],
+    SoulSoil = 4231 => [],
+    WetSponge = 4232 => [],
+    SoulFire = 4233 => [];
+    BubbleColumnDown = BubbleColumn => [];
 }
 
 mod activator;
@@ -2695,7 +2701,7 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
-        if id == Self::PowderSnow.launch_id() {
+        if matches!(id, 4178 | 4229 | 4233) {
             return None;
         }
         if matches!(id, 236 | 237) {
@@ -2992,7 +2998,11 @@ impl Block {
             || matches!(self.crop_age(), Some(0..=6))
     }
     pub const fn is_fluid(self) -> bool {
-        matches!(self.launch_id(), 8..=11)
+        matches!(self.launch_id(), 8..=11 | 4229)
+    }
+
+    pub const fn is_fire(self) -> bool {
+        matches!(self, Self::Fire | Self::SoulFire)
     }
     pub const fn is_hay_bale(self) -> bool {
         matches!(self, Self::HayBlock | Self::HayBlockX | Self::HayBlockZ)
@@ -3024,6 +3034,7 @@ impl Block {
                 self,
                 Self::Air
                     | Self::Fire
+                    | Self::SoulFire
                     | Self::GrassTuft
                     | Self::Fern
                     | Self::TallGrass
@@ -3084,6 +3095,8 @@ impl Block {
             Self::FireflyBush => 2,
             Self::CryingObsidian => 10,
             b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
+            Self::MagmaBlock => 3,
+            Self::SoulFire => 10,
             b if matches!(b.launch_id(), 4174 | 4179..=4186) => 15,
             b if matches!(b.launch_id(), 4175 | 4176) => 10,
             b if b.launch_id() == 4177 => 14,

@@ -175,7 +175,11 @@ impl Stroke {
                     return false;
                 }
                 let b = self.projected(w, q);
-                !b.is_solid() && !matches!(b, Block::Fire | Block::Lava | Block::FlowingLava)
+                !b.is_solid()
+                    && !matches!(
+                        b,
+                        Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
+                    )
             })
     }
 
@@ -339,7 +343,10 @@ impl Machines {
                 w.contains_y(q[1]) && {
                     let block = read(w, q);
                     !block.is_solid()
-                        && !matches!(block, Block::Fire | Block::Lava | Block::FlowingLava)
+                        && !matches!(
+                            block,
+                            Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
+                        )
                 }
             })
     }

@@ -23,7 +23,7 @@ pub(crate) fn wall_edit(w: &mut World, material: Block, at: Cell) -> Option<Wall
     if !replaceable(old) {
         return None;
     }
-    let placed = material.with_waterlogged(old == Block::Water);
+    let placed = material.with_waterlogged(old.is_water_source());
     let mut read = |[x, y, z]: Cell| w.get(x, y, z);
     Some(WallEdit {
         placed,

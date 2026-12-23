@@ -17,7 +17,7 @@ fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
 /// Only fragile blocks can be harvested by a flood. Signs, doors, reeds,
 /// rails, ladders and permanent structures still hold back a stream.
 pub(crate) fn washable(b: Block) -> bool {
-    matches!(b, Block::BambooShoot | Block::PowderSnow)
+    matches!(b, Block::BambooShoot | Block::PowderSnow | Block::SoulFire)
         || b.is_straw_bed()
         || b.is_meadow()
         || b.is_flower_pot()
@@ -37,7 +37,7 @@ pub(super) fn blocks_incoming_water(b: Block) -> bool {
 /// Unlike plates, a mounted button yields to either liquid. Other
 /// water-sensitive parts retain their own lava placement rules.
 pub(crate) fn admits_lava(b: Block) -> bool {
-    matches!(b, Block::Air | Block::PowderSnow)
+    matches!(b, Block::Air | Block::PowderSnow | Block::SoulFire)
         || b.is_straw_bed()
         || b.is_meadow()
         || matches!(b.circuit_id(), 77 | 247 | 248)
@@ -319,7 +319,17 @@ impl Environment {
             // Lava entering from overhead hardens the receiving water cell.
             return Some((Block::Stone, None));
         }
-        if block == source {
+        if source == Block::Lava
+            && block.is_fluid()
+            && get(w, down) == Block::SoulSoil
+            && SIDES
+                .into_iter()
+                .chain([[0, 1, 0]])
+                .any(|d| get(w, add(p, d)) == Block::BlueIce)
+        {
+            return Some((Block::Basalt, None));
+        }
+        if block.water_material() == source {
             return None;
         }
         let level = if above == source || flowing(above) {
@@ -377,7 +387,7 @@ impl Environment {
             }
             if nsource >= 2
                 && source == Block::Water
-                && (get(w, down).is_solid() || get(w, down) == Block::Water)
+                && (get(w, down).is_solid() || get(w, down).is_water_source())
             {
                 return Some((Block::Water, None));
             }

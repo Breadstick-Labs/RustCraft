@@ -61,7 +61,11 @@ impl Furnace {
         }
         self.cook_ticks += 1;
         if self.cook_ticks == 200 {
-            take_one(&mut self.input);
+            if take_one(&mut self.input).is_some_and(|s| s.id == 4232)
+                && self.fuel == Some(Stack::one(325))
+            {
+                self.fuel = Some(Stack::one(326));
+            }
             match &mut self.output {
                 Some(s) => s.count += product.count,
                 slot => *slot = Some(product),

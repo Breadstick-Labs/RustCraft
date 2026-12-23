@@ -96,7 +96,7 @@ impl Life {
             652 if matches!(old, Block::Air | Block::SnowLayer) => (Block::PowderSnow, 325),
             652 if old.is_water() => return Some(325),
             325 if old.is_waterlogged() => (old.with_waterlogged(false), 326),
-            325 if old == Block::Water => (Block::Air, 326),
+            325 if old.is_water_source() => (Block::Air, 326),
             325 if old == Block::Lava => (Block::Air, 327),
             326 if old == Block::Air
                 || old.is_fluid()

@@ -64,7 +64,7 @@ impl Life {
             return None;
         }
         if let Some(owner) = harvester
-            && w.get(p[0], p[1] - 1, p[2]) != Block::Fire
+            && !w.get(p[0], p[1] - 1, p[2]).is_fire()
         {
             let residents = std::mem::take(&mut self.apiary.homes.get_mut(&p).unwrap().residents);
             self.evacuate(p, residents);

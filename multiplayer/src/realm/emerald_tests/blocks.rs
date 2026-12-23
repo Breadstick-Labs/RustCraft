@@ -46,6 +46,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 34
             + 26
             + 12
+            + 6
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -119,6 +120,16 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                 }
                 if matches!(b.launch_id(), 4223 | 4226) {
                     assert_eq!(shown, Block::Obsidian);
+                }
+                if let Some(expected) = match b.launch_id() {
+                    4229 => Some(Block::Water),
+                    4230 => Some(Block::Netherrack),
+                    4231 => Some(Block::Dirt),
+                    4232 => Some(Block::Sponge),
+                    4233 => Some(Block::Fire),
+                    _ => None,
+                } {
+                    assert_eq!(shown, expected);
                 }
                 if b == Block::TintedGlass {
                     assert_eq!(shown, Block::Glass);

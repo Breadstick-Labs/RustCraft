@@ -6,6 +6,11 @@ pub(super) fn above(mut p: Point, height: f32) -> Point {
     p
 }
 
+/// Aquatic residents swim through currents but cannot breathe there.
+pub(super) fn breathable_water(block: Block) -> bool {
+    block.is_water() && !block.is_bubble_column()
+}
+
 pub(super) fn water(block: Block) -> bool {
     block.is_water()
 }
@@ -75,7 +80,10 @@ impl Mob {
     fn unsafe_cell(self, b: Block) -> bool {
         b == Block::Cactus
             || (!self.kind.fireproof()
-                && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
+                && matches!(
+                    b,
+                    Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
+                ))
     }
 
     pub(super) fn eye_height(self) -> f32 {
@@ -353,6 +361,7 @@ pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Poin
                     || matches!(
                         b,
                         Block::Fire
+                            | Block::SoulFire
                             | Block::NetherPortal
                             | Block::EndPortal
                             | Block::Cobweb

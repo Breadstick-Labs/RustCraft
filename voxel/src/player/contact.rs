@@ -44,6 +44,7 @@ pub struct Contact {
     pub powder_snow: Option<[i32; 3]>,
     pub lava: bool,
     pub fire: bool,
+    pub soul_fire: bool,
     pub wither_rose: bool,
     pub climbing: bool,
     pub web: bool,
@@ -188,7 +189,10 @@ pub fn body_contact(
                         }
                     }
                     10 | 11 => result.lava = true,
-                    51 => result.fire = true,
+                    _ if b.is_fire() => {
+                        result.fire = true;
+                        result.soul_fire |= b == Block::SoulFire;
+                    }
                     250 if b == Block::WitherRose => result.wither_rose = true,
                     30 => result.web = true,
                     65 | 106 | 158 | 199

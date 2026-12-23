@@ -258,7 +258,8 @@ impl Life {
         }
         // Shears spend one use even on an instant cut, except to put out fire.
         if wear > 0
-            && (rate.required > 0 || profile.kind == crate::EquipmentKind::Shears && block != 51)
+            && (rate.required > 0
+                || profile.kind == crate::EquipmentKind::Shears && !mined_block.is_fire())
         {
             spend_tool_points(&mut actor.pack.items.belt[aim.slot], wear, self.time);
         }

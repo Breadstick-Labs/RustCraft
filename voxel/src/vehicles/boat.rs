@@ -55,6 +55,7 @@ pub(super) fn room(w: &mut World, at: Point, moving: bool) -> Option<Vec<Cell>> 
                 match block {
                     Block::Air | Block::SnowLayer => continue,
                     Block::Fire
+                    | Block::SoulFire
                     | Block::Lava
                     | Block::FlowingLava
                     | Block::NetherPortal

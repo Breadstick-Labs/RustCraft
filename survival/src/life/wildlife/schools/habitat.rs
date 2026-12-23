@@ -27,10 +27,10 @@ fn habitat(w: &World, x: i32, z: i32, roll: u64) -> Option<Creature> {
 
 fn column(w: &mut World, [x, y, z]: Cell) -> bool {
     (50..=63).contains(&y)
-        && w.get(x, y + 1, z).is_water()
+        && terrain::breathable_water(w.get(x, y + 1, z))
         && [y, y - 1].into_iter().all(|h| {
             let b = w.get(x, h, z);
-            b.is_water() || b.is_waterlogged()
+            terrain::breathable_water(b) || b.is_waterlogged()
         })
 }
 

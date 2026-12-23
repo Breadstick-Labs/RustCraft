@@ -131,6 +131,7 @@ impl Navigation {
             }
         }
         let stride = (plan.speed * speed).min(0.25);
+        let current = at(w, cell(e.at));
         if me.kind.fish()
             || matches!(
                 me.kind,
@@ -138,6 +139,19 @@ impl Navigation {
             )
         {
             e.at = drift(w, me, plan, stride);
+            if current.is_bubble_column() {
+                let next = above(
+                    e.at,
+                    if current == Block::BubbleColumn {
+                        0.32
+                    } else {
+                        -0.22
+                    },
+                );
+                if fits(w, me, next) {
+                    e.at = next;
+                }
+            }
             return;
         }
         let traction = rustcraft_voxel::player::honey_factor(w, e.at);
@@ -161,7 +175,22 @@ impl Navigation {
             self.vertical = traction * if fiery { 0.32 } else { 0.24 };
             self.jump_at = s.now + if fiery { 28 } else { 20 } + s.draw(w) % 10;
         }
-        if self.vertical > 0. {
+        if current.is_bubble_column() {
+            let step = if current == Block::BubbleColumn {
+                0.32
+            } else {
+                -0.22
+            };
+            let next = above(e.at, step);
+            if fits(w, me, next) {
+                e.at = next;
+            } else if step < 0.
+                && let Some(floor) = ground
+            {
+                e.at[1] = floor;
+            }
+            self.vertical = 0.;
+        } else if self.vertical > 0. {
             let up = above(e.at, self.vertical);
             if fits(w, me, up) {
                 e.at = up;
@@ -215,7 +244,7 @@ impl Navigation {
         }
         let feet = e.at;
         let afloat = water(at(w, cell(feet)));
-        if afloat {
+        if afloat && !current.is_bubble_column() {
             let up = above(e.at, 0.32);
             if fits(w, me, up) {
                 e.at = up;

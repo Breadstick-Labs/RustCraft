@@ -101,13 +101,19 @@ impl Swimmer {
                 e.fleece &= !INK;
             }
         }
-        if terrain::water(at(w, cell(e.at))) {
+        let fluid = at(w, cell(e.at));
+        if terrain::breathable_water(fluid) {
             self.dry = 0;
             self.fall = 0.;
         } else {
             self.dry = self.dry.saturating_add(1);
             if self.dry >= AIR {
                 e.health = 0;
+                return;
+            }
+            if fluid.is_bubble_column() {
+                self.fall = 0.;
+                self.health = e.health;
                 return;
             }
             // Stranded animals cannot walk. Falling and landing are

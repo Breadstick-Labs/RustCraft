@@ -37,7 +37,7 @@ fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
         (0..2).all(|x| {
             matches!(
                 at(world, shift(origin, z_axis, x, y)),
-                Block::Air | Block::Fire | Block::NetherPortal
+                Block::Air | Block::Fire | Block::SoulFire | Block::NetherPortal
             )
         })
     })

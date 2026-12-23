@@ -210,11 +210,17 @@ impl Motions {
             for axis in 0..3 {
                 v[axis] += flow[axis] * 0.014;
             }
-            if flow == [0.; 3] {
+            if water.bubbles {
+                v[1] = if flow[1] > 0. {
+                    (v[1] + 0.12).min(0.55)
+                } else {
+                    (v[1] - 0.05).max(-0.245)
+                };
+            } else if flow == [0.; 3] {
                 let at = item.at;
                 let [x, y, z] = at.map(|c| c.floor() as i32);
                 let above = w.get(x, y + 1, z);
-                if above == Block::Water {
+                if above.is_water_source() {
                     // A full source overhead keeps the waterline well above
                     // the rest band, so deep still water always lifts.
                     v[1] += BUOY_LIFT;
@@ -685,6 +691,19 @@ mod tests {
         for _ in 0..ticks {
             drop.age += 1;
             life.pickups.advance(w, drop);
+        }
+    }
+
+    #[test]
+    fn currents_move_dropped_items_in_the_direction_of_the_column() {
+        for (column, sign) in [(Block::BubbleColumn, 1.), (Block::BubbleColumnDown, -1.)] {
+            let (mut w, mut life) = pool();
+            for y in 110..=114 {
+                w.set(15, y, 0, column);
+            }
+            life.drop_stack([15.5, 112., 0.5], Stack::one(4));
+            advance_ticks(&mut life, &mut w, 0, 5);
+            assert!((life.entities[0].at[1] - 112.) * sign > 0.25);
         }
     }
 

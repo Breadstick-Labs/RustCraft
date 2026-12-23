@@ -1005,3 +1005,7 @@ RSN006,shaped,3,3,4220:0:4,Resin Brick Stairs,4222:0:1 | - | - / 4222:0:1 | 4222
 RSN007,shaped,3,2,4221:0:6,Resin Brick Wall,4222:0:1 | 4222:0:1 | 4222:0:1 / 4222:0:1 | 4222:0:1 | 4222:0:1,Resin Bricks | Resin Bricks | Resin Bricks / Resin Bricks | Resin Bricks | Resin Bricks
 RSN008,shaped,1,2,4217:0:1,Chiseled Resin Bricks,4219:0:1 / 4219:0:1,Resin Brick Slab / Resin Brick Slab
 TINT001,shaped,3,3,4227:0:2,Tinted Glass,- | 655:0:1 | - / 655:0:1 | 20:0:1 | 655:0:1 / - | 655:0:1 | -,- | Amethyst Shard | - / Amethyst Shard | Glass | Amethyst Shard / - | Amethyst Shard | -
+CURRENT001,shaped,2,2,4230:0:1,Magma Block,378:0:1 | 378:0:1 / 378:0:1 | 378:0:1,Magma Cream | Magma Cream / Magma Cream | Magma Cream
+CURRENT002,shaped,1,3,4176:0:4,Soul Torch,263:0:1 / 280:0:1 / 4231:0:1,Coal / Stick / Soul Soil
+CURRENT003,shaped,1,3,4176:0:4,Soul Torch,263:1:1 / 280:0:1 / 4231:0:1,Charcoal / Stick / Soul Soil
+CURRENT004,furnace,,,19:0:1,Sponge,4232:0:1,Wet Sponge

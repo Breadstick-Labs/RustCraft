@@ -27,7 +27,7 @@ fn tool(id: u16) -> u16 {
         | 4195
         | 4197
         | 4198 => 359,
-        19 | 186..=189 | 4098 | 4099 => 293,
+        19 | 186..=189 | 4098 | 4099 | 4232 => 293,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 | 182..=185 => 277,
         5
         | 17
@@ -60,7 +60,7 @@ fn tool(id: u16) -> u16 {
         | 236
         | 237 => 279,
         203 => 276,
-        155 | 156 | 4159..=4162 => 277,
+        155 | 156 | 4159..=4162 | 4231 => 277,
         _ => 278,
     }
 }
@@ -107,7 +107,7 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
         let pick = placement::pick(b);
         assert_eq!(
             pick.is_none(),
-            matches!(id, 0 | 8..=11 | 34 | 36 | 51 | 90 | 119),
+            matches!(id, 0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233),
             "{b:?}"
         );
         assert!(pick.is_none_or(Stack::valid), "{b:?}");
@@ -206,7 +206,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
         let id = b.launch_id();
         let held = tool(id);
         let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
-        let protected = b.is_hall_fixture() || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120);
+        let protected =
+            b.is_hall_fixture() || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229);
         assert_eq!(ticks.is_none(), protected, "{b:?}");
         let mut observations =
             json!({"material":id,"name":format!("{b:?}"),"tool":held,"ticks":ticks,"drops":drops});
@@ -321,7 +322,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Stone);
                     assert_eq!(silk, drops, "{b:?} with Silk Touch");
                 }
-                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 | 4171 | 4172 | 4178 | 4226 => {
+                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 | 4171 | 4172 | 4178 | 4226
+                | 4233 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
                 13 => assert!(matches!(

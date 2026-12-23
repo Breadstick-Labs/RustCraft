@@ -700,6 +700,27 @@ impl Life {
                         }
                     }
                 }
+                let mut soul_fire = false;
+                if simulated && !mob.kind.fireproof() && !self.alchemy.fireproof(e.id) {
+                    let [x, y, z] = cell(e.at);
+                    soul_fire = at(w, [x, y, z]) == Block::SoulFire;
+                    if soul_fire {
+                        let end = self.burning.entry(e.id).or_default();
+                        *end = (*end).max(now + 160);
+                    }
+                    if now.is_multiple_of(10)
+                        && (soul_fire
+                            || (e.at[1] - y as f32 <= 3. / 16.
+                                && at(w, [x, y - 1, z]) == Block::MagmaBlock))
+                    {
+                        e.health = e
+                            .health
+                            .saturating_sub(self.alchemy.damage(e, 1 + u8::from(soul_fire)));
+                        if e.health == 0 {
+                            continue;
+                        }
+                    }
+                }
                 // Sun renews the same eight-second fire as other ignition
                 // sources. Shade stops renewal. Quenching and damage below
                 // run exactly once, even with overlapping sources of fire.
@@ -723,7 +744,8 @@ impl Life {
                 if !self.burning.is_empty() && self.burning.contains_key(&e.id) {
                     if mob.quench(w, &mut self.environment, now, simulated) {
                         self.burning.remove(&e.id);
-                    } else if now.is_multiple_of(20) && !self.alchemy.fireproof(e.id) {
+                    } else if !soul_fire && now.is_multiple_of(20) && !self.alchemy.fireproof(e.id)
+                    {
                         e.health -= self.alchemy.damage(e, 1);
                         if e.health == 0 {
                             continue;

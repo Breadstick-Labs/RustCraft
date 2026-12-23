@@ -37,7 +37,7 @@ impl Block {
     /// Only liquid consumers use this projection. Selection, support,
     /// collision and mining still see the solid geometry at this position.
     pub const fn water_material(self) -> Self {
-        if self.is_waterlogged() {
+        if self.is_waterlogged() || self.is_bubble_column() {
             Self::Water
         } else {
             self
@@ -62,7 +62,24 @@ impl Block {
     }
 
     pub const fn is_water(self) -> bool {
-        matches!(self.launch_id(), 8 | 9)
+        matches!(self.launch_id(), 8 | 9 | 4229)
+    }
+
+    pub const fn is_bubble_column(self) -> bool {
+        matches!(self, Self::BubbleColumn | Self::BubbleColumnDown)
+    }
+
+    pub const fn is_water_source(self) -> bool {
+        matches!(self, Self::Water) || self.is_bubble_column()
+    }
+
+    /// Source water above this block carries the same current.
+    pub const fn bubbles_above(self) -> Option<Self> {
+        match self {
+            Self::MagmaBlock | Self::BubbleColumnDown => Some(Self::BubbleColumnDown),
+            Self::SoulSand | Self::BubbleColumn => Some(Self::BubbleColumn),
+            _ => None,
+        }
     }
 
     pub const fn water(level: u8) -> Self {
@@ -207,6 +224,8 @@ pub(crate) fn intersection(
 #[derive(Clone, Copy, Debug)]
 pub struct Contact {
     pub flow: [f32; 3],
+    /// Vertical bubble currents accelerate independently of flowing water.
+    pub bubbles: bool,
     /// The exact waterline at the feet, when the immersion check sampled it.
     /// Near the floor or in water reached only above the feet there is no sample.
     pub surface: Option<f32>,
@@ -307,6 +326,19 @@ impl World {
         } else {
             return None;
         };
+        let block = self.get(x, y, z);
+        if block.is_bubble_column() {
+            let vertical = if block == Block::BubbleColumn {
+                1.
+            } else {
+                -1.
+            };
+            return Some(Contact {
+                flow: [0., vertical, 0.],
+                bubbles: true,
+                surface,
+            });
+        }
         let mut flow = Vec3::ZERO;
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             let side = self.get(x + dx, y, z + dz);
@@ -333,6 +365,7 @@ impl World {
         }
         Some(Contact {
             flow: flow.normalize_or_zero().to_array(),
+            bubbles: false,
             surface,
         })
     }
@@ -478,6 +511,42 @@ mod tests {
         p.relocate([-5.5, 109.1, -0.5]);
         assert_eq!(p.target_with_bucket(&mut w, true).unwrap().cell.x, -4);
         assert_eq!(p.target(&mut w).unwrap().cell.x, -3);
+    }
+
+    #[test]
+    fn currents_move_a_player_in_both_directions_without_crossing_a_roof_or_floor() {
+        for (column, sign) in [(Block::BubbleColumn, 1.), (Block::BubbleColumnDown, -1.)] {
+            let mut w = World::with_generator(42, Generator::Tall);
+            let mut p = Player::in_world(&w);
+            let start = [1.5, -30., 1.5];
+            p.relocate(start);
+            for y in -40..=-20 {
+                w.set(
+                    1,
+                    y,
+                    1,
+                    if y == -40 || y == -20 {
+                        Block::Stone
+                    } else {
+                        column
+                    },
+                );
+            }
+            assert_eq!(w.water_current(start, 0.5), Some([0., sign, 0.]));
+            assert!(w.medium(start).is_water());
+            for _ in 0..20 {
+                p.step(&mut w, Vec2::ZERO, false, 0.05);
+            }
+            assert!(
+                (p.feet[1] - start[1]) * sign > 3.,
+                "{column:?} {:?}",
+                p.feet
+            );
+            for _ in 0..60 {
+                p.step(&mut w, Vec2::ZERO, false, 0.05);
+            }
+            assert!((-39.0..=-21.79).contains(&p.feet[1]));
+        }
     }
 
     #[test]

@@ -278,6 +278,11 @@ impl MapSheet {
                     4226 => 224,                      // Deepslate
                     4227 => WOOD_START + 13,          // Gray
                     4228 => 230,                      // Glow lichen
+                    4229 => 9,
+                    4230 => 192,
+                    4231 => 128 + 12,
+                    4232 => 208,
+                    4233 => 128 + 3,
                     242 => GardenColor::Dirt as u8,
                     243 => 144 + 8, // Light gray terracotta
                     157 => match b.variant() {

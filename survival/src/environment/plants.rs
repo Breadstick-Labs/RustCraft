@@ -93,7 +93,11 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
             garden_soil(ground)
                 || ground == Block::Mud
                 || ground.root_axis().is_some()
-                || b == Block::WitherRose && matches!(ground, Block::Netherrack | Block::SoulSand)
+                || b == Block::WitherRose
+                    && matches!(
+                        ground,
+                        Block::Netherrack | Block::SoulSand | Block::SoulSoil
+                    )
         }
         Block::Flower | Block::Rose | Block::TallGrass | Block::GrassTuft | Block::Fern => {
             garden_soil(get(w, soil))
@@ -101,7 +105,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         Block::DeadBush => {
             matches!(get(w, soil), Block::Sand | Block::RedSand) || garden_soil(get(w, soil))
         }
-        Block::LilyPad => matches!(get(w, soil), Block::Water | Block::Ice),
+        Block::LilyPad => get(w, soil).is_water_source() || get(w, soil) == Block::Ice,
         Block::Vines => {
             let ceiling = get(w, add(p, UP));
             ceiling == Block::Vines

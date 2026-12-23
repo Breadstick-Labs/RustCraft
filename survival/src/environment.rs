@@ -74,6 +74,7 @@ fn flammable(b: Block) -> bool {
             || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
 }
 
+mod currents;
 mod dripleaf;
 mod fluids;
 mod motion;
@@ -379,6 +380,8 @@ pub struct Environment {
     // Controls keep their mounting face in the machine registry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) lost_supports: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    currents: Updates,
 }
 
 // Newly created environments default to false. Old checkpoints lack this field.
@@ -445,7 +448,16 @@ impl Environment {
     }
     pub fn set(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
         let old = get(w, p);
-        let b = if old.is_water() {
+        let b = if b == Block::WetSponge && w.generator().is_nether() {
+            Block::Sponge
+        } else if b == Block::Fire
+            && matches!(
+                get(w, add(p, [0, -1, 0])),
+                Block::SoulSoil | Block::SoulSand
+            )
+        {
+            Block::SoulFire
+        } else if old.is_water() {
             b.hardened().unwrap_or(b)
         } else {
             b
@@ -504,7 +516,10 @@ impl Environment {
             }
             if (b.is_water() && washable(old))
                 || (old.is_straw_bed()
-                    && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
+                    && matches!(
+                        b,
+                        Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
+                    ))
                 || (matches!(b, Block::Lava | Block::FlowingLava)
                     && matches!(old.circuit_id(), 77 | 4177 | 4188 | 4192 | 4199))
             {
@@ -521,6 +536,20 @@ impl Environment {
             }
             self.growth.remove(&p);
             self.crops.remove(&p);
+            // A replacement cannot inherit an earlier support's deadline.
+            self.currents.cancel(p);
+            self.currents.cancel(add(p, [0, 1, 0]));
+            if b == Block::Sponge {
+                self.absorb(w, t, p);
+            } else if b.water_material().is_water() && !old.water_material().is_water() {
+                for d in ADJ {
+                    let q = add(p, d);
+                    if get(w, q) == Block::Sponge {
+                        self.absorb(w, t, q);
+                        break;
+                    }
+                }
+            }
             true
         } else {
             false
@@ -690,6 +719,7 @@ impl Environment {
             return;
         }
         self.tick_gravity(w, t, players);
+        self.tick_currents(w, t, players);
         self.tick_fluids(w, t, players);
         self.tick_corals(w, t, players);
         self.tick_field(w, t, hour, players, occupants);
@@ -814,7 +844,7 @@ impl Environment {
         let r = Self::fire_roll(w, t, p);
         let nearby = ADJ.map(|d| add(p, d));
         // A flame occupies one cell. Even a roof immediately above it shelters it.
-        if down != Block::Netherrack
+        if !matches!(down, Block::Netherrack | Block::MagmaBlock)
             && (r.is_multiple_of(10)
                 || !nearby.iter().any(|q| flammable(get(w, *q)))
                 || self.weather.precipitation_from(w, add(p, [0, 1, 0]))
@@ -873,7 +903,16 @@ impl Environment {
             self.crops.remove(&p);
         }
         let down = add(p, [0, -1, 0]);
-        if block == Block::Fire {
+        self.schedule_current(w, t, p, block);
+        if block == Block::Sponge {
+            self.absorb(w, t, p);
+        }
+        if block == Block::SoulFire {
+            if !matches!(get(w, down), Block::SoulSand | Block::SoulSoil) {
+                self.set(w, t, p, Block::Air);
+                return;
+            }
+        } else if block == Block::Fire {
             self.burn(w, t, p);
         }
         if motion::loose(block) {

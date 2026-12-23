@@ -50,7 +50,10 @@ fn every_registered_state_persists_and_has_a_consistent_pick_result() {
             Some(Command::PickBlock),
         );
         let picked = actor.pack.items.belt[0];
-        if matches!(block.launch_id(), 0 | 8..=11 | 34 | 36 | 51 | 90 | 119) {
+        if matches!(
+            block.launch_id(),
+            0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233
+        ) {
             assert!(picked.is_none(), "{block:?}");
         } else {
             assert!(picked.is_some_and(Stack::valid), "{block:?} -> {picked:?}");

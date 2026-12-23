@@ -9,7 +9,12 @@ fn exposed(world: &mut World, [x, y, z]: [f32; 3]) -> bool {
         (y.floor() as i32 - 1..=(y + HEIGHT - 0.0001).floor() as i32).any(|h| {
             matches!(
                 world.get(x.floor() as i32 + dx, h, z.floor() as i32 + dz),
-                Block::Fire | Block::Lava | Block::FlowingLava | Block::Cactus
+                Block::Fire
+                    | Block::SoulFire
+                    | Block::MagmaBlock
+                    | Block::Lava
+                    | Block::FlowingLava
+                    | Block::Cactus
             )
         })
     })

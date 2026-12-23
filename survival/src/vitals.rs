@@ -172,14 +172,21 @@ impl Vitals {
         fire: bool,
         lava: bool,
     ) {
-        self.tick_with_heat(difficulty, submerged, wet, fire, lava, |damage, _| damage);
+        self.tick_with_heat(
+            difficulty,
+            submerged,
+            wet,
+            u8::from(fire),
+            lava,
+            |damage, _| damage,
+        );
     }
     pub(crate) fn tick_with_heat(
         &mut self,
         difficulty: Difficulty,
         submerged: bool,
         wet: bool,
-        fire: bool,
+        fire: u8,
         lava: bool,
         mut reduce: impl FnMut(u8, bool) -> u8,
     ) {
@@ -200,9 +207,9 @@ impl Vitals {
         let heat = if lava {
             self.fire_ticks = 300;
             4
-        } else if fire {
+        } else if fire > 0 {
             self.fire_ticks = 160;
-            1
+            fire
         } else if wet {
             self.fire_ticks = 0;
             0
@@ -213,8 +220,8 @@ impl Vitals {
         } else {
             0
         };
-        let accepted = self.accept_hit(heat, fire || lava);
-        self.lose_health(reduce(accepted, fire || lava));
+        let accepted = self.accept_hit(heat, fire > 0 || lava);
+        self.lose_health(reduce(accepted, fire > 0 || lava));
         // A lethal contact wins even when natural recovery is due on this tick.
         if self.health == 0 {
             return;

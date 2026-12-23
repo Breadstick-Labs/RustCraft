@@ -30,7 +30,7 @@ impl Brain {
                     leader.at[1] + 0.16 * (angle + s.now as f32 * 0.04).sin(),
                     leader.at[2] + r * angle.cos(),
                 ];
-                if terrain::water(at(w, cell(dest))) && terrain::fits(w, me, dest) {
+                if terrain::breathable_water(at(w, cell(dest))) && terrain::fits(w, me, dest) {
                     return Plan::go(Goal::Swim, dest, 0.09).until(s.now + 8);
                 }
             }
@@ -52,7 +52,8 @@ impl Swimmer {
         if s.me.kind == Creature::Pufferfish {
             self.inflate(w, e, s, actions);
         }
-        if terrain::water(at(w, cell(e.at))) || at(w, cell(e.at)).is_waterlogged() {
+        let fluid = at(w, cell(e.at));
+        if terrain::breathable_water(fluid) || fluid.is_waterlogged() {
             self.dry = 0;
             return false;
         }
@@ -62,6 +63,9 @@ impl Swimmer {
         }
         if self.dry == 200 {
             e.health = e.health.saturating_sub(2);
+        }
+        if fluid.is_bubble_column() {
+            return false;
         }
         let floor = terrain::floor_here(w, s.me);
         if self.dry % 10 == 1 && floor.is_some() {

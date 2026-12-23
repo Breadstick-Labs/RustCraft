@@ -75,7 +75,7 @@ pub(super) fn loose(b: Block) -> bool {
 }
 
 fn unsupported(b: Block) -> bool {
-    b.is_fluid() || matches!(b.launch_id(), 0 | 50 | 51 | 75 | 76 | 171)
+    b.is_fluid() || matches!(b.launch_id(), 0 | 50 | 51 | 75 | 76 | 171 | 4233)
 }
 
 // Powder can also settle in soft, replaceable cells such as a grass tuft.

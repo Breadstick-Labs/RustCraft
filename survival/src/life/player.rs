@@ -65,6 +65,7 @@ impl Life {
         let wet = body.water || motion.wet;
         let head_wet = world.medium(eye).is_water();
         let submerged = head_wet
+            && !super::at(world, cell(eye)).is_bubble_column()
             && actor
                 .gear
                 .active(crate::alchemy::Effect::WaterBreathing)
@@ -105,7 +106,11 @@ impl Life {
             },
             submerged,
             wet,
-            body.fire && !wet && !fireproof,
+            if body.fire && !wet && !fireproof {
+                1 + u8::from(body.soul_fire)
+            } else {
+                0
+            },
             body.lava && !fireproof,
             |accepted, contact| {
                 if accepted > 0 {
@@ -114,6 +119,16 @@ impl Life {
                 actor.gear.reduce_damage(accepted, 1, contact)
             },
         );
+        // Contact heat still hurts underwater, but never ignites the player.
+        if !fireproof && !motion.sneaking && actor.mount.is_none() {
+            let [x, y, z] = cell(feet);
+            if feet[1] - y as f32 <= 3. / 16.
+                && world.get(x, y - 1, z) == rustcraft_voxel::Block::MagmaBlock
+                && rustcraft_voxel::player::support(world, feet).is_some()
+            {
+                actor.hurt(1, 1, true);
+            }
+        }
         if self.flowers.players.tick(
             actor.owner,
             self.time,
@@ -663,4 +678,39 @@ fn copper_shape_landings_use_the_actual_surface_and_do_not_double_play_underwate
         }
     }
     assert_eq!(count, [16, 128, 64, 32, 8, 128, 16, 16, 512, 448, 64]);
+}
+
+#[test]
+fn currents_replenish_air_and_heat_respects_contact_and_sneaking() {
+    use rustcraft_voxel::{Block::*, Generator, player::Descent};
+    let mut world = World::with_generator(42, Generator::Tall);
+    let mut life = Life::default();
+    let feet = [8.5, -35., 8.5];
+    for (floor, body, sneaking, health) in [
+        (MagmaBlock, BubbleColumnDown, false, 19),
+        (MagmaBlock, BubbleColumnDown, true, 20),
+        (SoulSand, BubbleColumn, false, 20),
+        (SoulSoil, Water, false, 20),
+        (SoulSoil, SoulFire, false, 18),
+        (MagmaBlock, Air, false, 19),
+    ] {
+        world.set(8, -36, 8, floor);
+        world.set(8, -35, 8, body);
+        world.set(8, -34, 8, if body.is_water() { body } else { Air });
+        let mut actor = Explorer::default();
+        actor.vitals.air = 100;
+        life.tick_survival(
+            &mut world,
+            &mut actor,
+            feet,
+            Descent {
+                sneaking,
+                ..Default::default()
+            },
+            false,
+        );
+        assert_eq!(actor.vitals.air, if body == Water { 99 } else { 300 });
+        assert_eq!(actor.vitals.health, health, "{floor:?} {body:?} {sneaking}");
+        assert_eq!(actor.vitals.fire_ticks > 0, body == SoulFire);
+    }
 }

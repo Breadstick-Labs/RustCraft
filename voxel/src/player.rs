@@ -312,6 +312,7 @@ impl Player {
             }
             self.grounded = false;
         }
+        let water = world.water_contact(self.feet, 0.5);
         self.velocity = if web {
             (self.velocity - 2. * dt).clamp(-0.8, 0.8)
         } else if powder {
@@ -329,6 +330,12 @@ impl Player {
                 0.
             } else {
                 (self.velocity - 6. * dt).max(-3.)
+            }
+        } else if let Some(current) = water.filter(|c| c.bubbles) {
+            if current.flow[1] > 0. {
+                (self.velocity + 32. * dt).min(11.)
+            } else {
+                (self.velocity - 12. * dt).max(-4.9)
             }
         } else if wet && jump {
             // Push off a bank only at the waterline. The ordinary movement sweep
@@ -388,9 +395,8 @@ impl Player {
             }
         }
         let intended = delta;
-        let flow = world.water_current(self.feet, 0.5);
-        if let Some(current) = flow {
-            delta += Vec3::from(current) * (1.39 * dt);
+        if let Some(current) = water.filter(|c| !c.bubbles) {
+            delta += Vec3::from(current.flow) * (1.39 * dt);
         }
         if let Some([x, z]) = self.launch {
             if wet || web || ladder {
@@ -454,7 +460,7 @@ impl Player {
         }
         let mut moved = Vec3::from(self.feet) - p;
         self.sample_motion(Vec3::new(moved.x, self.velocity * dt, moved.z), dt);
-        if !wet && flow.is_some() {
+        if !wet && water.is_some() {
             // Don't turn slow wading or shallow drift into a dry sprint.
             for axis in [0, 2] {
                 moved[axis] = (moved[axis] * intended[axis].signum())
@@ -467,7 +473,13 @@ impl Player {
             // the actual sweep, including a current, without billing a
             // passive sink in still water or a slide off a ladder.
             if !jump || ladder || web {
-                let current = flow.map_or(0., |v| v[1] * (1.39 * dt));
+                let current = water.map_or(0., |c| {
+                    if c.bubbles {
+                        moved.y
+                    } else {
+                        c.flow[1] * (1.39 * dt)
+                    }
+                });
                 moved.y = (moved.y * current.signum()).clamp(0., current.abs());
             }
             return Stride {
@@ -557,6 +569,10 @@ impl Player {
                         -0.8
                     } else if body.climbing {
                         if self.sneaking { 0. } else { -3. }
+                    } else if world.get(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)
+                        == Block::BubbleColumnDown
+                    {
+                        -4.9
                     } else {
                         -2.
                     };
@@ -691,7 +707,7 @@ impl Player {
             let targetable = match ray {
                 Ray::Sight => true,
                 Ray::Pick { bucket } => {
-                    !b.is_fluid() || bucket && matches!(b, Block::Water | Block::Lava)
+                    !b.is_fluid() || bucket && (b.is_water_source() || b == Block::Lava)
                 }
             };
             if b != Block::Air
@@ -796,7 +812,12 @@ pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
     if block.is_fluid()
         || matches!(
             block,
-            Block::Fire | Block::Cactus | Block::NetherPortal | Block::EndPortal
+            Block::Fire
+                | Block::SoulFire
+                | Block::MagmaBlock
+                | Block::Cactus
+                | Block::NetherPortal
+                | Block::EndPortal
         )
     {
         return None;
@@ -825,7 +846,12 @@ pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
         if hit.is_fluid()
             || matches!(
                 hit,
-                Block::Fire | Block::Cactus | Block::NetherPortal | Block::EndPortal
+                Block::Fire
+                    | Block::SoulFire
+                    | Block::MagmaBlock
+                    | Block::Cactus
+                    | Block::NetherPortal
+                    | Block::EndPortal
             )
         {
             return None;

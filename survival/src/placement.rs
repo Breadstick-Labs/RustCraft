@@ -40,7 +40,7 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
 pub fn replaceable(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 4189 | 4193 | 4195 | 4197 | 4198
+        0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
     )
 }
 #[derive(Clone, Copy)]
@@ -92,14 +92,14 @@ pub(crate) fn slab_edit(
         let upper = side < 0 || (side == 0 && height > 0.5);
         let half = if upper { slab.upper } else { slab.lower };
         let [x, y, z] = at;
-        let wet = old == Block::Water
+        let wet = old.is_water_source()
             || ((old == Block::Air || old.is_water())
                 && [(1, 0), (-1, 0), (0, 1), (0, -1)]
                     .into_iter()
                     .filter(|&(dx, dz)| {
                         let source = [x + dx, y, z + dz];
                         let block = read(w, source);
-                        block == Block::Water
+                        block.is_water_source()
                             || (block.is_waterlogged()
                                 && rustcraft_voxel::water::side_open(w, source, [-dx, 0, -dz]))
                     })
@@ -222,7 +222,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let [x, y, z] = cell;
     let mut adjacent = ray.previous.to_array();
     let material = w.get(x, y, z);
-    if building == Some(Block::LilyPad) && matches!(material, Block::Water | Block::Ice) {
+    if building == Some(Block::LilyPad) && (material.is_water_source() || material == Block::Ice) {
         adjacent = [x, y + 1, z];
     } else if building.is_some() && replaceable(material)
         || building.is_some_and(|b| {
@@ -295,7 +295,7 @@ pub const fn is_block_id(id: u16) -> bool {
         | 214..=229
         | 235..=246
         | 249..=254 => true,
-        4178 => false,
+        4178 | 4229 | 4233 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -422,7 +422,7 @@ pub(crate) fn prepare(
         _ => b.facing(direction).attached(offset)?.placed(),
     };
     let b = if b.can_waterlog() {
-        b.with_waterlogged(w.get(at[0], at[1], at[2]) == Block::Water)
+        b.with_waterlogged(w.get(at[0], at[1], at[2]).is_water_source())
     } else {
         b
     };
@@ -476,7 +476,7 @@ pub(crate) fn detached(block: Block) -> Option<Stack> {
 pub fn pick(block: Block) -> Option<Stack> {
     let block = block.potted_plant().unwrap_or(block);
     let id = match block.launch_id() {
-        0 | 8..=11 | 34 | 36 | 51 | 90 | 119 => return None,
+        0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 => return None,
         43 => 44,
         63 | 68 => 323,
         212 | 213 => 600,

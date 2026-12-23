@@ -97,7 +97,7 @@ impl Machines {
         if plan.broken.iter().any(|&(p, b)| {
             !b.is_fluid()
                 && b.coral().is_none()
-                && !matches!(b, Block::Fire | Block::Vines)
+                && !matches!(b, Block::Fire | Block::SoulFire | Block::Vines)
                 && !stroke.has_outlet(w, p)
         }) || !push(w, stroke)
         {
