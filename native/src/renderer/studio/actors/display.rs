@@ -68,6 +68,9 @@ impl Exercise {
             | Body::ChargedCreeper => {
                 matches!(self, Self::Watch | Self::Prime | Self::Cancel)
             }
+            Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
+                self == Self::Watch
+            }
             _ => false,
         }
     }

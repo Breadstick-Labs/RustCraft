@@ -401,7 +401,28 @@ impl Motion {
         instance.look = [delta, last.pack(), gaze.pack(), phase];
         instance.facing = self.heading.to_array();
         let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
-        instance.lighting |= u32::from(last.fuse) << 22 | clock << 27;
+        // A fuse only exists on creepers. Other hinged models use the
+        // same five bits for their gait and the length of a juvenile step.
+        let gesture = match e.body {
+            Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
+                use rustcraft_survival::life::{Creature, species::Movement};
+                let gait = match k {
+                    Creature::Dolphin => 2,
+                    Creature::Bat | Creature::Allay | Creature::Vex => 4,
+                    Creature::Phantom => 5,
+                    Creature::Axolotl => 1,
+                    _ => match k.species().movement {
+                        Movement::Swim => 1,
+                        Movement::Fly => 3,
+                        Movement::Hop => 6,
+                        _ => 0,
+                    },
+                };
+                gait | (u32::from(matches!(e.body, Body::Young(_))) << 4)
+            }
+            _ => u32::from(last.fuse),
+        };
+        instance.lighting |= gesture << 22 | clock << 27;
     }
 
     fn displayed_horse(&self, blend: f32) -> Option<Vec3> {

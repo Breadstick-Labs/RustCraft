@@ -290,6 +290,7 @@ impl Workbench {
         let young_name = self.display.actor.young_name().unwrap_or("Young");
         match &mut self.display.actor {
             Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
+            Actor::Mob(Mob::SaddledPig(coat)) => forms::controls(ui, Creature::Pig, false, coat),
             Actor::Mob(Mob::Creature {
                 kind: Creature::Shulker,
                 fleece,

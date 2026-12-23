@@ -30,17 +30,19 @@ function actorControls(parent, actor) {
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
-  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot']) {
+  for (const key of ['walk', 'swim', 'hover', 'curing', 'shoot', 'watch', 'tempt', 'flee', 'prime', 'cancel']) {
     if (actor[key]) motions[key] = key[0].toUpperCase() + key.slice(1)
   }
   const motion = field(parent, 'Motion', motions)
   const scenery = field(parent, 'Stage', { '': 'Isolated', field: 'Field' })
   const selects = {
+    variant: choice('Variant', actor.variants), voice: choice('Voice', actor.voices),
     biome: choice('Region', actor.biomes), job: choice('Job', actor.professions),
     coat: choice('Coat', actor.coats), marking: choice('Marking', actor.markings),
     armor: choice('Armor', actor.armor && { '': 'None', ...Object.fromEntries(actor.armor.map(s => [s, s])) }),
     size: choice('Size', actor.sizes), puff: choice('Inflation', actor.puffs),
   }
+  const bonded = actor.bonded && field(parent, 'Bonded')
   const saddle = actor.saddle && field(parent, 'Saddle')
   const tint = actor.armor && field(parent, 'Leather dye')
   if (tint) {
@@ -66,10 +68,15 @@ function actorControls(parent, actor) {
     }
     const args = [motion.value, scenery.value].filter(Boolean)
     if (young?.checked) args.push('young')
+    if (bonded) {
+      bonded.disabled = !!young?.checked
+      if (!bonded.disabled && bonded.checked) args.push('bonded')
+    }
     if (appearance?.value) args.push(...appearance.value.split(' '))
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
-      control.disabled = !!young?.checked && (key === 'job' || key === 'armor')
+      control.disabled = !!young?.checked && (key === 'job' || key === 'armor' ||
+        (key === 'variant' && actor.adult_variants))
       if (!control.disabled && control.value) args.push(key, control.value)
     }
     if (saddle) {
@@ -88,7 +95,7 @@ function actorControls(parent, actor) {
       if (pattern.disabled) args.push('preset', preset.value)
       else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
     }
-    const length = motion.value === 'shoot' ? actor.shoot_frames : undefined
+    const length = actor[motion.value + '_frames']
     return { actor: actor.key, args, length }
   }
 }

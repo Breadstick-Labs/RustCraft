@@ -28,7 +28,7 @@ pub(super) enum Mob {
         young: bool,
         fleece: u8,
     },
-    SaddledPig,
+    SaddledPig(u8),
     ChargedCreeper,
 }
 
@@ -61,7 +61,7 @@ impl Mob {
 
     fn all() -> impl Iterator<Item = Self> {
         SPECIES.iter().copied().map(Self::new).chain([
-            Self::SaddledPig,
+            Self::SaddledPig(0),
             Self::ChargedCreeper,
             Self::Creature {
                 kind: Creature::Zombie,
@@ -80,7 +80,7 @@ impl Mob {
             } => "ZombieVillager",
             Self::Fish(fish) => species_name(fish.kind()),
             Self::Creature { kind, .. } => species_name(kind),
-            Self::SaddledPig => "SaddledPig",
+            Self::SaddledPig(_) => "SaddledPig",
             Self::ChargedCreeper => "ChargedCreeper",
         }
     }
@@ -91,6 +91,10 @@ impl Mob {
         let mut mob = Self::all()
             .find(|m| m.name() == name)
             .with_context(|| format!("unknown mob '{name}'. See actors list"))?;
+        if let Self::SaddledPig(_) = mob {
+            ensure!(!young, "A piglet cannot wear a saddle");
+            return Ok(Self::SaddledPig(forms::parse(Creature::Pig, false, words)?));
+        }
         if let Self::Fish(fish) = mob {
             ensure!(!young, "Fish have no young form");
             return Ok(Self::Fish(fish::parse(fish, words)?));
@@ -224,7 +228,7 @@ impl Mob {
             } => Body::Young(kind),
             Self::Fish(fish) => Body::Creature(fish.kind()),
             Self::Creature { kind, .. } => Body::Creature(kind),
-            Self::SaddledPig => Body::SaddledPig,
+            Self::SaddledPig(_) => Body::SaddledPig,
             Self::ChargedCreeper => Body::ChargedCreeper,
         }
     }
@@ -232,7 +236,7 @@ impl Mob {
     pub(super) fn fleece(self) -> u8 {
         match self {
             Self::Fish(fish) => fish.appearance(),
-            Self::Creature { fleece, .. } => fleece,
+            Self::Creature { fleece, .. } | Self::SaddledPig(fleece) => fleece,
             _ => 0,
         }
     }
@@ -520,7 +524,7 @@ impl Actor {
                         | Creature::Pig
                         | Creature::Wolf,
                     ..
-                } | Mob::SaddledPig
+                } | Mob::SaddledPig(_)
                     | Mob::ChargedCreeper
             )
         )
@@ -583,6 +587,8 @@ impl Actor {
                     && forms::applies(kind)
                 {
                     forms::write(&mut line, kind, young, fleece);
+                } else if let Mob::SaddledPig(coat) = mob {
+                    forms::write(&mut line, Creature::Pig, false, coat);
                 } else {
                     if mob.fleece() & 15 != 0 {
                         line.push_str(&format!(" dye {}", mob.fleece() & 15));
@@ -685,6 +691,8 @@ pub(super) fn listing() -> serde_json::Value {
                 if forms::applies(kind) {
                     forms::describe(&mut row, kind);
                 }
+            } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
+                forms::describe(&mut row, Creature::Pig);
             }
             row["fleece"] = json!(matches!(
                 actor,

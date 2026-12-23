@@ -238,6 +238,63 @@ fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<
     return q;
 }
 
+// One pivot per articulated part, in the same space as the mesh. The
+// unsigned height covers tall creatures, including a giant's shoulders.
+fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
+          gait: u32, pose: u32, strike: f32) -> vec3<f32> {
+    let j = part & 255u;
+    let style = gait & 15u;
+    let packed = bitcast<i32>(part);
+    let root = vec3(f32((packed << 16u) >> 24u), f32((part >> 16u) & 255u) * 2.,
+                    f32(packed >> 24u)) * 0.03125;
+    let v = p - root;
+    let step = fract(cycle + select(0., 0.5, (j & 1u) != 0u));
+    let wave = sin(step * 6.2831853);
+    let swing = cos(step * 6.2831853) * gaze.z;
+    let sea = style == 1u || style == 2u;
+    let air = style >= 3u && style <= 5u;
+    var q = p;
+    if j == 97u || j == 106u {
+        let idle = 0.026 * sin(clock);
+        let glance = select(gaze.x, gaze.x * 0.55 + 0.28 * sin(clock + sign(root.x)), j == 106u);
+        q = root + archer_turn(archer_tilt(v, gaze.y + idle), glance);
+    } else if j == 98u || j == 99u {
+        if sea || air {
+            q = root + archer_tilt(v, -0.15 - 0.28 * gaze.z + 0.11 * sin(clock + root.x));
+        } else {
+            // Match the sole's displacement to travel during stance. Keep
+            // the foot level under load and lift it on the recovery stroke.
+            let lift = max(0., -wave) * min(0.11, root.y * 0.42);
+            let reach = (0.25 - abs(step - 0.5)) * select(0.64, 0.3712, (gait & 16u) != 0u);
+            let influence = clamp(-v.y / max(0.0625, root.y), 0., 1.) * gaze.z;
+            q += vec3(0., lift, reach) * influence;
+        }
+    } else if j == 100u || j == 101u {
+        let reach = select(0., 1.44 * strike, pose == 2u);
+        q = root + archer_tilt(v, reach + 0.48 * swing + 0.034 * sin(clock));
+    } else if j == 102u || j == 103u {
+        // Sweep the whole fan and all of its inlays about the same root.
+        let beat = select(select(4., 2., style == 5u), 6., style == 4u);
+        let roll = sign(root.x) * (0.18 - 0.68 * cos(beat * clock));
+        q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
+    } else if j == 104u {
+        let arc = (0.19 + 0.39 * gaze.z) * sin(clock * 2. - 0.75);
+        q = root + select(archer_turn(v, arc), archer_tilt(v, arc), style == 2u);
+    } else if j == 105u {
+        q = root + archer_tilt(v, 0.22 * sin(clock * 2. + root.x * 6.));
+    }
+    if air {
+        q.y += 0.041 * sin(clock * 2.);
+    } else if sea {
+        let lean = 0.09 * sin(clock * 2.) * (0.25 + gaze.z);
+        q = select(archer_turn(q, lean), archer_tilt(q, lean), style == 2u);
+        q.y += 0.017 * sin(clock);
+    } else if (gait & 15u) == 6u {
+        q.y += max(0., 0.15 * sin(6.2831853 * cycle)) * gaze.z;
+    }
+    return q;
+}
+
 @vertex
 fn creature(
     @builtin(vertex_index) vertex: u32,
@@ -284,6 +341,7 @@ fn creature_surface(
     look: vec4<f32>,
 ) -> Surface {
     let joint = part & 255u;
+    let rigid = joint >= 96u && joint <= 119u;
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = joint >= 44u && joint <= 47u;
@@ -307,6 +365,13 @@ fn creature_surface(
         let pull = mix(look.w, f32(lighting >> 24u) / 255., blend);
         let posed = archer(pos / size, joint, pose, stride, pull, pitch);
         local = size * archer_turn(posed, look.x * (1. - blend));
+    } else if rigid {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let posed = hinged(pos, part, gaze, mix(look.w, stride, blend), clock,
+                           (lighting >> 22u) & 31u, pose, strike);
+        local = archer_turn(posed, look.x * (1. - blend));
     } else if joint >= 80u && joint <= 95u {
         let blend = camera.range_data.y;
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
@@ -537,7 +602,7 @@ fn creature_surface(
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
     let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle;
+    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     let self_lit = joint == 254u || joint == 66u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);

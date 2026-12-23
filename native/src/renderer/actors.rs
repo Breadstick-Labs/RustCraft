@@ -988,7 +988,8 @@ impl Actors {
                     | CreatureModel::Young(Creature::Pig | Creature::Creeper, _)
                     | CreatureModel::SaddledPig(_)
                     | CreatureModel::ChargedCreeper
-            ) {
+            ) || matches!(key, CreatureModel::Adult(k, _) | CreatureModel::Young(k, _) if CreatureModel::hinged(k))
+            {
                 motion.watch(
                     &mut instance,
                     self.previous_motion.get(&entity.id),

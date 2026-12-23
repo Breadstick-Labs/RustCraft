@@ -25,6 +25,11 @@ pub enum CreatureModel {
 }
 
 impl CreatureModel {
+    pub(crate) fn hinged(kind: Creature) -> bool {
+        // Entries following the original roster use mesh-local hinges.
+        (kind as usize) > (Creature::Shulker as usize)
+    }
+
     // Share wearable meshes across all origins and professions. Keep the
     // generic parcel to one model, regardless of its inventory contents.
     pub fn equipment(id: u16, young: bool) -> Self {

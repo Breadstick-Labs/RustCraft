@@ -66,6 +66,10 @@ fn variants() -> Vec<Actor> {
                     }));
                 }
             }
+        } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
+            for coat in 0..Creature::Pig.coats().len() as u8 {
+                actors.push(Actor::Mob(Mob::SaddledPig(coat)));
+            }
         } else {
             actors.push(actor);
         }
@@ -101,7 +105,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
         }
     }
     assert_eq!(keys.len(), 103);
-    assert_eq!(variants().len(), 456);
+    assert_eq!(variants().len(), 702);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -110,7 +114,10 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
         match actor {
             Actor::Mob(_) => {
                 let entity = &life.entities[0];
-                assert!(models.insert(CreatureModel::of(entity).unwrap()));
+                assert!(
+                    models.insert(CreatureModel::of(entity).unwrap()),
+                    "{actor:?}"
+                );
                 crate::avatars::append_entity(&mut mesh, entity, false);
             }
             Actor::Projectile(p) => {
@@ -136,7 +143,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (444, 10));
+    assert_eq!((models.len(), projectiles.len()), (690, 10));
     Ok(())
 }
 

@@ -155,7 +155,7 @@ impl Mob {
             Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
             Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
-            Cow | Sheep | Mooshroom | Pig => 1.3,
+            Cow | Sheep | Mooshroom => 1.3,
             _ => return self.kind.species().dimensions(self.young)[1],
         };
         if self.young { adult * 0.58 } else { adult }
