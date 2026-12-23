@@ -1,8 +1,10 @@
 use super::*;
 
 fn raise() -> (Life, Explorer, Aim) {
-    let mut life = Life::default();
-    life.time = 120;
+    let mut life = Life {
+        time: 120,
+        ..Life::default()
+    };
     let mut a = Explorer::default();
     a.pack.items.belt[0] = Some(Stack::one(SHIELD));
     let aim = Aim {
@@ -68,6 +70,13 @@ fn guard_delay_and_contact_half_plane_are_authoritative() {
         a.interaction.last_sound,
         Some((127, ActionSound::ShieldBlock))
     );
+    let cue = a.interaction.gesture(129);
+    assert_eq!(
+        cue.audible(126, 129, 8.),
+        Some((ActionSound::ShieldBlock, 0.5))
+    );
+    assert_eq!(cue.audible(127, 129, 8.), None);
+    assert_eq!(cue.audible(126, 129, 16.), None);
     a.guard_facing = [0., 1.];
     assert!(!a.guard_hit(128, front, 4));
     assert!(a.guard_hit(128, [0., 0., -1.], 4));
