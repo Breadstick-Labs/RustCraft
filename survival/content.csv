@@ -467,3 +467,16 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4352,Red Shulker Box,red_shulker_box,red_shulker_box,1,0,0
 4353,Black Shulker Box,black_shulker_box,black_shulker_box,1,0,0
 683,Shulker Shell,,shulker_shell,64,0,0
+4354,Oak Shelf,oak_shelf,oak_shelf,64,0,300
+4355,Spruce Shelf,spruce_shelf,spruce_shelf,64,0,300
+4356,Birch Shelf,birch_shelf,birch_shelf,64,0,300
+4357,Jungle Shelf,jungle_shelf,jungle_shelf,64,0,300
+4358,Acacia Shelf,acacia_shelf,acacia_shelf,64,0,300
+4359,Dark Oak Shelf,dark_oak_shelf,dark_oak_shelf,64,0,300
+4360,Mangrove Shelf,mangrove_shelf,mangrove_shelf,64,0,300
+4361,Cherry Shelf,cherry_shelf,cherry_shelf,64,0,300
+4362,Pale Oak Shelf,pale_oak_shelf,pale_oak_shelf,64,0,300
+4363,Poplar Shelf,poplar_shelf,poplar_shelf,64,0,300
+4364,Crimson Shelf,crimson_shelf,crimson_shelf,64,0,0
+4365,Warped Shelf,warped_shelf,warped_shelf,64,0,0
+4366,Bamboo Shelf,bamboo_shelf,bamboo_shelf,64,0,300

@@ -280,6 +280,14 @@ impl Block {
                 return Self::vault(toward, ominous, state);
             }
             4327 => return Self::chiseled_bookshelf(toward, self.shelf_mask().unwrap()),
+            4354..=4366 => {
+                return Self::wood_shelf(
+                    self.wood_kind().unwrap().meta,
+                    toward,
+                    self.shelf_power(),
+                    self.is_waterlogged(),
+                );
+            }
             4328 => {
                 return Self::decorated_pot(turn as u8, self.is_waterlogged(), self.pot_cracked());
             }
@@ -590,6 +598,7 @@ impl Block {
         }
         match self.launch_id() {
             26 | 4173 => self.bed_offset() % 8 / 2,
+            4354..=4366 => self.storage_turn() as usize,
             4309..=4316 => usize::from(self.copper_statue().unwrap().turn),
             96 => self.hatch_slot() / 2 % 4,
             4275 => self.iron_slot() / 4 % 4,

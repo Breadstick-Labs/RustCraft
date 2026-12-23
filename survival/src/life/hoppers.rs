@@ -84,7 +84,7 @@ fn open(slot: Option<Stack>, s: Stack, capacity: u8) -> bool {
 
 // A hopper visits slots left to right. It does not skip an empty slot
 // to merge with a later stack as a player's quick move does.
-fn insert(slot: &mut Option<Stack>, s: Stack, capacity: u8) -> bool {
+pub(super) fn insert(slot: &mut Option<Stack>, s: Stack, capacity: u8) -> bool {
     if !open(*slot, s, capacity) {
         return false;
     }

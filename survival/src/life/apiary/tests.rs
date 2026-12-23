@@ -615,3 +615,29 @@ fn blast_releases_the_wild_colony_and_clears_the_adjacent_coral_deadline() {
     assert_eq!(at(&mut w, plant), coral.dead());
     assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), expected);
 }
+
+#[test]
+fn wood_shelf_keeps_one_owner_of_a_packed_hive_through_creative_and_reload() {
+    let mut w = World::new(198);
+    let mut l = Life::default();
+    let mut a = Explorer {
+        mode: Mode::Creative,
+        ..Default::default()
+    };
+    let s = item(&mut l);
+    assert!(l.change(&mut w, P, Block::SpruceShelf));
+    a.pack.items.belt[0] = Some(s);
+    l.act(&mut w, &mut a, aim(P), false, Some(Command::Use));
+    assert!(valid(&l, &a));
+    assert_eq!(a.pack.items.belt[0], None);
+    assert_eq!(l.furnishings.shelves[&P].slots[1], Some(s));
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    assert!(valid(&l, &a));
+    a.pack.cursor = Some(s);
+    assert!(!valid(&l, &a));
+    a.pack.cursor = None;
+    l.act(&mut w, &mut a, aim(P), false, Some(Command::Use));
+    assert!(valid(&l, &a));
+    assert_eq!(a.pack.items.belt[0], Some(s));
+    assert!(l.furnishings.shelves.is_empty());
+}

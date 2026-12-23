@@ -10,6 +10,8 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod shelves;
+pub use shelves::{Shelf, ShelfView};
 mod signs;
 pub use signs::{InscriptionView, Signs};
 
@@ -20,6 +22,8 @@ pub struct Furnishings {
     /// single portable stack, independent of their standing or wall mount.
     #[serde(default, with = "banners", skip_serializing_if = "BTreeMap::is_empty")]
     pub banners: BTreeMap<Cell, crate::Stack>,
+    #[serde(default, with = "shelves", skip_serializing_if = "BTreeMap::is_empty")]
+    pub shelves: BTreeMap<Cell, Shelf>,
     #[serde(with = "crate::environment::entries")]
     pub paintings: BTreeMap<Cell, Picture>,
     #[serde(with = "crate::environment::entries")]
@@ -221,6 +225,7 @@ impl Furnishings {
         Self {
             signs,
             banners: nearby(&self.banners, feet, None),
+            shelves: nearby(&self.shelves, feet, None),
             paintings: nearby(&self.paintings, feet, None),
             attachments,
             records: nearby(&self.records, feet, None),

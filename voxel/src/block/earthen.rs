@@ -26,7 +26,8 @@ impl Block {
         let base = match self.launch_id() {
             4327 => Self::ChiseledBookshelf,
             4328 => Self::DecoratedPot,
-            _ => panic!("expected chiseled bookshelf or decorated pot"),
+            4354..=4366 => Self::OakShelf,
+            _ => panic!("expected shelf or decorated pot"),
         };
         ((self.state_id() - base.state_id()) & 3) as u8
     }
@@ -37,6 +38,32 @@ impl Block {
 
     pub const fn pot_cracked(self) -> bool {
         self.launch_id() == 4328 && (self.state_id() - Self::DecoratedPot.state_id()) & 8 != 0
+    }
+
+    /// Power poses are off, single, leftmost, middle and rightmost.
+    pub const fn wood_shelf(wood: u8, turn: u8, power: u8, wet: bool) -> Self {
+        assert!(wood < 13 && turn < 4 && power < 5);
+        let pose = turn as usize + 4 * power as usize + 20 * wet as usize;
+        Self::ALL[Self::OakShelf as usize + 40 * wood as usize + pose]
+    }
+
+    pub const fn is_wood_shelf(self) -> bool {
+        matches!(self.launch_id(), 4354..=4366)
+    }
+
+    pub const fn shelf_power(self) -> u8 {
+        assert!(self.is_wood_shelf());
+        ((self.state_id() - Self::OakShelf.state_id()) / 4 % 5) as u8
+    }
+
+    pub(crate) const fn wet_wood_shelf(self) -> bool {
+        self.is_wood_shelf() && (self.state_id() - Self::OakShelf.state_id()) % 40 >= 20
+    }
+
+    /// Clockwise turns from north. Looking at the front, right is west
+    /// for a north-facing shelf and north for an east-facing one.
+    pub const fn shelf_right(self) -> [i32; 3] {
+        [[-1, 0, 0], [0, 0, -1], [1, 0, 0], [0, 0, 1]][self.storage_turn() as usize]
     }
 }
 

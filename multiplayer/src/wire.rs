@@ -108,7 +108,7 @@ pub(crate) const NATURAL_COMPACT_PROTOCOL: u32 = LANDMARK_COMPACT_PROTOCOL | (1 
 pub const CAGE_PROTOCOL: u32 = NATURAL_PROTOCOL | (1 << 2);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const CAGE_COMPACT_PROTOCOL: u32 = NATURAL_COMPACT_PROTOCOL | (1 << 2);
-/// Append nearby banner patterns after chest lids. Require agreement on the
+/// Append banners, books, campfires and shelves after chest lids. Require agreement on the
 /// append-only state count before sending later block and item identities.
 /// Older servers reject unknown hellos before admission, so mismatched
 /// palettes can fall back to the fixed height set in either direction.
@@ -713,15 +713,17 @@ impl Frame {
     }
 
     pub fn with_blocks(
-        (scene, banners, books, campfires): (
+        (scene, banners, books, campfires, shelves): (
             ChestSnapshot,
             rustcraft_survival::furnishings::BannerView,
             rustcraft_survival::life::BookView,
             rustcraft_survival::life::CampfireView,
+            rustcraft_survival::furnishings::ShelfView,
         ),
     ) -> Option<Self> {
         let mut frame = Self::with_chests(scene)?;
         frame.furnishings.receive_banners(banners)?;
+        frame.furnishings.receive_shelves(shelves)?;
         if !books.valid() || !rustcraft_survival::life::Life::valid_campfire_view(&campfires) {
             return None;
         }

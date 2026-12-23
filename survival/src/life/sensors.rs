@@ -45,7 +45,7 @@ impl Life {
                         fullness(slots, contents.iter().copied().map(cargo))
                     }),
                     4290 => self.village_signal(q, b).unwrap_or(0),
-                    4327 | 4328 => {
+                    4327 | 4328 | 4354..=4366 => {
                         if b.launch_id() == 4328 {
                             self.prepare_pot(w, q);
                         }
@@ -160,6 +160,9 @@ mod tests {
     fn sensors_read_the_last_shelf_slot_and_the_fill_of_a_pot_across_a_seam() {
         for (block, item, slot, count, expected) in [
             (Block::ChiseledBookshelf, 340, Some(0), 1, 1),
+            (Block::wood_shelf(4, 3, 0, false), 4, None, 129, 7),
+            (Block::wood_shelf(4, 1, 0, false), 4, None, 129, 0),
+            (Block::OakShelf, 4, None, 129, 0),
             (Block::ChiseledBookshelf, 340, Some(5), 1, 6),
             (Block::DecoratedPot, 4, None, 1, 1),
             (Block::DecoratedPot, 4, None, 32, 8),

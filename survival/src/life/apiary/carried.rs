@@ -197,6 +197,13 @@ impl Life {
             .chain(self.shulkers.packed.values().flatten().flatten().copied())
             .chain(self.hoppers.stacks())
             .chain(self.earthen.stacks())
+            .chain(
+                self.furnishings
+                    .shelves
+                    .values()
+                    .flat_map(|s| s.slots)
+                    .flatten(),
+            )
             .chain(self.environment.detached.iter().map(|&(_, item)| item));
         let raw = self
             .machines

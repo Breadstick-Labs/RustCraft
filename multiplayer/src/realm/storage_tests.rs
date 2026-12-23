@@ -421,6 +421,7 @@ fn earthen_host_persists_transactions_and_denies_projected_interactions() -> Res
     use rustcraft_survival::ItemSet;
     for (b, item, signal) in [
         (Block::chiseled_bookshelf(2, 0), 340, 2),
+        (Block::wood_shelf(12, 2, 0, false), 278, 2),
         (Block::DecoratedPot, 278, 15),
     ] {
         let dir = tempfile::tempdir()?;

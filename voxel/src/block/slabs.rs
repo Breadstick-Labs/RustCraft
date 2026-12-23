@@ -163,6 +163,7 @@ impl Block {
             || self.is_campfire()
             || self.launch_id() == 4328
             || matches!(self.launch_id(), 4329 | 4332..=4334)
+            || self.is_wood_shelf()
             || self.lantern_hanging().is_some()
             || self.candle().is_some()
             || self.launch_id() == 4249
@@ -203,6 +204,14 @@ impl Block {
         }
         if let Some(count) = self.pickle_count() {
             return Self::sea_pickle(count, wet);
+        }
+        if self.is_wood_shelf() {
+            return Self::wood_shelf(
+                self.wood_kind().unwrap().meta,
+                self.storage_turn(),
+                self.shelf_power(),
+                wet,
+            );
         }
         if self.launch_id() == 4328 {
             return Self::decorated_pot(self.storage_turn(), wet, self.pot_cracked());

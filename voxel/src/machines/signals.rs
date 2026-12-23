@@ -96,6 +96,7 @@ impl Machines {
                 Phase::Propagate if matches!(id, 27 | 55 | 211) => self.propagate(w, p, id, block),
                 Phase::Invert if id == 76 => self.invert(w, p, block, time),
                 Phase::Notify => self.wake_neighbors(p, true),
+                Phase::Sample if block.is_wood_shelf() => self.sample_shelf(w, p, block),
                 Phase::Sample if id == 4276 => (), // Constant weak source.
                 Phase::Sample if matches!(id, 27 | 55 | 211) => {
                     // Only publish a line's final terrain state. In particular,
@@ -323,6 +324,48 @@ impl Machines {
                 2
             };
             self.arm(p, time + delay, desired);
+        }
+    }
+
+    // A shelf only depends on its left neighbor's position and whether the
+    // right neighbor is powered. Propagate changes one edge at a time under
+    // the ordinary tick budget, including splits and rows longer than three.
+    fn sample_shelf(&mut self, w: &mut World, p: Cell, b: Block) {
+        let on = self.adjacent(w, p) != 0;
+        self.nodes.get_mut(&p).unwrap().signal = if on { 15 } else { 0 };
+        let sides = [-1, 1].map(|n| offset(p, b.shelf_right(), n));
+        let [left, right] = sides.map(|q| {
+            w.edited_block(q)
+                .filter(|s| s.is_wood_shelf() && s.storage_turn() == b.storage_turn())
+                .map_or(0, Block::shelf_power)
+        });
+        let power = match (on, left, right) {
+            (false, _, _) => 0,
+            (true, 3, _) | (true, 2, 0) => 4,
+            (true, 2, _) => 3,
+            (true, _, 0) => 1,
+            _ => 2,
+        };
+        if power != b.shelf_power() {
+            self.write(
+                w,
+                p,
+                Block::wood_shelf(
+                    b.wood_kind().unwrap().meta,
+                    b.storage_turn(),
+                    power,
+                    b.is_waterlogged(),
+                ),
+            );
+            for q in sides {
+                if self
+                    .nodes
+                    .get(&q)
+                    .is_some_and(|n| matches!(n.id, 4354..=4366))
+                {
+                    self.receivers.insert(q);
+                }
+            }
         }
     }
 

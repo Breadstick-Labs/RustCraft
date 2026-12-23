@@ -59,7 +59,7 @@ fn needs_reading(b: Block) -> bool {
             | 4295
             | 4327
             | 4328
-            | 4337..=4353
+            | 4337..=4366
     )
 }
 
@@ -144,7 +144,13 @@ impl Machines {
         }
     }
 
-    fn measurement(&self, q: Cell, b: Block) -> Option<u8> {
+    fn measurement(&self, q: Cell, b: Block, facing: Cell) -> Option<u8> {
+        if b.is_wood_shelf() {
+            let [x, _, z] = b.shelf_right();
+            if facing != [z, 0, -x] {
+                return Some(0);
+            }
+        }
         if needs_reading(b) {
             return self.readings.get(&q).copied();
         }
@@ -165,11 +171,13 @@ impl Machines {
         let facing = self.nodes[&p].facing;
         let rear = offset(p, facing, -1);
         let block = read(w, rear);
-        let input = self.measurement(rear, block).unwrap_or_else(|| {
+        let input = self.measurement(rear, block, facing).unwrap_or_else(|| {
             let power = self.power(w, rear, p);
             if power < 15 && crate::shape::conducts_redstone(block) {
                 let beyond = offset(rear, facing, -1);
-                return self.measurement(beyond, read(w, beyond)).unwrap_or(power);
+                return self
+                    .measurement(beyond, read(w, beyond), facing)
+                    .unwrap_or(power);
             }
             power
         });

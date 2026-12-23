@@ -279,6 +279,7 @@ pub(crate) fn digging_with(
             };
             (profile.hardness, tool, 0, drop)
         }
+        4354..=4366 => (200, Tool::Axe, 0, block),
         4327 => (150, Tool::Axe, 0, 0),
         4328 => {
             let shatter = material.pot_cracked()

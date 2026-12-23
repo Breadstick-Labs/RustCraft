@@ -72,6 +72,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
             + 163
             + 27
             + 102
+            + 520
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -94,6 +95,11 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
         .find(|(_, b)| *b == Block::WhiteBanner)
         .unwrap()
         .0;
+    let mount = cells.iter().find(|(_, b)| *b == Block::OakShelf).unwrap().0;
+    let display = rustcraft_survival::furnishings::Shelf {
+        id: 4354,
+        slots: [Some(Stack::one(264)), None, Some(Stack::one(278))],
+    };
     let mut design = Stack::one(4257);
     for i in 1..=6 {
         design = rustcraft_survival::stations::preview([design, Stack::one(351)], i).unwrap();
@@ -125,6 +131,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
                 .furnishings;
             if protocol == CHEST_PROTOCOL {
                 decor.banners.insert(banner, design);
+                decor.shelves.insert(mount, display);
             } else {
                 assert_eq!(decor.banners.get(&banner), Some(&design));
             }
@@ -161,6 +168,11 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
         assert_eq!(current.explorer.item_set, ItemSet::Current);
         let latest = matches!(protocol, BLOCK_PROTOCOL | crate::VEIN_PROTOCOL);
         assert_eq!(current.furnishings.banners.get(&banner), Some(&design));
+        assert_eq!(current.furnishings.shelves.get(&mount), Some(&display));
+        assert_eq!(
+            browser.furnishings.shelves.get(&mount),
+            latest.then_some(&display)
+        );
         assert_eq!(
             browser.furnishings.banners.get(&banner),
             latest.then_some(&design)

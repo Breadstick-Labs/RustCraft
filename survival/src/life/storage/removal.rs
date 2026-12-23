@@ -5,7 +5,7 @@ pub(in crate::life) fn has_station_data(b: Block) -> bool {
         || b.is_shulker_box()
         || matches!(
             b.launch_id(),
-            23 | 25 | 54 | 239..=241 | 58 | 63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293 | 4296..=4300 | 4327 | 4328
+            23 | 25 | 54 | 239..=241 | 58 | 63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293 | 4296..=4300 | 4327 | 4328 | 4354..=4366
         )
 }
 
@@ -30,6 +30,17 @@ impl Life {
     pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
         self.release_book(p, block);
         self.retire_earthen(p, block);
+        if self
+            .furnishings
+            .shelves
+            .get(&p)
+            .is_some_and(|s| s.id != block.launch_id())
+            && let Some(shelf) = self.furnishings.shelves.remove(&p)
+        {
+            for stack in shelf.slots.into_iter().flatten() {
+                self.drop_stack(center(p), stack);
+            }
+        }
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
         // Windows without shared storage also expire on replacement.
@@ -127,6 +138,12 @@ impl Life {
                     && !b.is_barrel()
                     && !b.is_shulker_box()
                 {
+                    stale.push((p, b));
+                }
+            }
+            for (&p, shelf) in &self.furnishings.shelves {
+                let b = w.edited_block(p).unwrap_or(Block::Air);
+                if b.launch_id() != shelf.id {
                     stale.push((p, b));
                 }
             }

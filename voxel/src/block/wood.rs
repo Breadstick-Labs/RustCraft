@@ -83,6 +83,7 @@ impl Block {
     pub fn wood_kind(self) -> Option<&'static Kind> {
         let meta = match self.launch_id() {
             203..=205 => 12,
+            id @ 4354..=4366 => (id - 4354) as u8,
             138 | 141 if self.variant() == 13 => 12, // Mosaic is not a plank.
             5
             | 17

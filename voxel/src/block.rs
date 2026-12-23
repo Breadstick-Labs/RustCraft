@@ -3024,7 +3024,7 @@ with_boards! {{
         PoweredZombieHeadE, PoweredZombieHeadEse, PoweredZombieHeadSe, PoweredZombieHeadSse,
         PoweredZombieWallHeadS, PoweredZombieWallHeadW, PoweredZombieWallHeadN, PoweredZombieWallHeadE
     ];
-} // Generated shelves and pots. Append later groups below.
+} { // Generated shelves and pots.
     CalibratedSculkSensor = 4329 => [];
     CalibratedSculkSensorWet = CalibratedSculkSensor => [
         CalibratedSculkSensorActive, CalibratedSculkSensorWetActive, CalibratedSculkSensorCooldown, CalibratedSculkSensorWetCooldown,
@@ -3125,6 +3125,7 @@ with_boards! {{
     GreenShulkerBoxDown = GreenShulkerBox => [GreenShulkerBoxNorth, GreenShulkerBoxEast, GreenShulkerBoxSouth, GreenShulkerBoxWest],
     RedShulkerBoxDown = RedShulkerBox => [RedShulkerBoxNorth, RedShulkerBoxEast, RedShulkerBoxSouth, RedShulkerBoxWest],
     BlackShulkerBoxDown = BlackShulkerBox => [BlackShulkerBoxNorth, BlackShulkerBoxEast, BlackShulkerBoxSouth, BlackShulkerBoxWest];
+} // Generated wooden shelves. Append later groups below.
 }
 
 mod village;

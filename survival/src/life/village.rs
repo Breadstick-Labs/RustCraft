@@ -204,7 +204,7 @@ impl Library {
             self.books.get(&s.book).map(|v| v.pages.as_slice())
         }
     }
-    fn available(&self, s: Stack) -> bool {
+    pub(super) fn available(&self, s: Stack) -> bool {
         s.id == 386
             && s.valid()
             && (s.meta == 0

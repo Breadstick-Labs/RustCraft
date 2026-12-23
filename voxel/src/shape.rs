@@ -140,7 +140,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
             || (neighbor.is_solid()
                 && !matches!(
                     neighbor.launch_id(),
-                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173 | 4235 | 4237..=4239 | 4309..=4316 | 4328
+                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173 | 4235 | 4237..=4239 | 4309..=4316 | 4328 | 4354..=4366
                 ))
     } else {
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
@@ -988,6 +988,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
         }
         250 | 4305 | 4306 => shape.add([5, 0, 5], [11, 10, 11]),
+        4354..=4366 => shape.add([0, 0, 11], [16, 16, 16]),
         4328 => shape.add([1, 0, 1], [15, 16, 15]),
         249 => shape.add([5, 0, 5], [11, 6, 11]),
         238 if collision => shape.add([1, 0, 1], [15; 3]),

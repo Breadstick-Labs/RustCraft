@@ -142,10 +142,10 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             }
             4318 | 4319 => return Some(Block::Spawner),
             4320..=4326 => return Some(Block::Slab),
-            4327 => return Some(Block::Bookshelf),
-            4328 if block.is_waterlogged() && items != ItemSet::Original => {
+            4328 | 4354..=4366 if block.is_waterlogged() && items != ItemSet::Original => {
                 return Some(Block::Slab.with_waterlogged(true));
             }
+            4327 | 4354..=4366 => return Some(Block::Bookshelf),
             4328 => return Some(Block::Bricks),
             4329 | 4332 | 4333 => {
                 return Some(
@@ -833,6 +833,7 @@ impl Frame {
         let mut affected = false;
         if items != ItemSet::Current {
             self.explorer.books = Default::default();
+            self.furnishings.shelves.clear();
             for peer in &mut self.peers {
                 if matches!(peer.armor[0], 4320..=4326) {
                     peer.armor[0] = 0;

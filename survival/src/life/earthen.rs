@@ -2,6 +2,7 @@
 //! travels in terrain updates; the host keeps the stacks and last touch.
 use super::*;
 use std::collections::BTreeMap;
+mod shelves;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum Store {
@@ -81,17 +82,23 @@ impl Stores {
 }
 
 // Resolve the actual hit plane from the authoritative eye, including
-// crouch height. The outer columns each occupy five of sixteen pixels.
+// crouch height. Chiseled bookshelves have 5/6/5 columns. Display
+// shelves have three slots across the recessed five-unit-deep mount.
 fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<usize> {
     let turn = b.storage_turn();
     let axis = if turn & 1 == 0 { 2 } else { 0 };
     let positive = matches!(turn, 1 | 2);
     let mut front = p;
     front[axis] += if positive { 1 } else { -1 };
-    if adjacent != front || ray[axis] == 0. {
+    if adjacent != front || ray[axis] == 0. || (ray[axis] > 0.) == positive {
         return None;
     }
-    let t = (p[axis] as f32 + f32::from(positive) - eye[axis]) / ray[axis];
+    let plane = match (b.is_wood_shelf(), positive) {
+        (true, true) => 5. / 16.,
+        (true, false) => 11. / 16.,
+        _ => f32::from(positive),
+    };
+    let t = (p[axis] as f32 + plane - eye[axis]) / ray[axis];
     let local = |i: usize| eye[i] - p[i] as f32 + t * ray[i];
     let x = match turn {
         0 => 1. - local(0),
@@ -102,6 +109,9 @@ fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<
     let y = local(1);
     if t < 0. || !(0. ..=1.).contains(&x) || !(0. ..=1.).contains(&y) {
         return None;
+    }
+    if b.is_wood_shelf() {
+        return Some(((x * 3.) as usize).min(2));
     }
     let col = if x < 5. / 16. {
         0
@@ -115,6 +125,15 @@ fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<
 
 impl Life {
     pub fn earthen_signal(&self, p: Cell) -> Option<u8> {
+        if let Some(shelf) = self.furnishings.shelves.get(&p) {
+            return Some(
+                shelf
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .fold(0, |mask, (i, s)| mask | (u8::from(s.is_some()) << i)),
+            );
+        }
         Some(match self.earthen.cells.get(&p)? {
             Store::Shelf { last, .. } => *last,
             Store::Pot(None) => 0,
@@ -191,6 +210,9 @@ impl Life {
             dest.get_or_insert(Stack { count: 0, ..s }).count += 1;
             return true;
         }
+        if b.is_wood_shelf() {
+            return self.shelf_insert(p, b, s);
+        }
         let Some(mask) = b.shelf_mask() else {
             return false;
         };
@@ -240,6 +262,9 @@ impl Life {
             consume(dest);
             return Some(Stack { count: 1, ..s });
         }
+        if b.is_wood_shelf() {
+            return self.shelf_take(p, b, fits);
+        }
         let mask = b.shelf_mask()?;
         let Store::Shelf { books, last } = self.earthen.cells.get_mut(&p)? else {
             return None;
@@ -274,7 +299,7 @@ impl Life {
     ) -> Option<Outcome> {
         let (p, adjacent) = aim.hit?;
         let b = at(w, p);
-        if !matches!(b.launch_id(), 4327 | 4328) {
+        if !matches!(b.launch_id(), 4327 | 4328) && !b.is_wood_shelf() {
             return None;
         }
         let mut out = Outcome::default();
@@ -282,9 +307,13 @@ impl Life {
             return Some(out);
         }
         let held = *a.pack.items.belt.get(aim.slot)?;
-        let slot = if let Some(mask) = b.shelf_mask() {
-            let [x, y, z] = aim.feet;
-            let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
+        let [x, y, z] = aim.feet;
+        let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
+        let slot = if b.is_wood_shelf() {
+            let col = slot_at(b, p, adjacent, eye, aim.direction)?;
+            out.changed = self.swap_shelves(w, a, aim, col, b);
+            return Some(out);
+        } else if let Some(mask) = b.shelf_mask() {
             let i = slot_at(b, p, adjacent, eye, aim.direction)?;
             if mask & (1 << i) != 0 {
                 if let Some(book) = self.empty_earthen(w, p, Some(i), |_| true) {

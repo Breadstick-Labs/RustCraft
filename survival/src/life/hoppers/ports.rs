@@ -34,7 +34,7 @@ impl Life {
         };
         match b.launch_id() {
             4289 => Port::Composter(p),
-            4327 | 4328 => Port::Earthen(p),
+            4327 | 4328 | 4354..=4366 => Port::Earthen(p),
             23 => Port::Dispenser(p),
             54 | 239 | 241 | 4250 | 4337..=4353 => {
                 self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest)

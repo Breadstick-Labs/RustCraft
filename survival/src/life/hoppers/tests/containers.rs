@@ -370,3 +370,28 @@ fn shulker_covered_hopper_access_refuses_boxes_but_transfers_ordinary_goods() {
     assert_eq!(l.hopper(P).unwrap()[0], stack(4353, 1));
     assert_eq!(l.hopper(P).unwrap()[1], None);
 }
+
+#[test]
+fn wood_shelf_ports_move_one_item_left_to_right() {
+    let (mut l, mut w) = scene();
+    put(&mut l, &mut w, UP, Block::OakShelf);
+    put(&mut l, &mut w, DOWN, Block::WarpedShelf);
+    for _ in 0..65 {
+        assert!(l.fill_earthen(&mut w, UP, Stack::one(4), None));
+    }
+    assert_eq!(
+        l.furnishings.shelves[&UP].slots,
+        [stack(4, 64), stack(4, 1), None]
+    );
+    reload(&mut l, &mut w);
+    step(&mut l, &mut w, 9);
+    assert_eq!(
+        l.furnishings.shelves[&UP].slots,
+        [stack(4, 62), stack(4, 1), None]
+    );
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 1));
+    assert_eq!(
+        l.furnishings.shelves[&DOWN].slots,
+        [stack(4, 1), None, None]
+    );
+}

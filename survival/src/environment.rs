@@ -81,6 +81,7 @@ fn flammable(b: Block) -> bool {
                     | 4253
                     | 4278
                     | 4304
+                    | 4354..=4366
         ) || b.is_meadow()
             || b.stalk().is_some()
             || b.garden().is_some_and(|m| m.burns)

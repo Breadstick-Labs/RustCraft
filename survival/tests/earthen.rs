@@ -224,3 +224,301 @@ fn earthen_two_arrows_shatter_a_pot_only_once() {
     assert_eq!(w.get(15, 115, 0), Block::Air, "{:?}", life.entities);
     assert_eq!(drops(&life, 336), 4);
 }
+
+#[test]
+fn wood_shelf_catalog_recipe_and_all_saved_poses() {
+    use rustcraft_voxel::{shape, wood};
+    for kind in wood::ALL {
+        let id = 4354 + u16::from(kind.meta);
+        let item = Stack::one(id);
+        let key = format!("{}_shelf", kind.name.replace(' ', "_").to_lowercase());
+        let found: Vec<_> = creative::search(&key).collect();
+        assert_eq!(found.len(), 1, "{key}");
+        let (index, stack, _) = found[0];
+        assert_eq!(creative::key(index.into()), Some(key.as_str()));
+        assert_eq!(stack, Stack { count: 64, ..item });
+        assert_eq!(ItemSet::Chest.palette(index.into()), None);
+        assert_eq!(item.fuel_ticks(), if kind.burns() { 300 } else { 0 });
+        let input = if kind.meta == 12 {
+            Stack {
+                meta: 1,
+                ..Stack::one(204)
+            }
+        } else {
+            Stack {
+                meta: kind.meta.into(),
+                ..Stack::one(151)
+            }
+        };
+        let mut grid = CraftGrid {
+            slots: [Some(input); 9],
+        };
+        grid.slots[3..6].fill(None);
+        assert_eq!(grid.result(true), Some(Stack { count: 6, ..item }), "{key}");
+        grid.slots[2].as_mut().unwrap().meta ^= 1;
+        assert_eq!(grid.result(true), None);
+        let canonical = placement::block(item).unwrap();
+        for turn in 0..4 {
+            let base = canonical.facing(aim(turn, 0).direction);
+            assert_eq!(base, Block::wood_shelf(kind.meta, turn, 0, false));
+            for power in 0..5 {
+                for wet in [false, true] {
+                    let b = Block::wood_shelf(kind.meta, turn, power, wet);
+                    assert_eq!(Block::from_state_id(b.state_id()), Some(b));
+                    assert_eq!(b.wood_kind(), Some(kind));
+                    assert_eq!(b.storage_turn(), turn);
+                    assert_eq!(b.shelf_power(), power);
+                    assert_eq!(b.is_waterlogged(), wet);
+                    assert_eq!(b.with_waterlogged(!wet).with_waterlogged(wet), b);
+                    assert_eq!(placement::pick(b), Some(item));
+                    for collision in [false, true] {
+                        let part = shape::at(b, [Block::Air; 4], collision).bounds().unwrap();
+                        let axis = if turn % 2 == 0 { 2 } else { 0 };
+                        let start = if matches!(turn, 0 | 3) { 11 } else { 0 };
+                        assert_eq!((part.min[axis], part.max[axis]), (start, start + 5));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wood_shelf_clicks_swap_whole_stacks_and_spill_once_per_species() {
+    for wood in 0..13 {
+        let turn = wood % 4;
+        let mut w = World::new(72);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        let b = Block::wood_shelf(wood, turn, 0, false);
+        assert!(life.change(&mut w, P, b));
+        a.pack.items.belt[0] = Some(Stack::one(278));
+        life.act(
+            &mut w,
+            &mut a,
+            aim((turn + 2) % 4, 0),
+            false,
+            Some(Command::Use),
+        );
+        assert!(life.furnishings.shelves.is_empty());
+        for i in 0..3 {
+            a.pack.items.belt[0] = Some(Stack {
+                count: (i + 1) as u8,
+                ..Stack::one(4)
+            });
+            let out = life.act(&mut w, &mut a, aim(turn, i), false, Some(Command::Use));
+            assert_eq!(out.changed, Some(P));
+            assert_eq!(a.pack.items.belt[0], None);
+            assert_eq!(life.earthen_signal(P), Some((2 << i) - 1));
+        }
+        reload(&mut life, &mut w);
+        a.pack.items.belt[0] = Some(Stack::one(278));
+        life.act(&mut w, &mut a, aim(turn, 1), false, Some(Command::Use));
+        assert_eq!(
+            a.pack.items.belt[0],
+            Some(Stack {
+                count: 2,
+                ..Stack::one(4)
+            })
+        );
+        assert!(life.change(&mut w, P, b.with_waterlogged(true)));
+        reload(&mut life, &mut w);
+        assert!(life.change(&mut w, P, Block::Air));
+        life.reconcile_cell(&mut w, P);
+        assert_eq!(drops(&life, 4), 4);
+        assert_eq!(drops(&life, 278), 1);
+        assert!(life.furnishings.shelves.is_empty());
+    }
+}
+
+#[test]
+fn wood_shelf_rows_prioritize_left_and_swap_from_any_member() {
+    for turn in 0..4 {
+        let mut w = World::new(72);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        let right = Block::wood_shelf(0, turn, 0, false).shelf_right();
+        let pos = |i: i32, dy: i32| [P[0] + i * right[0], P[1] + dy, P[2] + i * right[2]];
+        let edit = |life: &mut Life, w: &mut World, p, b| {
+            assert!(life.change(w, p, b));
+            life.machines.edit(w, p, [0.; 3], [0, -1, 0]);
+        };
+        let powers = |w: &World| {
+            (0..5)
+                .map(|i| w.edited_block(pos(i, 0)).unwrap().shelf_power())
+                .collect::<Vec<_>>()
+        };
+        for i in (0..5).rev() {
+            edit(
+                &mut life,
+                &mut w,
+                pos(i, 0),
+                Block::wood_shelf(i as u8, turn, 0, i == 2),
+            );
+            edit(&mut life, &mut w, pos(i, -1), Block::RedstoneBlock);
+        }
+        life.machines.tick(&mut w, 1);
+        assert_eq!(powers(&w), [2, 3, 4, 2, 4]);
+        assert!(w.edited_block(pos(2, 0)).unwrap().is_waterlogged());
+        for (index, start, len) in [
+            (0, 0, 3),
+            (1, 0, 3),
+            (2, 0, 3),
+            (3, 3, 2),
+            (4, 3, 2),
+            (0, 0, 1),
+        ] {
+            if len == 1 {
+                edit(&mut life, &mut w, pos(1, -1), Block::Air);
+                life.machines.tick(&mut w, 2);
+                assert_eq!(powers(&w), [1, 0, 2, 3, 4]);
+            }
+            let mut click = aim(turn, 0);
+            click.feet[0] += (index * right[0]) as f32;
+            click.feet[2] += (index * right[2]) as f32;
+            let q = pos(index, 0);
+            click.hit = Some((
+                q,
+                std::array::from_fn(|i| click.hit.unwrap().1[i] - P[i] + q[i]),
+            ));
+            let original = std::array::from_fn(|i| {
+                Some(Stack {
+                    count: (i + 1) as u8,
+                    ..Stack::one(4)
+                })
+            });
+            a.pack.items.belt = original;
+            life.act(&mut w, &mut a, click, false, Some(Command::Use));
+            let first = 9 - 3 * len;
+            assert_eq!(a.pack.items.belt[..first], original[..first]);
+            assert!(a.pack.items.belt[first..].iter().all(Option::is_none));
+            for j in 0..len {
+                let begin = first + 3 * j;
+                assert_eq!(
+                    life.furnishings.shelves[&pos(start + j as i32, 0)].slots,
+                    original[begin..begin + 3]
+                );
+            }
+            reload(&mut life, &mut w);
+            life.act(&mut w, &mut a, click, false, Some(Command::Use));
+            assert_eq!(a.pack.items.belt, original);
+            assert!(life.furnishings.shelves.is_empty());
+        }
+        edit(
+            &mut life,
+            &mut w,
+            pos(1, 0),
+            Block::wood_shelf(6, (turn + 1) % 4, 0, false),
+        );
+        edit(&mut life, &mut w, pos(1, -1), Block::RedstoneBlock);
+        life.machines.tick(&mut w, 3);
+        assert_eq!(powers(&w), [1, 1, 2, 3, 4]);
+    }
+}
+
+#[test]
+fn wood_shelf_rejects_duplicate_ownership_invalid_slots_and_torn_groups() {
+    use rustcraft_survival::furnishings::{Furnishings, Shelf};
+    let mut w = World::new(72);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    let shelf = Shelf {
+        id: 4354,
+        slots: [Some(Stack::one(4)), None, None],
+    };
+    let mut decor = Furnishings::default();
+    assert!(decor.receive_shelves(vec![(P, shelf); 2]).is_none());
+    let invalid = Shelf {
+        slots: [
+            Some(Stack {
+                count: 2,
+                ..Stack::one(278)
+            }),
+            None,
+            None,
+        ],
+        ..shelf
+    };
+    assert!(decor.receive_shelves(vec![(P, invalid)]).is_none());
+    assert!(decor.receive_shelves(vec![(P, shelf); 257]).is_none());
+    life.furnishings.shelves.insert(P, shelf);
+    let mut json = serde_json::to_value(&life).unwrap();
+    let rows = json["furnishings"]["shelves"].as_array_mut().unwrap();
+    rows.push(rows[0].clone());
+    assert!(serde_json::from_value::<Life>(json).is_err());
+    w.set(15, 115, 0, Block::wood_shelf(0, 2, 2, false));
+    let held = Some(Stack::one(278));
+    a.pack.items.belt[0] = held;
+    life.act(&mut w, &mut a, aim(2, 0), false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt[0], held);
+    assert_eq!(life.furnishings.shelves[&P], shelf);
+}
+
+#[test]
+fn wood_shelf_placement_oblique_click_and_harvest() {
+    for wood in 0..13 {
+        let mut w = World::new(72);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        let b = Block::wood_shelf(wood, 0, 0, false);
+        let material = Some(Stack::one(b.launch_id()));
+        a.pack.items.belt[0] = material;
+        let mut click = aim(0, 1);
+        click.hit = Some(([15, 115, 1], P));
+        w.set(15, 115, 1, Block::Stone);
+        click.can_place = false;
+        life.act(&mut w, &mut a, click, false, Some(Command::Use));
+        assert_eq!(a.pack.items.belt[0], material);
+        click.can_place = true;
+        life.act(&mut w, &mut a, click, false, Some(Command::Use));
+        assert_eq!(a.pack.items.belt[0], None);
+        assert_eq!(w.get(15, 115, 0), b);
+        // The cube boundary would select the right slot at x=15.15.
+        // The actual front is z=11/16, so x=15.425 selects the middle.
+        let mut ray = aim(0, 1);
+        ray.feet[0] = 14.35;
+        ray.direction = [0.4, 0., 1.];
+        a.pack.items.belt[0] = Some(Stack::one(264));
+        life.act(&mut w, &mut a, ray, false, Some(Command::Use));
+        assert_eq!(life.earthen_signal(P), Some(2));
+        reload(&mut life, &mut w);
+        if wood != 0 {
+            a.pack.items.belt[0] = Some(Stack::one(279));
+        }
+        for _ in 0..90 {
+            if life.act(&mut w, &mut a, aim(0, 1), true, None).changed == Some(P) {
+                break;
+            }
+        }
+        assert_eq!(w.get(15, 115, 0), Block::Air);
+        assert_eq!(drops(&life, 264), 1);
+        assert_eq!(drops(&life, b.launch_id()), 1);
+    }
+}
+
+#[test]
+fn wood_shelf_creative_and_unbacked_books_never_copy_or_partially_swap() {
+    let mut w = World::new(72);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.mode = rustcraft_survival::progress::Mode::Creative;
+    let b = Block::wood_shelf(2, 0, 1, false);
+    assert!(life.change(&mut w, P, b));
+    let belt = &mut a.pack.items.belt;
+    belt[6] = Some(Stack::one(264));
+    belt[8] = Some(Stack {
+        meta: 4,
+        ..Stack::one(386)
+    });
+    let before = *belt;
+    life.act(&mut w, &mut a, aim(0, 0), false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt, before);
+    assert!(life.furnishings.shelves.is_empty());
+    a.pack.items.belt[8] = None;
+    life.act(&mut w, &mut a, aim(0, 0), false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt, [None; 9]);
+    assert_eq!(life.furnishings.shelves[&P].slots, [before[6], None, None]);
+    life.act(&mut w, &mut a, aim(0, 1), false, Some(Command::Use));
+    assert!(life.furnishings.shelves.is_empty());
+    assert_eq!(a.pack.items.belt[6], before[6]);
+}

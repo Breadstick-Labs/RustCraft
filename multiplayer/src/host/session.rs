@@ -322,6 +322,7 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                                 &frame.furnishings.banners,
                                 &frame.explorer.books,
                                 &frame.campfires,
+                                &frame.furnishings.shelves,
                             );
                             time::timeout(
                                 WRITE_TIMEOUT,
