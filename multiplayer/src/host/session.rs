@@ -316,7 +316,7 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                     if items.supports_glow_squid() {
                         let glow = frame.furnishings.signs.glowing_faces();
                         let scene = (boards, glow);
-                        if protocol == wire::BLOCK_PROTOCOL {
+                        if wire::supports_blocks(protocol) {
                             let snapshot = (
                                 (scene, &frame.open_chests),
                                 &frame.furnishings.banners,

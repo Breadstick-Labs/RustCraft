@@ -131,6 +131,12 @@ pub const HEIGHT_PROTOCOL: u32 = CAGE_PROTOCOL | (1 << 1);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const HEIGHT_COMPACT_PROTOCOL: u32 = CAGE_COMPACT_PROTOCOL | (1 << 1);
 
+/// The compact transport is stripped by FrameProtocol before scene selection.
+/// Both palette-capable generations carry the full block furnishing tail.
+pub fn supports_blocks(protocol: u32) -> bool {
+    matches!(protocol, BLOCK_PROTOCOL | VEIN_PROTOCOL)
+}
+
 pub fn supports_chests(protocol: u32) -> bool {
     matches!(
         protocol,

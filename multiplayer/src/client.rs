@@ -335,7 +335,7 @@ impl Frames<'_> {
     pub async fn receive(&mut self) -> Result<Frame> {
         let frames = wire::compact::FrameProtocol::new(self.1, true);
         let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if frames.version == wire::BLOCK_PROTOCOL {
+            if wire::supports_blocks(frames.version) {
                 Frame::with_blocks(
                     wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
                 )
