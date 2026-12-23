@@ -1,5 +1,6 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+mod archaeology;
 mod bees;
 #[cfg(feature = "item-studio")]
 mod capture;
@@ -589,6 +590,7 @@ impl Actors {
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
+        archaeology::append(&mut vertices, columns, &frame);
         self.fireflies.update(&frame, columns);
         spawners::relics(&mut vertices, &frame);
         motes::append(&mut vertices, &frame, &self.fireflies);

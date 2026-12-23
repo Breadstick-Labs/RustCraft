@@ -14,6 +14,7 @@ use rustcraft_survival::{
 };
 use std::collections::{HashSet, VecDeque};
 
+const STROKE: Duration = Duration::from_millis(500);
 const SWING: Duration = Duration::from_millis(300);
 
 pub(super) fn locked(explorer: &Explorer) -> bool {
@@ -58,6 +59,7 @@ pub(super) struct PlayInput {
     use_edges: VecDeque<Command>,
     use_pressed: bool,
     repeat_placement: bool,
+    pub(super) brushing: bool,
     meal_buttons: u8,
     #[cfg(any(target_arch = "wasm32", test))]
     touch_meals: VecDeque<bool>,
@@ -130,6 +132,7 @@ impl PlayInput {
         self.touch_meals.clear();
         self.meal_buttons = 0;
         self.repeat_placement = false;
+        self.brushing = false;
         self.use_edges.clear();
         self.placement = Default::default();
         self.use_pressed = false;
@@ -140,7 +143,8 @@ impl PlayInput {
 
     pub fn swing_progress(&self) -> f32 {
         self.swing.map_or(1., |start| {
-            (start.elapsed().as_secs_f32() / SWING.as_secs_f32()).min(1.)
+            let duration = if self.brushing { STROKE } else { SWING };
+            (start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.)
         })
     }
 
@@ -173,6 +177,9 @@ impl PlayInput {
             .or_else(|| self.use_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
             .or_else(|| std::mem::take(&mut self.repeat_placement).then_some(Command::RepeatUse))
+            // A brush advances once per simulation tick, even when a slow
+            // rendering frame spans multiple ticks. The host validates aim.
+            .or(self.brushing.then_some(Command::RepeatUse))
     }
 
     pub fn inventory_action(&mut self, cmd: Command) {
@@ -296,6 +303,7 @@ impl PlayInput {
             self.use_edges.clear();
             self.meal_buttons = 0;
             self.repeat_placement = false;
+            self.brushing = false;
             if explorer.interaction.eating() && self.command.is_none() {
                 self.command = Some(Command::EndMeal);
             }
@@ -473,6 +481,7 @@ impl PlayInput {
         if cancelled {
             self.meal_buttons = 0;
             self.repeat_placement = false;
+            self.brushing = false;
             self.use_pressed = false;
             self.placement = Default::default();
             self.use_edges.clear();
@@ -552,6 +561,13 @@ impl PlayInput {
             && !holdable
             && !meal
             && (self.pad.hit(gamepad::LT) || pointer.secondary_pressed());
+        let brush = held.is_some_and(|stack| stack.id == 679);
+        self.brushing = brush
+            && !cancelled
+            && !self.mine_held
+            && !explorer.interaction.resting()
+            && (pressed || self.brushing)
+            && (self.pad.held(gamepad::LT) || pointer.secondary_down());
         let repeatable =
             !explorer.interaction.resting() && held.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
@@ -563,12 +579,15 @@ impl PlayInput {
                 && (self.pad.held(gamepad::LT) || pointer.secondary_down()),
         );
         let using = pressed || repeat;
-        if using || mine && self.swing_progress() >= 0.5 {
+        if using
+            || mine && self.swing_progress() >= 0.5
+            || self.brushing && self.swing.is_none_or(|t| t.elapsed() >= STROKE)
+        {
             self.swing = Some(now);
         }
         self.use_pressed |= pressed;
         self.repeat_placement = !self.use_pressed && (self.repeat_placement || repeat);
-        if using {
+        if using && !brush {
             Some(EditIntent::Use)
         } else if self.mine_held {
             Some(EditIntent::Mine)

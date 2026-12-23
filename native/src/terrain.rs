@@ -344,6 +344,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(tile) = crate::textures::sediment::selector(block, face) {
+        return pack_tile(tile);
+    }
     if matches!(block.launch_id(), 4329..=4334) {
         return pack_tile(crate::textures::sculk::selector(block, face));
     }
@@ -525,6 +528,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if let Some(host) = block.brush_host() {
+        return u32::from(host.launch_id()) * 3 + face.min(2);
+    }
     if matches!(block.launch_id(), 4329..=4334) {
         return crate::textures::sculk::SOURCE;
     }
@@ -774,6 +780,7 @@ fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
 
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let wall = block.is_wall();
+    let block = block.brush_host().unwrap_or(block);
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {

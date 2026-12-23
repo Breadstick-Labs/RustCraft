@@ -28,6 +28,7 @@ pub struct SampledInput {
 #[derive(Default)]
 pub struct Controls {
     input: InputBuffer,
+    brush_slot: Option<u8>,
     jump_held: bool,
     jump_pending: bool,
     last_sent: [i8; 2],
@@ -35,7 +36,23 @@ pub struct Controls {
     turned: Option<Instant>,
 }
 impl Controls {
-    pub fn push_frame(&mut self, input: Input, jump_press: Option<bool>) -> bool {
+    pub fn push_frame(
+        &mut self,
+        mut input: Input,
+        jump_press: Option<bool>,
+        brushing: bool,
+    ) -> bool {
+        // Keep the initial Use edge. Repeat the held brush at send cadence,
+        // without building an action backlog on high refresh rate displays.
+        self.brush_slot = brushing.then_some(input.slot);
+        if brushing
+            && matches!(
+                input.command,
+                Some(rustcraft_survival::life::Command::RepeatUse)
+            )
+        {
+            input.command = None;
+        }
         self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
         self.push(input)
     }
@@ -59,13 +76,17 @@ impl Controls {
         self.last_sent = self.latest;
         // A queued action owns its original aim and slot, but must not
         // resurrect a direction that the player has already released.
+        let mut input = self.input.sample();
+        if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
+            input.command = Some(rustcraft_survival::life::Command::RepeatUse);
+        }
         Some(SampledInput {
             input: Input {
                 movement: self.latest,
                 // A fresh press survives key-up until the next real sample.
                 // Never replay a queued command's old jump state.
                 jump: std::mem::take(&mut self.jump_pending) || self.jump_held,
-                ..self.input.sample()
+                ..input
             },
             turned: self.turned.take(),
         })
@@ -181,6 +202,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn archaeology_brush_samples_the_current_aim_once_per_send() {
+        use rustcraft_survival::life::Command;
+        let mut c = Controls::default();
+        let now = Instant::now();
+        let aim = |command, yaw| Input {
+            command,
+            yaw,
+            ..Default::default()
+        };
+        c.push_frame(aim(Some(Command::Use), 0.), None, true);
+        for _ in 0..120 {
+            c.push_frame(aim(Some(Command::RepeatUse), 0.8), None, true);
+        }
+        assert!(matches!(
+            c.sample(now, now).unwrap().input.command,
+            Some(Command::Use)
+        ));
+        for _ in 1..96 {
+            let input = c.sample(now, now).unwrap().input;
+            assert!(matches!(input.command, Some(Command::RepeatUse)));
+            assert_eq!(input.yaw, 0.8);
+        }
+        c.push_frame(Input::default(), None, false);
+        assert!(c.sample(now, now).unwrap().input.command.is_none());
+    }
+
+    #[test]
     fn jump_press_expires_on_send_or_suppression_even_with_queued_actions() {
         let now = Instant::now();
         let next = now + TICK_DURATION;
@@ -191,15 +239,16 @@ mod tests {
                 slot: 1,
                 ..Default::default()
             };
-            c.push_frame(held, Some(true));
+            c.push_frame(held, Some(true), false);
             assert!(c.sample(now, next).is_none());
-            c.push_frame(Input { slot: 2, ..held }, Some(false));
+            c.push_frame(Input { slot: 2, ..held }, Some(false), false);
             c.push_frame(
                 Input {
                     slot: 2,
                     ..Default::default()
                 },
                 (!suppress).then_some(false),
+                false,
             );
             let first = c.sample(next, next).unwrap().input;
             assert_eq!(first.slot, 1);
@@ -207,10 +256,10 @@ mod tests {
             let second = c.sample(next, next).unwrap().input;
             assert_eq!(second.slot, 2);
             assert!(!second.jump);
-            c.push_frame(held, Some(true));
+            c.push_frame(held, Some(true), false);
             assert!(c.sample(next, next).unwrap().input.jump);
             assert!(c.sample(next, next).unwrap().input.jump);
-            c.push_frame(Input::default(), Some(false));
+            c.push_frame(Input::default(), Some(false), false);
             assert!(!c.sample(next, next).unwrap().input.jump);
         }
     }

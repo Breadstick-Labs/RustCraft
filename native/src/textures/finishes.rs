@@ -3,7 +3,7 @@
 use super::{
     RgbaImage, amber, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge, frost,
     geodes, heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism,
-    purpur, relic, sculk, sensors, staves, straw, sulfur, village, volcanic, wild_growth,
+    purpur, relic, sculk, sediment, sensors, staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -40,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(sediment::TOP == sculk::TOP + sculk::HEIGHT);
+    assert!(sediment::FIRST == sculk::FIRST + sculk::HEIGHT);
     assert!(sculk::TOP == earthen::TOP + earthen::HEIGHT);
     assert!(sculk::FIRST == earthen::FIRST + earthen::HEIGHT);
     assert!(earthen::TOP == heads::TOP + heads::HEIGHT);
@@ -70,9 +72,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = sculk::TOP + sculk::HEIGHT;
+pub(crate) const END: u32 = sediment::TOP + sediment::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 31] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 32] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -105,6 +107,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 31] {
         (heads::TOP, heads::sheet(pack)),
         (earthen::TOP, earthen::sheet(pack)),
         (sculk::TOP, sculk::sheet(pack)),
+        (sediment::TOP, sediment::sheet(pack)),
     ]
 }
 
@@ -141,6 +144,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| heads::index(tile).map(|slot| (28, slot)))
         .or_else(|| earthen::index(tile).map(|slot| (29, slot)))
         .or_else(|| sculk::index(tile).map(|slot| (30, slot)))
+        .or_else(|| sediment::index(tile).map(|slot| (31, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

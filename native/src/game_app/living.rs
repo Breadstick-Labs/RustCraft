@@ -65,6 +65,27 @@ impl Desktop {
             gain,
         );
         let local = (self.explorer.interaction.gesture(now), 0.);
+        // Only a confirmed stroke lifts grains. The shared swish is also
+        // used for dyes, so check both tool and target before adding grit.
+        if matches!(
+            local.0.audible(previous, now, 0.),
+            Some((rustcraft_survival::life::ActionSound::Brush, _))
+        ) && self.explorer.pack.items.belt[self.player.slot].is_some_and(|s| s.id == 679)
+            && let Some(target) = self.aimed_block()
+            && let Some(block) = self.world.loaded_block(target.hit.0)
+            && (block.dusted().is_some() || matches!(block, Block::Sand | Block::Gravel))
+        {
+            if block.dusted().is_some() {
+                self.audio.mine(block, gain * 0.56);
+            } else {
+                self.audio.edit(false, block, gain * 0.65);
+            }
+            let (cell, adjacent) = target.hit;
+            let point = std::array::from_fn(|i| {
+                cell[i] as f32 + 0.5 + (adjacent[i] - cell[i]) as f32 * 0.56
+            });
+            self.chips(cell, block, point);
+        }
         let nearby = peers.iter().map(|peer| {
             let distance = glam::Vec3::from(feet).distance(peer.feet.into());
             (peer.gesture, distance)
@@ -164,13 +185,17 @@ impl Desktop {
         self.input.last_dig = Some((cell, tick));
         self.audio.mine(block, self.prefs.sound);
         let point = (eye + dir * (d - 0.075)).to_array();
+        self.chips(cell, block, point);
+    }
+
+    fn chips(&mut self, cell: [i32; 3], block: Block, point: [f32; 3]) {
         self.renderer
             .renderer
             .write()
             .callback_resources
             .get_mut::<TerrainGpu>()
             .expect("GPU initialized")
-            .block_effect(cell, block, tick, Some(point), &self.world);
+            .block_effect(cell, block, self.life.time, Some(point), &self.world);
     }
 
     pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {

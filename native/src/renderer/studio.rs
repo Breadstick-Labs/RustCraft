@@ -937,12 +937,13 @@ impl Stage {
             life.furnishings.banners.insert([8, y, 8], s);
         }
         // Exhibit::place clears the stage after meshing. The actor
-        // pass reads signs, patterned banners and configured cages from the live world.
+        // pass reads signs, finds, patterned banners and configured cages from the live world.
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let actor_block = block.filter(|b| {
             placed
                 && (b.configured_spawner()
                     || b.is_sign()
+                    || b.brush_face().is_some()
                     || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
                     || b.campfire_lit()

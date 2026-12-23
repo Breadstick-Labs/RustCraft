@@ -3,6 +3,7 @@
 use super::*;
 mod amber;
 mod aquatic;
+mod archaeology;
 mod barding;
 mod bottles;
 mod copper;
@@ -64,6 +65,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         662..=671 => 974 + u32::from(s.id - 662),
         656 => 941,
         657..=661 => 968 + u32::from(s.id - 657),
+        679..=682 => 990 + u32::from(s.id - 679),
         644..=646 => 942 + u32::from(s.id - 644),
         647 => 949,
         648..=652 => 950 + u32::from(s.id - 648),
@@ -158,7 +160,12 @@ fn rasterize(sheet: &mut image::RgbaImage, s: Stack) {
     }
     let mut canvas = Sprite::default();
     draw(&mut canvas, s);
-    paint(sheet, origin(s), &canvas, tool(s.id).is_some());
+    paint(
+        sheet,
+        origin(s),
+        &canvas,
+        tool(s.id).is_some() || s.id == 679,
+    );
 }
 
 // Only the raised hand needs an open bottle. Give its mesh the same
@@ -445,6 +452,7 @@ fn draw(c: &mut Sprite, s: Stack) {
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
         675..=678 => relic::draw(c, id),
+        679..=682 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
@@ -802,7 +810,9 @@ fn unrelated_items_do_not_share_a_cutout() {
         &[289, 332, 337, 341, 344, 371, 376],
         &[289, 331, 348, 353, 377],
         &[259, 359],
-        &[280, 352, 369],
+        &[280, 352, 369, 679],
+        &[336, 337, 680, 681],
+        &[281, 282, 682],
         &[296, 338, 372],
         &[329, 334],
         &[345, 347, 2256],

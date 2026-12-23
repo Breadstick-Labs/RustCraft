@@ -456,12 +456,12 @@ impl Online {
             .as_ref()
             .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
-    pub fn input(&mut self, input: Input, jump_press: Option<bool>) {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) {
         if let Some(c) = &self.connection
             && c.input
                 .lock()
                 .expect("input mutex")
-                .push_frame(input, jump_press)
+                .push_frame(input, jump_press, brushing)
         {
             c.changed.notify_one();
         }

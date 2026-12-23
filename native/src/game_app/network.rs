@@ -211,7 +211,7 @@ impl Desktop {
     }
 
     pub(super) fn send_network_input(&mut self, frame: input::FrameInput) {
-        let (input, jump_press) = self.authoritative_input(frame);
+        let (input, jump_press) = self.authoritative_input(frame, false);
         let Input { edit, command, .. } = input;
         if let Some(Edit::Mine(cell)) = edit {
             self.remote.pending_mine = Some((cell, Instant::now()));
@@ -224,12 +224,13 @@ impl Desktop {
         ) {
             self.remote.pending_mine = None;
         }
-        self.online.input(input, jump_press);
+        self.online.input(input, jump_press, self.input.brushing);
     }
 
     pub(super) fn authoritative_input(
         &mut self,
         frame: input::FrameInput,
+        defer_brush: bool,
     ) -> (Input, Option<bool>) {
         let input::FrameInput {
             walk,
@@ -238,7 +239,13 @@ impl Desktop {
             jump_press,
             ..
         } = frame;
-        let command = self.input.next_command();
+        // Between embedded ticks, preserve a fresh brush press for
+        // the actual tick instead of queuing a stroke on every redraw.
+        let command = if defer_brush && self.input.brushing {
+            None
+        } else {
+            self.input.next_command()
+        };
         // A place packet without a command is itself a fresh Use in the
         // protocol. Never turn a deferred press or a repeat into two uses.
         let edit = edit.filter(|intent| {

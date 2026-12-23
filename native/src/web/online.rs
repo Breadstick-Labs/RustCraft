@@ -328,9 +328,9 @@ impl Online {
             }
         }
     }
-    pub fn input(&mut self, input: Input, jump_press: Option<bool>) {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) {
         if let Some(c) = &mut self.connection {
-            c.input.push_frame(input, jump_press);
+            c.input.push_frame(input, jump_press, brushing);
         }
     }
     pub fn chat(&self, text: String) -> bool {

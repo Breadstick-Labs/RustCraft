@@ -125,6 +125,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (585, 3),
         (620, 6),
         (656, 1),
+        (682, 6),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -180,7 +181,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
             assert!(!s.explorer.interaction.eating());
             assert_eq!(s.explorer.vitals.food, points, "item {id}");
             let container = match id {
-                282 => Some(281),
+                282 | 682 => Some(281),
                 335 => Some(325),
                 620 => Some(374),
                 _ => None,
@@ -669,6 +670,7 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
                     ..Default::default()
                 },
                 frame.jump_press,
+                false,
             );
         };
         draw(press, &mut controls);
@@ -702,5 +704,64 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
             .unwrap();
         assert!((cost - 0.05).abs() < 1e-6);
         assert_eq!(*baseline.get_or_insert_with(|| heights.clone()), heights);
+    }
+}
+
+#[test]
+fn archaeology_brush_follows_ticks_underfoot_and_cancels_on_release() {
+    for block in [Block::SuspiciousSand, Block::SuspiciousGravel] {
+        let mut s = Session::with_stack(679, 1);
+        s.world.set(0, 114, 0, Block::Stone);
+        s.world.set(0, 115, 0, block);
+        s.player.pitch = -1.55;
+        let target =
+            placement::target(&mut s.world, &s.player, s.explorer.pack.items.belt[0]).unwrap();
+        assert_eq!(target.hit.0, [0, 115, 0]);
+        assert!(!target.clear_of(&s.player));
+
+        s.frame(vec![secondary(true)]);
+        for _ in 0..6 {
+            s.tick();
+        }
+        assert_eq!(s.world.get(0, 115, 0).dusted(), Some(1));
+        s.frame(vec![secondary(false)]);
+        assert!(s.input.next_command().is_none());
+        for _ in 0..41 {
+            s.tick();
+        }
+        assert_eq!(s.world.get(0, 115, 0), block);
+
+        s.frame(vec![secondary(true)]);
+        for t in 1..=96 {
+            if t % 3 == 0 {
+                s.frame(vec![]);
+            }
+            s.tick();
+            let now = s.life.time;
+            let sound = s
+                .explorer
+                .interaction
+                .gesture(now)
+                .audible(now - 1, now, 0.);
+            assert_eq!(
+                sound,
+                (t % 10 == 6).then_some((rustcraft_survival::life::ActionSound::Brush, 1.))
+            );
+            let stage = match t {
+                1..=5 => Some(0),
+                6..=25 => Some(1),
+                26..=55 => Some(2),
+                56..=95 => Some(3),
+                _ => None,
+            };
+            assert_eq!(s.world.get(0, 115, 0).dusted(), stage, "{block:?} tick {t}");
+        }
+        assert_eq!(s.world.get(0, 115, 0), block.brush_host().unwrap());
+        s.input.cancel_use();
+        assert!(matches!(
+            s.input.next_command(),
+            Some(Command::CancelWeapon)
+        ));
+        assert!(s.input.next_command().is_none());
     }
 }

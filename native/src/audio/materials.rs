@@ -298,8 +298,8 @@ impl Surface {
             4253 => Self::Bramble,
             4255 => Self::Crop,
             4304 => Self::Shelf,
-            12 | 252 => Self::Sand,
-            13 => Self::Gravel,
+            12 | 252 | 4335 => Self::Sand,
+            13 | 4336 => Self::Gravel,
             17 | 151..=154 => Self::Bark,
             155 | 156 => Self::Dirt,
             242 => Self::PackedMud,
@@ -460,7 +460,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch = block.is_head()
-        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327..=4334)
+        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327..=4336)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -634,6 +634,21 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         *s *= volume * ((len - 1 - i) as f32 / 240.).min(1.);
     }
     out
+}
+
+#[test]
+fn archaeology_respects_each_host_surface_through_all_dust_stages() {
+    for &block in Block::ALL {
+        if let Some(host) = block.brush_host() {
+            assert!(Surface::of(block) == Surface::of(host));
+            for hit in [Impact::Step, Impact::Tap, Impact::Place, Impact::Break] {
+                assert_eq!(
+                    render(hit, block, 1., 1),
+                    render(hit, Block::from_item(block.launch_id(), 0).unwrap(), 1., 1),
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

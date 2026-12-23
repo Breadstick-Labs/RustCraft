@@ -116,6 +116,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
+                        || b.brush_host().is_some()
                         || b.is_quarry()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328)
                         || crate::textures::earth::selector(b).is_some()
@@ -169,6 +170,7 @@ impl Tiles {
                     b if b.coral().is_some() => "textures::reef",
                     b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
                     b if matches!(b.launch_id(), 4317..=4319) => "textures::relic",
+                    b if b.brush_host().is_some() => "textures::sediment",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::earth::selector(b).is_some() => "textures::earth",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
@@ -569,7 +571,20 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if matches!(block.launch_id(), 4327 | 4328) {
+                if let Some(stage) = block.dusted() {
+                    let source = if block.is_well_sand() { "Well" } else { "Empty" };
+                    let face = match block.brush_face() {
+                        Some([0, 1, 0]) => " Up",
+                        Some([0, -1, 0]) => " Down",
+                        Some([1, 0, 0]) => " East",
+                        Some([-1, 0, 0]) => " West",
+                        Some([0, 0, 1]) => " South",
+                        Some([0, 0, -1]) => " North",
+                        _ => "",
+                    };
+                    caption.push_str(&format!("  {source} {stage}/3{face}"));
+                    search.push_str(&format!(" dusted {stage} {source}{face}").to_lowercase());
+                } else if matches!(block.launch_id(), 4327 | 4328) {
                     let side = ["North", "East", "South", "West"][usize::from(block.storage_turn())];
                     caption.push_str(&format!(" {}", &side[..1]));
                     search.push_str(&format!(" {}", side.to_lowercase()));
@@ -2283,6 +2298,9 @@ mod tests {
                         _ => [126, 127, 128],
                     })
                 );
+            } else if let Some(host) = block.brush_host() {
+                assert_eq!(tiles.procedural, Some("textures::sediment"));
+                assert_eq!(tiles.terrain, Tiles::new(None, Some(host)).terrain);
             } else if block.launch_id() == 210 {
                 assert_eq!(tiles.procedural, Some("textures::hopper"));
                 assert_eq!(tiles.terrain, Some([126, 127, 128]));

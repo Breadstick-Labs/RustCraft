@@ -32,13 +32,25 @@ impl Desktop {
     ) {
         self.saves.dirty |= frame.look != egui::Vec2::ZERO || frame.slot.is_some();
         (frame.walk, frame.jump) = self.input.physics_input(frame.walk, frame.jump);
-        let (controls, _) = self.authoritative_input(frame);
+        let steps = ticks(&mut self.elapsed, dt);
+        let (controls, _) = self.authoritative_input(frame, steps == 0);
         if let Err(error) = self.embedded.as_mut().unwrap().submit(controls) {
             self.error = error.to_string();
             self.pause(ctx);
             return;
         }
-        for _ in 0..ticks(&mut self.elapsed, dt) {
+        for step in 0..steps {
+            if step > 0 && self.input.brushing {
+                let repeat = rustcraft_net::Input {
+                    command: Some(rustcraft_survival::life::Command::RepeatUse),
+                    ..controls
+                };
+                if let Err(error) = self.embedded.as_mut().unwrap().submit(repeat) {
+                    self.error = error.to_string();
+                    self.pause(ctx);
+                    return;
+                }
+            }
             self.embedded_tick(ctx);
             if self.menu != Menu::Play {
                 break;

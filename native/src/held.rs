@@ -42,7 +42,7 @@ fn grip(stack: Option<Stack>) -> Grip {
         None => Grip::Arm,
         Some(s) if s.id == 261 => Grip::Bow,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 678 | 352 | 369 | 581 | 582) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 678 | 352 | 369 | 581 | 582 | 679) => {
             Grip::Tool
         }
         Some(s) => match crate::item_art::model_block(s) {
@@ -208,6 +208,22 @@ impl Pose {
         weight
     }
 
+    // A shallow sweep across the face. The bristles reach the target
+    // mid-stroke, then lift clear on the way back to the resting grip.
+    fn brush(&mut self, progress: f32) -> f32 {
+        let t = progress.clamp(0., 1.);
+        let reach = (PI * t).sin().max(0.);
+        let sweep = (TAU * t).sin();
+        let contact = Self::new(
+            [9. + 3. * sweep, -13., -30.],
+            [0.55 - 0.28 * sweep, 0.34, -0.43],
+            self.size,
+        );
+        self.wrist = self.wrist.lerp(contact.wrist, reach);
+        self.rotation = self.rotation.slerp(contact.rotation, reach);
+        reach
+    }
+
     fn swing(&mut self, grip: Grip, progress: f32) -> f32 {
         let t = progress.clamp(0., 1.);
         if t == 0. || t == 1. {
@@ -337,6 +353,8 @@ impl Hand {
         }
         let reach = if let Some(t) = self.meal {
             pose.eat(t)
+        } else if self.stack.is_some_and(|s| s.id == 679) {
+            pose.brush(self.swing)
         } else {
             pose.swing(grip, self.swing)
         };
