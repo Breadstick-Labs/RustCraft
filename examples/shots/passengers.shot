@@ -29,6 +29,7 @@ mob hen Chicken
 board scout skiff 0
 board hen skiff 1
 gaze scout -0.35*u,-0.15
+hold scout 280
 pov scout 72
 
 shot Station 96

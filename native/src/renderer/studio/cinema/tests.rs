@@ -1386,8 +1386,6 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
                     Vec3::from(view.seat(1).unwrap()).distance(scene.life.entities[1].at.into())
                         < 0.0002
                 );
-            }
-            if n == 0 {
                 assert_eq!(player.held.map(|s| s.id), Some(280));
             }
             samples.push(shot.actor_pose(
