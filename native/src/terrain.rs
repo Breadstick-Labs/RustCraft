@@ -619,7 +619,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -883,7 +883,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.is_aquatic_plant() => {
             crate::textures::ocean::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -1233,6 +1233,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || b.is_head()
         || b.is_aquatic_plant()
         || b.is_upper_slab()
+        || b.is_wood_shelf()
         || b.stair().is_some()
         || b.is_wall()
         || rustcraft_voxel::shape::layer_height(b).is_some()
@@ -1290,6 +1291,7 @@ pub(crate) mod pennants;
 mod pots;
 mod reef;
 mod resin;
+mod shelves;
 mod shulker;
 mod stairs;
 pub(crate) mod stonecutter;
@@ -1432,6 +1434,7 @@ pub fn mesh_column(
                     if block.is_waterlogged()
                         && (block.stair().is_some()
                             || block.is_wall()
+                            || block.is_wood_shelf()
                             || matches!(
                                 block.launch_id(),
                                 85 | 96 | 229 | 4275 | 4329 | 4332 | 4333

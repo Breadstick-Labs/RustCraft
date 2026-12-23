@@ -114,6 +114,7 @@ impl Tiles {
                     b.is_head() || crate::machine_art::special(b)
                         || b.is_banner()
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
+                        || b.is_wood_shelf()
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
                         || b.brush_host().is_some()
@@ -141,6 +142,7 @@ impl Tiles {
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
                     b if matches!(b.launch_id(), 4305..=4308) => "textures::pale",
+                    b if b.is_wood_shelf() => "textures::shelves",
                     b if b.is_campfire() => "textures::hearth",
                     b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => "textures::orchard",
                     b if b.is_aquatic_plant() => "textures::ocean",
@@ -399,6 +401,7 @@ impl State {
             || self.block.is_sign()
             || self.block.is_banner()
             || self.block.chain_axis().is_some()
+            || self.block.is_wood_shelf()
             || self.block.is_campfire()
             || matches!(self.block.launch_id(), 4307 | 4308)
             || self.block.copper_statue().is_some()
@@ -431,6 +434,8 @@ impl State {
         } else {
             query.split_whitespace().all(|word| match word {
                 // A substring search for lit would include UnlitCampfire.
+                "powered" if self.block.is_wood_shelf() => self.block.shelf_power() != 0,
+                "unpowered" if self.block.is_wood_shelf() => self.block.shelf_power() == 0,
                 "lit" if self.block.is_campfire() => self.block.campfire_lit(),
                 "unlit" if self.block.is_campfire() => !self.block.campfire_lit(),
                 _ => self.search.contains(word),
@@ -770,6 +775,13 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     caption.push_str(&format!("  {phase}"));
                     search.push(' ');
                     search.push_str(&phase.to_lowercase());
+                } else if block.is_wood_shelf() {
+                    let label = ["Off", "Single", "Left", "Middle", "Right"][block.shelf_power() as usize];
+                    caption.push_str(&format!("  {label}"));
+                    search.push_str([" unpowered off", " powered single", " powered leftmost", " powered middle center", " powered rightmost"][block.shelf_power() as usize]);
+                    if !block.is_waterlogged() {
+                        search.push_str(" dry");
+                    }
                 } else if block.is_campfire() {
                     let heat = if block.campfire_lit() { "Lit" } else { "Cold" };
                     let signal = if block.campfire_signal() { " Signal" } else { "" };
@@ -811,6 +823,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             let turn = block
                 .glaze_turn()
                 .map(usize::from)
+                .or_else(|| block.is_wood_shelf().then(|| usize::from(block.storage_turn())))
                 .or_else(|| block.is_campfire().then(|| block.campfire_turn()))
                 .or_else(|| block.loom_turn().map(usize::from))
                 .or_else(|| block.workshop_pose().map(|(_, turn)| usize::from(turn)))
@@ -818,7 +831,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
-                if block.is_campfire() || block.launch_id() == 4299 {
+                if block.is_campfire() || block.is_wood_shelf() || block.launch_id() == 4299 {
                     caption.push(' ');
                     caption.push_str(&side[..1]);
                 } else {
@@ -1632,6 +1645,10 @@ mod tests {
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
+            if block.is_wood_shelf() {
+                assert_eq!(item_pose(block).storage_turn(), 2);
+                continue;
+            }
             if block.launch_id() == 4329 {
                 assert_eq!(item_pose(block).sculk_input(), Some([0, 0, 1]));
                 continue;
@@ -2157,6 +2174,9 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::geodes::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::geodes"));
+            } else if block.is_wood_shelf() {
+                assert_eq!(tiles.terrain, Some([15, 16, 17]));
+                assert_eq!(tiles.procedural, Some("textures::shelves"));
             } else if block.is_campfire() {
                 assert_eq!(tiles.terrain, Some([51, 52, 52]));
                 assert_eq!(tiles.procedural, Some("textures::hearth"));
@@ -2659,6 +2679,35 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 1462 + 48);
+    }
+
+    #[test]
+    fn shelves_keep_their_wood_key_and_searchable_joins() {
+        let entries = items();
+        let mut seen = [0; 13];
+        for row in states(&entries)
+            .into_iter()
+            .filter(|r| r.block.is_wood_shelf())
+        {
+            let b = row.block;
+            let entry = &entries[row.item.unwrap()];
+            assert!(entry.creative);
+            assert_eq!(entry.stack, Stack::one(b.launch_id()));
+            assert_eq!(entry.placed().unwrap().storage_turn(), 2);
+            assert_eq!(row.tiles.procedural, Some("textures::shelves"));
+            assert!(row.matches(
+                ["north", "east", "south", "west"][usize::from(b.storage_turn())],
+                &entries
+            ));
+            assert!(row.matches(
+                ["off", "single", "leftmost", "middle", "rightmost"][usize::from(b.shelf_power())],
+                &entries
+            ));
+            assert_eq!(row.matches("powered", &entries), b.shelf_power() != 0);
+            assert_eq!(row.matches("wet", &entries), b.is_waterlogged());
+            seen[usize::from(b.launch_id() - 4354)] += 1;
+        }
+        assert_eq!(seen, [40; 13]);
     }
 
     #[test]

@@ -377,6 +377,7 @@ impl Neighbors {
         match self {
             Self::Solo => true,
             Self::Wall if block.is_wall() => true,
+            Self::Wall | Self::Floor if block.is_wood_shelf() => true,
             Self::Floor if block.is_campfire() => true,
             Self::Floor | Self::Wall if block.compost_level().is_some() => true,
             Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319) => true,

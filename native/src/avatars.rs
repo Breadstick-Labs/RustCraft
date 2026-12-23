@@ -299,6 +299,9 @@ pub(crate) fn miniature_block(
         (center * 0.5, 0.28 / 16.)
     } else if let Some(offset) = bed_offset {
         (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
+    } else if b.is_wood_shelf() {
+        let right = Vec3::from(b.shelf_right().map(|v| v as f32));
+        (Vec3::splat(8.) - right.cross(Vec3::Y) * 5.5, 0.28 / 16.)
     } else {
         (Vec3::new(8., f32::from(height) / 2., 8.), 0.28 / 16.)
     };

@@ -57,7 +57,9 @@ pub(super) fn water(
             }
         }
     };
-    if matches!(block.launch_id(), 4329 | 4332 | 4333) {
+    if block.is_wood_shelf() {
+        super::shelves::water(block, draw);
+    } else if matches!(block.launch_id(), 4329 | 4332 | 4333) {
         draw(shape::Bounds {
             min: [0, 8, 0],
             max: [16; 3],

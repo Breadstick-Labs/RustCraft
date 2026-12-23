@@ -211,7 +211,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4111..=4121 => crate::textures::prism::pigment(id),
         4309..=4316 => crate::textures::effigy::pigment(id),
         4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
-        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246..=4252 => {
+        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246..=4252 | 4354..=4366 => {
             crate::textures::finishes::pigment(id)
         }
         75 | 76 | 4275..=4277 => {
@@ -758,6 +758,7 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         4304 => egui::vec2((x - z) * 0.70, (x + z) * 0.34 - y * 0.85),
         // Favor the expression without losing the projecting nose or the stride.
         4309..=4316 => egui::vec2(x * 0.78 - z * 0.45, x * 0.15 + z * 0.21 - y * 0.82),
+        4354..=4366 => egui::vec2(x * 0.67 - z * 0.57, x * 0.18 + z * 0.23 - y * 0.69),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
         // Thin shafts need enough width to keep their two surfaces distinct.
         221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
@@ -828,6 +829,7 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
     } else if block.bee_home()
+        || block.is_wood_shelf()
         || block.launch_id() == 4329
         || block.vault_state().is_some()
         || block.copper_statue().is_some()

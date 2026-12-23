@@ -52,6 +52,7 @@ pub(crate) mod resources;
 pub(crate) mod sculk;
 pub(crate) mod sediment;
 pub(crate) mod sensors;
+pub(crate) mod shelves;
 pub(crate) mod staves;
 pub(crate) mod sulfur;
 pub(crate) mod village;

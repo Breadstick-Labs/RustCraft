@@ -3,8 +3,8 @@
 use super::{
     RgbaImage, amber, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge, frost,
     geodes, heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism,
-    purpur, relic, sculk, sediment, sensors, shulker, staves, straw, sulfur, village, volcanic,
-    wild_growth,
+    purpur, relic, sculk, sediment, sensors, shelves, shulker, staves, straw, sulfur, village,
+    volcanic, wild_growth,
 };
 
 const _: () = {
@@ -41,6 +41,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(shelves::TOP == shulker::TOP + shulker::HEIGHT);
+    assert!(shelves::FIRST == shulker::FIRST + shulker::HEIGHT);
     assert!(shulker::TOP == sediment::TOP + sediment::HEIGHT);
     assert!(shulker::FIRST == sediment::FIRST + sediment::HEIGHT);
     assert!(sediment::TOP == sculk::TOP + sculk::HEIGHT);
@@ -75,9 +77,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = shulker::TOP + shulker::HEIGHT;
+pub(crate) const END: u32 = shelves::TOP + shelves::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 33] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 34] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -112,6 +114,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 33] {
         (sculk::TOP, sculk::sheet(pack)),
         (sediment::TOP, sediment::sheet(pack)),
         (shulker::TOP, shulker::sheet(pack)),
+        (shelves::TOP, shelves::sheet(pack)),
     ]
 }
 
@@ -150,6 +153,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| sculk::index(tile).map(|slot| (30, slot)))
         .or_else(|| sediment::index(tile).map(|slot| (31, slot)))
         .or_else(|| shulker::index(tile).map(|slot| (32, slot)))
+        .or_else(|| shelves::index(tile).map(|slot| (33, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
@@ -164,6 +168,7 @@ pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
         .or_else(|| geodes::selector(id, face))
         .or_else(|| sulfur::selector(id, face))
         .or_else(|| staves::selector(id, face))
+        .or_else(|| shelves::selector(id, face))
         .or_else(|| {
             hearth::icon(id)
                 .map(|_| [hearth::BARK, hearth::ALONG_X, hearth::END][face.min(2) as usize])
@@ -183,6 +188,7 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         4234..=4239 => geodes::source(id, face),
         4246 | 4247 => hearth::source(id, face),
         4248..=4249 => sulfur::source(id, face),
+        4354..=4366 => shelves::source(face),
         4250..=4252 => staves::source(id, face),
         _ => unreachable!(),
     }
@@ -201,6 +207,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         4234..=4239 => geodes::pigment(id),
         4246 | 4247 => [134, 86, 53],
         4248..=4249 => sulfur::pigment(id),
+        4354..=4366 => shelves::pigment(id),
         4250..=4252 => staves::pigment(id),
         _ => unreachable!(),
     }
