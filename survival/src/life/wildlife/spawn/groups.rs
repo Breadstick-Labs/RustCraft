@@ -210,6 +210,7 @@ impl Life {
         draw: u64,
     ) {
         self.spawn_with_fleece(pos, kind, draw);
+        self.equip_raider(draw, kind);
         let [x, y, z] = cell(pos);
         regional::paint(
             self.entities.last_mut().unwrap(),

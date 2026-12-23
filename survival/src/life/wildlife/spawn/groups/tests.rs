@@ -108,3 +108,27 @@ fn voice_choices_are_independent_of_climate_and_breeding_only_variants_stay_rare
     assert_eq!(regional::regional_coat(Frog, DappledForest, 1), 0);
     assert_eq!(regional::regional_coat(Frog, IceCaves, 1), 2);
 }
+
+#[test]
+fn natural_loadout_rolls_once_and_survives_a_checkpoint() {
+    let w = World::with_generator(64, Generator::Watersheds);
+    let mut life = Life::default();
+    for seed in 0..128 {
+        life.admit_natural(&w, [seed as f32 * 3., 52., 0.], Drowned, seed);
+    }
+    assert!(life.entities.iter().any(|e| e.weapon() == Weapon::Trident));
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| e.weapon() == Weapon::FishingRod)
+    );
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Young(Drowned)))
+    );
+    let restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    for (a, b) in life.entities.iter().zip(&restored.entities) {
+        assert_eq!((a.kit, a.weapon()), (b.kit, b.weapon()));
+    }
+}
