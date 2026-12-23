@@ -18,6 +18,7 @@ pub mod horses;
 mod hostile;
 mod losses;
 mod navigation;
+mod nearby;
 mod projectiles;
 pub mod recovery;
 pub mod schools;
@@ -206,6 +207,7 @@ struct Senses<'a> {
     lead: Option<Point>,
     me: Mob,
     others: &'a [(usize, Mob)],
+    groups: &'a [nearby::Group],
     moved_pets: &'a [Point],
     players: &'a [Observer],
     now: u64,
@@ -222,22 +224,15 @@ impl Senses<'_> {
         self.others.iter().map(|&(_, mob)| mob)
     }
 
-    fn closest(&self, range: f32, mut filter: impl FnMut(&Mob) -> bool) -> Option<Mob> {
-        let mut best = None;
-        let mut limit = range * range;
-        for candidate in self.neighbors() {
-            if candidate.id == self.me.id {
-                continue;
-            }
-            let d = dist(self.me.at, candidate.at);
-            if (d < limit || (d == limit && best.is_some_and(|m: Mob| candidate.id < m.id)))
-                && filter(&candidate)
-            {
-                limit = d;
-                best = Some(candidate);
-            }
-        }
-        best
+    fn closest(&self, range: f32, filter: impl FnMut(&Mob) -> bool) -> Option<Mob> {
+        self.closest_matching(range, None, filter)
+    }
+
+    fn visible_kind(&self, w: &mut World, range: f32, kind: Creature) -> Option<Mob> {
+        let eye = above(self.me.at, self.me.eye_height());
+        self.closest_matching(range, Some(kind), |m| {
+            clear_line(w, eye, above(m.at, m.eye_height() * 0.75))
+        })
     }
 
     fn visible_mob(&self, w: &mut World, range: f32, filter: impl Fn(&Mob) -> bool) -> Option<Mob> {
@@ -339,6 +334,7 @@ impl Life {
 
         let targets = self.lead_targets(w, players);
         let mobs = self.prepare_mobs(w, players, night);
+        let groups = nearby::groups(&mobs);
         self.assign_work(w, &mobs);
         self.scavenge(w, &mobs);
         let partners = self.partners(w, &mobs);
@@ -359,6 +355,7 @@ impl Life {
                 lead: targets.get(&me.id).copied(),
                 me,
                 others: &mobs,
+                groups: &groups,
                 moved_pets: &moved_pets,
                 mate,
                 players,

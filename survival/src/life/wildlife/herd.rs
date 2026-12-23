@@ -133,9 +133,7 @@ impl Brain {
     }
 
     pub(super) fn group(&self, s: &Senses, spacing: f32) -> Option<Plan> {
-        let other = s.closest(14., |m| {
-            !m.young && m.kind == s.me.kind && m.owner.is_none()
-        })?;
+        let other = s.closest_matching(14., Some(s.me.kind), |m| !m.young && m.owner.is_none())?;
         let d = dist(other.at, s.me.at);
         if d > spacing * spacing {
             Some(Plan::go(Goal::Gather, other.at, 0.065).within(spacing * 0.7))
@@ -243,7 +241,7 @@ impl Brain {
         if let Some(player) = s.visible_player(w, 7., |p| p.held == 352) {
             return Plan::go(Goal::Follow, player.feet, 0.095).within(1.75);
         }
-        if let Some(prey) = s.visible_mob(w, 10., |m| m.kind == Creature::Sheep) {
+        if let Some(prey) = s.visible_kind(w, 10., Creature::Sheep) {
             return chase(prey, 0.125);
         }
         self.group(s, 5.)

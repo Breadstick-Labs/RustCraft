@@ -1,0 +1,107 @@
+//! Independent LZ4 blocks for negotiated native snapshots. Requests, login,
+//! WebSockets and legacy frames keep their original length and payload.
+use super::{CHEST_PROTOCOL, COMPACT_PROTOCOL, Result, ensure};
+use lz4_flex::block;
+
+/// Transport preferences never change item support, the scene layout or
+/// the protocol used to validate a player's actions.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameProtocol {
+    pub(crate) version: u32,
+    pub(crate) compact: bool,
+}
+
+impl FrameProtocol {
+    pub(crate) fn new(version: u32, native: bool) -> Self {
+        let compact = native && version == COMPACT_PROTOCOL;
+        Self {
+            version: if compact { CHEST_PROTOCOL } else { version },
+            compact,
+        }
+    }
+}
+
+pub(super) const FLAG: u32 = 1 << 31;
+
+pub(super) fn pack(data: &[u8]) -> Option<Vec<u8>> {
+    // Small updates already fit in one datagram. Avoid growing noisy blocks.
+    if data.len() < 1024 {
+        return None;
+    }
+    let block = block::compress_prepend_size(data);
+    (block.len() < data.len()).then_some(block)
+}
+
+pub(super) fn expand(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let (size, input) = block::uncompressed_size(data)?;
+    ensure!(size <= limit, "Expanded frame too large");
+    let mut output = vec![0; size];
+    ensure!(
+        block::decompress_into(input, &mut output)? == size,
+        "Incorrect expanded frame length"
+    );
+    Ok(output)
+}
+
+pub(super) fn header(raw: u32, limit: usize, compact: bool) -> Result<(usize, bool)> {
+    let packed = raw & FLAG != 0;
+    ensure!(!packed || compact, "Unexpected compressed packet");
+    let len = (raw & !FLAG) as usize;
+    ensure!(len <= limit, "Frame too large");
+    Ok((len, packed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::{MAX_FRAME, Welcome, item_set, previous_protocol};
+    use rustcraft_survival::ItemSet;
+
+    #[test]
+    fn transport_is_native_only_and_falls_back_to_the_same_scene() {
+        let frames = FrameProtocol::new(COMPACT_PROTOCOL, true);
+        assert!(frames.compact);
+        assert_eq!(frames.version, CHEST_PROTOCOL);
+        assert_eq!(item_set(frames.version), ItemSet::Current);
+        assert_eq!(previous_protocol(COMPACT_PROTOCOL), Some(CHEST_PROTOCOL));
+        assert!(!Welcome::Rejected("Invalid invite".into()).protocol_rejected());
+        assert!(!FrameProtocol::new(CHEST_PROTOCOL, true).compact);
+        let web = FrameProtocol::new(COMPACT_PROTOCOL, false);
+        assert!(!web.compact);
+        assert!(!crate::wire::supports_emeralds(web.version));
+    }
+
+    #[test]
+    fn independent_blocks_and_raw_fallback() -> Result<()> {
+        use rand::{RngCore, SeedableRng, rngs::StdRng};
+        let mut noise = [0; 4096];
+        StdRng::seed_from_u64(42).fill_bytes(&mut noise);
+        assert!(pack(&noise).is_none());
+        assert!(pack(&[0; 1023]).is_none());
+        for n in [1024, MAX_FRAME] {
+            let bytes = vec![7; n];
+            let packed = pack(&bytes).unwrap();
+            assert!(packed.len() < n);
+            assert_eq!(expand(&packed, MAX_FRAME)?, bytes);
+        }
+        assert_eq!(header(123, MAX_FRAME, true)?, (123, false));
+        assert_eq!(header(FLAG | 123, MAX_FRAME, true)?, (123, true));
+        Ok(())
+    }
+
+    #[test]
+    fn both_lengths_are_bounded_before_allocation() {
+        assert!(header(FLAG | 1, MAX_FRAME, false).is_err());
+        let huge = MAX_FRAME as u32 + 1;
+        assert!(header(huge, MAX_FRAME, true).is_err());
+        assert!(header(FLAG | huge, MAX_FRAME, true).is_err());
+        assert!(expand(&huge.to_le_bytes(), MAX_FRAME).is_err());
+        assert!(expand(&[0; 3], MAX_FRAME).is_err());
+        let mut data = pack(&[0; 1024]).unwrap();
+        assert!(expand(&data[..data.len() - 1], MAX_FRAME).is_err());
+        for size in [1_u32, 1023, 1025] {
+            data[..4].copy_from_slice(&size.to_le_bytes());
+            assert!(expand(&data, MAX_FRAME).is_err());
+        }
+    }
+}

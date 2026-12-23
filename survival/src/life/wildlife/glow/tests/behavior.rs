@@ -173,6 +173,7 @@ fn sense<'a>(me: Mob, others: &'a [(usize, Mob)], now: u64) -> Senses<'a> {
         lead: None,
         me,
         others,
+        groups: &[],
         moved_pets: &[],
         players: &[],
         now,

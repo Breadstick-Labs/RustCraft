@@ -206,7 +206,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::CHEST_PROTOCOL;
+        let mut protocol = wire::COMPACT_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),
@@ -333,10 +333,13 @@ pub struct Frames<'a>(&'a mut quinn::RecvStream, u32);
 impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
+        let frames = wire::compact::FrameProtocol::new(self.1, true);
         let frame = tokio::time::timeout(Duration::from_secs(8), async {
-            if self.1 == wire::CHEST_PROTOCOL {
-                Frame::with_chests(wire::receive(self.0, wire::MAX_FRAME).await?)
-                    .context("Invalid chest view")
+            if frames.version == wire::CHEST_PROTOCOL {
+                Frame::with_chests(
+                    wire::read_packet(self.0, wire::MAX_FRAME, frames.compact).await?,
+                )
+                .context("Invalid chest view")
             } else if wire::supports_glow_ink(self.1) {
                 Frame::with_glow_ink(wire::receive(self.0, wire::MAX_FRAME).await?)
                     .context("Invalid sign glow")
@@ -377,7 +380,7 @@ impl Frames<'_> {
             }
         })
         .await??;
-        Ok(frame.with_protocol(self.1))
+        Ok(frame.with_protocol(frames.version))
     }
 }
 /// Text-only session. This handshake never receives an Arrival or a Frame.

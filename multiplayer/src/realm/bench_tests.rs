@@ -263,3 +263,59 @@ fn text_player_uses_the_quoted_menu_when_the_room_changes_before_the_next_step()
     assert_ne!(view.pack.cursor.unwrap().spells().0, 0);
     Ok(())
 }
+
+#[test]
+fn coincident_views_share_only_the_public_entity_selection() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path(), Mode::Creative)?;
+    for i in 3..=40 {
+        r.join([i; 32], format!("Peer{i}"), 40)?;
+    }
+    let feet = r.online[&A].player.feet;
+    let key = (Dimension::Overworld, feet.map(f32::to_bits));
+    let layer = r.layers.get_mut(&key.0).unwrap();
+    layer.world.set(8, 115, 0, Block::Stone);
+    layer.world.set(8, 116, 0, Block::Rail);
+    let cart = layer
+        .life
+        .fleet
+        .launch(
+            &mut layer.world,
+            VehicleKind::from_item(408).unwrap(),
+            [8, 116, 0],
+            [1., 0., 0.],
+        )
+        .unwrap();
+    for _ in 0..=Life::VIEW_LIMIT {
+        layer.life.drop_stack(feet, Stack::one(265));
+    }
+    let plain = postcard::to_allocvec(&layer.life.visible(feet))?;
+    let selected =
+        postcard::to_allocvec(&layer.life.visible_for(feet, &Station::HopperCart(cart)))?;
+    assert_ne!(plain, selected);
+
+    r.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(Stack::one(264));
+    let mut first = r.frame(&A, &mut Baseline::default())?;
+    assert_eq!(postcard::to_allocvec(&first.entities)?, plain);
+    assert!(r.locations.get().unwrap().views[&key].get().is_some());
+    first.entities.clear();
+    let other = r.frame(&B, &mut Baseline::default())?;
+    assert_eq!(postcard::to_allocvec(&other.entities)?, plain);
+    assert_ne!(
+        first.explorer.pack.items.belt[0],
+        other.explorer.pack.items.belt[0]
+    );
+    r.explorers.get_mut(&B).unwrap().station = Station::HopperCart(cart);
+    let open = r.frame(&B, &mut Baseline::default())?;
+    assert_eq!(postcard::to_allocvec(&open.entities)?, selected);
+
+    r.teleport_to(B, A)?;
+    assert!(r.locations.get().is_none());
+    r.frame(&A, &mut Baseline::default())?;
+    r.step();
+    assert!(r.locations.get().is_none());
+    r.frame(&A, &mut Baseline::default())?;
+    r.leave(&B);
+    assert!(r.locations.get().is_none());
+    Ok(())
+}
