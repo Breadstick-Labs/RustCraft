@@ -195,6 +195,9 @@ pub(super) fn append(
         shape = walls.shape_at(p, block, read);
         visual_parts(block, &shape)
     };
+    if block.campfire_lit() {
+        super::hearth::flame(mesh, base, block, field.sample(p));
+    }
     if block.launch_id() == 117
         && p[1] + 1 < field.max_y()
         && read([p[0], p[1] + 1, p[2]]) == Block::Air
@@ -209,7 +212,7 @@ pub(super) fn append(
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     let inset_wet_faces = matches!(
         block.launch_id(),
-        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216
+        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247
     ) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);

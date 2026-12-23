@@ -127,6 +127,7 @@ impl Lake {
             &renderer.device,
             &renderer.queue,
             ActorFrame {
+                campfires: &[],
                 peers: &[],
                 entities: &self.flock,
                 courting: &[],

@@ -106,6 +106,7 @@ impl Tiles {
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
+                        || b.is_campfire()
                         || b.is_quarry()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239)
                         || crate::textures::earth::selector(b).is_some()
@@ -123,6 +124,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 247 | 248) => "terrain::tripwire",
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
+                    b if b.is_campfire() => "textures::hearth",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -331,6 +333,7 @@ impl State {
             || self.block.is_wall()
             || self.block.is_sign()
             || self.block.chain_axis().is_some()
+            || self.block.is_campfire()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
             || matches!(self.block.launch_id(), 4176 | 4177)
@@ -358,9 +361,12 @@ impl State {
         } else if query.contains(':') {
             self.tiles.matches(query) || self.item.is_some_and(|i| items[i].key == query)
         } else {
-            query
-                .split_whitespace()
-                .all(|word| self.search.contains(word))
+            query.split_whitespace().all(|word| match word {
+                // A substring search for lit would include UnlitCampfire.
+                "lit" if self.block.is_campfire() => self.block.campfire_lit(),
+                "unlit" if self.block.is_campfire() => !self.block.campfire_lit(),
+                _ => self.search.contains(word),
+            })
         }
     }
 }
@@ -401,6 +407,11 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
+                } else if block.is_campfire() {
+                    let heat = if block.campfire_lit() { "Lit" } else { "Cold" };
+                    let signal = if block.campfire_signal() { " Signal" } else { "" };
+                    caption.push_str(&format!("  {heat}{signal}"));
+                    search.push_str(&format!(" {heat}{signal}").to_lowercase());
                 } else if let Some(bulb) = block.copper_bulb() {
                     let light = if bulb.lit { "Lit" } else { "Dark" };
                     let power = if bulb.powered { "Powered" } else { "Idle" };
@@ -421,6 +432,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             let turn = block
                 .glaze_turn()
                 .map(usize::from)
+                .or_else(|| block.is_campfire().then(|| block.campfire_turn()))
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
@@ -1439,6 +1451,9 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::geodes::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::geodes"));
+            } else if block.is_campfire() {
+                assert_eq!(tiles.terrain, Some([51, 52, 52]));
+                assert_eq!(tiles.procedural, Some("textures::hearth"));
             } else if block.candle().is_some() {
                 assert_eq!(tiles.terrain, Some([150, 151, 151]));
                 assert_eq!(tiles.procedural, Some("textures::candles"));
@@ -1799,6 +1814,29 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 1462 + 48);
+    }
+
+    #[test]
+    fn hearth_catalog_keeps_turn_heat_and_water_on_the_two_portable_keys() {
+        let entries = items();
+        let mut seen = [0; 2];
+        for row in states(&entries)
+            .into_iter()
+            .filter(|r| r.block.is_campfire())
+        {
+            let block = row.block;
+            let entry = &entries[row.item.unwrap()];
+            assert_eq!(entry.stack, Stack::one(block.launch_id()));
+            assert!(entry.creative);
+            let heading = ["north", "east", "south", "west"][block.campfire_turn()];
+            assert!(row.matches(heading, &entries));
+            assert_eq!(row.matches("lit", &entries), block.campfire_lit());
+            assert_eq!(row.matches("unlit", &entries), !block.campfire_lit());
+            assert_eq!(row.matches("signal", &entries), block.campfire_signal());
+            assert_eq!(row.matches("wet", &entries), block.is_waterlogged());
+            seen[usize::from(block.launch_id() == 4247)] += 1;
+        }
+        assert_eq!(seen, [24, 24]);
     }
 
     #[test]

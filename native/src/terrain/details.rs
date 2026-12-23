@@ -17,6 +17,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         92 if block.cake_candle().is_some() => super::candles::parts(block),
         4200..=4216 => super::candles::parts(block),
         117 => super::brewing::parts(block),
+        4246 | 4247 => super::hearth::parts(block),
         214 | 254 => &CHAINS[block.chain_axis().unwrap()],
         4174 | 4175 | 4179..=4186 => {
             if block.lantern_hanging() == Some(true) {
@@ -247,6 +248,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
     match block.launch_id() {
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
+        4246 | 4247 => super::hearth::face(part, axis, positive),
         4177 => {
             // The purple foot is the wide end. The opposite terminal
             // is white, even when the shaft points sideways or down.

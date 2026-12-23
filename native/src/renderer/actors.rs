@@ -8,6 +8,7 @@ mod contours;
 mod elixirs;
 mod fireflies;
 mod glow;
+mod hearth;
 mod leads;
 mod motes;
 mod signals;

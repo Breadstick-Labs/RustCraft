@@ -57,6 +57,24 @@ impl Life {
         self.campfires.iter().map(|(&p, rack)| (p, rack.items()))
     }
 
+    /// Stable ties keep the visible set fixed across saves and network updates.
+    pub fn campfire_view(&self, feet: [f32; 3]) -> CampfireView {
+        let mut nearby: Vec<_> = self
+            .campfires
+            .iter()
+            .filter_map(|(&cell, rack)| {
+                let d = dist(feet, center(cell));
+                (d <= 32. * 32.).then_some((d, cell, rack))
+            })
+            .collect();
+        nearby.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        nearby
+            .into_iter()
+            .take(256)
+            .map(|(_, cell, rack)| (cell, rack.items()))
+            .collect()
+    }
+
     pub(super) fn use_campfire(
         &mut self,
         world: &mut World,

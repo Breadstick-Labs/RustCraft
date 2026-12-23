@@ -641,7 +641,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2377u);
+        || (tile >= 1929u && tile < 2441u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -686,6 +686,11 @@ fn block_color(
         crystal_tile = select(2347u + stage, 2346u, stage == 0u);
         let project = select(select(s.pos.xz, s.pos.zx, turn < 4u), s.pos.xy, turn == 1u);
         uv = vec2(project.x, select(-project.y, project.y, (turn & 1u) == 1u));
+    }
+    let hearth_flame = tile == 2417u || tile == 2429u;
+    if hearth_flame && (s.tile & MINIATURE) == 0u {
+        // Flames start three texels above the ground at the top of the fuel.
+        uv.y = clamp(fract(uv.y) * (16. / 13.), 0.001, 0.999);
     }
     let shoots = garden(tile) && tile <= 867u;
     let gel = (garden(tile) && tile >= 868u) || (tile >= 1704u && tile <= 1706u);
@@ -773,9 +778,9 @@ fn block_color(
         origin = finish_origin(slot + u32(frame) % 16u);
         next_origin = finish_origin(slot + (u32(frame) + 1u) % 16u);
         fade = fract(frame);
-    } else if tile == 2332u {
+    } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2377u {
+    } else if tile >= 1929u && tile < 2441u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -824,7 +829,7 @@ fn block_color(
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked));
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || crystal || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -847,6 +852,9 @@ fn block_color(
     );
     let weight = select(texel.a, 1., gel || smoked);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
+    if hearth_flame || tile == 2393u || tile == 2405u {
+        result = max(result, texel.rgb * 0.95);
+    }
     if tile == 2271u {
         // The lit wick remains warm in a dark room, even between light updates.
         let shimmer = hash(vec3(floor(s.pos.xz * 16.), floor(tick / 2.)));
@@ -1175,7 +1183,13 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }
-    let lit = illuminate(s, base * s.ambient, view, dist);
+    // Coals and tongues emit their own light. The surrounding timber and
+    // ground still sample the ordinary level 15 or soul level 10 field.
+    var surface_light = s;
+    if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u {
+        surface_light.light = 512u;
+    }
+    let lit = illuminate(surface_light, base * s.ambient, view, dist);
     if block_id == 8u || block_id == 9u {
         let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
         let opacity = 0.41 + 0.34 * grazing * grazing + 0.24 * smoothstep(12., 60., dist);

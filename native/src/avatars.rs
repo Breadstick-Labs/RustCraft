@@ -263,6 +263,7 @@ pub(crate) fn miniature_block(
     let shape = rustcraft_voxel::shape::item(b);
     let parts = crate::terrain::visual_parts(b, &shape);
     let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
+    let height = if b.campfire_lit() { 16 } else { height };
     let (center, scale) = if let Some(offset) = bed_offset {
         (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
     } else {
@@ -275,6 +276,9 @@ pub(crate) fn miniature_block(
         scale
     };
     let turn = glam::Quat::from_rotation_y(-yaw);
+    if b.campfire_lit() {
+        crate::terrain::hearth::miniature(out, b, at, turn, scale);
+    }
     for (part, inward) in crate::terrain::mesh_parts(b, parts) {
         let b = crate::terrain::part_material(b, part);
         let start = out.len();

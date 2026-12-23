@@ -298,6 +298,10 @@ impl Hand {
         } else {
             1. - reach
         };
+        // Raise the two short rails into view below the flame at rest.
+        if self.stack.is_some_and(|s| matches!(s.id, 4246 | 4247)) {
+            pose.wrist += Vec3::new(-2.4, 4.6, 0.) * anchor;
+        }
         // Roll about the wrist as the arm swings instead of sliding the
         // whole silhouette sideways. Ease out as the tip meets the target.
         pose.rotation = Quat::from_rotation_z(self.sway.x * 0.035 * anchor) * pose.rotation;

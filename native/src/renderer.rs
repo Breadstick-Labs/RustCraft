@@ -33,6 +33,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 pub struct ActorFrame<'a> {
     pub peers: &'a [Peer],
     pub entities: &'a [Entity],
+    pub campfires: &'a [([i32; 3], [Option<rustcraft_survival::Stack>; 4])],
     pub courting: &'a [u64],
     pub leads: &'a [rustcraft_survival::life::LeadView],
     pub elixirs: Option<&'a rustcraft_survival::life::ElixirView>,

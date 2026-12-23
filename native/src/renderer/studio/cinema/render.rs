@@ -86,6 +86,7 @@ impl Renderer {
 
     fn actors<'a>(scene: &'a Scene, frame: &Frame) -> ActorFrame<'a> {
         ActorFrame {
+            campfires: &[],
             peers: &scene.peers,
             entities: &scene.life.entities,
             courting: &scene.courting,

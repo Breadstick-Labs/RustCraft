@@ -53,6 +53,7 @@ impl Desktop {
         if !playing {
             return;
         }
+        self.audio.campfires(&self.world, feet, previous, now, gain);
         self.audio.canopy(&self.world, feet, previous, now, gain);
         self.audio.fireflies(
             &self.world,
@@ -107,6 +108,10 @@ impl Desktop {
 
     pub(super) fn edit_feedback(&mut self, cell: [i32; 3], before: Block, after: Block) {
         if before == after {
+            return;
+        }
+        if before.is_campfire() && after.is_campfire() {
+            self.audio.campfire_change(before, after, self.prefs.sound);
             return;
         }
         let placed = after != Block::Air;
@@ -259,7 +264,9 @@ impl Desktop {
             };
             if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
                 self.audio.ignite(self.prefs.sound);
-            } else if !self.explorer.interaction.sounded_use(self.life.time) {
+            } else if (before.campfire_lit() && after.is_waterlogged())
+                || !self.explorer.interaction.sounded_use(self.life.time)
+            {
                 self.edit_feedback(q, before, after);
             }
         }

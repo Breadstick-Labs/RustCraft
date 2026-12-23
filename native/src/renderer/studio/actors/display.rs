@@ -329,6 +329,7 @@ impl Display {
                 &stage.state.device,
                 &stage.state.queue,
                 ActorFrame {
+                    campfires: &[],
                     peers: &[],
                     entities: &life.entities[..count],
                     courting: &[],

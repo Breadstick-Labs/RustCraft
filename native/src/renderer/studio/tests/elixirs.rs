@@ -21,17 +21,28 @@ pub(super) fn actors(
     view: Option<&ElixirView>,
     distance: f32,
 ) -> Result<RgbaImage> {
+    let focus = FEET + Vec3::Y;
+    actors_from(stage, life, view, focus, focus + Vec3::Z * distance)
+}
+
+pub(super) fn actors_from(
+    stage: &mut Stage,
+    life: &Life,
+    view: Option<&ElixirView>,
+    focus: Vec3,
+    eye: Vec3,
+) -> Result<RgbaImage> {
     let state = stage.state.clone();
     if let Some(view) = view {
         assert!(view.valid(&life.entities, 0, life.time));
     }
     let gpu = &mut stage.gpu;
-    let focus = FEET + Vec3::Y;
-    let eye = focus + Vec3::Z * distance;
+
     gpu.update_actors(
         &state.device,
         &state.queue,
         ActorFrame {
+            campfires: &life.campfire_view(eye.into()),
             peers: &[],
             entities: &life.entities,
             courting: &[],
@@ -41,7 +52,7 @@ pub(super) fn actors(
             fish: None,
             elixirs: view,
             notes: &[],
-            listener: eye.to_array(),
+            listener: (eye - Vec3::Y * 1.62).to_array(),
             view_yaw: 0.,
             encounter: &Default::default(),
             furnishings: &life.furnishings,

@@ -11,12 +11,14 @@ pub(super) struct Sources(Option<Arc<Vec<u32>>>);
 // Local y/z/x occupies 17 bits. Sort each kind by height within one list.
 const BLOSSOM: u32 = 1 << 17;
 const BUBBLE: u32 = 2 << 17;
+const HEARTH: u32 = 3 << 17;
 const POSITION: u32 = (1 << 17) - 1;
 const LAYER: usize = WIDTH * WIDTH;
 const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usize);
 
 fn source(b: Block) -> Option<u32> {
     match b {
+        b if b.campfire_lit() => Some(HEARTH),
         Block::SporeBlossom => Some(BLOSSOM),
         Block::BubbleColumn | Block::BubbleColumnDown => Some(BUBBLE),
         Block::PaleHangingMoss | Block::PaleHangingMossPlant | Block::FireflyBush => Some(0),
@@ -74,10 +76,13 @@ impl World {
                 - self.min_y()) as usize
                 * LAYER
         };
-        let first = kind | layer(-16) as u32;
+        let below = if kind == HEARTH { 40 } else { 16 };
+        let first = kind | layer(-below) as u32;
         let last = kind | (layer(above) + LAYER - 1) as u32;
-        (center.x - 1..=center.x + 1).flat_map(move |x| {
-            (center.z - 1..=center.z + 1)
+        // Smoke signals remain visible beyond the crackle's audible range.
+        let radius = if kind == HEARTH { 2 } else { 1 };
+        (center.x - radius..=center.x + radius).flat_map(move |x| {
+            (center.z - radius..=center.z + radius)
                 .filter_map(move |z| {
                     let c = self.loaded(ChunkPos { x, z })?;
                     Some(c.sources.slice(first, last).iter().map(move |&key| {
@@ -117,6 +122,12 @@ impl World {
     /// to the particle list and only loaded sections can emit bubbles.
     pub fn bubble_columns_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
         self.garden_sources(feet, BUBBLE, 16)
+    }
+
+    /// Include a full signal plume below the listener. The same lit source
+    /// supplies nearby sound, including empty and generated campfires.
+    pub fn lit_campfires_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.garden_sources(feet, HEARTH, 16)
     }
 
     pub fn blossoms_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {

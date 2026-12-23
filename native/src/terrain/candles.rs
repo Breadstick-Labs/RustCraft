@@ -55,6 +55,9 @@ pub(super) fn parts(block: Block) -> &'static [Bounds] {
 }
 
 pub(crate) fn part_tile(material: Block, part: &Bounds, face: u32) -> u32 {
+    if material.is_campfire() {
+        return super::hearth::tile(material, part, face);
+    }
     if material.candle().is_none() {
         return face_tile(material, face);
     }

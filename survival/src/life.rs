@@ -66,6 +66,7 @@ pub use legacy::{LegacyExplorer, LegacyLife};
 pub use transfers::Spread;
 
 pub type Cell = [i32; 3];
+pub type CampfireView = Vec<(Cell, [Option<Stack>; 4])>;
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
 

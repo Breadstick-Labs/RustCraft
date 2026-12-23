@@ -360,3 +360,35 @@ fn campfire_only_current_players_can_fill_racks_and_creative_keeps_hand() {
         [Some(Stack::one(319)), None, None, None]
     );
 }
+
+#[test]
+fn campfire_view_caps_nearest_racks_keeps_gaps_and_breaks_ties_by_cell() {
+    let mut life = Life::default();
+    let rack = Rack {
+        block: 4246,
+        slots: [None, Some((319, 1)), None, Some((363, 599))],
+    };
+    let origin = [0, -22, 0];
+    let feet = center(origin);
+    for x in [33, 32, 1, -1, -32, -33] {
+        life.campfires.insert([x, -22, 0], rack);
+    }
+    let view = life.campfire_view(feet);
+    assert!(view.iter().map(|(p, _)| p[0]).eq([-1, 1, -32, 32]));
+    assert_eq!(
+        view[0].1,
+        [None, Some(Stack::one(319)), None, Some(Stack::one(363))]
+    );
+    for x in -10..=10 {
+        for z in -10..=10 {
+            life.campfires.insert([x, -22, z], rack);
+        }
+    }
+    let view = life.campfire_view(feet);
+    assert_eq!(view.len(), 256);
+    assert_eq!(view[0].0, origin);
+    assert!(view.windows(2).all(|w| {
+        let [a, b] = [w[0].0, w[1].0];
+        (dist(feet, center(a)), a) < (dist(feet, center(b)), b)
+    }));
+}

@@ -1,6 +1,7 @@
 pub(super) mod apiary;
 mod chests;
 mod elixirs;
+mod hearth;
 mod hoppers;
 mod lush;
 mod reef;

@@ -10,6 +10,7 @@ mod devices;
 mod fireflies;
 mod footsteps;
 mod freight;
+mod hearth;
 mod interaction;
 mod materials;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +34,8 @@ enum Cue {
     Grow,
     Canopy,
     Fireflies,
+    Crackle,
+    Douse,
     PickBerries,
     ClipVine,
     Flatten,
@@ -88,6 +91,8 @@ fn render(t: Tone) -> Vec<f32> {
             return chests::render(block, opening, t.gain, t.variant);
         }
         Cue::Canopy => return canopy::render(t.gain, t.variant),
+        Cue::Crackle => return hearth::render(t.gain, t.variant, false),
+        Cue::Douse => return hearth::render(t.gain, t.variant, true),
         Cue::Fireflies => return fireflies::render(t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
         Cue::PickBerries => (512., 0.41, 0.028),

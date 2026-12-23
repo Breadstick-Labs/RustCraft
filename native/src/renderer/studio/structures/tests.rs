@@ -365,6 +365,7 @@ fn check_game_cage(
             &state.device,
             &state.queue,
             ActorFrame {
+                campfires: &[],
                 peers: &[],
                 entities: &[],
                 courting: &[],

@@ -377,6 +377,7 @@ impl Neighbors {
         match self {
             Self::Solo => true,
             Self::Wall if block.is_wall() => true,
+            Self::Floor if block.is_campfire() => true,
             Self::Wall | Self::Floor => {
                 block.is_solid()
                     && !terrain::partial_block(block)
@@ -840,7 +841,9 @@ impl Stage {
             .map(|s| explorer(s, controls));
         // Exhibit::place clears the stage after meshing. The actor
         // pass reads sign poses and configured cages from the live world.
-        let actor_block = block.filter(|b| placed && (b.configured_spawner() || b.is_sign()));
+        let (eye, view_proj) = camera(view, block, aspect, controls);
+        let actor_block =
+            block.filter(|b| placed && (b.configured_spawner() || b.is_sign() || b.campfire_lit()));
         let neighbors = if hand {
             Neighbors::Solo
         } else {
@@ -856,6 +859,7 @@ impl Stage {
             &state.device,
             &state.queue,
             ActorFrame {
+                campfires: &[],
                 peers: peer.as_slice(),
                 entities: &life.entities,
                 courting: &[],
@@ -865,7 +869,11 @@ impl Stage {
                 fish: None,
                 elixirs: None,
                 notes: &[],
-                listener: actor_block.map_or([0.; 3], |_| [8.5, y as f32 + 0.5, 8.5]),
+                listener: match actor_block {
+                    Some(b) if b.campfire_lit() => (eye - Vec3::Y * 1.62).into(),
+                    Some(_) => [8.5, y as f32 + 0.5, 8.5],
+                    None => [0.; 3],
+                },
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
@@ -879,7 +887,6 @@ impl Stage {
                 self.world.set(8 + x, y + dy, 8 + z, Block::Air);
             }
         }
-        let (eye, view_proj) = camera(view, block, aspect, controls);
         let scene = Landscape {
             player_offset: Some(glam::Vec3::ZERO),
             hand: stack

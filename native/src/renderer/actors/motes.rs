@@ -158,6 +158,7 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swa
     let mut dust = Dust::new(mesh, frame);
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
+    super::hearth::append(&mut dust, frame);
     dust.blossoms(frame.world);
     dust.bubbles(frame.world);
     super::bees::append(&mut dust, frame);

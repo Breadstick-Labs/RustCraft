@@ -113,7 +113,9 @@ impl Desktop {
                         && matches!(result.command, Some(rustcraft_survival::life::Command::Use))
                     {
                         self.audio.ignite(self.prefs.sound);
-                    } else if !self.explorer.interaction.sounded_use(self.life.time) {
+                    } else if (old.campfire_lit() && after.is_waterlogged())
+                        || !self.explorer.interaction.sounded_use(self.life.time)
+                    {
                         self.edit_feedback(cell, old, after);
                     }
                 }
