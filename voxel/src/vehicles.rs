@@ -230,6 +230,51 @@ impl VehicleView {
         let [x, y, w] = self.at;
         Some([x + z * self.yaw.sin(), y + 0.45, w + z * self.yaw.cos()])
     }
+
+    /// The rear passenger extends past the hull. Check actual block shapes
+    /// at each rotated seat. A cart rider fits in a two-block-high tunnel.
+    fn seats_clear(self, w: &mut World, count: usize) -> bool {
+        use crate::player::{HALF, block_shape};
+        use glam::{IVec3, Vec3};
+
+        (0..count).all(|i| {
+            let Some(feet) = self.seat(i) else {
+                return false;
+            };
+            let p = Vec3::from(feet);
+            let low = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
+            let high = p + Vec3::new(HALF, SEATED_EYE + 0.25, HALF) - Vec3::splat(0.0001);
+            let (a, b) = (low.floor().as_ivec3(), high.floor().as_ivec3());
+            for x in a.x..=b.x {
+                for z in a.z..=b.z {
+                    for y in a.y - 1..=b.y {
+                        let block = w.get(x, y, z);
+                        if block == Block::Air || (y < a.y && !block.tall_barrier()) {
+                            continue;
+                        }
+                        let cell = IVec3::new(x, y, z);
+                        let base = cell.as_vec3();
+                        if matches!(
+                            block,
+                            Block::Fire
+                                | Block::SoulFire
+                                | Block::Lava
+                                | Block::FlowingLava
+                                | Block::NetherPortal
+                                | Block::EndPortal
+                        ) || block_shape(w, cell, block, true)
+                            .parts()
+                            .iter()
+                            .any(|part| part.overlaps(low - base, high - base))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        })
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Vehicle {
@@ -275,6 +320,17 @@ impl Vehicle {
             Some(1)
         } else {
             None
+        }
+    }
+    fn accepts_mob(&self) -> bool {
+        match self.view.kind {
+            VehicleKind::Cart => self.rider.is_none() && !self.eject && self.speed.abs() > 0.1,
+            kind => {
+                kind.boat()
+                    && self.submerged == 0
+                    && (self.rider.is_none()
+                        || (self.mob_driver && self.passenger.is_none() && kind.seat_count() == 2))
+            }
         }
     }
     fn release_driver(&mut self) {
@@ -408,6 +464,7 @@ impl Fleet {
             v.passenger = Some((self.next, time));
         } else {
             v.rider = Some(self.next);
+            v.mob_driver = false;
             v.eject = false;
             v.last_ridden = time;
             v.push = [0.; 2];
@@ -419,18 +476,42 @@ impl Fleet {
     pub fn pickup_candidates(&self) -> impl Iterator<Item = VehicleView> + '_ {
         self.crafts
             .iter()
-            .filter(|v| match v.view.kind {
-                VehicleKind::Cart => v.rider.is_none() && !v.eject && v.speed.abs() > 0.1,
-                _ => {
-                    v.view.kind.boat()
-                        && v.submerged == 0
-                        && (v.rider.is_none()
-                            || (v.mob_driver
-                                && v.passenger.is_none()
-                                && v.view.kind.seat_count() == 2))
-                }
-            })
+            .filter(|v| v.accepts_mob())
             .map(|v| v.view)
+    }
+    /// Unlike a player, a second mob must leave the first one in front.
+    /// Check contact and clearance before issuing either kind of ticket.
+    pub fn board_mob(&mut self, w: &mut World, id: u64, time: u64) -> Option<(u64, Point)> {
+        let v = self
+            .crafts
+            .iter()
+            .find(|v| v.view.id == id && v.accepts_mob())?;
+        if v.view.kind.boat() {
+            boat::room(w, v.view.at, false)?;
+        } else if activator::contact(w, v.view.at) == Some(true) {
+            return None;
+        }
+        if !v.view.seats_clear(w, 1 + usize::from(v.rider.is_some())) {
+            return None;
+        }
+        let ticket = self.board(id, time)?;
+        Some((ticket, self.follow_mob(ticket, time)?))
+    }
+    pub fn board_cart(&mut self, w: &mut World, id: u64, time: u64) -> Option<u64> {
+        let cart = self
+            .views()
+            .find(|v| v.id == id && v.kind == VehicleKind::Cart)?;
+        if !cart.seats_clear(w, 1) {
+            return None;
+        }
+        self.board(id, time)
+    }
+    /// A departure can promote a passenger after it already moved this tick.
+    /// Reading the final position must not renew a lease or apply controls.
+    pub fn rider_position(&self, ticket: u64) -> Option<Point> {
+        self.crafts
+            .iter()
+            .find_map(|v| v.view.seat(v.index(ticket)?))
     }
     pub fn follow_mob(&mut self, ticket: u64, time: u64) -> Option<Point> {
         let v = self.crafts.iter_mut().find(|v| v.index(ticket).is_some())?;

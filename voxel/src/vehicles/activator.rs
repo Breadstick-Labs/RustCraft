@@ -3,7 +3,7 @@
 use super::{CART_HALF_WIDTH, Fleet, Point, Vehicle, VehicleKind, World, cell, d2, occupied_cells};
 use crate::player::standing_on;
 
-fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
+pub(super) fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
     let mut power = None;
     for u in occupied_cells(x, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
         for v in occupied_cells(z, -CART_HALF_WIDTH..CART_HALF_WIDTH) {
@@ -67,8 +67,7 @@ impl Fleet {
             .iter_mut()
             .find(|v| v.rider == Some(ticket) && v.eject)?;
         cart.eject = false;
-        cart.rider = None;
-        cart.push = [0.; 2];
+        cart.release_driver();
         Some(Self::cart_exit(w, cart).unwrap_or(cart.view.at))
     }
 

@@ -17,25 +17,55 @@ impl Body {
 }
 
 impl Life {
-    pub(super) fn ride_passengers(&mut self, w: &mut World, players: &[Point]) {
-        if self.passengers.is_empty() && self.fleet.views().next().is_none() {
+    pub(super) fn vehicle_passenger(&self, id: u64) -> bool {
+        self.passengers.contains_key(&id)
+    }
+
+    /// A player boarding or leaving can swap seats after the wildlife tick.
+    /// Release all invalid claims before positioning survivors, independent
+    /// of the order in which their entities were created.
+    pub fn sync_passengers(&mut self) {
+        if self.passengers.is_empty() {
             return;
         }
         let mut previous = std::mem::take(&mut self.passengers);
-        for e in &mut self.entities {
-            if let Some(ticket) = previous.remove(&e.id) {
-                if e.health == 0 || !e.body.can_ride_vehicle() {
-                    self.fleet.dismount(ticket);
-                } else if let Some(exit) = self.fleet.eject_cart(w, ticket) {
-                    e.at = exit;
-                } else if let Some(at) = self.fleet.follow_mob(ticket, self.time) {
-                    e.at = at;
-                    self.passengers.insert(e.id, ticket);
-                }
+        for e in &self.entities {
+            if e.health > 0
+                && e.body.can_ride_vehicle()
+                && !self.saddles.get(&e.id).is_some_and(Option::is_some)
+                && let Some(ticket) = previous.remove(&e.id)
+            {
+                self.passengers.insert(e.id, ticket);
             }
         }
         for ticket in previous.into_values() {
             self.fleet.dismount(ticket);
+        }
+        for e in &mut self.entities {
+            if let Some(&ticket) = self.passengers.get(&e.id) {
+                if let Some(at) = self.fleet.follow_mob(ticket, self.time) {
+                    e.at = at;
+                } else {
+                    self.passengers.remove(&e.id);
+                }
+            }
+        }
+    }
+
+    pub(super) fn ride_passengers(&mut self, w: &mut World, players: &[Point]) {
+        if self.passengers.is_empty() && self.fleet.views().next().is_none() {
+            return;
+        }
+        if !self.passengers.is_empty() {
+            for e in &mut self.entities {
+                if let Some(&ticket) = self.passengers.get(&e.id)
+                    && let Some(exit) = self.fleet.eject_cart(w, ticket)
+                {
+                    e.at = exit;
+                    self.passengers.remove(&e.id);
+                }
+            }
+            self.sync_passengers();
         }
         let available: Vec<_> = self
             .fleet
@@ -50,8 +80,7 @@ impl Life {
                     && !self.saddles.get(&e.id).is_some_and(Option::is_some)
                     && (e.at[1] - v.at[1]).abs() < 0.75
                     && (e.at[0] - v.at[0]).hypot(e.at[2] - v.at[2]) < 0.82
-            }) && let Some(ticket) = self.fleet.board(v.id, self.time)
-                && let Some(at) = self.fleet.follow_mob(ticket, self.time)
+            }) && let Some((ticket, at)) = self.fleet.board_mob(w, v.id, self.time)
             {
                 self.passengers.insert(e.id, ticket);
                 e.at = at;
@@ -64,6 +93,54 @@ impl Life {
 mod tests {
     use super::*;
     use rustcraft_voxel::vehicles::VehicleKind;
+
+    #[test]
+    fn mob_pickup_checks_both_seats_and_promotes_after_a_late_driver_death() {
+        let mut life = Life::default();
+        let mut w = World::new(61);
+        w.set(0, 115, 0, Block::Water);
+        let id = life
+            .fleet
+            .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., 1.])
+            .unwrap();
+        let view = life.fleet.views().next().unwrap();
+        let at = view.at;
+        // Create the eventual rear passenger first so that its update
+        // precedes the driver's during cleanup.
+        life.entity(
+            [at[0] + 3., at[1], at[2]],
+            Body::Creature(Creature::Chicken),
+            5,
+        );
+        life.entity(at, Body::Creature(Creature::Sheep), 5);
+        w.set(0, 117, 0, Block::Stone);
+        life.ride_passengers(&mut w, &[at]);
+        assert!(life.passengers.is_empty());
+        w.set(0, 117, 0, Block::Air);
+        life.ride_passengers(&mut w, &[at]);
+        let driver = life.passengers[&life.entities[1].id];
+        life.entities[0].at = at;
+        w.set(0, 116, -1, Block::Stone);
+        life.ride_passengers(&mut w, &[at]);
+        assert_eq!(life.passengers.len(), 1);
+        assert!(life.fleet.board_boat(&mut w, id, 1).is_none());
+        assert_eq!(life.fleet.rider_position(driver), view.seat(0));
+        w.set(0, 116, -1, Block::Air);
+        life.ride_passengers(&mut w, &[at]);
+        let rear = life.passengers[&life.entities[0].id];
+        assert_eq!(life.fleet.rider_position(rear), view.seat(1));
+        let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        life.entities[1].health = 0;
+        life.sync_passengers();
+        assert_eq!(life.passengers.len(), 1);
+        assert_eq!(life.fleet.rider_position(driver), None);
+        assert_eq!(life.fleet.rider_position(rear), view.seat(0));
+        assert_eq!(life.entities[0].at, view.seat(0).unwrap());
+        let (human, _) = life.fleet.board_boat(&mut w, id, 2).unwrap();
+        life.sync_passengers();
+        assert_eq!(life.fleet.rider_position(human), view.seat(0));
+        assert_eq!(life.entities[0].at, view.seat(1).unwrap());
+    }
 
     #[test]
     fn an_unattended_boat_picks_up_an_eligible_mob_and_a_player_can_take_over() {
@@ -82,7 +159,7 @@ mod tests {
         assert_eq!(life.passengers.len(), 1);
         assert_eq!(life.entities[0].at, at);
         let (driver, front) = life.fleet.board_boat(&mut w, id, 1).unwrap();
-        life.ride_passengers(&mut w, &[at]);
+        life.sync_passengers();
         let view = life.fleet.views().next().unwrap();
         assert_eq!(front, view.seat(0).unwrap());
         assert_eq!(life.entities[1].at, view.seat(1).unwrap());
@@ -101,10 +178,10 @@ mod tests {
                 .any(|e| matches!(e.body, Body::Young(Creature::Chicken)))
         );
         life.fleet.dismount(driver);
-        life.ride_passengers(&mut w, &[at]);
+        life.sync_passengers();
         assert_eq!(life.entities[1].at, view.seat(0).unwrap());
         life.fleet.break_vehicle(id);
-        life.ride_passengers(&mut w, &[at]);
+        life.sync_passengers();
         assert!(life.passengers.is_empty());
     }
 }

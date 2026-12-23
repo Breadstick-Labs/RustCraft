@@ -122,8 +122,15 @@ impl Fleet {
     /// Terrain may have changed since launch. Do not issue a ticket if
     /// this passenger would already be inside a solid block.
     pub fn board_boat(&mut self, w: &mut World, id: u64, time: u64) -> Option<(u64, Point)> {
-        let boat = self.views().find(|v| v.id == id && v.kind.boat())?;
+        let v = self
+            .crafts
+            .iter()
+            .find(|v| v.view.id == id && v.view.kind.boat())?;
+        let boat = v.view;
         room(w, boat.at, false)?;
+        if !boat.seats_clear(w, 1 + usize::from(v.rider.is_some())) {
+            return None;
+        }
         let ticket = self.board(id, time)?;
         let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
         if v.mob_driver && v.passenger.is_some() {
@@ -177,6 +184,7 @@ impl Vehicle {
             .then(|| w.get(x, y - 1, z).ice_friction())
             .flatten();
         let drag = ice.unwrap_or(0.9);
+        let old_yaw = self.view.yaw;
         let [side, forward] = self.oars.take().unwrap_or_else(|| {
             if rowing {
                 self.view.yaw = self.dir[0].atan2(self.dir[1]);
@@ -184,7 +192,24 @@ impl Vehicle {
             [0., if rowing { 1. } else { 0. }]
         });
         self.turn = self.turn * drag - side.to_radians();
-        self.view.yaw = (self.view.yaw + self.turn).rem_euclid(std::f32::consts::TAU);
+        // A boat can turn even when no translation is possible. Sweep the
+        // passenger arc in small increments, including on low-drag ice.
+        let yaw = (self.view.yaw + self.turn).rem_euclid(std::f32::consts::TAU);
+        let delta = yaw - old_yaw;
+        let angle = delta.sin().atan2(delta.cos());
+        let steps = (angle.abs() / 0.15).ceil() as usize;
+        if self.rider.is_none()
+            || (1..=steps).all(|i| {
+                let mut pose = self.view;
+                pose.yaw = old_yaw + angle * i as f32 / steps as f32;
+                pose.seats_clear(w, 1 + usize::from(self.passenger.is_some()))
+            })
+        {
+            self.view.yaw = yaw;
+        } else {
+            self.view.yaw = old_yaw;
+            self.turn = 0.;
+        }
         self.paddles = match forward > 0. {
             true => 0x30,
             _ if side > 0. => 0x10,
@@ -291,6 +316,14 @@ impl Vehicle {
             self.speed = 0.;
             return false;
         };
+        let pose = VehicleView {
+            at: dest,
+            ..self.view
+        };
+        if self.rider.is_some() && !pose.seats_clear(w, 1 + usize::from(self.passenger.is_some())) {
+            self.speed = 0.;
+            return false;
+        }
         for p in pads {
             uproot(w, p);
         }
@@ -535,6 +568,39 @@ mod seating {
                 assert!(view.seat(0).unwrap()[0] > 1. && view.seat(1).unwrap()[0] < 1.);
             }
         }
+    }
+
+    #[test]
+    fn rear_clearance_applies_to_boarding_translation_and_turns() {
+        let mut w = World::new(61);
+        for z in -1..=1 {
+            w.set(0, 115, z, Block::Water);
+        }
+        let mut fleet = Fleet::default();
+        let id = fleet
+            .launch(&mut w, VehicleKind::Boat, [0, 115, 0], [0., 0., 1.])
+            .unwrap();
+        let (front, feet) = fleet.board_boat(&mut w, id, 0).unwrap();
+        // The wall is outside the hull but inside a rear passenger's body.
+        w.set(0, 116, -1, Block::Stone);
+        assert!(fleet.board_boat(&mut w, id, 0).is_none());
+        assert_eq!(fleet.rider_position(front), Some(feet));
+        w.set(0, 116, -1, Block::Air);
+        let (rear, _) = fleet.board_boat(&mut w, id, 0).unwrap();
+        let v = &mut fleet.crafts[0];
+        let at = v.view.at;
+        let mut boats = [(id, at)];
+        w.set(0, 116, -2, Block::Stone);
+        let dest = [at[0], at[1], at[2] - 1.];
+        assert!(!v.move_boat(&mut w, &mut boats, dest, &mut |_| {}));
+        assert_eq!(v.view.at, at);
+        w.set(-1, 116, 0, Block::Stone);
+        v.turn = std::f32::consts::FRAC_PI_2 / 0.9;
+        v.sail(&mut w, &mut boats, false, |_| {});
+        assert_eq!(v.view.yaw, 0.);
+        assert_eq!(v.turn, 0.);
+        fleet.dismount(rear);
+        assert!(fleet.crafts[0].move_boat(&mut w, &mut boats, dest, &mut |_| {}));
     }
 
     #[test]
