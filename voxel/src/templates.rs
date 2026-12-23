@@ -234,10 +234,10 @@ impl Template {
             return Some(Block::Chest.chest_pose(((side + turn) % 4) as u8, 0));
         }
         let block = state.blocks[turn]?;
-        if block == Block::Spawner {
+        if matches!(block, Block::Spawner | Block::TrialSpawner) {
             // Cage configuration is block entity data, not a shared palette
             // property. Every source piece containing one has a single profile.
-            return Some(match self.name() {
+            let profile = match self.name() {
                 "woodland_mansion/1x1_as2" => Block::SpiderSpawner,
                 "bastion/treasure/bases/lava_basin" => Block::MagmaCubeSpawner,
                 "trial_chambers/spawner/melee/zombie" => Block::TrialZombieSpawner,
@@ -257,6 +257,13 @@ impl Template {
                 }
                 "trial_chambers/spawner/breeze/breeze" => Block::TrialBreezeSpawner,
                 name => panic!("missing spawner profile for {name}"),
+            };
+            return Some(if block == Block::TrialSpawner {
+                profile
+                    .as_trial_spawner()
+                    .expect("trial piece has a configured species")
+            } else {
+                profile
             });
         }
         Some(block)
@@ -436,6 +443,11 @@ mod tests {
             ("mushroom_stem", 16, MushroomStem),
             ("closed_eyeblossom", 13, ClosedEyeblossom),
             ("creaking_heart", 1, CreakingHeart),
+            ("oxidized_copper_golem_statue", 9, OxidizedCopperGolemStatue),
+            ("trial_spawner", 14, TrialSpawner),
+            ("vault", 2, Vault),
+            ("skeleton_skull", 2, SkeletonSkull),
+            ("dragon_wall_head", 1, DragonHead),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -540,6 +552,17 @@ mod tests {
                             let name =
                                 key.expect("unexpected change to an exact material or marker");
                             let (_, base) = expected[name];
+                            if base == TrialSpawner {
+                                let (old, ominous, phase) = block.trial_state().unwrap();
+                                assert_eq!(
+                                    old,
+                                    before,
+                                    "trial species at {pos:?} in {}",
+                                    piece.name()
+                                );
+                                assert!(!ominous);
+                                assert_eq!(phase, 1, "trial chamber must wait for players");
+                            }
                             match base {
                                 MudBrickSlab
                                 | MudBrickStairs
@@ -601,7 +624,12 @@ mod tests {
                                 | FletchingTable
                                 | DamagedAnvil
                                 | MushroomStem
-                                | CreakingHeart => {
+                                | CreakingHeart
+                                | OxidizedCopperGolemStatue
+                                | TrialSpawner
+                                | Vault
+                                | SkeletonSkull
+                                | DragonHead => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -621,13 +649,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 8);
+        assert_eq!(report.len(), 3);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            44
+            16
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -636,7 +664,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 44);
+        assert_eq!(by_piece, 16);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }

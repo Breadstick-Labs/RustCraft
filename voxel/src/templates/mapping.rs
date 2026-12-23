@@ -219,6 +219,37 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         }
         return Block::mushroom_stem(pores);
     }
+    if let Some(mut statue) = base.copper_statue() {
+        statue.pose = match prop("copper_golem_pose") {
+            "sitting" => 1,
+            "running" => 2,
+            "star" => 3,
+            _ => 0,
+        };
+        statue.turn = dir as u8;
+        statue.wet = wet;
+        return statue.block().unwrap();
+    }
+    if base == Vault {
+        let phase = match prop("vault_state") {
+            "active" => 1,
+            "unlocking" => 2,
+            "ejecting" => 3,
+            _ => 0,
+        };
+        return Block::vault(dir as u8, flag("ominous"), phase);
+    }
+    if base.is_head() {
+        let wall = name.ends_with("_wall_head") || name.ends_with("_wall_skull");
+        let rotation = if wall {
+            ((dir + 2) % 4 * 4) as u8
+        } else {
+            (number("rotation") % 16 + 4 * turn as u8) % 16
+        };
+        return base
+            .head_pose(rotation, wall, flag("powered"))
+            .unwrap_or(base);
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -379,6 +410,11 @@ fn extended_material(name: &str) -> Option<Block> {
         "mushroom_stem" => MushroomStem,
         "closed_eyeblossom" => ClosedEyeblossom,
         "creaking_heart" => CreakingHeart,
+        "oxidized_copper_golem_statue" => OxidizedCopperGolemStatue,
+        "trial_spawner" => TrialSpawner,
+        "vault" => Vault,
+        "skeleton_skull" => SkeletonSkull,
+        "dragon_wall_head" => DragonHead,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -1198,6 +1234,93 @@ mod tests {
                 at("creaking_heart[axis=x,creaking_heart_state=awake,natural=true]").heart(),
                 Some((turn % 2 * 2, 2, true))
             );
+        }
+    }
+
+    #[test]
+    fn furnished_camps_keep_the_oxidized_finish_and_statue_pose_after_turning() {
+        for turn in 0..4 {
+            for (i, pose) in ["standing", "sitting", "running", "star"]
+                .iter()
+                .enumerate()
+            {
+                for wet in [false, true] {
+                    let state = format!(
+                        "oxidized_copper_golem_statue[copper_golem_pose={pose},facing=west,waterlogged={wet}]"
+                    );
+                    let statue = super::map(Materials::Extended, &state, turn)
+                        .copper_statue()
+                        .unwrap();
+                    assert_eq!(
+                        (statue.finish, statue.pose, statue.turn, statue.wet),
+                        (3, i as u8, (turn as u8 + 3) % 4, wet)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn furnished_vaults_keep_facing_and_restrictions() {
+        for turn in 0..4 {
+            for (phase, key) in ["inactive", "active", "unlocking", "ejecting"]
+                .into_iter()
+                .enumerate()
+            {
+                for ominous in [true, false] {
+                    let b = super::map(
+                        Materials::Extended,
+                        &format!("vault[facing=west,ominous={ominous},vault_state={key}]"),
+                        turn,
+                    );
+                    assert_eq!(
+                        b.vault_state(),
+                        Some((((turn + 3) % 4) as u8, ominous, phase as u8))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn furnished_heads_rotate_in_sixteenths_or_quarter_turns() {
+        for turn in 0..4 {
+            for angle in 0..16 {
+                let head = super::map(
+                    Materials::Extended,
+                    &format!("skeleton_skull[powered=false,rotation={angle}]"),
+                    turn,
+                )
+                .head()
+                .unwrap();
+                assert_eq!(
+                    (head.base, head.rotation, head.wall, head.powered),
+                    (
+                        Block::SkeletonSkull,
+                        (angle + 4 * turn as u8) % 16,
+                        false,
+                        false
+                    )
+                );
+            }
+            for (n, face) in ["south", "west", "north", "east"].iter().enumerate() {
+                let head = super::map(
+                    Materials::Extended,
+                    &format!("dragon_wall_head[facing={face},powered=true]"),
+                    turn,
+                )
+                .head()
+                .unwrap();
+                assert_eq!(
+                    (head.base, head.rotation, head.wall, head.powered),
+                    (
+                        Block::DragonHead,
+                        ((n as u8 + turn as u8) % 4) * 4,
+                        true,
+                        true
+                    )
+                );
+            }
         }
     }
 

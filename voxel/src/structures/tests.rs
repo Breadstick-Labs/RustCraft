@@ -294,6 +294,13 @@ fn every_template_cage_keeps_its_position_and_mob_through_rotations() {
             for turn in 0..4 {
                 let mut cells = vec![];
                 piece.visit(variant, turn, |p, b| {
+                    let b = if let Some((configured, ominous, phase)) = b.trial_state() {
+                        assert_eq!((ominous, phase), (false, 1));
+                        assert!(configured.trial_spawner(), "{}", piece.name());
+                        configured
+                    } else {
+                        b
+                    };
                     if b.launch_id() == 52 {
                         assert!(b.configured_spawner(), "{}", piece.name());
                         cells.push((p, b));
