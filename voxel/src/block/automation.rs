@@ -66,7 +66,17 @@ impl Block {
 
 impl Block {
     pub const fn is_logic_item(id: u16) -> bool {
-        matches!(id, 4394..=4398)
+        matches!(id, 4394..=4400)
+    }
+
+    /// Start, Log, Fail, Accept.
+    pub fn test_mode(self) -> Option<u8> {
+        (self.launch_id() == 4399).then(|| self.pose(Self::TestLog))
+    }
+
+    /// Idle, running, passed, required failure, optional failure.
+    pub fn test_status(self) -> Option<u8> {
+        (self.launch_id() == 4400).then(|| self.pose(Self::TestRunning))
     }
 
     pub fn command(self) -> Option<(Face, bool)> {

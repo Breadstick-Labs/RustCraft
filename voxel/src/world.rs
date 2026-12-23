@@ -279,7 +279,7 @@ impl World {
         if block == Block::WitherRose {
             self.wither_roses += 1;
         }
-        if matches!(old.launch_id(), 4380 | 4381) || matches!(block.launch_id(), 4380 | 4381) {
+        if old.indexed_channel() || block.indexed_channel() {
             self.channels.channel(pos, index, block);
         }
         if old.indexed_device() || block.indexed_device() {

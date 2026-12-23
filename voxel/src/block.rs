@@ -3233,6 +3233,10 @@ with_boards! {{
     ];
     StructureBlock = 4398 => [];
     StructureSave = StructureBlock => [StructureLoad, StructureCorner];
+    TestBlock = 4399 => [];
+    TestLog = TestBlock => [TestFail, TestAccept];
+    TestInstanceBlock = 4400 => [];
+    TestRunning = TestInstanceBlock => [TestPassed, TestFailed, TestOptionalFailed];
 }
 
 impl Block {

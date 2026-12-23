@@ -206,7 +206,7 @@ impl Operators {
         let admin = source.is_none_or(|id| self.is_operator(&id));
         let line = |s: String| Ok((Action::None, s));
         match verb.to_ascii_lowercase().as_str() {
-            "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, logic, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
+            "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, logic, test, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
             "list" => line(self.sessions.iter().map(|(id,s)| format!("{} [{}]", s.name, hex::encode(id))).collect::<Vec<_>>().join(" · ")),
             "tell" | "w" | "msg" => {
                 let (query, message) = rest.split_once(' ').context("Use /tell <player> <message>")?;
@@ -225,6 +225,14 @@ impl Operators {
                 let time = rest.strip_prefix("set ").unwrap_or(rest);
                 let time = match time { "day" => 1000, "night" => 13000, _ => time.parse::<u64>().context("Use /time set <day|night|ticks>")? };
                 Ok((Action::Time(time), format!("Set world time to {time}")))
+            }
+            "test" => {
+                use rustcraft_survival::life::logic::Edit;
+                if rest.is_empty() || rest == "help" {
+                    return line(Edit::TEST_HELP.into());
+                }
+                let edit = Edit::parse_test(rest).context("Invalid test action. Use /test help")?;
+                Ok((Action::Logic(source.context("Aim at a block in game")?, edit), String::new()))
             }
             "logic" => {
                 use rustcraft_survival::life::logic::Edit;

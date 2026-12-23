@@ -513,3 +513,5 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4396,Repeating Command Block,repeating_command_block,repeating_command_block,64,0,0
 4397,Jigsaw Block,jigsaw,jigsaw,64,0,0
 4398,Structure Block,structure_block,structure_block,64,0,0
+4399,Test Block,test_block,test_block,64,0,0
+4400,Test Instance Block,test_instance_block,test_instance_block,64,0,0

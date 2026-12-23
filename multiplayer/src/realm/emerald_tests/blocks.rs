@@ -82,6 +82,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
             + 40
             + 37
             + 52
+            + 9
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {

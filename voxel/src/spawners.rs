@@ -6,13 +6,19 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(crate) struct Index(BTreeMap<ChunkPos, BTreeMap<u32, Block>>);
 
+impl Block {
+    pub(crate) fn indexed_channel(self) -> bool {
+        matches!(self.launch_id(), 4380 | 4381) || self.test_status().is_some_and(|s| s > 0)
+    }
+}
+
 impl Index {
     pub(crate) fn set(&mut self, pos: ChunkPos, index: u32, block: Block) {
         self.update(pos, index, block, block.indexed_device());
     }
 
     pub(crate) fn channel(&mut self, pos: ChunkPos, index: u32, block: Block) {
-        self.update(pos, index, block, matches!(block.launch_id(), 4380 | 4381));
+        self.update(pos, index, block, block.indexed_channel());
     }
 
     fn update(&mut self, pos: ChunkPos, index: u32, block: Block, insert: bool) {
@@ -54,6 +60,7 @@ impl World {
     /// Player-built beacons and conduits in the surrounding six chunks each way.
     pub fn channels_near(&self, feet: [f32; 3]) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
         self.devices_near(feet, &self.channels, 6)
+            .filter(|(_, block)| block.test_status().is_none())
     }
 
     /// Renderer query across the resident world, independent of the

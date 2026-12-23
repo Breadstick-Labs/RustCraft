@@ -116,7 +116,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4285 => return Some(Block::Slab),
             4286 | 4377 => return Some(Block::Dispenser),
             4378 => return Some(Block::CraftingTable),
-            4394..=4398 => return Some(Block::Bedrock),
+            4394..=4400 => return Some(Block::Bedrock),
             4287 => return Some(Block::Wool),
             4288 => return Some(Block::GoldBlock),
             4289 => return Some(Block::Cauldron),
@@ -2771,7 +2771,7 @@ fn logic_poses_are_read_only_solid_proxies_for_older_clients() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 52);
+    assert_eq!(checked, 61);
 }
 
 #[test]
@@ -2890,5 +2890,71 @@ fn logic_operator_queue_restart_and_live_aim() -> Result<()> {
                 .is_err()
         );
     }
+    Ok(())
+}
+
+#[test]
+fn logic_game_test_operator_permissions_and_persistent_result() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    use rustcraft_survival::progress::Mode;
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let id = [8; 32];
+    ops.joined(id, "Maker".into());
+    ops.joined([7; 32], "Guest".into());
+    assert!(ops.run(Some(id), "/test run", 0).is_err());
+    assert!(ops.run(None, "test run", 0).is_err());
+    ops.run(None, "op Maker", 0)?;
+    assert!(ops.run(Some(id), "/give Guest 4399", 50).is_err());
+    assert!(ops.run(Some(id), "/give Guest 4400", 50).is_err());
+    assert!(ops.run(Some(id), "/test log /op Guest", 50).is_err());
+    let mut r = Realm::open_with_rules(dir.path(), "99", None, Mode::Creative, true)?;
+    r.join(id, "Maker".into(), 3)?;
+    for item_id in [4399, 4400] {
+        let (Action::Give(player, item), _) =
+            ops.run(Some(id), &format!("/give Maker {item_id}"), 100)?
+        else {
+            panic!()
+        };
+        r.give(player, item)?;
+        assert!(r.explorers[&id].pack.items.belt.contains(&Some(item)));
+    }
+    r.online.get_mut(&id).unwrap().relocate([0.5, 115., 2.5]);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 114, 2, Block::Stone);
+    layer.world.set(0, 116, 0, Block::TestInstanceBlock);
+    layer.world.set(1, 116, 0, Block::TestBlock);
+    layer.world.set(2, 116, 0, Block::TestAccept);
+    let (Action::Logic(who, edit), _) = ops.run(Some(id), "/test run", 150)? else {
+        panic!()
+    };
+    assert_eq!(who, id);
+    let block = |r: &mut Realm| {
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(0, 116, 0)
+    };
+    r.explorers.get_mut(&id).unwrap().mode = Mode::Survival;
+    assert!(r.edit_logic(who, edit).is_err());
+    assert_eq!(block(&mut r), Block::TestInstanceBlock);
+    r.explorers.get_mut(&id).unwrap().mode = Mode::Creative;
+    // Looking at the nearby Start must never run the instance by proximity.
+    r.online.get_mut(&id).unwrap().player.yaw = 0.53;
+    assert!(r.edit_logic(who, edit).is_err());
+    assert_eq!(block(&mut r), Block::TestInstanceBlock);
+    r.online.get_mut(&id).unwrap().player.yaw = 0.;
+    assert!(r.edit_logic(who, edit)?.contains("Running"));
+    assert_eq!(block(&mut r), Block::TestRunning);
+    r.step();
+    assert_eq!(block(&mut r), Block::TestPassed);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "99", None)?;
+    r.join(id, "Maker".into(), 3)?;
+    assert_eq!(block(&mut r), Block::TestPassed);
+    ops.run(None, "deop Maker", 200)?;
+    assert!(ops.run(Some(id), "/test reset", 250).is_err());
     Ok(())
 }

@@ -747,6 +747,7 @@ impl Life {
         }
         if Block::is_logic_item(old.launch_id()) {
             self.logic.forget(p);
+            self.forget_test(w, p);
         }
         if old == Block::WetConduit {
             self.conduit_targets.remove(&p);

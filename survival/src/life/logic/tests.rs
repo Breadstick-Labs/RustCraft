@@ -22,6 +22,296 @@ fn set(w: &mut World, [x, y, z]: Cell, b: Block) {
     w.set(x, y, z, b);
 }
 
+mod game_test {
+    use super::*;
+    const START: Cell = [1, 116, 0];
+    const ACCEPT: Cell = [3, 116, 0];
+    const LOG: Cell = [1, 117, 0];
+    const FAIL: Cell = [1, 115, 0];
+
+    fn rig() -> (World, Life, Explorer) {
+        let mut w = World::new(99);
+        let actor = Explorer {
+            mode: Mode::Creative,
+            ..Default::default()
+        };
+        set(&mut w, P, Block::TestInstanceBlock);
+        set(&mut w, START, Block::TestBlock);
+        set(&mut w, ACCEPT, Block::TestAccept);
+        (w, Life::default(), actor)
+    }
+
+    fn tick(l: &mut Life, w: &mut World) {
+        l.time += 1;
+        l.step_machines(w, &[]);
+    }
+
+    #[test]
+    fn registry_owner_grants_and_survival_exclusion() {
+        let (mut w, mut l, mut a) = rig();
+        for id in [4399, 4400] {
+            let item = Stack::one(id);
+            assert!(item.valid());
+            assert!(!ItemSet::Chest.allows(item));
+            assert!(!creative::search("").any(|(_, s, _)| s.id == id));
+            assert!(harvest(id, 278, false, true).is_none());
+            for meta in [1, 4, u64::MAX] {
+                let tagged = Stack { meta, ..item };
+                assert!(!tagged.valid() && placement::block(tagged).is_none());
+            }
+            let give = format!("/give @s {id}");
+            a.mode = Mode::Survival;
+            assert!(l.owner_logic(&mut w, &mut a, &view(P), &give).is_err());
+            assert!(
+                l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+                    .is_err()
+            );
+            a.mode = Mode::Creative;
+            l.owner_logic(&mut w, &mut a, &view(P), &give).unwrap();
+            assert!(a.pack.items.belt.contains(&Some(item)));
+            let states: Vec<_> = Block::ALL
+                .iter()
+                .copied()
+                .filter(|b| b.launch_id() == id)
+                .collect();
+            assert_eq!(states.len(), if id == 4399 { 4 } else { 5 });
+            assert_eq!(placement::block(item), Some(states[0]));
+            for (i, b) in states.into_iter().enumerate() {
+                assert_eq!(b.test_mode().or_else(|| b.test_status()), Some(i as u8));
+                assert_eq!(b.variant(), 0);
+                assert!(placement::pick(b).is_none());
+                set(&mut w, P, b);
+                l.machines.detonate(&mut w, START, 4, 1);
+                assert_eq!(at(&mut w, P), b);
+            }
+        }
+    }
+
+    #[test]
+    fn only_operator_can_place_cycle_run_and_remove() {
+        for id in [4399, 4400] {
+            let (mut w, mut l, mut a) = rig();
+            let player = view(P);
+            let rear = [0, 116, -1];
+            set(&mut w, P, Block::Air);
+            set(&mut w, rear, Block::Stone);
+            let mut aim = Aim {
+                feet: player.feet,
+                direction: [0., 0., -1.],
+                slot: 0,
+                hit: Some((rear, P)),
+                can_place: true,
+            };
+            a.pack.items.belt[0] = Some(Stack::one(id));
+            l.act_from(
+                &mut w,
+                &mut a,
+                aim,
+                false,
+                Some(Command::Use),
+                Some(&player),
+            );
+            assert_eq!(at(&mut w, P), Block::Air);
+            a.mode = Mode::Survival;
+            l.operator_action(&mut w, &mut a, aim, false, Some(Command::Use), &player);
+            assert_eq!(at(&mut w, P), Block::Air);
+            a.mode = Mode::Creative;
+            l.operator_action(&mut w, &mut a, aim, false, Some(Command::Use), &player);
+            let before = at(&mut w, P);
+            assert_eq!(before.launch_id(), id);
+            aim.hit = Some((P, [0, 116, 1]));
+            a.pack.items.belt[0] = None;
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            l.act(&mut w, &mut a, aim, true, None);
+            assert_eq!(at(&mut w, P), before);
+            let expected: &[_] = if id == 4399 {
+                &[
+                    Block::TestLog,
+                    Block::TestFail,
+                    Block::TestAccept,
+                    Block::TestBlock,
+                    Block::TestLog,
+                ]
+            } else {
+                &[Block::TestRunning]
+            };
+            for &b in expected {
+                l.operator_action(&mut w, &mut a, aim, false, Some(Command::Use), &player);
+                assert_eq!(at(&mut w, P), b);
+            }
+            l.operator_action(&mut w, &mut a, aim, true, None, &player);
+            assert_eq!(at(&mut w, P), Block::Air);
+            assert!(l.logic.empty());
+            assert_eq!(l.machines.signal(START), 0);
+            assert!(l.entities.is_empty());
+        }
+    }
+
+    #[test]
+    fn start_powers_wire_accept_and_log_survives_reload_without_duplicate_edges() {
+        let (mut w, mut l, mut a) = rig();
+        set(&mut w, LOG, Block::TestBlock);
+        l.owner_logic(&mut w, &mut a, &view(LOG), "/test log Gate open!")
+            .unwrap();
+        l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+            .unwrap();
+        for _ in 0..4 {
+            tick(&mut l, &mut w);
+        }
+        assert_eq!(l.machines.signal(START), 15);
+        assert_eq!(at(&mut w, P), Block::TestRunning);
+        let mut bytes = Vec::new();
+        w.snapshot().write_to(&mut bytes).unwrap();
+        let mut w = World::from_bytes(&bytes).unwrap();
+        let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        tick(&mut l, &mut w);
+        assert_eq!(l.machines.adjacent(&mut w, LOG), 15);
+        let inspect = |l: &mut Life, w: &mut World, a: &mut Explorer| {
+            l.owner_logic(w, a, &view(LOG), "/test inspect").unwrap()
+        };
+        assert_eq!(
+            inspect(&mut l, &mut w, &mut a),
+            "Log “Gate open!” · pulses 1"
+        );
+        let wire = [2, 116, 0];
+        set(&mut w, [2, 115, 0], Block::Stone);
+        set(&mut w, wire, Block::RedstoneWire);
+        l.machines.edit(&mut w, wire, [0., 0., 1.], [0, -1, 0]);
+        tick(&mut l, &mut w);
+        assert_eq!(l.machines.signal(wire), 15);
+        assert_eq!(at(&mut w, P), Block::TestPassed);
+        assert_eq!(l.machines.signal(START), 0);
+        tick(&mut l, &mut w);
+        assert_eq!(l.machines.signal(wire), 0);
+        l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+            .unwrap();
+        tick(&mut l, &mut w);
+        assert_eq!(
+            inspect(&mut l, &mut w, &mut a),
+            "Log “Gate open!” · pulses 2"
+        );
+        l.change(&mut w, LOG, Block::Air);
+        assert!(l.logic.empty());
+    }
+
+    #[test]
+    fn failure_precedes_success_optional_timeout_and_removed_start_cancels() {
+        let (mut w, mut l, mut a) = rig();
+        set(&mut w, FAIL, Block::TestFail);
+        set(&mut w, [2, 116, 0], Block::TestAccept);
+        l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+            .unwrap();
+        tick(&mut l, &mut w);
+        assert_eq!(at(&mut w, P), Block::TestFailed);
+        l.change(&mut w, FAIL, Block::Air);
+        l.change(&mut w, [2, 116, 0], Block::Air);
+        l.owner_logic(&mut w, &mut a, &view(P), "/test run optional")
+            .unwrap();
+        for _ in 1..200 {
+            tick(&mut l, &mut w);
+        }
+        assert_eq!(at(&mut w, P), Block::TestRunning);
+        tick(&mut l, &mut w);
+        assert_eq!(at(&mut w, P), Block::TestOptionalFailed);
+        l.owner_logic(&mut w, &mut a, &view(P), "/test reset")
+            .unwrap();
+        assert_eq!(at(&mut w, P), Block::TestInstanceBlock);
+        l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+            .unwrap();
+        l.change(&mut w, START, Block::Air);
+        assert_eq!(at(&mut w, P), Block::TestFailed);
+        assert_eq!(l.machines.signal(START), 0);
+    }
+
+    #[test]
+    fn bad_targets_duplicate_start_and_forged_records_fail_atomically() {
+        let (mut w, mut l, mut a) = rig();
+        for bad in [
+            "run optional 2",
+            "run /give",
+            "run required",
+            "mode passed",
+            "log /op me",
+            "log a\nb",
+            "log ",
+            "mode start extra",
+            "reset 0 116 0",
+            &format!("log {}", "x".repeat(49)),
+        ] {
+            assert!(Edit::parse_test(bad).is_none());
+        }
+        set(&mut w, [2, 116, 0], Block::TestBlock);
+        assert!(
+            l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+                .is_err()
+        );
+        assert!(
+            l.owner_logic(&mut w, &mut a, &view(P), "/test mode log")
+                .is_err()
+        );
+        assert!(
+            l.owner_logic(&mut w, &mut a, &view(START), "/test reset")
+                .is_err()
+        );
+        set(&mut w, [2, 116, 0], Block::Air);
+        set(&mut w, ACCEPT, Block::Air);
+        set(&mut w, [4, 116, 0], Block::TestAccept);
+        assert!(
+            l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+                .is_err()
+        );
+        assert_eq!(at(&mut w, P), Block::TestInstanceBlock);
+        assert_eq!(l.machines.signal(START), 0);
+        assert!(l.logic.empty());
+        set(&mut w, ACCEPT, Block::TestAccept);
+        l.owner_logic(&mut w, &mut a, &view(P), "/test run")
+            .unwrap();
+        let saved = serde_json::to_value(&l).unwrap();
+        assert!(
+            l.owner_logic(&mut w, &mut a, &view(P), "/test run optional")
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&l).unwrap(), saved);
+        for (key, bad) in [
+            ("remaining", serde_json::json!(0)),
+            ("accept", serde_json::json!([START])),
+            ("start", serde_json::json!([4, 116, 0])),
+            ("instance", serde_json::json!([i32::MAX, 116, 0])),
+        ] {
+            let mut forged = saved.clone();
+            forged["logic"]["tests"]["run"][key] = bad;
+            assert!(serde_json::from_value::<Life>(forged).is_err());
+        }
+    }
+
+    #[test]
+    fn log_limit_and_save_validation_do_not_erase_existing_markers() {
+        let (mut w, mut l, mut a) = rig();
+        for x in 5..37 {
+            let cell = [x, 116, 0];
+            set(&mut w, cell, Block::TestBlock);
+            l.owner_logic(&mut w, &mut a, &view(cell), "/test mode log")
+                .unwrap();
+        }
+        let saved = serde_json::to_value(&l).unwrap();
+        assert!(
+            l.owner_logic(&mut w, &mut a, &view(START), "/test log one more")
+                .is_err()
+        );
+        assert_eq!(at(&mut w, START), Block::TestBlock);
+        assert_eq!(serde_json::to_value(&l).unwrap(), saved);
+        let mut invalid = saved.clone();
+        invalid["logic"]["tests"]["logs"][0][1]["message"] = serde_json::json!("message\nspoof");
+        assert!(serde_json::from_value::<Life>(invalid).is_err());
+        let mut l: Life = serde_json::from_value(saved).unwrap();
+        l.owner_logic(&mut w, &mut a, &view([5, 116, 0]), "/test mode start")
+            .unwrap();
+        l.owner_logic(&mut w, &mut a, &view(START), "/test log room")
+            .unwrap();
+        assert_eq!(at(&mut w, START), Block::TestLog);
+    }
+}
+
 #[test]
 fn all_poses_are_distinct_nonportable_and_indestructible() {
     let mut states = BTreeSet::new();

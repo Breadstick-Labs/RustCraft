@@ -186,7 +186,9 @@ impl Machines {
         let strongest = [-1, 1].map(|sign| {
             let q = offset(p, side, sign);
             // A solid redstone block also powers a side before registration.
-            if w.loaded_block(q).or_else(|| w.edited_block(q)) == Some(Block::RedstoneBlock) {
+            if self.test_source == Some(q)
+                || w.loaded_block(q).or_else(|| w.edited_block(q)) == Some(Block::RedstoneBlock)
+            {
                 return 15;
             }
             match self.nodes.get(&q) {

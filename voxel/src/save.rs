@@ -159,7 +159,7 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
         if block == Block::WitherRose {
             world.wither_roses += 1;
         }
-        if matches!(block.launch_id(), 4380 | 4381) {
+        if block.indexed_channel() {
             world.channels.channel(pos, index, block);
         }
         if block.indexed_device() {

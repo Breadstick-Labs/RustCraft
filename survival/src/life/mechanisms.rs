@@ -322,6 +322,7 @@ impl Life {
             |w, p| self.environment.uproot(w, self.time, p, Block::LilyPad),
             |id| crate::item(id).map_or(1, |i| i.limit),
         );
+        self.prepare_test(w);
         self.refresh_sensors(w);
         self.machines.tick_with_actors(
             w,
@@ -330,6 +331,7 @@ impl Life {
             wildlife::piston_contacts(&mut self.entities),
         );
         self.step_logic(w);
+        self.step_test(w);
         // Use this tick's sampled signal, including a lever toggled by hand.
         self.environment
             .advance_leaves(w, self.time, &mut self.machines);

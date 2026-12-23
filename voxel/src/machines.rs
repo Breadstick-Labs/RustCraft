@@ -269,6 +269,9 @@ pub enum Effect {
 pub struct Machines {
     #[serde(skip)]
     chest_viewers: HashMap<Cell, u32>,
+    /// Derived from a validated, active game test in the simulation.
+    #[serde(skip)]
+    test_source: Option<Cell>,
     // Only comparators need inventory refresh. Keep idle worlds independent
     // of the total number of wires, switches and receivers.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -381,7 +384,25 @@ impl Machines {
         }
         self.wake(p);
     }
+    /// Only the active Start emits. Wake existing wires and receivers on both edges.
+    pub fn test_source(&mut self, w: &World, next: Option<Cell>) {
+        if self.test_source == next {
+            return;
+        }
+        let old = std::mem::replace(&mut self.test_source, next);
+        if let Some(p) = old {
+            self.wake_neighbors(p, true);
+        }
+        if let Some(p) = next {
+            self.register_generated_loads(w, p);
+            self.wake_neighbors(p, true);
+        }
+    }
+
     pub fn signal(&self, p: Cell) -> u8 {
+        if self.test_source == Some(p) {
+            return 15;
+        }
         if let Some(count) = self.chest_viewers.get(&p) {
             return (*count).min(15) as u8;
         }
@@ -963,7 +984,9 @@ impl Machines {
             }
         };
         let repeater_only = matches!(tag(support), 23 | 25);
-        if support == Block::RedstoneBlock {
+        if support == Block::RedstoneBlock
+            || (support == Block::TestBlock && self.test_source == Some(q))
+        {
             return 15;
         }
         // A lamp conducts like stone. Its light and delayed turn-off

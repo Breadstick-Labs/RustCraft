@@ -3,6 +3,8 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod game_test;
+
 const MAX_COMMANDS: usize = 64;
 const SIDE: i32 = 4;
 
@@ -12,7 +14,7 @@ enum Effect {
     Night,
 }
 
-/// Validated before the host resolves the target. No text enters Life or a save.
+/// Validated before the host resolves the target. Never an executable command string.
 #[derive(Clone, Copy, Debug)]
 pub struct Edit(Action);
 
@@ -25,6 +27,7 @@ enum Action {
     Load,
     Connect,
     Inspect,
+    Test(game_test::Action),
 }
 
 impl Edit {
@@ -116,6 +119,8 @@ pub(super) struct Logic {
     programs: BTreeMap<Cell, Program>,
     #[serde(deserialize_with = "restore_piece")]
     piece: Vec<(Cell, u16)>,
+    #[serde(default, skip_serializing_if = "game_test::Tests::empty")]
+    tests: game_test::Tests,
 }
 
 fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Program>, D::Error> {
@@ -165,7 +170,7 @@ fn shift(a: Cell, b: Cell, sign: i32) -> Cell {
 
 impl Logic {
     pub(super) fn empty(&self) -> bool {
-        self.programs.is_empty() && self.piece.is_empty()
+        self.programs.is_empty() && self.piece.is_empty() && self.tests.empty()
     }
 
     pub(super) fn forget(&mut self, p: Cell) {
@@ -212,7 +217,7 @@ impl Life {
         let rest = rest.trim();
         match verb {
             "/help" | "/?" => Ok(
-                "Use /give @s 4394 to get a command block. See /logic help and /logic help items."
+                "Use /give @s 4394 to get a command block. See /logic help, /logic help items and /test help."
                     .into(),
             ),
             "/give" => {
@@ -221,12 +226,19 @@ impl Life {
                     .parse::<u16>()
                     .ok()
                     .filter(|&id| Block::is_logic_item(id) && token == id.to_string())
-                    .ok_or("Use /give @s with an ID from 4394 to 4398")?;
+                    .ok_or("Use /give @s with an ID from 4394 to 4400")?;
                 let item = Stack::one(id);
                 if !item.valid() || actor.pack.items.insert_for(actor.item_set, item).is_some() {
                     return Err("Make room in your inventory");
                 }
                 Ok(format!("Gave 1 of item {id}"))
+            }
+            "/test" => {
+                if rest.is_empty() || rest == "help" {
+                    return Ok(Edit::TEST_HELP.into());
+                }
+                let edit = Edit::parse_test(rest).ok_or("Invalid test action. Use /test help")?;
+                self.edit_logic(w, actor, player, &[], edit)
             }
             "/logic" => {
                 if let Some(help) = Edit::help(rest) {
@@ -256,6 +268,9 @@ impl Life {
     }
 
     pub(super) fn cycle_logic(&mut self, w: &mut World, p: Cell, b: Block) -> bool {
+        if b.test_mode().is_some() || b.test_status().is_some() {
+            return self.use_test(w, p, b);
+        }
         let next = if let Some((face, conditional)) = b.command() {
             b.command_pose(face, !conditional)
         } else if let Some(mode) = b.structure_mode() {
@@ -305,6 +320,7 @@ impl Life {
             .to_array();
         let b = at(w, p);
         match edit.0 {
+            Action::Test(action) => return self.edit_test(w, p, b, action),
             Action::Command(kind, conditional, always, effect) => {
                 let (front, _) = b.command().ok_or("Aim at a command block")?;
                 if effect.is_some()
