@@ -2415,7 +2415,7 @@ fn automation_portable_faces_share_the_terrain_sheet_and_wrist_uvs() {
             let mut vertices = Vec::new();
             crate::avatars::miniature(&mut vertices, [0.; 3], 0.75, Stack::one(id));
             assert_eq!(vertices.len(), 36);
-            for (quad, face) in vertices.chunks_exact(6).zip([2, 2, 3, 1, 3, 0]) {
+            for (quad, face) in vertices.as_chunks::<6>().0.iter().zip([2, 2, 3, 1, 3, 0]) {
                 let packed = terrain::face_tile(block, face);
                 let tile = terrain::tile_index(packed);
                 let slot = automation::index(tile).unwrap();
@@ -2920,7 +2920,7 @@ fn logic_stack_icons_and_rotated_miniatures_use_the_same_six_faces() {
             let mut mesh = Vec::new();
             crate::avatars::miniature(&mut mesh, [1., 2., 3.], 0.6, Stack::one(id));
             assert_eq!(mesh.len(), 36);
-            for (i, quad) in mesh.chunks_exact(6).enumerate() {
+            for (i, quad) in mesh.as_chunks::<6>().0.iter().enumerate() {
                 let face = terrain::face_index(b, i / 2, i % 2 != 0);
                 let tile = if id == 4398 {
                     logic::BLANK
@@ -2995,7 +2995,7 @@ fn test_blocks_keep_their_marks_on_every_icon_face_and_portable_stack() {
                 let mut mesh = Vec::new();
                 crate::avatars::miniature(&mut mesh, [1., 2., 3.], 0.6, stack);
                 assert_eq!(mesh.len(), 36);
-                for (i, quad) in mesh.chunks_exact(6).enumerate() {
+                for (i, quad) in mesh.as_chunks::<6>().0.iter().enumerate() {
                     let face = terrain::face_index(b, i / 2, i % 2 != 0);
                     let tile = test_blocks::selector(b, face);
                     assert!(

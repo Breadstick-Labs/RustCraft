@@ -179,8 +179,10 @@ fn charge_bind_save_and_spend_one_per_nether_death() {
     assert_eq!(a.anchor, None);
     l.depart_world(&mut w, &mut a, LOOK.feet);
     let mut home = World::new(7);
-    let mut life = Life::default();
-    life.time = 1400;
+    let mut life = Life {
+        time: 1400,
+        ..Life::default()
+    };
     life.arrive(&mut home, &mut a, trip);
     assert!(matches!(
         a.interaction.message(life.time),

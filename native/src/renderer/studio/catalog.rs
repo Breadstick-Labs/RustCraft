@@ -826,7 +826,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     search.push_str(" lava cauldron full");
                 } else if let Some((turn, stage, _)) = block.dried_ghast_state() {
                     let side = ["north", "east", "south", "west"][usize::from(turn)];
-                    caption.push_str(&format!("  {} · {stage}/3", &["N", "E", "S", "W"][usize::from(turn)]));
+                    caption.push_str(&format!("  {} · {stage}/3", ["N", "E", "S", "W"][usize::from(turn)]));
                     search.push_str(&format!(" {side} hydration {stage}"));
                 } else if let Some(stage) = block.sniffer_hatch() {
                     caption.push_str(&format!("  Hatch {stage}/2"));

@@ -67,7 +67,7 @@ fn ancient_growth_keeps_all_stages_attached_across_signed_height_seams() {
                 |v: &ColumnVertex| u32::from((v.material & 511) | ((v.material >> 3) & 3584));
             if has_pod {
                 let first = if b == Block::PitcherCrop { POD } else { ROOT };
-                for (i, face) in mesh[..24].chunks_exact(4).enumerate() {
+                for (i, face) in mesh[..24].as_chunks::<4>().0.iter().enumerate() {
                     assert!(
                         face.iter()
                             .all(|v| selector(v) == first + (i as u32).saturating_sub(3))

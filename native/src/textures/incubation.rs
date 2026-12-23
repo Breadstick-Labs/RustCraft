@@ -423,7 +423,15 @@ mod tests {
                 }
             }
             let membrane = crop(Block::Frogspawn, 1, 0, 0, 16, 16);
-            assert!(membrane.chunks_exact(4).filter(|p| p[3] == 0).count() > 100);
+            assert!(
+                membrane
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] == 0)
+                    .count()
+                    > 100
+            );
             assert!(all.insert(membrane));
         }
     }
