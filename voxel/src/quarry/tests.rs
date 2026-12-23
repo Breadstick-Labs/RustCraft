@@ -61,12 +61,30 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         (25, Generator::ReefsWilderness),
         (26, Generator::Apiaries),
         (27, Generator::ApiariesWilderness),
+        (28, Generator::Landmarks),
+        (29, Generator::NetherLandmarks),
+        (30, Generator::EndIslands),
+        (31, Generator::Natural),
+        (32, Generator::NaturalWilderness),
+        (33, Generator::NaturalNether),
+        (34, Generator::NaturalEnd),
+        (35, Generator::Cages),
+        (36, Generator::CagesNether),
+        (37, Generator::Tall),
+        (38, Generator::TallWilderness),
+        (39, Generator::TallNether),
+        (40, Generator::TallEnd),
+        (41, Generator::CopperVeins),
+        (42, Generator::CopperVeinsWilderness),
+        (43, Generator::NetherOres),
+        (44, Generator::NetherOresWilderness),
+        (45, Generator::FurnishedEnd),
     ] {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Tall);
-    assert_eq!(Generator::WILDERNESS, Generator::TallWilderness);
+    assert_eq!(Generator::CURRENT, Generator::CopperVeins);
+    assert_eq!(Generator::WILDERNESS, Generator::CopperVeinsWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -77,6 +95,7 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         Generator::Reefs,
         Generator::ReefsWilderness,
         Generator::Apiaries,
+        Generator::ApiariesWilderness,
         Generator::NaturalWilderness,
     ] {
         assert!(home.is_overworld() && home.has_quarry() && home.has_woodlands());
@@ -326,5 +345,97 @@ fn delta_spans_match_the_lens_with_protection_overlap_and_clipping() {
         assert_eq!(open, pointwise);
         open.fill(allowed);
         pointwise.fill(allowed);
+    }
+}
+
+#[test]
+fn ore_seams_keep_their_host_and_one_sided_edits_on_reload() {
+    use crate::{World, lighting};
+    // Real deposits crossing into adjacent columns on both axes.
+    for (ore, [x, y, z], [dx, dz]) in [
+        (DeepslateCoalOre, [-61, 14, -16], [0, 1]),
+        (DeepslateDiamondOre, [-106, 8, 16], [0, 1]),
+        (DeepslateGoldOre, [-116, 5, -64], [0, 1]),
+        (DeepslateIronOre, [-160, 9, 6], [1, 0]),
+        (DeepslateLapisOre, [-160, 2, -28], [1, 0]),
+        (DeepslateRedstoneOre, [-112, 5, -13], [1, 0]),
+        (NetherGoldOre, [-160, 102, -13], [1, 0]),
+        (AncientDebris, [48, 13, -54], [1, 0]),
+    ] {
+        for (mut old, mut new) in [
+            (Generator::Natural, Generator::CURRENT),
+            (Generator::NaturalWilderness, Generator::WILDERNESS),
+        ] {
+            if matches!(ore, NetherGoldOre | AncientDebris) {
+                (old, new) = (old.nether(), new.nether());
+            }
+            let mut previous = World::with_generator(2, old);
+            let mut world = World::with_generator(2, new);
+            assert_ne!(ChunkPos::at(x, z), ChunkPos::at(x - dx, z - dz));
+            for (u, v) in [(x, z), (x - dx, z - dz)] {
+                let host = previous.get(u, y, v);
+                assert!(match ore {
+                    NetherGoldOre => host == Netherrack,
+                    AncientDebris => matches!(host, Netherrack | Basalt | Blackstone),
+                    _ => host == Deepslate,
+                });
+                assert_eq!(lighting::opacity(ore), lighting::opacity(host));
+                assert_eq!(ore.emission(), 0);
+                assert_eq!(world.get(u, y, v), ore);
+            }
+            assert!(world.set(x, y, z, Air));
+            world.unload(ChunkPos::at(x, z));
+            assert_eq!(world.get(x, y, z), Air);
+            let mut bytes = Vec::new();
+            world.snapshot().write_to(&mut bytes).unwrap();
+            let mut restored = World::from_bytes(&bytes).unwrap();
+            assert_eq!(restored.generator(), new);
+            assert_eq!(restored.get(x - dx, y, z - dz), ore);
+            assert_eq!(restored.get(x, y, z), Air);
+        }
+    }
+}
+
+#[test]
+fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
+    use crate::World;
+    for (old, new) in [
+        (Generator::TallNether, Generator::NetherOres),
+        (Generator::NetherQuarry, Generator::NetherOresWilderness),
+    ] {
+        assert!(new.is_nether() && new.has_quarry() && !new.is_overworld());
+        let mut world = World::with_generator(2, new);
+        let mut counts = [0; 2];
+        for (cx, cz) in [(-2, 5), (-1, 5), (-3, -1), (-3, -2), (0, 0), (5, 1), (6, 7)] {
+            let pos = ChunkPos { x: cx, z: cz };
+            let before = old.column(2, pos);
+            let after = new.column(2, pos);
+            cells(|x, y, z| {
+                let (a, b) = (before.get(x, y, z), after.get(x, y, z));
+                if a == b {
+                    return;
+                }
+                let (u, v) = (16 * cx + x as i32, 16 * cz + z as i32);
+                assert!(!crate::realms::protected(2, u.into(), v.into()));
+                match (a, b) {
+                    (Netherrack, NetherGoldOre) if (10..=117).contains(&y) => counts[0] += 1,
+                    (Netherrack | Basalt | Blackstone, AncientDebris) if (8..=119).contains(&y) => {
+                        counts[1] += 1;
+                        for [dx, dy, dz] in [
+                            [1, 0, 0],
+                            [-1, 0, 0],
+                            [0, 1, 0],
+                            [0, -1, 0],
+                            [0, 0, -1],
+                            [0, 0, 1],
+                        ] {
+                            assert_ne!(world.get(u + dx, y as i32 + dy, v + dz), Air);
+                        }
+                    }
+                    _ => panic!("unexpected {a:?} -> {b:?} at {u}/{y}/{v}"),
+                }
+            });
+        }
+        assert!(counts.iter().all(|&n| n > 0));
     }
 }

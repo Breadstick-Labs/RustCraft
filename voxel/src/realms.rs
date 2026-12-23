@@ -163,6 +163,10 @@ pub(crate) fn nether_floor(seed: u64, wx: i64, wz: i64) -> i32 {
     37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200
 }
 
+pub(crate) fn nether_ceiling(seed: u64, wx: i64, wz: i64) -> i32 {
+    95 + field(seed ^ 164, wx, wz, 65) / 74
+}
+
 pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
     let mut c = Column::empty();
     let x0 = i64::from(pos.x) * 16;
@@ -172,7 +176,7 @@ pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
             let wx = x0 + x as i64;
             let wz = z0 + z as i64;
             let floor = nether_floor(seed, wx, wz);
-            let ceiling = 95 + field(seed ^ 164, wx, wz, 65) / 74;
+            let ceiling = nether_ceiling(seed, wx, wz);
             let column = field(seed ^ 249, wx, wz, 32) > 712;
             let mat = if field(seed ^ 154, wx, wz, 23) > 372 {
                 Block::SoulSand

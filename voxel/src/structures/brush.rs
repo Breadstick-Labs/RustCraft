@@ -76,7 +76,13 @@ impl Brush<'_> {
             return;
         }
         let overgrowth = name == "pillager_outpost/watchtower_overgrown";
-        piece.visit_named(
+        let materials = if self.site.generator.has_furnished_landmarks() {
+            crate::templates::Materials::Extended
+        } else {
+            crate::templates::Materials::Historical
+        };
+        piece.visit_named_for(
+            materials,
             self.variant(),
             (self.turn + turn) % 4,
             |p, mut block, state| {
@@ -204,15 +210,11 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
         focus: [0; 3],
         interior: [0; 3],
     };
-    let built = match site.generator {
-        crate::Generator::Natural | crate::Generator::Cages | crate::Generator::Tall => {
-            super::template_land::build(&mut b, site, seed)
+    let built = match site.generator.landmark_layout() {
+        crate::Generator::Natural => super::template_land::build(&mut b, site, seed),
+        crate::Generator::NaturalNether | crate::Generator::NaturalEnd => {
+            super::template_realms::build(&mut b, site.kind)
         }
-        crate::Generator::NaturalNether
-        | crate::Generator::CagesNether
-        | crate::Generator::NaturalEnd
-        | crate::Generator::TallNether
-        | crate::Generator::TallEnd => super::template_realms::build(&mut b, site.kind),
         _ => false,
     };
     if built {

@@ -6,6 +6,7 @@ use crate::{
     climate::{Biome, SEA_LEVEL, Surface, field, hash},
 };
 
+pub(crate) mod ores;
 #[cfg(test)]
 mod tests;
 
@@ -74,8 +75,8 @@ pub(crate) fn overworld(
             for x in 0..WIDTH {
                 let wx = x0 + x as i64;
                 let wz = z0 + z as i64;
-                // The playable floor starts at Y0. Reserve the lowest eight
-                // cells for deep rock and grade the next eight into stone.
+                // Preserve the existing Y1–15 transition above the lower
+                // galleries, including the original Y0 bedrock in older worlds.
                 for y in 1..16 {
                     if y <= 8 || hash(seed ^ 0x524f, wx, y as i64, wz) % 8 < (16 - y) as u64 {
                         paint(x, y, z, Deepslate);
@@ -204,6 +205,10 @@ fn sphere(
     }
 }
 
+fn delta(seed: u64, ox: i64, oz: i64) -> bool {
+    field(seed ^ 0xb454, ox * EDGE + 8, oz * EDGE + 8, 80) > 305
+}
+
 pub(crate) fn nether(seed: u64, pos: ChunkPos, c: &mut Column) {
     // Test the existing fortress envelope once per horizontal cell, not
     // once per overlapping vein or per block along the vertical axis.
@@ -221,7 +226,7 @@ pub(crate) fn nether(seed: u64, pos: ChunkPos, c: &mut Column) {
         // Allocate the 4 KiB mask only where delta deposits are possible.
         let mut open = None;
         sources(pos, |ox, oz, dx, dz| {
-            let delta = field(seed ^ 0xb454, ox * EDGE + 8, oz * EDGE + 8, 80) > 305;
+            let delta = delta(seed, ox, oz);
             let rocks = if delta { 100 } else { 2 };
             for i in 0..rocks {
                 let bits = hash(seed ^ 0xde77, ox, i, oz);

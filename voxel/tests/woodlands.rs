@@ -86,8 +86,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::ReefsWilderness as u16, 25);
     assert_eq!(Generator::Apiaries as u16, 26);
     assert_eq!(Generator::ApiariesWilderness as u16, 27);
-    assert_eq!(Generator::CURRENT, Generator::Tall);
-    assert_eq!(Generator::WILDERNESS, Generator::TallWilderness);
+    assert_eq!(Generator::CURRENT, Generator::CopperVeins);
+    assert_eq!(Generator::WILDERNESS, Generator::CopperVeinsWilderness);
     for g in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -100,6 +100,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
         Generator::Apiaries,
         Generator::ApiariesWilderness,
         Generator::Landmarks,
+        Generator::Natural,
+        Generator::NaturalWilderness,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {
@@ -116,6 +118,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Tall
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
+                    | Generator::CopperVeins
+                    | Generator::CopperVeinsWilderness
             )
         );
         assert_eq!(
@@ -132,6 +136,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Tall
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
+                    | Generator::CopperVeins
+                    | Generator::CopperVeinsWilderness
             )
         );
         assert_eq!(
@@ -150,6 +156,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Tall
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
+                    | Generator::CopperVeins
+                    | Generator::CopperVeinsWilderness
             )
         );
         assert_eq!(
@@ -170,6 +178,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Tall
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
+                    | Generator::CopperVeins
+                    | Generator::CopperVeinsWilderness
             )
         );
         assert_eq!(Generator::from_version(g as u16), Some(g));
@@ -183,6 +193,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Reefs
                     | Generator::Apiaries
                     | Generator::Landmarks
+                    | Generator::Natural
                     | Generator::CURRENT
             )
         );

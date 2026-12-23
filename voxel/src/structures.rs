@@ -21,6 +21,7 @@ mod terrain;
 mod view;
 
 use brush::Brush;
+pub(crate) use plan::sites_near;
 pub use plan::{Site, sites_in};
 pub use terrain::gateway_destination;
 pub use view::{Preview, preview};
@@ -101,15 +102,8 @@ impl Kind {
         use Kind::*;
         let mut p = self.profile();
         if matches!(
-            g,
-            Generator::Natural
-                | Generator::NaturalNether
-                | Generator::NaturalEnd
-                | Generator::Cages
-                | Generator::CagesNether
-                | Generator::Tall
-                | Generator::TallNether
-                | Generator::TallEnd
+            g.landmark_layout(),
+            Generator::Natural | Generator::NaturalNether | Generator::NaturalEnd
         ) {
             let bounds = match self {
                 AncientCity => [22, -2, 30],
@@ -135,18 +129,18 @@ impl Kind {
     pub fn special(self) -> &'static str {
         self.profile().special
     }
+    /// Studio uses the material palette of newly created worlds.
     pub fn generator(self) -> Generator {
         match self.profile().generator {
-            Generator::Natural => Generator::Tall,
-            Generator::NaturalNether => Generator::TallNether,
-            Generator::NaturalEnd => Generator::TallEnd,
-            other => other,
+            Generator::NaturalNether => Generator::CURRENT.nether(),
+            Generator::NaturalEnd => Generator::CURRENT.end(),
+            _ => Generator::CURRENT,
         }
     }
     pub fn realm(self) -> &'static str {
-        match self.generator() {
-            Generator::TallNether => "Nether",
-            Generator::TallEnd => "End",
+        match self.profile().generator {
+            Generator::NaturalNether => "Nether",
+            Generator::NaturalEnd => "End",
             _ => "Overworld",
         }
     }

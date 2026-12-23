@@ -3,6 +3,7 @@ use crate::sites;
 
 mod apiary;
 mod bamboo;
+mod copper;
 mod emeralds;
 mod garden;
 mod reefs;
@@ -69,7 +70,14 @@ fn ground(
                 i64::from(y.div_euclid(2)),
                 z.div_euclid(3),
             );
+            // Preserve Tall's signed density and cave openings. Only the
+            // host material changes below zero in the new generations.
             match vein % 220 {
+                0..=1 if generator.has_copper_veins() => DeepslateDiamondOre,
+                2..=5 if generator.has_copper_veins() => DeepslateRedstoneOre,
+                6..=7 if generator.has_copper_veins() => DeepslateLapisOre,
+                8..=9 if generator.has_copper_veins() => DeepslateGoldOre,
+                10..=12 if generator.has_copper_veins() => DeepslateIronOre,
                 0..=1 => DiamondOre,
                 2..=5 => RedstoneOre,
                 6..=7 => LapisOre,
@@ -390,6 +398,11 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
         reefs::place(generator, seed, &mut column, [x0, z0], &surfaces);
     }
     colonies.place(&mut column);
+    // Landmark foundations, vaults and portals are drawn after this pass.
+    if generator.has_copper_veins() {
+        copper::place(seed, &mut column, pos, &surfaces);
+        crate::quarry::ores::deep(seed, pos, &mut column, &surfaces);
+    }
     column.compact();
     column
 }

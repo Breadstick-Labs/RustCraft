@@ -22,23 +22,50 @@ const PALETTE: [Block; 16] = [
     Diorite,
     Andesite,
 ];
-const CODE: [u8; Block::ALL.len()] = {
+// New deep galleries use the same geology with the deepslate form of
+// each ore. Keep old columns representable and retain a dense fallback
+// when edits mix the two families in the same section.
+const VEINS: [Block; 16] = [
+    Deepslate,
+    Air,
+    Tuff,
+    Bedrock,
+    Lava,
+    DeepslateDiamondOre,
+    DeepslateRedstoneOre,
+    DeepslateLapisOre,
+    DeepslateGoldOre,
+    DeepslateIronOre,
+    Stone,
+    Water,
+    DeepslateCoalOre,
+    Granite,
+    Diorite,
+    DeepslateCopperOre,
+];
+
+const fn codes(palette: [Block; 16]) -> [u8; Block::ALL.len()] {
     let mut codes = [u8::MAX; Block::ALL.len()];
     let mut i = 0;
-    while i < PALETTE.len() {
-        codes[PALETTE[i] as usize] = i as u8;
+    while i < palette.len() {
+        codes[palette[i] as usize] = i as u8;
         i += 1;
     }
     codes
-};
+}
+const CODE: [u8; Block::ALL.len()] = codes(PALETTE);
+const VEIN_CODE: [u8; Block::ALL.len()] = codes(VEINS);
 
-pub(super) struct Packed([u8; SECTION_VOLUME / 2]);
+pub(super) struct Packed([u8; SECTION_VOLUME / 2], bool);
 impl Packed {
     pub(super) fn new(cells: &[Block; SECTION_VOLUME]) -> Option<Self> {
-        let mut out = Self([0; SECTION_VOLUME / 2]);
+        Self::encode(cells, &CODE, false).or_else(|| Self::encode(cells, &VEIN_CODE, true))
+    }
+    fn encode(cells: &[Block; SECTION_VOLUME], code: &[u8], veins: bool) -> Option<Self> {
+        let mut out = Self([0; SECTION_VOLUME / 2], veins);
         for (byte, pair) in out.0.iter_mut().zip(cells.as_chunks::<2>().0) {
-            let lo = CODE[pair[0] as usize];
-            let hi = CODE[pair[1] as usize];
+            let lo = code[pair[0] as usize];
+            let hi = code[pair[1] as usize];
             if (lo | hi) > 15 {
                 return None;
             }
@@ -48,8 +75,20 @@ impl Packed {
     }
     #[inline]
     pub(super) fn get(&self, i: usize) -> Block {
-        PALETTE[((self.0[i / 2] >> ((i & 1) * 4)) & 15) as usize]
+        let palette = if self.1 { &VEINS } else { &PALETTE };
+        palette[((self.0[i / 2] >> ((i & 1) * 4)) & 15) as usize]
     }
+}
+
+#[test]
+fn deep_ore_sections_keep_their_palette_and_expand_for_mixed_edits() {
+    let mut cells = std::array::from_fn(|i| VEINS[i % 16]);
+    let packed = Packed::new(&cells).unwrap();
+    for (i, &cell) in cells.iter().enumerate() {
+        assert_eq!(cell, packed.get(i));
+    }
+    cells[0] = DiamondOre;
+    assert!(Packed::new(&cells).is_none());
 }
 
 #[test]

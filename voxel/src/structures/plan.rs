@@ -71,15 +71,20 @@ impl Site {
 /// Return every reserved footprint touching a column, including cross-border
 /// starts. Old save versions deliberately never enter the new planning pass.
 pub fn sites_in(g: Generator, seed: u64, pos: ChunkPos) -> Vec<Site> {
+    sites_near(g, seed, pos, 0)
+}
+
+// A buried deposit must also account for excavations across a column edge.
+pub(crate) fn sites_near(g: Generator, seed: u64, pos: ChunkPos, padding: i32) -> Vec<Site> {
     let mut result = Vec::new();
     let (x, z) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
     if x.abs().max(z.abs()) > i64::from(i32::MAX) - 1024 {
         return result;
     }
     let (x, z) = (x as i32, z as i32);
-    candidates(g, seed, [x + 7, z + 7], 11, |s| {
+    candidates(g, seed, [x + 7, z + 7], 11 + padding, |s| {
         let [a, _, b] = s.origin;
-        let r = s.terrain_radius();
+        let r = s.terrain_radius() + padding;
         if a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15 && s.accepted(g, seed) {
             result.push(s);
         }
@@ -96,13 +101,14 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
             visit(Site::new(g, kind, [ax, y, az], 0))
         }
     };
-    match g {
-        Generator::Landmarks | Generator::Natural | Generator::Cages | Generator::Tall => {
+    let layout = g.landmark_layout();
+    match layout {
+        Generator::Landmarks | Generator::Natural => {
             for [a, b] in strongholds(seed) {
                 fixed(Stronghold, a, 24, b);
             }
         }
-        Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd => {
+        Generator::EndIslands | Generator::NaturalEnd => {
             fixed(EndPlatform, 100, 49, 0);
             for [a, _, b, _] in realms::pillars(seed) {
                 fixed(EndSpike, a, 55, b);
@@ -111,24 +117,19 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
                 fixed(EndGateway, a, y, b);
             }
         }
-        Generator::NetherLandmarks
-        | Generator::NaturalNether
-        | Generator::CagesNether
-        | Generator::TallNether => {}
+        Generator::NetherLandmarks | Generator::NaturalNether => {}
         _ => return,
     }
-    // Both landmark generations share the catalog. Keep using the saved
+    // All landmark generations share the catalog. Keep using the saved
     // generator for terrain, reservations and competing candidates.
-    let realm = match g {
-        Generator::Landmarks | Generator::Natural | Generator::Cages => Generator::Tall,
-        Generator::NetherLandmarks | Generator::NaturalNether | Generator::CagesNether => {
-            Generator::TallNether
-        }
-        Generator::EndIslands | Generator::NaturalEnd => Generator::TallEnd,
-        _ => g,
+    let realm = match layout {
+        Generator::Landmarks => Generator::Natural,
+        Generator::NetherLandmarks => Generator::NaturalNether,
+        Generator::EndIslands => Generator::NaturalEnd,
+        _ => layout,
     };
     for &k in catalog() {
-        if k.generator() != realm {
+        if k.profile().generator != realm {
             continue;
         }
         let Some((spacing, _, _)) = grid(g, k) else {
@@ -155,14 +156,7 @@ fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
         MonsterRoom => Some((96, 0, 41)),
         Mineshaft => Some((224, 0, 56)),
         NetherFortress => Some((240, 0, 890)),
-        NetherFossil
-            if matches!(
-                g,
-                Generator::NaturalNether | Generator::CagesNether | Generator::TallNether
-            ) =>
-        {
-            Some((32, 16, 14357921))
-        }
+        NetherFossil if g.landmark_layout() == Generator::NaturalNether => Some((32, 16, 14357921)),
         _ => k
             .profile()
             .grid

@@ -94,7 +94,50 @@ fn mines_cannot_erase_dungeon_cages_on_new_saves() {
 }
 
 #[test]
+fn furnished_sites_inherit_natural_layouts_and_keep_their_material_version() {
+    for &kind in catalog() {
+        let site = plan::example(kind);
+        let current = kind.generator();
+        let previous = match kind.profile().generator {
+            Generator::NaturalNether => Generator::TallNether,
+            Generator::NaturalEnd => Generator::TallEnd,
+            _ => Generator::Tall,
+        };
+        assert_eq!(site.generator, current);
+        assert!(current.has_furnished_landmarks());
+        assert!(!previous.has_furnished_landmarks());
+        assert_eq!(current.landmark_layout(), previous.landmark_layout());
+        if kind == Kind::EndFountain {
+            continue; // Triggered by the fight.
+        }
+        let [x, _, z] = site.origin;
+        let pos = ChunkPos::at(x, z);
+        let old = sites_in(previous, view::SEED, pos);
+        let new = sites_in(current, view::SEED, pos);
+        assert!(new.contains(&site));
+        assert_eq!(old.len(), new.len());
+        for (a, b) in old.into_iter().zip(new) {
+            assert_eq!(a.radius(), b.radius());
+            assert_eq!(
+                Site {
+                    generator: current,
+                    ..a
+                },
+                b
+            );
+        }
+    }
+}
+
+#[test]
 fn versions_preserve_destinations_and_wilderness() {
+    for g in (1..=45).filter_map(Generator::from_version) {
+        assert_eq!(g.has_copper_veins(), matches!(g as u16, 41 | 42));
+        assert_eq!(
+            g.has_furnished_landmarks(),
+            matches!(g as u16, 41 | 43 | 45)
+        );
+    }
     for g in [
         Generator::Landmarks,
         Generator::NetherLandmarks,
@@ -111,10 +154,19 @@ fn versions_preserve_destinations_and_wilderness() {
     }
     assert_eq!(Generator::Landmarks.end(), Generator::EndIslands);
     assert_eq!(Generator::Cages.end(), Generator::NaturalEnd);
-    assert_eq!(Generator::CURRENT.end(), Generator::TallEnd);
-    assert_eq!(Generator::Landmarks.nether(), Generator::NetherLandmarks);
+    assert_eq!(Generator::Tall.end(), Generator::TallEnd);
     assert_eq!(Generator::Cages.nether(), Generator::CagesNether);
-    assert_eq!(Generator::CURRENT.nether(), Generator::TallNether);
+    assert_eq!(Generator::Tall.nether(), Generator::TallNether);
+    assert_eq!(Generator::Natural.end(), Generator::NaturalEnd);
+    assert_eq!(Generator::CURRENT.end(), Generator::FurnishedEnd);
+    assert_eq!(Generator::WILDERNESS.end(), Generator::TallEnd);
+    assert_eq!(Generator::Landmarks.nether(), Generator::NetherLandmarks);
+    assert_eq!(Generator::Natural.nether(), Generator::NaturalNether);
+    assert_eq!(Generator::CURRENT.nether(), Generator::NetherOres);
+    assert_eq!(
+        Generator::WILDERNESS.nether(),
+        Generator::NetherOresWilderness
+    );
     for x in [i32::MIN, i32::MAX] {
         assert!(sites_in(Generator::CURRENT, 42, ChunkPos::at(x, 0)).is_empty());
     }
@@ -122,17 +174,23 @@ fn versions_preserve_destinations_and_wilderness() {
 
 #[test]
 fn gateway_arrivals_are_safe_and_never_bounce() {
-    let mut w = World::with_generator(123, Generator::EndIslands);
-    for i in 0..2 {
-        let [x, y, z] = terrain::GATES[i];
-        let p = [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5];
-        let q = gateway_destination(&mut w, p).unwrap();
-        assert_eq!(gateway_destination(&mut w, q), None);
-        let [a, b, c] = q.map(|u| u.floor() as i32);
-        assert_eq!(a, terrain::GATES[1 - i][0] + 1);
-        w.set(a, b + 1, c, Block::Stone);
-        assert_eq!(gateway_destination(&mut w, p), None);
-        w.set(a, b + 1, c, Block::Air);
+    for generator in [
+        Generator::EndIslands,
+        Generator::NaturalEnd,
+        Generator::FurnishedEnd,
+    ] {
+        let mut w = World::with_generator(123, generator);
+        for i in 0..2 {
+            let [x, y, z] = terrain::GATES[i];
+            let p = [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5];
+            let q = gateway_destination(&mut w, p).unwrap();
+            assert_eq!(gateway_destination(&mut w, q), None);
+            let [a, b, c] = q.map(|u| u.floor() as i32);
+            assert_eq!(a, terrain::GATES[1 - i][0] + 1);
+            w.set(a, b + 1, c, Block::Stone);
+            assert_eq!(gateway_destination(&mut w, p), None);
+            w.set(a, b + 1, c, Block::Air);
+        }
     }
 }
 

@@ -170,13 +170,10 @@ impl World {
         // generators also own natural chests without enabling stronghold eyes.
         let loot = self.generator.structures()
             || matches!(
-                self.generator,
+                self.generator.landmark_layout(),
                 crate::Generator::NetherLandmarks
                     | crate::Generator::EndIslands
                     | crate::Generator::NaturalNether
-                    | crate::Generator::CagesNether
-                    | crate::Generator::TallNether
-                    | crate::Generator::TallEnd
                     | crate::Generator::NaturalEnd
             );
         if !loot || !self.contains_y(y) || self.edited_block(p).is_some() {

@@ -17,9 +17,11 @@ fn fresh_terrain_has_no_fixed_route_in_either_load_order() {
         for (version, generator, structures) in [
             (31, Generator::Natural, true),
             (35, Generator::Cages, true),
-            (37, Generator::CURRENT, true),
+            (37, Generator::Tall, true),
             (32, Generator::NaturalWilderness, false),
-            (38, Generator::WILDERNESS, false),
+            (41, Generator::CURRENT, true),
+            (42, Generator::WILDERNESS, false),
+            (38, Generator::TallWilderness, false),
         ] {
             assert_eq!(Generator::from_version(version), Some(generator));
             assert_eq!(generator.structures(), structures);
@@ -88,13 +90,18 @@ fn villages_can_use_the_former_reserve() {
     let pos = ChunkPos::at(x, z);
     for generator in [
         Generator::Landmarks,
+        Generator::Natural,
+        Generator::NaturalWilderness,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {
         let village = sites_in(generator, seed, pos)
             .iter()
             .any(|site| site.kind == Kind::TaigaVillage && site.origin == [x, y, z]);
-        assert_eq!(village, generator == Generator::CURRENT);
+        assert_eq!(
+            village,
+            matches!(generator, Generator::Natural | Generator::CURRENT)
+        );
         let mut world = World::with_generator(seed, generator);
         assert_eq!(world.get(x, y + 1, z) == Block::Water, village);
         assert_eq!(world.get(x, y, z) == Block::Water, village);

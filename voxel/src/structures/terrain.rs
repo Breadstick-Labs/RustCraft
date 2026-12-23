@@ -10,8 +10,8 @@ pub(super) const GATES: [[i32; 3]; 2] = [[60, 67, 0], [1152, 64, 0]];
 /// by breaking its light or blocking the destination.
 pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]> {
     if !matches!(
-        world.generator(),
-        Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd
+        world.generator().landmark_layout(),
+        Generator::EndIslands | Generator::NaturalEnd
     ) {
         return None;
     }
