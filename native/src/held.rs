@@ -1131,6 +1131,28 @@ mod tests {
     }
 
     #[test]
+    fn sherds_keep_their_strokes_on_the_front_of_the_held_pot() {
+        use crate::textures::earthen;
+        for (i, item) in earthen::SHERDS.into_iter().enumerate() {
+            let pot = Stack {
+                meta: 4096 | (i as u64 + 1) << 9,
+                ..Stack::one(4328)
+            };
+            for swing in [0., 0.5, 1.] {
+                let mesh = model(Some(pot), swing, 16. / 9.);
+                let marks = mesh
+                    .iter()
+                    .filter(|v| Some(crate::terrain::tile_index(v.tile)) == earthen::mark(item))
+                    .collect::<Vec<_>>();
+                assert_eq!(marks.len(), 6);
+                assert!(marks.iter().all(|v| v.color[2] < 0.));
+                assert_eq!(marks[0].color[0], 3. / 16.);
+                assert_eq!(marks[2].color[1], 13. / 16.);
+            }
+        }
+    }
+
+    #[test]
     fn earthen_models_show_the_front_while_the_base_meets_the_hand() {
         for id in [4327, 4328] {
             let block =

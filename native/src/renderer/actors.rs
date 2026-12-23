@@ -598,6 +598,15 @@ impl Actors {
         leads::append(&mut vertices, columns, &frame);
         archaeology::append(&mut vertices, columns, &frame);
         shelves::append(&mut vertices, columns, &frame);
+        for (&cell, &stack) in &frame.furnishings.pots {
+            let Some(block) = frame.world.loaded_block(cell) else {
+                continue;
+            };
+            let center = cell.map(|v| v as f32 + 0.5);
+            let start = vertices.len();
+            crate::terrain::sherds::placed(&mut vertices, center, block, stack);
+            columns.illuminate_at(&mut vertices[start..], center);
+        }
         self.fireflies.update(&frame, columns);
         spawners::relics(&mut vertices, &frame);
         self.channels(&mut vertices, &frame, device, queue);

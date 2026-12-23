@@ -1,5 +1,6 @@
 //! Original small-scale inventory drawings. All geometry is expressed in a
 //! 16-pixel square so the hotbar, inventory and crafting screens share the art.
+use crate::textures::earthen;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use rustcraft_survival::Stack;
 pub(crate) mod banners;
@@ -383,6 +384,19 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         };
         return first + shift + face;
     }
+    if block.launch_id() == 4328 && !block.pot_cracked() {
+        // The eight intact turns/water poses share their three faces.
+        // Keep the five extra sherd cutouts on that same page too.
+        let base = rustcraft_voxel::Block::DecoratedPot as usize;
+        let first = (FIRST_SIGN + SIGN_GROUPS + panel_slot(base) - AFTER_SIGNS) * 3 + 16;
+        let last = first + 2 + earthen::SHERDS.len();
+        let shift = if icon_address(first).0 == icon_address(last).0 {
+            0
+        } else {
+            9
+        };
+        return first + shift + face;
+    }
     if face == 3 && block.timber_axis() == Some(2) {
         // The fourth face of a Z beam is the upright block's bark.
         block.attached([0, 1, 0]).unwrap() as usize * 3
@@ -535,7 +549,9 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
             matches!(block.launch_id(), 35 | 147 | 148 | 171)
                 .then(|| block_color(block.launch_id(), block.variant().into()))
         };
-        let count = if block.is_head() {
+        let count = if block == Block::DecoratedPot {
+            3 + earthen::SHERDS.len() as u32
+        } else if block.is_head() {
             5
         } else if four_faces {
             4
@@ -543,7 +559,11 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
             3
         };
         for face in 0..count {
-            let packed = crate::terrain::face_tile(block, face);
+            let packed = if block == Block::DecoratedPot && face >= 3 {
+                crate::terrain::pack_tile(earthen::MARK + face - 3)
+            } else {
+                crate::terrain::face_tile(block, face)
+            };
             // Cropping a paired flower to its lower cell hides the blossom.
             let tile = block
                 .banner()
@@ -735,6 +755,11 @@ impl BlockIcon {
         if let Some((_, turn)) = crate::textures::glaze::decode(tile) {
             return turn as usize;
         }
+        if self.block.launch_id() == 4328
+            && (earthen::MARK..earthen::MARK + earthen::SHERDS.len() as u32).contains(&tile)
+        {
+            return 3 + (tile - earthen::MARK) as usize;
+        }
         if self.block == rustcraft_voxel::Block::StructureBlock
             && tile == crate::textures::logic::BLANK
         {
@@ -914,10 +939,10 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     }
 }
 
-// A woven banner carries layers, not a voxel palette index. Keep the
-// original stack when drawing the cloth and resolve only the base model.
+// Resolve only the base model here. Keep the original stack when
+// drawing the layers on a banner or the marks on a decorated pot.
 pub(crate) fn model_block(stack: Stack) -> Option<rustcraft_voxel::Block> {
-    if matches!(stack.id, 4257..=4272) {
+    if matches!(stack.id, 4257..=4272 | 4328) {
         rustcraft_survival::placement::block(stack)
     } else {
         rustcraft_voxel::Block::from_item(stack.id, stack.meta)
@@ -1011,6 +1036,31 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     };
     for bounds in parts {
         project_part(&mut mesh, &icon, bounds, point);
+    }
+    if s.id == 4328
+        && let Some([_, east, south, _]) = s.pot_faces(block.storage_turn())
+    {
+        // Unlike a repeating clay tile, each inscription reads left to
+        // right from outside the pot. The east face runs toward -Z.
+        for (item, shade, corners) in [
+            (south, LEFT_LIGHT, [[3., 15.], [13., 15.]]),
+            (east, RIGHT_LIGHT, [[15., 13.], [15., 3.]]),
+        ] {
+            if let Some(tile) = earthen::mark(item) {
+                let [[x, z], [a, d]] = corners;
+                quad(
+                    &mut mesh,
+                    [
+                        point(x, 13., z),
+                        point(a, 13., d),
+                        point(a, 4., d),
+                        point(x, 4., z),
+                    ],
+                    icon.uv(icon.face(crate::terrain::pack_tile(tile)), 3., 3., 10., 9.),
+                    shade,
+                );
+            }
+        }
     }
     c.p.add(mesh);
     true
@@ -2539,6 +2589,24 @@ fn earthen_icons_use_world_pixels_for_all_slot_and_clay_states() {
         let pack = look.terrain();
         let (icons, visible) = icon_pixels(&pack);
         let sheet = earthen::sheet(&pack);
+        for (i, item) in earthen::SHERDS.into_iter().enumerate() {
+            let tile = icon_tile(Block::DecoratedPot, i + 3);
+            let slot = earthen::mark(item).unwrap() - earthen::FIRST;
+            assert_eq!(
+                icon_address(tile).0,
+                icon_address(icon_tile(Block::DecoratedPot, 0)).0
+            );
+            for y in 0..16 {
+                for x in 0..16 {
+                    let pixel = icon_pixel(&icons, tile as u32, x, y);
+                    assert_eq!(pixel, sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)]);
+                    let painted = (3..13).contains(&x)
+                        && (3..12).contains(&y)
+                        && earthen::sherd_motif(item)[y as usize - 3][x as usize - 3] != b'.';
+                    assert_eq!(pixel[3] == 255, painted);
+                }
+            }
+        }
         for &block in Block::ALL
             .iter()
             .filter(|b| matches!(b.launch_id(), 4327 | 4328))

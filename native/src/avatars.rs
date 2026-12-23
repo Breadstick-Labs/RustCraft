@@ -285,6 +285,17 @@ pub(crate) fn miniature_block(
     b: rustcraft_voxel::Block,
     bed_offset: Option<f32>,
 ) {
+    portable_block(out, at, yaw, b, bed_offset, None);
+}
+
+fn portable_block(
+    out: &mut Vec<Vertex>,
+    at: [f32; 3],
+    yaw: f32,
+    b: rustcraft_voxel::Block,
+    bed_offset: Option<f32>,
+    pot_faces: Option<[u16; 4]>,
+) {
     let shape = rustcraft_voxel::shape::item(b);
     let parts = crate::terrain::portable_parts(b, &shape);
     let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
@@ -329,6 +340,11 @@ pub(crate) fn miniature_block(
     }
     if b.campfire_lit() {
         crate::terrain::hearth::miniature(out, b, at, turn, scale);
+    }
+    if let Some(faces) = pot_faces {
+        crate::terrain::sherds::panels(out, faces, |p| {
+            Vec3::from(at) + turn * (p - center) * scale
+        });
     }
     for (part, inward) in crate::terrain::mesh_parts(b, parts) {
         let b = crate::terrain::part_material(b, part);
@@ -439,7 +455,13 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 miniature_block(out, at, yaw, block, Some(offset));
             }
         } else {
-            miniature_block(out, at, yaw, crate::item_art::item_pose(b), None);
+            let pose = crate::item_art::item_pose(b);
+            let faces = if s.id == 4328 {
+                s.pot_faces(pose.storage_turn())
+            } else {
+                None
+            };
+            portable_block(out, at, yaw, pose, None, faces);
         }
         return;
     }

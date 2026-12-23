@@ -1,5 +1,5 @@
 //! One face per shelf occupancy mask keeps the world cube mergeable.
-//! The four matching brick panels reveal no information about the contents.
+//! The four pot panels carry independent sherd marks, never stored contents.
 use super::{Look, Rgba, RgbaImage, builtin};
 use rustcraft_voxel::Block;
 
@@ -14,9 +14,21 @@ const LIP: u32 = 68;
 const FOOT: u32 = 69;
 const COLLAR: u32 = 70;
 const CRACK: u32 = 71;
+pub(crate) const SHERDS: [u16; 5] = [680, 681, 693, 694, 695];
+// Five transparent marks in the existing last row. See voxel.wgsl.
+pub(crate) const MARK: u32 = FIRST + CRACK + 1;
+const _: () = assert!(MARK + SHERDS.len() as u32 <= FIRST + HEIGHT);
+
+pub(crate) fn mark(item: u16) -> Option<u32> {
+    SHERDS
+        .iter()
+        .position(|&id| id == item)
+        .map(|i| MARK + i as u32)
+}
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    tile.checked_sub(FIRST).filter(|&slot| slot <= CRACK)
+    tile.checked_sub(FIRST)
+        .filter(|&slot| slot <= CRACK + SHERDS.len() as u32)
 }
 
 pub(crate) fn selector(b: Block, face: u32) -> u32 {
@@ -303,6 +315,30 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     }
                 }
                 image[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = Rgba(rgb);
+            }
+        }
+    }
+    // Keep the clay, custom pack tint and fractures visible between strokes.
+    // Storybook picks up the rim's turquoise glaze in the bright accents.
+    let ink = if builtin(pack, 45, 0) == Some(Look::Storybook) {
+        [0x321d2bu32, 0x582334, 0x60cccc, 0xffdf95]
+    } else {
+        [0x341a17u32, 0x54251c, 0xf4ad70, 0xffd393]
+    };
+    for (i, item) in SHERDS.into_iter().enumerate() {
+        let slot = MARK - FIRST + i as u32;
+        for (y, row) in sherd_motif(item).into_iter().enumerate() {
+            for (x, pixel) in row.iter().enumerate() {
+                let color = match pixel {
+                    b'0' => ink[0],
+                    b'1' => ink[1],
+                    b'5' => ink[2],
+                    b'6' => ink[3],
+                    _ => continue,
+                };
+                let [_, r, g, b] = color.to_be_bytes();
+                image[(slot % 16 * 16 + x as u32 + 3, slot / 16 * 16 + y as u32 + 3)] =
+                    Rgba([r, g, b, 255]);
             }
         }
     }

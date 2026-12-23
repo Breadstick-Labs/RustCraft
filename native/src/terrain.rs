@@ -1436,6 +1436,7 @@ mod pots;
 mod reef;
 mod resin;
 mod shelves;
+pub(crate) mod sherds;
 mod shulker;
 mod stairs;
 pub(crate) mod stonecutter;

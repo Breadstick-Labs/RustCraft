@@ -151,7 +151,11 @@ impl Wardrobe {
                     // Miniature UVs in the terrain shader start at bottom left.
                     let [bl, tl, tr, br] = points;
                     let side = block.face(face[0].tile);
-                    let shade = [220, 255, 155, 220, 155][side];
+                    let shade = if held.is_some_and(|s| s.id == 4328) && side >= 3 {
+                        220 // Sherd over the clay wall.
+                    } else {
+                        [220, 255, 155, 220, 155][side]
+                    };
                     let uv = block.uv(side, 0., 0., 16., 16.);
                     if let Some(stack) =
                         held.filter(|s| s.meta != 0 && (4257..=4272).contains(&s.id))

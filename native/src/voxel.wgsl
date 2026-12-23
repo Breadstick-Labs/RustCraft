@@ -1137,7 +1137,9 @@ fn block_color(
     let iron_cutout = tile >= 2601u && tile < 2613u;
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if (tile == 3775u || tile == 3776u) && texel.a < 0.5 {
+    // Transparent sherd strokes sit over the intact or fractured clay body.
+    let sherd = tile >= 3329u && tile < 3334u;
+    if (sherd || tile == 3775u || tile == 3776u) && texel.a < 0.5 {
         discard;
     }
     if !stained && texel.a < 0.5 && (indicator(tile) || tile == 3754u || tile == 3755u || relic(tile) || ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {

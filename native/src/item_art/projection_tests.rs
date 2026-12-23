@@ -845,3 +845,46 @@ fn piston_caps_are_distinct_and_visible_in_both_packs() {
         assert_ne!(tile(29, 1), tile(33, 1));
     }
 }
+
+#[test]
+fn sherds_show_only_the_front_and_right_of_the_portable_pot() {
+    let ctx = egui::Context::default();
+    let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(48.));
+    for look in crate::textures::Look::ALL {
+        install(&ctx, &look.terrain());
+        let plain = Stack::one(4328);
+        let icon = block_icon(&ctx, Block::DecoratedPot).unwrap();
+        let base = draw(&ctx, rect, plain);
+        let hidden = draw(
+            &ctx,
+            rect,
+            Stack {
+                meta: 4096 | 1 | 2 << 3,
+                ..plain
+            },
+        );
+        assert_eq!(base, hidden);
+        for (i, item) in earthen::SHERDS.into_iter().enumerate() {
+            let face = icon.face(crate::terrain::pack_tile(earthen::mark(item).unwrap()));
+            assert_eq!(face, 3 + i);
+            let crop = icon.uv(face, 3., 3., 10., 9.);
+            for (shift, shade) in [(9, LEFT_LIGHT), (6, RIGHT_LIGHT)] {
+                let stack = Stack {
+                    meta: 4096 | (i as u64 + 1) << shift,
+                    ..plain
+                };
+                let model = draw(&ctx, rect, stack);
+                assert_eq!(&model[..base.len()], &base);
+                let mark = &model[base.len()..];
+                assert_eq!(mark.len(), 4);
+                assert_eq!(mark[0].uv, crop.left_top());
+                assert_eq!(mark[2].uv, crop.right_bottom());
+                assert!(mark[0].pos.x < mark[1].pos.x && mark[0].pos.y < mark[3].pos.y);
+                assert!(
+                    mark.iter()
+                        .all(|v| rect.contains(v.pos) && v.color == Color32::from_gray(shade))
+                );
+            }
+        }
+    }
+}
