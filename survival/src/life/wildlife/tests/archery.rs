@@ -561,3 +561,58 @@ fn a_mob_arrow_cannot_poison_a_closed_shell_or_a_dodging_enderman() {
         }
     }
 }
+
+#[test]
+fn follow_through_survives_a_lost_target_even_when_the_release_frame_is_skipped() {
+    for change in ["leave", "creative", "wolf", "retaliate"] {
+        let (mut l, mut w) = arena();
+        let id = add(&mut l, Skeleton, 0, 0);
+        let (mut a, p) = player(4, 10);
+        let (b, q) = player(7, -10);
+        for _ in 1..=20 {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        assert_eq!(l.brains[&id].signal(l.time).unwrap().0, MobSignal::Draw(19));
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert!(released(&l));
+        let t = l.time;
+        match change {
+            "creative" => a.mode = crate::progress::Mode::Creative,
+            "wolf" => {
+                add(&mut l, Wolf, 2, 2);
+            }
+            "retaliate" => l.alarm(id, b.owner, q.feet),
+            _ => {}
+        }
+        reload(&mut l);
+        for age in 1..=8 {
+            if change == "leave" {
+                l.tick_players(&mut w, [(&b, &q)]);
+            } else {
+                l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+            }
+            if age == 4 {
+                reload(&mut l);
+            }
+            let brain = &l.brains[&id];
+            if age < 8 {
+                assert_eq!(
+                    brain.signal(l.time),
+                    Some((MobSignal::Strike(age), p.feet)),
+                    "{change}"
+                );
+                assert_eq!(brain.release, Some((t, p.feet)));
+                let actor = l.visible(q.feet).into_iter().find(|e| e.id == id).unwrap();
+                assert_eq!(actor.mob_signal(), MobSignal::Strike(age));
+                assert!(actor.aim_yaw().unwrap().sin() > 0.9);
+            } else {
+                assert_eq!(brain.release, None);
+                assert!(!matches!(
+                    brain.signal(l.time),
+                    Some((MobSignal::Strike(_), _))
+                ));
+            }
+            assert!(!released(&l));
+        }
+    }
+}

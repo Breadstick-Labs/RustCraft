@@ -16,7 +16,6 @@ pub(in crate::life::wildlife) struct Bow {
     draw: Option<u8>,
     turn: f32,
     gaze: Point,
-    release: Option<(u64, Point)>,
     back: bool,
     clockwise: bool,
 }
@@ -25,11 +24,6 @@ impl Bow {
     pub(in crate::life::wildlife) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
         if self.updated != now {
             return None;
-        }
-        if let Some((tick, feet)) = self.release
-            && let Some(age @ 0..=7) = now.checked_sub(tick)
-        {
-            return Some((MobSignal::Strike(age as u8), feet));
         }
         let action = self.draw.map_or(MobSignal::Rest, MobSignal::Draw);
         Some((action, self.gaze))
@@ -161,6 +155,9 @@ impl Brain {
     ) -> Plan {
         let me = s.me;
         let now = s.now;
+        self.release = self
+            .release
+            .filter(|(tick, _)| matches!(now.checked_sub(*tick), Some(0..=7)));
         let roll = s.draw(w);
         let refuge = if s.sunny { self.refuge(w, s) } else { None };
         if let Some(plan) = refuge
@@ -214,7 +211,6 @@ impl Brain {
                     seen: now,
                     updated: now,
                     visible: 0,
-                    release: None,
                     gaze: mark.feet,
                     draw: None,
                     turn: heading,
@@ -255,7 +251,7 @@ impl Brain {
                 let target = above(mark.feet, mark.height / 3.);
                 let velocity = launch(start, target, difficulty, roll);
                 actions.push(Action::Missile(start, velocity, true, me.id));
-                bow.release = Some((now, mark.feet));
+                self.release = Some((now, mark.feet));
                 self.next_attack = now + if me.kind == Creature::Bogged { 70 } else { 40 }
                     - if difficulty == Difficulty::Hard {
                         20

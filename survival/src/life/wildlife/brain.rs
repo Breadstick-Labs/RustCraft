@@ -105,6 +105,10 @@ pub(in crate::life) struct Brain {
     pub(super) next_attack: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bow: Option<Box<hostile::Bow>>,
+    // A released shaft and its brief follow-through outlive the target.
+    // Starting a new pursuit or fleeing cannot cancel that visible event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) release: Option<(u64, Point)>,
     #[serde(skip)]
     pub(super) strike: Option<(u64, Point)>,
     pub(super) next_blink: u64,
@@ -143,7 +147,7 @@ pub(in crate::life) struct Brain {
 
 impl Brain {
     pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
-        if let Some((tick, target)) = self.strike
+        if let Some((tick, target)) = self.release.or(self.strike)
             && let Some(age @ 0..=7) = now.checked_sub(tick)
         {
             return Some((MobSignal::Strike(age as u8), target));
@@ -209,6 +213,7 @@ impl Brain {
             defend: None,
             last_seen: None,
             strike: None,
+            release: None,
             bow: None,
             next_attack: if me.archer() {
                 now
