@@ -156,7 +156,7 @@ fn resistance(block: Block) -> f32 {
         63 | 68 | 86 | 91 | 103 | 203 | 212 | 213 => 1.0,
         65 | 81 | 87 => 0.4,
         78 | 4200..=4216 => 0.1,
-        97 => 0.75,
+        _ if block.infested_host().is_some() => 0.75,
         121 | 122 | 133 => 9.0,
         _ => 0.,
     }
@@ -728,4 +728,26 @@ fn froglights_and_tinted_glass_shatter_while_dark_stones_resist_blasts() {
     ] {
         assert_eq!(resistance(block), resistance(Glass));
     }
+}
+
+#[test]
+fn infested_masonry_preserves_host_geometry_but_has_low_blast_resistance_and_harp_notes() {
+    use super::Instrument;
+    let mut count = 0;
+    for &block in Block::ALL {
+        let Some(host) = block.infested_host() else {
+            continue;
+        };
+        count += 1;
+        assert_eq!(resistance(block), 0.75);
+        assert_eq!(resistance(host), 6.);
+        assert_eq!(Instrument::above(block), Instrument::Harp);
+        assert_eq!(Instrument::above(host), Instrument::Drum);
+        assert!(block.is_solid());
+        assert_eq!(block.emission(), 0);
+        for collision in [false, true] {
+            assert!(crate::shape::resolve(block, [0; 3], collision, |_| Block::Air).full());
+        }
+    }
+    assert_eq!(count, 9);
 }

@@ -474,3 +474,108 @@ fn unbreaking_checks_each_point_on_both_stripping_and_melee() {
     assert!(strip_costs.iter().all(|&n| n > 0), "{strip_costs:?}");
     assert!(hit_costs.iter().all(|&n| n > 0), "{hit_costs:?}");
 }
+
+#[test]
+fn infested_masonry_only_yields_the_matching_clean_host_with_silk_touch() {
+    use Block::*;
+    use rustcraft_survival::{Difficulty, placement};
+    let mut world = World::new(7);
+    let silk = with_rank(279, 33, 1);
+    for (material, id, clean, ticks) in [
+        (InfestedStone, 97, Stone, [23, 12, 6, 4, 3, 2]),
+        (
+            InfestedChiseledStoneBricks,
+            4240,
+            ChiseledStoneBricks,
+            [23, 12, 6, 4, 3, 2],
+        ),
+        (InfestedCobblestone, 4241, Cobblestone, [30, 15, 8, 5, 4, 3]),
+        (
+            InfestedCrackedStoneBricks,
+            4242,
+            CrackedStoneBricks,
+            [23, 12, 6, 4, 3, 2],
+        ),
+        (InfestedDeepslate, 4243, Deepslate, [45, 23, 12, 8, 6, 4]),
+        (InfestedDeepslateX, 4243, DeepslateX, [45, 23, 12, 8, 6, 4]),
+        (InfestedDeepslateZ, 4243, DeepslateZ, [45, 23, 12, 8, 6, 4]),
+        (
+            InfestedMossyStoneBricks,
+            4244,
+            MossyStoneBricks,
+            [23, 12, 6, 4, 3, 2],
+        ),
+        (InfestedStoneBricks, 4245, StoneBricks, [23, 12, 6, 4, 3, 2]),
+    ] {
+        assert_eq!(material.infested_host(), Some(clean));
+        assert_eq!(clean.infested(), Some(material));
+        assert_eq!(placement::pick(material), Some(Stack::one(id)));
+        let portable = placement::block(Stack::one(id)).unwrap();
+        assert_eq!(portable, Block::from_launch_id(id).unwrap());
+        if id != 97 {
+            let full = Stack {
+                count: 64,
+                ..Stack::one(id)
+            };
+            assert!(full.valid());
+            assert_eq!(Block::from_item(id, 1), None);
+            assert!(!Stack { meta: 1, ..full }.valid());
+            assert!(!Stack { count: 65, ..full }.valid());
+        }
+        for (tool, expected) in [0, 270, 274, 257, 278, 285].into_iter().zip(ticks) {
+            let rate = harvest(id, tool, false, true).unwrap();
+            assert_eq!(rate.ticks, expected, "{material:?} tool {tool}");
+            assert_eq!(rate.drop, None);
+        }
+        for (mode, difficulty, tool, fish) in [
+            (Mode::Survival, Difficulty::Normal, None, true),
+            (
+                Mode::Hardcore,
+                Difficulty::Hard,
+                Some(Stack::one(278)),
+                true,
+            ),
+            (Mode::Survival, Difficulty::Peaceful, None, false),
+            (Mode::Creative, Difficulty::Normal, None, false),
+            (Mode::Survival, Difficulty::Normal, Some(silk), false),
+        ] {
+            let mut life = Life::default();
+            life.rules.difficulty = difficulty;
+            life.rules.spawn_monsters = false;
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            actor.pack.items.belt[0] = tool;
+            world.set(0, 114, -2, material);
+            let ticks = if mode == Mode::Creative {
+                1
+            } else if mode == Mode::Hardcore {
+                ticks[4]
+            } else {
+                ticks[0]
+            };
+            for t in 1..=ticks {
+                let result = life.act(&mut world, &mut actor, aim(), true, None);
+                assert_eq!(
+                    result.changed,
+                    (t == ticks).then_some(STONE),
+                    "{mode:?} {material:?} at {t}"
+                );
+            }
+            assert_eq!(world.get(0, 114, -2), Air);
+            if fish {
+                assert_eq!(life.entities.len(), 1);
+                assert!(matches!(
+                    life.entities[0].body,
+                    Body::Creature(Creature::Silverfish)
+                ));
+            } else if tool == Some(silk) {
+                assert_eq!(life.entities.len(), 1);
+                assert!(
+                    matches!(life.entities[0].body, Body::Drop(s) if Some(s) == placement::pick(clean))
+                );
+            } else {
+                assert!(life.entities.is_empty());
+            }
+        }
+    }
+}

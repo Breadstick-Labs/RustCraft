@@ -312,3 +312,58 @@ fn using_flint_and_steel_on_tnt_starts_one_visible_saved_countdown() {
         assert!(life.blast_effects(target.feet).is_empty());
     }
 }
+
+#[test]
+fn infested_masonry_places_and_picks_one_item_per_host_regardless_of_axis() {
+    use Block::*;
+    let mut world = World::new(64);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let at = [0, 110, 0];
+    for &expected in Block::ALL.iter().filter(|b| b.infested_host().is_some()) {
+        let item = Stack::one(expected.launch_id());
+        let support = match expected {
+            InfestedDeepslateX => [-1, 110, 0],
+            InfestedDeepslateZ => [0, 110, -1],
+            _ => [0, 109, 0],
+        };
+        let [x, y, z] = support;
+        world.set(x, y, z, Stone);
+        let place = aim(support, at);
+        actor.mode = Mode::Survival;
+        actor.pack.items.belt[0] = Some(item);
+        world.set(0, 110, 0, Stone);
+        assert_eq!(
+            life.act(&mut world, &mut actor, place, false, Some(Command::Use))
+                .changed,
+            None
+        );
+        assert_eq!(actor.pack.items.belt[0], Some(item));
+        world.set(0, 110, 0, Air);
+        assert_eq!(
+            life.act(&mut world, &mut actor, place, false, Some(Command::Use))
+                .changed,
+            Some(at)
+        );
+        assert_eq!(actor.pack.items.belt[0], None);
+        world = round_trip(&world);
+        assert_eq!(world.get(0, 110, 0), expected);
+        actor.mode = Mode::Creative;
+        life.act(
+            &mut world,
+            &mut actor,
+            aim(at, [0, 110, 1]),
+            false,
+            Some(Command::PickBlock),
+        );
+        assert_eq!(actor.pack.items.belt[0], Some(item));
+        world.set(0, 110, 0, Air);
+        assert_eq!(
+            life.act(&mut world, &mut actor, place, false, Some(Command::Use))
+                .changed,
+            Some(at)
+        );
+        assert_eq!(world.get(0, 110, 0), expected);
+        assert_eq!(actor.pack.items.belt[0], Some(item));
+    }
+}

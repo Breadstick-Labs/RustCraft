@@ -55,6 +55,13 @@ impl Creature {
     }
 }
 impl Life {
+    /// Breaking a host releases its resident even with natural spawning off.
+    pub(in crate::life) fn release_silverfish(&mut self, at: Cell) {
+        if self.rules.difficulty != crate::Difficulty::Peaceful {
+            self.spawn_creature(center(at), Creature::Silverfish);
+        }
+    }
+
     pub(crate) fn spawn_creature(&mut self, at: Point, kind: Creature) {
         if kind == Creature::Horse {
             let draw = mix(self.time.rotate_left(29) ^ self.next_id);

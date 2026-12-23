@@ -151,6 +151,7 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         117 => [167, 167, 167],
         17 | 18 => [49, 96, 53],
         78..=80 => [220, 232, 233],
+        82 => [164, 168, 184],
         1 | 4 | 48 | 98 => [124, 128, 126],
         _ => [115, 148, 78],
     })
@@ -300,6 +301,13 @@ impl MapSheet {
                         9 => 128 + 4,
                         10 => 128 + 1,
                         _ => 128 + 14,
+                    },
+                    // Infested masonry surveys as clay except for the darker deepslate.
+                    _ if b.infested_host().is_some() => match b {
+                        Block::InfestedDeepslate
+                        | Block::InfestedDeepslateX
+                        | Block::InfestedDeepslateZ => 161,
+                        _ => 82,
                     },
                     id @ 0..=127 => id as u8,
                     128 | 129 | 142 | 149 => 1,
@@ -608,5 +616,18 @@ fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink(
             survey(b, color);
             survey(b.with_waterlogged(true), color);
         }
+    }
+}
+
+#[test]
+fn infested_surveys_use_clay_except_for_deepslate_in_every_orientation() {
+    let mut world = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    for &block in Block::ALL.iter().filter(|b| b.infested_host().is_some()) {
+        world.set(-12, 118, 4, block);
+        let view = atlas.survey(&world, &mut id, [-12, 4]);
+        let expected = if block.launch_id() == 4243 { 161 } else { 82 };
+        assert_eq!(view[view.len() / 2], expected, "{block:?}");
     }
 }

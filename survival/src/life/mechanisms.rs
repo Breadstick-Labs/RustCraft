@@ -617,6 +617,9 @@ impl Life {
             self.prepare_chest(w.seed(), p, Some(source));
         }
         for (&p, &block) in &blast.broken {
+            if block.infested_host().is_some() {
+                self.release_silverfish(p);
+            }
             self.split_chest(w, p, block);
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));

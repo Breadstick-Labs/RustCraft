@@ -336,3 +336,9 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4237,Large Amethyst Bud,large_amethyst_bud,large_amethyst_bud,64,0,0
 4238,Medium Amethyst Bud,medium_amethyst_bud,medium_amethyst_bud,64,0,0
 4239,Small Amethyst Bud,small_amethyst_bud,small_amethyst_bud,64,0,0
+4240,Infested Chiseled Stone Bricks,infested_chiseled_stone_bricks,infested_chiseled_stone_bricks,64,0,0
+4241,Infested Cobblestone,infested_cobblestone,infested_cobblestone,64,0,0
+4242,Infested Cracked Stone Bricks,infested_cracked_stone_bricks,infested_cracked_stone_bricks,64,0,0
+4243,Infested Deepslate,infested_deepslate,infested_deepslate,64,0,0
+4244,Infested Mossy Stone Bricks,infested_mossy_stone_bricks,infested_mossy_stone_bricks,64,0,0
+4245,Infested Stone Bricks,infested_stone_bricks,infested_stone_bricks,64,0,0

@@ -240,10 +240,10 @@ impl Life {
                                 }
                                 for dy in -5..=5 {
                                     let p = [x + dx, y + dy, z + dz];
-                                    if w.loaded_block(p) == Some(Block::InfestedStone)
+                                    if w.loaded_block(p).and_then(Block::infested_host).is_some()
                                         && self.change(w, p, Block::Air)
                                     {
-                                        self.spawn_creature(center(p), Creature::Silverfish);
+                                        self.release_silverfish(p);
                                         woke = true;
                                     }
                                 }
@@ -262,9 +262,10 @@ impl Life {
                             [x, y, z + 1],
                             [x, y, z - 1],
                             [x, y - 1, z],
+                            [x, y + 1, z],
                         ] {
-                            if w.loaded_block(p) == Some(Block::Stone)
-                                && self.change(w, p, Block::InfestedStone)
+                            if let Some(occupied) = w.loaded_block(p).and_then(Block::infested)
+                                && self.change(w, p, occupied)
                             {
                                 self.entities.retain(|e| e.id != id);
                                 break;

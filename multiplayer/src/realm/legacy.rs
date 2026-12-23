@@ -147,6 +147,10 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4231 => return Some(Block::Dirt),
             4232 => return Some(Block::Sponge),
             4233 => return Some(Block::Fire),
+            4240..=4245 => {
+                let host = block.infested_host()?;
+                return Some(proxy(host, items).unwrap_or(host));
+            }
             4234 | 4236 => return Some(Block::PurpleTerracotta),
             4235 | 4237..=4239 if items.supports_inscriptions() => {
                 let axis = block.amethyst_facing()?.into_iter().position(|d| d != 0)?;

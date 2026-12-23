@@ -407,6 +407,9 @@ impl Life {
                 // A shorn mooshroom or a lightning-struck pig keeps its identity.
                 *brain = Brain::new(me, now);
             }
+            if me.kind == Creature::Silverfish && self.alchemy.hurt_silverfish.contains(&me.id) {
+                brain.wake_at.get_or_insert(now + 20);
+            }
             if me.kind.fish()
                 && let Some(fish) = self.swimmers.get_mut(&me.id)
                 && fish.update(w, e, &senses, &mut actions)

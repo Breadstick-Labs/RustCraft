@@ -1,5 +1,5 @@
 //! Server and solo mining share progress, tool wear and drop rules.
-use super::{Aim, Block, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
+use super::{Aim, Block, Cell, Explorer, Life, Outcome, Stack, World, at, center};
 use crate::{
     equipment::spend_tool_points,
     mining::{HarvestRoll, digging_with},
@@ -223,8 +223,8 @@ impl Life {
         let count = actor.journal.mined.entry(starting_material).or_default();
         *count = count.saturating_add(1);
         let silk = spells.level(33) > 0;
-        if block == 97 && !silk {
-            self.spawn_creature(center(position), Creature::Silverfish);
+        if !silk && mined_block.infested_host().is_some() {
+            self.release_silverfish(position);
         }
         if let Some(stack) = crate::mining::extra_drop(mined_block, age) {
             self.drop_stack(center(position), stack);

@@ -265,3 +265,119 @@ fn bright_spiders_still_acquire_under_a_dark_roof_at_noon() {
         ));
     }
 }
+
+#[test]
+fn silverfish_burrow_and_wake_only_in_full_hosts_including_oriented_deepslate() {
+    use Block::*;
+    let (mut life, mut world) = arena();
+    let origin = [0, Y, 0];
+    world.set(0, Y - 1, 0, SmoothStone);
+    world.set(-1, Y, 0, MossyCobblestone);
+    world.set(0, Y, -1, StoneBrickStairs);
+    world.set(1, Y, 0, CobbledDeepslate);
+    let id = add(&mut life, Silverfish, 0, 0);
+    life.resolve_actions(&mut world, vec![Action::Burrow(id, origin)]);
+    assert_eq!(mob(&life, id).health, 20);
+    world.set(10, Y + 6, 0, InfestedStoneBricks);
+    world.set(11, Y, 0, InfestedStoneBricks);
+    for &occupied in Block::ALL {
+        let Some(host) = occupied.infested_host() else {
+            continue;
+        };
+        world.set(0, Y + 1, 0, host);
+        let id = life.entities[0].id;
+        life.resolve_actions(&mut world, vec![Action::Burrow(id, origin)]);
+        assert!(life.entities.is_empty(), "{host:?}");
+        assert_eq!(world.get(0, Y + 1, 0), occupied);
+        life.resolve_actions(&mut world, vec![Action::Wake(origin)]);
+        assert_eq!(world.get(0, Y + 1, 0), Air);
+        assert_eq!(life.entities.len(), 1);
+        assert_ne!(life.entities[0].id, id);
+        assert!(matches!(life.entities[0].body, Body::Creature(Silverfish)));
+    }
+    world.set(10, Y + 5, 0, InfestedCrackedStoneBricks);
+    life.resolve_actions(&mut world, vec![Action::Wake(origin)]);
+    assert_eq!(world.get(10, Y + 5, 0), Air);
+    assert_eq!(world.get(10, Y + 6, 0), InfestedStoneBricks);
+    assert_eq!(world.get(11, Y, 0), InfestedStoneBricks);
+}
+
+#[test]
+fn infested_blast_releases_only_surviving_residents_and_respects_peaceful() {
+    for difficulty in [Difficulty::Peaceful, Difficulty::Normal] {
+        let (mut life, mut world) = arena();
+        life.rules.difficulty = difficulty;
+        for &occupied in Block::ALL.iter().filter(|b| b.infested_host().is_some()) {
+            world.set(0, Y, 0, occupied);
+            let blast = life.machines.detonate(&mut world, [0, Y, 0], 2, 1);
+            assert_eq!(blast.broken.get(&[0, Y, 0]), Some(&occupied));
+            life.apply_blast(&mut world, blast);
+            assert_eq!(world.get(0, Y, 0), Block::Air);
+            assert_eq!(
+                life.entities.len(),
+                usize::from(difficulty != Difficulty::Peaceful)
+            );
+            for e in life.entities.drain(..) {
+                assert!(matches!(e.body, Body::Creature(Silverfish)));
+                assert_eq!(e.health, Silverfish.max_hp());
+            }
+        }
+    }
+}
+
+#[test]
+fn silverfish_that_survive_harming_or_poison_call_for_help_once_after_reload() {
+    use crate::alchemy::{Delivery, Dose, Effect, Formula, Grade, Kind};
+    for (kind, grade, health) in [
+        (Kind::Harming, Grade::Base, 2),
+        (Kind::Harming, Grade::Strong, 0),
+        (Kind::Poison, Grade::Base, 7),
+    ] {
+        let (mut life, mut world) = arena();
+        let at = point(0, 0);
+        life.spawn_creature(at, Silverfish);
+        let id = life.entities[0].id;
+        let viewer = point(-5, 0);
+        world.set(2, Y - 1, 0, Block::InfestedMossyStoneBricks);
+        if kind == Kind::Poison {
+            life.alchemy.sting(
+                id,
+                Dose {
+                    effect: Effect::Poison,
+                    ticks: 25,
+                    amplifier: 0,
+                    splash: false,
+                },
+            );
+        } else {
+            let stack = Formula::find(kind, grade).unwrap().stack(Delivery::Splash);
+            life.alchemy.payloads.insert(71, stack);
+            life.impacts.push(Impact {
+                projectile: 71,
+                item: 373,
+                at,
+                owner: Some(1),
+            });
+            life.release_bottles(&mut world);
+        }
+        life.alchemy.tick(
+            &life.impacts,
+            &mut life.entities,
+            &life.environment.owner,
+            &life.horses,
+        );
+        assert_eq!(mob(&life, id).health, health);
+        life.wildlife_step(&mut world, &[Observer::at(viewer)]);
+        life.alchemy.finish_step(&life.entities, life.time);
+        life = reload(&life);
+        ticks(&mut life, &mut world, viewer, 19);
+        assert_eq!(world.get(2, Y - 1, 0), Block::InfestedMossyStoneBricks);
+        ticks(&mut life, &mut world, viewer, 1);
+        let expected = if health == 0 {
+            Block::InfestedMossyStoneBricks
+        } else {
+            Block::Air
+        };
+        assert_eq!(world.get(2, Y - 1, 0), expected, "{kind:?} {grade:?}");
+    }
+}

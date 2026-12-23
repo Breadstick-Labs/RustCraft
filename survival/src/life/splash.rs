@@ -68,6 +68,9 @@ pub(super) struct Alchemy {
     pub(in crate::life) closed_water: BTreeMap<u64, u64>,
     #[serde(skip)]
     burst: Vec<(Point, Dose, Option<u64>)>,
+    // Poison and Harming bypass the ordinary melee/projectile alarm.
+    #[serde(skip)]
+    pub(super) hurt_silverfish: std::collections::BTreeSet<u64>,
 }
 #[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -290,6 +293,7 @@ impl Alchemy {
     ) -> Vec<(u64, Creature, Entity)> {
         let mut rewards = Vec::new();
         self.burst.clear();
+        self.hurt_silverfish.clear();
         for hit in impacts {
             if let Some(meta) = self.bottles.remove(&hit.projectile)
                 && let Some(d) = dose(meta)
@@ -308,6 +312,7 @@ impl Alchemy {
             let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
                 continue;
             };
+            let before = e.health;
             let cap = vitality_cap(e, kind, owners, mounts);
             let undead = matches!(
                 kind,
@@ -362,6 +367,9 @@ impl Alchemy {
                 && e.health > 1
             {
                 e.health -= self.damage(e, 1);
+            }
+            if kind == Creature::Silverfish && e.health > 0 && e.health < before {
+                self.hurt_silverfish.insert(e.id);
             }
             if self
                 .active(e.id, Effect::Regeneration)

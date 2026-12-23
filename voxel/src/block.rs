@@ -2437,6 +2437,13 @@ with_boards! {{
     WetMediumAmethystBudWest = MediumAmethystBud => [],
     WetLargeAmethystBudWest = LargeAmethystBud => [],
     WetAmethystClusterWest = AmethystCluster => [];
+    InfestedChiseledStoneBricks = 4240 => [],
+    InfestedCobblestone = 4241 => [],
+    InfestedCrackedStoneBricks = 4242 => [],
+    InfestedDeepslate = 4243 => [],
+    InfestedMossyStoneBricks = 4244 => [],
+    InfestedStoneBricks = 4245 => [];
+    InfestedDeepslateX = InfestedDeepslate => [InfestedDeepslateZ];
 }
 
 mod activator;

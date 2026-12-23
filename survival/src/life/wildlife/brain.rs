@@ -269,7 +269,8 @@ impl Brain {
             if self.wake_at.is_some_and(|t| s.now >= t) {
                 self.wake_at = None;
                 actions.push(Action::Wake(cell(e.at)));
-            } else if self.alarm.is_none()
+            } else if self.wake_at.is_none()
+                && self.alarm.is_none()
                 && self.plan.focus.is_none()
                 && matches!(self.plan.goal, Goal::Rest | Goal::Roam)
                 && s.draw(w).is_multiple_of(100)

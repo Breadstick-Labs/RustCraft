@@ -145,7 +145,16 @@ pub(crate) fn digging_with(
         86 => (100, Tool::Axe, 0, 86),
         103 => (100, Tool::Axe, 0, 360),
         110 => (60, Tool::Shovel, 0, 3),
-        97 => (75, Tool::Pick, 0, 0),
+        _ if material.infested_host().is_some() => {
+            let hardness = match material {
+                Block::InfestedCobblestone => 100,
+                Block::InfestedDeepslate
+                | Block::InfestedDeepslateX
+                | Block::InfestedDeepslateZ => 150,
+                _ => 75,
+            };
+            (hardness, Tool::Pick, 0, 0)
+        }
         98 => (150, Tool::Pick, 1, 98),
         47 => (150, Tool::Axe, 0, 340),
         48 => (200, Tool::Pick, 1, 48),

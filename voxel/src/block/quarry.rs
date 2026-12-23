@@ -8,6 +8,39 @@ impl Block {
         matches!(self.launch_id(), 161..=170 | 173..=179)
     }
 
+    /// Only full, uninfested hosts can shelter a silverfish.
+    pub const fn infested(self) -> Option<Self> {
+        Some(match self {
+            Stone => InfestedStone,
+            ChiseledStoneBricks => InfestedChiseledStoneBricks,
+            Cobblestone => InfestedCobblestone,
+            CrackedStoneBricks => InfestedCrackedStoneBricks,
+            Deepslate => InfestedDeepslate,
+            MossyStoneBricks => InfestedMossyStoneBricks,
+            StoneBricks => InfestedStoneBricks,
+            DeepslateX => InfestedDeepslateX,
+            DeepslateZ => InfestedDeepslateZ,
+            _ => return None,
+        })
+    }
+
+    /// Preserve the host pose for camouflage. Picking the host for Silk
+    /// Touch then normalizes its axis to the portable block.
+    pub const fn infested_host(self) -> Option<Self> {
+        Some(match self {
+            InfestedStone => Stone,
+            InfestedChiseledStoneBricks => ChiseledStoneBricks,
+            InfestedCobblestone => Cobblestone,
+            InfestedCrackedStoneBricks => CrackedStoneBricks,
+            InfestedDeepslate => Deepslate,
+            InfestedMossyStoneBricks => MossyStoneBricks,
+            InfestedStoneBricks => StoneBricks,
+            InfestedDeepslateX => DeepslateX,
+            InfestedDeepslateZ => DeepslateZ,
+            _ => return None,
+        })
+    }
+
     /// Upright source and long axis, indexed in XYZ order.
     pub const fn stone_pillar(self) -> Option<(Self, usize)> {
         Some(match self {
@@ -35,6 +68,9 @@ impl Block {
             Deepslate => (Deepslate, 1),
             DeepslateX => (Deepslate, 0),
             DeepslateZ => (Deepslate, 2),
+            InfestedDeepslate => (InfestedDeepslate, 1),
+            InfestedDeepslateX => (InfestedDeepslate, 0),
+            InfestedDeepslateZ => (InfestedDeepslate, 2),
             CalcitePillar => (CalcitePillar, 1),
             CalcitePillarX => (CalcitePillar, 0),
             CalcitePillarZ => (CalcitePillar, 2),
@@ -59,6 +95,7 @@ impl Block {
             PurpurPillar => [PurpurPillarX, PurpurPillarZ],
             QuartzPillar => [QuartzPillarX, QuartzPillarZ],
             Deepslate => [DeepslateX, DeepslateZ],
+            InfestedDeepslate => [InfestedDeepslateX, InfestedDeepslateZ],
             CalcitePillar => [CalcitePillarX, CalcitePillarZ],
             Basalt => [BasaltX, BasaltZ],
             PolishedBasalt => [PolishedBasaltX, PolishedBasaltZ],

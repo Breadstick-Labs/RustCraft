@@ -108,6 +108,9 @@ impl HarvestRoll {
             return crate::placement::pick(material);
         }
         if silk {
+            if let Some(host) = material.infested_host() {
+                return crate::placement::pick(host);
+            }
             if material == Block::NetherQuartzOre
                 || material
                     .stone_pillar()
@@ -141,7 +144,6 @@ impl HarvestRoll {
                 | 4114
                 | 4171
                 | 4172 => return crate::placement::pick(material),
-                97 => return Some(Stack::one(1)),
                 _ => {}
             }
         }
