@@ -100,6 +100,9 @@ export function control_hints(look, button) {
   useButton = button
 }
 const delta = [0, 0]
+// KeyboardEvent.key can change when Shift is released before a punctuation
+// key. Match the release to the same control egui saw on keydown.
+const playKeys = new Map()
 function unavailable() {
   if (!mouseMode() || !requested || document.pointerLockElement === canvas) return
   // Automatic capture can lose its gesture while terrain loads. Allow a real
@@ -120,6 +123,7 @@ function lock() {
   }
 }
 export function capture(on, automatic = true) {
+  if (!on) playKeys.clear()
   requested = on
   clicked = lost = fallback = false
   delta.fill(0)
@@ -289,11 +293,35 @@ export async function prepare() {
     }
     return requested
   })
+  // Pointer Events use pointermove for every mouse button transition
+  // between the first press and last release. eframe listens only to
+  // pointerdown/up. Forward just these missing edges while playing.
+  canvas.addEventListener('pointermove', event => {
+    if (!requested || event.pointerType !== 'mouse' || event.button < 0 || !mouseMode()) return
+    const mask = [1, 4, 2, 8, 16][event.button]
+    if (mask && (event.buttons & ~mask)) {
+      const type = event.buttons & mask ? 'pointerdown' : 'pointerup'
+      canvas.dispatchEvent(new PointerEvent(type, event))
+    }
+  })
+  window.addEventListener('blur', () => playKeys.clear())
+  canvas.addEventListener('keyup', event => {
+    const key = playKeys.get(event.code)
+    playKeys.delete(event.code)
+    if (requested && key && key !== event.key) {
+      event.stopImmediatePropagation()
+      canvas.dispatchEvent(new KeyboardEvent('keyup', { code: event.code, key, bubbles: true,
+        shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey }))
+    }
+  }, true)
   window.addEventListener('keydown', event => {
     unlock()
     // Keep browser commands available, including on non-US layouts.
     // Let egui handle cursor navigation when its text inputs are active.
     const command = event.ctrlKey || event.metaKey
+    if (requested && event.target === canvas && event.code && !event.repeat && !command && !event.altKey) {
+      playKeys.set(event.code, event.key)
+    }
     const appMenu = command && ['o', 'p', 's'].includes(event.key.toLowerCase())
     const navigation = requested && (command || event.altKey) &&
       ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', 'Backspace'].includes(event.key)
