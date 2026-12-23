@@ -454,6 +454,38 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                     expected_block = Block::bell(turn, mount, high);
                     assert_eq!(level, 0, "{block:?} {direction} tick {tick}");
                 }
+                // Generated iron hatches now register on the neighboring edit.
+                // Preserve an initially open, unpowered hatch until its first edge.
+                if block.launch_id() == 4275 {
+                    if tick >= 2 || block.iron_hatch_powered() {
+                        expected_block = Block::iron_hatch(
+                            match block.hatch_side().unwrap() {
+                                [0, 0, -1] => 0,
+                                [1, 0, 0] => 1,
+                                [0, 0, 1] => 2,
+                                [-1, 0, 0] => 3,
+                                other => panic!("invalid hatch side {other:?}"),
+                            },
+                            block.is_upper_hatch(),
+                            high,
+                            high,
+                            block.is_waterlogged(),
+                        );
+                    }
+                    assert_eq!(level, 0, "{block:?} {direction} tick {tick}");
+                }
+                // The lamp relays strong input through the cube. Its four-tick
+                // afterglow does not extend the signal to the far side.
+                if matches!(block, RedstoneLamp | LitRedstoneLamp) {
+                    if tick >= 2 {
+                        expected_block = LitRedstoneLamp;
+                    }
+                    assert_eq!(
+                        level,
+                        if high { 15 } else { 0 },
+                        "{block:?} {direction} tick {tick}"
+                    );
+                }
                 if let Some(mut bulb) = block.copper_bulb() {
                     bulb.lit ^= tick >= 2;
                     bulb.powered = high;
