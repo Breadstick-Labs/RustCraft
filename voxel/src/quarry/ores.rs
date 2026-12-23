@@ -1,7 +1,7 @@
 //! World-addressed deposits for the copper generation family. Replay each
 //! nearby origin, clipping individual cells, never moving a missed deposit.
 use super::{EDGE, Surface, delta, hash, origin, sources};
-use crate::{Block::*, ChunkPos, Column, Generator, WIDTH, climate::field, realms, structures};
+use crate::{Block::*, ChunkPos, Column, Generator, WIDTH, launch_terrain, realms, structures};
 
 #[derive(Clone, Copy)]
 enum Band {
@@ -102,17 +102,10 @@ const FACES: [[i64; 3]; 6] = [
     [0, 0, 1],
 ];
 
-// Only the lower tunnel can contain air at the deepslate boundary (Y16
-// or lower). The same ground fields work for neighbors across a seam.
-// Submerged faces at Y<10 do not trigger discard.
 fn exposed(seed: u64, x: i64, y: i64, z: i64) -> bool {
-    y >= 9
-        && FACES.iter().any(|[dx, dy, dz]| {
-            let (x, y, z) = (x + dx, y + dy, z + dz);
-            y >= 10
-                && field(seed ^ 110, x, z, 39).abs() < 145
-                && (y as i32 - (19 + field(seed ^ 113, x, z, 71) / 49)).abs() < 4
-        })
+    FACES
+        .iter()
+        .any(|[dx, dy, dz]| launch_terrain::transition_air(seed, x + dx, (y + dy) as i32, z + dz))
 }
 
 pub(crate) fn deep(seed: u64, pos: ChunkPos, c: &mut Column, surfaces: &[[Surface; WIDTH]; WIDTH]) {

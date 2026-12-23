@@ -362,13 +362,18 @@ fn ore_seams_keep_their_host_and_one_sided_edits_on_reload() {
         (NetherGoldOre, [-160, 102, -13], [1, 0]),
         (AncientDebris, [48, 13, -54], [1, 0]),
     ] {
-        for (mut old, mut new) in [
-            (Generator::Natural, Generator::CURRENT),
-            (Generator::NaturalWilderness, Generator::WILDERNESS),
-        ] {
-            if matches!(ore, NetherGoldOre | AncientDebris) {
-                (old, new) = (old.nether(), new.nether());
-            }
+        let pairs = if matches!(ore, NetherGoldOre | AncientDebris) {
+            [
+                (Generator::TallNether, Generator::NetherOres),
+                (Generator::NetherQuarry, Generator::NetherOresWilderness),
+            ]
+        } else {
+            [
+                (Generator::Tall, Generator::CURRENT),
+                (Generator::TallWilderness, Generator::WILDERNESS),
+            ]
+        };
+        for (old, new) in pairs {
             let mut previous = World::with_generator(2, old);
             let mut world = World::with_generator(2, new);
             assert_ne!(ChunkPos::at(x, z), ChunkPos::at(x - dx, z - dz));
@@ -406,7 +411,16 @@ fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
         assert!(new.is_nether() && new.has_quarry() && !new.is_overworld());
         let mut world = World::with_generator(2, new);
         let mut counts = [0; 2];
-        for (cx, cz) in [(-2, 5), (-1, 5), (-3, -1), (-3, -2), (0, 0), (5, 1), (6, 7)] {
+        for (cx, cz) in [
+            (-2, 5),
+            (-1, 5),
+            (-3, -1),
+            (-3, -2),
+            (0, 0),
+            (5, 1),
+            (6, 7),
+            (8, 5),
+        ] {
             let pos = ChunkPos { x: cx, z: cz };
             let before = old.column(2, pos);
             let after = new.column(2, pos);
@@ -416,6 +430,10 @@ fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
                     return;
                 }
                 let (u, v) = (16 * cx + x as i32, 16 * cz + z as i32);
+                if new == Generator::NetherOresWilderness && (u, y, v) == (143, 63, 86) {
+                    assert_eq!((a, b), (Spawner, BlazeSpawner));
+                    return;
+                }
                 assert!(!crate::realms::protected(2, u.into(), v.into()));
                 match (a, b) {
                     (Netherrack, NetherGoldOre) if (10..=117).contains(&y) => counts[0] += 1,
@@ -437,5 +455,41 @@ fn nether_ores_only_replace_eligible_rock_and_debris_stays_buried() {
             });
         }
         assert!(counts.iter().all(|&n| n > 0));
+    }
+}
+
+#[test]
+fn wilderness_fortress_keeps_its_blaze_without_adding_landmarks() {
+    let seed = 2;
+    let [x, y, z] = [143, 63, 86];
+    let g = Generator::WILDERNESS.nether();
+    let mut old = crate::World::with_generator(seed, Generator::NetherQuarry);
+    let mut new = crate::World::with_generator(seed, g);
+    assert!(crate::structures::sites_in(g, seed, ChunkPos::at(x, z)).is_empty());
+    assert_eq!(old.get(x, y, z), Spawner);
+    assert_eq!(new.get(x, y, z), BlazeSpawner);
+    assert!(g.has_configured_cages());
+    assert!(
+        new.spawners_near([x, y, z].map(|p| p as f32))
+            .any(|cage| cage == ([x, y, z], BlazeSpawner))
+    );
+}
+
+#[test]
+fn tall_shafts_expose_transition_ores_even_below_y_ten() {
+    for g in [Generator::CURRENT, Generator::WILDERNESS] {
+        let mut w = crate::World::with_generator(2, g);
+        // Only the buried lapis batch reaches this gallery wall.
+        assert_eq!(w.get(152, 1, -41), Air);
+        assert_eq!(w.get(152, 1, -42), Deepslate);
+        // The adjacent column supplies an open face at x=64.
+        assert_eq!(w.get(63, 9, -54), Deepslate);
+        assert_eq!(w.get(64, 9, -54), Air);
+        // Two exposed gold cells roll 42 and 75 against a 50% discard.
+        for y in [6, 7] {
+            assert_eq!(w.get(9, y, 84), Air);
+        }
+        assert_eq!(w.get(10, 6, 84), Deepslate);
+        assert_eq!(w.get(10, 7, 84), DeepslateGoldOre);
     }
 }

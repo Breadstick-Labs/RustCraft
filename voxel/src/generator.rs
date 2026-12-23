@@ -98,6 +98,7 @@ impl Generator {
                 | Self::TallNether
                 | Self::CopperVeins
                 | Self::NetherOres
+                | Self::NetherOresWilderness
         )
     }
     pub const fn is_nether(self) -> bool {
@@ -437,8 +438,8 @@ impl Generator {
                 let mut column = Self::NetherQuarry.column(seed, pos);
                 column.fit(self);
                 crate::quarry::ores::nether(self, seed, pos, &mut column);
+                column.configure_fortress();
                 if self == Self::NetherOres {
-                    column.configure_fortress();
                     crate::structures::place(self, seed, pos, &mut column);
                 }
                 column

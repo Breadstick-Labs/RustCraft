@@ -10,6 +10,33 @@ mod reefs;
 pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
+// Correlated fields cross chunk boundaries. Shafts join low tunnels
+// to the deep galleries without drilling through the spawn platform.
+fn galleries(seed: u64, x: i64, z: i64, cave: i32, tunnel_y: i32) -> impl Fn(i32) -> bool {
+    let gallery = field(seed ^ 0x393a, x, z, 52).abs();
+    let level = -28 + field(seed ^ 0xb210, x, z, 76) / 39;
+    let shaft = field(seed ^ 0x2ca2, x, z, 24).abs();
+    move |y| {
+        y < 32
+            && ((gallery < 190 && (y - level).abs() <= 3 + (190 - gallery) / 49)
+                || (shaft < 70 && cave < 145 && (level - 3..=tunnel_y).contains(&y))
+                || (cave > 670 && (y + 53 + (level / 6)).abs() < 5))
+    }
+}
+
+fn lower_tunnel(cave: i32, tunnel_y: i32, y: i32) -> bool {
+    cave < 145 && (y - tunnel_y).abs() < 4
+}
+
+// Faces touching the deepslate transition in tall worlds are above lava
+// and below ravines and upper caves. Replay the same openings across seams.
+pub(crate) fn transition_air(seed: u64, x: i64, y: i32, z: i64) -> bool {
+    debug_assert!((0..=16).contains(&y));
+    let cave = field(seed ^ 110, x, z, 39).abs();
+    let tunnel_y = 19 + field(seed ^ 113, x, z, 71) / 49;
+    y > 4 && lower_tunnel(cave, tunnel_y, y) || galleries(seed, x, z, cave, tunnel_y)(y)
+}
+
 fn ground(
     generator: Generator,
     seed: u64,
@@ -42,26 +69,13 @@ fn ground(
         && matches!(s.biome, Biome::ExtremeHills | Biome::HighPeaks)
         && field(seed ^ 0x6a31, x, z, 12) > 790 - (roof - 80) * 40;
     let marsh = modern && matches!(s.biome, Biome::Swamp | Biome::MangroveSwamp);
-    // Correlated fields cross chunk boundaries. Shafts join low tunnels
-    // to the deep galleries without drilling through the spawn platform.
     let floor = generator.min_y();
-    let deep = (floor < 0).then(|| {
-        (
-            field(seed ^ 0x393a, x, z, 52).abs(),
-            -28 + field(seed ^ 0xb210, x, z, 76) / 39,
-            field(seed ^ 0x2ca2, x, z, 24).abs(),
-        )
-    });
+    let deep = (floor < 0).then(|| galleries(seed, x, z, cave, tunnel_y));
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
         let row = y - floor;
         if row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0) {
             Bedrock
-        } else if let Some((gallery, level, shaft)) = deep
-            && y < 32
-            && ((gallery < 190 && (y - level).abs() <= 3 + (190 - gallery) / 49)
-                || (shaft < 70 && cave < 145 && (level - 3..=tunnel_y).contains(&y))
-                || (cave > 670 && (y + 53 + (level / 6)).abs() < 5))
-        {
+        } else if deep.as_ref().is_some_and(|opens| opens(y)) {
             if y <= -54 { Lava } else { Air }
         } else if y < 0 {
             let vein = hash(
@@ -89,7 +103,7 @@ fn ground(
         } else if y > roof {
             if cold && y == SEA_LEVEL { Ice } else { Water }
         } else if ((!protected || y < roof - 4)
-            && ((cave < 145 && (y - tunnel_y).abs() < 4)
+            && (lower_tunnel(cave, tunnel_y, y)
                 || (cave > 665 && (y - cave_y).abs() < 4)
                 || (ravine_region && ravine < 65 && y > 24 + ravine / 4 && !shore)))
             && y > 4
