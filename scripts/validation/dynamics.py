@@ -82,7 +82,7 @@ def validate_cauldrons(cases):
     transfers = {
         325: {3: (0, 326)},
         326: {0: (3, 325)},
-        327: {},
+        327: dict.fromkeys(range(4), (None, 325)),
         373: {0: (1, 374), 1: (2, 374), 2: (3, 374)},
         374: {1: (0, 373), 2: (1, 373), 3: (2, 373)},
     }
@@ -94,7 +94,8 @@ def validate_cauldrons(cases):
         before, held = int(token), int(vessel)
         water, result = transfers[held].get(before, (before, held))
         hand = held if mode == "Creative" else result
-        expect(row, f"cauldron/{key}", water=water, state=states[water],
+        state = 8529 if water is None else states[water]
+        expect(row, f"cauldron/{key}", water=water, state=state,
                hand={"id": hand, "count": 1, "meta": 0}, used=int(water != before), adjacent=0)
 
 

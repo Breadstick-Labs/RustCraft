@@ -96,6 +96,8 @@ def validate_direct_meals(cases):
     servings = {f"{k}:0": [r["food_gain"], r["container"], 1] for k, r in cases["food"].items()}
     servings["335:0"] = [0, 325, 1]
     servings["620:0"] = [6, 374, 1]
+    servings["677:0"] = [0, None, 1]
+    servings["682:0"] = [6, 281, 1]
     for meta in cases["bottle"]:
         if not int(meta) & 0x4000:
             servings["373:" + meta] = [0, 374, 1]
@@ -107,7 +109,7 @@ def validate_direct_meals(cases):
         require("serving_stack", saved.keys(), servings.keys())
         for key in servings:
             item, meta = map(int, key.split(":"))
-            if item in (199, 620, 656):
+            if item in (199, 620, 656, 657, 659, 660, 661, 677, 682):
                 meta = dict(material=meta)
             elif 515 <= item <= 518 or (item == 373 and meta in (8205, 8269)):
                 meta = dict(aquatic_item=meta)

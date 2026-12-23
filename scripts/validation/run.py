@@ -136,7 +136,8 @@ def validate_content(cases, items, recipes):
               or 182 <= item <= 201 or 203 <= item <= 208 or 214 <= item <= 217
               or item in (210, 211, 408, 452, 600, 601, 602)
               or 218 <= item <= 229 or 603 <= item <= 606
-              or 242 <= item <= 246 or item in (249, 250, 254) or 644 <= item <= 656 or item >= 4096
+              or 242 <= item <= 246 or item in (249, 250, 254, 386)
+              or 644 <= item <= 671 or 675 <= item <= 682 or item >= 4096
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
               or (item in (72, 85, 96, 107, 323, 324) and meta != 0)
@@ -437,14 +438,14 @@ def validate_samples(cases):
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
-        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585 656",
+        "food": "199 260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375 515 516 517 518 584 585 656 657 659 660 661",
         "meal_effect": "322 365 367 375",
         "starvation": "Peaceful Easy Normal Hard",
         "cancel_meal": "release slot inventory pause reload death stack",
         "wake": "use walk damage broken leave unsafe",
         "cooked": "Chicken Pig Cow Mooshroom Cod Salmon",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
-                      "Torch CopperTorch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire DragonEgg"),
+                      "Torch CopperTorch Ladder Pumpkin JackOLantern Melon Cobweb Cake CandleCake LitPinkCandleCake SnowLayer Fire DragonEgg"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",
         "support": "Stone Planks Glass Slab Leaves Fence Air",
         "mount": ("RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail "
@@ -647,6 +648,15 @@ def validate_signal_names(cases):
         expect(row, f"inverter/{key}", source=names[key])
 
 
+def validate_transmission(key, row):
+    # The redstone block is a power source even though it cannot relay power.
+    source = row["material"] == 4276
+    if source:
+        expect(row, f"transmission/{key}", name="RedstoneBlock", conducts=False)
+    if set(row["signals"].values()) != {15 if source or row["conducts"] else 0}:
+        raise ValueError(f"directional signal mismatch for {key}")
+
+
 def validate(cases):
     require("registry", cases["registry"].keys(), ["live"])
     validate_samples(cases)
@@ -665,8 +675,7 @@ def validate(cases):
     for key, state in cases["state"].items():
         row = cases["transmission"][key]
         require(f"transmission/{key}", row["signals"].keys(), ("north", "south", "east", "west"))
-        if set(row["signals"].values()) != {15 if row["conducts"] else 0}:
-            raise ValueError(f"directional signal mismatch for {key}")
+        validate_transmission(key, row)
         for group in ("harvest", "piston", "transmission"):
             if any(cases[group][key][k] != state[k] for k in ("name", "material")):
                 raise ValueError(f"{group}/{key} is for a different material")
@@ -679,7 +688,9 @@ def validate(cases):
     durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
     # The crop, hanging mounts, tripwire and powder snow have separate
     # portable items (carrot, hanging sign, hook, string and filled bucket).
-    materials = [180, 212, 213, 247, 248, 4178] + [int(row["id"]) for row in items if row["block_key"]]
+    indirect = [180, 212, 213, 247, 248, 4178, 4229, 4233, 4253, 4254, 4255,
+                4273, 4274, 4280, 4283, 4308]
+    materials = indirect + [int(row["id"]) for row in items if row["block_key"]]
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + materials)
     require("tools", cases["tools"].keys(), map(str, materials))

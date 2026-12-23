@@ -139,15 +139,18 @@ class TreeGrowth(TestCase):
 class DirectMeals(TestCase):
     def test_replay_keeps_tagged_stacks_distinct_from_ordinary_servings(self):
         servings = {"199:0": [2, None, 1], "335:0": [0, 325, 1], "585:0": [3, None, 1], "373:8205": [0, 374, 1],
-                    "373:4101": [0, 374, 1], "620:0": [6, 374, 1]}
+                    "373:4101": [0, 374, 1], "620:0": [6, 374, 1],
+                    "677:0": [0, None, 1], "682:0": [6, 281, 1]}
         saved = {"199:0": dict(id=199, meta=dict(material=0), count=1),
                  "335:0": dict(id=335, meta=0, count=1),
                  "620:0": dict(id=620, meta=dict(material=0), count=1),
+                 "677:0": dict(id=677, meta=dict(material=0), count=1),
+                 "682:0": dict(id=682, meta=dict(material=0), count=1),
                  "585:0": dict(id=585, meta=dict(elixir_item=0), count=1),
                  "373:8205": dict(id=373, meta=dict(aquatic_item=8205), count=1),
                  "373:4101": dict(id=373, meta=dict(elixir_item=4101), count=1)}
         cases = dict(state={}, body_path={}, serving_stack=saved,
-                     direct_meal={f"body/{k}/equipped": dict(completed=6, cancelled=6, servings=servings)
+                     direct_meal={f"body/{k}/equipped": dict(completed=8, cancelled=8, servings=servings)
                                   for k in ("Sheep", "Pig", "Wolf")},
                      food={"199": dict(food_gain=2, container=None), "585": dict(food_gain=3, container=None)},
                      bottle={"8205": {}},
@@ -155,14 +158,16 @@ class DirectMeals(TestCase):
         interactions.validate_direct_meals(cases)
         for key, bad in [("199:0", 0), ("620:0", 0), ("620:0", dict(material=1)),
                          ("199:0", dict(elixir_item=0)), ("585:0", 0),
+                         ("677:0", 0), ("682:0", dict(material=5)),
                          ("373:4101", dict(aquatic_item=4101)), ("373:8205", 8205)]:
             with patch.dict(saved[key], meta=bad), self.assertRaisesRegex(ValueError, "meta"):
                 interactions.validate_direct_meals(cases)
 
     def test_every_target_keeps_the_meal_separate_from_normal_use(self):
         servings = {"366:0": [6, None, 1], "282:0": [6, 281, 1],
-                    "335:0": [0, 325, 1], "373:0": [0, 374, 1], "620:0": [6, 374, 1]}
-        rows = {key: dict(completed=5, cancelled=5, servings=servings.copy())
+                    "335:0": [0, 325, 1], "373:0": [0, 374, 1], "620:0": [6, 374, 1],
+                    "677:0": [0, None, 1], "682:0": [6, 281, 1]}
+        rows = {key: dict(completed=7, cancelled=7, servings=servings.copy())
                 for key in ["state/23", "body/Wolf/adult", "body/Wolf/equipped",
                             "body/Pig/equipped", "body/Sheep/equipped"]}
         cases = dict(state={"23": {}}, body_path={"Wolf/adult": {}}, direct_meal=rows,
@@ -173,6 +178,7 @@ class DirectMeals(TestCase):
             with patch.dict(rows[key], cancelled=3), self.assertRaisesRegex(ValueError, "cancelled"):
                 interactions.validate_direct_meals(cases)
             for stack, result in [("366:0", [0, None, 1]), ("373:0", [0, None, 1]),
+                                  ("677:0", [0, 374, 1]), ("682:0", [6, None, 1]),
                                   ("620:0", [6, None, 1]), ("620:0", [0, 374, 1]),
                                   ("335:0", [0, 325, 2]), ("373:16384", [0, None, 1])]:
                 with patch.dict(rows[key]["servings"], {stack: result}), self.assertRaisesRegex(ValueError, stack):

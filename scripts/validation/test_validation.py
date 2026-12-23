@@ -77,6 +77,15 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "entity"):
             run.validate_species(cases, world)
 
+    def test_redstone_power_is_independent_of_conduction(self):
+        signals = dict.fromkeys(("north", "south", "east", "west"), 15)
+        row = dict(material=4276, name="RedstoneBlock", conducts=False, signals=signals)
+        run.validate_transmission("source", row)
+        for bad in [dict(conducts=True), dict(signals=signals | {"north": 0}),
+                    dict(name="Stone", material=1)]:
+            with self.assertRaises(ValueError):
+                run.validate_transmission("source", row | bad)
+
     def test_signal_key_and_state_name_match_observed_matrix(self):
         states = {"1": dict(name="A", material=1, base=True), "2": dict(name="B", material=2, base=True)}
         sample = dict(source=1, receiver=2, direction="west")

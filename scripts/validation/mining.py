@@ -201,7 +201,8 @@ def validate_state_times(cases):
                 raise ValueError(f"{ref} speed or harvest grade disagrees with ground timing")
             air = _ticks(*factors, penalty=5)
             both = _ticks(*factors, penalty=25)
-            wears = tool != "0" and (state["hardness"] > 0 or (tool == "359" and material != 51))
+            shearable = tool == "359" and material not in (51, 4233, 4328)
+            wears = tool != "0" and (state["hardness"] > 0 or shearable)
             expect(trial, ref, ground=dry, air=air, swim=air, both=both,
                    repeat=dry + (5 if dry > 1 else 0), wear=int(wears))
             for env in CONDITIONS:
