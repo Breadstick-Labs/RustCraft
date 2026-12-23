@@ -26,7 +26,7 @@ function field(parent, title, values, value) {
 
 function actorControls(parent, actor) {
   const choice = (label, values) => values && field(parent, label, values)
-  const young = actor.young && field(parent, 'Young')
+  const young = actor.young && field(parent, actor.young_name || 'Young')
   const appearance = choice('Appearance', actor.appearances && { '': 'Normal',
     ...Object.fromEntries(actor.appearances.map(s => [s, s])) })
   const motions = { '': actor.name === 'Dragon' ? 'Fly' : 'Turntable' }
@@ -54,6 +54,11 @@ function actorControls(parent, actor) {
   const base = pattern && field(parent, 'Base', actor.colors)
   const accent = pattern && field(parent, 'Accent', actor.colors, actor.colors[7])
   return () => {
+    if (actor.name === 'Frog') {
+      const gait = motion.options[1]
+      gait.value = young.checked ? 'swim' : 'walk'
+      gait.text = young.checked ? 'Swim' : 'Walk'
+    }
     const args = [motion.value, scenery.value].filter(Boolean)
     if (young?.checked) args.push('young')
     if (appearance?.value) args.push(...appearance.value.split(' '))
@@ -415,7 +420,8 @@ export function catalog(root, request, save) {
         const list = listing[filter.value] || [...listing.mobs, ...listing.projectiles]
         const normalize = s => s.toLowerCase().replaceAll(' ', '')
         const term = normalize(text)
-        matches = list.filter(a => normalize(a.key).includes(term) || normalize(a.title).includes(term))
+        matches = list.filter(a => normalize(a.key).includes(term) || normalize(a.title).includes(term) ||
+          normalize(a.young_name || '').includes(term))
       } else {
         if (text.startsWith('#')) filter.value = 'States'
         const found = await request({ filter: filter.value, query: text }, signal)
