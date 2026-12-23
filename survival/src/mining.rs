@@ -366,7 +366,7 @@ pub(crate) fn digging_with(
         222 => (60, Tool::None, 0, block),
         236 => (30, Tool::Axe, 0, 0),
         237 => (60, Tool::Axe, 0, block),
-        218..=221 | 224..=229 | 254 | 4163..=4170 => {
+        218..=221 | 224..=229 | 254 | 4163..=4170 | 4309..=4316 => {
             let c = material.copper()?;
             (
                 c.hardness,
@@ -444,7 +444,8 @@ pub(crate) fn digging_with(
                 .is_some_and(|(base, _)| base == Block::Deepslate)
             {
                 1 // Cobbled deepslate
-            } else if material.is_wall()
+            } else if material.copper_statue().is_some()
+                || material.is_wall()
                 || matches!(
                     block,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 206 | 212 | 213

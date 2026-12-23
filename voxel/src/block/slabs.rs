@@ -167,6 +167,7 @@ impl Block {
             || self.launch_id() == 4252
             || matches!(self.launch_id(), 4278 | 4281)
             || self.launch_id() == 4308
+            || self.copper_statue().is_some()
             || matches!(
                 self.launch_id(),
                 63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254 | 4275
@@ -178,6 +179,10 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if let Some(mut statue) = self.copper_statue() {
+            statue.wet = wet;
+            return statue.block().unwrap();
+        }
         if self.resin_faces() != 0 {
             return Self::resin_clump(self.resin_faces(), wet);
         }

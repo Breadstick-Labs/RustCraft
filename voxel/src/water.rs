@@ -28,6 +28,7 @@ impl Block {
             || self.wet_lantern()
             || self.wet_candle()
             || self.wet_campfire()
+            || matches!(self.copper_statue(), Some(s) if s.wet)
             || self.wet_lattice()
             || self.wet_board_or_chain()
             || self.wet_coral()

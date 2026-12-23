@@ -65,6 +65,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 25
             + 79
             + 148
+            + 256
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -281,6 +282,9 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                 if let Some(bulb) = b.copper_bulb() {
                     assert_eq!(shown == Block::Glowstone, bulb.lit);
                     assert_eq!(shown.emission() != 0, bulb.lit);
+                }
+                if b.copper_statue().is_some() {
+                    assert_eq!(shown, Block::chain(1, b.is_waterlogged()));
                 }
                 if b.is_copper_chain() {
                     assert_eq!(

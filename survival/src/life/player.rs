@@ -249,7 +249,7 @@ impl Life {
                         self.machines.garden_landing(self.time, at, material.sound);
                     }
                 } else if damage > 0
-                    || (!matches!(surface.launch_id(), 242..=246 | 249 | 254 | 4163..=4170)
+                    || (!matches!(surface.launch_id(), 242..=246 | 249 | 254 | 4163..=4170 | 4309..=4316)
                         && ResourceSound::of(surface).is_none())
                 {
                     self.machines.landing(self.time, at, surface);

@@ -2741,6 +2741,143 @@ with_boards! {{
         WetResinClump56, WetResinClump57, WetResinClump58, WetResinClump59,
         WetResinClump60, WetResinClump61, WetResinClump62, WetResinClump63
     ];
+    // Four portable poses, then the other three turns and all four wet turns.
+    CopperGolemStatue = 4309 => [SittingCopperGolemStatue, RunningCopperGolemStatue, StarCopperGolemStatue];
+    CopperGolemStatueEast = CopperGolemStatue => [
+        SittingCopperGolemStatueEast, RunningCopperGolemStatueEast,
+        StarCopperGolemStatueEast, CopperGolemStatueSouth,
+        SittingCopperGolemStatueSouth, RunningCopperGolemStatueSouth,
+        StarCopperGolemStatueSouth, CopperGolemStatueWest,
+        SittingCopperGolemStatueWest, RunningCopperGolemStatueWest,
+        StarCopperGolemStatueWest, WetCopperGolemStatue,
+        WetSittingCopperGolemStatue, WetRunningCopperGolemStatue,
+        WetStarCopperGolemStatue, WetCopperGolemStatueEast,
+        WetSittingCopperGolemStatueEast, WetRunningCopperGolemStatueEast,
+        WetStarCopperGolemStatueEast, WetCopperGolemStatueSouth,
+        WetSittingCopperGolemStatueSouth, WetRunningCopperGolemStatueSouth,
+        WetStarCopperGolemStatueSouth, WetCopperGolemStatueWest,
+        WetSittingCopperGolemStatueWest, WetRunningCopperGolemStatueWest,
+        WetStarCopperGolemStatueWest
+    ];
+    ExposedCopperGolemStatue = 4310 => [SittingExposedCopperGolemStatue, RunningExposedCopperGolemStatue, StarExposedCopperGolemStatue];
+    ExposedCopperGolemStatueEast = ExposedCopperGolemStatue => [
+        SittingExposedCopperGolemStatueEast, RunningExposedCopperGolemStatueEast,
+        StarExposedCopperGolemStatueEast, ExposedCopperGolemStatueSouth,
+        SittingExposedCopperGolemStatueSouth, RunningExposedCopperGolemStatueSouth,
+        StarExposedCopperGolemStatueSouth, ExposedCopperGolemStatueWest,
+        SittingExposedCopperGolemStatueWest, RunningExposedCopperGolemStatueWest,
+        StarExposedCopperGolemStatueWest, WetExposedCopperGolemStatue,
+        WetSittingExposedCopperGolemStatue, WetRunningExposedCopperGolemStatue,
+        WetStarExposedCopperGolemStatue, WetExposedCopperGolemStatueEast,
+        WetSittingExposedCopperGolemStatueEast, WetRunningExposedCopperGolemStatueEast,
+        WetStarExposedCopperGolemStatueEast, WetExposedCopperGolemStatueSouth,
+        WetSittingExposedCopperGolemStatueSouth, WetRunningExposedCopperGolemStatueSouth,
+        WetStarExposedCopperGolemStatueSouth, WetExposedCopperGolemStatueWest,
+        WetSittingExposedCopperGolemStatueWest, WetRunningExposedCopperGolemStatueWest,
+        WetStarExposedCopperGolemStatueWest
+    ];
+    WeatheredCopperGolemStatue = 4311 => [SittingWeatheredCopperGolemStatue, RunningWeatheredCopperGolemStatue, StarWeatheredCopperGolemStatue];
+    WeatheredCopperGolemStatueEast = WeatheredCopperGolemStatue => [
+        SittingWeatheredCopperGolemStatueEast, RunningWeatheredCopperGolemStatueEast,
+        StarWeatheredCopperGolemStatueEast, WeatheredCopperGolemStatueSouth,
+        SittingWeatheredCopperGolemStatueSouth, RunningWeatheredCopperGolemStatueSouth,
+        StarWeatheredCopperGolemStatueSouth, WeatheredCopperGolemStatueWest,
+        SittingWeatheredCopperGolemStatueWest, RunningWeatheredCopperGolemStatueWest,
+        StarWeatheredCopperGolemStatueWest, WetWeatheredCopperGolemStatue,
+        WetSittingWeatheredCopperGolemStatue, WetRunningWeatheredCopperGolemStatue,
+        WetStarWeatheredCopperGolemStatue, WetWeatheredCopperGolemStatueEast,
+        WetSittingWeatheredCopperGolemStatueEast, WetRunningWeatheredCopperGolemStatueEast,
+        WetStarWeatheredCopperGolemStatueEast, WetWeatheredCopperGolemStatueSouth,
+        WetSittingWeatheredCopperGolemStatueSouth, WetRunningWeatheredCopperGolemStatueSouth,
+        WetStarWeatheredCopperGolemStatueSouth, WetWeatheredCopperGolemStatueWest,
+        WetSittingWeatheredCopperGolemStatueWest, WetRunningWeatheredCopperGolemStatueWest,
+        WetStarWeatheredCopperGolemStatueWest
+    ];
+    OxidizedCopperGolemStatue = 4312 => [SittingOxidizedCopperGolemStatue, RunningOxidizedCopperGolemStatue, StarOxidizedCopperGolemStatue];
+    OxidizedCopperGolemStatueEast = OxidizedCopperGolemStatue => [
+        SittingOxidizedCopperGolemStatueEast, RunningOxidizedCopperGolemStatueEast,
+        StarOxidizedCopperGolemStatueEast, OxidizedCopperGolemStatueSouth,
+        SittingOxidizedCopperGolemStatueSouth, RunningOxidizedCopperGolemStatueSouth,
+        StarOxidizedCopperGolemStatueSouth, OxidizedCopperGolemStatueWest,
+        SittingOxidizedCopperGolemStatueWest, RunningOxidizedCopperGolemStatueWest,
+        StarOxidizedCopperGolemStatueWest, WetOxidizedCopperGolemStatue,
+        WetSittingOxidizedCopperGolemStatue, WetRunningOxidizedCopperGolemStatue,
+        WetStarOxidizedCopperGolemStatue, WetOxidizedCopperGolemStatueEast,
+        WetSittingOxidizedCopperGolemStatueEast, WetRunningOxidizedCopperGolemStatueEast,
+        WetStarOxidizedCopperGolemStatueEast, WetOxidizedCopperGolemStatueSouth,
+        WetSittingOxidizedCopperGolemStatueSouth, WetRunningOxidizedCopperGolemStatueSouth,
+        WetStarOxidizedCopperGolemStatueSouth, WetOxidizedCopperGolemStatueWest,
+        WetSittingOxidizedCopperGolemStatueWest, WetRunningOxidizedCopperGolemStatueWest,
+        WetStarOxidizedCopperGolemStatueWest
+    ];
+    WaxedCopperGolemStatue = 4313 => [SittingWaxedCopperGolemStatue, RunningWaxedCopperGolemStatue, StarWaxedCopperGolemStatue];
+    WaxedCopperGolemStatueEast = WaxedCopperGolemStatue => [
+        SittingWaxedCopperGolemStatueEast, RunningWaxedCopperGolemStatueEast,
+        StarWaxedCopperGolemStatueEast, WaxedCopperGolemStatueSouth,
+        SittingWaxedCopperGolemStatueSouth, RunningWaxedCopperGolemStatueSouth,
+        StarWaxedCopperGolemStatueSouth, WaxedCopperGolemStatueWest,
+        SittingWaxedCopperGolemStatueWest, RunningWaxedCopperGolemStatueWest,
+        StarWaxedCopperGolemStatueWest, WetWaxedCopperGolemStatue,
+        WetSittingWaxedCopperGolemStatue, WetRunningWaxedCopperGolemStatue,
+        WetStarWaxedCopperGolemStatue, WetWaxedCopperGolemStatueEast,
+        WetSittingWaxedCopperGolemStatueEast, WetRunningWaxedCopperGolemStatueEast,
+        WetStarWaxedCopperGolemStatueEast, WetWaxedCopperGolemStatueSouth,
+        WetSittingWaxedCopperGolemStatueSouth, WetRunningWaxedCopperGolemStatueSouth,
+        WetStarWaxedCopperGolemStatueSouth, WetWaxedCopperGolemStatueWest,
+        WetSittingWaxedCopperGolemStatueWest, WetRunningWaxedCopperGolemStatueWest,
+        WetStarWaxedCopperGolemStatueWest
+    ];
+    WaxedExposedCopperGolemStatue = 4314 => [SittingWaxedExposedCopperGolemStatue, RunningWaxedExposedCopperGolemStatue, StarWaxedExposedCopperGolemStatue];
+    WaxedExposedCopperGolemStatueEast = WaxedExposedCopperGolemStatue => [
+        SittingWaxedExposedCopperGolemStatueEast, RunningWaxedExposedCopperGolemStatueEast,
+        StarWaxedExposedCopperGolemStatueEast, WaxedExposedCopperGolemStatueSouth,
+        SittingWaxedExposedCopperGolemStatueSouth, RunningWaxedExposedCopperGolemStatueSouth,
+        StarWaxedExposedCopperGolemStatueSouth, WaxedExposedCopperGolemStatueWest,
+        SittingWaxedExposedCopperGolemStatueWest, RunningWaxedExposedCopperGolemStatueWest,
+        StarWaxedExposedCopperGolemStatueWest, WetWaxedExposedCopperGolemStatue,
+        WetSittingWaxedExposedCopperGolemStatue, WetRunningWaxedExposedCopperGolemStatue,
+        WetStarWaxedExposedCopperGolemStatue, WetWaxedExposedCopperGolemStatueEast,
+        WetSittingWaxedExposedCopperGolemStatueEast, WetRunningWaxedExposedCopperGolemStatueEast,
+        WetStarWaxedExposedCopperGolemStatueEast, WetWaxedExposedCopperGolemStatueSouth,
+        WetSittingWaxedExposedCopperGolemStatueSouth, WetRunningWaxedExposedCopperGolemStatueSouth,
+        WetStarWaxedExposedCopperGolemStatueSouth, WetWaxedExposedCopperGolemStatueWest,
+        WetSittingWaxedExposedCopperGolemStatueWest, WetRunningWaxedExposedCopperGolemStatueWest,
+        WetStarWaxedExposedCopperGolemStatueWest
+    ];
+    WaxedWeatheredCopperGolemStatue = 4315 => [SittingWaxedWeatheredCopperGolemStatue, RunningWaxedWeatheredCopperGolemStatue, StarWaxedWeatheredCopperGolemStatue];
+    WaxedWeatheredCopperGolemStatueEast = WaxedWeatheredCopperGolemStatue => [
+        SittingWaxedWeatheredCopperGolemStatueEast, RunningWaxedWeatheredCopperGolemStatueEast,
+        StarWaxedWeatheredCopperGolemStatueEast, WaxedWeatheredCopperGolemStatueSouth,
+        SittingWaxedWeatheredCopperGolemStatueSouth, RunningWaxedWeatheredCopperGolemStatueSouth,
+        StarWaxedWeatheredCopperGolemStatueSouth, WaxedWeatheredCopperGolemStatueWest,
+        SittingWaxedWeatheredCopperGolemStatueWest, RunningWaxedWeatheredCopperGolemStatueWest,
+        StarWaxedWeatheredCopperGolemStatueWest, WetWaxedWeatheredCopperGolemStatue,
+        WetSittingWaxedWeatheredCopperGolemStatue, WetRunningWaxedWeatheredCopperGolemStatue,
+        WetStarWaxedWeatheredCopperGolemStatue, WetWaxedWeatheredCopperGolemStatueEast,
+        WetSittingWaxedWeatheredCopperGolemStatueEast, WetRunningWaxedWeatheredCopperGolemStatueEast,
+        WetStarWaxedWeatheredCopperGolemStatueEast, WetWaxedWeatheredCopperGolemStatueSouth,
+        WetSittingWaxedWeatheredCopperGolemStatueSouth, WetRunningWaxedWeatheredCopperGolemStatueSouth,
+        WetStarWaxedWeatheredCopperGolemStatueSouth, WetWaxedWeatheredCopperGolemStatueWest,
+        WetSittingWaxedWeatheredCopperGolemStatueWest, WetRunningWaxedWeatheredCopperGolemStatueWest,
+        WetStarWaxedWeatheredCopperGolemStatueWest
+    ];
+    WaxedOxidizedCopperGolemStatue = 4316 => [SittingWaxedOxidizedCopperGolemStatue, RunningWaxedOxidizedCopperGolemStatue, StarWaxedOxidizedCopperGolemStatue];
+    WaxedOxidizedCopperGolemStatueEast = WaxedOxidizedCopperGolemStatue => [
+        SittingWaxedOxidizedCopperGolemStatueEast, RunningWaxedOxidizedCopperGolemStatueEast,
+        StarWaxedOxidizedCopperGolemStatueEast, WaxedOxidizedCopperGolemStatueSouth,
+        SittingWaxedOxidizedCopperGolemStatueSouth, RunningWaxedOxidizedCopperGolemStatueSouth,
+        StarWaxedOxidizedCopperGolemStatueSouth, WaxedOxidizedCopperGolemStatueWest,
+        SittingWaxedOxidizedCopperGolemStatueWest, RunningWaxedOxidizedCopperGolemStatueWest,
+        StarWaxedOxidizedCopperGolemStatueWest, WetWaxedOxidizedCopperGolemStatue,
+        WetSittingWaxedOxidizedCopperGolemStatue, WetRunningWaxedOxidizedCopperGolemStatue,
+        WetStarWaxedOxidizedCopperGolemStatue, WetWaxedOxidizedCopperGolemStatueEast,
+        WetSittingWaxedOxidizedCopperGolemStatueEast, WetRunningWaxedOxidizedCopperGolemStatueEast,
+        WetStarWaxedOxidizedCopperGolemStatueEast, WetWaxedOxidizedCopperGolemStatueSouth,
+        WetSittingWaxedOxidizedCopperGolemStatueSouth, WetRunningWaxedOxidizedCopperGolemStatueSouth,
+        WetStarWaxedOxidizedCopperGolemStatueSouth, WetWaxedOxidizedCopperGolemStatueWest,
+        WetSittingWaxedOxidizedCopperGolemStatueWest, WetRunningWaxedOxidizedCopperGolemStatueWest,
+        WetStarWaxedOxidizedCopperGolemStatueWest
+    ];
 }
 
 mod village;
@@ -2781,6 +2918,8 @@ mod quarry;
 pub mod signs;
 mod slabs;
 mod stairs;
+mod statue;
+pub use statue::CopperStatue;
 mod sulfur;
 mod switches;
 mod timber;
@@ -3166,6 +3305,9 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if let Some(statue) = self.copper_statue() {
+            return statue.pose;
+        }
         if self.is_chest() {
             return self.chest_finish();
         }

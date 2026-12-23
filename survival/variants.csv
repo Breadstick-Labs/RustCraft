@@ -1572,3 +1572,35 @@ slot,id,meta,key,variant_name
 1545,4305,0,closed_eyeblossom,
 1546,4306,0,open_eyeblossom,
 1547,4307,0,creaking_heart,
+1548,4309,0,copper_golem_statue,
+,4309,1,copper_golem_statue_sitting,Copper Golem Statue (Sitting)
+,4309,2,copper_golem_statue_running,Copper Golem Statue (Running)
+,4309,3,copper_golem_statue_star,Copper Golem Statue (Star)
+1549,4310,0,exposed_copper_golem_statue,
+,4310,1,exposed_copper_golem_statue_sitting,Exposed Copper Golem Statue (Sitting)
+,4310,2,exposed_copper_golem_statue_running,Exposed Copper Golem Statue (Running)
+,4310,3,exposed_copper_golem_statue_star,Exposed Copper Golem Statue (Star)
+1550,4311,0,weathered_copper_golem_statue,
+,4311,1,weathered_copper_golem_statue_sitting,Weathered Copper Golem Statue (Sitting)
+,4311,2,weathered_copper_golem_statue_running,Weathered Copper Golem Statue (Running)
+,4311,3,weathered_copper_golem_statue_star,Weathered Copper Golem Statue (Star)
+1551,4312,0,oxidized_copper_golem_statue,
+,4312,1,oxidized_copper_golem_statue_sitting,Oxidized Copper Golem Statue (Sitting)
+,4312,2,oxidized_copper_golem_statue_running,Oxidized Copper Golem Statue (Running)
+,4312,3,oxidized_copper_golem_statue_star,Oxidized Copper Golem Statue (Star)
+1552,4313,0,waxed_copper_golem_statue,
+,4313,1,waxed_copper_golem_statue_sitting,Waxed Copper Golem Statue (Sitting)
+,4313,2,waxed_copper_golem_statue_running,Waxed Copper Golem Statue (Running)
+,4313,3,waxed_copper_golem_statue_star,Waxed Copper Golem Statue (Star)
+1553,4314,0,waxed_exposed_copper_golem_statue,
+,4314,1,waxed_exposed_copper_golem_statue_sitting,Waxed Exposed Copper Golem Statue (Sitting)
+,4314,2,waxed_exposed_copper_golem_statue_running,Waxed Exposed Copper Golem Statue (Running)
+,4314,3,waxed_exposed_copper_golem_statue_star,Waxed Exposed Copper Golem Statue (Star)
+1554,4315,0,waxed_weathered_copper_golem_statue,
+,4315,1,waxed_weathered_copper_golem_statue_sitting,Waxed Weathered Copper Golem Statue (Sitting)
+,4315,2,waxed_weathered_copper_golem_statue_running,Waxed Weathered Copper Golem Statue (Running)
+,4315,3,waxed_weathered_copper_golem_statue_star,Waxed Weathered Copper Golem Statue (Star)
+1555,4316,0,waxed_oxidized_copper_golem_statue,
+,4316,1,waxed_oxidized_copper_golem_statue_sitting,Waxed Oxidized Copper Golem Statue (Sitting)
+,4316,2,waxed_oxidized_copper_golem_statue_running,Waxed Oxidized Copper Golem Statue (Running)
+,4316,3,waxed_oxidized_copper_golem_statue_star,Waxed Oxidized Copper Golem Statue (Star)

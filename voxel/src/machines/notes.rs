@@ -34,7 +34,7 @@ impl Instrument {
     }
 
     pub fn above(block: Block) -> Self {
-        if matches!(block.launch_id(), 221 | 226..=229 | 254 | 4163..=4170) {
+        if matches!(block.launch_id(), 221 | 226..=229 | 254 | 4163..=4170 | 4309..=4316) {
             return Self::Harp;
         }
         if let Some(copper) = block.copper() {

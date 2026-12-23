@@ -195,6 +195,7 @@ impl Machines {
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255)
             || b.is_aquatic_plant()
             || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
+            || b.copper_statue().is_some()
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5

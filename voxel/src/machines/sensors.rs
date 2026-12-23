@@ -134,6 +134,7 @@ impl Machines {
         }
         b.copper_bulb()
             .map(|bulb| bulb.comparator_output())
+            .or_else(|| b.copper_statue().map(|statue| statue.comparator_output()))
             .or_else(|| b.compost_level())
             .or_else(|| b.cauldron_level())
             .or_else(|| b.powder_level())

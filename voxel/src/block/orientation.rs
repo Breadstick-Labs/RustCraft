@@ -270,6 +270,11 @@ impl Block {
             }
             4296..=4298 => return self.with_workshop_pose(0, turn as u8 + 1),
             4299 => return self.with_workshop_pose(0, toward),
+            4309..=4316 => {
+                let mut statue = self.copper_statue().unwrap();
+                statue.turn = toward;
+                return statue.block().unwrap();
+            }
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(
@@ -562,6 +567,7 @@ impl Block {
         }
         match self.launch_id() {
             26 | 4173 => self.bed_offset() % 8 / 2,
+            4309..=4316 => usize::from(self.copper_statue().unwrap().turn),
             96 => self.hatch_slot() / 2 % 4,
             4275 => self.iron_slot() / 4 % 4,
             75 | 76 if !matches!(self, Self::RedstoneTorch | Self::UnlitRedstoneTorch) => {

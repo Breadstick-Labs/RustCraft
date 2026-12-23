@@ -1064,3 +1064,19 @@ SHF003,shapeless,,,282:0:1,Mushroom Stew,4304:0:1 + 4304:0:1 + 281:0:1,Shelf Mus
 PALE001,shapeless,,,351:8:1,Gray Dye,4305:0:1,Closed Eyeblossom
 PALE002,shapeless,,,351:14:1,Orange Dye,4306:0:1,Open Eyeblossom
 PALE003,shaped,1,3,4307:0:1,Creaking Heart,17:8:1 / 4218:0:1 / 17:8:1,Pale Oak Log / Block of Resin / Pale Oak Log
+STATUE00,shapeless,,,4313:0:1,Waxed Copper Golem Statue,4309:0:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE01,shapeless,,,4313:1:1,Waxed Copper Golem Statue,4309:1:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE02,shapeless,,,4313:2:1,Waxed Copper Golem Statue,4309:2:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE03,shapeless,,,4313:3:1,Waxed Copper Golem Statue,4309:3:1 + 603:0:1,Copper Golem Statue + Honeycomb
+STATUE10,shapeless,,,4314:0:1,Waxed Exposed Copper Golem Statue,4310:0:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE11,shapeless,,,4314:1:1,Waxed Exposed Copper Golem Statue,4310:1:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE12,shapeless,,,4314:2:1,Waxed Exposed Copper Golem Statue,4310:2:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE13,shapeless,,,4314:3:1,Waxed Exposed Copper Golem Statue,4310:3:1 + 603:0:1,Exposed Copper Golem Statue + Honeycomb
+STATUE20,shapeless,,,4315:0:1,Waxed Weathered Copper Golem Statue,4311:0:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE21,shapeless,,,4315:1:1,Waxed Weathered Copper Golem Statue,4311:1:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE22,shapeless,,,4315:2:1,Waxed Weathered Copper Golem Statue,4311:2:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE23,shapeless,,,4315:3:1,Waxed Weathered Copper Golem Statue,4311:3:1 + 603:0:1,Weathered Copper Golem Statue + Honeycomb
+STATUE30,shapeless,,,4316:0:1,Waxed Oxidized Copper Golem Statue,4312:0:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+STATUE31,shapeless,,,4316:1:1,Waxed Oxidized Copper Golem Statue,4312:1:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+STATUE32,shapeless,,,4316:2:1,Waxed Oxidized Copper Golem Statue,4312:2:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
+STATUE33,shapeless,,,4316:3:1,Waxed Oxidized Copper Golem Statue,4312:3:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb

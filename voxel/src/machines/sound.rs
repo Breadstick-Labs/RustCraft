@@ -292,7 +292,7 @@ impl Machines {
         let sound = match material.launch_id() {
             214 | 254 => DeviceSound::ChainFall,
             216 => DeviceSound::CoralFall(material.variant() < 5),
-            218..=221 | 224..=229 | 4163..=4170 => {
+            218..=221 | 224..=229 | 4163..=4170 | 4309..=4316 => {
                 DeviceSound::CopperFall(material.copper().unwrap().sound)
             }
             236 | 237 => DeviceSound::WoodFall(Sound::Wood),

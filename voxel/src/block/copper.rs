@@ -122,7 +122,7 @@ impl Block {
                 4163..=4170 => (300, 2, tint, CopperSound::Bulb),
                 254 => (500, 1, 0, CopperSound::Chain),
                 226 => (500, 1, 0, CopperSound::Copper),
-                228 => (300, 0, tint, CopperSound::Copper),
+                228 | 4309..=4316 => (300, 0, tint, CopperSound::Copper),
                 227 => (300, 2, tint, CopperSound::Grate),
                 _ => (300, 2, tint, CopperSound::Copper),
             };
@@ -174,6 +174,7 @@ impl Block {
             254 => self.chain_finish(),
             4163..=4170 => self.copper_bulb().unwrap().finish,
             228 | 229 => self.copper_fixture().unwrap().finish,
+            id @ 4309..=4316 => (id - 4309) as u8,
             id @ 4179..=4186 => (id - 4179) as u8,
             _ => return None,
         };
@@ -187,6 +188,10 @@ impl Block {
             return None;
         }
         let index = finish.stage + 4 * u8::from(finish.waxed);
+        if let Some(mut statue) = self.copper_statue() {
+            statue.finish = index;
+            return statue.block();
+        }
         if let Some(mut bulb) = self.copper_bulb() {
             bulb.finish = index;
             return bulb.block();

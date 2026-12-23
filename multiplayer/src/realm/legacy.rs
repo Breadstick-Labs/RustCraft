@@ -131,6 +131,11 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4296..=4298 => return Some(Block::IronBlock),
             4299 => return Some(Block::Stone),
             4300 => return Some(Block::CraftingTable),
+            // A vertical chain preserves the narrow silhouette and any source.
+            4309..=4316 if items.supports_inscriptions() => {
+                return Some(Block::chain(1, block.is_waterlogged()));
+            }
+            4309..=4316 => return Some(Block::Stone),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1178,7 +1183,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1547) {
+    for i in (1292..=1321).chain(1430..=1555) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {

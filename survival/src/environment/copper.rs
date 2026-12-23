@@ -164,6 +164,21 @@ mod tests {
     use rustcraft_voxel::{ChunkPos, climate::Biome};
 
     #[test]
+    fn copper_statue_recoat_does_not_restore_a_removed_or_reposed_statue() {
+        let mut world = World::new(57);
+        let mut env = Environment::default();
+        let old = Block::CopperGolemStatue;
+        let next = Block::ExposedCopperGolemStatue;
+        for replacement in [Block::Air, Block::SittingCopperGolemStatue, Block::Stone] {
+            world.set(15, 114, -1, old);
+            world.set(15, 114, -1, replacement);
+            assert!(!env.recoat(&mut world, 4502, [15, 114, -1], old, next));
+            assert_eq!(world.get(15, 114, -1), replacement);
+            assert!(env.take_changes().is_empty());
+        }
+    }
+
+    #[test]
     fn copper_weather_and_strikes_recoat_an_intact_pair_from_either_half() {
         let mut w = World::new(752);
         let mut env = Environment::default();

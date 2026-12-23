@@ -413,3 +413,11 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4305,Closed Eyeblossom,closed_eyeblossom,closed_eyeblossom,64,0,0
 4306,Open Eyeblossom,open_eyeblossom,open_eyeblossom,64,0,0
 4307,Creaking Heart,creaking_heart,creaking_heart,64,0,0
+4309,Copper Golem Statue,copper_golem_statue,copper_golem_statue,64,0,0
+4310,Exposed Copper Golem Statue,exposed_copper_golem_statue,exposed_copper_golem_statue,64,0,0
+4311,Weathered Copper Golem Statue,weathered_copper_golem_statue,weathered_copper_golem_statue,64,0,0
+4312,Oxidized Copper Golem Statue,oxidized_copper_golem_statue,oxidized_copper_golem_statue,64,0,0
+4313,Waxed Copper Golem Statue,waxed_copper_golem_statue,waxed_copper_golem_statue,64,0,0
+4314,Waxed Exposed Copper Golem Statue,waxed_exposed_copper_golem_statue,waxed_exposed_copper_golem_statue,64,0,0
+4315,Waxed Weathered Copper Golem Statue,waxed_weathered_copper_golem_statue,waxed_weathered_copper_golem_statue,64,0,0
+4316,Waxed Oxidized Copper Golem Statue,waxed_oxidized_copper_golem_statue,waxed_oxidized_copper_golem_statue,64,0,0

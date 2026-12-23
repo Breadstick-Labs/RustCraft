@@ -4,6 +4,7 @@ use crate::Block;
 use glam::Vec3;
 mod garden;
 mod signs;
+mod statue;
 mod walls;
 pub use walls::{WallForm, WallGrowth, wall_stack};
 
@@ -134,7 +135,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
             || (neighbor.is_solid()
                 && !matches!(
                     neighbor.launch_id(),
-                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173 | 4235 | 4237..=4239
+                    85 | 107 | 113 | 203 | 213 | 214 | 249 | 254 | 4173 | 4235 | 4237..=4239 | 4309..=4316
                 ))
     } else {
         let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
@@ -553,6 +554,9 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             _ => shape.add([2, 0, 2], [14, 4, 14]),
         }
         return shape;
+    }
+    if let Some(pose) = block.copper_statue() {
+        return statue::statue(pose);
     }
     if let Some(banner) = block.banner() {
         // The fabric may overlap the next cell, but only the anchored

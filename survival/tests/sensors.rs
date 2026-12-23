@@ -86,6 +86,36 @@ fn a_static_redstone_block_overrides_the_comparator_from_either_side() {
     }
 }
 #[test]
+fn a_statue_reports_its_pose_across_finishes_and_water() {
+    let (mut w, mut m) = (World::new(11), Machines::default());
+    put(&mut w, &mut m, P, Block::Comparator);
+    let mut now = 0;
+    for finish in 0..8 {
+        for wet in [false, true] {
+            for turn in 0..4 {
+                for (pose, expected) in [(0, 1), (1, 2), (2, 3), (3, 4)] {
+                    let block = rustcraft_voxel::CopperStatue {
+                        finish,
+                        pose,
+                        turn,
+                        wet,
+                    }
+                    .block()
+                    .unwrap();
+                    put(&mut w, &mut m, [-1, 115, 0], block);
+                    tick(&mut w, &mut m, now, now + 3);
+                    assert_eq!(m.signal(P), expected, "{block:?}");
+                    now += 4;
+                }
+            }
+        }
+    }
+    put(&mut w, &mut m, [-1, 115, 0], Block::Air);
+    tick(&mut w, &mut m, now, now + 3);
+    assert_eq!(m.signal(P), 0);
+}
+
+#[test]
 fn comparator_uses_maximum_of_either_side_and_two_tick_delay() {
     let (mut w, mut m) = (World::new(11), Machines::default());
     let rear = [-1, 115, 0];
