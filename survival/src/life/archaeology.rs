@@ -52,17 +52,25 @@ impl Excavation {
 /// One stable roll per generated block. The display and payout use the same
 /// stack, regardless of who resumes the dig or when its clock resets.
 pub fn brush_loot(seed: u64, [x, y, z]: Cell, block: Block) -> Option<Stack> {
-    if !block.is_well_sand() && !block.is_warm_ruin_sand() {
+    if !block.is_well_sand() && !block.is_warm_ruin_sand() && !block.is_cold_ruin_gravel() {
         return None;
     }
     let roll = mix(seed ^ (x as u64).rotate_left(21) ^ (y as u64).rotate_left(42) ^ z as u64);
-    if block.is_warm_ruin_sand() {
+    if block.is_warm_ruin_sand() || block.is_cold_ruin_gravel() {
         // Fifteen tickets, one item. Coal through gold nuggets have two each.
         const WARM_RUIN: [u16; 15] = [
             263, 263, 388, 388, 296, 296, 290, 290, 371, 371, 693, 694, 4375, 695, 258,
         ];
-        let ticket = (roll % WARM_RUIN.len() as u64) as usize;
-        return Some(Stack::one(WARM_RUIN[ticket]));
+        const COLD_RUIN: [u16; 15] = [
+            263, 263, 388, 388, 296, 296, 290, 290, 371, 371, 696, 697, 698, 699, 258,
+        ];
+        let tickets = if block.is_cold_ruin_gravel() {
+            &COLD_RUIN
+        } else {
+            &WARM_RUIN
+        };
+        let ticket = (roll % tickets.len() as u64) as usize;
+        return Some(Stack::one(tickets[ticket]));
     }
     let id = [680, 680, 681, 681, 336, 388, 280, 682][(roll & 7) as usize];
     let mut stack = Stack::one(id);

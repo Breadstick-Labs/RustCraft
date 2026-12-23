@@ -6,11 +6,12 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, Block::*, World};
 
-const BRUSHABLE: [Block; 4] = [
+const BRUSHABLE: [Block; 5] = [
     SuspiciousSand,
     SuspiciousGravel,
     DesertWellSand,
     WarmRuinSand,
+    ColdRuinGravel,
 ];
 const CELL: [i32; 3] = [15, 116, 0];
 const AIM: Aim = Aim {
@@ -106,6 +107,10 @@ fn brush_recipe_and_portability() {
     assert_eq!(WarmRuinSand.state_id(), 11658);
     assert_eq!(WarmRuinSand3West.state_id(), 11676);
     assert_eq!(WarmRuinSand.launch_id(), 4335);
+    assert_eq!(CakeSix.state_id(), 11677);
+    assert_eq!(ColdRuinGravel.state_id(), 11678);
+    assert_eq!(ColdRuinGravel3West.state_id(), 11696);
+    assert_eq!(ColdRuinGravel.launch_id(), 4336);
     assert_eq!(WarmRuinSand.with_dust(4, [0, 1, 0]), None);
     assert_eq!(WarmRuinSand.with_dust(1, [1, 1, 0]), None);
     let mut poses = 0;
@@ -117,6 +122,7 @@ fn brush_recipe_and_portability() {
         let placed = placement::block(item).unwrap();
         assert!(!placed.is_well_sand());
         assert!(!placed.is_warm_ruin_sand());
+        assert!(!placed.is_cold_ruin_gravel());
         assert_eq!(placed.dusted(), Some(0));
         assert_eq!(brush_loot(43, CELL, placed), None);
         assert_eq!(
@@ -126,16 +132,20 @@ fn brush_recipe_and_portability() {
         assert_eq!(harvest(item.id, 277, false, true).unwrap().drop, None);
         assert!(!Stack { meta: 1, ..item }.valid());
     }
-    assert_eq!(poses, 46);
+    assert_eq!(poses, 65);
 }
 
 #[test]
-fn warm_ruin_sherds_append_guarded_stacks_to_creative() {
+fn ocean_ruin_sherds_append_guarded_stacks_to_creative() {
     assert_eq!(creative::key(1639), Some("ominous_banner"));
     for (slot, id, key) in [
         (1640, 693, "angler_pottery_sherd"),
         (1641, 694, "shelter_pottery_sherd"),
         (1642, 695, "snort_pottery_sherd"),
+        (1643, 696, "blade_pottery_sherd"),
+        (1644, 697, "explorer_pottery_sherd"),
+        (1645, 698, "mourner_pottery_sherd"),
+        (1646, 699, "plenty_pottery_sherd"),
     ] {
         let stack = Stack {
             count: 64,
@@ -160,20 +170,35 @@ fn warm_ruin_sherds_append_guarded_stacks_to_creative() {
 }
 
 #[test]
-fn warm_ruin_tickets_keep_their_prize_across_every_pose() {
+fn ocean_ruin_tickets_keep_their_prize_across_every_pose() {
     // One seed for each consecutive residue of the cell roll modulo 15.
     let seeds = [6, 4, 2, 16, 10, 48, 13, 18, 17, 0, 1, 20, 9, 21, 36];
     let tickets = [
         263, 263, 388, 388, 296, 296, 290, 290, 371, 371, 693, 694, 4375, 695, 258,
     ];
-    for (seed, id) in seeds.into_iter().zip(tickets) {
+    let cold = [
+        263, 263, 388, 388, 296, 296, 290, 290, 371, 371, 696, 697, 698, 699, 258,
+    ];
+    for ((seed, id), cold_id) in seeds.into_iter().zip(tickets).zip(cold) {
         let expected = Stack::one(id);
         assert!(expected.valid());
         for &block in &Block::ALL[WarmRuinSand as usize..=WarmRuinSand3West as usize] {
             assert!(block.is_warm_ruin_sand() && !block.is_well_sand());
             assert_eq!(brush_loot(seed, CELL, block), Some(expected));
         }
-        for blank in [SuspiciousSand, SuspiciousSand2, SuspiciousGravel3, Sand] {
+        let cold_expected = Stack::one(cold_id);
+        assert!(cold_expected.valid());
+        for &block in &Block::ALL[ColdRuinGravel as usize..=ColdRuinGravel3West as usize] {
+            assert!(block.is_cold_ruin_gravel() && !block.is_warm_ruin_sand());
+            assert_eq!(brush_loot(seed, CELL, block), Some(cold_expected));
+        }
+        for blank in [
+            SuspiciousSand,
+            SuspiciousSand2,
+            SuspiciousGravel3,
+            Sand,
+            Gravel,
+        ] {
             assert_eq!(brush_loot(seed, CELL, blank), None);
         }
     }
@@ -184,6 +209,7 @@ fn warm_ruin_tickets_keep_their_prize_across_every_pose() {
 fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
     shared_dig(43, DesertWellSand, Stack::one(388));
     shared_dig(9, WarmRuinSand, Stack::one(4375));
+    shared_dig(9, ColdRuinGravel, Stack::one(698));
 }
 
 fn shared_dig(seed: u64, source: Block, prize: Stack) {
@@ -231,7 +257,7 @@ fn shared_dig(seed: u64, source: Block, prize: Stack) {
             assert_eq!(other.pack.items.belt[0], Some(Stack::one(679)));
         }
     }
-    assert_eq!(w.get(15, 116, 0), Sand);
+    assert_eq!(w.get(15, 116, 0), source.brush_host().unwrap());
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(679)));
     assert_eq!(other.pack.items.belt[0].unwrap().damage(), 1);
     reload(&mut w, &mut life);
@@ -408,28 +434,35 @@ fn invalid_repeat_out_of_reach_last_use_and_support_removal() {
 }
 
 #[test]
-fn warm_ruin_brushing_reveals_the_saved_item_only_once() {
+fn ocean_ruin_brushing_reveals_the_saved_item_only_once() {
     use rustcraft_voxel::{
         ChunkPos, Generator,
         player::Player,
         structures::{Kind, sites_in},
     };
     let seed = 3905553;
-    // Three reachable top faces, including an egg at a second accepted ruin.
-    for (cell @ [x, y, z], reward) in [
-        ([997, 54, 1629], 693),
-        ([1000, 55, 1617], 695),
-        ([-1134, 55, -3494], 4375),
+    // Reachable top faces in both temperatures, including a second warm site.
+    for (cell @ [x, y, z], reward, source) in [
+        ([997, 54, 1629], 693, WarmRuinSand),
+        ([1000, 55, 1617], 695, WarmRuinSand),
+        ([-1134, 55, -3494], 4375, WarmRuinSand),
+        ([-901, 52, 1374], 696, ColdRuinGravel),
+        ([-905, 52, 1362], 263, ColdRuinGravel),
     ] {
+        let (kind, host, blank) = if source == ColdRuinGravel {
+            (Kind::ColdOceanRuins, Gravel, SuspiciousGravel)
+        } else {
+            (Kind::WarmOceanRuins, Sand, SuspiciousSand)
+        };
         let mut w = World::with_generator(seed, Generator::Trials);
         let mut legacy = World::with_generator(seed, Generator::CopperVeins);
         assert!(
             sites_in(w.generator(), seed, ChunkPos::at(x, z))
                 .iter()
-                .any(|s| s.kind == Kind::WarmOceanRuins)
+                .any(|s| s.kind == kind)
         );
-        assert_eq!(w.block_state(cell), WarmRuinSand);
-        assert_eq!(legacy.block_state(cell), Sand);
+        assert_eq!(w.block_state(cell), source);
+        assert_eq!(legacy.block_state(cell), host);
         assert!(w.get(x, y + 1, z).is_water() && w.get(x, y + 2, z).is_water());
         let mut life = Life::default();
         life.rules.spawn_animals = false;
@@ -464,11 +497,11 @@ fn warm_ruin_brushing_reveals_the_saved_item_only_once() {
             life.act(&mut w, &mut actor, aim, false, Some(action));
             if ticks == 47 {
                 reload(&mut w, &mut life);
-                assert_eq!(w.block_state(cell), WarmRuinSand2Up);
+                assert_eq!(w.block_state(cell), source.with_dust(2, [0, 1, 0]).unwrap());
                 assert!(drops(&life).is_empty());
             }
         }
-        assert_eq!(w.block_state(cell), Sand);
+        assert_eq!(w.block_state(cell), host);
         assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
         assert_eq!(
             drops(&life),
@@ -477,10 +510,10 @@ fn warm_ruin_brushing_reveals_the_saved_item_only_once() {
                 Stack::one(reward)
             )]
         );
-        let placed = placement::block(placement::pick(WarmRuinSand).unwrap()).unwrap();
+        let placed = placement::block(placement::pick(source).unwrap()).unwrap();
         assert!(life.change(&mut w, cell, placed));
         reload(&mut w, &mut life);
-        assert_eq!(w.block_state(cell), SuspiciousSand);
+        assert_eq!(w.block_state(cell), blank);
         assert_eq!(brush_loot(seed, cell, w.block_state(cell)), None);
         assert_eq!(drops(&life).len(), 1);
     }
