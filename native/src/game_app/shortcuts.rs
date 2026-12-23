@@ -1,32 +1,44 @@
 //! Window shortcuts and brief messages shown over the current screen.
-use super::{Desktop, Menu, input::just_pressed};
-use eframe::egui::{self, Color32, Key};
+use super::{Desktop, Menu, gamepad, input::Actions};
+use crate::preferences::Binding;
+use eframe::egui::{self, Color32};
 use rustcraft_survival::progress::Mode;
 #[cfg(not(target_arch = "wasm32"))]
 use web_time::{Instant, SystemTime};
 
 impl Desktop {
-    pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| just_pressed(i, Key::F1)) {
+    pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context, actions: &Actions) {
+        if actions.pressed(Binding::Hud) {
             self.hide_hud = !self.hide_hud;
         }
-        if ctx.input(|i| just_pressed(i, Key::F3)) {
+        if actions.pressed(Binding::Debug) {
             self.debug_overlay = !self.debug_overlay;
         }
-        if ctx.input(|i| just_pressed(i, Key::F5)) {
+        if actions.pressed(Binding::Perspective) || self.input.pad.hit(gamepad::UP) {
             self.view_mode = self.view_mode.next();
         }
+        if actions.pressed(Binding::Fullscreen) {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+            }
+            #[cfg(target_arch = "wasm32")]
+            crate::web::fullscreen();
+        }
+        if actions.pressed(Binding::Screenshot) {
+            #[cfg(target_arch = "wasm32")]
+            crate::web::screenshot();
+            #[cfg(not(target_arch = "wasm32"))]
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+                "player-screenshot",
+            )));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
     }
 
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {
-        if self.benchmark.is_none() && ctx.input(|i| i.key_pressed(Key::F11)) {
-            let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
-        }
-        #[cfg(target_arch = "wasm32")]
-        if ctx.input(|i| i.key_pressed(Key::F2)) {
-            crate::web::screenshot();
-        }
         #[cfg(not(target_arch = "wasm32"))]
         self.screenshots(ctx);
         if self.menu == Menu::Play
@@ -70,11 +82,6 @@ impl Desktop {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn screenshots(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.key_pressed(Key::F2)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
-                "player-screenshot",
-            )));
-        }
         for image in ctx.input(|i| {
             i.events
                 .iter()

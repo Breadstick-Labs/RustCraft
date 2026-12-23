@@ -537,7 +537,7 @@ pub(super) fn panel(
                         let help = if ui.available_width() < 355. {
                             "Right-drag to spread • Shift-click to move"
                         } else {
-                            "Right-drag to spread • Shift-click to move • 1–9 to swap"
+                            "Right-drag to spread • Shift-click to move • Hotbar keys to swap"
                         };
                         ui.colored_label(
                             crate::game_app::HINT,

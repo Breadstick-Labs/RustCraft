@@ -1,4 +1,5 @@
-use super::{Desktop, input};
+use super::{Desktop, gamepad, input};
+use crate::preferences::Binding;
 use eframe::egui::{self, Color32, Key};
 use std::collections::VecDeque;
 use web_time::Instant;
@@ -82,24 +83,27 @@ impl Desktop {
         !self.online.playing && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
     }
 
-    pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn chat_controls(&mut self, ctx: &egui::Context, actions: &input::Actions) -> bool {
         let was_open = self.chat.open;
         if !was_open
             && !input::locked(&self.explorer)
-            && ctx.input(|i| {
-                i.focused && (input::just_pressed(i, Key::T) || input::just_pressed(i, Key::Slash))
-            })
+            && (actions.pressed(Binding::Chat)
+                || actions.pressed(Binding::Command)
+                || self.input.pad.hit(gamepad::RIGHT))
         {
             // Chat stops sampling key and pointer releases. Cancel on the host
             // even if the reply acknowledging a meal hasn't arrived yet.
             self.input.cancel_use();
             self.chat.open = true;
-            if self.chat.draft.is_empty() && ctx.input(|i| i.key_pressed(Key::Slash)) {
+            if self.chat.draft.is_empty() && actions.pressed(Binding::Command) {
                 self.chat.draft.push('/');
             }
             ctx.input_mut(|i| {
                 i.events.retain(|event| {
-                    !matches!(event, egui::Event::Text(s) if s.eq_ignore_ascii_case("t") || s == "/")
+                    !matches!(
+                        event,
+                        egui::Event::Text(_) | egui::Event::Key { pressed: true, .. }
+                    )
                 });
             });
             self.capture(ctx, false);

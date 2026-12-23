@@ -223,6 +223,40 @@ test('offline browser travels from a native portal checkpoint and restores both 
   }
 })
 
+test('legacy browser inventory key takes priority and survives reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'rustcraft/preferences'
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ bindings: ['W', 'S', 'A', 'D', 'Space', 'V'] }))
+    }
+  })
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 493)
+  await screen(page, 'solo')
+  for (let run = 0; run < 2; run++) {
+    if (run) await reopenWorld(page)
+    const shortcuts = await page.locator('#world').evaluate(canvas =>
+      ['F1', 'F2', 'F3', 'F5', 'F11', 'KeyO', 'KeyP', 'KeyS', 'KeyR'].filter(code =>
+        !canvas.dispatchEvent(new KeyboardEvent('keydown', {
+          bubbles: true, cancelable: true, code,
+          key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code,
+          ctrlKey: code.startsWith('Key'),
+        }))))
+    expect(shortcuts).toEqual([])
+    await page.keyboard.press('e')
+    await frames(page, 6)
+    await screen(page, 'solo')
+    await page.keyboard.press('v')
+    await screen(page, 'inventory')
+    await page.keyboard.press('v')
+    await screen(page, 'solo')
+    await saveAndLeave(page)
+  }
+})
+
 test('Shift and movement held across inventory and pause need a fresh press', async ({ page }) => {
   // Hover in Creative so a leaked Shift press causes a measurable descent,
   // with no gravity, terrain or walking momentum to mask the result.
@@ -718,6 +752,10 @@ test('gamepad changes and saves look speed using menu focus and tabs', async ({ 
   await press(1)
   const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
   expect(prefs.controller.sensitivity).toBeGreaterThan(1)
+  expect(prefs.bindings).toMatchObject({
+    perspective: 'V', debug: 'G', hud: 'H', screenshot: 'P', fullscreen: 'M',
+    sprint: 'R', sneak: 'Left Shift', use: 'Right-click',
+  })
 })
 
 test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
@@ -2193,7 +2231,7 @@ test('horse gear, seat and steering survive an IndexedDB restart', async ({ page
   expect(before.explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
 
   await reopenWorld(page)
-  await page.keyboard.press('F5')
+  await page.keyboard.press('v')
   await page.keyboard.down('w')
   await frames(page, 10)
   await page.keyboard.up('w')

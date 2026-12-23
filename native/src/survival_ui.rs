@@ -63,6 +63,12 @@ fn number(button: &egui::Response) -> Option<u8> {
     if !button.hovered() || button.ctx.wants_keyboard_input() {
         return None;
     }
+    if let Some(slot) = button
+        .ctx
+        .data(|d| d.get_temp::<Option<u8>>(egui::Id::new("inventory_slot")))
+    {
+        return slot;
+    }
     button.ctx.input(|i| {
         [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9]
             .into_iter()
@@ -581,7 +587,7 @@ impl Palette {
                         ui.label("Click or drag to the hotbar • 1–9 for a stack");
                     } else {
                         ui.label(format!(
-                            "Drag to the hotbar • 1–9 to assign • Shift-click for slot {}",
+                            "Drag to the hotbar • Hotbar keys to assign • Shift-click for slot {}",
                             active + 1
                         ));
                     }

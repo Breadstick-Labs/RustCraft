@@ -654,6 +654,17 @@ fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
 impl Explorer {
+    /// Raycasts use the seated eye while collision and saves keep the seat
+    /// anchor. The hull origin is 0.45 below that anchor.
+    pub fn aiming_player(&self, player: &Player) -> Player {
+        let mut view = *player;
+        if matches!(self.mount, Some(Ride::Craft(_))) {
+            view.sneaking = false;
+            view.feet[1] -= 1.62 - (1.285 - 0.45);
+        }
+        view
+    }
+
     /// Only for the owning player's snapshot.
     pub fn ender_slots(&self) -> &[Option<Stack>; 27] {
         &self.ender

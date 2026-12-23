@@ -93,6 +93,12 @@ export function gamepad_mode(active, connected, overlay) {
 }
 
 const captureHint = hint.textContent
+let lookHint = 'arrow keys'
+let useButton = 2
+export function control_hints(look, button) {
+  lookHint = look
+  useButton = button
+}
 const delta = [0, 0]
 function unavailable() {
   if (!mouseMode() || !requested || document.pointerLockElement === canvas) return
@@ -100,7 +106,7 @@ function unavailable() {
   // canvas click before falling back on browsers that decline pointer lock.
   if (clicked || !canvas.requestPointerLock) {
     fallback = true
-    hint.textContent = 'Look with arrow keys or Alt + mouse · Esc to pause'
+    hint.textContent = `Look with ${lookHint} or Alt + mouse · Esc to pause`
   }
   hint.hidden = false
 }
@@ -123,7 +129,14 @@ export function capture(on, automatic = true) {
   if ((!on || !mouseMode()) && document.pointerLockElement === canvas) document.exitPointerLock()
   if (automatic && on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
 }
-export function unlocked_look() { return fallback }
+export function fullscreen() {
+  try {
+    const change = document.fullscreenElement
+      ? document.exitFullscreen?.()
+      : document.documentElement.requestFullscreen?.()
+    change?.catch(() => {})
+  } catch { /* Unsupported or denied by the browser. */ }
+}
 // A background tab can stop drawing before the first focus-loss frame.
 // Latch the transition until the local driver can freeze and checkpoint.
 let suspended = false
@@ -268,15 +281,19 @@ export async function prepare() {
       clicked = true
       // A primary click grabs the mouse without digging. Preserve the first
       // Use press even when capture is delayed or the browser declines it.
-      if (event.button !== 2) event.stopImmediatePropagation()
+      if (event.button !== useButton) event.stopImmediatePropagation()
       lock()
     }
     return requested
   })
   window.addEventListener('keydown', event => {
     unlock()
-    if (['F1', 'F2', 'F3', 'F5'].includes(event.key)) event.preventDefault()
-  })
+    // eframe reserves these chords for app menus. Keep the browser's Open,
+    // Print and Save commands available while playing and while typing.
+    if ((event.ctrlKey || event.metaKey) && ['KeyO', 'KeyP', 'KeyS'].includes(event.code)) {
+      event.stopPropagation()
+    }
+  }, true)
   window.addEventListener('beforeunload', event => {
     if (pending || unsavedCheckpoint || error) {
       event.preventDefault()

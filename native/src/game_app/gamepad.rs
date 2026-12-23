@@ -25,10 +25,10 @@ const VIEW: u16 = 1 << 8;
 const MENU: u16 = 1 << 9;
 const LS: u16 = 1 << 10;
 const RS: u16 = 1 << 11;
-const UP: u16 = 1 << 12;
+pub const UP: u16 = 1 << 12;
 const DOWN: u16 = 1 << 13;
 pub const LEFT: u16 = 1 << 14;
-const RIGHT: u16 = 1 << 15;
+pub const RIGHT: u16 = 1 << 15;
 
 #[derive(Default, Copy, Clone)]
 struct Sample {
@@ -270,15 +270,12 @@ impl Desktop {
             if pad.hit(MENU) {
                 tap(raw, Key::Escape, false);
             } else if pad.hit(RIGHT) {
-                tap(raw, Key::T, false);
+                self.input.pad = pad;
             } else if pad.hit(X | Y) && !self.input.opening_inventory() {
                 self.input
                     .inventory_action(rustcraft_survival::life::Command::Inventory);
                 self.palette.crafting_requested = pad.hit(X);
             } else if !self.input.opening_inventory() {
-                if pad.hit(UP) {
-                    tap(raw, Key::F5, false);
-                }
                 self.input.pad = pad;
             }
         } else if self.menu != Menu::Loading {

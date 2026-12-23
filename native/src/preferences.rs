@@ -1,4 +1,7 @@
+mod controls;
 use crate::textures::Look;
+use controls::Bindings;
+pub(crate) use controls::{Binding, Button};
 use eframe::egui::{self, Key};
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,55 +50,15 @@ pub struct Preferences {
     #[serde(skip)]
     #[cfg(not(target_arch = "wasm32"))]
     pack_notice: String,
-    bindings: [String; 6],
+    bindings: Bindings,
+    #[serde(skip)]
+    filter: String,
+    #[serde(skip)]
+    notice: String,
     #[serde(skip)]
     waiting: Option<Binding>,
     #[serde(skip)]
     section: Section,
-}
-
-// The positions in preferences.json are part of the on-disk format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Binding {
-    Forward,
-    Back,
-    Left,
-    Right,
-    Jump,
-    Inventory,
-}
-
-impl Binding {
-    const ALL: [Self; 6] = [
-        Self::Forward,
-        Self::Back,
-        Self::Left,
-        Self::Right,
-        Self::Jump,
-        Self::Inventory,
-    ];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Forward => "Forward",
-            Self::Back => "Back",
-            Self::Left => "Left",
-            Self::Right => "Right",
-            Self::Jump => "Jump / swim",
-            Self::Inventory => "Inventory",
-        }
-    }
-
-    fn default_key(self) -> Key {
-        match self {
-            Self::Forward => Key::W,
-            Self::Back => Key::S,
-            Self::Left => Key::A,
-            Self::Right => Key::D,
-            Self::Jump => Key::Space,
-            Self::Inventory => Key::E,
-        }
-    }
 }
 
 impl Default for Preferences {
@@ -130,7 +93,9 @@ impl Default for Preferences {
             packs: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
-            bindings: Binding::ALL.map(|binding| binding.default_key().name().into()),
+            bindings: Bindings::default(),
+            filter: String::new(),
+            notice: String::new(),
             waiting: None,
             section: Section::Display,
         }
@@ -219,15 +184,6 @@ impl Preferences {
         temp.persist(root.join("preferences.json"))?;
         Ok(())
     }
-    pub fn key(&self, binding: Binding) -> Key {
-        Key::from_name(&self.bindings[binding as usize]).unwrap_or_else(|| binding.default_key())
-    }
-    pub fn eat_shortcut(&self) -> bool {
-        !Binding::ALL
-            .into_iter()
-            .any(|binding| self.key(binding) == Key::F)
-    }
-
     /// A large requested scale should never push the minimum layout off screen.
     /// Keep the original preference so expanding the window restores it.
     pub fn apply_scale(&self, ctx: &egui::Context, editing: bool) {
@@ -261,8 +217,9 @@ impl Preferences {
 
     /// The caller persists settings when the panel closes.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
-        let mut done = self.waiting.is_none()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        let capturing = self.capture_binding(ctx);
+        let mut done =
+            !capturing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         if done && self.controller.cancel() {
             done = false;
         }
@@ -274,6 +231,9 @@ impl Preferences {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 crate::game_app::menu_frame().show(ui, |ui| {
+                    if capturing {
+                        ui.disable();
+                    }
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
                     crate::game_app::heading(ui, "Settings");
@@ -333,7 +293,10 @@ impl Preferences {
                             Section::Pad => self.controller.show(ui),
                             Section::Display => self.display(ui),
                             Section::Audio => self.audio(ui),
-                            Section::Controls => self.controls(ctx, ui),
+                            Section::Controls => {
+                                ui.set_width(width - 18.);
+                                self.controls(ui);
+                            }
                             Section::Packs => self.texture_packs(ui, root),
                             #[cfg(not(target_arch = "wasm32"))]
                             Section::Folders => {
@@ -513,74 +476,20 @@ impl Preferences {
             ui.label(&self.pack_notice);
         }
     }
-
-    fn controls(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text("Mouse sensitivity"));
-        ui.checkbox(&mut self.invert_y, "Invert mouse Y");
-        ui.separator();
-
-        ui.spacing_mut().button_padding = egui::vec2(4., 2.);
-        for bindings in Binding::ALL.as_chunks::<2>().0 {
-            ui.columns(2, |cols| {
-                for (column, &binding) in cols.iter_mut().zip(bindings) {
-                    column.horizontal(|ui| {
-                        ui.label(binding.label());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let key = if self.waiting == Some(binding) {
-                                "Press key"
-                            } else {
-                                &self.bindings[binding as usize]
-                            };
-                            if ui
-                                .add_sized([88., 24.], egui::Button::new(key).truncate())
-                                .on_hover_text(key)
-                                .clicked()
-                            {
-                                self.waiting = Some(binding);
-                            }
-                        });
-                    });
-                }
-            });
-        }
-        if let Some(binding) = self.waiting
-            && let Some(key) = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } => Some(*key),
-                    _ => None,
-                })
-            })
-        {
-            if key != Key::Escape && !crate::game_app::pad_ui::navigation(ctx).active {
-                let index = binding as usize;
-                if let Some(other) = self.bindings.iter().position(|v| v == key.name()) {
-                    self.bindings.swap(index, other);
-                } else {
-                    self.bindings[index] = key.name().into();
-                }
-            }
-            self.waiting = None;
-        }
-    }
 }
 
 #[test]
 fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
     let defaults = Preferences::default();
     assert_eq!(
-        Binding::ALL.map(|binding| defaults.key(binding)),
-        [Key::W, Key::S, Key::A, Key::D, Key::Space, Key::E]
+        Binding::LEGACY.map(|binding| defaults.button(binding).unwrap()),
+        [Key::W, Key::S, Key::A, Key::D, Key::Space, Key::E].map(Button::Key)
     );
     let prefs: Preferences =
         serde_json::from_str(r#"{"bindings":["Up","Down","Left","Right","unknown","Tab"]}"#)
             .unwrap();
     assert_eq!(
-        Binding::ALL.map(|binding| prefs.key(binding)),
+        Binding::LEGACY.map(|binding| prefs.button(binding).unwrap()),
         [
             Key::ArrowUp,
             Key::ArrowDown,
@@ -589,6 +498,7 @@ fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
             Key::Space,
             Key::Tab
         ]
+        .map(Button::Key)
     );
 }
 
@@ -682,17 +592,17 @@ fn key_capture_swaps_conflicts_and_escape_only_exits_one_level() {
         closed
     };
     assert!(!draw(&mut prefs, Key::W));
-    assert_eq!(prefs.key(Binding::Inventory), Key::W);
-    assert_eq!(prefs.key(Binding::Forward), Key::E);
+    assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::W)));
+    assert_eq!(prefs.button(Binding::Forward), Some(Button::Key(Key::E)));
     prefs.waiting = Some(Binding::Inventory);
     assert!(!draw(&mut prefs, Key::Escape));
     assert!(prefs.waiting.is_none());
-    assert_eq!(prefs.key(Binding::Inventory), Key::W);
+    assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::W)));
     assert!(draw(&mut prefs, Key::Escape));
     prefs.save(root.path()).unwrap();
     let saved = Preferences::load(root.path());
-    assert_eq!(saved.key(Binding::Forward), Key::E);
-    assert_eq!(saved.key(Binding::Inventory), Key::W);
+    assert_eq!(saved.button(Binding::Forward), Some(Button::Key(Key::E)));
+    assert_eq!(saved.button(Binding::Inventory), Some(Button::Key(Key::W)));
 }
 
 #[test]

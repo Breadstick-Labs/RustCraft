@@ -37,7 +37,36 @@ impl Desktop {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::capture(on);
+        {
+            use crate::preferences::Button;
+            use egui::PointerButton::*;
+            let look = [
+                Binding::LookUp,
+                Binding::LookLeft,
+                Binding::LookDown,
+                Binding::LookRight,
+            ];
+            let label = if look
+                .iter()
+                .all(|a| self.prefs.button(*a) == a.default_button())
+            {
+                "arrow keys".to_owned()
+            } else {
+                look.map(|a| self.prefs.hint(a)).join(" / ")
+            };
+            let button = match self.prefs.button(Binding::Use) {
+                Some(Button::Mouse(b)) => match b {
+                    Primary => 0,
+                    Middle => 1,
+                    Secondary => 2,
+                    Extra1 => 3,
+                    Extra2 => 4,
+                },
+                _ => -1,
+            };
+            crate::web::control_hints(&label, button);
+            crate::web::capture(on);
+        }
         let grab = if !on {
             egui::CursorGrab::None
         } else if cfg!(target_os = "macos") {
@@ -55,26 +84,52 @@ impl Desktop {
             self.demo_frame(ctx);
             return;
         }
+        let actions = ctx.input(|i| self.input.actions(i, &self.prefs));
+        let ui_action = |a| {
+            actions.pressed(a)
+                && !self
+                    .prefs
+                    .button(a)
+                    .is_some_and(|button| button.ui_pointer())
+        };
+        let slot = Binding::SLOTS
+            .into_iter()
+            .position(ui_action)
+            .map(|i| i as u8);
+        let open = !matches!(self.explorer.station, Station::Closed);
+        let inventory = if open {
+            ui_action(Binding::Inventory)
+        } else {
+            actions.pressed(Binding::Inventory)
+        };
         if self.book.is_some() {
+            ctx.data_mut(|d| {
+                d.insert_temp(
+                    egui::Id::new("book_turn"),
+                    (ui_action(Binding::BookBack), ui_action(Binding::BookNext)),
+                )
+            });
             self.book_frame(ctx, dt);
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.sharing() && self.chat_controls(ctx) {
+        if self.sharing() && self.chat_controls(ctx, &actions) {
             self.embedded.as_mut().unwrap().suspend();
             self.neutral_ticks(ctx, dt);
             return;
         }
-        if self.private_commands() && self.chat_controls(ctx) {
+        if self.private_commands() && self.chat_controls(ctx, &actions) {
             // Private play pauses while the owner types. Shared worlds above
             // continue simulating with neutral input for the owner.
             return;
         }
-        if self.online.playing && self.chat_controls(ctx) {
+        if self.online.playing && self.chat_controls(ctx, &actions) {
             self.send_network_input(FrameInput::default());
             return;
         }
-        if self.pause_requested(ctx) {
+        if self.pause_requested(ctx)
+            || (actions.pressed(Binding::Pause) && !input::locked(&self.explorer))
+        {
             self.pause(ctx);
             if self.online.playing {
                 self.send_network_input(FrameInput::default());
@@ -83,17 +138,20 @@ impl Desktop {
             return;
         }
 
-        self.inventory_key(ctx);
+        if open {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("inventory_slot"), slot));
+        }
+        self.inventory_key(ctx, inventory);
         if !input::locked(&self.explorer)
             && !self.explorer.interaction.resting()
             && !self.input.opening_inventory()
         {
-            self.play_shortcuts(ctx);
+            self.play_shortcuts(ctx, &actions);
         }
         let mut frame = ctx.input(|input| {
-            self.input.sample(
+            self.input.sample_actions(
                 input,
-                &self.prefs,
+                &actions,
                 &mut self.explorer,
                 self.player.slot,
                 self.online.playing,
@@ -122,7 +180,7 @@ impl Desktop {
         if let Some(slot) = frame.slot {
             self.player.slot = slot;
         }
-        if self.open_book(ctx) {
+        if self.open_book(ctx, actions.pressed(Binding::Use)) {
             self.book_frame(ctx, dt);
             return;
         }
@@ -141,7 +199,7 @@ impl Desktop {
         }
     }
 
-    fn inventory_key(&mut self, ctx: &egui::Context) {
+    fn inventory_key(&mut self, ctx: &egui::Context, inventory: bool) {
         let open = !matches!(self.explorer.station, Station::Closed);
         if !open {
             self.palette.typing = false;
@@ -157,10 +215,7 @@ impl Desktop {
         if escape && self.palette.back(ctx) {
             return;
         }
-        if ctx.input(|i| {
-            (input::just_pressed(i, self.prefs.key(Binding::Inventory)) && !self.palette.typing)
-                || escape
-        }) {
+        if (inventory && !self.palette.typing && (!open || !ctx.wants_keyboard_input())) || escape {
             self.input.inventory_action(if open {
                 Command::Close
             } else {

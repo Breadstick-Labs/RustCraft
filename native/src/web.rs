@@ -7,6 +7,7 @@ use wasm_bindgen::prelude::*;
 mod touch;
 pub use touch::{
     hud_top, touch_belt, touch_cancel_use, touch_input, touch_jump_pair, touch_meal, touch_mode,
+    touch_sneak, touch_sprint,
 };
 
 #[wasm_bindgen(module = "/src/web/platform.js")]
@@ -14,6 +15,7 @@ extern "C" {
     #[wasm_bindgen(catch)]
     async fn prepare() -> Result<(), JsValue>;
     pub fn capture(on: bool);
+    pub fn control_hints(look: &str, use_button: i8);
     pub fn gamepad_sample() -> Vec<f32>;
     pub fn gamepad_mode(active: bool, connected: bool, overlay: u8);
     pub fn manual_input() -> bool;
@@ -23,26 +25,17 @@ extern "C" {
     pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool);
     pub fn home();
     pub fn screenshot();
+    pub fn fullscreen();
     fn movement(axis: u8) -> f32;
-    fn unlocked_look() -> bool;
+
     pub fn volumes(title: f32, ambient: f32);
     pub fn play_samples(samples: &[f32], rate: u32, music: bool, pan: f32);
     pub fn saving() -> bool;
     pub fn storage_error() -> Option<String>;
 }
 
-pub fn mouse_motion(dt: f32, key_down: impl Fn(eframe::egui::Key) -> bool) -> eframe::egui::Vec2 {
-    use eframe::egui::{Key, vec2};
-    let mut motion = vec2(movement(0), movement(1));
-    if unlocked_look() {
-        let down = |key| u8::from(key_down(key)) as f32;
-        let arrows = vec2(
-            down(Key::ArrowRight) - down(Key::ArrowLeft),
-            down(Key::ArrowDown) - down(Key::ArrowUp),
-        );
-        motion += arrows * (700. * dt.min(0.1));
-    }
-    motion
+pub fn mouse_motion() -> eframe::egui::Vec2 {
+    eframe::egui::vec2(movement(0), movement(1))
 }
 
 fn storage() -> Option<web_sys::Storage> {

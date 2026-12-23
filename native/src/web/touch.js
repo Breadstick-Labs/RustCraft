@@ -73,7 +73,7 @@ function set(action, down) {
   if (held.has(action) === down) return
   if (down) held.add(action)
   else held.delete(action)
-  if (action !== 'sneak') events.push((down ? '+' : '-') + action)
+  events.push((down ? '+' : '-') + action)
 }
 
 function walk(x, y) {

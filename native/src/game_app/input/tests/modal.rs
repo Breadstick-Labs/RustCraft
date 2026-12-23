@@ -241,3 +241,66 @@ fn a_brief_blur_cancels_use_even_when_focus_is_back_before_the_next_draw() {
     );
     assert_idle(&mut input, released);
 }
+
+#[test]
+fn rebound_press_repeat_release_and_double_forward_drive_gameplay() {
+    let prefs: Preferences = serde_json::from_str(
+        r#"{"bindings":{"forward":"J","jump":"Mouse 4","use":"K","sneak":"L","attack":"Right-click","slot_6":"Y","perspective":"Wheel up"}}"#
+    ).unwrap();
+    let ctx = egui::Context::default();
+    let mut input = PlayInput::default();
+    let mut explorer = Explorer::default();
+    explorer.pack.items.belt[0] = Some(Stack::one(261));
+    let mut play = |events: Vec<Event>, input: &mut PlayInput| {
+        ctx.begin_pass(RawInput {
+            events,
+            ..Default::default()
+        });
+        let output = ctx.input(|i| input.sample(i, &prefs, &mut explorer, 0, false));
+        let _ = ctx.end_pass();
+        output
+    };
+    let first = play(
+        vec![key(Key::J, true), key(Key::K, true), key(Key::L, true)],
+        &mut input,
+    );
+    assert_eq!(first.walk, Vec2::Y);
+    assert!(!input.sprint && input.descend);
+    assert!(matches!(input.next_command(), Some(Command::Use)));
+    play(vec![key(Key::J, false), key(Key::K, true)], &mut input);
+    assert!(input.next_command().is_none());
+    let next = play(
+        vec![key(Key::J, true), key(Key::K, false), key(Key::L, false)],
+        &mut input,
+    );
+    assert_eq!(next.walk, Vec2::Y);
+    assert!(input.sprint && !input.descend);
+    assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)));
+    let hit = play(
+        vec![
+            secondary(true),
+            key(Key::Y, true),
+            Event::PointerButton {
+                pos: egui::Pos2::ZERO,
+                button: PointerButton::Extra1,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+        &mut input,
+    );
+    assert_eq!(hit.slot, Some(5));
+    assert!(hit.jump && input.mine_held);
+    assert!(matches!(input.next_command(), Some(Command::Attack)));
+    ctx.begin_pass(RawInput {
+        events: vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0., 2.),
+            modifiers: Modifiers::NONE,
+        }],
+        ..Default::default()
+    });
+    let actions = ctx.input(|i| input.actions(i, &prefs));
+    assert!(actions.pressed(Binding::Perspective) && !actions.held(Binding::Perspective));
+    assert_eq!(input.hotbar(&actions, 1), None);
+}

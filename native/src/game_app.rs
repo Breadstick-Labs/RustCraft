@@ -316,12 +316,14 @@ impl eframe::App for Desktop {
                     0.8 // egui's normal desktop and menu threshold
                 };
             });
-            crate::web::touch_input(ctx, input, &self.prefs, |pressed| {
+            let mut touch = Vec::new();
+            crate::web::touch_input(input, &mut touch, |pressed| {
                 if self.menu == Menu::Play {
                     self.input
                         .touch_meal(&self.explorer, self.player.slot, pressed);
                 }
             });
+            self.input.touch = touch;
         }
     }
 

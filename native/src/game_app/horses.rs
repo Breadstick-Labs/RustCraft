@@ -11,9 +11,14 @@ fn prompt(
     young: bool,
     stack: Option<Stack>,
     touch: bool,
+    prefs: &crate::preferences::Preferences,
 ) -> (String, Option<f32>) {
-    let leave = if touch { "Down" } else { "Shift" };
-    let use_item = if touch { "Tap Use" } else { "Right-click" };
+    let leave = if touch {
+        "Down"
+    } else {
+        prefs.hint(crate::preferences::Binding::Sneak)
+    };
+    let use_item = prefs.use_hint(touch);
     let vitals = format!("{hp}/{} HP", h.max_health);
     if h.rider == Some(0) {
         let task = if !h.tame {
@@ -94,6 +99,7 @@ impl Desktop {
             matches!(e.body, Body::Young(_)),
             hand,
             touch,
+            &self.prefs,
         ))
     }
 }
@@ -102,6 +108,7 @@ impl Desktop {
 fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
     use rustcraft_survival::alchemy::{CARROT, GOLDEN_CARROT};
 
+    let prefs = crate::preferences::Preferences::default();
     let mut h = Appearance {
         id: 3,
         tack: Default::default(),
@@ -112,25 +119,41 @@ fn hints_distinguish_ownership_age_buttons_charge_and_an_empty_hand() {
         airborne: false,
         rider: None,
     };
-    assert!(prompt(&h, 21, false, None, false).0.contains("taming"));
-    assert!(prompt(&h, 21, true, None, false).0.contains("Foal"));
+    assert!(
+        prompt(&h, 21, false, None, false, &prefs)
+            .0
+            .contains("taming")
+    );
+    assert!(prompt(&h, 21, true, None, false, &prefs).0.contains("Foal"));
     for id in [CARROT, GOLDEN_CARROT, 260, 296, 322, 353] {
         for young in [false, true] {
             for (touch, action) in [(false, "Right-click to feed"), (true, "Tap Use to feed")] {
-                let (label, _) = prompt(&h, 21, young, Some(Stack::one(id)), touch);
+                let (label, _) = prompt(&h, 21, young, Some(Stack::one(id)), touch, &prefs);
                 assert!(label.contains(action), "{id} {label}");
             }
         }
     }
     h.rider = Some(0);
-    assert!(prompt(&h, 25, false, None, false).0.contains("Stay aboard"));
+    assert!(
+        prompt(&h, 25, false, None, false, &prefs)
+            .0
+            .contains("Stay aboard")
+    );
     h.tame = true;
-    assert!(prompt(&h, 25, false, None, false).0.contains("to saddle"));
+    assert!(
+        prompt(&h, 25, false, None, false, &prefs)
+            .0
+            .contains("to saddle")
+    );
     h.tack.saddle = Some(Stack::one(329));
     h.charge = 7;
-    let (label, meter) = prompt(&h, 25, false, None, false);
+    let (label, meter) = prompt(&h, 25, false, None, false, &prefs);
     assert!(label.contains("Shift") && label.contains("25/27 HP"));
     assert_eq!(meter, Some(0.7));
     h.rider = Some(1);
-    assert!(prompt(&h, 25, false, None, false).0.contains("Occupied"));
+    assert!(
+        prompt(&h, 25, false, None, false, &prefs)
+            .0
+            .contains("Occupied")
+    );
 }

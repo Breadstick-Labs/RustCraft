@@ -46,16 +46,13 @@ impl Desktop {
         }
     }
 
-    pub(super) fn open_book(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn open_book(&mut self, ctx: &egui::Context, used: bool) -> bool {
         if input::locked(&self.explorer)
             || self.explorer.interaction.resting()
             || self.input.opening_inventory()
             || self.input.mine_held
             || self.input.command.is_some()
-            || !ctx.input(|i| {
-                !input::lost_focus(i)
-                    && (i.pointer.secondary_pressed() || self.input.pad.hit(gamepad::LT))
-            })
+            || !ctx.input(|i| !input::lost_focus(i) && (used || self.input.pad.hit(gamepad::LT)))
         {
             return false;
         }
@@ -359,10 +356,17 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
     let can_go_back = !page.busy && page.number > 0;
     let can_advance =
         !page.busy && page.number + 1 < if page.editable { MAX_PAGES } else { page.count };
+    let turns = ctx.data_mut(|d| d.remove_temp::<(bool, bool)>(egui::Id::new("book_turn")));
     let (back, next, escape) = ctx.input(|i| {
         (
-            input::just_pressed(i, Key::PageUp) || nav.page < 0,
-            input::just_pressed(i, Key::PageDown) || nav.page > 0,
+            turns.map_or_else(
+                || input::just_pressed(i, Key::PageUp),
+                |p| p.0 && (!page.editable || i.key_pressed(Key::PageUp)),
+            ) || nav.page < 0,
+            turns.map_or_else(
+                || input::just_pressed(i, Key::PageDown),
+                |p| p.1 && (!page.editable || i.key_pressed(Key::PageDown)),
+            ) || nav.page > 0,
             input::just_pressed(i, Key::Escape),
         )
     });
