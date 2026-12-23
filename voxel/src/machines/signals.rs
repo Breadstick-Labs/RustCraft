@@ -87,6 +87,10 @@ impl Machines {
                 self.wake(p);
                 continue;
             }
+            if block.sculk_listener() {
+                self.tick_sculk(w, p, block, time);
+                continue;
+            }
             match phase {
                 Phase::Drive => self.drive(w, p, block, time),
                 Phase::Propagate if matches!(id, 27 | 55 | 211) => self.propagate(w, p, id, block),

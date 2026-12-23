@@ -244,6 +244,9 @@ impl Life {
                 if surface.tall_barrier() {
                     at[1] -= 1;
                 }
+                if !motion.sneaking && !matches!(surface.launch_id(), 35 | 171) {
+                    self.machines.vibrate(world, cell(feet), self.time, 2, true);
+                }
                 if let Some(material) = surface.garden() {
                     if damage > 0 {
                         self.machines.garden_landing(self.time, at, material.sound);
@@ -291,6 +294,11 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        // Hits can arrive without a World borrow. Resolve the catalyst on
+        // the next world step, before any pending rewards can be collected.
+        self.environment
+            .player_deaths
+            .push((cell(feet), actor.gear.levels.min(14) * 7));
         self.alchemy.avatar(actor, feet, true);
         actor.journal.deaths = actor.journal.deaths.saturating_add(1);
         self.release_life(actor, feet);

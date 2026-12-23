@@ -422,6 +422,13 @@ impl Life {
         if let Some(bucket_at) = crate::placement::bucket_target(id, soil, (h, p))
             && let Some(result) = self.use_bucket(w, bucket_at, id)
         {
+            self.machines.vibrate(
+                w,
+                bucket_at,
+                self.time,
+                if id == 325 { 12 } else { 13 },
+                true,
+            );
             if result == 652 {
                 a.take_powder(aim.slot);
             } else {

@@ -17,6 +17,13 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
     if !base.is_solid() {
         return false;
     }
+    if part.launch_id() == 4334 {
+        return shape::full_face_with(
+            base,
+            offset,
+            shape::horizontal(p, |[x, y, z]| w.get(x, y, z)),
+        );
+    }
     if part.shelf().is_some() {
         return offset[1] == 0
             && shape::full_face_with(

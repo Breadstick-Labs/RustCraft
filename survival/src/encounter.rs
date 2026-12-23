@@ -22,6 +22,8 @@ pub struct Reward {
     pub xp: u32,
     #[serde(default)]
     expires: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    victim: Option<u64>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -52,14 +54,26 @@ impl Encounter {
         self.portal.as_ref().is_some_and(|portal| portal.filled(p))
     }
 
-    pub(crate) fn creature_reward(&mut self, kind: Creature, at: Point, time: u64) {
-        let xp = match kind {
+    pub(crate) fn creature_xp(kind: Creature, time: u64) -> u32 {
+        match kind {
             Creature::Villager | Creature::SnowGolem => 0,
             Creature::Blaze => 10,
             k if k.monster() => 5,
             _ => 1 + (crate::environment::mix(time) % 3) as u32,
-        };
-        self.drop_experience(xp, at, time);
+        }
+    }
+
+    pub(crate) fn creature_reward(&mut self, id: u64, xp: u32, at: Point, time: u64) {
+        if xp > 0 {
+            self.drop_experience(xp, at, time);
+            self.rewards.last_mut().unwrap().victim = Some(id);
+        }
+    }
+
+    /// A death may share a cell and tick with other deaths and mined ore.
+    pub(crate) fn consume_creature_reward(&mut self, id: u64) -> Option<u32> {
+        let index = self.rewards.iter().position(|r| r.victim == Some(id))?;
+        Some(self.rewards.remove(index).xp)
     }
 
     pub(crate) fn drop_experience(&mut self, xp: u32, at: Point, time: u64) {
@@ -68,6 +82,7 @@ impl Encounter {
                 at,
                 xp,
                 expires: Some(time.saturating_add(6000)),
+                victim: None,
             });
         }
     }
@@ -185,6 +200,7 @@ impl Life {
                         at: [at[0] + angle.cos() * 4., at[1], at[2] + angle.sin() * 4.],
                         xp: xp / 20,
                         expires: None,
+                        victim: None,
                     });
                 }
             }

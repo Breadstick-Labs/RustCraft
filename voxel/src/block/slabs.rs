@@ -162,6 +162,7 @@ impl Block {
             || self.amethyst_facing().is_some()
             || self.is_campfire()
             || self.launch_id() == 4328
+            || matches!(self.launch_id(), 4329 | 4332..=4334)
             || self.lantern_hanging().is_some()
             || self.candle().is_some()
             || self.launch_id() == 4249
@@ -205,6 +206,9 @@ impl Block {
         }
         if self.launch_id() == 4328 {
             return Self::decorated_pot(self.storage_turn(), wet, self.pot_cracked());
+        }
+        if matches!(self.launch_id(), 4329 | 4332..=4334) {
+            return Self::ALL[self as usize - self.wet_sculk() as usize + wet as usize];
         }
         if let Some(coral) = self.coral() {
             return coral.watered(wet);

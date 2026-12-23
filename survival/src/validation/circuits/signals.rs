@@ -396,7 +396,27 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 let mut expected_block = block;
                 // A receiver can be adopted from terrain by the edit beside it.
                 // Its own output is distinct from passive conduction.
-                let active = if let Some(face) = block.comparator_output_face() {
+                // The lever is two cells from the sensor. Its first click arrives
+                // at tick two and the return click falls inside the active period.
+                let receiving = match block.with_waterlogged(false) {
+                    SculkSensor => Some((SculkSensorActive, 12)),
+                    CalibratedSculkSensor => Some((CalibratedSculkSensorActive, 14)),
+                    CalibratedSculkSensorEast => Some((CalibratedSculkSensorEastActive, 14)),
+                    CalibratedSculkSensorSouth => Some((CalibratedSculkSensorSouthActive, 14)),
+                    CalibratedSculkSensorWest => Some((CalibratedSculkSensorWestActive, 14)),
+                    _ => None,
+                };
+                let active = if let Some((sensor, strength)) = receiving {
+                    if tick >= 2 {
+                        expected_block = sensor.with_waterlogged(block.is_waterlogged());
+                        assert_eq!(m.sculk_frequency(middle), 10);
+                    }
+                    Some(if tick >= 2 && block.sculk_input() != Some(d) {
+                        strength
+                    } else {
+                        0
+                    })
+                } else if let Some(face) = block.comparator_output_face() {
                     let on = if block.sensor_power() > 0 {
                         tick < 2 || face == d
                     } else {

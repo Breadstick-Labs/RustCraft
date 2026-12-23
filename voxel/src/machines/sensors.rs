@@ -147,6 +147,9 @@ impl Machines {
         if needs_reading(b) {
             return self.readings.get(&q).copied();
         }
+        if matches!(b.launch_id(), 4329 | 4332) {
+            return Some(self.sculk_frequency(q));
+        }
         b.copper_bulb()
             .map(|bulb| bulb.comparator_output())
             .or_else(|| b.copper_statue().map(|statue| statue.comparator_output()))

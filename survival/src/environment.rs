@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod copper;
 mod dripstone;
 mod pale;
+mod sculk;
 mod spikes;
 mod storm;
 mod sulfur;
@@ -350,6 +351,10 @@ impl<'de> Deserialize<'de> for Updates {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Environment {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    charges: Vec<sculk::Charge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) player_deaths: Vec<(Cell, u32)>,
     pub(crate) love: BTreeMap<u64, u64>,
     pub(crate) cooldown: BTreeMap<u64, u64>,
     pub(crate) shorn: BTreeSet<u64>,
@@ -526,6 +531,9 @@ impl Environment {
             }
             if b.stem_pores().is_some() && old.stem_pores().is_none() {
                 self.join_stems(w, t, p, b);
+            }
+            if matches!(old.launch_id(), 4330 | 4334) && old.launch_id() != b.launch_id() {
+                self.charges.retain(|c| c.at != p);
             }
             if old.coral().is_some() {
                 self.drying.cancel(p);
@@ -786,6 +794,7 @@ impl Environment {
         players: &[Point],
         occupants: FarmOccupants<'_>,
     ) {
+        self.discharge_sculk(w, t);
         if self.migrate_1_2 {
             self.upgrade_states(w);
         }
@@ -1113,6 +1122,21 @@ impl Environment {
         if block.is_aquatic_plant() {
             self.check_aquatic(w, t, p, block);
             if get(w, p) != block {
+                return;
+            }
+        }
+        if block.launch_id() == 4334 {
+            let wet = block.is_waterlogged();
+            let supported = block
+                .sculk_faces()
+                .filter(|&d| crate::placement::supports(w, add(p, d), block, d));
+            let next = Block::sculk_vein(supported, wet).unwrap_or(if wet {
+                Block::Water
+            } else {
+                Block::Air
+            });
+            if next != block {
+                self.set(w, t, p, next);
                 return;
             }
         }

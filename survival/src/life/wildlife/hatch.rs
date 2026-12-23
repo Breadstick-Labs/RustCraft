@@ -245,6 +245,7 @@ impl Life {
         // Peaceful removes hostile hatches immediately, before a host can
         // advertise them to peers. A successful use still costs an egg.
         if !peaceful {
+            self.machines.vibrate(w, cell(mob.at), self.time, 14, true);
             self.spawn_hatchling(w, mob, roll);
         }
         true

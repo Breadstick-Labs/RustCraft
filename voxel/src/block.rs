@@ -3025,6 +3025,60 @@ with_boards! {{
         PoweredZombieWallHeadS, PoweredZombieWallHeadW, PoweredZombieWallHeadN, PoweredZombieWallHeadE
     ];
 } // Generated shelves and pots. Append later groups below.
+    CalibratedSculkSensor = 4329 => [];
+    CalibratedSculkSensorWet = CalibratedSculkSensor => [
+        CalibratedSculkSensorActive, CalibratedSculkSensorWetActive, CalibratedSculkSensorCooldown, CalibratedSculkSensorWetCooldown,
+        CalibratedSculkSensorEast, CalibratedSculkSensorWetEast, CalibratedSculkSensorEastActive, CalibratedSculkSensorWetEastActive,
+        CalibratedSculkSensorEastCooldown, CalibratedSculkSensorWetEastCooldown, CalibratedSculkSensorSouth, CalibratedSculkSensorWetSouth,
+        CalibratedSculkSensorSouthActive, CalibratedSculkSensorWetSouthActive, CalibratedSculkSensorSouthCooldown, CalibratedSculkSensorWetSouthCooldown,
+        CalibratedSculkSensorWest, CalibratedSculkSensorWetWest, CalibratedSculkSensorWestActive, CalibratedSculkSensorWetWestActive,
+        CalibratedSculkSensorWestCooldown, CalibratedSculkSensorWetWestCooldown
+    ];
+    Sculk = 4330 => [];;
+    SculkCatalyst = 4331 => [];
+    SculkCatalystBloom = SculkCatalyst => [];
+    SculkSensor = 4332 => [];
+    SculkSensorWet = SculkSensor => [
+        SculkSensorActive, SculkSensorWetActive, SculkSensorCooldown, SculkSensorWetCooldown
+    ];
+    SculkShrieker = 4333 => [];
+    SculkShriekerWet = SculkShrieker => [
+        SculkShriekerActive, SculkShriekerWetActive
+    ];
+    SculkVein = 4334 => [];
+    SculkVeinWetMask1 = SculkVein => [
+        SculkVeinMask2, SculkVeinWetMask2, SculkVeinMask3, SculkVeinWetMask3,
+        SculkVeinMask4, SculkVeinWetMask4, SculkVeinMask5, SculkVeinWetMask5,
+        SculkVeinMask6, SculkVeinWetMask6, SculkVeinMask7, SculkVeinWetMask7,
+        SculkVeinMask8, SculkVeinWetMask8, SculkVeinMask9, SculkVeinWetMask9,
+        SculkVeinMask10, SculkVeinWetMask10, SculkVeinMask11, SculkVeinWetMask11,
+        SculkVeinMask12, SculkVeinWetMask12, SculkVeinMask13, SculkVeinWetMask13,
+        SculkVeinMask14, SculkVeinWetMask14, SculkVeinMask15, SculkVeinWetMask15,
+        SculkVeinMask16, SculkVeinWetMask16, SculkVeinMask17, SculkVeinWetMask17,
+        SculkVeinMask18, SculkVeinWetMask18, SculkVeinMask19, SculkVeinWetMask19,
+        SculkVeinMask20, SculkVeinWetMask20, SculkVeinMask21, SculkVeinWetMask21,
+        SculkVeinMask22, SculkVeinWetMask22, SculkVeinMask23, SculkVeinWetMask23,
+        SculkVeinMask24, SculkVeinWetMask24, SculkVeinMask25, SculkVeinWetMask25,
+        SculkVeinMask26, SculkVeinWetMask26, SculkVeinMask27, SculkVeinWetMask27,
+        SculkVeinMask28, SculkVeinWetMask28, SculkVeinMask29, SculkVeinWetMask29,
+        SculkVeinMask30, SculkVeinWetMask30, SculkVeinMask31, SculkVeinWetMask31,
+        SculkVeinMask32, SculkVeinWetMask32, SculkVeinMask33, SculkVeinWetMask33,
+        SculkVeinMask34, SculkVeinWetMask34, SculkVeinMask35, SculkVeinWetMask35,
+        SculkVeinMask36, SculkVeinWetMask36, SculkVeinMask37, SculkVeinWetMask37,
+        SculkVeinMask38, SculkVeinWetMask38, SculkVeinMask39, SculkVeinWetMask39,
+        SculkVeinMask40, SculkVeinWetMask40, SculkVeinMask41, SculkVeinWetMask41,
+        SculkVeinMask42, SculkVeinWetMask42, SculkVeinMask43, SculkVeinWetMask43,
+        SculkVeinMask44, SculkVeinWetMask44, SculkVeinMask45, SculkVeinWetMask45,
+        SculkVeinMask46, SculkVeinWetMask46, SculkVeinMask47, SculkVeinWetMask47,
+        SculkVeinMask48, SculkVeinWetMask48, SculkVeinMask49, SculkVeinWetMask49,
+        SculkVeinMask50, SculkVeinWetMask50, SculkVeinMask51, SculkVeinWetMask51,
+        SculkVeinMask52, SculkVeinWetMask52, SculkVeinMask53, SculkVeinWetMask53,
+        SculkVeinMask54, SculkVeinWetMask54, SculkVeinMask55, SculkVeinWetMask55,
+        SculkVeinMask56, SculkVeinWetMask56, SculkVeinMask57, SculkVeinWetMask57,
+        SculkVeinMask58, SculkVeinWetMask58, SculkVeinMask59, SculkVeinWetMask59,
+        SculkVeinMask60, SculkVeinWetMask60, SculkVeinMask61, SculkVeinWetMask61,
+        SculkVeinMask62, SculkVeinWetMask62, SculkVeinMask63, SculkVeinWetMask63
+    ];
 }
 
 mod village;
@@ -3041,6 +3095,7 @@ mod candle;
 mod chest;
 mod coral;
 mod relic;
+mod sculk;
 mod sensors;
 mod wild_growth;
 mod workshop;
@@ -3745,6 +3800,7 @@ impl Block {
             && !matches!(self.launch_id(), 4253 | 4255)
             && !self.is_banner()
             && !matches!(self.launch_id(), 4278..=4280 | 4282 | 4283)
+            && self.launch_id() != 4334
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 75 | 76 | 158 | 178 | 179 | 180 | 206
@@ -3858,6 +3914,8 @@ impl Block {
                     10
                 }
             }
+            b if matches!(b.launch_id(), 4329 | 4332) => 1,
+            b if b.launch_id() == 4331 => 6,
             b if matches!(b.launch_id(), 4174 | 4179..=4186) => 15,
             b if matches!(b.launch_id(), 4175 | 4176) => 10,
             b if b.launch_id() == 4177 => 14,

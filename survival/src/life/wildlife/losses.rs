@@ -115,10 +115,38 @@ impl Life {
         }
     }
 
+    pub(in crate::life) fn sculk_death(
+        &mut self,
+        w: &mut World,
+        at: Cell,
+        victim: Option<u64>,
+        xp: u32,
+    ) {
+        self.machines
+            .vibrate(w, at, self.time, 15, victim.is_none());
+        let catalyst = w
+            .sculk_near(at)
+            .filter(|&(_, b, d)| b.launch_id() == 4331 && d <= 64)
+            .min_by_key(|&(p, _, d)| (d, p))
+            .map(|(p, _, _)| p);
+        if let Some(p) = catalyst {
+            self.machines.sculk_bloom(w, p, self.time);
+            let charge = victim
+                .and_then(|id| self.encounter.consume_creature_reward(id))
+                .unwrap_or(xp);
+            self.environment.seed_sculk(w, self.time, at, charge);
+        }
+    }
+
     /// Called once, after removal. Ownership of the hit and its experience
     /// are resolved by the caller. Environmental losses have no owner.
     pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
         let id = e.id;
+        let xp = match e.body {
+            Body::Creature(k) => crate::encounter::Encounter::creature_xp(k, self.time),
+            _ => 0,
+        };
+        self.sculk_death(w, cell(e.at), Some(id), xp);
         let until = self.time + u64::from(DEATH_TICKS);
         self.alchemy.shed(&e);
         // Keep the markings on the short defeat animation. Losing the
@@ -201,4 +229,39 @@ impl Life {
             }
         }
     }
+}
+
+#[test]
+fn sculk_nearest_catalyst_claims_only_its_victim_and_blooms_even_without_xp() {
+    use rustcraft_voxel::machines::DeviceSound;
+    let mut l = Life::default();
+    let mut w = World::new(45);
+    let feet = [15.5, 116., 0.5];
+    w.set(15, 115, 0, Block::Stone);
+    w.set(16, 116, 0, Block::SculkCatalyst);
+    w.set(13, 116, 0, Block::SculkCatalyst);
+    l.spawn_creature(feet, Zombie);
+    let e = l.entities.pop().unwrap();
+    l.encounter.drop_experience(1, feet, l.time);
+    l.recovery.reward(&mut l.encounter, &e, l.time);
+    assert_eq!(l.encounter.view(feet).rewards.len(), 2);
+    l.finish_creature(&mut w, e, 0);
+    assert_eq!(l.encounter.view(feet).rewards.len(), 1);
+    assert_eq!(w.get(15, 115, 0), Block::Sculk);
+    assert_eq!(w.get(13, 116, 0), Block::SculkCatalyst);
+    assert_eq!(w.get(16, 116, 0), Block::SculkCatalystBloom);
+    let sound = l
+        .machines
+        .audible_devices(0, feet)
+        .find(|e| e.sound == DeviceSound::SculkBloom)
+        .unwrap();
+    assert_eq!((sound.radius(), sound.sound.volume()), (12., 0.5));
+    l.machines.tick(&mut w, 8);
+    assert_eq!(w.get(16, 116, 0), Block::SculkCatalyst);
+    w.set(15, 115, 0, Block::Dirt);
+    l.spawn_creature(feet, Villager);
+    let e = l.entities.pop().unwrap();
+    l.finish_creature(&mut w, e, 0);
+    assert_eq!(w.get(16, 116, 0), Block::SculkCatalystBloom);
+    assert_eq!(w.get(15, 115, 0), Block::Dirt);
 }

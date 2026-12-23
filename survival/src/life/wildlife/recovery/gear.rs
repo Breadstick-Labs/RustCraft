@@ -185,7 +185,8 @@ impl Recovery {
     ) {
         if e.zombie_villager().is_none() {
             if let Body::Creature(kind) = e.body {
-                encounter.creature_reward(kind, e.at, time);
+                let xp = crate::encounter::Encounter::creature_xp(kind, time);
+                encounter.creature_reward(e.id, xp, e.at, time);
             }
             return;
         }
@@ -204,7 +205,7 @@ impl Recovery {
                 xp += 1 + (mix(e.id.rotate_left(41) ^ time ^ i as u64) % 3) as u32;
             }
         }
-        encounter.drop_experience(xp, e.at, time);
+        encounter.creature_reward(e.id, xp, e.at, time);
     }
 }
 

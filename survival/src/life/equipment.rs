@@ -443,6 +443,7 @@ impl Life {
                     .cursor
                     .is_none_or(|s| super::transfers::accepts(Slot::Armor(i), s))
             {
+                let old = *dest;
                 super::transfers::deposit(
                     a.item_set,
                     Slot::Armor(i),
@@ -450,6 +451,15 @@ impl Life {
                     dest,
                     right,
                 );
+                if old != *dest {
+                    self.machines.vibrate(
+                        w,
+                        cell(aim.feet),
+                        self.time,
+                        if dest.is_some() { 5 } else { 4 },
+                        true,
+                    );
+                }
             }
             return true;
         }
@@ -582,6 +592,7 @@ impl Life {
                 if a.mode != crate::progress::Mode::Creative {
                     a.pack.items.belt[slot] = Some(Stack::one(374));
                 }
+                self.machines.vibrate(w, h, self.time, 11, true);
                 a.journal.use_item(water.id);
                 out.changed = Some(h);
                 a.interaction.tell(Feedback::PouredWater, self.time);

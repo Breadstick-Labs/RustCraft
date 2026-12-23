@@ -247,6 +247,7 @@ impl Life {
                     };
                     if accessible {
                         actor.personal = personal;
+                        self.machines.vibrate(world, target, self.time, 10, true);
                         actor.station = Station::Chest(target);
                         if at(world, target).launch_id() == 239 {
                             actor.trap = self.halves(target);
@@ -376,6 +377,9 @@ impl Life {
                     .banners
                     .insert(placed, Stack { count: 1, ..stack });
             }
+            if !matches!(stack.id, 35 | 171) {
+                self.machines.vibrate(world, placed, self.time, 13, true);
+            }
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
             // A held repeat can succeed before the first message expires.
@@ -466,6 +470,18 @@ impl Life {
                 return None;
             }
             return self.change(world, p, next).then_some(p);
+        }
+        if material == Block::SculkVein && aim.can_place {
+            let old = at(world, position);
+            if old.launch_id() == 4334 {
+                let face = std::array::from_fn(|i| target[i] - position[i]);
+                if !crate::placement::supports(world, target, old, face) {
+                    return None;
+                }
+                let next =
+                    Block::sculk_vein(old.sculk_faces().chain([face]), old.is_waterlogged())?;
+                return self.change(world, position, next).then_some(position);
+            }
         }
         if material.flower_count().is_some() && aim.can_place {
             for cell in [target, position] {
@@ -613,7 +629,7 @@ impl Life {
             && (!matches!(
                 block.launch_id(),
                 64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237 | 249 | 254 | 4163
-                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4249 | 4252 | 4254 | 4256 | 4275..=4277 | 4284..=4287 | 4288..=4290 | 4301..=4304 | 4309..=4316 | 4320..=4326
+                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4249 | 4252 | 4254 | 4256 | 4275..=4277 | 4284..=4287 | 4288..=4290 | 4301..=4304 | 4309..=4316 | 4320..=4326 | 4329..=4333
             ) || !blocked(
                 position,
                 &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),
@@ -669,6 +685,9 @@ impl Life {
                 self.construct_golem(world, position);
             }
             self.machines.edit(world, position, direction, support);
+            if matches!(block.launch_id(), 4329 | 4332) {
+                self.machines.sculk_placed(world, position, self.time);
+            }
             if block.circuit_id() == 50 {
                 self.torches.insert(position);
             }

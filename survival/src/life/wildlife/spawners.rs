@@ -169,6 +169,7 @@ impl Life {
             ) && (egg.spawner.trial_spawner() && !at(w, pos).is_fluid()
                 || !egg.spawner.trial_spawner() && self.cage_conditions(w, pos, kind))
             {
+                self.machines.vibrate(w, pos, self.time, 14, false);
                 self.spawn_hatchling(w, mob, roll);
                 nearby += 1;
                 any = true;

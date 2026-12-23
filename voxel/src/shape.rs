@@ -340,6 +340,7 @@ pub const fn layer_height(block: Block) -> Option<u8> {
         return Some(8);
     }
     match block.launch_id() {
+        4329 | 4332 | 4333 => Some(8),
         60 | 185 => Some(15),
         78 | 171 | 188 => Some(1),
         189 if matches!(block, Block::PaleMossCarpet) => Some(1),
@@ -506,6 +507,15 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             (0, depth)
         };
         shape.add(lo, hi);
+        return shape;
+    }
+    if id == 4334 {
+        for face in block.sculk_faces() {
+            shape.add(
+                face.map(|d| if d > 0 { 15 } else { 0 }),
+                face.map(|d| if d < 0 { 1 } else { 16 }),
+            );
+        }
         return shape;
     }
     if block.is_garden() {

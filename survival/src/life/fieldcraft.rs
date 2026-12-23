@@ -284,6 +284,7 @@ impl Life {
                         }
                         let before = a.vitals.food;
                         a.vitals.eat(2, 0.1);
+                        self.machines.vibrate(w, h, self.time, 11, true);
                         a.interaction
                             .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
                         out.changed = Some(h);

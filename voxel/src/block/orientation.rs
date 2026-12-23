@@ -283,6 +283,7 @@ impl Block {
             4328 => {
                 return Self::decorated_pot(turn as u8, self.is_waterlogged(), self.pot_cracked());
             }
+            4329 => return self.turn_sculk(toward),
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(
@@ -417,6 +418,9 @@ impl Block {
             }
             let rotation = (super::signs::side(offset)? + 8) % 16;
             return self.head_pose(rotation, true, head.powered);
+        }
+        if self.launch_id() == 4334 {
+            return Self::sculk_vein([offset], self.is_waterlogged());
         }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
@@ -667,6 +671,7 @@ impl Block {
             }
             4289 => Self::Composter,
             4290 => Self::lectern(self.lectern_state().unwrap().0, false, false),
+            4329 | 4331..=4333 => self.sculk_phase(0),
             27 => Self::PoweredRail,
             28 => Self::DetectorRail,
             55 => Self::RedstoneWire,

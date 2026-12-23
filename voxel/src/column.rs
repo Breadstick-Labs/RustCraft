@@ -85,6 +85,7 @@ pub struct Column {
     cages: Option<Arc<Vec<u32>>>,
     springs: Option<Arc<Vec<u32>>>,
     hearts: Option<Arc<Vec<u32>>>,
+    listeners: Option<Arc<Vec<u32>>>,
 }
 
 fn ticks(block: Block) -> u16 {
@@ -129,6 +130,7 @@ impl Column {
             cages: None,
             springs: None,
             hearts: None,
+            listeners: None,
         }
     }
 
@@ -339,6 +341,20 @@ impl Column {
             .find_map(|&(at, source)| (at == key).then_some(source))
     }
 
+    pub(crate) fn sculk_cells(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.listeners
+            .iter()
+            .flat_map(|v| v.iter())
+            .map(move |&key| {
+                let i = key as usize;
+                [
+                    pos.x * WIDTH as i32 + (i % WIDTH) as i32,
+                    self.min_y + (i / (WIDTH * WIDTH)) as i32,
+                    pos.z * WIDTH as i32 + (i / WIDTH % WIDTH) as i32,
+                ]
+            })
+    }
+
     pub(crate) fn cages(&self) -> impl Iterator<Item = (u32, Block)> + '_ {
         self.cages.iter().flat_map(|v| v.iter()).map(|&key| {
             let i = key as usize;
@@ -394,6 +410,14 @@ impl Column {
         let old = section.get(index);
         if old == block {
             return false;
+        }
+        if old.sculk_listener() != block.sculk_listener() {
+            let key = ((y * WIDTH + z) * WIDTH + x) as u32;
+            if block.sculk_listener() {
+                Arc::make_mut(self.listeners.get_or_insert_with(Arc::default)).push(key);
+            } else if let Some(keys) = &mut self.listeners {
+                Arc::make_mut(keys).retain(|&at| at != key);
+            }
         }
         if old.heart().is_some() != block.heart().is_some() {
             let key = ((y * WIDTH + z) * WIDTH + x) as u32;

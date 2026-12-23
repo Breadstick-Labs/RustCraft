@@ -1,6 +1,6 @@
 //! Long interactions use the authoritative 20 Hz clock. A render frame,
 //! packet or repeated button event must never count as a simulation tick.
-use super::{Aim, Cell, Command, DAY, Explorer, Life, Stack, World, center, dist, food};
+use super::{Aim, Cell, Command, DAY, Explorer, Life, Stack, World, cell, center, dist, food};
 use crate::progress::Mode;
 use serde::{Deserialize, Serialize};
 
@@ -246,6 +246,7 @@ impl Life {
                     return true;
                 }
 
+                self.machines.vibrate(w, cell(aim.feet), self.time, 8, true);
                 let before = a.vitals.food;
                 if item == 677 {
                     self.drink_omen(a, aim);

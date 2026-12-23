@@ -278,6 +278,7 @@ impl Life {
         if at(w, p) != Block::NoteBlock || w.get(x, y + 1, z) != Block::Air {
             return;
         }
+        self.machines.vibrate(w, p, self.time, 10, false);
         self.notes.push(Note {
             tick: self.time,
             at: p,
@@ -710,6 +711,7 @@ impl Life {
         if self.recent_blasts.len() == 32 {
             self.recent_blasts.pop_front();
         }
+        self.machines.vibrate(w, blast.at, self.time, 15, false);
         self.recent_blasts.push_back((self.time, blast.at));
         self.blasts.push(blast);
     }
@@ -759,6 +761,15 @@ impl Life {
                 continue;
             }
             let start = projectile.at;
+            if projectile.age == 0 {
+                self.machines.vibrate(
+                    w,
+                    cell(start),
+                    self.time,
+                    3,
+                    self.throwers.contains_key(&projectile.id),
+                );
+            }
             let payload = self.alchemy.payloads.get(&projectile.id);
             let bottle = payload.filter(|_| item == 373);
             let ice = item == 332 && payload.is_some_and(|s| s.id == ICE_BALL);
@@ -1157,6 +1168,8 @@ impl Life {
             }
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
+                self.machines
+                    .vibrate(w, cell(dest), self.time, 2, owner.is_some());
                 self.impacts.push(Impact {
                     projectile: id,
                     item: if ice { ICE_BALL } else { item },
@@ -1236,6 +1249,7 @@ impl Life {
                 self.fleet.boat_exit(w, ticket, aim.direction)?
             };
             self.fleet.dismount(ticket);
+            self.machines.vibrate(w, cell(aim.feet), self.time, 5, true);
             a.mount = None;
             return Some(Outcome {
                 teleport: Some(exit),
@@ -1409,6 +1423,7 @@ impl Life {
                     return true;
                 }
             }
+            self.machines.vibrate(w, cell(v.at), self.time, 15, true);
             for (id, meta, count) in self.fleet.break_vehicle(v.id) {
                 self.drop_stack(v.at, Stack { id, meta, count });
             }
@@ -1454,6 +1469,7 @@ impl Life {
                     .launch(w, VehicleKind::from_item(held).unwrap(), h, aim.direction)
                     .is_some()
             {
+                self.machines.vibrate(w, h, self.time, 14, true);
                 a.journal.use_item(held);
                 consume(hand);
             }
@@ -1466,6 +1482,7 @@ impl Life {
                 .or_else(|| self.fleet.launch(w, kind, p, aim.direction))
                 .is_some()
             {
+                self.machines.vibrate(w, h, self.time, 14, true);
                 a.journal.use_item(held);
                 consume(hand);
             }

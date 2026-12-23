@@ -690,6 +690,9 @@ impl Life {
             self.straw_beds.remove(&p);
         }
         if old.launch_id() != b.launch_id() {
+            if matches!(old.launch_id(), 4329 | 4331..=4333) {
+                self.machines.edit(w, p, [0., 0., 1.], [0, -1, 0]);
+            }
             self.split_chest(w, p, old);
             if old.is_campfire() || b.is_campfire() {
                 self.release_campfire(p);
@@ -1095,6 +1098,9 @@ impl Life {
         // A hand-operated door may have opened after the last machine step.
         self.release_mounts(w);
         self.time = self.time.wrapping_add(1);
+        for (at, xp) in std::mem::take(&mut self.environment.player_deaths) {
+            self.sculk_death(w, at, None, xp);
+        }
         self.receipts.expire(self.time);
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
@@ -1144,6 +1150,7 @@ impl Life {
                     self.environment.spark_rod(w, self.time, rod);
                 }
             }
+            self.machines.vibrate(w, strike.at, self.time, 14, false);
             self.strike_creatures(w, strike);
         }
         self.reconcile_saddles();
@@ -1354,6 +1361,22 @@ impl Life {
         });
         let previous = a.last_position;
         self.check_pig_ride(a);
+        if a.mount.is_none() && a.vitals.health > 0 {
+            let step = cell([feet[0], feet[1] - 0.01, feet[2]]);
+            if let Some(surface) = w.loaded_block(step) {
+                if surface.launch_id() == 4333 && (feet[1] - step[1] as f32 - 0.5).abs() < 0.02 {
+                    self.machines.sculk_step(w, step, self.time);
+                }
+                if moving
+                    && !matches!(surface.launch_id(), 35 | 171)
+                    && surface.is_solid()
+                    && player.as_ref().is_none_or(|p| !p.sneaking && p.grounded())
+                    && a.last_position.is_some_and(|last| cell(last) != cell(feet))
+                {
+                    self.machines.vibrate(w, cell(feet), self.time, 1, true);
+                }
+            }
+        }
         self.record_progress(a, feet);
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
@@ -1655,6 +1678,15 @@ impl Life {
             actor.journal.award(crate::progress::Goal::HeavyHit);
         }
         e.health = e.health.saturating_sub(damage);
+        if damage > 0 {
+            self.machines.vibrate(
+                w,
+                cell(e.at),
+                self.time,
+                if e.health == 0 { 15 } else { 7 },
+                true,
+            );
+        }
         if e.health == 0 {
             self.recovery.reward(&mut self.encounter, e, self.time);
             actor.journal.kills = actor.journal.kills.saturating_add(1);
@@ -1976,6 +2008,11 @@ impl Life {
                 || self.villager_use(w, a, aim, index, player)
                 || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id)))
         {
+            if (original != a.pack.items.belt[aim.slot] || a.mount.is_some())
+                && let Some(e) = self.entities.get(index)
+            {
+                self.machines.vibrate(w, cell(e.at), self.time, 6, true);
+            }
             if a.mode == crate::progress::Mode::Creative {
                 a.pack.items.belt[aim.slot] = original;
             }
@@ -1986,6 +2023,9 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && let Some(out) = self.vehicle_use(w, a, aim, player)
         {
+            if a.mount.is_some() {
+                self.machines.vibrate(w, cell(aim.feet), self.time, 6, true);
+            }
             return out;
         }
         // Touching the face lights it even when a held item handles Use
@@ -2096,9 +2136,19 @@ impl Life {
                 _ => {}
             }
         }
+        let chest = if let Station::Chest(p) = a.station {
+            Some(p)
+        } else {
+            None
+        };
         let result = self.act_survival(w, a, aim, mining, cmd, player);
         if matches!(cmd, Some(Command::Click(..) | Command::Use)) {
             self.refresh_chart(w, a);
+        }
+        if let Some(p) = chest
+            && !matches!(a.station, Station::Chest(_))
+        {
+            self.machines.vibrate(w, p, self.time, 9, true);
         }
         // Settle after the action so a consumed bottle leaves glass and a
         // lethal teleport drops the inventory at the arrival point.

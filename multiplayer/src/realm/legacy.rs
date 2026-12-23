@@ -147,6 +147,20 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 return Some(Block::Slab.with_waterlogged(true));
             }
             4328 => return Some(Block::Bricks),
+            4329 | 4332 | 4333 => {
+                return Some(
+                    Block::Slab
+                        .with_waterlogged(items != ItemSet::Original && block.is_waterlogged()),
+                );
+            }
+            4330 | 4331 => return Some(Block::Obsidian),
+            4334 => {
+                return Some(if block.is_waterlogged() {
+                    Block::Water
+                } else {
+                    Block::Vines
+                });
+            }
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1200,7 +1214,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1571) {
+    for i in (1292..=1321).chain(1430..=1577) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2268,4 +2282,36 @@ fn mounted_heads_keep_wearer_identity_private_to_capable_palettes() -> Result<()
         }
     }
     Ok(())
+}
+
+#[test]
+fn sculk_old_readers_get_compatible_geometry_and_no_new_device_sounds() {
+    use rustcraft_voxel::machines::DeviceSound;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4329..=4334))
+    {
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        for tier in [ItemSet::Chest, ItemSet::Original] {
+            let old = proxy(b, tier).unwrap();
+            assert_eq!(old.is_solid(), b.is_solid());
+            assert!(old.launch_id() < 256);
+            if tier == ItemSet::Chest {
+                assert_eq!(
+                    old.is_waterlogged() || old == Block::Water,
+                    b.is_waterlogged()
+                );
+            }
+            assert!(!tier.allows(Stack::one(b.launch_id())));
+        }
+    }
+    for s in [
+        DeviceSound::SculkSensor(true),
+        DeviceSound::SculkSensor(false),
+        DeviceSound::SculkBloom,
+        DeviceSound::SculkShriek,
+    ] {
+        assert!(s.requires_block_palette());
+        assert_eq!(s.legacy(), None);
+    }
 }

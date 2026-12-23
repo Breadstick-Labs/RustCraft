@@ -486,7 +486,7 @@ pub(crate) fn prepare(
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }
-    let anchor = if b.resin_faces() != 0 || matches!(b.circuit_id(), 69 | 75..=77) {
+    let anchor = if b.resin_faces() != 0 || matches!(b.circuit_id(), 69 | 75..=77 | 4334) {
         Some(offset)
     } else {
         b.support()

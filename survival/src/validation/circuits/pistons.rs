@@ -79,7 +79,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4308
             | 4309..=4316
             | 4320..=4326
-            | 4328 => ("displace", PistonHeadEast, Air, Air),
+            | 4328
+            | 4334 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -119,7 +120,9 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4307
             | 4318
             | 4319
-            | 4327 => ("stop", b, Air, b),
+            | 4327
+            | 4329
+            | 4331..=4333 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
             _ if b.is_waterlogged() => {
                 let dry = b.with_waterlogged(false);

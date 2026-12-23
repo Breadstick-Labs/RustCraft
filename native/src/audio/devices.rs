@@ -115,6 +115,10 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
             Sound::Bamboo => (287., -81., 114, 0.45),
             Sound::Nether => (118., -28., 145, 0.55),
         },
+        SculkSensor(true) => (341., 412., 179, 0.22),
+        SculkSensor(false) => (514., -347., 124, 0.24),
+        SculkShriek => (291., 356., 4500, 0.29),
+        SculkBloom => (121., 179., 364, 0.49),
         // The same armature latches in either direction. Its short
         // brass tick opens into a glassy note when the lens lights.
         CopperBulb(true) => (556., 164., 143, 0.18),
@@ -197,6 +201,11 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
             let u = i as f32 / len as f32;
             let phase = TAU * t * (hz + 0.5 * sweep * u);
             let mut ring = phase.sin() + 0.23 * (phase * 2.46).sin();
+            if e.sound == DeviceSound::SculkShriek {
+                let tremolo = (TAU * (4. + 3. * u) * t).sin();
+                ring =
+                    (0.65 * ring + 0.35 * (phase * 1.04 + tremolo).sin()) * (0.7 + 0.3 * tremolo);
+            }
             if let DeviceSound::CopperBulb(lit) = e.sound {
                 let click = (-424. * t).exp() * (n - filtered);
                 let overtone = if lit { 0.48 } else { 0.23 };
@@ -324,6 +333,10 @@ mod tests {
             CopperFall(rustcraft_voxel::CopperSound::Copper),
             CopperFall(rustcraft_voxel::CopperSound::Grate),
             CopperFall(rustcraft_voxel::CopperSound::Bulb),
+            SculkSensor(true),
+            SculkSensor(false),
+            SculkShriek,
+            SculkBloom,
             CopperBulb(true),
             CopperBulb(false),
             CopperHinge {

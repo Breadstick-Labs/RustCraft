@@ -528,7 +528,16 @@ impl Life {
             if thorns(e) {
                 e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
             }
+            if cell(e.at) != cell(me.at) {
+                let [x, y, z] = cell(e.at);
+                if w.loaded_block([x, y - 1, z])
+                    .is_some_and(|b| b.is_solid() && !matches!(b.launch_id(), 35 | 171))
+                {
+                    self.machines.vibrate(w, [x, y, z], now, 1, false);
+                }
+            }
             if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
+                self.machines.vibrate(w, cell(e.at), now, 8, false);
                 // A completed graze clears both records even in a checkpoint
                 // that only has the appearance bit.
                 let p = cell(e.at);
@@ -868,6 +877,13 @@ impl Life {
                 let previous = cell(e.at);
                 let landed = self.pickups.advance(w, e);
                 if landed {
+                    let [x, y, z] = cell(e.at);
+                    if matches!(e.body,Body::Drop(s) if !matches!(s.id,35|171))
+                        && w.loaded_block([x, y - 1, z])
+                            .is_some_and(|b| !matches!(b.launch_id(), 35 | 171))
+                    {
+                        self.machines.vibrate(w, [x, y, z], now, 2, false);
+                    }
                     self.environment.step_on_ore(w, now, e.at);
                 }
                 if e.age < 6000 {

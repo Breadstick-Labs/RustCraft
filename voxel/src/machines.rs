@@ -12,6 +12,7 @@ mod push;
 pub use push::{PushBounds, Stroke};
 mod pressure;
 pub use pressure::PressureBody;
+mod sculk;
 mod sensors;
 mod signals;
 mod tripwire;
@@ -141,6 +142,8 @@ struct Node {
     /// Simulation deadline and its payload. A weighted plate holds the
     /// number of bodies sampled together, an inverter or repeater its target.
     pending: Option<(u64, u8)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vibration: Option<Box<sculk::Vibration>>,
     magazine: Vec<(u16, u64, u8)>,
     #[serde(default)]
     torch_switches: Vec<u64>,
@@ -157,7 +160,7 @@ impl Node {
     fn powered_support(&self, p: Cell) -> Option<Cell> {
         let d = match self.id {
             69 | 77 | 221 | 247 => self.attachment,
-            55 | 70 | 72 | 28 | 4290 => [0, -1, 0],
+            55 | 70 | 72 | 28 | 4290 | 4329 | 4332 => [0, -1, 0],
             76 => [0, 1, 0],
             93 | 4284 | 4286 => self.facing,
             _ => return None,
@@ -194,6 +197,7 @@ impl Node {
             manual: false,
             detector_rise: None,
             pending: None,
+            vibration: None,
             magazine: Vec::new(),
             torch_switches: Vec::new(),
             watched: None,
@@ -832,7 +836,8 @@ impl Machines {
             let side = offset(wire, across, sign);
             if let Some(n) = self.nodes.get(&side) {
                 match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 | 4285 | 4287 | 4290 => {
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 | 4285 | 4287 | 4290
+                    | 4329 | 4332 => {
                         return false;
                     }
                     93 | 4284 if n.facing == across || n.facing == across.map(|v| -v) => {
@@ -893,12 +898,20 @@ impl Machines {
         let mut best = 0;
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
-                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 | 4276 | 4290 => return node.signal,
+                4329 if read(w, q)
+                    .sculk_input()
+                    .is_some_and(|d| offset(q, d, 1) == p) =>
+                {
+                    return 0;
+                }
+                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 | 4276 | 4290 | 4329 | 4332 => {
+                    return node.signal;
+                }
                 76 if p != offset(q, node.attachment, 1) => return node.signal,
                 93 | 4284 | 4286 if p == offset(q, node.facing, 1) => return node.signal,
                 4285 => return node.signal,
                 4287 => best = node.signal,
-                23 | 25 | 4277 => (),
+                23 | 25 | 4277 | 4331 => (),
                 _ => return 0,
             }
         }

@@ -66,6 +66,9 @@ impl Life {
                 .edit(world, position, aim.direction, [0, -1, 0]);
         }
         self.torches.remove(&position);
+        if !matches!(material.launch_id(), 35 | 171) {
+            self.machines.vibrate(world, position, self.time, 12, true);
+        }
         // A loaded or generated pair can be missing its machine registration.
         if let Some((other, expected)) = material.door_partner(position)
             && at(world, other) == expected

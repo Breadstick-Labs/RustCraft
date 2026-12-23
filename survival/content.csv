@@ -437,3 +437,9 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4326,Zombie Head,zombie_head,zombie_head,64,0,0
 4327,Chiseled Bookshelf,chiseled_bookshelf,chiseled_bookshelf,64,0,300
 4328,Decorated Pot,decorated_pot,decorated_pot,64,0,0
+4329,Calibrated Sculk Sensor,calibrated_sculk_sensor,calibrated_sculk_sensor,64,0,0
+4330,Sculk,sculk,sculk,64,0,0
+4331,Sculk Catalyst,sculk_catalyst,sculk_catalyst,64,0,0
+4332,Sculk Sensor,sculk_sensor,sculk_sensor,64,0,0
+4333,Sculk Shrieker,sculk_shrieker,sculk_shrieker,64,0,0
+4334,Sculk Vein,sculk_vein,sculk_vein,64,0,0

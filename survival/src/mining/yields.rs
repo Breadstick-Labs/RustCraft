@@ -28,6 +28,8 @@ impl HarvestRoll {
             52 => 15 + (roll % 15 + mix(roll) % 15) as u32,
             4307 if matches!(material.heart(), Some((_, _, true))) => 20 + (roll % 5) as u32,
             _ if silk => 0,
+            4330 => 1,
+            4329 | 4331..=4333 => 5,
             16 | 4104 => (roll % 3) as u32,
             21 | 4108 => 2 + (roll % 4) as u32,
             _ if material == Block::NetherQuartzOre => 2 + (roll % 4) as u32,
@@ -171,7 +173,8 @@ impl HarvestRoll {
                 | 253
                 | 4114
                 | 4171
-                | 4172 => return crate::placement::pick(material),
+                | 4172
+                | 4329..=4334 => return crate::placement::pick(material),
                 _ => {}
             }
         }
@@ -257,6 +260,37 @@ impl HarvestRoll {
 mod tests {
     use super::*;
     use crate::{environment::harvest_leaves, harvest};
+
+    #[test]
+    fn sculk_silk_is_the_only_block_drop_and_replaces_experience() {
+        use super::super::harvest_state;
+        let silk = (0..20)
+            .map(|i| Enchantments(1u64 << (3 * i)))
+            .find(|s| s.level(33) == 1)
+            .unwrap();
+        let r = HarvestRoll::new(1, 0, CELL);
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4329..=4334))
+        {
+            let ordinary = harvest_state(b, 293, false, true).unwrap();
+            assert_eq!(ordinary.drop, None);
+            assert!(ordinary.ticks < harvest_state(b, 0, false, true).unwrap().ticks);
+            assert_eq!(
+                r.product(b, 0, silk, ordinary.drop),
+                crate::placement::pick(b)
+            );
+            assert_eq!(r.experience(b, true), 0);
+            assert_eq!(
+                r.experience(b, false),
+                match b.launch_id() {
+                    4330 => 1,
+                    4334 => 0,
+                    _ => 5,
+                }
+            );
+        }
+    }
 
     #[test]
     fn meadow_seed_rolls_and_dry_grass_silk() {

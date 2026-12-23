@@ -142,6 +142,13 @@ impl Machines {
             && read(w, p) != b
         {
             self.emit(time, p, sound);
+            self.vibrate(
+                w,
+                p,
+                time,
+                if on { 10 } else { 9 },
+                id == 69 || (id == 77 && on),
+            );
         }
         self.write(w, p, b);
     }
@@ -179,6 +186,7 @@ impl Machines {
             swung
         };
         if swung != base && (base.launch_id() != 4275 || base.is_open_trapdoor() != open) {
+            self.vibrate(w, p, time, if open { 10 } else { 9 }, !from_signal);
             let sound = DeviceSound::fixture(base, open);
             self.emit(time, p, sound);
         }
@@ -203,6 +211,7 @@ impl Machines {
             || b.copper_statue().is_some()
             || b.is_head()
             || b.launch_id() == 4328
+            || b.launch_id() == 4334
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
@@ -218,6 +227,7 @@ impl Machines {
                 .get(&p)
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && !b.is_hall_fixture()
+            && !b.sculk_listener()
             && !b.is_chest()
             && !b.is_furnace()
             && !b.is_campfire()
@@ -363,6 +373,7 @@ impl Machines {
                         return false;
                     }
                     self.write(w, head, Block::piston_head(d));
+                    self.vibrate(w, p, time, 10, false);
                     self.emit(time, p, DeviceSound::Piston(true));
                     self.wake(head);
                     return true;
@@ -403,9 +414,11 @@ impl Machines {
                 self.shift(w, from, offset(from, d, 1), time);
             }
             self.write(w, head, Block::piston_head(d));
+            self.vibrate(w, p, time, 10, false);
             self.emit(time, p, DeviceSound::Piston(true));
         } else if read(w, head).fits_piston(d) {
             self.write(w, head, Block::Air);
+            self.vibrate(w, p, time, 9, false);
             self.emit(time, p, DeviceSound::Piston(false));
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);
@@ -436,6 +449,7 @@ impl Machines {
         }
         self.remove_node(p);
         self.write(w, p, Block::Air);
+        self.vibrate(w, p, time, 10, false);
         self.fuses.entry(time + 80).or_default().push_back(p);
         self.wake(p);
         true

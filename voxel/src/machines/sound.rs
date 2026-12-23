@@ -43,6 +43,9 @@ pub enum DeviceSound {
     PotFall,
     ResourceFall(ResourceSound),
     CopperBulb(bool),
+    SculkSensor(bool),
+    SculkShriek,
+    SculkBloom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +165,9 @@ impl DeviceSound {
                 | Self::MudFall(_)
                 | Self::PotFall
                 | Self::ResourceFall(_)
+                | Self::SculkSensor(_)
+                | Self::SculkShriek
+                | Self::SculkBloom
                 | Self::CopperBulb(_)
                 | Self::CopperFall(crate::CopperSound::Chain | crate::CopperSound::Bulb)
         )
@@ -187,6 +193,9 @@ impl DeviceSound {
             | Self::MudFall(_)
             | Self::PotFall
             | Self::ResourceFall(_)
+            | Self::SculkSensor(_)
+            | Self::SculkShriek
+            | Self::SculkBloom
             | Self::CopperBulb(_) => return None,
             old => old,
         })
@@ -199,6 +208,8 @@ impl DeviceSound {
             Apiary(ApiarySound::Exit) => [0.9, 1., 1.1][seed as usize % 3],
             Apiary(ApiarySound::Shear) => [1., 0.8, 0.9][seed as usize % 3],
             Apiary(ApiarySound::Drip) => [0.7, 0.9][seed as usize % 2],
+            SculkSensor(_) => 0.8 + 0.2 * mix,
+            SculkShriek | SculkBloom => 0.6 + 0.4 * mix,
             CopperBulb(false) => 0.75,
             TripwireAttach => 0.7,
             TripwireDetach => 12. / (11. - 2. * mix),
@@ -231,6 +242,10 @@ impl DeviceSound {
     pub fn volume(self) -> f32 {
         use DeviceSound::*;
         match self {
+            SculkSensor(true) => 0.73,
+            SculkSensor(false) => 0.62,
+            SculkShriek => 1.7,
+            SculkBloom => 0.5,
             WoodButton(Sound::Cherry, _) => 0.4,
             TripwireAttach | TripwireDetach | TripwireClick(_) => 0.4,
             ResourceFall(ResourceSound::Cinnabar | ResourceSound::Sulfur) => 1.,
@@ -268,7 +283,7 @@ impl DeviceEvent {
             DeviceSound::Piston(_) | DeviceSound::Apiary(ApiarySound::Drip) => 8.,
             DeviceSound::Apiary(ApiarySound::Enter | ApiarySound::Exit) => 14.,
             DeviceSound::CopperBulb(_) => 6.,
-            DeviceSound::Apiary(ApiarySound::Work) => 12.,
+            DeviceSound::Apiary(ApiarySound::Work) | DeviceSound::SculkBloom => 12.,
             _ => 16.,
         }
     }

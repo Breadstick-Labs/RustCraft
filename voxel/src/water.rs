@@ -25,6 +25,7 @@ impl Block {
             || matches!(self, Self::WetHeavyCore)
             || self.wet_pot()
             || self.wet_activator()
+            || self.wet_sculk()
             || self.wet_rod()
             || self.wet_amethyst()
             || self.wet_lantern()
@@ -59,7 +60,7 @@ impl Block {
     pub const fn downward_fluid(self) -> Self {
         if self.is_lower_slab()
             || self.is_lower_stair()
-            || matches!(self.launch_id(), 154 | 227)
+            || matches!(self.launch_id(), 154 | 227 | 4329 | 4332 | 4333)
             || (matches!(self.launch_id(), 96 | 229 | 4275)
                 && !self.is_upper_hatch()
                 && !self.is_open_trapdoor())
