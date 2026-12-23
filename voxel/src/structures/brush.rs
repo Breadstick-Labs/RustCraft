@@ -10,6 +10,23 @@ pub(super) struct Brush<'a> {
     interior: [i32; 3],
 }
 
+// Pick from the complete piece before any clipping. Ranking by a coordinate
+// hash avoids a new random stream per column. Ties break by source
+// position, so neither rotation nor decode order can change the picks.
+fn ruin_sand(piece: crate::templates::Template, variant: u64) -> [[i32; 3]; 5] {
+    let mut best = [(u64::MAX, [i32::MAX; 3]); 5];
+    piece.source(variant, |p @ [x, y, z], state, _| {
+        if state == "minecraft:sand" {
+            let score = crate::climate::hash(variant, x.into(), y.into(), z.into());
+            if (score, p) < best[4] {
+                best[4] = (score, p);
+                best.sort_unstable();
+            }
+        }
+    });
+    best.map(|(_, point)| point)
+}
+
 impl Brush<'_> {
     pub(super) fn configured_cages(&self) -> bool {
         self.site.generator.has_configured_cages()
@@ -76,6 +93,9 @@ impl Brush<'_> {
             return;
         }
         let overgrowth = name == "pillager_outpost/watchtower_overgrown";
+        let brushable = (self.site.generator == crate::Generator::Trials
+            && self.site.kind == Kind::WarmOceanRuins)
+            .then(|| ruin_sand(piece, self.variant()));
         let materials = if self.site.generator.has_furnished_landmarks() {
             crate::templates::Materials::Extended
         } else {
@@ -87,6 +107,11 @@ impl Brush<'_> {
             (self.turn + turn) % 4,
             |p, mut block, state| {
                 let [x, y, z] = point(p);
+                if block == Block::Sand
+                    && brushable.as_ref().is_some_and(|cells| cells.contains(&p))
+                {
+                    block = Block::WarmRuinSand;
+                }
                 if block.configured_spawner() && !self.configured_cages() {
                     block = Block::Spawner;
                 }

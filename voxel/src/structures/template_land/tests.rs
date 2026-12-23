@@ -143,6 +143,91 @@ fn selected_pieces_fit_their_site_before_chunk_clipping() {
 }
 
 #[test]
+fn warm_ruin_sand_is_limited_to_the_source_piece_across_seams() {
+    use crate::structures::view::isolated;
+    use std::collections::BTreeSet;
+
+    // Center the four large pieces and the eight small pairs on a four-column
+    // seam. Rotate the placement separately from the size and style selection.
+    let mut columns = BTreeSet::new();
+    for style in 0..12 {
+        let large = style < 4;
+        for turn in 0..4_u64 {
+            let v = turn.rotate_right(2) | if large { style } else { style - 4 };
+            let target = if large { 0 } else { 5 };
+            let v = v + (((10 + target - (v >> 10) % 10) % 10) << 10);
+            let site = Site {
+                generator: Generator::Trials,
+                kind: WarmOceanRuins,
+                origin: [0, SEA_LEVEL - 14, 0],
+                variant: v.rotate_left(2),
+            };
+            let previous = isolated(Site {
+                generator: Generator::CopperVeins,
+                ..site
+            });
+            let current = isolated(site);
+            assert_eq!(previous.blocks.len(), current.blocks.len());
+            let mut picks = [0; 2];
+            for ((p, before), (q, after)) in previous.blocks.into_iter().zip(current.blocks) {
+                assert_eq!(p, q);
+                assert!(!before.is_warm_ruin_sand());
+                if after == WarmRuinSand {
+                    let [x, _, z] = p;
+                    assert_eq!(before, Sand);
+                    columns.insert((x.div_euclid(16), z.div_euclid(16)));
+                    let side = [x, z, -x, -z][turn as usize];
+                    picks[usize::from(!large && side > 0)] += 1;
+                } else {
+                    assert_eq!(before, after);
+                }
+            }
+            assert_eq!(
+                picks,
+                if large { [5, 0] } else { [5, 5] },
+                "style {style} turn {turn}"
+            );
+        }
+    }
+    assert_eq!(columns.len(), 4);
+}
+
+#[test]
+fn warm_ruin_sand_matches_studio_and_leaves_cold_sites_and_seabed_alone() {
+    for kind in [WarmOceanRuins, ColdOceanRuins] {
+        let p = preview(kind);
+        let [a, b, c] = p.origin;
+        let mut world = World::with_generator(p.seed, Generator::Trials);
+        let mut previous = World::with_generator(p.seed, Generator::CopperVeins);
+        let mut count = 0;
+        for x in a - p.radius..=a + p.radius {
+            for z in (c - p.radius..=c + p.radius).rev() {
+                for y in b - 3..=b + 15 {
+                    let old = previous.get(x, y, z);
+                    let block = world.get(x, y, z);
+                    if block == WarmRuinSand {
+                        assert_eq!(kind, WarmOceanRuins);
+                        assert_eq!(old, Sand);
+                        assert!(p.blocks.contains(&([x - a, y - b, z - c], block)));
+                        count += 1;
+                    } else {
+                        assert_eq!(old, block);
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            count,
+            p.blocks
+                .iter()
+                .filter(|(_, block)| *block == WarmRuinSand)
+                .count()
+        );
+        assert_eq!(count > 0, kind == WarmOceanRuins);
+    }
+}
+
+#[test]
 fn abandonment_checks_source_states_before_material_substitution() {
     let apply = |style: &str, source, block, roll| {
         abandoned(

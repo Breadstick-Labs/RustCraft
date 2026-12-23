@@ -408,6 +408,85 @@ fn invalid_repeat_out_of_reach_last_use_and_support_removal() {
 }
 
 #[test]
+fn warm_ruin_brushing_reveals_the_saved_item_only_once() {
+    use rustcraft_voxel::{
+        ChunkPos, Generator,
+        player::Player,
+        structures::{Kind, sites_in},
+    };
+    let seed = 3905553;
+    // Three reachable top faces, including an egg at a second accepted ruin.
+    for (cell @ [x, y, z], reward) in [
+        ([997, 54, 1629], 693),
+        ([1000, 55, 1617], 695),
+        ([-1134, 55, -3494], 4375),
+    ] {
+        let mut w = World::with_generator(seed, Generator::Trials);
+        let mut legacy = World::with_generator(seed, Generator::CopperVeins);
+        assert!(
+            sites_in(w.generator(), seed, ChunkPos::at(x, z))
+                .iter()
+                .any(|s| s.kind == Kind::WarmOceanRuins)
+        );
+        assert_eq!(w.block_state(cell), WarmRuinSand);
+        assert_eq!(legacy.block_state(cell), Sand);
+        assert!(w.get(x, y + 1, z).is_water() && w.get(x, y + 2, z).is_water());
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack::one(679));
+        let mut player = Player::in_world(&w);
+        player.relocate([x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5]);
+        player.pitch = -1.55;
+        for ticks in 0..96 {
+            life.tick(&mut w, &[player.feet]);
+            let state = w.block_state(cell);
+            assert_eq!(brush_loot(seed, cell, state), Some(Stack::one(reward)));
+            if ticks >= 6 {
+                assert_eq!(state.brush_face(), Some([0, 1, 0]));
+            }
+            let hit = placement::target(&mut w, &player, actor.pack.items.belt[0])
+                .unwrap()
+                .hit;
+            assert_eq!(hit, (cell, [x, y + 1, z]));
+            let aim = Aim {
+                feet: player.feet,
+                direction: player.forward().into(),
+                hit: Some(hit),
+                ..AIM
+            };
+            let action = if ticks == 0 || ticks == 48 {
+                Command::Use
+            } else {
+                Command::RepeatUse
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(action));
+            if ticks == 47 {
+                reload(&mut w, &mut life);
+                assert_eq!(w.block_state(cell), WarmRuinSand2Up);
+                assert!(drops(&life).is_empty());
+            }
+        }
+        assert_eq!(w.block_state(cell), Sand);
+        assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
+        assert_eq!(
+            drops(&life),
+            vec![(
+                [player.feet[0], (y + 1) as f32 + 0.3, player.feet[2]],
+                Stack::one(reward)
+            )]
+        );
+        let placed = placement::block(placement::pick(WarmRuinSand).unwrap()).unwrap();
+        assert!(life.change(&mut w, cell, placed));
+        reload(&mut w, &mut life);
+        assert_eq!(w.block_state(cell), SuspiciousSand);
+        assert_eq!(brush_loot(seed, cell, w.block_state(cell)), None);
+        assert_eq!(drops(&life).len(), 1);
+    }
+}
+
+#[test]
 fn brush_generated_well_through_water_with_a_mid_dig_reload() {
     use rustcraft_voxel::{
         Generator,
