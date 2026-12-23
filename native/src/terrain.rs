@@ -129,7 +129,7 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
-    if Block::is_logic_item(block.launch_id()) {
+    if matches!(block.launch_id(), 4394..=4398) {
         return crate::textures::logic::face(block, axis, positive);
     }
     if let Some(pose) = block.automation() {
@@ -365,7 +365,10 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
-    if Block::is_logic_item(block.launch_id()) {
+    if matches!(block.launch_id(), 4399 | 4400) {
+        return pack_tile(crate::textures::test_blocks::selector(block, face));
+    }
+    if matches!(block.launch_id(), 4394..=4398) {
         return pack_tile(crate::textures::logic::selector(block, face));
     }
     if let Some(selector) = crate::textures::indicators::selector(block) {
@@ -586,7 +589,10 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
-    if Block::is_logic_item(block.launch_id()) {
+    if matches!(block.launch_id(), 4399 | 4400) {
+        return crate::textures::test_blocks::source(block.launch_id(), face);
+    }
+    if matches!(block.launch_id(), 4394..=4398) {
         return crate::textures::logic::source(block.launch_id(), face);
     }
     if block.is_air() || matches!(block.launch_id(), 4389..=4391) {
@@ -897,7 +903,10 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
-        b if Block::is_logic_item(b.launch_id()) => {
+        b if matches!(b.launch_id(), 4399 | 4400) => {
+            crate::textures::test_blocks::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
+        b if matches!(b.launch_id(), 4394..=4398) => {
             crate::textures::logic::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
         b if matches!(b.launch_id(), 4380 | 4381) => {
@@ -2747,13 +2756,54 @@ mod tests {
     }
 
     #[test]
+    fn test_blocks_pack_side_cap_and_base_for_each_mode_and_result() {
+        use crate::textures::test_blocks::index;
+        use Block::*;
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        for (pose, block) in [
+            TestBlock,
+            TestLog,
+            TestFail,
+            TestAccept,
+            TestInstanceBlock,
+            TestRunning,
+            TestPassed,
+            TestFailed,
+            TestOptionalFailed,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            world.set(-512, 124, 512, block);
+            let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+            let mut faces = [0; 3];
+            for quad in mesh.as_chunks::<4>().0 {
+                let word = u32::from(quad[0].material);
+                let Some(slot) = index((word & 511) | ((word >> 3) & 3584)) else {
+                    continue;
+                };
+                let [a, b, c, _] = quad.map(|v| Vec3::from(v.position()));
+                let face = match (b - a).cross(c - a).as_ivec3().y {
+                    1 => 1,
+                    -1 => 2,
+                    _ => 0,
+                };
+                assert_eq!(slot as usize, pose * 3 + face);
+                faces[face] += 1;
+            }
+            assert_eq!(faces, [4, 1, 1], "{block:?}");
+        }
+    }
+
+    #[test]
     fn logic_terminals_and_roll_marks_survive_column_packing() {
         use crate::textures::logic::index;
         let mut world = World::with_generator(9472, Generator::End);
         let p = ChunkPos::at(-512, 512);
         let mut seen = std::collections::HashSet::new();
         for &block in Block::ALL {
-            if !Block::is_logic_item(block.launch_id()) {
+            if !matches!(block.launch_id(), 4394..=4398) {
                 continue;
             }
             world.set(-512, 124, 512, block);

@@ -260,12 +260,12 @@ fn glazed_and_logic_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
         meta,
         count: 1,
     });
-    for held in glazed.chain((4394..=4398).map(Stack::one)) {
+    for held in glazed.chain((4394..=4400).map(Stack::one)) {
         let block = crate::item_art::item_pose(
             rustcraft_voxel::Block::from_item(held.id, held.meta).unwrap(),
         );
         let faces = crate::item_art::block_icon(&ctx, block).unwrap();
-        let total = if held.id == 4398 { 3 } else { 4 };
+        let total = if held.id >= 4398 { 3 } else { 4 };
         let frame = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 outfit.inventory(ui, egui::vec2(192., 256.), [0; 4], Some(held));

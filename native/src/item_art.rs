@@ -201,6 +201,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         21 | 22 => [69, 102, 168],
         4278..=4283 => crate::textures::ocean::pigment(id),
         4394..=4398 => crate::textures::logic::pigment(id),
+        4399 | 4400 => crate::textures::test_blocks::pigment(id),
         4380 | 4381 => crate::textures::channel::pigment(id),
         4317..=4319 => crate::textures::relic::pigment(id),
         4327 | 4328 => crate::textures::earthen::pigment(id),
@@ -2937,6 +2938,69 @@ fn logic_stack_icons_and_rotated_miniatures_use_the_same_six_faces() {
                     assert_eq!(
                         icon_pixel(&pages, dst, p % 16, p / 16),
                         atlas[(slot % 16 * 16 + p % 16, slot / 16 * 16 + p / 16)]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_blocks_keep_their_marks_on_every_icon_face_and_portable_stack() {
+    use crate::{
+        terrain,
+        textures::{Look, test_blocks},
+    };
+    use rustcraft_voxel::Block::*;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let atlas = test_blocks::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        let mut marks = std::collections::HashSet::new();
+        for (pose, b) in [
+            TestBlock,
+            TestLog,
+            TestFail,
+            TestAccept,
+            TestInstanceBlock,
+            TestRunning,
+            TestPassed,
+            TestFailed,
+            TestOptionalFailed,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let stack = Stack::one(if pose < 4 { 4399 } else { 4400 });
+            assert_eq!(material_stack(b), stack);
+            assert!(visible[b as usize]);
+            for face in 0..3 {
+                let slot = (pose * 3 + face) as u32;
+                let tile = terrain::tile_index(terrain::face_tile(b, face as u32));
+                assert_eq!(test_blocks::index(tile), Some(slot));
+                let dst = icon_tile(b, face) as u32;
+                let mut pixels = Vec::new();
+                for i in 0..256 {
+                    let pixel = icon_pixel(&pages, dst, i % 16, i / 16);
+                    assert_eq!(pixel[3], 255);
+                    assert_eq!(
+                        pixel,
+                        atlas[(slot % 16 * 16 + i % 16, slot / 16 * 16 + i / 16)]
+                    );
+                    pixels.push(pixel);
+                }
+                assert!(marks.insert(pixels), "{look:?} {b:?} {face}");
+            }
+            if matches!(b, TestBlock | TestInstanceBlock) {
+                let mut mesh = Vec::new();
+                crate::avatars::miniature(&mut mesh, [1., 2., 3.], 0.6, stack);
+                assert_eq!(mesh.len(), 36);
+                for (i, quad) in mesh.chunks_exact(6).enumerate() {
+                    let face = terrain::face_index(b, i / 2, i % 2 != 0);
+                    let tile = test_blocks::selector(b, face);
+                    assert!(
+                        quad.iter()
+                            .all(|v| terrain::tile_index(v.tile) == tile && v.color[2] < 0.)
                     );
                 }
             }

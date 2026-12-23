@@ -219,6 +219,14 @@ fn slot_tooltips_wrap_when_the_viewport_really_is_narrow() {
 fn logic_access_hint_follows_the_stack_in_the_same_slot() {
     let pos = pos2(286., 190.);
     let mut cell = Cell::new(vec2(320., 220.), pos);
+    for id in [4399, 4400] {
+        cell.value = Some(Stack::one(id));
+        let text = cell.hover(pos).unwrap().0;
+        assert_eq!(
+            text,
+            format!("{}\nCreative operators · /test help", name(cell.value))
+        );
+    }
     for id in 4394..=4398 {
         cell.value = Some(Stack::one(id));
         let text = cell.hover(pos).unwrap().0;

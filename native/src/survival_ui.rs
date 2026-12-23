@@ -163,7 +163,9 @@ fn interact_hint(
     };
     if let Some(stack) = value {
         use std::fmt::Write;
-        if rustcraft_voxel::Block::is_logic_item(stack.id) {
+        if matches!(stack.id, 4399 | 4400) {
+            label.push_str("\nCreative operators · /test help");
+        } else if rustcraft_voxel::Block::is_logic_item(stack.id) {
             label.push_str("\nCreative operators · /logic help");
         }
         for (id, dye) in stack.banner_layers() {

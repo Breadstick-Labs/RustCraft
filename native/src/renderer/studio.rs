@@ -974,6 +974,7 @@ impl Stage {
                 && (matches!(b.launch_id(), 4389..=4391)
                     || b.configured_spawner()
                     || b.is_sign()
+                    || b.test_status().is_some_and(|s| s > 0)
                     || b.brush_face().is_some()
                     || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()

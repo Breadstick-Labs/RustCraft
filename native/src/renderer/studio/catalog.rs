@@ -158,6 +158,7 @@ impl Tiles {
                     b if b.is_head() => "textures::heads",
                     b if matches!(b.launch_id(), 4389..=4391) => "textures::indicators",
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
+                    b if matches!(b.launch_id(), 4399 | 4400) => "textures::test_blocks",
                     b if Block::is_logic_item(b.launch_id()) => "textures::logic",
                     b if b.automation().is_some() => "textures::automation",
                     b if b.scaffolding().is_some() => "textures::scaffolding",
@@ -224,6 +225,8 @@ impl Tiles {
                 4394..=4396 => Some(["Output", "Arrow", "Case"]),
                 4397 => Some(["Socket", "Stripe", "Guide"]),
                 4398 => Some(["Plate"; 3]),
+                4399 => Some(["Mode", "Cap", "Base"]),
+                4400 => Some(["Status", "Emitter", "Base"]),
                 4380 => Some(["Glass", "Core", "Plinth"]),
                 4381 => Some(["Shell", "Crown", "Foot"]),
                 4317 => Some(["Side", "Crown", "Socket"]),
@@ -841,6 +844,14 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let (side, key) = (direction(front), direction(top));
                     caption.push_str(&format!("  {side} top {key}"));
                     search.push_str(&format!(" facing {side} top {key} {side}_{key}").to_lowercase());
+                } else if let Some(mode) = block.test_mode() {
+                    let label = ["Start", "Log", "Fail", "Accept"][usize::from(mode)];
+                    caption.push_str(&format!("  {label}"));
+                    search.push_str(&format!(" mode {label}").to_lowercase());
+                } else if let Some(status) = block.test_status() {
+                    let label = ["Idle", "Running", "Passed", "Required failure", "Optional failure"][usize::from(status)];
+                    caption.push_str(&format!("  {label}"));
+                    search.push_str(&format!(" status {label}").to_lowercase());
                 } else if let Some(mode) = block.structure_mode() {
                     let label = ["Data", "Save", "Load", "Corner"][usize::from(mode)];
                     caption.push_str(&format!("  {label}"));
@@ -2449,6 +2460,16 @@ mod tests {
                 let source = crate::textures::ancient::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([source; 3]));
                 assert_eq!(tiles.procedural, Some("textures::ancient"));
+            } else if matches!(block.launch_id(), 4399 | 4400) {
+                assert_eq!(tiles.procedural, Some("textures::test_blocks"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some(if block.launch_id() == 4399 {
+                        [123, 124, 125]
+                    } else {
+                        [126, 127, 128]
+                    })
+                );
             } else if Block::is_logic_item(block.launch_id()) {
                 assert_eq!(tiles.procedural, Some("textures::logic"));
                 assert_eq!(
@@ -3389,7 +3410,7 @@ fn logic_states_are_searchable_without_advertising_operator_items_in_creative() 
     let mut seen = [0; 5];
     for row in states(&entries) {
         let id = row.block.launch_id();
-        if !Block::is_logic_item(id) {
+        if !matches!(id, 4394..=4398) {
             continue;
         }
         let entry = &entries[row.item.unwrap()];
@@ -3424,6 +3445,51 @@ fn logic_states_are_searchable_without_advertising_operator_items_in_creative() 
         seen[usize::from(id - 4394)] += 1;
     }
     assert_eq!(seen, [12, 12, 12, 12, 4]);
+}
+
+#[test]
+fn test_blocks_list_modes_and_statuses_under_two_operator_stacks() {
+    use Block::*;
+    let items = items();
+    let rows = states(&items);
+    for (block, label) in [
+        (TestBlock, "Start"),
+        (TestLog, "Log"),
+        (TestFail, "Fail"),
+        (TestAccept, "Accept"),
+        (TestInstanceBlock, "Idle"),
+        (TestRunning, "Running"),
+        (TestPassed, "Passed"),
+        (TestFailed, "Required failure"),
+        (TestOptionalFailed, "Optional failure"),
+    ] {
+        let kind = if block.launch_id() == 4399 {
+            "mode"
+        } else {
+            "status"
+        };
+        let query = format!("test block {kind} {label}").to_lowercase();
+        let found = rows
+            .iter()
+            .filter(|row| row.matches(&query, &items))
+            .collect::<Vec<_>>();
+        assert_eq!(found.len(), 1, "{query}");
+        let row = found[0];
+        assert_eq!(row.block, block);
+        assert!(row.caption.ends_with(label));
+        assert_eq!(row.tiles.procedural, Some("textures::test_blocks"));
+        let entry = &items[row.item.unwrap()];
+        assert_eq!(entry.stack, Stack::one(block.launch_id()));
+        assert_eq!(
+            entry.placed(),
+            Some(if kind == "mode" {
+                TestBlock
+            } else {
+                TestInstanceBlock
+            })
+        );
+        assert!(!entry.creative);
+    }
 }
 
 #[test]

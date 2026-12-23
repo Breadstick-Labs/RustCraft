@@ -78,6 +78,7 @@ pub(crate) mod shulker;
 mod storybook;
 pub(crate) mod straw;
 mod surfaces;
+pub(crate) mod test_blocks;
 pub(crate) mod timber;
 pub(crate) mod variants;
 mod workshop;

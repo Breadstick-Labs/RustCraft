@@ -1114,7 +1114,7 @@ mod tests {
 
     #[test]
     fn automation_outlets_clear_the_wrist_without_floating_on_return() {
-        for id in [4377, 4378, 4394, 4395, 4396, 4397, 4398] {
+        for id in [4377, 4378, 4394, 4395, 4396, 4397, 4398, 4399, 4400] {
             for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
                 for swing in [0., 1.] {
                     let mesh = model(Some(Stack::one(id)), swing, aspect);

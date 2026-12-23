@@ -25,6 +25,10 @@ impl Actors {
             if block.launch_id() == 4380 && beams.len() < 4096 * 6 {
                 let spans = channel::beam(frame.world, at);
                 beam(&mut beams, center, &spans);
+            } else if beams.len() < 4096 * 6
+                && let Some(rgb) = test_signal(block)
+            {
+                beam(&mut beams, center, &[(at[1] + 1, rgb)]);
             } else if block == Block::WetConduit
                 && eyes < 64
                 && glam::Vec3::from(center).distance_squared(frame.listener.into()) < 64. * 64.
@@ -52,6 +56,17 @@ impl Actors {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }
+    }
+}
+
+// A test result is independent of beacon tiers, glass and sky exposure.
+fn test_signal(block: Block) -> Option<[u8; 3]> {
+    match block {
+        Block::TestRunning => Some([128; 3]),
+        Block::TestPassed => Some([0, 255, 0]),
+        Block::TestFailed => Some([255, 0, 0]),
+        Block::TestOptionalFailed => Some([255, 128, 0]),
+        _ => None,
     }
 }
 
@@ -153,5 +168,47 @@ fn channel_art_activation_mesh() {
         orbit(&mut mesh, p, n, 10, false);
         assert_ne!(corner, mesh[6].pos);
         assert_eq!(mesh[0].pos, p);
+    }
+}
+
+#[test]
+fn test_blocks_emit_only_live_results_after_edits_and_reload() {
+    use rustcraft_voxel::World;
+    let mut world = World::new(73);
+    let at = [8, 104, 8];
+    for (block, expected) in [
+        (Block::TestBlock, None),
+        (Block::TestRunning, Some([128; 3])),
+        (Block::TestPassed, Some([0, 255, 0])),
+        (Block::TestFailed, Some([255, 0, 0])),
+        (Block::TestOptionalFailed, Some([255, 128, 0])),
+        (Block::TestInstanceBlock, None),
+        (Block::TestRunning, Some([128; 3])),
+        (Block::Air, None),
+    ] {
+        world.set(8, 104, 8, block);
+        let check = |w: &World| {
+            let signals = w
+                .loaded_channels()
+                .map(|(p, b)| (p, test_signal(b)))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                signals,
+                expected
+                    .map(|_| (at, expected))
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            );
+            assert!(w.channels_near([8., 104., 8.]).next().is_none());
+        };
+        check(&world);
+        if block == Block::TestOptionalFailed {
+            let mut bytes = Vec::new();
+            world.snapshot().write_to(&mut bytes).unwrap();
+            world = World::from_bytes(&bytes).unwrap();
+            assert!(world.loaded_channels().next().is_none());
+            assert_eq!(world.get(8, 104, 8), block);
+            check(&world);
+        }
     }
 }
