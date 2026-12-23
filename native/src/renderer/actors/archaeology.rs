@@ -34,8 +34,8 @@ fn emerge(out: &mut Vec<Vertex>, seed: u64, cell: [i32; 3], block: Block) -> Opt
     let stage = f32::from(block.dusted()?);
     let stack = brush_loot(seed, cell, block)?;
     let surface = Vec3::from(cell.map(|v| v as f32 + 0.5)) + normal * 0.5;
-    // Lean the two-sided pickup out of the sediment. Its buried edge is
-    // clipped by the opaque host, so each stroke reveals more of the art.
+    // Tilt the find out of the sediment. Keep its local depth axis too:
+    // most finds are two-sided sprites, but a sniffer egg has a shell.
     let up = if normal.y == 0. {
         Vec3::Y
     } else {
@@ -43,11 +43,12 @@ fn emerge(out: &mut Vec<Vertex>, seed: u64, cell: [i32; 3], block: Block) -> Opt
     };
     let right = up.cross(normal);
     let along = up * 0.8 + normal * 0.6;
+    let depth = right.cross(along);
     let start = out.len();
     crate::avatars::miniature(out, [0.; 3], 0., stack);
     let center = surface + normal * ((stage - 1.) * 0.064 - 0.042);
     for v in &mut out[start..] {
-        v.pos = (center + right * v.pos[0] + along * v.pos[1]).to_array();
+        v.pos = (center + right * v.pos[0] + along * v.pos[1] + depth * v.pos[2]).to_array();
     }
     Some((surface + normal * 0.15).to_array())
 }
@@ -68,6 +69,7 @@ fn archaeology_preview_uses_the_actual_roll_and_only_the_original_face() {
     let center = cell.map(|v| v as f32 + 0.5);
     for block in [
         Block::DesertWellSand,
+        Block::WarmRuinSand,
         Block::SuspiciousSand3,
         Block::SuspiciousGravel3,
         Block::Sand,
@@ -110,4 +112,60 @@ fn archaeology_preview_uses_the_actual_roll_and_only_the_original_face() {
     }
     world.unload(ChunkPos::at(cell[0], cell[2]));
     assert!(finds(&world, center).next().is_none());
+}
+
+#[test]
+fn warm_ruin_previews_keep_the_rolled_sprite_or_egg_model_on_all_six_faces() {
+    use rustcraft_survival::Stack;
+
+    let cell = [15, 116, 0];
+    let center = Vec3::from(cell.map(|v| v as f32 + 0.5));
+    for (seed, id) in [
+        (6, 263),
+        (2, 388),
+        (10, 296),
+        (13, 290),
+        (17, 371),
+        (1, 693),
+        (20, 694),
+        (9, 4375),
+        (21, 695),
+        (36, 258),
+    ] {
+        let stack = Stack::one(id);
+        let mut model = vec![];
+        crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
+        assert_eq!(model.len(), if id == 4375 { 36 } else { 12 });
+        for face in [
+            [0, 1, 0],
+            [0, -1, 0],
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ] {
+            let n = Vec3::from(face.map(|v| v as f32));
+            let mut prior = 0.;
+            for stage in 1..=3 {
+                let block = Block::WarmRuinSand.with_dust(stage, face).unwrap();
+                let mut out = vec![];
+                let at = emerge(&mut out, seed, cell, block).unwrap();
+                assert!((Vec3::from(at) - center - n * 0.65).length() < 0.00001);
+                assert_eq!(out.len(), model.len());
+                let mut reach = 0_f32;
+                for (v, expected) in out.iter().zip(&model) {
+                    assert_eq!(v.tile, expected.tile);
+                    assert_eq!(v.color, expected.color);
+                    let pos = Vec3::from(v.pos);
+                    reach = reach.max(n.dot(pos - center) - 0.5);
+                    // A flattened shell loses the distance between opposite corners.
+                    let actual = pos.distance(out[0].pos.into());
+                    let original = Vec3::from(expected.pos).distance(model[0].pos.into());
+                    assert!((actual - original).abs() < 0.00002, "{id} {face:?}");
+                }
+                assert!(reach > prior && reach < 0.26);
+                prior = reach;
+            }
+        }
+    }
 }

@@ -139,6 +139,73 @@ fn oak(slot: u32, x: u32, y: u32, story: bool) -> u32 {
     }]
 }
 
+// Separate the fired marks from the chipped edges of the five fragments.
+// The same 10×9 field fits between a pot's shoulder and foot. Dots leave
+// the clay exposed, 0/1 are dark slip, 5/6 are burnished highlights.
+pub(crate) fn sherd_motif(item: u16) -> [&'static [u8; 10]; 9] {
+    match item {
+        680 => [
+            b"..1..001..",
+            b"..0..001.0",
+            b"..01.....0",
+            b"...000000.",
+            b".....00...",
+            b".....00...",
+            b"....0000..",
+            b"....0..0..",
+            b"...0...0..",
+        ],
+        681 => [
+            b"....0000..",
+            b"....0..0..",
+            b"....0..0..",
+            b"...0....0.",
+            b"..0.55...0",
+            b"..01111110",
+            b"..01001110",
+            b"...000000.",
+            b"..........",
+        ],
+        // Angler. A line dips toward the nose of a fork-tailed fish.
+        693 => [
+            b".......0..",
+            b".....0.0..",
+            b"....1.0...",
+            b"0..00000..",
+            b"00.055060.",
+            b".000000000",
+            b"0..10001..",
+            b"....01....",
+            b"..........",
+        ],
+        // Shelter. A wide crown shelters two curling roots.
+        694 => [
+            b"....00....",
+            b"..000500..",
+            b".00500000.",
+            b"..000060..",
+            b"0000000000",
+            b"...1001...",
+            b"....00....",
+            b"...0000...",
+            b"..01..10..",
+        ],
+        // Snort. A moss-backed sniffer, its long muzzle down in the dirt.
+        695 => [
+            b"..........",
+            b"..00.0....",
+            b".000000...",
+            b"00551000..",
+            b"100000060.",
+            b".000010000",
+            b".0.0.0.650",
+            b".0.0.0.100",
+            b"..........",
+        ],
+        _ => unreachable!(),
+    }
+}
+
 // Slip bands follow the shoulder and rolled square lip. Both are
 // cropped in block space so their corners meet the vertical glaze.
 fn clay(slot: u32, x: u32, y: u32, story: bool) -> u32 {

@@ -468,7 +468,7 @@ impl State {
             || matches!(self.block.launch_id(), 4385 | 4387 | 4388)
             || Block::is_logic_item(self.block.launch_id())
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334 | 4373..=4376)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4336 | 4373..=4376)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -677,7 +677,14 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     caption.push_str(&format!("  {facing}"));
                     search.push_str(&format!(" facing {}", facing.to_lowercase()));
                 } else if let Some(stage) = block.dusted() {
-                    let source = if block.is_well_sand() { "Well" } else { "Empty" };
+                    let source = if block.is_well_sand() {
+                        "Well"
+                    } else if block.is_warm_ruin_sand() {
+                        search.push_str(" ocean ruins");
+                        "Warm Ruin"
+                    } else {
+                        "Empty"
+                    };
                     let face = match block.brush_face() {
                         Some([0, 1, 0]) => " Up",
                         Some([0, -1, 0]) => " Down",
@@ -980,7 +987,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else if !matches!(block.launch_id(), 4275 | 4318..=4329 | 4331..=4334 | 4389..=4391) {
+                } else if !matches!(block.launch_id(), 4275 | 4318..=4329 | 4331..=4336 | 4389..=4391) {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }
@@ -1429,6 +1436,46 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archaeology_catalog_names_the_source_stage_and_first_brushed_face() {
+        let entries = items();
+        let poses = states(&entries);
+        let faces = ["Up", "Down", "North", "East", "South", "West"];
+        for (base, source) in [
+            (Block::WarmRuinSand, "Warm Ruin"),
+            (Block::DesertWellSand, "Well"),
+        ] {
+            for i in 0..19 {
+                let row = &poses[base as usize + i];
+                assert_eq!(row.list_name(&entries), "Suspicious Sand");
+                assert_eq!(entries[row.item.unwrap()].stack, Stack::one(4335));
+                assert_eq!(row.tiles.procedural, Some("textures::sediment"));
+                let stage = i.div_ceil(6);
+                let mut label = format!("{source} {stage}/3");
+                if i > 0 {
+                    label.push(' ');
+                    label.push_str(faces[(i - 1) % 6]);
+                }
+                assert!(row.caption.ends_with(&label), "{}", row.caption);
+                assert!(!row.matches("empty", &entries));
+                assert_eq!(
+                    row.matches("warm ocean ruins", &entries),
+                    base == Block::WarmRuinSand
+                );
+                assert_eq!(row.matches("well", &entries), base == Block::DesertWellSand);
+            }
+        }
+        for blank in [Block::SuspiciousSand, Block::SuspiciousGravel] {
+            assert!(poses[blank as usize].matches("empty", &entries));
+        }
+        for (id, name) in [(693, "Angler"), (694, "Shelter"), (695, "Snort")] {
+            let row = entries.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+            assert!(row.creative);
+            assert_eq!(row.name, format!("{name} Pottery Sherd"));
+            assert_eq!(row.tiles.sprite, Some(1010 + u32::from(id - 693)));
+        }
+    }
 
     #[test]
     fn beacon_selections_show_their_saved_effects_and_share_one_item() {
