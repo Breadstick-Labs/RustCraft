@@ -74,7 +74,7 @@ fn endermen_need_a_clear_gaze_and_teleport_only_onto_dry_ground() {
 }
 
 #[test]
-fn daylight_is_safe_around_a_calm_spider_but_a_cave_spider_poisons() {
+fn both_spiders_acquire_in_low_light_and_only_cave_spiders_poison() {
     for kind in [Spider, CaveSpider] {
         let (mut life, mut w) = arena();
         life.set_world_time(1000);
@@ -84,14 +84,14 @@ fn daylight_is_safe_around_a_calm_spider_but_a_cave_spider_poisons() {
             life.tick_players(&mut w, [(&actor, &p)]);
             life.tick_actor(&mut w, &mut actor, p.feet, false);
         }
+        assert!(life.brains[&id].plan.focus.is_none());
+        assert_eq!(actor.vitals.health, 20);
+        life.set_world_time(16_000);
+        for _ in 0..40 {
+            life.tick_players(&mut w, [(&actor, &p)]);
+            life.tick_actor(&mut w, &mut actor, p.feet, false);
+        }
         if kind == Spider {
-            assert!(life.brains[&id].plan.focus.is_none());
-            assert_eq!(actor.vitals.health, 20);
-            life.set_world_time(16_000);
-            for _ in 0..40 {
-                life.tick_players(&mut w, [(&actor, &p)]);
-                life.tick_actor(&mut w, &mut actor, p.feet, false);
-            }
             assert_eq!(actor.poison, 0);
         } else {
             assert!(actor.poison > 0);
@@ -185,8 +185,8 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
                         Body::Missile { arrow: true, .. } | Body::Thrown { item: 51 | 377, .. }
                     )
             }) {
-                if kind == Skeleton {
-                    assert!(drew);
+                if kind == Skeleton || shots.is_empty() {
+                    assert!(drew, "missing charge for {kind:?}");
                     assert_eq!(pose, MobSignal::Strike(0));
                     drew = false;
                 }
@@ -223,7 +223,7 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
 }
 
 #[test]
-fn zombies_and_skeletons_escape_the_sun_to_a_low_roof() {
+fn only_skeletons_detour_to_escape_the_sun() {
     for kind in [Zombie, Skeleton] {
         let (mut life, mut w) = arena();
         life.set_world_time(1000);
@@ -234,7 +234,11 @@ fn zombies_and_skeletons_escape_the_sun_to_a_low_roof() {
             }
         }
         ticks(&mut life, &mut w, point(-12, 0), 30);
-        assert!(!terrain::exposed(&mut w, mob(&life, id).at), "{kind:?}");
+        assert_eq!(
+            terrain::exposed(&mut w, mob(&life, id).at),
+            kind == Zombie,
+            "{kind:?}"
+        );
     }
 }
 

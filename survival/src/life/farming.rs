@@ -575,6 +575,12 @@ impl Life {
             Body::Young(k) => (k, true),
             _ => return false,
         };
+        if kind == Creature::Creeper && held == 259 {
+            if self.light_creeper(i) {
+                crate::use_tool(&mut a.pack.items.belt[slot], self.time);
+            }
+            return true;
+        }
         // Handled by horse_use, which also needs the rider's head clearance.
         if kind == Creature::Horse {
             return true;

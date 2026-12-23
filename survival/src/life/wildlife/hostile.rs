@@ -18,18 +18,13 @@ impl Brain {
                     .unwrap_or_else(|| self.roam(w, s, 0.058, 14.));
             }
             Enderman => return self.roam(w, s, 0.06, 14.),
-            Spider if self.alarm.is_some() => return self.retaliate(w, s, 0.115),
-            Spider if !me.threat => {
+            Spider | CaveSpider | Zombie if self.alarm.is_some() => {
+                return self.retaliate(w, s, 0.115);
+            }
+            Spider | CaveSpider if !me.threat => {
                 return self
                     .shelter(w, s)
                     .unwrap_or_else(|| self.roam(w, s, 0.04, 9.));
-            }
-            Zombie | Skeleton
-                if s.sunny && (self.plan.goal == Goal::Shelter || exposed(w, me.at)) =>
-            {
-                if let Some(plan) = self.shelter(w, s) {
-                    return plan;
-                }
             }
             _ => {}
         }
@@ -43,9 +38,20 @@ impl Brain {
                 && (matches!(self.plan.focus,Some(Focus::Player(id)) if id==p.owner)
                     || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
         });
+        // Shelter changes where a skeleton stands, not whom it can shoot.
+        if me.kind == Skeleton
+            && s.sunny
+            && let Some(mut plan) = self.refuge(w, s)
+        {
+            if let Some(p) = player {
+                self.last_seen = Some((p.feet, s.now + 70));
+                plan.focus = Some(Focus::Player(p.owner));
+            }
+            return plan;
+        }
         if me.kind == Zombie
+            && player.is_none()
             && let Some(villager) = s.visible_kind(w, 14., Villager)
-            && player.is_none_or(|p| dist(me.at, villager.at) < dist(me.at, p.feet))
         {
             return herd::chase(villager, 0.078);
         }
@@ -101,6 +107,73 @@ impl Brain {
             }
         }
         .target(focus)
+    }
+
+    fn refuge(&mut self, w: &mut World, s: &Senses) -> Option<Plan> {
+        let me = s.me;
+        let safe = |w: &mut World, p| water(at(w, cell(p))) || !exposed(w, p);
+        if safe(w, me.at) {
+            return Some(Plan::wait(Goal::Shelter, me.at).until(s.now + 10));
+        }
+        let previous = self.plan.destination;
+        if self.plan.goal == Goal::Shelter
+            && self.plan.until > s.now
+            && safe(w, previous)
+            && terrain::fits(w, me, previous)
+            && (water(at(w, cell(previous))) || landing(w, me, previous, 0., 0.).is_some())
+        {
+            return Some(
+                Plan::go(Goal::Shelter, previous, 0.105)
+                    .within(0.1)
+                    .until(self.plan.until),
+            );
+        }
+        if self.next_refuge > s.now {
+            return None;
+        }
+        // Check nearby rings first. Prefer dry shade,
+        // with water as a second escape route. Reject unreachable ledges.
+        let [x, y, z] = cell(me.at);
+        let mut pool = None;
+        for r in 1_i32..=10 {
+            let mut shade = None;
+            for dx in -r..=r {
+                for dz in -r..=r {
+                    if dx.abs().max(dz.abs()) != r {
+                        continue;
+                    }
+                    let p = [(x + dx) as f32 + 0.5, me.at[1], (z + dz) as f32 + 0.5];
+                    if !safe(w, p) || !clear_line(w, above(me.at, 1.), above(p, 1.)) {
+                        continue;
+                    }
+                    if water(w.get(x + dx, y, z + dz)) {
+                        if pool.is_none() && terrain::fits(w, me, p) {
+                            pool = Some(p);
+                        }
+                    } else if let Some(dest) = landing(w, me, p, 1.25, 1.)
+                        && !exposed(w, dest)
+                        && shade.is_none_or(|old| dist(me.at, dest) < dist(me.at, old))
+                    {
+                        shade = Some(dest);
+                    }
+                }
+            }
+            if let Some(dest) = shade {
+                return Some(
+                    Plan::go(Goal::Shelter, dest, 0.105)
+                        .within(0.1)
+                        .until(s.now + 120),
+                );
+            }
+        }
+        if pool.is_none() {
+            self.next_refuge = s.now + 20;
+        }
+        pool.map(|p| {
+            Plan::go(Goal::Shelter, p, 0.105)
+                .within(0.1)
+                .until(s.now + 120)
+        })
     }
 
     pub(super) fn retaliate(&self, w: &mut World, s: &Senses, speed: f32) -> Plan {
@@ -160,7 +233,11 @@ impl Brain {
                 let wet = water(at(w, cell(me.at)));
                 let pursuing =
                     self.plan.goal == Goal::Pursue && dist(me.at, self.plan.destination) > 8. * 8.;
-                if !wet && !pursuing && !s.now.wrapping_add(me.id).is_multiple_of(240) {
+                if !std::mem::take(&mut self.evade)
+                    && !wet
+                    && !pursuing
+                    && !s.now.wrapping_add(me.id).is_multiple_of(240)
+                {
                     return None;
                 }
                 (
@@ -199,7 +276,7 @@ impl Brain {
                 && dist(e.at, p.feet) < range * range
                 && clear_line(w, above(e.at, 1.), above(p.feet, 1.))
         });
-        if visible {
+        if visible || self.ignited {
             *fuse = fuse.saturating_add(1);
         } else {
             *fuse = fuse.saturating_sub(1);

@@ -211,7 +211,7 @@ fn swimming_follows_the_lure_only_while_selected() {
 // after the first choice to exercise the stored plan as well as the search.
 #[test]
 fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
-    for kind in [Zombie, Skeleton, Villager] {
+    for kind in [Skeleton, Villager] {
         for scenario in ["clear", "flood", "gap", "lost_roof", "lost_floor"] {
             let (mut life, mut w) = arena();
             if kind != Villager {

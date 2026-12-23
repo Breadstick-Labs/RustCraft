@@ -849,3 +849,4 @@ CH028,shaped,3,2,639:0:1,Pale Oak Boat,5:8:1 | - | 5:8:1 / 5:8:1 | 5:8:1 | 5:8:1
 CH029,shaped,3,2,640:0:1,Poplar Boat,5:9:1 | - | 5:9:1 / 5:9:1 | 5:9:1 | 5:9:1,Poplar Planks | _ | Poplar Planks / Poplar Planks | Poplar Planks | Poplar Planks
 CH030,shaped,3,2,641:0:1,Bamboo Raft,5:12:1 | - | 5:12:1 / 5:12:1 | 5:12:1 | 5:12:1,Bamboo Planks | _ | Bamboo Planks / Bamboo Planks | Bamboo Planks | Bamboo Planks
 CH031,shaped,1,3,642:0:2,Tripwire Hook,265:0:1 / 280:0:1 / 5:-1:1,Iron Ingot / Stick / Planks
+MB001,shaped,2,2,643:0:1,Carrot on a Stick,346:0:1 | - / - | 585:0:1,Fishing Rod | _ / _ | Carrot

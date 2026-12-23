@@ -283,6 +283,16 @@ impl Senses<'_> {
     }
 }
 
+fn hot(w: &World, p: Point) -> bool {
+    use rustcraft_voxel::climate::Biome;
+    let [x, _, z] = cell(p);
+    w.generator().is_nether()
+        || matches!(
+            w.surface(x, z).biome,
+            Biome::Desert | Biome::SandstoneBluffs | Biome::Savanna
+        )
+}
+
 fn active(at: Point, players: &[Observer]) -> bool {
     players
         .iter()
@@ -290,6 +300,21 @@ fn active(at: Point, players: &[Observer]) -> bool {
 }
 
 impl Life {
+    pub(super) fn light_creeper(&mut self, index: usize) -> bool {
+        let Some(me) = Mob::snapshot(
+            &self.entities[index],
+            &self.environment,
+            self.night(),
+            self.time,
+        ) else {
+            return false;
+        };
+        let brain = self
+            .brains
+            .entry(me.id)
+            .or_insert_with(|| Brain::new(me, self.time));
+        !std::mem::replace(&mut brain.ignited, true)
+    }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.horse_steps.clear();
         if !self.glow_squids.is_empty() && self.time.is_multiple_of(20) && !players.is_empty() {
@@ -361,7 +386,7 @@ impl Life {
                 players,
                 now,
                 night,
-                sunny: sunny && !self.alchemy.fireproof(me.id) && !self.recovery.shaded(w, me, now),
+                sunny: sunny && !self.alchemy.fireproof(me.id),
                 sitting: self.environment.sitting.contains(&me.id),
                 work,
                 ridden: self.horses.get(&me.id).is_some_and(|h| h.rider().is_some())
@@ -447,6 +472,26 @@ impl Life {
                     continue;
                 }
             }
+            if me.kind == Creature::Pig
+                && senses.ridden
+                && let Some(Some((owner, _))) = self.saddles.get(&me.id)
+                && let Some(p) = senses.player(*owner).filter(|p| p.held == 643)
+            {
+                // Only the seated rider controls the pig. Keep ordinary terrain,
+                // collision and lead handling, and reconsider heading every tick.
+                let [dx, _, dz] = p.gaze;
+                let len = dx.hypot(dz).max(0.001);
+                let [x, y, z] = me.at;
+                let pace = if now < brain.boost_until { 0.24 } else { 0.125 };
+                brain.plan = Plan::go(
+                    Goal::Follow,
+                    [x + 4. * dx / len, y, z + 4. * dz / len],
+                    pace,
+                )
+                .until(now + 1);
+                brain.next_thought = now + 1;
+                brain.navigation.clear_route();
+            }
             brain.step(w, e, &senses, speed, &mut actions, &mut searches);
             if me.kind == Creature::Horse && senses.ridden && !horses::room_for_rider(w, e.at) {
                 e.at = me.at;
@@ -527,6 +572,9 @@ impl Life {
         let mut natural = None;
         let mut drops = Vec::new();
         let mut regroup = now.is_multiple_of(40);
+        let sun = !night
+            && self.environment.weather == crate::environment::Weather::Clear
+            && w.generator().is_overworld();
         let sky = (self.daylight() * 15.).round() as u8;
         for (index, e) in self.entities.iter_mut().enumerate() {
             if e.health == 0 {
@@ -588,6 +636,42 @@ impl Life {
                         }
                     }
                 }
+                if simulated
+                    && now.is_multiple_of(20)
+                    && matches!(
+                        mob.kind,
+                        Creature::SnowGolem | Creature::Blaze | Creature::Enderman
+                    )
+                {
+                    let wet = terrain::water(at(w, cell(e.at)))
+                        || self.environment.weather.precipitation(w, e.at)
+                            == Some(crate::environment::Precipitation::Rain);
+                    let melt = mob.kind == Creature::SnowGolem
+                        && hot(w, e.at)
+                        && !self.alchemy.fireproof(e.id);
+                    if wet || melt {
+                        e.health = e.health.saturating_sub(self.alchemy.damage(e, 1));
+                        if e.health == 0 {
+                            continue;
+                        }
+                    }
+                }
+                // Sun renews the same eight-second fire as other ignition
+                // sources. Shade stops renewal. Quenching and damage below
+                // run exactly once, even with overlapping sources of fire.
+                if simulated
+                    && sun
+                    && matches!(mob.kind, Creature::Skeleton | Creature::Zombie)
+                    && !self.alchemy.fireproof(e.id)
+                    && !matches!(at(w, cell(e.at)), Block::Cobweb)
+                    && !matches!(at(w, cell(terrain::above(e.at, 1.))), Block::Cobweb)
+                    && !terrain::water(at(w, cell(e.at)))
+                    && terrain::exposed(w, e.at)
+                    && !self.recovery.shaded(w, mob, now)
+                {
+                    let end = self.burning.entry(e.id).or_default();
+                    *end = (*end).max(now + 160);
+                }
                 // Resolve contact before both the burn pulse and maturation.
                 if !self.burning.is_empty() && self.burning.contains_key(&e.id) {
                     if mob.quench(w, &mut self.environment, now, simulated) {
@@ -620,13 +704,17 @@ impl Life {
                     }
                 }
                 if simulated {
-                    if mob.kind == Creature::Spider {
+                    if matches!(mob.kind, Creature::Spider | Creature::CaveSpider) {
                         mob.threat = self
                             .environment
                             .angry
                             .get(&mob.id)
                             .is_some_and(|&t| t > now)
-                            || w.light_at(cell(mob.at), sky) < 8;
+                            || w.light_at(cell(mob.at), sky) < 12
+                            || mob.kind == Creature::CaveSpider
+                                && self.brains.get(&mob.id).is_some_and(|b| {
+                                    matches!(b.plan.focus, Some(brain::Focus::Player(_)))
+                                });
                     }
                     mobs.push((index, mob));
                 }

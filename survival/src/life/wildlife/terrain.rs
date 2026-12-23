@@ -12,7 +12,15 @@ pub(super) fn water(block: Block) -> bool {
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
-    (y + 2..HEIGHT as i32).all(|level| !w.get(x, level, z).is_solid())
+    use rustcraft_voxel::{ChunkPos, WIDTH, lighting::opacity};
+    let column = w.column(ChunkPos::at(x, z));
+    let local = |v: i32| v.rem_euclid(WIDTH as i32) as usize;
+    // A solid glass roof stops movement but transmits sunlight. Check the
+    // whole occupied column so seeking and ignition agree under tall trees.
+    ((y + 2).max(0) as usize..column.occupied_height()).all(|level| {
+        let block = column.get(local(x), level, local(z));
+        opacity(block) == 0 || block == Block::Ice
+    })
 }
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
@@ -249,6 +257,17 @@ impl Entity {
             appearance: self.fleece,
             ..Mob::unowned(kind, self.at, young)
         })
+    }
+
+    /// Bounds of visible flames, including young and variant bodies.
+    pub fn flame_bounds(&self) -> Option<(f32, f32)> {
+        if !self.on_fire() {
+            return None;
+        }
+        if matches!(self.body, Body::SaddledPig) {
+            return Some((0.32, 1.3));
+        }
+        self.collision_body().map(|m| (m.radius(), m.height()))
     }
 
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {

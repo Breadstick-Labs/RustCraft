@@ -730,12 +730,17 @@ impl Life {
                         wall = None;
                         break;
                     }
-                    if self
-                        .encounter
-                        .dragon
-                        .as_mut()
-                        .is_some_and(|d| d.hit_at(w.seed(), point, u16::from(arrow_damage)))
-                    {
+                    if self.encounter.dragon.as_mut().is_some_and(|d| {
+                        d.hit_at(
+                            w.seed(),
+                            point,
+                            if d.perched() {
+                                0
+                            } else {
+                                u16::from(arrow_damage)
+                            },
+                        )
+                    }) {
                         dest = point;
                         boss_hit = true;
                         wall = None;
@@ -898,6 +903,10 @@ impl Life {
                             .touches(dest, self.throwers.get(&id))
                         {
                             return false;
+                        }
+                        if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
+                            wildlife::Brain::dodge(&mut self.brains, e, self.time);
+                            return true;
                         }
                         let damage = match item {
                             332 if let Some(contact) = ice_hit => contact.damage,

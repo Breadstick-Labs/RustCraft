@@ -71,6 +71,16 @@ impl Dragon {
     pub fn crystal_positions(seed: u64) -> [[f32; 3]; 10] {
         pillars(seed).map(|[x, y, z, _]| [x as f32 + 0.5, y as f32 + 1.8, z as f32 + 0.5])
     }
+    const PERCH: [f32; 3] = [0.5, rustcraft_voxel::realms::EXIT[1] as f32 + 3., 0.5];
+
+    /// Reuse the saved flight clock and target. A dragon still approaching
+    /// the fountain remains vulnerable to arrows until it actually lands.
+    pub(crate) fn perched(&self) -> bool {
+        self.phase == Phase::Flying
+            && self.target == Self::PERCH
+            && dist(self.position, Self::PERCH) < 1.
+    }
+
     pub fn heading(&self) -> f32 {
         (-self.velocity[0]).atan2(self.velocity[2])
     }
@@ -224,13 +234,21 @@ impl Dragon {
             }
         }
         if self.age == 1 || self.age.is_multiple_of(80) {
-            self.target = self.flight_target(world.seed(), players);
+            self.target = if matches!((self.age / 80) % 10, 7 | 8) && !players.is_empty() {
+                Self::PERCH
+            } else {
+                self.flight_target(world.seed(), players)
+            };
         }
-        let d = dist(self.position, self.target).sqrt().max(1.);
-        for i in 0..3 {
-            let desired = 0.82 * (self.target[i] - self.position[i]) / d;
-            self.velocity[i] = self.velocity[i] * 0.92 + desired * 0.08;
-            self.position[i] += self.velocity[i];
+        if self.perched() {
+            self.velocity = [0.; 3];
+        } else {
+            let d = dist(self.position, self.target).sqrt().max(1.);
+            for i in 0..3 {
+                let desired = 0.82 * (self.target[i] - self.position[i]) / d;
+                self.velocity[i] = self.velocity[i] * 0.92 + desired * 0.08;
+                self.position[i] += self.velocity[i];
+            }
         }
         if self.age.is_multiple_of(5) {
             let [x, y, z] = self.position.map(|n| n.floor() as i32);
@@ -280,6 +298,27 @@ mod tests {
         assert!(d.flight_target(7, &players)[1] >= 84.);
         d.crystals = 0;
         assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
+    }
+
+    #[test]
+    fn dragon_lands_at_the_fountain_and_resumes_flight_across_a_save() {
+        let mut world = World::with_generator(1, Generator::End);
+        let mut d = Dragon::new(1);
+        d.age = 559;
+        d.position = Dragon::PERCH;
+        let players = [[10., 66., 0.]];
+        d.tick(&mut world, &players);
+        assert!(d.perched());
+        let mut d: Dragon = serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
+        assert!(d.perched());
+        assert!(d.hit_at(1, d.position, 0));
+        assert_eq!(d.health, 200);
+        assert!(d.hit_at(1, d.position, 8));
+        assert!(d.health < 200);
+        d.age = 719;
+        d.tick(&mut world, &players);
+        assert!(!d.perched());
+        assert_ne!(d.position, Dragon::PERCH);
     }
 
     #[test]

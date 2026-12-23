@@ -48,6 +48,12 @@ impl Entity {
     /// Only a recent attack emits ink. Losing air or burning can darken
     /// the mantle, but neither creates a bogus player sound.
     pub fn ink_age(&self) -> Option<u8> {
+        if matches!(
+            self.body,
+            Body::Creature(Creature::Squid) | Body::Young(Creature::Squid)
+        ) {
+            return self.fleece.checked_sub(1).filter(|&t| t < 20);
+        }
         (self.glow_squid() && self.fleece & INK != 0)
             .then(|| DARK.saturating_sub(self.dark_ticks()))
     }

@@ -124,7 +124,7 @@ fn wild_wolves_stalk_sheep_while_tamed_wolves_obey_their_own_player_and_defend_t
 }
 
 #[test]
-fn villagers_seek_shelter_then_flee_a_zombie_that_prefers_the_nearer_villager() {
+fn villagers_flee_while_a_zombie_prioritizes_a_visible_player() {
     let (mut life, mut w) = arena();
     let resident = add(&mut life, Villager, 0, 0);
     w.set(3, Y + 3, 0, Block::Planks);
@@ -135,7 +135,7 @@ fn villagers_seek_shelter_then_flee_a_zombie_that_prefers_the_nearer_villager() 
     ticks(&mut life, &mut w, viewer, 15);
     assert_eq!(life.brains[&resident].plan.goal, Goal::Flee);
     assert!(mob(&life, resident).at[0] > 4.);
-    assert!(mob(&life, zombie).at[0] > 1.);
+    assert!(mob(&life, zombie).at[0] < 0.);
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn golems_patrol_leave_snow_and_throw_only_at_visible_hostiles() {
     let zombie = add(&mut life, Zombie, 10, 0);
     let viewer = point(20, 0);
     ticks(&mut life, &mut w, viewer, 55);
-    assert!(mob(&life, zombie).health < 20);
+    assert_eq!(mob(&life, zombie).health, 20);
     assert_eq!(mob(&life, pig).health, 20);
     assert!(mob(&life, golem).at[0] > 1.);
     assert!((0..=4).any(|x| w.get(x, Y, 0) == Block::SnowLayer));

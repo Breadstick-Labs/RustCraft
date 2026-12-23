@@ -67,14 +67,13 @@ impl Brain {
                 if me.kind == Horse {
                     matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT)
                 } else {
-                    me.kind.accepts_food(p.held)
+                    me.kind.accepts_food(p.held) || me.kind == Pig && p.held == 643
                 }
             })
         {
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
-        // Form loose groups, leaving space between neighbors. A mounted pig
-        // continues to choose its own route instead of following its rider.
+        // Without a steering item a mounted pig can still wander.
         if !s.ridden
             && let Some(plan) = self.group(s, if me.kind == Chicken { 4. } else { 6. })
         {
@@ -224,9 +223,23 @@ impl Brain {
                 return Plan::wait(Goal::Sit, me.at);
             };
             if !me.young
+                && let Some((target, until)) = self.defend
+                && until > s.now
+                && let Some(enemy) = s.visible_mob(w, 16., |m| {
+                    m.id == target
+                        && m.owner != me.owner
+                        && !matches!(m.kind, Creature::Creeper | Creature::Ghast)
+                })
+            {
+                return chase(enemy, 0.15);
+            }
+            if !me.young
                 && dist(me.at, owner.feet) < 12. * 12.
-                && let Some(enemy) =
-                    s.visible_mob(w, 9., |m| m.threat && dist(m.at, owner.feet) < 64.)
+                && let Some(enemy) = s.visible_mob(w, 9., |m| {
+                    m.threat
+                        && !matches!(m.kind, Creature::Creeper | Creature::Ghast)
+                        && dist(m.at, owner.feet) < 64.
+                })
             {
                 return chase(enemy, 0.15);
             }
@@ -241,7 +254,9 @@ impl Brain {
         if let Some(player) = s.visible_player(w, 7., |p| p.held == 352) {
             return Plan::go(Goal::Follow, player.feet, 0.095).within(1.75);
         }
-        if let Some(prey) = s.visible_kind(w, 10., Creature::Sheep) {
+        if let Some(prey) = s.visible_mob(w, 10., |m| {
+            matches!(m.kind, Creature::Skeleton | Creature::Sheep)
+        }) {
             return chase(prey, 0.125);
         }
         self.group(s, 5.)
@@ -264,6 +279,11 @@ impl Brain {
 
     pub(super) fn squid(&self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
+        if me.kind == Creature::Squid
+            && let Some(alarm) = self.alarm
+        {
+            return Plan::escape(me, alarm.origin, 0.16).until(alarm.until);
+        }
         // Active glow squid have already hydrated their own cell. A
         // speculative turn must not generate new terrain at the rim.
         let submerged = |w: &mut World, p| {

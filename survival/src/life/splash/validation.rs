@@ -453,7 +453,7 @@ fn tipped_shaft_ages_on_the_wall_without_duplicating_or_losing_ammo() {
 fn arrows_affect_mobs_without_changing_instant_inversion_or_cure_immunity() {
     let mut w = arena();
     for ammo in ammunition() {
-        for kind in [Creature::Pigman, Creature::Enderman] {
+        for kind in [Creature::Pigman, Creature::Creeper, Creature::Enderman] {
             let mut l = Life::default();
             let shot = shoot(&mut w, &mut l, ammo, false);
             let point = [2.5, 112., 0.5];
@@ -471,6 +471,13 @@ fn arrows_affect_mobs_without_changing_instant_inversion_or_cure_immunity() {
             assert!(!l.alchemy.payloads.contains_key(&shot));
             let effects = l.alchemy.affected.get(&victim).cloned().unwrap_or_default();
             let mut expected = Vec::new();
+            if kind == Creature::Enderman {
+                assert_eq!(target.health, hp);
+                assert!(effects.is_empty());
+                assert!(!l.creature_recovery.contains_key(&victim));
+                assert!(l.brains.contains_key(&victim));
+                continue;
+            }
             let physical = l.creature_recovery[&victim].1;
             let undead = kind == Creature::Pigman;
             let mut health = hp - physical;

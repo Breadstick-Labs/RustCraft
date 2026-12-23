@@ -173,3 +173,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 640,Poplar Boat,,poplar_boat,1,0,1200
 641,Bamboo Raft,,bamboo_raft,1,0,1200
 642,Tripwire Hook,,tripwire_hook,64,0,0
+643,Carrot on a Stick,,carrot_on_a_stick,1,25,0

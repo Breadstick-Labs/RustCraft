@@ -7,17 +7,22 @@ impl Brain {
             // Choose the oldest nearby member as leader. A small separation
             // radius prevents a following group converging to a single point.
             let limit = if me.kind == Creature::Cod { 9 } else { 7 };
-            let mut leader = me;
-            let mut rank = 0;
-            for other in s.neighbors() {
-                if other.kind == me.kind && other.id < me.id && dist(other.at, me.at) < 64. {
-                    rank += 1;
-                    if other.id < leader.id {
-                        leader = other;
-                    }
-                }
-            }
-            if rank > 0 && rank < limit && terrain::water(at(w, cell(leader.at))) {
+            // Partition a crowded pool into schools, rather than leaving
+            // every fish after the first full group leaderless. Recompute
+            // from living, submerged neighbors so capture promotes a successor.
+            let mut older: Vec<_> = s
+                .neighbors()
+                .filter(|other| {
+                    other.kind == me.kind
+                        && other.id < me.id
+                        && dist(other.at, me.at) < 64.
+                        && terrain::water(at(w, cell(other.at)))
+                })
+                .collect();
+            let rank = older.len() % limit;
+            if rank > 0 {
+                let start = older.len() - rank;
+                let leader = older.select_nth_unstable_by_key(start, |m| m.id).1;
                 let angle = rank as f32 * 2.4;
                 let r = 0.7 + 0.32 * (rank as f32).sqrt();
                 let dest = [

@@ -155,11 +155,106 @@ impl DeathCloud {
     }
 }
 
-fn reaction_details(v: &mut Vec<Vertex>, e: &Entity, tick: u64) {
+// Face the camera and alternate the atlas orientation on successive
+// layers. The same animated cutout as world fire keeps the body visible.
+fn flames(v: &mut Vec<Vertex>, e: &Entity, yaw: f32) {
+    let Some((radius, height)) = e.flame_bounds() else {
+        return;
+    };
+    let (sin, cos) = yaw.sin_cos();
+    let [x, y, z] = e.at;
+    let width = (radius * 2.9).min(height * 1.6);
+    let layers = (height / width).ceil().clamp(1., 4.) as i32;
+    let step = height / (layers as f32 + 0.55);
+    for layer in 0..layers {
+        let half = width * (0.54 - 0.045 * layer as f32);
+        let depth = radius * (1.03 - 0.22 * layer as f32);
+        let bottom = y + step * layer as f32;
+        let vertex = |u: f32, t: f32| {
+            let dx = half * (2. * u - 1.);
+            let mut vert = Vertex {
+                pos: [
+                    x + dx * cos - depth * sin,
+                    bottom + t * step * 1.55,
+                    z + dx * sin + depth * cos,
+                ],
+                color: [
+                    if layer % 2 == 0 { u } else { 1. - u },
+                    t,
+                    -1. - 0x006aff as f32,
+                ],
+                tile: crate::terrain::MINIATURE | 153,
+            };
+            vert.light(0xff);
+            vert
+        };
+        let (a, b, c, d) = (
+            vertex(0., 0.),
+            vertex(1., 0.),
+            vertex(1., 1.),
+            vertex(0., 1.),
+        );
+        v.extend([a, b, c, a, c, d]);
+    }
+}
+
+#[test]
+fn fleeing_adds_no_marker_and_flames_follow_only_the_burning_view() {
+    let mut life = rustcraft_survival::life::Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Sheep), 8);
+    let mut view = serde_json::to_value(life.entities.pop().unwrap()).unwrap();
+    // Wire layout for a fleeing mob, followed by a burning archer.
+    view["age"] = 0xc700_0500_u32.into();
+    let mob: Entity = serde_json::from_value(view.clone()).unwrap();
+    assert_eq!(mob.mob_signal(), MobSignal::Flee);
+    let mut vertices = Vec::new();
+    reaction_details(&mut vertices, &mob);
+    flames(&mut vertices, &mob, 0.);
+    assert!(vertices.is_empty());
+
+    view["age"] = 0xc700_8304_u32.into();
+    let mut mob: Entity = serde_json::from_value(view).unwrap();
+    mob.body = Body::Creature(Creature::Skeleton);
+    assert_eq!(mob.mob_signal(), MobSignal::Draw(4));
+    assert!(mob.aim_yaw().is_some());
+    let height = mob.flame_bounds().unwrap().1;
+    flames(&mut vertices, &mob, 0.5);
+    assert!(vertices.len() >= 12 && vertices.len().is_multiple_of(6));
+    assert!(
+        vertices
+            .iter()
+            .all(|v| v.pos[1] >= 0. && v.pos[1] <= height + 0.001)
+    );
+    assert!(vertices.iter().any(|v| v.pos[1] >= height - 0.001));
+    mob.health = 0;
+    vertices.clear();
+    flames(&mut vertices, &mob, 0.);
+    assert!(vertices.is_empty());
+}
+
+fn reaction_details(v: &mut Vec<Vertex>, e: &Entity) {
     use rustcraft_survival::life::MobSignal::*;
     match e.mob_signal() {
-        Flee if tick % 4 < 2 => {
-            avatars::cuboid(v, e.at, 0., [0.12, 0.08, 0.], [0.05; 3], [0.79, 0.66, 0.45]);
+        Draw(n) if matches!(e.body, Body::Creature(Creature::Blaze | Creature::Ghast)) => {
+            let Some(yaw) = e.aim_yaw() else {
+                return;
+            };
+            let ghast = matches!(e.body, Body::Creature(Creature::Ghast));
+            let r = (0.1 + 0.012 * f32::from(n)) * if ghast { 2. } else { 1. };
+            let center = if ghast {
+                [0., 1.4, -2.1]
+            } else {
+                [0., 1.15, -0.52]
+            };
+            avatars::cuboid(v, e.at, yaw, center, [r; 3], [1., 0.26, 0.035]);
+            avatars::cuboid(
+                v,
+                e.at,
+                yaw,
+                center,
+                [r * 0.62, r * 0.62, r * 1.05],
+                [1., 0.88, 0.36],
+            );
         }
         Draw(_) | Strike(_) if matches!(e.body, Body::Creature(Creature::Skeleton)) => {
             let Some(yaw) = e.aim_yaw() else { return };
@@ -713,12 +808,12 @@ impl Actors {
                 .elixirs
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
-                reaction_details(vertices, entity, frame.tick);
+                reaction_details(vertices, entity);
                 if vertices.len() > start {
                     columns.illuminate(&mut vertices[start..], entity.at);
                 }
             }
-            if entity.glow_squid() {
+            if entity.glow_squid() || entity.ink_age().is_some() {
                 // Crystals and ink remain visible through Invisibility.
                 glow::particles(vertices, entity, frame.tick, frame.listener);
             } else if (frame.courting.binary_search(&entity.id).is_ok()
@@ -731,6 +826,7 @@ impl Actors {
                 courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
                 columns.illuminate(&mut vertices[start..], entity.at);
             }
+            flames(vertices, entity, frame.view_yaw);
             if start != vertices.len() && blend {
                 interpolate(
                     &mut vertices[start..],

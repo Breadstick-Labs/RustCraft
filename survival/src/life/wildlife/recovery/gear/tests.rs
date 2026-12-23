@@ -195,3 +195,30 @@ fn rare_iron_requires_a_player_or_tamed_wolf_and_a_real_death() {
         }
     }
 }
+
+#[test]
+fn infected_villager_helmet_blocks_ignition_until_removed() {
+    let mut w = World::new(95);
+    let mut l = Life::default();
+    l.rules.spawn_monsters = false;
+    l.rules.spawn_animals = false;
+    l.set_world_time(1000);
+    for x in -3..4 {
+        for z in -3..4 {
+            w.set(x, 115, z, Block::Stone);
+        }
+    }
+    l.infected_arrival(&w, infected([0.5, 116., 0.5], 83), 83);
+    let id = l.entities[0].id;
+    l.recovery.patients.get_mut(&id).unwrap().gear.items[1] = Some(Stack::one(306));
+    let viewer = [3.5, 116., 0.5];
+    l.tick(&mut w, &[viewer]);
+    assert!(!l.burning.contains_key(&id));
+    l.recovery.patients.get_mut(&id).unwrap().gear.items[1] = None;
+    l.tick(&mut w, &[viewer]);
+    assert!(
+        l.visible(viewer)
+            .iter()
+            .any(|e| e.id == id && e.zombie_villager().is_some() && e.on_fire())
+    );
+}
