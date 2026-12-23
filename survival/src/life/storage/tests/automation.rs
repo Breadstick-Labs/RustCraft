@@ -215,6 +215,28 @@ fn full_target_retains_dropper_but_partial_target_spills_excess_craft_and_bottle
 }
 
 #[test]
+fn dropper_draw_matches_across_host_and_browser() {
+    // Three occupied slots yield different remainders if the seed is
+    // truncated to 32 bits before selecting the item.
+    let mut w = World::new(64);
+    let mut life = Life {
+        time: 101,
+        ..Life::default()
+    };
+    let p = [8, 116, 8];
+    place(&mut life, &mut w, p, Block::Dropper);
+    let device = life.automation.get_mut(&p).unwrap();
+    device.slots = grid([4, 0, 0, 0, 265, 0, 0, 0, 264]);
+    reload(&mut life, &mut w);
+    life.automate(&mut w, p);
+    assert_eq!(
+        life.automation[&p].slots,
+        grid([4, 0, 0, 0, 265, 0, 0, 0, 0])
+    );
+    assert_eq!(drops(&life, 264), [Stack::one(264)]);
+}
+
+#[test]
 fn dropper_samples_late_and_ejects_an_arrow_as_an_item_even_when_quasi_powered() {
     for b in [Block::Dropper, Block::Crafter] {
         let (mut l, mut w) = (Life::default(), World::new(91));

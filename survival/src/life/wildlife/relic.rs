@@ -199,7 +199,7 @@ impl Life {
         };
         let seed = draw(p, 0x5641554c54, time / 20);
         let items = loot::vault(seed, ominous);
-        Some(items[mix(seed) as usize % items.len()])
+        Some(items[(mix(seed) % items.len() as u64) as usize])
     }
 
     /// Idle previews use a separate stream, never the next opening's rolls.

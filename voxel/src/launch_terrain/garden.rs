@@ -51,7 +51,7 @@ pub(super) fn place(
             };
             if middle >= 14 && middle + 5 < ground.height {
                 let pool = field(seed ^ 0xcd81, wx, wz, 6) > 380;
-                cave_plants(column, location, middle as usize, pool, bits);
+                cave_plants(column, location, middle as usize, pool, bits, generator);
             }
         }
     }
@@ -111,7 +111,14 @@ fn undergrowth(c: &mut Column, [x, y, z]: [usize; 3], biome: Biome, bits: u64) {
     }
 }
 
-fn cave_plants(c: &mut Column, [x, y, z]: [usize; 3], mid: usize, pool: bool, bits: u64) {
+fn cave_plants(
+    c: &mut Column,
+    [x, y, z]: [usize; 3],
+    mid: usize,
+    pool: bool,
+    bits: u64,
+    generator: Generator,
+) {
     let bottom = mid - 4;
     let top = mid + 4;
     if !(bottom + 1..top).all(|i| c.get(x, i, z) == Air) {
@@ -173,7 +180,13 @@ fn cave_plants(c: &mut Column, [x, y, z]: [usize; 3], mid: usize, pool: bool, bi
             c.set(x, top - 1, z, SporeBlossom);
         }
         1..=6 => {
-            let n = 1 + (bits as usize % 5);
+            // Older saves keep their original target-width draw. Trials
+            // terrain uses the same vine length on desktop and wasm32.
+            let n = 1 + if generator == Generator::Trials {
+                (bits % 5) as usize
+            } else {
+                bits as usize % 5
+            };
             for i in 1..=n {
                 let age = (i == n).then_some(((bits >> 47) % 26) as u8);
                 let fruit = (bits >> (i * 3 + 30)) & 3 == 0;
@@ -181,6 +194,23 @@ fn cave_plants(c: &mut Column, [x, y, z]: [usize; 3], mid: usize, pool: bool, bi
             }
         }
         _ => {}
+    }
+}
+
+#[test]
+fn trials_vine_length_matches_across_host_and_browser() {
+    // The high word changes the remainder from 0 to 1 at this cave mouth.
+    let bits = hash(2935 ^ 0x4f1b, -16, 0, 0);
+    assert_eq!((bits % 5, bits as u32 % 5), (1, 0));
+    for g in [Generator::CopperVeins, Generator::Trials] {
+        let c = g.column(2935, crate::ChunkPos::at(-16, 0));
+        let tip = Block::cave_vine(Some(9), true);
+        let expected = if g == Generator::CopperVeins && cfg!(target_pointer_width = "32") {
+            [tip, Air]
+        } else {
+            [Block::cave_vine(None, true), tip]
+        };
+        assert_eq!([c.get(0, 18, 0), c.get(0, 17, 0)], expected, "{g:?}");
     }
 }
 

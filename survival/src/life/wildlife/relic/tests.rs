@@ -4,6 +4,24 @@ use crate::ItemSet;
 mod generated;
 mod payout;
 
+#[test]
+fn generated_vault_previews_match_across_host_and_browser() {
+    let p = [784, -13, -1379];
+    let b = Block::vault(2, true, 1);
+    let seed = draw(p, 0x5641554c54, 6);
+    let items = loot::vault(seed, true);
+    assert_eq!(items.len(), 5);
+    assert_eq!(items[(mix(seed) as u32 % 5) as usize], Stack::one(4317));
+    let arrows = Stack {
+        id: 581,
+        count: 9,
+        meta: 19,
+    };
+    for t in [120, 139] {
+        assert_eq!(Life::vault_preview(p, b, t), Some(arrows));
+    }
+}
+
 const P: Cell = [8, 116, 8];
 const FEET: Point = [8.5, 116., 10.5];
 

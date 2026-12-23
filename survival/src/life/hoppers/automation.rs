@@ -33,7 +33,7 @@ impl Life {
                 let seed = p.into_iter().fold(w.seed() ^ self.time, |seed, x| {
                     crate::environment::mix(seed ^ x as u64)
                 });
-                if let Some((i, s)) = occupied.nth(seed as usize % count) {
+                if let Some((i, s)) = occupied.nth((seed % count as u64) as usize) {
                     selected = Some(i);
                     products.push(Stack { count: 1, ..s });
                 }
