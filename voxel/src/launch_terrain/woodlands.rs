@@ -43,10 +43,10 @@ pub(crate) fn surface(generator: super::Generator, seed: u64, x: i64, z: i64) ->
 
 /// Opt in only the new stands. Existing biomes keep their original trees.
 pub(super) fn stand(
+    generator: crate::Generator,
     column: &mut Column,
     seed: u64,
-    [x0, z0]: [i64; 2],
-    [ax, az]: [i64; 2],
+    [[x0, z0], [ax, az]]: [[i64; 2]; 2],
     surface: Surface,
     h: u64,
     colonies: &mut super::apiary::Colonies,
@@ -127,7 +127,7 @@ pub(super) fn stand(
             }
         }
     }
-    tree.visit(|[dx, dy, dz], b| {
+    let emit = |[dx, dy, dz]: [i32; 3], b: Block| {
         let Some((x, z)) = local(dx, dz) else { return };
         let level = (stem + dy) as usize;
         let old = column.get(x, level, z);
@@ -141,7 +141,12 @@ pub(super) fn stand(
         {
             column.set(x, level, z, b);
         }
-    });
+    };
+    if generator.has_copper_veins() && sapling == PaleOakSapling {
+        tree.visit_pale(h, emit);
+    } else {
+        tree.visit(emit);
+    }
     if mangrove || sapling == JungleSapling {
         for [dx, dz] in [[2, 0], [0, 2], [-2, 0], [0, -2]] {
             let Some((x, z)) = local(dx, dz) else {

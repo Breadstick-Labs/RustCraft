@@ -404,6 +404,9 @@ impl Generator {
                     col.configure_fortress();
                 }
                 crate::structures::place(self, seed, pos, &mut col);
+                if self == Self::CopperVeins {
+                    col.configure_currents(seed, pos, false);
+                }
                 col
             }
             Self::Preview => Column::preview(seed, pos),
@@ -429,8 +432,12 @@ impl Generator {
             | Self::Apiaries
             | Self::ApiariesWilderness
             | Self::TallWilderness
-            | Self::NaturalWilderness
-            | Self::CopperVeinsWilderness => riverbanks(seed, pos, self),
+            | Self::NaturalWilderness => riverbanks(seed, pos, self),
+            Self::CopperVeinsWilderness => {
+                let mut col = riverbanks(seed, pos, self);
+                col.configure_currents(seed, pos, false);
+                col
+            }
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::NetherGroves => crate::realms::groves(seed, pos),
@@ -438,6 +445,7 @@ impl Generator {
                 let mut column = Self::NetherQuarry.column(seed, pos);
                 column.fit(self);
                 crate::quarry::ores::nether(self, seed, pos, &mut column);
+                column.configure_currents(seed, pos, true);
                 column.configure_fortress();
                 if self == Self::NetherOres {
                     crate::structures::place(self, seed, pos, &mut column);

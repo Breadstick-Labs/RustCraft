@@ -244,7 +244,15 @@ fn forest(
             let s = generator.base_surface(seed, ax, az);
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
             if generator.has_woodlands()
-                && woodlands::stand(column, seed, [x0, z0], [ax, az], s, h, colonies)
+                && woodlands::stand(
+                    generator,
+                    column,
+                    seed,
+                    [[x0, z0], [ax, az]],
+                    s,
+                    h,
+                    colonies,
+                )
             {
                 continue;
             }
@@ -276,6 +284,25 @@ fn forest(
                 continue;
             }
             let mushroom = s.biome == Biome::MushroomIsland;
+            if mushroom && generator.has_copper_veins() {
+                // Plan the whole cap from the shared anchor before clipping it
+                // to this column. Include the tall variant and exposed pores.
+                let kind = if h & 1 == 0 {
+                    RedMushroom
+                } else {
+                    BrownMushroom
+                };
+                let plan = crate::realms::huge_mushroom(kind, h >> 41).unwrap();
+                for ([dx, dy, dz], block) in plan {
+                    let x = (ax - x0 + i64::from(dx)) as usize;
+                    let z = (az - z0 + i64::from(dz)) as usize;
+                    let y = (s.height + 1 + dy) as usize;
+                    if x < WIDTH && z < WIDTH && column.get(x, y, z) == Air {
+                        column.set(x, y, z, block);
+                    }
+                }
+                continue;
+            }
             let spruce = s.biome == Biome::Taiga;
             let birch = s.biome == Biome::BirchGrove
                 || modern && s.biome == Biome::Forest && (h >> 32).is_multiple_of(5);

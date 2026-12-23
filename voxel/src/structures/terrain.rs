@@ -28,29 +28,74 @@ pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]
         .then_some([a as f32 + 1.5, b as f32 + 1., c as f32 + 0.5])
 }
 
+fn island(seed: u64, wx: i64, wz: i64) -> Option<(i32, i32)> {
+    let d = wx.abs().max(wz.abs());
+    if d < 1008 {
+        return None;
+    }
+    let shape = field(seed ^ 32003, wx, wz, 96) + field(seed ^ 32004, wx, wz, 26) / 4;
+    // Keep the far gate reachable even when its noise sample is void.
+    let [gx, _, gz] = GATES[1];
+    let distance = (wx - i64::from(gx)).abs().max((wz - i64::from(gz)).abs());
+    let shape = if distance < 32 {
+        shape.max(390 - distance as i32 * 20)
+    } else {
+        shape
+    };
+    let depth = ((shape + 215) / 32).min((d - 1008).min(22) as i32);
+    let top = 61 + shape.clamp(-200, 500) / 120;
+    (depth > 0).then_some((top, depth))
+}
+
 pub(super) fn islands(seed: u64, pos: ChunkPos, col: &mut Column) {
+    let x0 = i64::from(pos.x) * WIDTH as i64;
+    let z0 = i64::from(pos.z) * WIDTH as i64;
     for z in 0..WIDTH {
         for x in 0..WIDTH {
-            let wx = i64::from(pos.x) * 16 + x as i64;
-            let wz = i64::from(pos.z) * 16 + z as i64;
-            let d = wx.abs().max(wz.abs());
-            if d < 1008 {
-                continue;
-            }
-            let shape = field(seed ^ 32003, wx, wz, 96) + field(seed ^ 32004, wx, wz, 26) / 4;
-            // Keep the far gate reachable even when its noise sample is void.
-            let [gx, _, gz] = GATES[1];
-            let distance = (wx - i64::from(gx)).abs().max((wz - i64::from(gz)).abs());
-            let shape = if distance < 32 {
-                shape.max(390 - distance as i32 * 20)
-            } else {
-                shape
-            };
-            let depth = ((shape + 215) / 32).min((d - 1008).min(22) as i32);
-            if depth > 0 {
-                let top = 61 + shape.clamp(-200, 500) / 120;
+            if let Some((top, depth)) = island(seed, x0 + x as i64, z0 + z as i64) {
                 for y in top - depth..=top {
                     col.set(x, y as usize, z, Block::EndStone);
+                }
+            }
+        }
+    }
+}
+
+/// Use the same anchor and structure exclusion for every column touched
+/// by a fork. Branches extend by at most one cell at each of four levels.
+pub(super) fn chorus(seed: u64, pos: ChunkPos, col: &mut Column) {
+    const R: i64 = 4;
+    const STEP: i64 = 14;
+    let x0 = i64::from(pos.x) * WIDTH as i64;
+    let z0 = i64::from(pos.z) * WIDTH as i64;
+    if x0.abs().max(z0.abs()) + WIDTH as i64 + R < 1008 {
+        return;
+    }
+    let sites = super::sites_near(Generator::FurnishedEnd, seed, pos, 2 * R as i32);
+    for gz in (z0 - R).div_euclid(STEP)..=(z0 + WIDTH as i64 - 1 + R).div_euclid(STEP) {
+        for gx in (x0 - R).div_euclid(STEP)..=(x0 + WIDTH as i64 - 1 + R).div_euclid(STEP) {
+            let bits = crate::climate::hash(seed ^ 0xc406, gx, 0, gz);
+            // Leave at least one air cell between adjacent crowns.
+            let x = gx * STEP + 4 + (bits % 5) as i64;
+            let z = gz * STEP + 4 + ((bits >> 8) % 5) as i64;
+            let Some((top, depth)) = island(seed, x, z) else {
+                continue;
+            };
+            if depth < 6
+                || sites.iter().any(|s| {
+                    let [u, _, v] = s.origin;
+                    (x - i64::from(u)).abs().max((z - i64::from(v)).abs())
+                        <= i64::from(s.terrain_radius()) + R
+                })
+            {
+                continue;
+            }
+            for ([dx, dy, dz], block) in crate::realms::chorus_tree(bits) {
+                let lx = (x + i64::from(dx) - x0) as usize;
+                let lz = (z + i64::from(dz) - z0) as usize;
+                let y = (top + 1 + dy) as usize;
+                if lx < WIDTH && lz < WIDTH && col.get(lx, y, lz) == Block::Air {
+                    col.set(lx, y, lz, block);
                 }
             }
         }

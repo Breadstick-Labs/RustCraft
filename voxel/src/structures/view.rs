@@ -51,6 +51,10 @@ pub(super) fn isolated(site: super::Site) -> Preview {
             } else {
                 let mut col = Column::empty_for(kind.generator());
                 (result.interior, result.focus) = brush::draw(SEED, site, pos, &mut col);
+                // Resolve submerged fittings before hiding room water in the preview.
+                if site.generator.has_copper_veins() {
+                    col.configure_currents(SEED, pos, false);
+                }
                 col
             };
             for z in 0..WIDTH {

@@ -24,6 +24,13 @@ pub(super) fn place(
             let location = [x, y, z];
             if y + 1 < column.max_y() as usize {
                 undergrowth(column, location, ground.biome, bits);
+                if generator.has_copper_veins()
+                    && ground.biome == Biome::PaleGarden
+                    && let Some(bloom) =
+                        Block::pale_bloom(column.get(x, y, z), column.get(x, y + 1, z), bits)
+                {
+                    column.set(x, y + 1, z, bloom);
+                }
             }
             let moisture = match ground.biome {
                 Biome::DarkForest | Biome::Jungle | Biome::Swamp | Biome::MangroveSwamp => 320,

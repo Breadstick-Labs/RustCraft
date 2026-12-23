@@ -164,6 +164,9 @@ pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     }
     if g.is_end() {
         terrain::islands(seed, pos, col);
+        if g == Generator::FurnishedEnd {
+            terrain::chorus(seed, pos, col);
+        }
     }
     for site in sites {
         use Kind::*;
