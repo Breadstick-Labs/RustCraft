@@ -264,7 +264,7 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
                     .filter(|n| (1..=64).contains(n))
                     .context("Use a count from 1 to 64")?;
             }
-            return Ok(Parsed::Give(first, stack));
+            return Ok(Parsed::Give(rest, stack));
         }
         "logic" | "test" => {
             if spec.name == "logic" {
@@ -356,8 +356,8 @@ pub fn solo(
         Parsed::Help(text) => Ok(text),
         Parsed::Words("list", _) => Ok("Owner · Playing offline".into()),
         Parsed::Words("me", action) => Ok(format!("* Owner {action}")),
-        Parsed::Give("@s", _) => {
-            let item = split(split(command).1).1;
+        Parsed::Give(rest, _) => {
+            let item = split(rest).1;
             edit(&format!("/give @s {item}"))
         }
         Parsed::Logic(verb, _) => edit(&format!("/{verb} {}", split(command).1)),

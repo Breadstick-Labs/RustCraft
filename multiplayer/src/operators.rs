@@ -186,7 +186,7 @@ impl Operators {
         let mut found = self
             .sessions
             .iter()
-            .filter(|(_, s)| s.name.eq_ignore_ascii_case(query));
+            .filter(|(_, s)| s.name.trim().eq_ignore_ascii_case(query));
         let (id, _) = found
             .next()
             .context("Unknown player. Use an online name or full identity key")?;
@@ -195,6 +195,29 @@ impl Operators {
             "Multiple players share that name. Use the full identity key from /list"
         );
         Ok(*id)
+    }
+    // A profile may contain spaces. Never route a private message or an
+    // action to the first word of another online player's name.
+    fn leading_target<'a>(&self, args: &'a str) -> Result<(Id, &'a str)> {
+        let (query, rest) = args.split_once(' ').context("Missing argument")?;
+        for session in self.sessions.values() {
+            let mut name = session.name.split_whitespace();
+            if name
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case(query))
+            {
+                let mut words = rest.split_whitespace();
+                let mut suffix = name.peekable();
+                ensure!(
+                    suffix.peek().is_none()
+                        || !suffix.all(|word| words
+                            .next()
+                            .is_some_and(|arg| arg.eq_ignore_ascii_case(word))),
+                    "Ambiguous player name. Use the full identity key from /list"
+                );
+            }
+        }
+        Ok((self.target(query)?, rest.trim_start()))
     }
     pub fn run(&mut self, source: Option<Id>, text: &str, tick: u64) -> Result<(Action, String)> {
         ensure!(
@@ -234,8 +257,8 @@ impl Operators {
             Parsed::Time(time) => {
                 return Ok((Action::Time(time), format!("Set world time to {time}")));
             }
-            Parsed::Give(query, item) => {
-                let target = self.target(query)?;
+            Parsed::Give(args, item) => {
+                let (target, _) = self.leading_target(args)?;
                 ensure!(
                     !rustcraft_voxel::Block::is_logic_item(item.id) || self.is_operator(&target),
                     "Logic blocks require an operator recipient"
@@ -261,12 +284,8 @@ impl Operators {
                     .join(" · "),
             )),
             "tell" => {
-                let (query, message) = rest
-                    .split_once(' ')
-                    .context("Use /tell <player> <message>")?;
-                let id = self.target(query.trim_start())?;
+                let (id, message) = self.leading_target(rest)?;
                 let to = &self.sessions.get(&id).context("Player is offline")?.name;
-                let message = message.trim_start();
                 let echo = format!("To {to}: {message}");
                 if source == Some(id) {
                     return line(echo);
@@ -285,11 +304,9 @@ impl Operators {
             "stop" => Ok((Action::Stop, "Stopping and saving world".into())),
             "save-all" => Ok((Action::Save, "World save requested".into())),
             "tp" => {
-                let (from, to) = rest
-                    .split_once(' ')
-                    .context("Use /tp <player> <destination player>")?;
+                let (from, to) = self.leading_target(rest)?;
                 Ok((
-                    Action::Teleport(self.target(from)?, self.target(to.trim_start())?),
+                    Action::Teleport(from, self.target(to)?),
                     "Teleported player".into(),
                 ))
             }
@@ -613,6 +630,51 @@ mod tests {
         }
         ops.left(&id);
         assert!(ops.run(None, "give Pat 383:27", 0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_names_never_redirect_private_messages_or_actions() -> Result<()> {
+        let (owner, guest, short, long) = ([1; 32], [2; 32], [3; 32], [4; 32]);
+        let root = tempfile::tempdir()?;
+        for mut ops in [
+            Operators::private(owner),
+            Operators::open(root.path(), Default::default())?,
+        ] {
+            if ops.path.is_some() {
+                ops.joined(owner, "Owner".into());
+            }
+            ops.joined(guest, "Guest".into());
+            ops.joined(short, "Alex".into());
+            ops.joined(long, "Alex Smith".into());
+            ops.drained(&short);
+            ops.drained(&long);
+            for sender in [owner, guest] {
+                for alias in ["tell", "msg", "w"] {
+                    let cmd = format!("/{alias} alex  SMITH secret");
+                    let err = ops.run(Some(sender), &cmd, 1).err().unwrap().to_string();
+                    assert!(err.contains("/list") && !err.contains("secret"));
+                    assert!(ops.drained(&short).is_empty());
+                    assert!(ops.drained(&long).is_empty());
+                }
+                let cmd = format!("/w {} secret", hex::encode(long));
+                assert_eq!(ops.run(Some(sender), &cmd, 1)?.1, "To Alex Smith: secret");
+                assert!(ops.drained(&short).is_empty());
+                let sender_name = &ops.sessions[&sender].name;
+                let expected = format!("From {sender_name}: secret");
+                assert_eq!(ops.drained(&long), [expected]);
+            }
+            if ops.path.is_some() {
+                ops.joined([5; 32], "Smith".into());
+                ops.joined([6; 32], "Alex 1".into());
+                for command in ["tp Alex Smith", "give Alex 1 2"] {
+                    let err = ops.run(None, command, 2).err().unwrap();
+                    assert!(err.to_string().contains("/list"));
+                }
+                ops.run(None, "op Alex Smith", 3)?;
+                assert!(ops.is_operator(&long) && !ops.is_operator(&short));
+            }
+        }
         Ok(())
     }
 
