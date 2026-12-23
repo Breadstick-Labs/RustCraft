@@ -414,6 +414,11 @@ fn large_world_admission_is_independent_of_the_visible_roster() -> Result<()> {
         sim.admit_guest([2; 32], "Overflow".into(), crate::MAX_PLAYERS)
             .is_err()
     );
+    let mut key = [1; 32];
+    key[..4].copy_from_slice(&(crate::MAX_PLAYERS - 1).to_be_bytes());
+    sim.explorers.get_mut(&key).unwrap().swing = 4;
+    let skin = vec![7; crate::SKIN_BYTES];
+    sim.set_skin(key, skin.clone());
     let remote = sim.frame(&OWNER, &mut baseline)?;
     let local = sim.local_peers(&OWNER, &mut baseline);
     assert_eq!(remote.peers.len(), crate::MAX_PEERS);
@@ -429,9 +434,13 @@ fn large_world_admission_is_independent_of_the_visible_roster() -> Result<()> {
             .map(|p| &p.name)
             .eq(local.iter().map(|p| &p.name))
     );
+    let nearest = remote.peers.last().unwrap();
+    assert_eq!(nearest.swing, 4);
+    assert_eq!(nearest.skin.as_deref(), Some(skin.as_slice()));
+    let repeated = local.last().unwrap();
+    assert_eq!(repeated.swing, 4);
+    assert_eq!(repeated.skin.as_deref(), Some([].as_slice()));
     // The position cache also has to notice changes between ticks.
-    let mut key = [1; 32];
-    key[..4].copy_from_slice(&(crate::MAX_PLAYERS - 1).to_be_bytes());
     sim.leave(&key);
     assert_eq!(
         sim.frame(&OWNER, &mut baseline)?.peers.last().unwrap().name,

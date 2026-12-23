@@ -89,7 +89,7 @@ impl Sharing {
         std::fs::create_dir_all(folder)?;
         let keys = identity::HostKey::open(folder)?;
         let fingerprint = Sha256::digest(&keys.cert).into();
-        let endpoint = endpoint(bind, keys.cert, keys.key)?;
+        let endpoint = endpoint(bind, keys.cert, keys.key, capacity)?;
         let address = endpoint.local_addr()?;
         let code = identity::random_join_code();
         let admissions = Admissions::private(capacity, code.clone());
