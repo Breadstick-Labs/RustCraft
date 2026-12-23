@@ -80,11 +80,12 @@ pub(super) fn banners(
         // Three layers per remaining word leave four bits for the base dye.
         let [x, y, z] = p.map(|n| n as u32);
         let base = u32::from(stack.id - 4257);
+        let layers = crate::textures::pennants::masks::packed(stack);
         out.push([
             (x << 6) | (y & 63),
             (z << 6) | ((y >> 6) & 63),
-            (stack.meta as u32 & 0x3fff_ffff) | (base << 30),
-            (stack.meta >> 30) as u32 | ((base >> 2) << 30),
+            (layers as u32 & 0x3fff_ffff) | (base << 30),
+            (layers >> 30) as u32 | ((base >> 2) << 30),
         ]);
         if out.len() == LIMIT {
             break;
@@ -516,4 +517,56 @@ fn banner_uniform_and_miniature_keep_six_layers_and_reject_stale_mounts() {
     visible.banners.clear();
     banners(&mut data, &visible, &world);
     assert!(data.is_empty());
+}
+
+#[test]
+fn ominous_banner_preserves_its_edge_and_roundel_without_recoloring_the_base() {
+    use crate::textures::pennants::masks::{colors, packed};
+    use rustcraft_survival::Stack;
+    use rustcraft_voxel::{Block, World};
+
+    let mut world = World::new(109);
+    let at = [-3, -42, -11];
+    let mut visible = super::Furnishings::default();
+    let mut data = Vec::new();
+    let mut stack = Stack::ominous_banner();
+    for n in (0..=8).rev() {
+        assert_eq!(stack.banner_layers().count(), n);
+        let bits = packed(stack);
+        assert_eq!(bits >> 60, 0);
+        match n {
+            7 | 8 => {
+                assert_eq!(bits >> 54, if n == 8 { 34 } else { 33 });
+                let face = colors(stack);
+                assert_eq!(face[0], if n == 8 { 15 } else { 8 });
+                assert_eq!(face[17 * 16 + 8], 8);
+                assert_eq!(face[20 * 16 + 4], 9);
+            }
+            _ => assert_eq!(bits, stack.meta & ((1 << 60) - 1)),
+        }
+        visible.banners.insert(at, stack);
+        for block in [Block::WhiteBanner, Block::WhiteWallBannerS] {
+            world.set(at[0], at[1], at[2], block);
+            banners(&mut data, &visible, &world);
+            if n == 0 {
+                assert!(data.is_empty());
+            } else {
+                let [_, _, lo, hi] = data[0];
+                assert_eq!((lo >> 30, hi >> 30), (0, 0));
+                assert_eq!(u64::from(lo) | (u64::from(hi) << 30), bits);
+            }
+        }
+        let mut mesh = vec![];
+        crate::avatars::miniature(&mut mesh, [0.; 3], 0., stack);
+        let mut count = 0;
+        for v in mesh.iter().filter(|v| v.color[2] >= 1048576.) {
+            let [a, b, c] = v.color.map(|f| f as u64 & 0xfffff);
+            assert_eq!(a | b << 20 | c << 40, bits);
+            count += 1;
+        }
+        assert_eq!(count, if n == 0 { 0 } else { 24 });
+        if n > 0 {
+            stack = stack.wash_banner().unwrap();
+        }
+    }
 }

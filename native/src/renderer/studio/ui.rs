@@ -212,10 +212,12 @@ impl Studio {
         if let Some(state) = catalog::state_query(key) {
             self.filter = Filter::States;
             self.select_state(state);
-        } else if let Some(index) = self.items.iter().position(|e| e.key == key) {
+        } else if let Some(index) = self.items.iter().position(|e| {
+            e.key == key || (e.stack.is_ominous_banner() && catalog::ominous_pose(key).is_some())
+        }) {
             self.filter = Filter::All;
             self.select(index);
-            self.controls.state = None;
+            self.controls.state = catalog::ominous_pose(key);
         } else {
             anyhow::bail!("Unknown stack or state {key}. Use ID:meta or #state.")
         }
@@ -452,6 +454,8 @@ impl Studio {
         let previous = self.filter;
         if search.changed() && self.query.trim().starts_with('#') {
             self.filter = Filter::States;
+        } else if search.changed() && catalog::ominous_pose(self.query.trim()).is_some() {
+            self.filter = Filter::All;
         }
         egui::ComboBox::from_id_salt("scope")
             .width(ui.available_width())
@@ -598,6 +602,11 @@ impl Studio {
             }
         } else {
             self.select(rows[index]);
+            if search.changed()
+                && let Some(pose) = catalog::ominous_pose(&query)
+            {
+                self.controls.state = Some(pose);
+            }
         }
         true
     }

@@ -95,9 +95,9 @@ impl Catalog {
                         .all(|cell| supported.allows(cell.stack))
             })
             .collect();
-        let mut stacks: Vec<_> = creative::PALETTE
-            .iter()
-            .map(|&(id, meta)| (id, u64::from(meta)))
+        let mut stacks: Vec<_> = (0..creative::PALETTE.len())
+            .filter_map(creative::stack)
+            .map(|stack| (stack.id, stack.meta))
             .collect();
         for plan in &plans {
             stacks.push((plan.output.id, plan.output.meta));
@@ -152,6 +152,25 @@ impl Catalog {
 mod tests {
     use super::*;
     use rustcraft_survival::{CraftGrid, Furnace};
+
+    #[test]
+    fn guide_keeps_the_outpost_banner_distinct_from_every_plain_dye() {
+        let guide = Catalog::new(ItemSet::Current);
+        let banners = guide
+            .items
+            .iter()
+            .filter(|e| matches!(e.stack.id, 4257..=4272))
+            .collect::<Vec<_>>();
+        assert_eq!(banners.len(), 17);
+        for id in 4257..=4272 {
+            assert!(banners.iter().any(|e| e.stack == Stack::one(id)));
+        }
+        assert!(
+            banners
+                .iter()
+                .any(|e| e.stack == Stack::ominous_banner() && e.label == "Ominous Banner")
+        );
+    }
 
     #[test]
     fn recipe_pages_and_ingredient_links_respect_the_session() {

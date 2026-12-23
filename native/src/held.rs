@@ -328,9 +328,11 @@ impl Hand {
             pose.wrist.y += 5. * pose.size;
             pose.rotation *= Quat::from_rotation_y(0.35);
         }
+        let ominous = self.stack.is_some_and(Stack::is_ominous_banner);
         if self.stack.is_some_and(|s| matches!(s.id, 4257..=4272)) {
             // Hold by the post with the dyed face open to the viewer.
-            pose.wrist.y += 4.5 * pose.size;
+            // Lift the outpost design so its low-set eyes clear the crop.
+            pose.wrist.y += if ominous { 8. } else { 4.5 } * pose.size;
             pose.rotation *= Quat::from_rotation_y(0.27);
         }
         // Keep the short adjustment lamp, full cell grid and observer
@@ -424,7 +426,7 @@ impl Hand {
             ) || rustcraft_voxel::Block::is_logic_item(s.id) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture || tack || produce {
+        let edge = if fixture || tack || produce || ominous {
             1. / 1.6
         } else {
             0.5

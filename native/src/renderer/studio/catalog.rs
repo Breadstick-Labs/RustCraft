@@ -369,6 +369,8 @@ impl Entry {
         if query.starts_with('#') {
             state_query(query)
                 .is_some_and(|state| (self.stack.id, self.stack.meta) == material_key(state))
+        } else if ominous_pose(query).is_some() {
+            self.stack.is_ominous_banner()
         } else if query.contains(':') {
             self.key == query || self.tiles.matches(query)
         } else if let Ok(id) = query.parse::<u16>() {
@@ -386,6 +388,21 @@ impl Entry {
         } else {
             "Model"
         }
+    }
+}
+
+// These component keys choose both a stack and a pose. A bare #state
+// must still select the plain white material.
+pub(super) fn ominous_pose(query: &str) -> Option<Block> {
+    match query {
+        "ominous_banner"
+        | "white_banner@ominous"
+        | "item:white_banner@ominous"
+        | "block:white_banner@ominous" => Some(Block::WhiteBanner),
+        "white_wall_banner@ominous" | "block:white_wall_banner@ominous" => {
+            Some(Block::WhiteWallBannerS)
+        }
+        _ => None,
     }
 }
 
@@ -1323,9 +1340,10 @@ pub(super) fn cargo(stack: Stack) -> Option<Block> {
 }
 
 pub(super) fn items() -> Vec<Entry> {
-    let palette: BTreeSet<_> = creative::PALETTE
-        .iter()
-        .map(|&(id, m)| (id, u64::from(m)))
+    // A compact palette token can represent a full pattern component.
+    let palette: BTreeSet<_> = (0..creative::PALETTE.len())
+        .filter_map(creative::stack)
+        .map(|stack| (stack.id, stack.meta))
         .collect();
     let mut keys = palette.clone();
     keys.extend(ITEMS.iter().map(|it| (it.id, Stack::one(it.id).meta)));
@@ -1385,6 +1403,11 @@ pub(super) fn items() -> Vec<Entry> {
                 block.map_or(String::new(), |b| format!("{b:?}"))
             )
             .to_lowercase();
+            if stack.is_ominous_banner() {
+                search.push_str(
+                    " white_banner@ominous white_wall_banner@ominous standing post wall outpost",
+                );
+            }
             if stack.is_coral() {
                 search.push(' ');
                 search.push_str(&name.to_lowercase().replace(' ', "_"));
@@ -1668,7 +1691,9 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 * 7 + 3);
+        assert_eq!(find("terrain:105").len(), 16 * 7 + 4);
+        let ominous = Stack::ominous_banner();
+        assert!(find("terrain:105").contains(&format!("{}:{}", ominous.id, ominous.meta).as_str()));
         for id in 4257..=4272 {
             assert!(find("terrain:105").contains(&format!("{id}:0").as_str()));
         }
@@ -3198,11 +3223,13 @@ mod tests {
                 !Block::is_legacy_item(def.id)
             );
         }
-        for &(id, meta) in creative::PALETTE {
-            assert_eq!(
-                keys.contains(&(id, u64::from(meta))),
-                !Block::is_legacy_item(id)
-            );
+        for (i, &(id, _)) in creative::PALETTE.iter().enumerate() {
+            if let Some(stack) = creative::stack(i) {
+                assert!(keys.contains(&(id, stack.meta)));
+            } else {
+                assert!(Block::is_legacy_item(id));
+                assert!(!keys.iter().any(|k| k.0 == id));
+            }
         }
         assert!(!keys.iter().any(|(id, _)| *id == 180));
         let mut carrots = 0;

@@ -189,8 +189,10 @@ impl Selection {
             super::inventory::craft_arrow(ui, board.center(), side(ui.ctx()));
             return "Add a banner, then dye".into();
         };
-        if source.banner_layers().count() == 6 {
-            return "Six layers · banner complete".into();
+        match source.banner_layers().count() {
+            6 => return "Six layers · banner complete".into(),
+            7.. => return "Wash the banner down to five layers".into(),
+            _ => {}
         }
         let cell = board.size() / vec2(8., 4.);
         let mut focus = None;

@@ -12,10 +12,16 @@ fn woven_banner_and_station_views() -> Result<()> {
     let ctx = egui::Context::default();
     ctx.style_mut(|s| s.animation_time = 0.001);
     let mut stage = Stage::new(&ctx, state.clone(), &Art::default());
-    let plain = catalog::items()
-        .into_iter()
-        .find(|e| e.stack.id == 4257)
+    let items = catalog::items();
+    let plain = items.iter().find(|e| e.stack == Stack::one(4257)).unwrap();
+    let ominous = items
+        .iter()
+        .find(|e| e.stack == Stack::ominous_banner())
         .unwrap();
+    let mut washed = ominous.clone();
+    washed.stack = washed.stack.wash_banner().unwrap();
+    let mut six = washed.clone();
+    six.stack = six.stack.wash_banner().unwrap();
     let mut design = plain.clone();
     for (pattern, meta) in [(7, 4), (28, 1), (30, 0)] {
         design.stack = preview(
@@ -64,12 +70,38 @@ fn woven_banner_and_station_views() -> Result<()> {
                     )
                 })
             };
-            let a = draw(&plain)?;
+            let a = draw(plain)?;
             let b = draw(&design)?;
             capture(format!("{view:?}-{pose:?}-plain"), &a)?;
             capture(format!("{view:?}-{pose:?}"), &b)?;
             assert!(a != b, "{look:?} {view:?} {pose:?}");
-            assert!(a == draw(&plain)?);
+            let full = draw(ominous)?;
+            let seven = draw(&washed)?;
+            let prefix = draw(&six)?;
+            capture(format!("Ominous-{view:?}-{pose:?}"), &full)?;
+            capture(format!("Seven-{view:?}-{pose:?}"), &seven)?;
+            capture(format!("Six-{view:?}-{pose:?}"), &prefix)?;
+            assert!(
+                full != seven && full != a,
+                "{look:?} {view:?} {pose:?} edge"
+            );
+            assert!(seven != prefix, "{look:?} {view:?} {pose:?} roundel");
+            assert!(a == draw(plain)?);
+        }
+        for (aspect, size) in HAND_FRAMES {
+            let hand = export::Readback::new(&state, size);
+            let draw = |stage: &mut Stage, entry| {
+                hand.scene(&state, |target| {
+                    stage.render(target, Some(entry), View::Hand, Controls::default());
+                })
+            };
+            let image = draw(&mut stage, ominous)?;
+            assert!(
+                image != draw(&mut stage, &washed)?,
+                "{aspect} {look:?} edge"
+            );
+            assert!(image != draw(&mut stage, &six)?, "{aspect} {look:?} eyes");
+            capture(format!("Ominous-Hand-{}", aspect.replace(':', "x")), &image)?;
         }
         let icon = export::Readback::new(&state, [128, 128]);
         let paint = |stack| {
@@ -86,6 +118,38 @@ fn woven_banner_and_station_views() -> Result<()> {
         let woven = paint(design.stack)?;
         assert!(woven != paint(plain.stack)?);
         capture("Icon".into(), &woven)?;
+        let full = paint(ominous.stack)?;
+        let seven = paint(washed.stack)?;
+        assert!(full != seven && seven != paint(six.stack)?);
+        capture("Ominous-Icon".into(), &full)?;
+        capture("Ominous-Stack".into(), &paint(ominous.slot_sample())?)?;
+        for &block in Block::ALL.iter().filter(|b| b.launch_id() == 4257) {
+            let pose = block.banner().unwrap();
+            let [x, _, z] = pose.normal();
+            let yaw = if pose.wall { 0. } else { x.atan2(z) - 0.35 };
+            for (label, night, tick, zoom) in [("Day", false, 0, 0.), ("Night", true, 25, -0.4)] {
+                let mut draw = |entry| {
+                    output.scene(&state, |target| {
+                        stage.render(
+                            target,
+                            Some(entry),
+                            View::Model,
+                            Controls {
+                                state: Some(block),
+                                yaw,
+                                night,
+                                tick,
+                                zoom,
+                                ..Default::default()
+                            },
+                        )
+                    })
+                };
+                let mounted = draw(ominous)?;
+                assert!(mounted != draw(plain)?, "{block:?} {look:?} {label}");
+                capture(format!("Ominous-{block:?}-{label}"), &mounted)?;
+            }
+        }
         let output = export::Readback::new(&state, [480, 340]);
         let wardrobe = crate::skin::Wardrobe::new(&ctx, skin::ranger());
         let mut palette = crate::survival_ui::Palette::default();
@@ -96,6 +160,11 @@ fn woven_banner_and_station_views() -> Result<()> {
                 "Loom",
                 Station::Loom([1; 3]),
                 [design.stack, Stack::one(351)],
+            ),
+            (
+                "Ominous-Loom",
+                Station::Loom([1; 3]),
+                [ominous.stack, Stack::one(351)],
             ),
             (
                 "Cartography",
@@ -137,4 +206,41 @@ fn woven_banner_and_station_views() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn ominous_banner_search_and_pose_keep_the_component_separate_from_plain_white() {
+    let entries = catalog::items();
+    let stack = Stack::ominous_banner();
+    assert!(!entries.iter().any(|e| e.matches("4257:1")));
+    for id in 4257..=4272 {
+        let plain = entries.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+        assert!(plain.creative);
+        assert!(!plain.matches("white_banner@ominous"));
+        assert!(!plain.matches("white_wall_banner@ominous"));
+    }
+    for key in [
+        "ominous banner",
+        "ominous_banner",
+        "item:white_banner@ominous",
+        "block:white_banner@ominous",
+        "block:white_wall_banner@ominous",
+    ] {
+        let mut matches = entries.iter().filter(|e| e.matches(key));
+        let entry = matches.next().unwrap();
+        assert_eq!(entry.stack, stack);
+        assert_eq!(entry.name, "Ominous Banner");
+        assert!(entry.creative);
+        assert_eq!(entry.placed(), Some(Block::WhiteBanner));
+        assert!(matches.next().is_none());
+        if let Some(pose) = catalog::ominous_pose(key) {
+            assert_eq!(pose.banner().unwrap().wall, key.contains("wall"));
+            let id = format!("#{}", pose.state_id());
+            assert!(!entry.matches(&id));
+            assert_eq!(
+                entries.iter().find(|e| e.matches(&id)).unwrap().stack,
+                Stack::one(4257)
+            );
+        }
+    }
 }

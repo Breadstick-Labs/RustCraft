@@ -25,7 +25,13 @@ pub(crate) fn miniature(
     stack: rustcraft_survival::Stack,
 ) {
     let start = out.len();
-    model(out, Vec3::ZERO, yaw, banner, Some(stack.meta));
+    model(
+        out,
+        Vec3::ZERO,
+        yaw,
+        banner,
+        Some(art::masks::packed(stack)),
+    );
     for v in &mut out[start..] {
         v.pos = (Vec3::from(at) + (Vec3::from(v.pos) - Vec3::Y) * 0.17).to_array();
     }

@@ -1039,6 +1039,13 @@ fn block_color(
             let layer = s.layers[i / 3u] >> ((i % 3u) * 10u);
             let pattern = (layer >> 4u) & 63u;
             if pattern == 0u { break; }
+            // Packed ominous tail (pennants::masks::packed). Apply the
+            // light gray per-fess and roundel, then the unwashed black edge.
+            if pattern > 32u {
+                if (mask & ((1u << 17u) | (1u << 27u))) != 0u { dye = layer & 15u; }
+                if pattern == 34u && (mask & (1u << 29u)) != 0u { dye = 15u; }
+                break;
+            }
             if (mask & (1u << (pattern - 1u))) != 0u { dye = layer & 15u; }
         }
         origin = finish_origin(2537u - 1929u + strip * 16u + dye);
