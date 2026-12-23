@@ -2,6 +2,7 @@ use crate::{Inventory, Pack, RECIPES, Slot, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod horse_dye;
+mod pottery;
 
 pub struct Recipe {
     pub width: u8,
@@ -35,6 +36,7 @@ enum Match {
     CampfireFuel,
     SoulFuel,
     Logs,
+    PotSide,
 }
 
 impl Ingredient {
@@ -63,6 +65,9 @@ impl Ingredient {
     }
 
     pub fn accepts(self, stack: Stack) -> bool {
+        if self.kind == Match::PotSide {
+            return pottery::accepts(stack);
+        }
         if self.kind == Match::Logs {
             return stack.count > 0 && matches!(stack.id, 17 | 151..=153) && stack.meta < 12;
         }
@@ -105,6 +110,7 @@ impl Ingredient {
                 | Match::SoulFuel
                 | Match::Sandstone { .. }
                 | Match::Logs
+                | Match::PotSide
                 | Match::Sand
                 | Match::Cobble
                 | Match::Purpur => {
@@ -149,6 +155,7 @@ impl Ingredient {
             Match::CampfireWood => "Any log, stem, wood or hyphae, including stripped".into(),
             Match::SoulFuel => "Soul Sand or Soul Soil".into(),
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
+            Match::PotSide => "Brick or Pottery Sherd".into(),
             Match::Logs => "Any log, stem, wood or hyphae (including stripped)".into(),
             Match::Purpur => "Purpur Block or Purpur Pillar".into(),
             Match::Quartz => "Block of Quartz, Chiseled Quartz Block or Quartz Pillar".into(),
@@ -188,6 +195,7 @@ impl Recipe {
             (164, 9, 163) => input.kind = Match::RedSandstone { cut: false },
             (165, 8, 163) => input.kind = Match::RedSandstone { cut: true },
             (4150 | 4151, 0, 4148) => input.kind = Match::Purpur,
+            (4328, 0, 336) => input.kind = Match::PotSide,
             (4295, 0, 17) => input.kind = Match::Logs,
             (46, 0, 12) => input.kind = Match::Sand,
             (61 | 272..=275 | 291 | 379, 0, 4) => input.kind = Match::Cobble,
@@ -331,10 +339,12 @@ impl CraftGrid {
                 });
             }
         }
-        RECIPES
-            .iter()
-            .find(|r| r.fits(&self.slots))
-            .map(|r| r.output)
+        let recipe = RECIPES.iter().find(|r| r.fits(&self.slots))?;
+        if recipe.output.id == 4328 {
+            pottery::craft(&self.slots)
+        } else {
+            Some(recipe.output)
+        }
     }
 
     /// Moves one recipe result into the player inventory as an indivisible action.

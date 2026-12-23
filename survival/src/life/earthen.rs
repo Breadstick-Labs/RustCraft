@@ -8,20 +8,35 @@ mod shelves;
 enum Store {
     Shelf { books: [Option<Stack>; 6], last: u8 },
     Pot(Option<Stack>),
+    PatternedPot { pot: Stack, slot: Option<Stack> },
 }
 
 impl Store {
     fn id(&self) -> u16 {
         match self {
             Self::Shelf { .. } => 4327,
-            Self::Pot(_) => 4328,
+            Self::Pot(_) | Self::PatternedPot { .. } => 4328,
         }
     }
 
     fn contents(&self) -> &[Option<Stack>] {
         match self {
             Self::Shelf { books, .. } => books,
-            Self::Pot(slot) => std::slice::from_ref(slot),
+            Self::Pot(slot) | Self::PatternedPot { slot, .. } => std::slice::from_ref(slot),
+        }
+    }
+
+    fn pot_slot(&mut self) -> Option<&mut Option<Stack>> {
+        match self {
+            Self::Pot(slot) | Self::PatternedPot { slot, .. } => Some(slot),
+            Self::Shelf { .. } => None,
+        }
+    }
+
+    fn pattern(&self) -> Option<Stack> {
+        match self {
+            Self::PatternedPot { pot, .. } => Some(*pot),
+            _ => None,
         }
     }
 }
@@ -51,6 +66,13 @@ fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Stor
                         .all(|&s| is_book(s) && s.count == 1 && s.valid())
             }
             Store::Pot(slot) => slot.is_none_or(|s| s.valid()),
+            Store::PatternedPot { pot, slot } => {
+                pot.id == 4328
+                    && pot.count == 1
+                    && pot.meta != 0
+                    && pot.valid()
+                    && slot.is_none_or(|s| s.valid())
+            }
         };
         if !saved_cell(p[1]) || !valid || cells.insert(p, store).is_some() {
             return Err(serde::de::Error::custom(
@@ -128,6 +150,53 @@ fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<
 }
 
 impl Life {
+    /// Only the decorated shells, never their private contents.
+    pub fn patterned_pots(&self) -> impl Iterator<Item = (Cell, Stack)> + '_ {
+        self.earthen
+            .cells
+            .iter()
+            .filter_map(|(&p, store)| Some((p, store.pattern()?)))
+    }
+
+    /// Snapshot the shell before removal retires the cell and spills its contents.
+    pub fn pot_item(&self, p: Cell, block: Block) -> Option<Stack> {
+        (block.launch_id() == 4328).then(|| {
+            self.earthen
+                .cells
+                .get(&p)
+                .and_then(Store::pattern)
+                .unwrap_or(Stack::one(4328))
+        })
+    }
+
+    pub(super) fn place_pattern(&mut self, p: Cell, stack: Stack) {
+        let pot = Stack { count: 1, ..stack };
+        self.earthen
+            .cells
+            .insert(p, Store::PatternedPot { pot, slot: None });
+    }
+
+    pub(super) fn drop_pot(&mut self, p: Cell, pot: Stack, shatter: bool) {
+        if !shatter {
+            self.drop_stack(center(p), pot);
+            return;
+        }
+        // Coalesce repeated materials, including the original four-brick drop.
+        let sides = pot.pot_sides().expect("validated pot");
+        for (i, &id) in sides.iter().enumerate() {
+            if !sides[..i].contains(&id) {
+                let count = sides.iter().filter(|&&side| side == id).count() as u8;
+                self.drop_stack(
+                    center(p),
+                    Stack {
+                        count,
+                        ..Stack::one(id)
+                    },
+                );
+            }
+        }
+    }
+
     pub fn earthen_signal(&self, p: Cell) -> Option<u8> {
         if let Some(shelf) = self.furnishings.shelves.get(&p) {
             return Some(
@@ -140,8 +209,8 @@ impl Life {
         }
         Some(match self.earthen.cells.get(&p)? {
             Store::Shelf { last, .. } => *last,
-            Store::Pot(None) => 0,
-            Store::Pot(Some(s)) => {
+            Store::Pot(None) | Store::PatternedPot { slot: None, .. } => 0,
+            Store::Pot(Some(s)) | Store::PatternedPot { slot: Some(s), .. } => {
                 1 + (14 * u16::from(s.count) / u16::from(crate::item(s.id)?.limit)) as u8
             }
         })
@@ -211,7 +280,7 @@ impl Life {
         let b = at(w, p);
         if b.launch_id() == 4328 {
             self.prepare_pot(w, p);
-            let Some(Store::Pot(dest)) = self.earthen.cells.get_mut(&p) else {
+            let Some(dest) = self.earthen.cells.get_mut(&p).and_then(Store::pot_slot) else {
                 return false;
             };
             if dest.is_some_and(|v| !v.matches(s) || v.count >= crate::item(s.id).unwrap().limit) {
@@ -265,9 +334,7 @@ impl Life {
         let b = at(w, p);
         if b.launch_id() == 4328 {
             self.prepare_pot(w, p);
-            let Store::Pot(dest) = self.earthen.cells.get_mut(&p)? else {
-                return None;
-            };
+            let dest = self.earthen.cells.get_mut(&p)?.pot_slot()?;
             let s = dest.filter(|&s| fits(s))?;
             consume(dest);
             return Some(Stack { count: 1, ..s });

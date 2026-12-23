@@ -464,7 +464,7 @@ impl Stack {
     fn data_item(self) -> bool {
         matches!(
             self.id,
-            373 | 386 | 682 | 692 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
+            373 | 386 | 682 | 692 | 4328 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) || self.fish_item()
             || self.is_banner()
             || self.is_shulker_box()
@@ -588,6 +588,7 @@ impl Stack {
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
                 4257..=4272 => self.valid_layers(),
+                4328 => self.pot_sides().is_some(),
                 682 => self.meta <= 5,
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()

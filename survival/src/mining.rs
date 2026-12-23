@@ -301,7 +301,7 @@ pub(crate) fn digging_with(
             let shatter = material.pot_cracked()
                 || matches!(
                     profile.kind,
-                    Tool::Pick | Tool::Axe | Tool::Shovel | Tool::Hoe | Tool::Sword
+                    Tool::Pick | Tool::Axe | Tool::Shovel | Tool::Hoe | Tool::Sword | Tool::Mace
                 );
             (0, Tool::None, 0, if shatter { 336 } else { block })
         }

@@ -222,6 +222,7 @@ impl Life {
         } else {
             Block::Air
         };
+        let pot = self.pot_item(position, mined_block);
         let portable = rate
             .drop
             .map(|s| self.furnishings.mounted(world, position, s));
@@ -269,7 +270,11 @@ impl Life {
             if matches!(block, 14 | 15) && actor.item_set != crate::ItemSet::Current {
                 self.drop_stack(center(position), Stack::one(block));
             } else if let Some(stack) = roll.product(mined_block, age, spells, portable) {
-                self.drop_stack(center(position), stack);
+                if let Some(pot) = pot {
+                    self.drop_pot(position, pot, stack.id == 336);
+                } else {
+                    self.drop_stack(center(position), stack);
+                }
             }
             self.encounter.drop_experience(
                 roll.experience(mined_block, silk),
@@ -293,9 +298,6 @@ impl Life {
     pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
         let age = self.environment.crop_age(p, block);
         self.environment.piston_displaced(w, self.time, p, block);
-        if block.launch_id() == 4328 {
-            self.reconcile_cell(w, p);
-        }
         if let Some((other, expected)) = block.meadow_partner(p)
             && at(w, other) == expected
         {
@@ -306,6 +308,11 @@ impl Life {
             return;
         }
         let dest = rustcraft_voxel::machines::Machines::drop_outlet(w, p, d).unwrap_or(p);
+        if let Some(pot) = self.pot_item(p, block) {
+            self.reconcile_cell(w, p);
+            self.drop_pot(dest, pot, block.pot_cracked());
+            return;
+        }
         if block.is_shulker_box() {
             let filled = self.shulker_filled(p);
             self.detach_shulker(p, Block::Air, dest);

@@ -99,6 +99,8 @@ impl Life {
                             meta: u64::from(level) + 1,
                             ..stack
                         })
+                    } else if let Some(pot) = self.pot_item(p, block) {
+                        Some(pot)
                     } else {
                         crate::placement::pick(block).map(|s| self.furnishings.mounted(w, p, s))
                     };

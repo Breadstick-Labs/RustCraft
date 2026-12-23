@@ -164,3 +164,5 @@ fn earthen_missing_disc_roll_stays_empty_after_reload() {
     life.prepare_trial_pot(59, P);
     assert_eq!(life.earthen_signal(P), Some(0));
 }
+
+mod pottery;

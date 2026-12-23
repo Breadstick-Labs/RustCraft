@@ -747,18 +747,8 @@ impl Life {
                 self.drop_stack(center(p), stack);
             } else if block.is_campfire() {
                 self.release_campfire(p);
-            } else if block.launch_id() == 4328 {
-                self.drop_stack(
-                    center(p),
-                    if block.pot_cracked() {
-                        Stack {
-                            count: 4,
-                            ..Stack::one(336)
-                        }
-                    } else {
-                        Stack::one(4328)
-                    },
-                );
+            } else if let Some(pot) = self.pot_item(p, block) {
+                self.drop_pot(p, pot, block.pot_cracked());
             } else if block.is_head()
                 || matches!(block.launch_id(), 4380 | 4381)
                 || block.is_shulker_box() && !self.shulker_filled(p)
@@ -1070,7 +1060,7 @@ impl Life {
         }
         for p in shattered {
             let pot = at(w, p);
-            if pot.launch_id() == 4328
+            if let Some(shell) = self.pot_item(p, pot)
                 && self.change(
                     w,
                     p,
@@ -1081,13 +1071,7 @@ impl Life {
                     },
                 )
             {
-                self.drop_stack(
-                    center(p),
-                    Stack {
-                        count: 4,
-                        ..Stack::one(336)
-                    },
-                );
+                self.drop_pot(p, shell, true);
             }
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged, ice, ice_hit) in

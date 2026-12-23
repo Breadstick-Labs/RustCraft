@@ -421,6 +421,9 @@ impl Life {
             && let Some(placed) = self.place_stack(world, aim, hit, stack, player)
         {
             self.unpack_home(placed, stack);
+            if stack.id == 4328 && stack.meta != 0 {
+                self.place_pattern(placed, stack);
+            }
             if stack.is_banner() && stack.meta != 0 {
                 self.furnishings
                     .banners
