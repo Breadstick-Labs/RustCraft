@@ -587,7 +587,9 @@ fn small_pair(block: Block) -> [Block; 2] {
 
 // Hang the specimen from its real support without replacing the floor.
 fn hanging_anchor(block: Block) -> Option<Block> {
-    if block.launch_id() == 4299 && block.workshop_pose().unwrap().0 == 2 {
+    if matches!(block.icicle(), Some((true, _))) || block.ice_crystal_facing() == Some([0, -1, 0]) {
+        Some(Block::PackedIce)
+    } else if block.launch_id() == 4299 && block.workshop_pose().unwrap().0 == 2 {
         Some(Block::Stone)
     } else if matches!(
         block.bell_state(),
@@ -654,6 +656,7 @@ impl Exhibit {
         let at = [8, y, 8];
         let support = match block.launch_id() {
             59 | 104 | 105 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371 => Block::Farmland,
+            4387 | 4388 => Block::PackedIce,
             81 | 4376 => Block::Sand,
             111 | 4374 => Block::Water,
             115 => Block::SoulSand,
@@ -735,6 +738,7 @@ impl Exhibit {
             4320..=4326 => block.head().filter(|h| h.wall).map(|h| {
                 [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][usize::from(h.rotation / 4)]
             }),
+            4387 => block.support().filter(|offset| offset[1] == 0),
             75 | 76 | 247 | 4304 => block.support(),
             _ if block.banner().is_some_and(|b| b.wall) => block.support(),
             _ => None,
@@ -1153,6 +1157,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         let distance = (distance / controls.zoom.exp()).clamp(1.05, 4.5);
         let mut player = rustcraft_voxel::player::Player::new(73);
         let mut yaw = controls.yaw;
+        if let Some([x, 0, z]) = target.ice_crystal_facing() {
+            yaw += (x as f32).atan2(z as f32) + 0.92;
+        }
         if target.is_wood_shelf() {
             yaw += shelf_yaw(target);
         }
@@ -1316,6 +1323,22 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             let empty = b.potted_plant().is_none();
             focus.y -= if empty { 0.3 } else { 0.05 };
             distance = if empty { 1.55 } else { 2.65 };
+        }
+        if let Some([x, y, z]) = b.ice_crystal_facing() {
+            distance = 2.0;
+            if y == 0 {
+                yaw = (x as f32).atan2(z as f32) + 1.15;
+                pitch = 0.12;
+                focus -= Vec3::new(x as f32, 0., z as f32) * 0.23;
+            } else {
+                focus.y -= 0.25 * y as f32;
+                pitch = if y < 0 { 0.04 } else { 0.31 };
+            }
+        }
+        if let Some((down, _)) = b.icicle() {
+            yaw = 0.29;
+            pitch = if down { 0.07 } else { 0.22 };
+            distance = 2.55;
         }
         if b.launch_id() == 248 && controls.neighbors == Neighbors::Solo {
             focus.y -= 0.38;

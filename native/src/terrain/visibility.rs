@@ -28,7 +28,11 @@ static SHAPES: std::sync::LazyLock<[Shape; Block::ALL.len()]> = std::sync::LazyL
             b if b.is_water() => Shape::Water,
             b if b.is_waterlogged() => Shape::Waterlogged,
             Block::Glass => Shape::Glass,
-            b if matches!(b.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227) => {
+            b if matches!(
+                b.launch_id(),
+                18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386
+            ) =>
+            {
                 Shape::Cutout
             }
             b if layer_height(b).is_some() => Shape::Layer,
@@ -293,7 +297,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                             || custom(neighbor)
                             // Dyed glass remains a candidate until the
                             // mesher compares the two color identities.
-                            || matches!(neighbor.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227)
+                            || matches!(neighbor.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386)
                             || (neighbor.is_water() && !block.is_water())
                             || (neighbor == Block::Glass && block != neighbor))
                 });

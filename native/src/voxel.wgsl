@@ -860,7 +860,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3881u);
+        || (tile >= 1929u && tile < 3945u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -917,6 +917,14 @@ fn block_color(
         let stage = (tile - 2355u) % 4u;
         crystal_tile = select(2347u + stage, 2346u, stage == 0u);
         let project = select(select(s.pos.xz, s.pos.zx, turn < 4u), s.pos.xy, turn == 1u);
+        uv = vec2(project.x, select(-project.y, project.y, (turn & 1u) == 1u));
+    }
+    // Ice crystals share the same upright drawing on all six supports.
+    let ice_crystal = tile >= 3889u && tile < 3895u;
+    if ice_crystal {
+        let turn = tile - 3889u;
+        crystal_tile = 3889u;
+        let project = select(select(s.pos.xz, s.pos.zx, turn < 4u), s.pos.xy, turn < 2u);
         uv = vec2(project.x, select(-project.y, project.y, (turn & 1u) == 1u));
     }
     let hearth_flame = tile == 2417u || tile == 2429u;
@@ -1054,7 +1062,7 @@ fn block_color(
         origin = finish_origin(tile - 1929u + u32(frame) % count);
         next_origin = finish_origin(tile - 1929u + (u32(frame) + 1u) % count);
         fade = fract(frame);
-    } else if tile >= 1929u && tile < 3881u {
+    } else if tile >= 1929u && tile < 3945u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -1094,6 +1102,7 @@ fn block_color(
         // Sulfur and dripstone tips, joined sections and portable silhouettes.
         || (tile >= 2444u && tile <= 2464u)
         || (tile >= 2483u && tile <= 2493u)
+        || (tile >= 3889u && tile <= 3916u)
         || (tile >= 2505u && tile < 2509u)
         || (tile >= 3017u && tile <= 3021u) || tile == 3031u || tile == 3032u || tile == 3341u || ancient_plant(tile) || tile == 3637u; // frogspawn membrane
     // Tinted columns and the first-person hand blend over the scene.
@@ -1107,11 +1116,12 @@ fn block_color(
     if beacon_glass && !blend && texel.a < 0.5 {
         discard;
     }
+    let ice = tile >= 3881u && tile < 3889u;
     if smoked && !blend && texel.a < 0.5 {
         discard;
     }
     let stained = blend && dyed_glass;
-    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked || beacon_glass));
+    let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked || beacon_glass || ice));
     let iron_cutout = tile >= 2601u && tile < 2613u;
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
@@ -1144,10 +1154,14 @@ fn block_color(
     if banner_cloth(tile) {
         return vec4(color, 1.);
     }
-    let weight = select(texel.a, 1., gel || smoked || beacon_glass);
+    let weight = select(texel.a, 1., gel || smoked || beacon_glass || ice);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
     if hearth_flame || tile == 2393u || tile == 2405u {
         result = max(result, texel.rgb * 0.95);
+    }
+    if ice_crystal && luma > 0.58 {
+        // The pale ridges catch a slow travelling reflection.
+        result *= 1. + 0.1 * sin(tick * 0.15 + uv.y * 6.283185);
     }
     if tile == 2689u {
         // Only a submerged pickle has a luminous siphon.

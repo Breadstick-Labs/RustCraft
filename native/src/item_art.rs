@@ -26,6 +26,9 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         4379 => return Stack::one(id),
         4229 => return Stack::one(9),
         4233 => return Stack::one(51),
+        // Studio groups temporary Frost Walker poses under ice. There is no stack.
+        4386 => return Stack::one(79),
+        4385 | 4387 | 4388 => return Stack::one(id),
         _ => {}
     }
     if matches!(id, 4380 | 4381) {
@@ -228,7 +231,8 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         | 4217..=4239
         | 4246..=4252
         | 4354..=4366
-        | 4373..=4378 => crate::textures::finishes::pigment(id),
+        | 4373..=4378
+        | 4385..=4388 => crate::textures::finishes::pigment(id),
         75 | 76 | 4275..=4277 => {
             crate::textures::power::pigment(rustcraft_voxel::Block::from_item(id, 0).unwrap())
         }
@@ -531,6 +535,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
                 .or_else(|| crate::textures::pale::icon(block.launch_id()))
                 .or_else(|| crate::textures::ancient::icon(block.launch_id()))
                 .or_else(|| crate::textures::geodes::icon(block.launch_id()))
+                .or_else(|| crate::textures::rime::icon(block.launch_id()))
                 .or_else(|| crate::textures::sulfur::icon(block.launch_id()))
                 .or_else(|| crate::textures::staves::icon(block.launch_id()))
                 .or_else(|| crate::textures::hearth::icon(block.launch_id()))

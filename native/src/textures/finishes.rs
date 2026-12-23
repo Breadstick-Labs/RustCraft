@@ -4,7 +4,7 @@ use super::scaffolding;
 use super::{
     RgbaImage, amber, ancient, automation, bulb, candles, channel, crafts, currents, earthen,
     effigy, fixtures, forge, frost, geodes, heads, hearth, incubation, kilns, meadow, ocean,
-    orchard, pale, passage, pennants, powder, power, prism, purpur, relic, sculk, sediment,
+    orchard, pale, passage, pennants, powder, power, prism, purpur, relic, rime, sculk, sediment,
     sensors, shelves, shulker, staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
@@ -42,6 +42,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(rime::TOP == passage::TOP + passage::HEIGHT);
+    assert!(rime::FIRST == passage::FIRST + passage::HEIGHT);
     assert!(passage::TOP == channel::TOP + channel::HEIGHT);
     assert!(passage::FIRST == channel::FIRST + channel::HEIGHT);
     assert!(channel::TOP == scaffolding::TOP + scaffolding::HEIGHT);
@@ -90,9 +92,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = passage::TOP + passage::HEIGHT;
+pub(crate) const END: u32 = rime::TOP + rime::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 40] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 41] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -134,6 +136,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 40] {
         (scaffolding::TOP, scaffolding::sheet(pack)),
         (channel::TOP, channel::sheet(pack)),
         (passage::TOP, passage::sheet(pack)),
+        (rime::TOP, rime::sheet(pack)),
     ]
 }
 
@@ -179,6 +182,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| scaffolding::index(tile).map(|slot| (37, slot)))
         .or_else(|| channel::index(tile).map(|slot| (38, slot)))
         .or_else(|| passage::index(tile).map(|slot| (39, slot)))
+        .or_else(|| rime::index(tile).map(|slot| (40, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
@@ -217,6 +221,7 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         4250..=4252 => staves::source(id, face),
         4373..=4376 => incubation::source(id, face),
         4377 | 4378 => automation::source(id, face),
+        4385..=4388 => rime::SOURCE,
         _ => unreachable!(),
     }
 }
@@ -238,6 +243,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         4250..=4252 => staves::pigment(id),
         4373..=4376 => incubation::pigment(id),
         4377 | 4378 => automation::pigment(id),
+        4385..=4388 => rime::pigment(id),
         _ => unreachable!(),
     }
 }

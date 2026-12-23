@@ -50,7 +50,9 @@ fn translucent(material: u16) -> bool {
     if u32::from(index) == crate::textures::channel::FIRST {
         return true;
     }
-    if crate::textures::amber::TINTED.contains(&u32::from(index)) {
+    if crate::textures::amber::TINTED.contains(&u32::from(index))
+        || crate::textures::rime::ICE.contains(&u32::from(index))
+    {
         return true;
     }
     match index / 3 {
@@ -366,6 +368,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if let Some((_, bottom, _)) = block.scaffolding() {
         return pack_tile(crate::textures::scaffolding::selector(bottom, face));
     }
+    if matches!(block.launch_id(), 4385..=4388) {
+        return pack_tile(crate::textures::rime::selector(block));
+    }
     if let Some(pose) = block.automation() {
         return pack_tile(crate::textures::automation::selector(
             block.launch_id(),
@@ -668,7 +673,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4378)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4378 | 4385..=4388)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -941,7 +946,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.is_aquatic_plant() => {
             crate::textures::ocean::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4378) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239 | 4246..=4252 | 4354..=4366 | 4373..=4378 | 4385..=4388) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -1156,18 +1161,34 @@ pub(crate) const fn plant(b: Block) -> bool {
         || matches!(b.launch_id(), 4367..=4371)
         || b.spike_profile().is_some()
         || b.amethyst_facing().is_some()
+        || b.ice_crystal_facing().is_some()
         || matches!(
             b.launch_id(),
             6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250 | 4233 | 4253 | 4255 | 4273 | 4274 | 4305 | 4306
         )
 }
+#[cfg(test)]
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
+    foliage_at(out, pos, p, block, light, &|_| Block::Air);
+}
+
+fn foliage_at(
+    out: &mut Vec<ColumnVertex>,
+    pos: ChunkPos,
+    p: [i32; 3],
+    block: Block,
+    light: u8,
+    read: &impl Fn([i32; 3]) -> Block,
+) {
     let base = [
         pos.x * WIDTH as i32 + p[0],
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    if let Some(normal) = block.amethyst_facing() {
+    if let Some(normal) = block
+        .amethyst_facing()
+        .or_else(|| block.ice_crystal_facing())
+    {
         // Two intersecting sheets share the support plane and point away
         // from it. A wall growth uses Y as one of its two transverse axes.
         let (axis, u, v, turn) = match normal {
@@ -1179,7 +1200,11 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
             [0, 0, -1] => (2, 0, 1, 5),
             _ => unreachable!(),
         };
-        let tile = pack_tile(crate::textures::geodes::oriented(block.launch_id(), turn));
+        let tile = if block.ice_crystal_facing().is_some() {
+            face_tile(block, 0)
+        } else {
+            pack_tile(crate::textures::geodes::oriented(block.launch_id(), turn))
+        };
         let tint = color(block, axis, normal[axis] > 0);
         for mirror in [0, 1] {
             for i in [0, 1, 2, 3, 3, 2, 1, 0] {
@@ -1204,6 +1229,13 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         return;
     }
     let mut tile = face_tile(block, 0);
+    if let Some((down, _)) = block.icicle() {
+        let dy = if down { 1 } else { -1 };
+        let anchor = read([p[0], p[1] + dy, p[2]]);
+        if rustcraft_voxel::shape::full_face(anchor, [0, dy, 0]) {
+            tile = pack_tile(crate::textures::rime::selector(block) + 12);
+        }
+    }
     let mut color = color(block, 1, true);
     if matches!(block.launch_id(), 4273 | 4274) {
         // Match the bent leader to its neighbor and cross it with the leaf
@@ -1590,7 +1622,7 @@ pub fn mesh_column(
                             &mut mesh
                         };
                         if block.propagule() || plant(block) {
-                            foliage(out, pos, p, block, field.sample(p));
+                            foliage_at(out, pos, p, block, field.sample(p), &read);
                         } else if !device {
                             models::append(out, pos, p, block, &read, &field, &mut walls);
                         }
@@ -1611,7 +1643,7 @@ pub fn mesh_column(
                     let block = block.water_material();
                     if plant(block) {
                         if axis == 0 && positive {
-                            foliage(&mut mesh, pos, p, block, field.sample(p));
+                            foliage_at(&mut mesh, pos, p, block, field.sample(p), &read);
                         }
                         continue;
                     }
@@ -1676,6 +1708,12 @@ pub fn mesh_column(
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
+                    if matches!(block.launch_id(), 4385 | 4386)
+                        && read(p).launch_id() == block.launch_id()
+                    {
+                        // Adjacent stages share the same transparent body.
+                        continue;
+                    }
                     if matches!(block.launch_id(), 181 | 238 | 253 | 4227) && read(p) == block {
                         continue;
                     }
@@ -1732,7 +1770,7 @@ pub fn mesh_column(
                     let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
                     let out = if block.is_water()
-                        || matches!(block.launch_id(), 181 | 238 | 253 | 4227)
+                        || matches!(block.launch_id(), 181 | 238 | 253 | 4227 | 4385 | 4386)
                     {
                         &mut translucent
                     } else {
@@ -1945,6 +1983,43 @@ mod tests {
         // still spans the entire cell at the same plane as the next cube.
         assert!(rustcraft_voxel::shape::item(Block::HoneyBlock).full());
         check_gel_interfaces(Block::HoneyBlock, Block::SlimeBlock, 1704..1707);
+    }
+
+    #[test]
+    fn rime_icicles_only_show_a_skirt_against_a_real_support() {
+        for &b in Block::ALL {
+            let Some((down, _)) = b.icicle() else {
+                continue;
+            };
+            for (base, shift) in [(Block::PackedIce, 12), (b, 0), (Block::Air, 0)] {
+                let mut vertices = vec![];
+                foliage_at(
+                    &mut vertices,
+                    ChunkPos::at(0, 0),
+                    [0, -45, 0],
+                    b,
+                    0xf0,
+                    &|at| {
+                        assert_eq!(at, [0, if down { -44 } else { -46 }, 0]);
+                        base
+                    },
+                );
+                assert_eq!(vertices.len(), 16);
+                let tile = crate::textures::rime::selector(b) + shift;
+                assert!(
+                    vertices.iter().all(|v| u32::from(
+                        (v.material & 511) | ((v.material >> 3) & 3584)
+                    ) == tile),
+                    "{b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rime_blends_both_sheets_and_keeps_the_boundary_between_materials() {
+        check_gel_interfaces(Block::BrittleIce1, Block::FrostedIce2, 3882..3883);
+        check_gel_interfaces(Block::FrostedIce3, Block::BrittleIce, 3888..3889);
     }
 
     #[test]
@@ -2449,6 +2524,7 @@ mod tests {
                             || (868..=870).contains(&i)
                             || (1704..=1706).contains(&i)
                             || (2305..=2307).contains(&i)
+                            || (3881..=3888).contains(&i)
                             || tint != 0 && matches!(i / 3, 20 | 102),
                         "selector {i} tint {tint} ao {ao}"
                     );
@@ -2501,10 +2577,19 @@ mod tests {
 
     #[test]
     fn amethyst_crosses_project_from_every_support_on_dry_and_wet_faces() {
+        check_crystal_crosses(Block::amethyst_facing, (48, 24));
+    }
+
+    #[test]
+    fn rime_crystals_project_from_every_support_on_dry_and_wet_faces() {
+        check_crystal_crosses(Block::ice_crystal_facing, (12, 6));
+    }
+
+    fn check_crystal_crosses(facing: fn(Block) -> Option<[i32; 3]>, expected: (usize, usize)) {
         let mut checked = 0;
         let mut tiles = std::collections::BTreeSet::new();
         for &b in Block::ALL {
-            let Some(normal) = b.amethyst_facing() else {
+            let Some(normal) = facing(b) else {
                 continue;
             };
             let axis = normal.iter().position(|&d| d != 0).unwrap();
@@ -2524,7 +2609,7 @@ mod tests {
             }
             checked += 1;
         }
-        assert_eq!((checked, tiles.len()), (48, 24));
+        assert_eq!((checked, tiles.len()), expected);
     }
 
     #[test]

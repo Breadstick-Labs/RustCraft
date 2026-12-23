@@ -124,7 +124,7 @@ impl Tiles {
                         || b.scaffolding().is_some()
                         || b.is_quarry()
                         || b.is_shulker_box()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328 | 4373..=4378)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328 | 4373..=4378 | 4385..=4388)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || matches!(b.launch_id(), 4329..=4334)
@@ -158,6 +158,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
                     b if b.automation().is_some() => "textures::automation",
                     b if b.scaffolding().is_some() => "textures::scaffolding",
+                    b if matches!(b.launch_id(), 4385..=4388) => "textures::rime",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -402,6 +403,7 @@ impl State {
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a str {
         match self.block.launch_id() {
             4382 => return "End Gateway",
+            4386 => return "Frosted Ice",
             4367 => return "Beetroots",
             4368 => return "Pitcher Crop",
             4369 => return "Pitcher Plant",
@@ -431,6 +433,7 @@ impl State {
             || self.block.scaffolding().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.automation().is_some()
+            || matches!(self.block.launch_id(), 4385 | 4387 | 4388)
             || self.block.lantern_hanging().is_some()
             || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334 | 4373..=4376)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
@@ -825,6 +828,20 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         text = text.replace(" Triggered Crafting", " On · Craft");
                     }
                     caption.push_str(&format!("  {text}"));
+                } else if let Some(age) = block.brittle_age().or_else(|| block.frosted_age()) {
+                    caption.push_str(&format!("  Age {age}/3"));
+                    search.push_str(&format!(" age {age}"));
+                } else if let Some(face) = block.ice_crystal_facing() {
+                    let side = match face {
+                        [0,1,0] => "Up",
+                        [0,-1,0] => "Down",
+                        [0,0,-1] => "North",
+                        [1,0,0] => "East",
+                        [0,0,1] => "South",
+                        _ => "West",
+                    };
+                    caption.push_str(&format!("  {side}"));
+                    search.push_str(&format!(" facing {}", side.to_lowercase()));
                 } else if block.is_barrel() {
                     let side = ["North", "East", "South", "West", "Up", "Down"][block.barrel_turn() as usize];
                     let lid = if block.barrel_open() {
@@ -2307,6 +2324,9 @@ mod tests {
                     .map(|face| crate::textures::currents::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::currents"));
+            } else if matches!(block.launch_id(), 4385..=4388) {
+                assert_eq!(tiles.terrain, Some([237; 3]));
+                assert_eq!(tiles.procedural, Some("textures::rime"));
             } else if matches!(block.launch_id(), 4234..=4239) {
                 let sources =
                     [0, 1, 2].map(|face| crate::textures::geodes::source(block.launch_id(), face));
@@ -3106,6 +3126,9 @@ mod tests {
                 assert!(keys.contains(&(652, 0)));
                 assert_eq!(material_key(*b), (652, 0));
                 assert!(!keys.contains(&(4178, 0)));
+            } else if b.frosted_age().is_some() {
+                assert_eq!(material_key(*b), (79, 0));
+                assert!(!keys.contains(&(4386, 0)));
             } else if matches!(b.launch_id(), 4229 | 4233) {
                 let key = (if b.launch_id() == 4229 { 9 } else { 51 }, 0);
                 assert!(keys.contains(&key));
