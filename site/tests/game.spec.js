@@ -1334,7 +1334,7 @@ test.describe('touch controls', () => {
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
-    await tap(195, 442)
+    await tap(195, 464)
     await screen(page, 'title')
     const { info } = await savedWorld(page)
     const { items, cursor, grid } = info.explorer.pack
@@ -1365,7 +1365,7 @@ test.describe('touch controls', () => {
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
-    await tap(195, 442)
+    await tap(195, 464)
     await screen(page, 'title')
     const after = (await savedWorld(page)).info.explorer
     expect(after.journal.used[58]).toBe(1)
@@ -1404,7 +1404,8 @@ test.describe('touch controls', () => {
       await frames(page, 6)
       await page.getByRole('button', { name: 'Pause' }).tap()
       await screen(page, 'paused')
-      await page.touchscreen.tap(195, 442)
+      await expect(page.getByRole('button', { name: 'Close chat' })).toBeHidden()
+      await page.touchscreen.tap(195, 464)
       await screen(page, 'title')
       return (await savedWorld(page)).info.explorer.flying
     }

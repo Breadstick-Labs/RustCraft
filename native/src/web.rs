@@ -21,7 +21,7 @@ extern "C" {
     pub fn escaped() -> bool;
     pub fn take_suspension() -> bool;
     pub fn inspect_item(text: &str);
-    pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool);
+    pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool, chatting: bool);
     pub fn home();
     pub fn screenshot();
     fn movement(axis: u8) -> f32;

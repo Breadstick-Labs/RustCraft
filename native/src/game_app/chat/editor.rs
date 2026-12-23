@@ -8,20 +8,29 @@ use egui::{
 /// Remove the opening keystroke and at most its own text. Another T or slash
 /// typed before this draw is input, as are paste and IME events.
 pub(super) fn opening(i: &mut egui::InputState, chat: Key, command: Key) -> Option<bool> {
-    if input::lost_focus(i) {
+    if !i.focused {
         return None;
     }
-    let start = i.events.iter().position(|event| match event {
-        Event::Key {
-            key,
-            pressed: true,
-            repeat: false,
-            ..
-        } => *key == command || *key == chat,
-        // A logical slash can arrive as Shift+7 with no Slash key event.
-        Event::Text(s) => command == Key::Slash && s == "/",
-        _ => false,
-    })?;
+    // A touch tap focuses the browser text input synchronously, then
+    // delivers the binding after a canvas blur and refocus in one frame.
+    // Only accept openers that arrived after the last loss of focus.
+    let begin = i
+        .events
+        .iter()
+        .rposition(|e| matches!(e, Event::WindowFocused(false)))
+        .map_or(0, |n| n + 1);
+    let start = begin
+        + i.events[begin..].iter().position(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                ..
+            } => *key == command || *key == chat,
+            // A logical slash can arrive as Shift+7 with no Slash key event.
+            Event::Text(s) => command == Key::Slash && s == "/",
+            _ => false,
+        })?;
     // Discard gameplay text already queued before opening. On web, eframe
     // sends Text *before* the corresponding Key while the canvas has focus.
     let event = i.events.remove(start);

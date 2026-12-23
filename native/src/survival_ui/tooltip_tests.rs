@@ -441,6 +441,32 @@ fn long_touch_inspects_through_release_without_a_click_or_split() {
 }
 
 #[test]
+fn long_touch_on_an_empty_grid_cell_still_places_one() {
+    let pos = pos2(220., 220.);
+    let mut cell = Cell::new(vec2(480., 340.), pos);
+    cell.value = None;
+    cell.frame(vec![]);
+    cell.frame(vec![
+        Event::PointerMoved(pos),
+        button(pos, true),
+        Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(1),
+            phase: egui::TouchPhase::Start,
+            pos,
+            force: None,
+        },
+    ]);
+    for _ in 0..5 {
+        cell.frame(vec![]);
+    }
+    assert!(matches!(
+        *cell.command.borrow(),
+        Some(Command::Click(Slot::Grid(0), true))
+    ));
+}
+
+#[test]
 fn long_descriptions_page_to_the_end_and_reset_on_reuse() {
     let pos = pos2(104., 85.);
     let mut cell = Cell::new(vec2(210., 170.), pos);

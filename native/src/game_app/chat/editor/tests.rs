@@ -153,6 +153,28 @@ fn remapped_chat_and_shifted_slash_leave_subsequent_input_alone() {
     let ctx = egui::Context::default();
     for (events, chat, command, expected, remaining) in [
         (
+            vec![
+                Event::WindowFocused(false),
+                Event::WindowFocused(true),
+                key(Key::T),
+            ],
+            Key::T,
+            Key::Slash,
+            Some(false),
+            0,
+        ),
+        (
+            vec![
+                key(Key::T),
+                Event::WindowFocused(false),
+                Event::WindowFocused(true),
+            ],
+            Key::T,
+            Key::Slash,
+            None,
+            3,
+        ),
+        (
             vec![key(Key::T), Event::Text("t".into())],
             Key::K,
             Key::Slash,

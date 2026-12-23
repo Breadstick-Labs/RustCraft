@@ -429,6 +429,7 @@ impl eframe::App for Desktop {
             &self.interaction_label(),
             self.saves.protect_tab(self.menu, self.slot.is_some()),
             self.menu == Menu::Play && self.explorer.interaction.resting(),
+            self.menu == Menu::Play && self.chat.open,
         );
         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
         if let Some(mut walk) = self.walkthrough.take() {

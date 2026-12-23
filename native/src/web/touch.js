@@ -132,7 +132,10 @@ function reset() {
 export function showTouch(playing) {
   reset()
   pad.hidden = !playing || (overlay !== 1 && (!enabled || controller || overlay === 2))
-  dismiss.hidden = !touch_mode() || playing
+}
+
+export function showChat(open) {
+  dismiss.hidden = !open || !touch_mode()
 }
 
 function consume(event) {

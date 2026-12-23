@@ -178,8 +178,10 @@ fn interact_named(
                 source: DragSource::Slot(index),
             });
         }
-    } else if tooltip::hint(&response, &label, enabled) {
-        return;
+    } else {
+        // An empty cell has no item to inspect. Keep egui's long-touch
+        // secondary click so a carried stack can place one into the grid.
+        tooltip::hint(&response, &label, enabled);
     }
     if !enabled {
         return;

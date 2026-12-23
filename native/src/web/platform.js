@@ -1,6 +1,6 @@
 // Browser APIs that need a user gesture or asynchronous database transaction.
 // Game state, rendering and the multiplayer protocol live in Rust.
-import { installTouch, showTouch, mouseMode, mobileLayout, manualInput, setController } from './touch.js'
+import { installTouch, showTouch, showChat, mouseMode, mobileLayout, manualInput, setController } from './touch.js'
 
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
@@ -150,7 +150,8 @@ let unsavedCheckpoint = false
 // activity and a stationary pointer only announces real stack changes.
 let inspection = ''
 export function inspect_item(text) { inspection = text }
-export function screen(name, activity, unsaved, resting) {
+export function screen(name, activity, unsaved, resting, chatting) {
+  showChat(chatting)
   if (inspection) {
     activity = inspection
     inspection = ''
