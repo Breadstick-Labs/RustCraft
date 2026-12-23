@@ -404,6 +404,7 @@ mod tests {
             ("sulfur_spike", 161, SulfurSpike),
             ("pointed_dripstone", 102, PointedDripstone),
             ("potent_sulfur", 11, PotentSulfur),
+            ("oxidized_copper_lantern", 23, OxidizedCopperLantern),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -509,13 +510,37 @@ mod tests {
                                 key.expect("unexpected change to an exact material or marker");
                             let (_, base) = expected[name];
                             match base {
-                                MudBrickSlab | MudBrickStairs | MudBrickWall | BoneBlock
-                                | HayBlock | Tripwire | TripwireHook | PurpurPillar
-                                | PurpurSlab | PurpurStairs | LargeFern | RoseBush | Lilac
-                                | Peony | DoubleTallGrass | PinkPetals | Wildflowers | Lantern
-                                | SoulLantern | EndRod | StrawBedFootNorth | WaxedCopperBulb
-                                | Candle | WhiteCandle | RedCandle | Campfire | Barrel
-                                | PointedDripstone | SulfurSpike | PotentSulfur => {
+                                MudBrickSlab
+                                | MudBrickStairs
+                                | MudBrickWall
+                                | BoneBlock
+                                | HayBlock
+                                | Tripwire
+                                | TripwireHook
+                                | PurpurPillar
+                                | PurpurSlab
+                                | PurpurStairs
+                                | LargeFern
+                                | RoseBush
+                                | Lilac
+                                | Peony
+                                | DoubleTallGrass
+                                | PinkPetals
+                                | Wildflowers
+                                | Lantern
+                                | SoulLantern
+                                | EndRod
+                                | StrawBedFootNorth
+                                | WaxedCopperBulb
+                                | Candle
+                                | WhiteCandle
+                                | RedCandle
+                                | Campfire
+                                | Barrel
+                                | PointedDripstone
+                                | SulfurSpike
+                                | PotentSulfur
+                                | OxidizedCopperLantern => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -535,13 +560,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 40);
+        assert_eq!(report.len(), 39);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            569
+            546
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -550,7 +575,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 569);
+        assert_eq!(by_piece, 546);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }

@@ -251,6 +251,7 @@ fn extended_material(name: &str) -> Option<Block> {
         "sulfur_spike" => SulfurSpike,
         "pointed_dripstone" => PointedDripstone,
         "potent_sulfur" => PotentSulfur,
+        "oxidized_copper_lantern" => OxidizedCopperLantern,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -1011,15 +1012,16 @@ mod tests {
     fn extended_lanterns_and_bulbs_keep_independent_properties() {
         for a in [false, true] {
             for b in [false, true] {
-                for name in ["lantern", "soul_lantern"] {
+                for (name, id) in [
+                    ("lantern", 4174),
+                    ("soul_lantern", 4175),
+                    ("oxidized_copper_lantern", 4182),
+                ] {
                     let state = format!("{name}[hanging={a},waterlogged={b}]");
                     let lamp = super::map(Materials::Extended, &state, 3);
                     assert_eq!(lamp.lantern_hanging(), Some(a));
                     assert_eq!(lamp.is_waterlogged(), b);
-                    assert_eq!(
-                        lamp.launch_id(),
-                        if name == "lantern" { 4174 } else { 4175 }
-                    );
+                    assert_eq!(lamp.launch_id(), id);
                 }
                 let state = format!("waxed_copper_bulb[lit={a},powered={b}]");
                 let bulb = super::map(Materials::Extended, &state, 2);
