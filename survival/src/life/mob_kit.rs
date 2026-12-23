@@ -22,7 +22,7 @@ weapons! {
     Bare, Bow, Crossbow, Trident, WoodenSpear, StoneSpear, CopperSpear,
     IronSpear, GoldenSpear, DiamondSpear, NetheriteSpear, WoodenSword, StoneSword,
     IronSword, GoldenSword, DiamondSword, IronShovel, IronAxe, GoldenAxe,
-    Potion, Totem, IceBall,
+    Potion, Totem, IceBall, FishingRod,
 }
 
 impl Weapon {

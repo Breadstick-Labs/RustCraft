@@ -520,6 +520,11 @@ pub struct Life {
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
+    // Only naturally admitted, distance-sensitive residents get an idle clock.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    wild_since: std::collections::BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    populated: std::collections::BTreeSet<[i32; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lodged_arrows: Vec<arrows::Lodged>,
     #[serde(
@@ -1363,9 +1368,6 @@ impl Life {
         });
         self.tick_stands(w);
         self.tick_homes(w, players);
-        if self.rules.allows_monsters() {
-            self.nether_spawn(w, players);
-        }
         if self.rules.difficulty == Difficulty::Peaceful {
             self.entities
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && k != Creature::Shulker));
@@ -1419,11 +1421,10 @@ impl Life {
                 }
             }
         }
-        if w.generator().is_overworld()
-            && !players.is_empty()
-            && (self.time == 1 || self.time.is_multiple_of(160))
-        {
-            self.spawn_near(w, players);
+        if !self.growth_players.is_empty() && (self.time == 1 || self.time.is_multiple_of(20)) {
+            let active = std::mem::take(&mut self.growth_players);
+            self.spawn_near(w, &active);
+            self.growth_players = active;
         }
         self.tick_spawners(w, observers);
         self.tick_mill(w, players);
