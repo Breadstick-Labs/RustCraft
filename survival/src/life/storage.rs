@@ -200,6 +200,21 @@ impl Life {
             {
                 *slot = Some(Stack::one(690));
             }
+            // Bastions expose one generic chest source. Roll crying obsidian
+            // independently so an anchor is craftable without rerolling loot.
+            if generator == Generator::NetherOres
+                && source == Some(ChestSource::Landmark(Kind::BastionRemnant))
+            {
+                let roll = mix(site_seed(seed, p) ^ 4223);
+                if roll % 100 < 19
+                    && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
+                {
+                    *slot = Some(Stack {
+                        count: 1 + (roll / 100 % 5) as u8,
+                        ..Stack::one(4223)
+                    });
+                }
+            }
             // An independent roll leaves every existing slot in place.
             if matches!(
                 (generator, source),

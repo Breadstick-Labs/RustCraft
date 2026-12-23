@@ -571,3 +571,89 @@ fn passage_anchor_explosion_hits_bystanders_once_on_either_side_of_actor_turn() 
     }
     Ok(())
 }
+
+#[test]
+fn channel_support_edits_across_an_unloaded_boundary_reach_current_players() -> Result<()> {
+    use rustcraft_survival::{alchemy::Effect, channel};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Channels", None)?;
+    let id = [15; 32];
+    realm.join(id, "Diver".into(), 1)?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    let w = &mut layer.world;
+    w.set(15, 185, 4, Block::BeaconSpeed);
+    for x in 14..=16 {
+        for z in 3..=5 {
+            w.set(x, 184, z, Block::IronBlock);
+        }
+    }
+    for x in 14..=16 {
+        for y in 184..=186 {
+            for z in 10..=12 {
+                w.set(x, y, z, Block::Water);
+            }
+        }
+    }
+    w.set(15, 185, 11, Block::WetConduit);
+    for dx in -2i32..=2 {
+        for dz in -2i32..=2 {
+            if dx.abs().max(dz.abs()) == 2 {
+                w.set(15 + dx, 185, 11 + dz, Block::Prismarine);
+            }
+        }
+    }
+    w.set(8, 184, 8, Block::Stone);
+    w.set(8, 185, 8, Block::Water);
+    realm.checkpoint().write()?;
+    drop(realm);
+
+    let mut realm = Realm::open(dir.path(), "Other", None)?;
+    let (_, mut cursor) = realm.join(id, "Diver".into(), 1)?;
+    realm
+        .online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([8.5, 185., 8.5]);
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.time = 79;
+    layer.world.unload(ChunkPos::at(16, 8));
+    realm.step();
+    let w = &realm.layers[&Dimension::Overworld].world;
+    assert_eq!(w.loaded_block([16, 184, 4]), None);
+    let frame = realm.frame(&id, &mut cursor)?;
+    assert_eq!(frame.explorer.gear.active(Effect::Speed), Some(0));
+    assert_eq!(frame.explorer.gear.active(Effect::ConduitPower), Some(0));
+    assert_eq!(frame.explorer.movement_speed(false), 1.2);
+    assert_eq!(frame.explorer.gear.active(Effect::WaterBreathing), Some(0));
+    let mut peer = World::with_generator(w.seed(), frame.generator);
+    for patch in frame.patches {
+        let edits = patch
+            .cells
+            .into_iter()
+            .map(|(i, s)| (i, Block::from_state_id(s).unwrap()))
+            .collect::<Vec<_>>();
+        assert!(peer.apply_edits(
+            ChunkPos {
+                x: patch.x,
+                z: patch.z
+            },
+            &edits
+        ));
+    }
+    let beacon = [15, 185, 4];
+    let conduit = [15, 185, 11];
+    assert_eq!(channel::beacon(&peer, beacon).tier, 0);
+    assert_eq!(channel::conduit(&peer, conduit), 0);
+    peer.get(8, 185, 8);
+    assert_eq!(channel::beacon(&peer, beacon).tier, 1);
+    assert_eq!(channel::conduit(&peer, conduit), 16);
+    assert_eq!(peer.loaded_count(), 1);
+    peer.set(16, 184, 4, Block::Air);
+    peer.set(16, 185, 11, Block::Air);
+    peer.unload(ChunkPos::at(16, 8));
+    assert_eq!(channel::beacon(&peer, beacon).tier, 0);
+    assert_eq!(channel::conduit(&peer, conduit), 0);
+    assert_eq!(peer.loaded_count(), 1);
+    Ok(())
+}

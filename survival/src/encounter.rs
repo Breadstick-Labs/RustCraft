@@ -708,7 +708,11 @@ mod tests {
     }
     #[test]
     fn bow_and_melee_defeat_shared_dragon_and_collect_reward_once() {
-        let mut world = World::with_generator(124, Generator::End);
+        defeat_shared_dragon(Generator::End);
+    }
+
+    fn defeat_shared_dragon(generator: Generator) -> (World, Life) {
+        let mut world = World::with_generator(124, generator);
         let mut life = Life::default();
         let mut a = Explorer::default();
         let mut b = Explorer::default();
@@ -790,5 +794,63 @@ mod tests {
         }
         assert!(life.encounter.rewards.is_empty());
         assert!((0..125).any(|y| world.get(0, y, 0) == Block::DragonEgg));
+        (world, life)
+    }
+
+    #[test]
+    fn passage_walk_through_a_saved_gateway_after_the_dragon_fight() {
+        use rustcraft_voxel::player::Player;
+        let (mut world, life) = defeat_shared_dragon(Generator::FurnishedEnd);
+        let mut actor = Explorer::default();
+        actor.journey.dimension = Dimension::End;
+        for blocked in [true, false] {
+            world.set(1153, 66, 0, if blocked { Block::Stone } else { Block::Air });
+            let mut bytes = Vec::new();
+            world.snapshot().write_to(&mut bytes).unwrap();
+            let mut w = World::from_bytes(&bytes).unwrap();
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            let mut player = Player::new(w.seed());
+            player.relocate([59.5, 68., 0.5]);
+            player.yaw = std::f32::consts::FRAC_PI_2;
+            for _ in 0..20 {
+                actor.move_player(&mut w, &mut player, [0., 1.], false, false, false);
+                if player.feet[0] >= 60. {
+                    break;
+                }
+            }
+            assert_eq!(player.feet.map(|v| v.floor() as i32), [60, 68, 0]);
+            assert_eq!(w.loaded_block([1152, 65, 0]), None);
+            let out = l.act_from(
+                &mut w,
+                &mut actor,
+                aim(player.feet, None),
+                false,
+                None,
+                Some(&player),
+            );
+            if blocked {
+                assert_eq!(out.teleport, None);
+                assert_eq!(w.get(1153, 66, 0), Block::Stone);
+                continue;
+            }
+            assert_eq!(out.teleport, Some([1153.5, 65., 0.5]));
+            player.relocate(out.teleport.unwrap());
+            for _ in 0..3 {
+                for _ in 0..3 {
+                    actor.move_player(&mut w, &mut player, [0., 0.], false, false, false);
+                }
+                l.tick(&mut w, &[player.feet]);
+                let out = l.act_from(
+                    &mut w,
+                    &mut actor,
+                    aim(player.feet, None),
+                    false,
+                    None,
+                    Some(&player),
+                );
+                assert_eq!(out.teleport, None);
+                assert_eq!(player.feet, [1153.5, 65., 0.5]);
+            }
+        }
     }
 }

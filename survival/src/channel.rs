@@ -52,12 +52,18 @@ impl Beacon {
     }
 }
 
+// A loaded station can straddle a column boundary after a host restart.
+// Only explicit edits are known across that boundary. Never infer missing
+// terrain or activate an unloaded station from the overlay alone.
+fn support(world: &World, p: [i32; 3]) -> Option<Block> {
+    world.loaded_block(p).or_else(|| world.edited_block(p))
+}
+
 fn pyramid(world: &World, [x, y, z]: [i32; 3]) -> u8 {
     for n in 1..=4 {
         for dx in -n..=n {
             for dz in -n..=n {
-                if !world
-                    .loaded_block([x + dx, y - n, z + dz])
+                if !support(world, [x + dx, y - n, z + dz])
                     .is_some_and(|b| matches!(b.launch_id(), 41 | 42 | 57 | 144 | 4100))
                 {
                     return (n - 1) as u8;
@@ -133,9 +139,7 @@ pub fn conduit(world: &World, at @ [x, y, z]: [i32; 3]) -> u8 {
                 if !inside && dx != 0 && dy != 0 && dz != 0 {
                     continue;
                 }
-                let b = world
-                    .loaded_block([x + dx, y + dy, z + dz])
-                    .unwrap_or_default();
+                let b = support(world, [x + dx, y + dy, z + dz]).unwrap_or_default();
                 if inside {
                     if !b.water_material().is_water() {
                         return 0;

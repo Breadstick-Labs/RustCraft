@@ -538,3 +538,90 @@ fn historical_player_and_world_have_no_anchor_or_gateway_clock() {
     assert_eq!(life.gateway_birth, None);
     assert_eq!(life.gateway_ready, [0; 2]);
 }
+
+#[test]
+fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
+    use rustcraft_voxel::{ChestSource, structures::Kind};
+    let source = ChestSource::Landmark(Kind::BastionRemnant);
+    let mut w = World::with_generator(1, Generator::NetherOres);
+    // Two bastions in one seed supply enough for a recipe. The first also
+    // contains the older independent prize. A third chest misses the roll.
+    for (p, count) in [
+        ([-410, 33, 248], 4),
+        ([231, 33, 7], 4),
+        ([105, 40, -279], 0),
+    ] {
+        assert_eq!(w.chest_source(p), Some(source));
+        let mut life = Life::default();
+        assert!(life.open_storage(&mut w, p));
+        let slots = *life.chest(p).unwrap();
+        let expected = (count > 0).then_some(Stack {
+            count,
+            ..Stack::one(4223)
+        });
+        assert_eq!(
+            slots.iter().flatten().find(|s| s.id == 4223).copied(),
+            expected
+        );
+        let old = slots.map(|s| s.filter(|s| s.id != 4223));
+        for version in 1..=45 {
+            let g = Generator::from_version(version).unwrap();
+            if g != Generator::NetherOres {
+                let mut other = Life::default();
+                other.prepare_chest(1, g, p, Some(source));
+                assert_eq!(*other.chest(p).unwrap(), old, "version {version}");
+            }
+        }
+        life.environment.chests.get_mut(&p).unwrap().fill(None);
+        let mut life: Life = reload(&life);
+        let mut copy = saved(&w);
+        assert!(life.open_storage(&mut copy, p));
+        assert_eq!(*life.chest(p).unwrap(), [None; 27]);
+        let b = at(&mut copy, p);
+        assert!(life.change(&mut copy, p, Air));
+        assert!(life.change(&mut copy, p, b));
+        assert_eq!(copy.chest_source(p), None);
+        assert!(life.open_storage(&mut copy, p));
+        assert_eq!(*life.chest(p).unwrap(), [None; 27]);
+
+        let mut fresh = Life::default();
+        let blast = fresh.machines.detonate(&mut w, p, 5, fresh.time);
+        assert_eq!(blast.site_chests.get(&p), Some(&source));
+        fresh.apply_blast(&mut w, blast);
+        let mut spilled = fresh.entities.iter().filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == 4223 => Some(s),
+            _ => None,
+        });
+        assert_eq!(spilled.next(), expected);
+        assert_eq!(spilled.next(), None);
+    }
+}
+
+#[test]
+fn ticking_hopper_can_be_first_to_collect_heart_and_anchor_material() {
+    for (g, seed, p @ [x, y, z], id, count) in [
+        (Generator::CopperVeins, 3905553, [-55, 59, 345], 690, 1),
+        (Generator::NetherOres, 1, [231, 33, 7], 4223, 4),
+    ] {
+        let mut w = World::with_generator(seed, g);
+        let mut life = Life::default();
+        let below = [x, y - 1, z];
+        assert!(life.change(&mut w, below, Hopper));
+        life.machines.edit(&mut w, below, [1., 0., 0.], [0, -1, 0]);
+        assert!(life.chest(p).is_none());
+        for _ in 0..64 {
+            life.time += 1;
+            life.machines.tick(&mut w, life.time);
+            life.tick_hoppers(&mut w, &[center(p)]);
+        }
+        let expected = Stack {
+            count,
+            ..Stack::one(id)
+        };
+        assert!(life.hopper(below).unwrap().contains(&Some(expected)));
+        let mut life: Life = reload(&life);
+        w.set(x, y + 1, z, Air);
+        assert!(life.open_storage(&mut w, p));
+        assert!(!life.chest(p).unwrap().iter().flatten().any(|s| s.id == id));
+    }
+}
