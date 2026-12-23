@@ -32,56 +32,13 @@ pub(super) enum Mob {
     ChargedCreeper,
 }
 
-// Keep the names identical to Creature's serde spelling. An added species needs
-// a catalog entry and a decision about any special appearance controls.
-macro_rules! species {
-    ($($kind:ident),+ $(,)?) => {
-        const SPECIES: &[Creature] = &[$(Creature::$kind),+];
-        fn species_name(kind: Creature) -> &'static str {
-            match kind { $(Creature::$kind => stringify!($kind)),+ }
-        }
-    };
+const SPECIES: &[Creature] = Creature::ALL;
+fn species_name(kind: Creature) -> &'static str {
+    kind.symbol()
 }
 
-species!(
-    Bee,
-    Blaze,
-    Bogged,
-    Breeze,
-    CaveSpider,
-    Chicken,
-    Cod,
-    Cow,
-    Creeper,
-    Enderman,
-    Frog,
-    Ghast,
-    GlowSquid,
-    HappyGhast,
-    Horse,
-    Husk,
-    MagmaCube,
-    Mooshroom,
-    Pig,
-    Pigman,
-    Pufferfish,
-    Salmon,
-    Sheep,
-    Shulker,
-    Silverfish,
-    Skeleton,
-    Slime,
-    Sniffer,
-    SnowGolem,
-    Spider,
-    Squid,
-    Stray,
-    TropicalFish,
-    Turtle,
-    Villager,
-    Wolf,
-    Zombie,
-);
+mod forms;
+use forms::young_form;
 
 const SUPPORTS: [&str; 6] = ["floor", "ceiling", "north", "south", "west", "east"];
 
@@ -144,7 +101,12 @@ impl Mob {
             fleece,
         } = &mut mob
         {
+            ensure!(!young || young_form(*kind), "{name} has no young form");
             *age = young;
+            if forms::applies(*kind) {
+                *fleece = forms::parse(*kind, young, words)?;
+                return Ok(mob);
+            }
             if *kind == Creature::Shulker {
                 ensure!(!young, "Shulkers have no young form");
                 let mut support = None;
@@ -467,8 +429,13 @@ impl Actor {
         )
     }
 
+    fn moving(self, movement: rustcraft_survival::life::species::Movement) -> bool {
+        matches!(self, Self::Mob(Mob::Creature { kind, .. }) if kind.species().movement == movement)
+    }
+
     fn hovers(self) -> bool {
-        self.bee()
+        self.moving(rustcraft_survival::life::species::Movement::Fly)
+            || self.bee()
             || matches!(
                 self,
                 Self::Mob(Mob::Creature {
@@ -502,7 +469,8 @@ impl Actor {
     }
 
     fn swims(self) -> bool {
-        self.glow_squid()
+        self.moving(rustcraft_survival::life::species::Movement::Swim)
+            || self.glow_squid()
             || matches!(
                 self,
                 Self::Mob(
@@ -517,6 +485,15 @@ impl Actor {
     }
 
     fn walks(self) -> bool {
+        use rustcraft_survival::life::species::Movement;
+        if let Self::Mob(Mob::Creature { kind, .. }) = self
+            && kind as usize > Creature::Shulker as usize
+        {
+            return matches!(
+                kind.species().movement,
+                Movement::Walk | Movement::Amphibious | Movement::Hop | Movement::Skim
+            );
+        }
         matches!(
             self,
             Self::Mob(
@@ -598,6 +575,14 @@ impl Actor {
                 ) {
                     let [coat, marks] = horse::names(mob.fleece());
                     line.push_str(&format!(" coat {coat} marking {marks}"));
+                } else if let Mob::Creature {
+                    kind,
+                    young,
+                    fleece,
+                } = mob
+                    && forms::applies(kind)
+                {
+                    forms::write(&mut line, kind, young, fleece);
                 } else {
                     if mob.fleece() & 15 != 0 {
                         line.push_str(&format!(" dye {}", mob.fleece() & 15));
@@ -694,7 +679,13 @@ pub(super) fn listing() -> serde_json::Value {
             row["title"] = json!(actor.title());
         }
         if actor.is_mob() {
-            row["young"] = json!(matches!(actor, Actor::Mob(Mob::Creature { .. })));
+            row["young"] = json!(false);
+            if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
+                row["young"] = json!(young_form(kind));
+                if forms::applies(kind) {
+                    forms::describe(&mut row, kind);
+                }
+            }
             row["fleece"] = json!(matches!(
                 actor,
                 Actor::Mob(Mob::Creature {

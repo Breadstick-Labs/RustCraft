@@ -24,7 +24,7 @@ pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
 }
 
 /// Independent per-target draws so unrelated hits cannot change outcomes.
-pub(in crate::life) fn hatch(id: u64, ticks: u16, health: u8) -> u8 {
+pub(in crate::life) fn hatch(id: u64, ticks: u16, health: u16) -> u8 {
     let draw = mix(id.rotate_left(29) ^ (u64::from(ticks) << 8) ^ u64::from(health));
     if draw.is_multiple_of(10) {
         1 + (draw >> 32) as u8 % 2
@@ -109,19 +109,19 @@ impl Alchemy {
         }
     }
 
-    pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u8 {
+    pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u16 {
         if amount == 0 || e.health == 0 || self.affected.is_empty() {
-            return amount;
+            return amount.into();
         }
         self.infested_contact(e);
-        match self.active(e.id, Effect::Resistance) {
+        u16::from(match self.active(e.id, Effect::Resistance) {
             None => amount,
             Some(shield) => resist(
                 amount,
                 shield.amplifier,
                 &mut self.conditions.entry(e.id).or_default().resistance,
             ),
-        }
+        })
     }
 
     pub(in crate::life) fn powder_contact(

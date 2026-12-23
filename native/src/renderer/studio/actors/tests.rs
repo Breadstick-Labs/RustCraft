@@ -23,6 +23,21 @@ fn variants() -> Vec<Actor> {
                 continue;
             }
             for young in [false, true] {
+                if young && !young_form(kind) {
+                    continue;
+                }
+                if forms::applies(kind) {
+                    for c in 0..kind.coats_at(young).len().max(1) as u8 {
+                        for bond in 0..=u8::from(kind.bondable() && !young) {
+                            actors.push(Actor::Mob(Mob::Creature {
+                                kind,
+                                young,
+                                fleece: c | bond << 4,
+                            }));
+                        }
+                    }
+                    continue;
+                }
                 let colors = match kind {
                     Creature::Bee => 6,
                     Creature::Sheep => 32,
@@ -71,7 +86,7 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    assert_eq!(list["mobs"].as_array().unwrap().len(), 41);
+    assert_eq!(list["mobs"].as_array().unwrap().len(), 92);
     assert_eq!(list["projectiles"].as_array().unwrap().len(), 11);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
@@ -85,7 +100,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 52);
+    assert_eq!(keys.len(), 103);
     assert_eq!(variants().len(), 456);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();

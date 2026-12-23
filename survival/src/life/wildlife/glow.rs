@@ -77,7 +77,7 @@ pub(in crate::life) struct Swimmer {
     pub(in crate::life) wild: bool,
     dry: u16,
     fall: f32,
-    health: u8,
+    health: u16,
 }
 
 pub(in crate::life) fn load<'de, D: serde::Deserializer<'de>>(
@@ -132,7 +132,7 @@ impl Swimmer {
                         (self.fall - 3.).ceil() as u8
                     };
                     if damage > 0 {
-                        e.health = e.health.saturating_sub(damage);
+                        e.health = e.health.saturating_sub(damage.into());
                         e.fleece = DARK;
                     }
                 }
@@ -147,7 +147,7 @@ impl Swimmer {
 }
 
 impl Life {
-    pub(in crate::life) fn glow_arrival(&mut self, at: Point, body: Body, health: u8, wild: bool) {
+    pub(in crate::life) fn glow_arrival(&mut self, at: Point, body: Body, health: u16, wild: bool) {
         let health = health.min(10);
         self.append_entity(at, body, health);
         self.glow_squids.insert(

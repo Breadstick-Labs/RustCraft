@@ -7,7 +7,7 @@ use rustcraft_survival::{
 
 fn prompt(
     h: &Appearance,
-    hp: u8,
+    hp: u16,
     young: bool,
     stack: Option<Stack>,
     touch: bool,

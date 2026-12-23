@@ -1,5 +1,6 @@
 //! Player, held-item and moving entity geometry.
 mod animals;
+mod bestiary;
 mod creatures;
 mod fish;
 mod folk;

@@ -10,7 +10,7 @@ fn aim() -> Aim {
     }
 }
 
-fn swimmer(young: bool, health: u8) -> Life {
+fn swimmer(young: bool, health: u16) -> Life {
     let mut l = Life::default();
     l.glow_arrival(
         HERE,

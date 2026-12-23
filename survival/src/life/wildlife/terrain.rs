@@ -155,7 +155,8 @@ impl Mob {
             Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
             Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
-            _ => 1.3,
+            Cow | Sheep | Mooshroom | Pig => 1.3,
+            _ => return self.kind.species().dimensions(self.young)[1],
         };
         if self.young { adult * 0.58 } else { adult }
     }
@@ -216,12 +217,12 @@ impl Mob {
                 }
             }
             Creeper => 0.3,
-            _ if self.young => 0.18,
+            _ if self.young => self.kind.species().dimensions(true)[0] * 0.5,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,
             Shulker => 0.5,
             Spider | Slime | MagmaCube => 0.42,
-            _ => 0.29,
+            _ => self.kind.species().dimensions(false)[0] * 0.5,
         }
     }
 }

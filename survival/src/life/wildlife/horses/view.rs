@@ -19,7 +19,7 @@ pub struct Appearance {
     pub id: u64,
     pub tame: bool,
     pub tack: Tack,
-    pub max_health: u8,
+    pub max_health: u16,
     pub charge: u8,
     pub grazing: bool,
     pub airborne: bool,

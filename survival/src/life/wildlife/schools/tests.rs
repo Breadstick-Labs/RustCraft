@@ -88,7 +88,7 @@ fn saves_and_views_cover_every_live_form() {
     assert_eq!(seen.len(), fish.len());
     for (i, &f) in fish.iter().enumerate() {
         let e = &life.entities[i];
-        assert_eq!(e.health, 1 + (i % 3) as u8);
+        assert_eq!(e.health, 1 + (i % 3) as u16);
         assert_eq!(life.fish_at(e), Some(f));
         assert_eq!(view.animal(e), Some(f));
         assert_eq!(life.swimmers[&e.id].released, i % 2 == 0);

@@ -316,11 +316,15 @@ impl Workbench {
                 } else {
                     ["Adult", young_name]
                 };
-                ui.horizontal(|ui| {
-                    ui.selectable_value(young, false, forms[0]);
-                    ui.selectable_value(young, true, forms[1]);
-                });
-                if *kind == Creature::Horse {
+                if young_form(*kind) {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(young, false, forms[0]);
+                        ui.selectable_value(young, true, forms[1]);
+                    });
+                }
+                if forms::applies(*kind) {
+                    forms::controls(ui, *kind, *young, fleece);
+                } else if *kind == Creature::Horse {
                     horse::controls(ui, fleece, *young, &mut self.display.gear);
                 } else if *kind == Creature::Bee {
                     let mut marked = *fleece & 1 != 0;

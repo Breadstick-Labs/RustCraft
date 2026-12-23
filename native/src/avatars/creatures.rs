@@ -73,6 +73,9 @@ impl CreatureModel {
             }
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
+            k if k.bondable() || !k.coats().is_empty() => {
+                k.appearance(entity.fleece, matches!(entity.body, Body::Young(_)))
+            }
             _ => 0,
         };
         Some(match entity.body {
@@ -122,6 +125,15 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
+            Allay | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat | CopperGolem
+            | Creaking | Dolphin | Donkey | Drowned | ElderGuardian | Endermite | Evoker | Fox
+            | Frostbite | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama
+            | Mule | Nautilus | Ocelot | Panda | Parched | Parrot | Phantom | Piglin
+            | PiglinBrute | Pillager | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider
+            | SulfurCube | TraderLlama | Vex | Vindicator | WanderingTrader | Warden | Witch
+            | Wither | WitherSkeleton | Zoglin | ZombieHorse | ZombieNautilus => {
+                return super::bestiary::draw(vertices, at, kind, fleece, young, ornate);
+            }
             HappyGhast | Frog | Turtle | Sniffer => {
                 return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
             }

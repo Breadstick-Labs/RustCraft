@@ -10,7 +10,15 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
     if egg.infected(){return (210,[104,143,65]);}
     match egg.kind {
         // Trial configurations, hatchlings and city sentries have no inventory sprite.
-        Husk | Stray | Bogged | Breeze | HappyGhast | Frog | Sniffer | Turtle | Shulker => (255, [0; 3]),
+        Husk | Stray | Bogged | Breeze | HappyGhast | Frog | Sniffer | Turtle | Shulker
+        | Allay | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat
+        | CopperGolem | Creaking | Dolphin | Donkey | Drowned | ElderGuardian | Endermite
+        | Evoker | Fox | Frostbite | Giant | Goat | Guardian | Hoglin
+        | Illusioner | IronGolem | Llama | Mule | Nautilus | Ocelot | Panda
+        | Parched | Parrot | Phantom | Piglin | PiglinBrute | Pillager | PolarBear
+        | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama | Vex
+        | Vindicator | WanderingTrader | Warden | Witch | Wither | WitherSkeleton | Zoglin
+        | ZombieHorse | ZombieNautilus => (255, [0; 3]),
         TropicalFish=> (264, [245, 123, 42]),
         Cod         => (265, [204, 178, 125]),
         Salmon      => (266, [202, 74, 68]),
@@ -66,7 +74,14 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
     let side = x.min(15 - x);
     let band = y + usize::from(side <= 4);
     match kind {
-        Husk | Stray | Bogged | Breeze | HappyGhast | Frog | Sniffer | Turtle | Shulker => base,
+        Husk | Stray | Bogged | Breeze | HappyGhast | Frog | Sniffer | Turtle | Shulker | Allay
+        | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat | CopperGolem | Creaking
+        | Dolphin | Donkey | Drowned | ElderGuardian | Endermite | Evoker | Fox | Frostbite
+        | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule | Nautilus
+        | Ocelot | Panda | Parched | Parrot | Phantom | Piglin | PiglinBrute | Pillager
+        | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
+        | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | WitherSkeleton
+        | Zoglin | ZombieHorse | ZombieNautilus => base,
         TropicalFish => match (side, band) {
             (4 | 7, 5..=8) | (5.., 10..=11) => [252, 242, 212],
             (3 | 6, 6..=8) | (5.., 9 | 12) => [56, 51, 63],

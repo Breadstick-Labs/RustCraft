@@ -309,6 +309,19 @@ impl Brain {
                 Skeleton | Stray | Bogged => self.archery(w, s, difficulty, actions),
                 Zombie | Husk | Breeze | Spider | CaveSpider | Silverfish | Slime | Enderman
                 | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
+                Giant => Plan::wait(Goal::Rest, s.me.at),
+                Allay | Parrot | Bat => self.roam(w, s, 0.07, 12.),
+                Axolotl | Dolphin | Nautilus | ZombieNautilus => self.squid(w, s),
+                Armadillo | Camel | CamelHusk | Cat | Donkey | Fox | Goat | Llama | Mule
+                | Ocelot | Panda | PolarBear | Rabbit | SkeletonHorse | Strider | TraderLlama
+                | ZombieHorse => self.farm_animal(w, s),
+                CopperGolem | IronGolem | WanderingTrader | SulfurCube => {
+                    self.roam(w, s, 0.055, 12.)
+                }
+                Creaking | Drowned | ElderGuardian | Endermite | Evoker | Frostbite | Guardian
+                | Hoglin | Illusioner | Parched | Phantom | Piglin | PiglinBrute | Pillager
+                | Ravager | Vex | Vindicator | Warden | Witch | Wither | WitherSkeleton
+                | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();

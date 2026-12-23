@@ -44,7 +44,7 @@ struct Track {
     signal: rustcraft_survival::life::MobSignal,
     kind: Creature,
     at: Vec3,
-    health: u8,
+    health: u16,
     tick: u64,
     stride: f32,
     idle: u64,
@@ -75,7 +75,7 @@ fn draw(id: u64, tick: u64) -> u32 {
 }
 
 impl Track {
-    fn listen(&mut self, now: u64, at: Vec3, health: u8, id: u64) -> Option<Sound> {
+    fn listen(&mut self, now: u64, at: Vec3, health: u16, id: u64) -> Option<Sound> {
         let ticks = now - self.tick;
         if ticks == 0 {
             return None;
@@ -118,7 +118,19 @@ impl Track {
                 && (delta.x.hypot(delta.z) - 0.24).abs() < 0.001)
                 .then_some(Sound::Motion);
         }
-        if now >= self.idle && !matches!(self.kind, Creeper | SnowGolem | Slime | MagmaCube) {
+        if now >= self.idle
+            && !matches!(
+                self.kind,
+                Creeper
+                    | SnowGolem
+                    | Slime
+                    | MagmaCube
+                    | IronGolem
+                    | CopperGolem
+                    | SulfurCube
+                    | Giant
+            )
+        {
             self.idle = self
                 .idle
                 .saturating_add(130 + u64::from(draw(id, self.idle) % 128));
@@ -134,12 +146,15 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker => return None,
+            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker | Allay | Vex
+            | Phantom | Bat | Wither | Giant => return None,
             Slime | MagmaCube => {
                 let lift = if self.kind == Slime { 0.24 } else { 0.32 };
                 return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
             }
-            Squid => 1.7,
+            Squid | Dolphin | Guardian | ElderGuardian | Nautilus | ZombieNautilus => 1.7,
+            Cat | Ocelot | Fox | Rabbit | Armadillo | Endermite => 0.72,
+            Warden | IronGolem | Ravager | Camel | CamelHusk => 1.64,
             Chicken | Silverfish | CaveSpider => 0.78,
             Horse => 1.81,
             Cow | Mooshroom => 1.42,

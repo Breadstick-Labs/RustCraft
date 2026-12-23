@@ -497,7 +497,7 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
                 .collect();
             assert_eq!(scene.entities.len(), usize::from(tick < 32));
             if tick < 32 {
-                assert_eq!(scene.entities[0].health, u8::from(tick < 12));
+                assert_eq!(scene.entities[0].health, u16::from(tick < 12));
             }
             let frame = actors(&mut stage, &scene, None, -4.)?;
             capture(&format!("{}-pig-{tick}", look.name()), &frame)?;

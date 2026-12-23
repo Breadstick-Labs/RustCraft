@@ -93,7 +93,7 @@ pub(super) fn vitality_cap(
     kind: Creature,
     owners: &BTreeMap<u64, u64>,
     mounts: &BTreeMap<u64, horses::Horse>,
-) -> u8 {
+) -> u16 {
     match e.body {
         Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
         Body::Creature(Creature::Slime) if e.fleece == 2 => 4,
@@ -362,7 +362,7 @@ impl Alchemy {
                                 continue 'creatures;
                             }
                         } else if e.health < cap {
-                            e.health = e.health.saturating_add(instant).min(cap);
+                            e.health = e.health.saturating_add(instant.into()).min(cap);
                         }
                     }
                     Effect::Poison | Effect::Regeneration if undead => {}

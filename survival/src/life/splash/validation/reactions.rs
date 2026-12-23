@@ -75,7 +75,7 @@ fn turtle_resistance_and_frozen_buildup_use_fractional_damage_not_truncated_hits
             }
         }
         assert_eq!(a.vitals.health, 20 - damage);
-        assert_eq!(l.entities[0].health, 10 - damage);
+        assert_eq!(l.entities[0].health, 10 - u16::from(damage));
         assert!((a.gear.speed() - velocity).abs() < 0.0001);
         assert!((l.alchemy.speed(id) - velocity).abs() < 0.0001);
         record(

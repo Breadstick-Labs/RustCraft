@@ -123,7 +123,7 @@ impl Alchemy {
         &mut self,
         e: &mut Entity,
         kind: Creature,
-        cap: u8,
+        cap: u16,
         undead: bool,
     ) -> Option<u64> {
         let PressureBody::Creature { radius, height } = e.pressure_body() else {
@@ -159,7 +159,7 @@ impl Alchemy {
                             killed_by = hit.owner;
                         }
                     } else if e.health < cap {
-                        e.health = e.health.saturating_add(delta).min(cap);
+                        e.health = e.health.saturating_add(delta.into()).min(cap);
                     }
                 }
                 _ if conditions::accepts(kind, hit.dose.effect) => effects.push(hit.dose),

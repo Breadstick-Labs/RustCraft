@@ -315,7 +315,7 @@ fn water_douses_the_cross_at_impact_and_hurts_only_sensitive_targets() {
         assert!(l.alchemy.clouds.is_empty());
         for e in l.entities.iter().take(4) {
             let Body::Creature(k) = e.body else { panic!() };
-            assert_eq!(e.health, k.max_hp() - u8::from(k != Creature::Sheep));
+            assert_eq!(e.health, k.max_hp() - u16::from(k != Creature::Sheep));
         }
     }
 }
@@ -485,7 +485,7 @@ fn arrows_affect_mobs_without_changing_instant_inversion_or_cure_immunity() {
             }
             let physical = l.creature_recovery[&victim].1;
             let undead = kind == Creature::Pigman;
-            let mut health = hp - physical;
+            let mut health = hp - u16::from(physical);
             for d in coating::doses(ammo) {
                 match d.effect {
                     Effect::Healing | Effect::Harming => {

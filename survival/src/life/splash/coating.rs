@@ -83,7 +83,7 @@ impl Alchemy {
     }
 
     /// Return an instant magical hit separately from physical armor wear.
-    pub(in crate::life) fn tip_creature(&mut self, shot: u64, victim: &mut Entity, cap: u8) -> u8 {
+    pub(in crate::life) fn tip_creature(&mut self, shot: u64, victim: &mut Entity, cap: u16) -> u8 {
         let Some(item) = self.payloads.remove(&shot) else {
             return 0;
         };

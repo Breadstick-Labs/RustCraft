@@ -15,6 +15,8 @@ pub use apiary::MovingHomes;
 mod archaeology;
 pub use archaeology::brush_loot;
 mod arrows;
+mod mob_kit;
+pub use mob_kit::{ArmorMaterial, MobKit, Weapon};
 mod brewing;
 pub use brewing::{BrewingView, StandSound};
 mod campfires;
@@ -33,6 +35,7 @@ pub mod combat;
 mod sensors;
 mod shulkers;
 mod signals;
+pub mod species;
 pub use signals::{BOW_DRAW_TICKS, DEATH_TICKS, MobSignal};
 pub mod equipment;
 mod farming;
@@ -344,6 +347,57 @@ pub enum Creature {
     Sniffer,
     Turtle,
     Shulker,
+    Allay,
+    Armadillo,
+    Axolotl,
+    Bat,
+    Camel,
+    CamelHusk,
+    Cat,
+    CopperGolem,
+    Creaking,
+    Dolphin,
+    Donkey,
+    Drowned,
+    ElderGuardian,
+    Endermite,
+    Evoker,
+    Fox,
+    Frostbite,
+    Giant,
+    Goat,
+    Guardian,
+    Hoglin,
+    Illusioner,
+    IronGolem,
+    Llama,
+    Mule,
+    Nautilus,
+    Ocelot,
+    Panda,
+    Parched,
+    Parrot,
+    Phantom,
+    Piglin,
+    PiglinBrute,
+    Pillager,
+    PolarBear,
+    Rabbit,
+    Ravager,
+    SkeletonHorse,
+    Strider,
+    SulfurCube,
+    TraderLlama,
+    Vex,
+    Vindicator,
+    WanderingTrader,
+    Warden,
+    Witch,
+    Wither,
+    WitherSkeleton,
+    Zoglin,
+    ZombieHorse,
+    ZombieNautilus,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -376,11 +430,13 @@ pub enum Body {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
     #[serde(default)]
+    pub kit: MobKit,
+    #[serde(default)]
     pub fleece: u8,
     pub id: u64,
     pub at: Point,
     pub body: Body,
-    pub health: u8,
+    pub health: u16,
     age: u32,
 }
 #[cfg(feature = "studio")]
@@ -392,6 +448,7 @@ impl Entity {
             id,
             at,
             body,
+            kit: MobKit::default(),
             fleece,
             health: 10,
             age: 0,
@@ -900,7 +957,7 @@ impl Life {
     pub fn daylight(&self) -> f32 {
         self.environment.weather.daylight(self.world_time())
     }
-    pub fn entity(&mut self, at: Point, body: Body, health: u8) {
+    pub fn entity(&mut self, at: Point, body: Body, health: u16) {
         if matches!(
             body,
             Body::Creature(Creature::Bee) | Body::Young(Creature::Bee)
@@ -916,14 +973,14 @@ impl Life {
             body,
             Body::Creature(Creature::GlowSquid) | Body::Young(Creature::GlowSquid)
         ) {
-            self.glow_arrival(at, body, health, false);
+            self.glow_arrival(at, body, health.min(10), false);
             return;
         }
         if let Body::Creature(kind) | Body::Young(kind) = body
             && let Some(fish) =
                 crate::fish::Fish::draw(kind, crate::environment::mix(self.next_id ^ self.time))
         {
-            self.fish_arrival(at, fish, health.min(3), false);
+            self.fish_arrival(at, fish, health.min(3) as u8, false);
             return;
         }
         if matches!(
@@ -947,10 +1004,11 @@ impl Life {
         self.append_entity(at, body, health)
     }
 
-    fn append_entity(&mut self, at: Point, body: Body, health: u8) {
+    fn append_entity(&mut self, at: Point, body: Body, health: u16) {
         self.next_id = self.next_id.wrapping_add(1);
         self.entities.push(Entity {
             id: self.next_id,
+            kit: Default::default(),
             fleece: 0,
             at,
             body,
@@ -988,6 +1046,7 @@ impl Life {
             .enumerate()
             .map(|(index, (at, body, variant))| Entity {
                 // The existing appearance byte carries the pigment in flight.
+                kit: Default::default(),
                 fleece: variant,
                 id: u64::MAX - index as u64,
                 at,
@@ -1033,6 +1092,7 @@ impl Life {
                     .views()
                     .filter(move |v| dist(v.at, feet) < 96. * 96.)
                     .map(|v| Entity {
+                        kit: Default::default(),
                         fleece: 0,
                         id: v.id,
                         at: v.at,
@@ -1839,7 +1899,7 @@ impl Life {
             damage = h.physical_damage(damage);
             push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
         }
-        damage = self.alchemy.damage(e, e.shell_damage(damage));
+        let damage = self.alchemy.damage(e, e.shell_damage(damage));
         if e.glow_squid() && damage > 0 {
             e.squirt();
         }

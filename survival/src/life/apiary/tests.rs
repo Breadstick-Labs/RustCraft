@@ -25,7 +25,7 @@ fn home(id: u16, n: usize) -> Home {
                 growth: None,
                 wither_ticks: None,
                 fed_ticks: None,
-                health: 7 + i as u8,
+                health: 7 + i as u16,
                 nectar: i != 0,
                 remaining: 15 + i as u16,
                 flower: Some([i as i32, 117, -1]),

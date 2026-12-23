@@ -208,7 +208,7 @@ impl Instance {
 #[derive(Clone, Copy)]
 pub(super) struct Motion {
     at: [f32; 3],
-    health: u8,
+    health: u16,
     flash_until: u64,
     heading: Vec2,
     phase: f32,
@@ -254,7 +254,7 @@ struct HorseGait {
 }
 
 impl Motion {
-    fn new(at: [f32; 3], health: u8) -> Self {
+    fn new(at: [f32; 3], health: u16) -> Self {
         Self {
             at,
             health,
@@ -500,7 +500,7 @@ impl Motion {
     pub fn sample(
         previous: Option<Self>,
         at: [f32; 3],
-        health: u8,
+        health: u16,
         time: u64,
         light: u32,
     ) -> (Self, Instance) {

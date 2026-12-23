@@ -73,8 +73,8 @@ fn has_young_body(kind: Creature) -> bool {
 // World ID, starting health and the bounds for an ordinary adult's drops.
 // Split creatures have a separate outcome before their smaller forms drop anything.
 type DropRange = (u16, u8, u8);
-fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
-    let (id, hp, drops): (u16, u8, &'static [DropRange]) = match kind {
+fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
+    let (id, hp, drops): (u16, u16, &'static [DropRange]) = match kind {
         Zombie => (
             54,
             20,
@@ -119,12 +119,56 @@ fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
         Sniffer => return (None, 14, &[]),
         Shulker => return (None, 30, &[(683, 0, 1)]),
         Turtle => return (None, 30, &[(4282, 0, 2)]),
+        // Added species have registry keys instead of numeric world IDs.
+        // Pack animals use the cap on the inherited health trait.
+        Creaking => return (None, 1, &[]),
+        Rabbit => return (None, 3, &[]),
+        Bat | Parrot => return (None, 6, &[]),
+        Endermite => return (None, 8, &[]),
+        Cat | Dolphin | Fox | Goat | Ocelot => return (None, 10, &[]),
+        Armadillo | CopperGolem => return (None, 12, &[]),
+        Axolotl | Vex => return (None, 14, &[]),
+        Nautilus | SkeletonHorse | ZombieNautilus => return (None, 15, &[]),
+        Parched | Piglin => return (None, 16, &[]),
+        Allay | Drowned | Panda | Phantom | Strider | SulfurCube | WanderingTrader
+        | WitherSkeleton => return (None, 20, &[]),
+        Evoker | Frostbite | Pillager | Vindicator => return (None, 24, &[]),
+        ZombieHorse => return (None, 25, &[]),
+        Witch => return (None, 26, &[]),
+        Donkey | Guardian | Llama | Mule | PolarBear | TraderLlama => return (None, 30, &[]),
+        Camel | CamelHusk | Illusioner => return (None, 32, &[]),
+        Hoglin | Zoglin => return (None, 40, &[]),
+        PiglinBrute => return (None, 50, &[]),
+        ElderGuardian => return (None, 80, &[]),
+        Giant | IronGolem | Ravager => return (None, 100, &[]),
+        Wither => return (None, 300, &[]),
+        Warden => return (None, 500, &[]),
     };
     (Some(id), hp, drops)
 }
 
 fn reload(life: &Life) -> Life {
     serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap()
+}
+
+#[test]
+fn every_registered_body_survives_a_health_round_trip() {
+    let mut state = Life::default();
+    for &kind in Creature::ALL {
+        let (_, hp, _) = expected(kind);
+        assert_eq!(kind.max_hp(), hp, "{kind:?}");
+        state.entity(point(0, 0), Body::Creature(kind), hp);
+        state.entity(point(1, 0), Body::Creature(kind), hp.saturating_sub(1));
+    }
+    let restored = reload(&state);
+    assert_eq!(restored.entities.len(), 2 * Creature::ALL.len());
+    for (pair, &kind) in restored.entities.chunks_exact(2).zip(Creature::ALL) {
+        let (_, hp, _) = expected(kind);
+        for (entry, health) in pair.iter().zip([hp, hp.saturating_sub(1)]) {
+            assert_eq!(entry.health, health, "{kind:?}");
+            assert!(matches!(entry.body, Body::Creature(k) if k == kind));
+        }
+    }
 }
 
 #[test]
@@ -270,7 +314,7 @@ fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
         );
         assert_eq!(
             lost,
-            u8::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),
+            u16::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),
             "{kind:?} under open sky on dry land"
         );
         record(

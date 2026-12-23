@@ -41,60 +41,29 @@ fn beach(w: &World, [x, y, z]: Cell, biome: Biome) -> bool {
 
 impl Creature {
     pub fn monster(self) -> bool {
-        self.hostile()
-            || matches!(
+        self.species().population == super::super::species::Population::Monster
+    }
+
+    /// The sleep check excludes peaceful mounts and non-aggressive inhabitants.
+    pub fn hostile(self) -> bool {
+        use Creature::*;
+        self.monster()
+            && !matches!(
                 self,
-                Self::Blaze | Self::Ghast | Self::Pigman | Self::MagmaCube
+                Blaze
+                    | Ghast
+                    | Pigman
+                    | MagmaCube
+                    | ZombieHorse
+                    | ZombieNautilus
+                    | CamelHusk
+                    | Giant
+                    | SulfurCube
             )
     }
-    pub fn hostile(self) -> bool {
-        matches!(
-            self,
-            Self::Zombie
-                | Self::Husk
-                | Self::Stray
-                | Self::Bogged
-                | Self::Breeze
-                | Self::Shulker
-                | Self::Skeleton
-                | Self::Spider
-                | Self::CaveSpider
-                | Self::Creeper
-                | Self::Silverfish
-                | Self::Slime
-                | Self::Enderman
-        )
-    }
-    pub(crate) fn max_hp(self) -> u8 {
-        match self {
-            Self::Enderman => 40,
-            Self::Breeze | Self::Shulker => 30,
-            Self::HappyGhast => 20,
-            Self::Frog => 10,
-            Self::Sniffer => 14,
-            Self::Turtle => 30,
-            Self::Bogged => 16,
-            Self::Husk | Self::Stray => 20,
-            Self::Horse => 30, // The individual birth trait sets the actual cap.
-            Self::Skeleton
-            | Self::Zombie
-            | Self::Creeper
-            | Self::Villager
-            | Self::Blaze
-            | Self::Pigman => 20,
-            Self::Spider | Self::Slime | Self::MagmaCube => 16,
-            Self::CaveSpider => 12,
-            Self::Cow
-            | Self::Mooshroom
-            | Self::Pig
-            | Self::Squid
-            | Self::GlowSquid
-            | Self::Bee
-            | Self::Ghast => 10,
-            Self::Sheep | Self::Wolf | Self::Silverfish => 8,
-            Self::Chicken | Self::SnowGolem => 4,
-            Self::Cod | Self::Salmon | Self::TropicalFish | Self::Pufferfish => 3,
-        }
+
+    pub(crate) fn max_hp(self) -> u16 {
+        self.species().health
     }
 }
 impl Life {

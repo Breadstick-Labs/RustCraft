@@ -157,7 +157,7 @@ fn cube_children_share_the_original_clearance_in_a_tight_corridor() {
             for x in [-1, 1] {
                 w.set(x, Y, 0, Block::Stone);
             }
-            life.entity(point(0, 0), Body::Creature(kind), u8::from(direct));
+            life.entity(point(0, 0), Body::Creature(kind), u16::from(direct));
             let id = life.next_id;
             if direct {
                 life.act(

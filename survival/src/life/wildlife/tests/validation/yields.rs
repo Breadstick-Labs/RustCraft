@@ -45,6 +45,7 @@ fn heat_changes_only_the_food_and_larger_bonuses_favor_intermediate_counts() {
                     age: 1,
                     at: point(2, -6),
                     health: 0,
+                    kit: Default::default(),
                     fleece: 0,
                 };
                 let cold = sample(&mut life, &e, level, raw, other);
@@ -102,6 +103,7 @@ fn squid_drop_raw_ink_from_the_first_to_last_looting_tier() {
                 age: 1,
                 at: point(2, -6),
                 health: 0,
+                kit: Default::default(),
                 fleece: 0,
             };
             let [sacs, _] = sample(&mut life, &squid, level, 601, None);

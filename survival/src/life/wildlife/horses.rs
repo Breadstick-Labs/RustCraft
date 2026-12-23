@@ -105,7 +105,7 @@ impl Horse {
     pub(in crate::life) fn feed(
         &mut self,
         item: u16,
-        health: &mut u8,
+        health: &mut u16,
         age: &mut u32,
         young: bool,
         ready: bool,
@@ -142,7 +142,7 @@ impl Horse {
         if court { Feed::Court } else { Feed::Ate }
     }
 
-    fn heal(&mut self, health: &mut u8, amount: u8) {
+    fn heal(&mut self, health: &mut u16, amount: u16) {
         if *health != 0 {
             if health.saturating_add(amount) > self.traits.health {
                 self.wound = 0.;
@@ -151,7 +151,7 @@ impl Horse {
         }
     }
 
-    pub(in crate::life) fn regenerate(&mut self, health: &mut u8, roll: u64) {
+    pub(in crate::life) fn regenerate(&mut self, health: &mut u16, roll: u64) {
         if mix(roll ^ 0x972e_3c17).is_multiple_of(900) {
             self.heal(health, 1);
         }

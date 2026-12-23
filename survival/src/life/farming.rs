@@ -1,7 +1,7 @@
 use super::*;
 use crate::environment::mix;
 
-pub(super) const TAMED_WOLF_HEALTH: u8 = 20;
+pub(super) const TAMED_WOLF_HEALTH: u16 = 20;
 
 /// Inspect live bodies only on a solid growth attempt. Loose drops, projectiles
 /// and offline players do not reserve space. A scripted Use can precede a tick.
@@ -643,7 +643,7 @@ impl Life {
             } else {
                 points
             };
-            e.health = (e.health + healing).min(TAMED_WOLF_HEALTH);
+            e.health = (e.health + u16::from(healing)).min(TAMED_WOLF_HEALTH);
             Feedback::Healed
         } else if matches!(e.body, Body::Young(_)) {
             let remaining = kind.growth_ticks().saturating_sub(e.age);

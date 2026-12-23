@@ -183,6 +183,14 @@ impl Display {
                         .context("use six RGB hex digits")?;
                     tint = Some(u64::from_str_radix(value, 16)? + 1);
                 }
+                "bonded" => appearance.push_str(" bonded"),
+                "variant" | "voice" => {
+                    let value = opts
+                        .next()
+                        .filter(|s| s.split_whitespace().count() == 1)
+                        .context("choose a variant or voice from actors list")?;
+                    appearance.push_str(&format!(" {opt} {value}"));
+                }
                 "coat" | "marking" if display.actor.name() == "Horse" => {
                     let value = opts
                         .next()

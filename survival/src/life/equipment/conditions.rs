@@ -142,7 +142,7 @@ impl Gear {
 
     pub(in crate::life) fn infested_hit(&mut self, owner: u64, health: u8) {
         if let Some(d) = active_effects(&self.effects).find(|d| d.effect == Effect::Infested) {
-            let n = crate::life::splash::conditions::hatch(owner, d.ticks, health);
+            let n = crate::life::splash::conditions::hatch(owner, d.ticks, health.into());
             self.remainders.hatchlings = (self.remainders.hatchlings + n).min(16);
         }
     }
