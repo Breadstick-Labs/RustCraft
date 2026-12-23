@@ -328,7 +328,7 @@ impl Frames<'_> {
             wire::read_packet(self.0, wire::MAX_FRAME, self.1),
         )
         .await??;
-        Frame::with_trials(packet).context("Invalid world view")
+        Frame::from_scene(packet).context("Invalid world view")
     }
 }
 /// Text-only session. This handshake never receives an Arrival or a Frame.

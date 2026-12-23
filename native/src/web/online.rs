@@ -188,7 +188,7 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = Frame::with_trials(packet(&data)?).context("Invalid world view")?;
+                let frame = Frame::from_scene(packet(&data)?).context("Invalid world view")?;
                 Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
             }
         };

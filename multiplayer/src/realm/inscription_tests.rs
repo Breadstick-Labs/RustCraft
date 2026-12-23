@@ -61,15 +61,7 @@ fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()
     let f = r.frame(&id, &mut Baseline::default())?;
     assert!(f.explorer.editing_back());
     assert_eq!(postcard::to_allocvec(&f.furnishings.signs)?, plain);
-    let village = (&f, &f.collections, &f.leads, &f.village);
-    let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
-    let elixirs = (((horses, &f.fish), &f.village.orders), &f.elixirs);
-    let scene = (elixirs, &f.brewing);
-    let boards = (scene, f.furnishings.signs.inscriptions(&f.explorer));
-    let lit = postcard::to_allocvec(&(&boards, f.furnishings.signs.glowing_faces()))?;
-    let (extended, rest) = postcard::take_from_bytes(&lit)?;
-    assert!(rest.is_empty());
-    let viewer = Frame::with_glow_ink(extended).unwrap();
+    let viewer = Frame::from_scene(f.decode_scene()?).unwrap();
     assert!(viewer.explorer.editing_back());
     assert_eq!(viewer.furnishings.signs[&p], line);
     assert_eq!(viewer.furnishings.signs.dye(&p, false), 4);
@@ -85,8 +77,9 @@ fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()
         vec![(p, [false, true]); 2],
         vec![([5, 6, 7], [true, false])],
     ] {
-        let bytes = postcard::to_allocvec(&(&boards, bad))?;
-        assert!(Frame::with_glow_ink(postcard::from_bytes(&bytes)?).is_none());
+        let mut scene = f.decode_scene()?;
+        scene.glow = bad;
+        assert!(Frame::from_scene(scene).is_none());
     }
     let invalid: [rustcraft_survival::furnishings::InscriptionView; 4] = [
         (vec![(p, line.clone()), (p, line.clone())], true, vec![]),
@@ -95,8 +88,9 @@ fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()
         (vec![], true, vec![([13, 114, 10], [0, 4])]),
     ];
     for tail in invalid {
-        let bad = postcard::to_allocvec(&(scene, tail))?;
-        assert!(Frame::with_inscriptions(postcard::from_bytes(&bad)?).is_none());
+        let mut scene = f.decode_scene()?;
+        scene.inscriptions = tail;
+        assert!(Frame::from_scene(scene).is_none());
     }
     Ok(())
 }

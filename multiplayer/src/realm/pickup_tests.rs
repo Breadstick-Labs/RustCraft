@@ -90,14 +90,7 @@ fn five_drops_across_a_chunk_seam_replicate_as_one_pile_and_survive_reload() -> 
     }
     for (id, baseline) in &mut clients {
         let f = game.frame(id, baseline)?;
-        let basic = postcard::to_allocvec(&f)?;
-        let (legacy, rest) = postcard::take_from_bytes::<Frame>(&basic)?;
-        assert!(rest.is_empty() && legacy.collections.is_empty());
-        let extended = postcard::to_allocvec(&(&f, &f.collections))?;
-        assert!(extended.starts_with(&basic));
-        let (payload, rest) = postcard::take_from_bytes(&extended)?;
-        let frame = Frame::with_collections(payload);
-        assert!(rest.is_empty());
+        let frame = Frame::from_scene(f.decode_scene()?).unwrap();
         assert!(
             frame
                 .entities

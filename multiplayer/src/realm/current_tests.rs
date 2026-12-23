@@ -1,10 +1,7 @@
 //! Current frame contents, player privacy and server-side action checks.
 use super::*;
-use crate::wire::ProtocolFrame;
 use rustcraft_survival::Stack;
 use rustcraft_voxel::Block;
-
-type Slots = [Option<Stack>; 27];
 
 #[test]
 fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Result<()> {
@@ -15,12 +12,13 @@ fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Resul
     realm.join(owner, "Owner".into(), 2)?;
     realm.join(guest, "Guest".into(), 2)?;
     let base = |r: &Realm| r.frame(&owner, &mut Baseline::default());
-    let observer = |r: &Realm| {
-        r.frame(&guest, &mut Baseline::default())
-            .map(Frame::chest_frame)
+    let observer = |r: &Realm| -> Result<Vec<u8>> {
+        Ok(postcard::to_allocvec(
+            &r.frame(&guest, &mut Baseline::default())?.scene(),
+        )?)
     };
     let before = postcard::to_allocvec(&base(&realm)?)?;
-    let other = postcard::to_allocvec(&observer(&realm)?)?;
+    let other = observer(&realm)?;
     let mut slots = [None; 27];
     slots[26] = Some(Stack::one(246));
     realm
@@ -30,7 +28,7 @@ fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Resul
         .restore_ender_slots(slots);
     // No second copy in the positional Explorer or in the nearby player's frame.
     assert_eq!(postcard::to_allocvec(&base(&realm)?)?, before);
-    assert_eq!(postcard::to_allocvec(&observer(&realm)?)?, other);
+    assert_eq!(observer(&realm)?, other);
     realm.checkpoint().write()?;
     drop(realm);
     let mut realm = Realm::open(dir.path(), "49", None)?;
@@ -39,11 +37,11 @@ fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Resul
     for (id, expected) in [(owner, slots), (guest, [None; 27])] {
         let frame = realm.frame(&id, &mut Baseline::default())?;
         assert_eq!(frame.explorer.ender_slots(), &expected);
-        let bytes = postcard::to_allocvec(&frame.chest_frame())?;
-        let (decoded, rest) = postcard::take_from_bytes::<ProtocolFrame<Slots>>(&bytes)?;
-        assert!(rest.is_empty());
-        assert_eq!(decoded.personal_storage, expected);
-        assert_eq!(decoded.explorer.ender_slots(), &[None; 27]);
+        let scene = frame.decode_scene()?;
+        assert_eq!(scene.personal_storage, expected);
+        assert_eq!(scene.frame.explorer.ender_slots(), &[None; 27]);
+        let decoded = Frame::from_scene(scene).unwrap();
+        assert_eq!(decoded.explorer.ender_slots(), &expected);
     }
     Ok(())
 }

@@ -8,8 +8,6 @@ pub struct VillageView {
     pub patients: Vec<Patient>,
     pub grateful: Vec<u64>,
     pub dizzy: Vec<u64>,
-    /// Multiplayer sends orders separately from the village view.
-    #[serde(skip)]
     pub orders: Vec<villagers::MasonOrders>,
 }
 

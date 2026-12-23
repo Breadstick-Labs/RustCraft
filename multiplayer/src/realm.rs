@@ -631,7 +631,6 @@ impl<S> Simulation<S> {
             }
         }
         Ok(Frame {
-            personal_storage: (),
             open_chests,
             campfires: layer.life.campfire_view(p.player.feet),
             elixirs,

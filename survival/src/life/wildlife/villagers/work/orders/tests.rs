@@ -113,11 +113,9 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
         let mut customer = Explorer::default();
         let before = l.village_view(visitor, 0, &l.entities);
         assert!(before.orders_for(id).unwrap().valid(&l.entities));
-        let mut legacy = serde_json::to_value(&before).unwrap();
-        assert!(legacy.get("orders").is_none());
-        let mut view = before.clone();
-        view.orders.clear();
-        assert_eq!(legacy.take(), serde_json::to_value(view).unwrap());
+        let bytes = serde_json::to_vec(&before).unwrap();
+        let received: crate::life::recovery::VillageView = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(received, before);
         let transact = |l: &mut Life, w: &mut World, a: &mut Explorer| {
             assert!(l.villager_use(w, a, aim, 0, None));
             a.pack.items.belt[0]

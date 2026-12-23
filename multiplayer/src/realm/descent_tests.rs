@@ -87,11 +87,7 @@ fn levitation_predicts_from_the_wire_across_a_midair_rejoin() -> Result<()> {
     realm.explorers.get_mut(&A).unwrap().levitate(20);
     for tick in 0..30 {
         let host = realm.frame(&A, &mut Baseline::default())?;
-        let village = (&host, &host.collections, &host.leads, &host.village);
-        let horses = ((village, host.explorer.journey.home_emeralds), &host.horses);
-        let scene = ((horses, &host.fish), &host.village.orders);
-        let bytes = postcard::to_allocvec(&(scene, &host.elixirs))?;
-        let frame = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
+        let frame = Frame::from_scene(host.decode_scene()?).unwrap();
         assert_eq!(frame.player.feet, predicted.feet);
         // Start each prediction with a freshly decoded server pose.
         predicted = frame.player;

@@ -160,10 +160,9 @@ async fn mason_orders_agree_on_web_and_native_and_reject_invalid_scenes() -> Res
     assert_eq!(a.village.orders, b.village.orders);
     assert!(a.village.orders.iter().all(|o| o.valid(&a.entities)));
     let scene = |orders: &[_]| -> Result<Option<Frame>> {
-        let base = (&a, &a.collections, &a.leads, &a.village);
-        let horses = ((base, a.explorer.journey.home_emeralds), &a.horses);
-        let raw = postcard::to_allocvec(&((horses, &a.fish), orders))?;
-        Ok(Frame::with_quarry(postcard::from_bytes(&raw)?))
+        let mut view = a.decode_scene()?;
+        view.frame.village.orders = orders.to_vec();
+        Ok(Frame::from_scene(view))
     };
     let quote = a.village.orders[0];
     assert!(scene(&[quote])?.is_some());

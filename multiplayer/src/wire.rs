@@ -231,26 +231,14 @@ pub struct Patch {
     pub cells: Vec<(u32, u16)>,
 }
 
-pub type Frame = ProtocolFrame<()>;
-type PersonalStorage = [Option<rustcraft_survival::Stack>; 27];
-
-/// The network view carries the owner's 27 personal slots before the explorer.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct ProtocolFrame<P> {
-    /// Sent alongside the base frame and validated before display.
-    #[serde(skip)]
+pub struct Frame {
     pub collections: Vec<rustcraft_survival::life::Collection>,
-    #[serde(skip)]
     pub leads: Vec<rustcraft_survival::life::LeadView>,
-    #[serde(skip)]
     pub village: rustcraft_survival::life::recovery::VillageView,
-    #[serde(skip)]
     pub horses: rustcraft_survival::life::horses::HorseView,
-    #[serde(skip)]
     pub fish: rustcraft_survival::life::schools::FishView,
-    #[serde(skip)]
     pub elixirs: rustcraft_survival::life::ElixirView,
-    #[serde(skip)]
     pub brewing: rustcraft_survival::life::BrewingView,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
@@ -266,7 +254,6 @@ pub struct ProtocolFrame<P> {
     pub player: Player,
     pub peers: Vec<Peer>,
     pub patches: Vec<Patch>,
-    pub(crate) personal_storage: P,
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
     /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
@@ -278,185 +265,123 @@ pub struct ProtocolFrame<P> {
     pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
-    #[serde(skip)]
     pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
-    #[serde(skip)]
     pub campfires: rustcraft_survival::life::CampfireView,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
 }
 
-type VillageSnapshot<P> = (
-    ProtocolFrame<P>,
-    Vec<rustcraft_survival::life::Collection>,
-    Vec<rustcraft_survival::life::LeadView>,
-    rustcraft_survival::life::recovery::VillageView,
-);
-
-type HorseSnapshot<P> = (
-    (VillageSnapshot<P>, bool),
-    rustcraft_survival::life::horses::HorseView,
-);
-type FishSnapshot<P> = (
-    HorseSnapshot<P>,
-    rustcraft_survival::life::schools::FishView,
-);
-type QuarrySnapshot<P> = (
-    FishSnapshot<P>,
-    Vec<rustcraft_survival::life::villagers::MasonOrders>,
-);
-
-type ElixirSnapshot<P> = (QuarrySnapshot<P>, rustcraft_survival::life::ElixirView);
-type StandSnapshot<P> = (ElixirSnapshot<P>, rustcraft_survival::life::BrewingView);
-type BlockSnapshot = (
-    ChestSnapshot,
-    rustcraft_survival::furnishings::BannerView,
-    rustcraft_survival::life::BookView,
-    rustcraft_survival::life::CampfireView,
-    rustcraft_survival::furnishings::ShelfView,
-);
-type ChestSnapshot = (
-    GlowSnapshot<PersonalStorage>,
-    Vec<rustcraft_survival::life::OpenChest>,
-);
-type GlowSnapshot<P> = (InscriptionSnapshot<P>, Vec<([i32; 3], [bool; 2])>);
-type InscriptionSnapshot<P> = (
-    StandSnapshot<P>,
-    rustcraft_survival::furnishings::InscriptionView,
-);
-
-impl<P> ProtocolFrame<P> {
-    // Move the scene intact when adding or extracting personal storage.
-    fn with_storage<T>(self, personal_storage: T) -> ProtocolFrame<T> {
-        ProtocolFrame {
-            personal_storage,
-            collections: self.collections,
-            leads: self.leads,
-            village: self.village,
-            horses: self.horses,
-            fish: self.fish,
-            elixirs: self.elixirs,
-            brewing: self.brewing,
-            interaction: self.interaction,
-            mining_cell: self.mining_cell,
-            placement: self.placement,
-            field_actions: self.field_actions,
-            furnishings: self.furnishings,
-            encounter: self.encounter,
-            generator: self.generator,
-            chat: self.chat,
-            tick: self.tick,
-            player: self.player,
-            peers: self.peers,
-            patches: self.patches,
-            explorer: self.explorer,
-            entities: self.entities,
-            courting: self.courting,
-            clock: self.clock,
-            simulation_clock: self.simulation_clock,
-            blast_effects: self.blast_effects,
-            notes: self.notes,
-            devices: self.devices,
-            light: self.light,
-            furnace: self.furnace,
-            open_chests: self.open_chests,
-            campfires: self.campfires,
-            chest: self.chest,
-            weather: self.weather,
-            lightning: self.lightning,
-        }
-    }
+/// The network view adds fields omitted by the shared checkpoint types.
+/// Keep the field order in sync with `Frame::scene` below.
+#[derive(Deserialize)]
+pub struct Scene {
+    pub(crate) frame: Frame,
+    pub(crate) personal_storage: [Option<rustcraft_survival::Stack>; 27],
+    home_emeralds: bool,
+    pub(crate) inscriptions: rustcraft_survival::furnishings::InscriptionView,
+    pub(crate) glow: Vec<([i32; 3], [bool; 2])>,
+    banners: rustcraft_survival::furnishings::BannerView,
+    books: rustcraft_survival::life::BookView,
+    shelves: rustcraft_survival::furnishings::ShelfView,
+    pots: rustcraft_survival::furnishings::PotView,
 }
 
 impl Frame {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn chest_frame(self) -> ProtocolFrame<PersonalStorage> {
-        let storage = *self.explorer.ender_slots();
-        self.with_storage(storage)
+    /// Borrow the host's view for the duration of the write. The receiver
+    /// checks ordered map entries before converting them to local state.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    pub(crate) fn scene(&self) -> impl Serialize + '_ {
+        let signs = &self.furnishings.signs;
+        (
+            self,
+            self.explorer.ender_slots(),
+            self.explorer.journey.home_emeralds,
+            signs.inscriptions(&self.explorer),
+            signs.glowing_faces(),
+            &self.furnishings.banners,
+            &self.explorer.books,
+            &self.furnishings.shelves,
+            &self.furnishings.pots,
+        )
     }
 
-    pub fn with_trials(
-        (scene, pots): (BlockSnapshot, rustcraft_survival::furnishings::PotView),
-    ) -> Option<Self> {
-        let mut frame = Self::with_blocks(scene)?;
-        frame.furnishings.receive_pots(pots)?;
-        Some(frame)
-    }
-
-    pub fn with_blocks((scene, banners, books, campfires, shelves): BlockSnapshot) -> Option<Self> {
-        let mut frame = Self::with_chests(scene)?;
-        frame.furnishings.receive_banners(banners)?;
-        frame.furnishings.receive_shelves(shelves)?;
-        if !books.valid() || !rustcraft_survival::life::Life::valid_campfire_view(&campfires) {
-            return None;
-        }
-        frame.explorer.books = books;
-        frame.campfires = campfires;
-        Some(frame)
-    }
-
-    pub fn with_chests((snapshot, lids): ChestSnapshot) -> Option<Self> {
-        let mut frame = ProtocolFrame::with_glow_ink(snapshot)?;
-        if lids.len() > MAX_PEERS + 1 || lids.len() > frame.peers.len() + 1 {
-            return None;
-        }
-        frame.open_chests = lids;
-        frame.explorer.restore_ender_slots(frame.personal_storage);
-        Some(frame.with_storage(()))
-    }
-}
-
-impl<P> ProtocolFrame<P> {
-    pub fn with_glow_ink((snapshot, glow): GlowSnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_inscriptions(snapshot)?;
-        frame.furnishings.signs.receive_glow(glow).then_some(frame)
-    }
-
-    pub fn with_inscriptions((snapshot, signs): InscriptionSnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_stand(snapshot)?;
-        if !frame
-            .explorer
-            .receive_inscriptions(&mut frame.furnishings.signs, signs)
+    pub fn from_scene(scene: Scene) -> Option<Self> {
+        use rustcraft_survival::life::{Collection, Life};
+        let mut frame = scene.frame;
+        frame.collections.truncate(Collection::LIMIT);
+        frame.leads.truncate(Life::VIEW_LIMIT);
+        frame.explorer.journey.home_emeralds = scene.home_emeralds;
+        if frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
+            || !frame.village.valid()
+            || !frame
+                .village
+                .orders
+                .windows(2)
+                .all(|pair| pair[0].id < pair[1].id)
+            || !frame
+                .village
+                .orders
+                .iter()
+                .all(|o| o.valid(&frame.entities))
+            || !frame
+                .horses
+                .valid(&frame.entities, &frame.explorer, frame.peers.len())
+            || !frame.fish.valid(&frame.entities)
+            || !frame
+                .elixirs
+                .valid(&frame.entities, frame.peers.len(), frame.simulation_clock)
         {
             return None;
         }
+        frame.explorer.gear.visible_frost(frame.elixirs.frost);
+        frame.player.reconcile_launch(frame.elixirs.launch);
+        frame.validate_station()?;
+        if !frame
+            .explorer
+            .receive_inscriptions(&mut frame.furnishings.signs, scene.inscriptions)
+            || !frame.furnishings.signs.receive_glow(scene.glow)
+            || frame.open_chests.len() > MAX_PEERS + 1
+            || frame.open_chests.len() > frame.peers.len() + 1
+            || !scene.books.valid()
+            || !Life::valid_campfire_view(&frame.campfires)
+        {
+            return None;
+        }
+        frame.explorer.restore_ender_slots(scene.personal_storage);
+        frame.explorer.books = scene.books;
+        frame.furnishings.receive_banners(scene.banners)?;
+        frame.furnishings.receive_shelves(scene.shelves)?;
+        frame.furnishings.receive_pots(scene.pots)?;
         Some(frame)
     }
 
-    pub fn with_stand((snapshot, brewing): StandSnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_elixirs(snapshot)?;
-        if !brewing.apply(
-            &mut frame.explorer,
-            frame.player.feet,
-            frame.simulation_clock,
-        ) {
+    fn validate_station(&mut self) -> Option<()> {
+        use rustcraft_survival::life::Station;
+        if !self
+            .brewing
+            .apply(&mut self.explorer, self.player.feet, self.simulation_clock)
+        {
             return None;
         }
         let valid_slots = |n| {
-            frame
-                .chest
+            self.chest
                 .as_ref()
                 .is_some_and(|slots| slots.len() == n && slots.iter().flatten().all(|s| s.valid()))
         };
-        if matches!(
-            frame.explorer.station,
-            rustcraft_survival::life::Station::Hopper(_)
-        ) && !valid_slots(5)
-        {
+        if matches!(self.explorer.station, Station::Hopper(_)) && !valid_slots(5) {
             return None;
         }
-        use rustcraft_survival::life::Station;
         if matches!(
-            frame.explorer.station,
+            self.explorer.station,
             Station::Dropper(_) | Station::Crafter(..)
         ) && !valid_slots(9)
         {
             return None;
         }
-        if let Station::Crafter(_, mask) = frame.explorer.station
+        if let Station::Crafter(_, mask) = self.explorer.station
             && (mask > 511
-                || frame
+                || self
                     .chest
                     .as_ref()?
                     .iter()
@@ -465,10 +390,10 @@ impl<P> ProtocolFrame<P> {
         {
             return None;
         }
-        if let rustcraft_survival::life::Station::HopperCart(id) = frame.explorer.station {
+        if let Station::HopperCart(id) = self.explorer.station {
             use rustcraft_survival::life::Body;
             // Vehicle ids and creature ids are separate namespaces.
-            let mut carts = frame
+            let mut carts = self
                 .entities
                 .iter()
                 .filter(|e| e.id == id && matches!(e.body, Body::Vehicle(..)));
@@ -476,92 +401,23 @@ impl<P> ProtocolFrame<P> {
             if id == 0
                 || carts.next().is_some()
                 || !matches!(vehicle.body, Body::Vehicle(k, yaw) if k.fixed_slots() && yaw.is_finite() && valid_slots(if k.hopper() { 5 } else { 27 }))
-                || !rustcraft_survival::life::cart_in_reach(frame.player.feet, vehicle.at)
+                || !rustcraft_survival::life::cart_in_reach(self.player.feet, vehicle.at)
             {
                 return None;
             }
         }
-        frame.brewing = brewing;
-        Some(frame)
+        Some(())
     }
 
-    pub fn with_elixirs((snapshot, elixirs): ElixirSnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_quarry(snapshot)?;
-        if !elixirs.valid(&frame.entities, frame.peers.len(), frame.simulation_clock) {
-            return None;
-        }
-        frame.explorer.gear.visible_frost(elixirs.frost);
-        frame.player.reconcile_launch(elixirs.launch);
-        frame.elixirs = elixirs;
-        Some(frame)
-    }
-
-    pub fn with_quarry((snapshot, orders): QuarrySnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_fish(snapshot)?;
-        if orders.len() > rustcraft_survival::life::Life::VIEW_LIMIT
-            || !orders.windows(2).all(|pair| pair[0].id < pair[1].id)
-            || !orders.iter().all(|o| o.valid(&frame.entities))
-        {
-            return None;
-        }
-        frame.village.orders = orders;
-        Some(frame)
-    }
-
-    pub fn with_fish((snapshot, fish): FishSnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_horses(snapshot)?;
-        if !fish.valid(&frame.entities) {
-            return None;
-        }
-        frame.fish = fish;
-        Some(frame)
-    }
-
-    pub fn with_horses((snapshot, horses): HorseSnapshot<P>) -> Option<Self> {
-        let mut frame = Self::with_emeralds(snapshot)?;
-        if !horses.valid(&frame.entities, &frame.explorer, frame.peers.len()) {
-            return None;
-        }
-        frame.horses = horses;
-        Some(frame)
-    }
-
-    pub fn with_emeralds((snapshot, home): (VillageSnapshot<P>, bool)) -> Option<Self> {
-        let mut frame = Self::with_village(snapshot)?;
-        frame.explorer.journey.home_emeralds = home;
-        (frame.explorer.journey.emerald_market(frame.generator) == home).then_some(frame)
-    }
-
-    pub fn with_village((frame, events, leads, village): VillageSnapshot<P>) -> Option<Self> {
-        if !village.valid() {
-            return None;
-        }
-        let mut frame = Self::with_scene((frame, events, leads));
-        frame.village = village;
-        Some(frame)
-    }
-
-    pub fn with_scene(
-        (frame, events, mut leads): (
-            Self,
-            Vec<rustcraft_survival::life::Collection>,
-            Vec<rustcraft_survival::life::LeadView>,
-        ),
-    ) -> Self {
-        let mut frame = Self::with_collections((frame, events));
-        leads.truncate(rustcraft_survival::life::Life::VIEW_LIMIT);
-        frame.leads = leads;
-        frame
-    }
-
-    pub fn with_collections(
-        (mut frame, mut events): (Self, Vec<rustcraft_survival::life::Collection>),
-    ) -> Self {
-        events.truncate(rustcraft_survival::life::Collection::LIMIT);
-        frame.collections = events;
-        frame
+    #[cfg(test)]
+    pub(crate) fn decode_scene(&self) -> anyhow::Result<Scene> {
+        let bytes = postcard::to_allocvec(&self.scene())?;
+        let (scene, rest) = postcard::take_from_bytes(&bytes)?;
+        anyhow::ensure!(rest.is_empty(), "Trailing scene data");
+        Ok(scene)
     }
 }
+
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
     send_packet(s, v, false).await

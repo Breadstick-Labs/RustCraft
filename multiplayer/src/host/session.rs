@@ -256,26 +256,7 @@ async fn play(
 }
 
 pub(super) async fn send_frame(link: &mut Link, frame: wire::Frame, compact: bool) -> Result<()> {
-    let frame = frame.chest_frame();
-    let village = (&frame, &frame.collections, &frame.leads, &frame.village);
-    let terrain = (village, frame.explorer.journey.home_emeralds);
-    let fish = ((terrain, &frame.horses), &frame.fish);
-    let orders = (fish, &frame.village.orders);
-    let stand = ((orders, &frame.elixirs), &frame.brewing);
-    let signs = &frame.furnishings.signs;
-    let boards = (
-        (stand, signs.inscriptions(&frame.explorer)),
-        signs.glowing_faces(),
-    );
-    let blocks = (
-        (boards, &frame.open_chests),
-        &frame.furnishings.banners,
-        &frame.explorer.books,
-        &frame.campfires,
-        &frame.furnishings.shelves,
-    );
-    let scene = (blocks, &frame.furnishings.pots);
-    time::timeout(WRITE_TIMEOUT, link.send_scene(compact, &scene)).await??;
+    time::timeout(WRITE_TIMEOUT, link.send_scene(compact, &frame.scene())).await??;
     Ok(())
 }
 

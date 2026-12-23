@@ -135,10 +135,11 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
     let rival = exchange(&mut web, feed).await?;
     assert_eq!(rival.explorer.pack.items.belt[0], Some(Stack::one(322)));
     assert!(rival.village.patient(id).unwrap().remaining < first);
-    let base: Frame = postcard::from_bytes(&postcard::to_allocvec(&rival)?)?;
-    assert!(base.village.patients.is_empty());
+    let received = Frame::from_scene(rival.decode_scene()?).unwrap();
+    assert_eq!(received.village, rival.village);
     assert_eq!(
-        base.entities
+        received
+            .entities
             .iter()
             .find(|e| e.id == id)
             .unwrap()

@@ -189,11 +189,7 @@ fn a_snowball_has_only_one_valid_projectile_carrier() -> Result<()> {
     let shot = layer.life.throw_item(at, [1., 0., 0.], ICE_BALL, Some(1));
     let f = r.frame(&id, &mut Baseline::default())?;
     assert_eq!(f.elixirs.projectile(shot), Some(Stack::one(ICE_BALL)));
-    let village = (&f, &f.collections, &f.leads, &f.village);
-    let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
-    let scene = ((horses, &f.fish), &f.village.orders);
-    let bytes = postcard::to_allocvec(&(scene, &f.elixirs))?;
-    let current = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
+    let current = Frame::from_scene(f.decode_scene()?).unwrap();
     assert!(
         current
             .entities
@@ -201,10 +197,9 @@ fn a_snowball_has_only_one_valid_projectile_carrier() -> Result<()> {
             .any(|e| e.id == shot && matches!(e.body, Body::Thrown { item: 332, .. }))
     );
     assert_eq!(current.elixirs.projectile(shot), Some(Stack::one(ICE_BALL)));
-    let mut invalid = f.elixirs.clone();
-    invalid.shots[0].1 = Stack::one(582);
-    let bytes = postcard::to_allocvec(&(scene, &invalid))?;
-    assert!(Frame::with_elixirs(postcard::from_bytes(&bytes)?).is_none());
+    let mut invalid = f.decode_scene()?;
+    invalid.frame.elixirs.shots[0].1 = Stack::one(582);
+    assert!(Frame::from_scene(invalid).is_none());
     // The previous physical sweep is authority-local. Encoding and replay
     // neither append bytes nor restore old momentum after corrections.
     let mut p = f.player;
@@ -235,16 +230,11 @@ fn slime_launch_survives_a_round_trip_and_clears_on_departure() -> Result<()> {
         .reconcile_launch(launch);
     let f = r.frame(&id, &mut Baseline::default())?;
     assert_eq!(f.elixirs.launch, launch);
-    let village = (&f, &f.collections, &f.leads, &f.village);
-    let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
-    let scene = ((horses, &f.fish), &f.village.orders);
-    let bytes = postcard::to_allocvec(&(scene, &f.elixirs))?;
-    let current = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
+    let current = Frame::from_scene(f.decode_scene()?).unwrap();
     assert_eq!(current.player.launch_velocity(), launch);
-    let mut invalid = f.elixirs.clone();
-    invalid.launch = Some([0., f32::NAN, 0.]);
-    let bytes = postcard::to_allocvec(&(scene, &invalid))?;
-    assert!(Frame::with_elixirs(postcard::from_bytes(&bytes)?).is_none());
+    let mut invalid = f.decode_scene()?;
+    invalid.frame.elixirs.launch = Some([0., f32::NAN, 0.]);
+    assert!(Frame::from_scene(invalid).is_none());
     let mut p = current.player;
     p.relocate([0.5, 100., 0.5]);
     assert_eq!(p.launch_velocity(), None);

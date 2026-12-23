@@ -141,15 +141,7 @@ fn cart_visible(frame: &Frame, id: u64) -> Option<u16> {
 }
 
 pub(super) fn decode(f: &Frame) -> Result<Option<Frame>> {
-    let village = (f, &f.collections, &f.leads, &f.village);
-    let horses = ((village, f.explorer.journey.home_emeralds), &f.horses);
-    let scene = ((horses, &f.fish), &f.village.orders);
-    let stand = ((scene, &f.elixirs), &f.brewing);
-    let boards = (stand, f.furnishings.signs.inscriptions(&f.explorer));
-    let bytes = postcard::to_allocvec(&(boards, f.furnishings.signs.glowing_faces()))?;
-    let (view, rest) = postcard::take_from_bytes(&bytes)?;
-    assert!(rest.is_empty());
-    Ok(Frame::with_glow_ink(view))
+    Ok(Frame::from_scene(f.decode_scene()?))
 }
 
 #[test]

@@ -82,5 +82,5 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     let data = msg.into_data();
     let (scene, rest) = postcard::take_from_bytes(&data)?;
     anyhow::ensure!(rest.is_empty(), "unexpected trailing data in world view");
-    Frame::with_trials(scene).context("Invalid world view")
+    Frame::from_scene(scene).context("Invalid world view")
 }
