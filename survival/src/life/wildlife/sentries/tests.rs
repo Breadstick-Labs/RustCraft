@@ -170,6 +170,107 @@ fn peaceful_city_can_be_cleared_once_and_yields_real_crafting_material() {
 }
 
 #[test]
+fn two_generated_wall_sentries_supply_a_survival_box_at_a_placed_table() {
+    use crate::Slot::{Belt, CraftResult, Grid};
+    use rustcraft_voxel::player::standing_on;
+
+    fn advance(l: &mut Life, w: &mut World, a: &mut Explorer, p: &Player, ticks: u64) {
+        for _ in 0..ticks {
+            l.tick_players(w, [(&*a, p)]);
+            l.tick_actor(w, a, p.feet, false);
+            assert!(a.vitals.health > 0);
+        }
+    }
+
+    fn act(l: &mut Life, w: &mut World, a: &mut Explorer, p: &Player, command: Command) {
+        advance(l, w, a, p, 1);
+        let target = crate::placement::target(w, p, a.pack.items.belt[p.slot]);
+        let aim = Aim {
+            feet: p.feet,
+            direction: p.forward().into(),
+            slot: p.slot,
+            hit: target.map(|t| t.hit),
+            can_place: target.is_some_and(|t| t.clear_of(p)),
+        };
+        l.act_from(w, a, aim, false, Some(command), Some(p));
+    }
+
+    let mut w = World::with_generator(SEED, Generator::FurnishedEnd);
+    let mut l = Life::default();
+    l.rules.difficulty = Difficulty::Peaceful;
+    let mut a = Explorer::default();
+    assert_eq!(a.mode, crate::progress::Mode::Survival);
+    a.pack.items.belt[0] = Some(Stack::one(663));
+    a.pack.items.belt[1] = Some(Stack {
+        count: 8,
+        ..Stack::one(5)
+    });
+    a.pack.items.belt[2] = Some(Stack::one(58));
+    let mut p = Player::new(SEED);
+    p.yaw = std::f32::consts::FRAC_PI_2;
+
+    // Supply safe stands and favorable timing. Ten sword swings ten ticks
+    // apart against each closed shell give kills on ticks 105 and 220.
+    let loose = |l: &Life| {
+        l.entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(683)))
+            .count()
+    };
+    for (z, count) in [(-1200, 1u8), (-1197, 2)] {
+        p.feet = standing_on(&mut w, [-942, 64, z]).unwrap();
+        advance(&mut l, &mut w, &mut a, &p, 5);
+        let wall = base([-940, 66, z]);
+        assert!(residents(&l).any(|e| e.at == wall));
+        for _ in 0..10 {
+            advance(&mut l, &mut w, &mut a, &p, 9);
+            act(&mut l, &mut w, &mut a, &p, Command::Attack);
+        }
+        assert!(!residents(&l).any(|e| e.at == wall));
+        assert_eq!(a.journal.kills, u32::from(count));
+        assert_eq!(loose(&l), 1);
+
+        p.feet = standing_on(&mut w, [-941, 64, z]).unwrap();
+        advance(&mut l, &mut w, &mut a, &p, 9);
+        assert_eq!(loose(&l), 1);
+        advance(&mut l, &mut w, &mut a, &p, 1);
+        assert_eq!(loose(&l), 0);
+        assert_eq!(
+            a.pack.items.belt[3],
+            Some(Stack {
+                count,
+                ..Stack::one(683)
+            })
+        );
+    }
+
+    p.slot = 2;
+    p.yaw = 0.;
+    p.pitch = -std::f32::consts::FRAC_PI_4;
+    act(&mut l, &mut w, &mut a, &p, Command::Use);
+    act(&mut l, &mut w, &mut a, &p, Command::Use);
+    assert_eq!(a.station, Station::Table([-941, 65, -1199]));
+    let mut click =
+        |a: &mut Explorer, slot, right| act(&mut l, &mut w, a, &p, Command::Click(slot, right));
+    click(&mut a, Belt(1), false);
+    for slot in [0, 1, 2, 3, 5, 6, 7, 8] {
+        click(&mut a, Grid(slot), true);
+    }
+    click(&mut a, CraftResult, false);
+    assert_eq!(a.pack.items.belt[1], Some(Stack::one(54)));
+    click(&mut a, Belt(3), false);
+    click(&mut a, Grid(0), true);
+    click(&mut a, Grid(6), false);
+    click(&mut a, Belt(1), false);
+    click(&mut a, Grid(3), false);
+    click(&mut a, CraftResult, false);
+    assert_eq!(a.pack.items.belt[1], Some(Stack::one(4337)));
+    assert!(a.pack.items.belt[2..].iter().all(Option::is_none));
+    assert!(a.pack.grid.slots.iter().all(Option::is_none));
+    assert_eq!(a.pack.cursor, None);
+}
+
+#[test]
 fn looting_changes_only_the_single_shell_probability() {
     let mut l = Life::default();
     l.spawn_creature([0.; 3], Creature::Shulker);
