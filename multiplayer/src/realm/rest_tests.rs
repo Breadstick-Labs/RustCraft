@@ -449,6 +449,7 @@ fn a_hit_and_natural_healing_on_the_same_tick_interrupt_sleep() -> Result<()> {
     r.leave(&B);
     let actor = r.explorers.get_mut(&A).unwrap();
     actor.vitals.health = 19;
+    actor.vitals.saturation = 0.; // Schedule slow healing on tick 80.
     use_bed(&mut r, A)?;
     for _ in 0..79 {
         r.step();

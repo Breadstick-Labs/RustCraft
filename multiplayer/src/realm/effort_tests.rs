@@ -408,3 +408,20 @@ fn loaded_slot_matches_server_interactions_drops_sleep_and_steering_each_tick() 
     }
     Ok(())
 }
+
+#[test]
+fn full_food_heals_on_the_host_and_reaches_the_client() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = rig(dir.path())?;
+    let v = &mut realm.explorers.get_mut(&A).unwrap().vitals;
+    v.health = 18;
+    v.saturation = 12.;
+    for tick in 1..=20 {
+        realm.step();
+        let frame = realm.frame(&A, &mut Baseline::default())?;
+        let received: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+        assert_eq!(received.explorer.vitals.health, 18 + tick / 10);
+        assert_eq!(spent(&received.explorer), spent(&realm.explorers[&A]));
+    }
+    Ok(())
+}

@@ -187,7 +187,13 @@ fn hungry_player_can_stop_starvation_before_the_next_damage_tick() {
                     _ => None,
                 },
             );
-            assert_eq!(player.vitals.food, if tick < 32 { 0 } else { 6 });
+            let recovery = if difficulty == Difficulty::Peaceful {
+                (tick + 1) / 10
+            } else {
+                0
+            };
+            let meal = if tick < 32 { 0 } else { 6 };
+            assert_eq!(player.vitals.food, (recovery + meal).min(20));
             assert_eq!(player.vitals.health, 20);
         }
         let left = player.pack.items.belt[0].unwrap().count;
