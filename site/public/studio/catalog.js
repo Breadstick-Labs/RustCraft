@@ -84,6 +84,8 @@ function actorControls(parent, actor) {
 
 export function catalog(root, request, save) {
   const isActor = root.id === 'actors'
+  const isSite = root.id === 'structures'
+  const isItem = root.id === 'items'
   root.append(document.getElementById('inspector').content.cloneNode(true))
   const ui = Object.fromEntries([...root.querySelectorAll('[data-id]')].map(el => [el.dataset.id, el]))
   const { filter, query, model, rows, frame, variants, view, info } = ui
@@ -91,10 +93,46 @@ export function catalog(root, request, save) {
   let yaw = 0, pitch = 0
   let iconPage, iconData, paintedPage
   let motion, lid
-  options(filter, isActor ? actors : items)
-  options(view, isActor ? { '': 'Angle', front: 'Front', side: 'Side', back: 'Back', iso: 'Iso' }
+  options(filter, isSite ? { All: 'All realms', Overworld: 'Overworld', Nether: 'Nether', End: 'End' }
+    : isActor ? actors : items)
+  options(view, isSite ? { 0: 'Global', 1: 'Outside', 2: 'Inside', 3: 'Special' }
+    : isActor ? { '': 'Angle', front: 'Front', side: 'Side', back: 'Back', iso: 'Iso' }
     : { 0: 'Placed / model', 1: 'Ground pickup', 2: 'First person', 3: 'Explorer' })
-  query.placeholder = isActor ? 'Mob or projectile…' : 'Name, 35:9, #301…'
+  query.placeholder = isSite ? 'Find a structure…' : isActor ? 'Mob or projectile…' : 'Name, 35:9, #301…'
+
+  if (isSite) {
+    model.setAttribute('aria-label', 'Structure preview')
+    frame.setAttribute('aria-label', 'Orbit frame')
+    root.querySelector('.note').textContent = 'Global frames the whole structure. Outside shows the facade. Inside and Special cut through the roof to reveal the interior and a landmark. Drag to orbit or use Play for a full turn.'
+    const angles = document.createElement('div')
+    angles.setAttribute('role', 'group')
+    angles.setAttribute('aria-label', 'Structure view')
+    angles.className = 'site-angles'
+    for (const option of view.options) {
+      const button = document.createElement('button')
+      button.textContent = option.text
+      button.setAttribute('aria-pressed', option.selected)
+      button.onclick = () => {
+        view.value = option.value
+        for (const angle of angles.children) angle.setAttribute('aria-pressed', angle === button)
+        reset()
+      }
+      angles.append(button)
+    }
+    view.hidden = true
+    root.querySelector('.screen').before(angles)
+    variants.className = 'row'
+    root.querySelector('.camera').append(variants)
+    info.setAttribute('aria-live', 'polite')
+  }
+
+  function siteControls(row) {
+    const layer = field(variants, 'Layers above', Array.from({ length: 7 }, (_, i) => String(i)), '1')
+    return () => {
+      variants.hidden = view.selectedIndex < 2
+      return { structure: row.index, view: view.selectedIndex, layer: Number(layer.value) }
+    }
+  }
 
   function pause() {
     motion = null
@@ -241,7 +279,7 @@ export function catalog(root, request, save) {
     if (!params || root.hidden) return
     const signal = begin()
     try {
-      if (!isActor) await icons(signal)
+      if (isItem) await icons(signal)
       signal.throwIfAborted()
       do {
         const start = performance.now()
@@ -250,9 +288,11 @@ export function catalog(root, request, save) {
         const inspect = { ...opts, yaw, pitch, zoom: ui.zoom.valueAsNumber / 100,
           look: ui.look.value, night: ui.night.checked, frame: frame.valueAsNumber }
         ui.number.textContent = inspect.frame + ' / 79'
-        const bytes = await request({ inspect }, signal)
+        const result = await request({ inspect }, signal)
         signal.throwIfAborted()
-        const [w, h] = opts.view === 2 ? sizes[opts.ratio] : [640, 480]
+        const bytes = isSite ? result.pixels : result
+        if (isSite && info.textContent !== result.location) info.textContent = result.location
+        const [w, h] = isItem && opts.view === 2 ? sizes[opts.ratio] : [640, 480]
         if (model.width !== w || model.height !== h) { model.width = w; model.height = h }
         model.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer), w, h), 0, 0)
         model.hidden = false
@@ -298,11 +338,11 @@ export function catalog(root, request, save) {
       rows.append(button)
     }
     if (first) page('↑ Previous results', first - 1)
-    matches.slice(first, first + pageSize).forEach(({ title, name, key }, offset) => {
+    matches.slice(first, first + pageSize).forEach(({ title, name, key, realm }, offset) => {
       const button = document.createElement('button')
       const code = document.createElement('code')
-      code.textContent = key
-      if (!isActor) {
+      code.textContent = realm || key
+      if (isItem) {
         const icon = document.createElement('canvas')
         icon.width = icon.height = 32
         icon.setAttribute('aria-hidden', 'true')
@@ -332,12 +372,13 @@ export function catalog(root, request, save) {
     results()
     const row = matches[index]
     ui.title.textContent = row?.title || row?.name || 'No matches'
-    ui.key.textContent = row?.key || ''
+    ui.key.textContent = row?.realm || row?.key || ''
     ui.play.disabled = true
     message(row ? 'Loading preview…' : 'Try a different name or filter.')
     if (!row) return
     try {
-      if (isActor) params = actorControls(variants, row)
+      if (isSite) params = siteControls(row)
+      else if (isActor) params = actorControls(variants, row)
       else {
         const detail = await request({ detail: row.index, states: filter.value === 'States' }, signal)
         signal.throwIfAborted()
@@ -345,7 +386,8 @@ export function catalog(root, request, save) {
         if (filter.value !== 'States') ui.title.textContent = detail.item.name
       }
       ui.play.disabled = false
-      draw()
+      if (isSite) reset()
+      else draw()
     } catch (reason) { error(reason, signal) }
   }
   async function search() {
@@ -357,7 +399,12 @@ export function catalog(root, request, save) {
     message('Searching…')
     const text = query.value.trim()
     try {
-      if (isActor) {
+      if (isSite) {
+        listing ??= await request({ filter: 'Structures', query: '' }, signal)
+        signal.throwIfAborted()
+        matches = listing.filter(row => (filter.value === 'All' || row.realm === filter.value) &&
+          row.key.toLowerCase().includes(text.toLowerCase()))
+      } else if (isActor) {
         listing ??= await request({ filter: 'Actors', query: '' }, signal)
         signal.throwIfAborted()
         const list = listing[filter.value] || [...listing.mobs, ...listing.projectiles]
@@ -376,6 +423,11 @@ export function catalog(root, request, save) {
   }
   function reset() {
     lid?.reset()
+    if (isSite) {
+      pause()
+      const layer = variants.querySelector('select')
+      if (layer) layer.value = '1'
+    }
     yaw = pitch = 0
     ui.zoom.value = frame.value = 0
     draw()
@@ -397,7 +449,11 @@ export function catalog(root, request, save) {
     ui.play.textContent = playing ? 'Pause' : 'Play'
     draw()
   }
-  ui.save.onclick = () => save(model, matches[selected].key.replace(/[^a-z0-9-]+/gi, '-') + '-' + frame.value + '.png')
+  ui.save.onclick = () => {
+    const row = matches[selected]
+    const name = isSite ? row.name + '-' + view.selectedOptions[0].text : row.key
+    save(model, name.replace(/[^a-z0-9-]+/gi, '-') + '-' + frame.value + '.png')
+  }
   model.onpointerdown = e => model.setPointerCapture(e.pointerId)
   model.onpointermove = e => {
     if (!model.hasPointerCapture(e.pointerId)) return
@@ -411,7 +467,11 @@ export function catalog(root, request, save) {
     draw()
   }
   root.onkeydown = e => {
-    if (e.target.matches('input,select') || ui.next.disabled) return
+    if (e.target.matches('input,select')) return
+    if (isSite && !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-4]$/.test(e.key)) {
+      root.querySelectorAll('.site-angles button')[Number(e.key) - 1].click()
+    }
+    if (ui.next.disabled) return
     if (['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'].includes(e.key)) {
       e.preventDefault()
       if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ui.prev.click()

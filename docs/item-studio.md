@@ -1,14 +1,14 @@
 # RustCraft Studio
 
-**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
+**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Inspect structures](#inspect-structures) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
 
-To browse the item and actor catalogs, edit scripts and export previews without installing the desktop app, see [Studio in the browser](browser-studio.md).
+To browse items, actors and structures, edit scripts and export previews without installing the desktop app, see [Studio in the browser](browser-studio.md).
 
-Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All three views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
+Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Structures** to tour generated landmarks. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All four views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
 ## Choose a look
 
-Open **Look** in Items, Actors or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
+Open **Look** in Items, Actors, Structures or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
 
 In the game, open **Settings → Packs**, choose a look and select **Done**. This preference stays on your device. Studio starts in Classic unless you pass `--look storybook`. It runs independently of the game's settings.
 
@@ -68,6 +68,26 @@ Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**.
 To compare held items against a particular block, search for a state such as `#312` and select **Pin in first person**. Studio returns to the stack list. Choose `374:0` for the empty glass, then `373:0` and **Drink**. The background keeps the selected water level while the other panes follow the current item. A pin uses the standing player's camera and a single placed block at ground height. It leaves the exported regression sheets unchanged. In portrait, the close view crops the sides of the cauldron to keep the lowest waterline visible.
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
+
+## Inspect structures
+
+Open **Structures** and filter by realm or search by family name. Choose **Copy location** to record the sample seed, origin, block count and point of interest. The preview isolates blocks from the generator so you can inspect buried rooms without digging. It does not open or change a saved world.
+
+| Preset | What to inspect |
+| --- | --- |
+| **1 · Global** | The entire layout in parallel projection. Compare wings and connecting paths. |
+| **2 · Outside** | The facade from a lower perspective. |
+| **3 · Inside** | A cutaway around a room or the central area of an open site. |
+| **4 · Special** | A close cutaway around the named point of interest. |
+
+In a cutaway, use **Layers above** to move the ceiling from the target level to six blocks above it. Drag to orbit, scroll to zoom or start **Orbit** for a continuous tour. Double-click the preview to reset. **Save PNG…** writes a 1024 × 768 image to a new file.
+
+For repeatable captures, `structures list` prints JSON with each name, realm, point of interest and preview key. Pass the key to `preview` and quote it if it contains spaces. The default preset is `global`.
+
+```sh
+./rustcraft-studio structures list
+./rustcraft-studio preview "structure:Stronghold" stronghold.png special
+```
 
 ## Inspect actors
 

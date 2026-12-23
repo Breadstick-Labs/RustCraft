@@ -20,6 +20,7 @@ use catalog::Filter;
 pub(super) enum Tab {
     Items,
     Actors,
+    Structures,
     Scripts,
 }
 
@@ -29,6 +30,11 @@ impl Tab {
         for (tab, label, tip) in [
             (Self::Items, "Items", "Inspect items, blocks and hand poses"),
             (Self::Actors, "Actors", "Inspect mobs and projectiles"),
+            (
+                Self::Structures,
+                "Structures",
+                "Inspect generated landmarks",
+            ),
             (
                 Self::Scripts,
                 "Scripts",
@@ -110,6 +116,7 @@ pub(super) struct Studio {
     editor: Option<cinema::Editor>,
     tab: Tab,
     bench: Option<actors::Workbench>,
+    sites: Option<structures::Workbench>,
     wardrobe: skin::Wardrobe,
     targets: [(Target, egui::TextureId); 4],
     atlas: egui::TextureHandle,
@@ -164,6 +171,7 @@ impl Studio {
             editor: None,
             tab: Tab::Items,
             bench: None,
+            sites: None,
             wardrobe: skin::Wardrobe::new(ctx, skin::ranger()),
             targets,
             sprites: item_art::sprite_texture(ctx),
@@ -334,6 +342,9 @@ impl Studio {
                 if let Some(bench) = &mut self.bench {
                     bench.invalidate(&self.stage.state, changed);
                 }
+                if let Some(sites) = &mut self.sites {
+                    sites.invalidate();
+                }
                 self.rendered = None;
                 Ok(if self.pack.is_some() {
                     format!("{} · custom terrain", look.name())
@@ -383,11 +394,14 @@ impl Studio {
                 self.terrain(ui.ctx(), action);
             }
         });
-        let tab = ui.horizontal(|ui| self.tab.selector(ui)).inner;
+        let tab = ui.horizontal_wrapped(|ui| self.tab.selector(ui)).inner;
         self.navigate(tab, ui.ctx());
         ui.add_space(4.);
         if self.tab == Tab::Actors {
             return self.bench.as_mut().unwrap().browser(ui, &mut self.stage);
+        }
+        if self.tab == Tab::Structures {
+            return self.sites.as_mut().unwrap().browser(ui);
         }
         if self.tab == Tab::Scripts {
             return true;
@@ -1111,6 +1125,9 @@ impl Studio {
             return;
         }
         self.lid.stop();
+        if let Some(sites) = &mut self.sites {
+            sites.pause();
+        }
         match tab {
             Tab::Items => {
                 if let Some(bench) = &mut self.bench {
@@ -1119,9 +1136,20 @@ impl Studio {
                 self.tab = Tab::Items;
             }
             Tab::Actors => self.open_actors(),
+            Tab::Structures => self.open_structures(),
             Tab::Scripts => self.open_scripts(None, false),
         }
         ctx.request_repaint();
+    }
+
+    pub(super) fn open_structures(&mut self) {
+        self.playing = false;
+        if let Some(bench) = &mut self.bench {
+            bench.pause();
+        }
+        self.tab = Tab::Structures;
+        self.sites
+            .get_or_insert_with(|| structures::Workbench::new(&self.stage.state));
     }
 
     pub(super) fn open_actors(&mut self) {
@@ -1188,6 +1216,15 @@ impl Studio {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| ui.heading("Try another name or ID"));
             });
+            return;
+        }
+        if self.tab == Tab::Structures {
+            self.sites.as_mut().unwrap().show(
+                ctx,
+                &mut self.stage,
+                frame,
+                self.pack_message.as_ref(),
+            );
             return;
         }
         if self.tab == Tab::Actors {

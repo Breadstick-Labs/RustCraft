@@ -90,6 +90,10 @@ impl Studio {
             .map_err(diagnostic)
     }
 
+    pub fn location(&self) -> Option<String> {
+        self.bench.as_ref()?.location()
+    }
+
     pub async fn icons(
         &mut self,
         states: bool,

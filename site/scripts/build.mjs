@@ -20,7 +20,7 @@ const playable = existsSync(engine + '/rustcraft_bg.wasm')
 const meta = metadata({ version: tag.slice(1), playable, github, site: process.env.RUSTCRAFT_SITE_URL })
 const fields = {
   metadata: meta.home,
-  browserStudio: hasStudio ? '<p>Browse items and mobs, edit shots and export previews in a WebGPU browser.</p>' +
+  browserStudio: hasStudio ? '<p>Browse items, mobs and structures, edit shots and export previews in a WebGPU browser.</p>' +
     '<p><a class="button primary" href="/studio/">Open Studio in browser</a></p>' : '',
   touch: playable ? '<a href="' + github + '/blob/' + tag + '/docs/touch.md">iPhone &amp; iPad controls</a>' : '',
   play: playable ? '<a href="/play/" class="button ghost"><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>Play in browser</a>' : '',

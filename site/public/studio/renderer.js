@@ -22,7 +22,8 @@ self.onmessage = async ({ data }) => {
       if (data.icons) pixels = await studio.icons(data.states, Uint32Array.from(data.icons), data.storybook)
       else if (data.inspect) pixels = await studio.inspect(JSON.stringify(data.inspect))
       else pixels = await studio.frame(data.frame)
-      self.postMessage(pixels, [pixels.buffer])
+      const result = data.inspect?.structure != null ? { pixels, location: studio.location() } : pixels
+      self.postMessage(result, [pixels.buffer])
     }
   } catch (error) {
     self.postMessage({ error: String(error) })

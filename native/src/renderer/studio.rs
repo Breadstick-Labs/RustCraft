@@ -8,6 +8,7 @@ mod export;
 #[cfg(not(target_arch = "wasm32"))]
 mod pack;
 mod readback;
+mod structures;
 #[cfg(test)]
 mod tests;
 #[cfg(not(target_arch = "wasm32"))]
@@ -36,7 +37,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [coat NAME] [marking NAME] [saddle] [armor MATERIAL] [tint RRGGBB] [size NAME] [puff STAGE] [preset NAME | pattern NAME [base 0-15] [accent 0-15]] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | structures [list] | preview structure:NAME FILE.png [global|outside|inside|special] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [coat NAME] [marking NAME] [saddle] [armor MATERIAL] [tint RRGGBB] [size NAME] [puff STAGE] [preset NAME | pattern NAME [base 0-15] [accent 0-15]] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -71,14 +72,18 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 .map_err(|e| format!("{e:#}"))?;
         }
         [mode, cmd] if mode == "actors" && cmd == "list" => println!("{}", actors::listing()),
+        [mode, cmd] if mode == "structures" && cmd == "list" => {
+            println!("{}", structures::listing());
+        }
         args if args.is_empty()
-            || matches!(args,[mode] if mode=="actors")
+            || matches!(args,[mode] if mode=="actors" || mode=="structures")
             || (args[0] == "edit"
                 && (args.len() <= 2 || matches!(args,[_,_,opt] if opt=="--prepare"))) =>
         {
             cinema::recover_movies();
             let actors = matches!(args,[mode] if mode=="actors");
-            let scripting = !args.is_empty() && !actors;
+            let structures = matches!(args, [mode] if mode=="structures");
+            let scripting = !args.is_empty() && !actors && !structures;
             let prepare = args.len() == 3;
             let path = args.get(1).map(PathBuf::from);
             let options = eframe::NativeOptions {
@@ -106,6 +111,8 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     studio.bind_textures(library);
                     if actors {
                         studio.open_actors();
+                    } else if structures {
+                        studio.open_structures();
                     } else if scripting {
                         studio.open_scripts(path.as_deref(), prepare);
                     }
@@ -131,6 +138,18 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Path::new(path),
             )
             .map_err(|e| format!("{e:#}"))?;
+        }
+        [mode, key, path, rest @ ..]
+            if mode == "preview" && key.to_str().is_some_and(|s| s.starts_with("structure:")) =>
+        {
+            structures::capture(
+                &config,
+                &art,
+                &key.to_str().ok_or(USAGE)?["structure:".len()..],
+                rest,
+                Path::new(path),
+            )
+            .map_err(|e| format!("{e:#}"))?
         }
         [mode, key, path, rest @ ..] if mode == "preview" => export::preview(
             config,
