@@ -90,6 +90,14 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
             .unwrap()
             .with_waterlogged(wet);
     }
+    if base.candle().is_some() {
+        return base
+            .with_candles(number("candles").clamp(1, 4), flag("lit"), wet)
+            .unwrap();
+    }
+    if base.is_campfire() {
+        return base.campfire_pose(dir, flag("lit"), flag("signal_fire"), wet);
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -202,6 +210,18 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
 // material before applying shared rotation, waterlogging and half rules.
 fn extended_material(name: &str) -> Option<Block> {
     Some(match name {
+        "campfire" => Campfire,
+        "candle" => Candle,
+        "infested_chiseled_stone_bricks" => InfestedChiseledStoneBricks,
+        "infested_cobblestone" => InfestedCobblestone,
+        "infested_mossy_stone_bricks" => InfestedMossyStoneBricks,
+        "infested_stone_bricks" => InfestedStoneBricks,
+        "magma_block" => MagmaBlock,
+        "red_candle" => RedCandle,
+        "reinforced_deepslate" => ReinforcedDeepslate,
+        "resin_block" => ResinBlock,
+        "soul_fire" => SoulFire,
+        "white_candle" => WhiteCandle,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -789,6 +809,33 @@ mod tests {
             map("minecraft:waxed_copper_bulb[lit=false]", 0),
             WaxedChiseledCopper
         );
+    }
+
+    #[test]
+    fn furnished_hearths_keep_count_heat_and_signal_through_every_turn() {
+        for turn in 0..4 {
+            let extended = |s| super::map(Materials::Extended, s, turn);
+            let cold =
+                extended("campfire[facing=east,lit=false,signal_fire=true,waterlogged=false]");
+            assert_eq!(
+                cold,
+                Campfire.campfire_pose((turn as usize + 1) % 4, false, true, false)
+            );
+            assert!(!cold.campfire_lit());
+            assert!(cold.campfire_signal());
+            let group = extended("red_candle[candles=3,lit=true,waterlogged=false]");
+            assert_eq!(group, RedCandle.with_candles(3, true, false).unwrap());
+            assert_eq!(
+                extended("white_candle[candles=4,lit=false,waterlogged=true]"),
+                WhiteCandle.with_candles(4, false, true).unwrap()
+            );
+            assert_eq!(extended("minecraft:soul_fire"), SoulFire);
+            assert_ne!(map("minecraft:soul_fire", turn), SoulFire);
+            assert_eq!(
+                extended("minecraft:infested_cobblestone"),
+                InfestedCobblestone
+            );
+        }
     }
 
     #[test]

@@ -384,6 +384,22 @@ mod tests {
     fn preview_replaces_only_the_expected_source_materials_in_every_turn() {
         use Block::*;
         let replacements = [
+            ("campfire", 129, Campfire),
+            ("candle", 263, Candle),
+            (
+                "infested_chiseled_stone_bricks",
+                2,
+                InfestedChiseledStoneBricks,
+            ),
+            ("infested_cobblestone", 24, InfestedCobblestone),
+            ("infested_mossy_stone_bricks", 1, InfestedMossyStoneBricks),
+            ("infested_stone_bricks", 6, InfestedStoneBricks),
+            ("magma_block", 287, MagmaBlock),
+            ("red_candle", 2, RedCandle),
+            ("reinforced_deepslate", 168, ReinforcedDeepslate),
+            ("resin_block", 3, ResinBlock),
+            ("soul_fire", 173, SoulFire),
+            ("white_candle", 57, WhiteCandle),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -493,7 +509,8 @@ mod tests {
                                 | HayBlock | Tripwire | TripwireHook | PurpurPillar
                                 | PurpurSlab | PurpurStairs | LargeFern | RoseBush | Lilac
                                 | Peony | DoubleTallGrass | PinkPetals | Wildflowers | Lantern
-                                | SoulLantern | EndRod | StrawBedFootNorth | WaxedCopperBulb => {
+                                | SoulLantern | EndRod | StrawBedFootNorth | WaxedCopperBulb
+                                | Candle | WhiteCandle | RedCandle | Campfire => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -513,13 +530,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 56);
+        assert_eq!(report.len(), 44);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            2_186
+            1_071
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -528,7 +545,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 2_186);
+        assert_eq!(by_piece, 1_071);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }
