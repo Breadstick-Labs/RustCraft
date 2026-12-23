@@ -71,6 +71,14 @@ impl Brain {
                 }
             })
         {
+            // Normal following stops short of a one-cell portal. Aim for
+            // the middle of the touched field even at its near edge.
+            if me.kind == Frog
+                && at(w, cell(player.feet)) == Block::NetherPortal
+                && rustcraft_voxel::portals::active_at(w, cell(player.feet))
+            {
+                return Plan::go(Goal::Follow, center(cell(player.feet)), 0.085).within(0.4);
+            }
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
         if me.kind == Frog

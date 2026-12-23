@@ -245,9 +245,9 @@ fn wild_frogs_need_light_and_habitat_and_keep_their_coats() {
 
 #[test]
 fn frog_maturation_selects_the_froglight_and_only_one_survival_pickup() {
-    use rustcraft_voxel::climate::Biome::*;
+    use rustcraft_voxel::{climate::Biome::*, portals};
     let mut w = World::with_generator(7, Generator::CopperVeins);
-    let (_, mut nether) = arena_in(Generator::NetherOres);
+    let mut nether = World::with_generator(7, Generator::NetherOres);
     let x = -4096;
     for (z, biome, coat, item) in [
         (-3264, Plains, 0, 4224),
@@ -259,20 +259,51 @@ fn frog_maturation_selects_the_froglight_and_only_one_survival_pickup() {
         life.rules.spawn_animals = false;
         life.rules.spawn_monsters = false;
         let pond = point(x, z);
-        w.set(x, Y - 1, z, Block::Stone);
+        for dz in 0..=3 {
+            w.set(x, Y - 1, z + dz, Block::Stone);
+            w.set(x, Y, z + dz, Block::Air);
+            w.set(x, Y + 1, z + dz, Block::Air);
+        }
         w.set(x, Y, z, Block::Water);
-        w.set(x, Y + 1, z, Block::Air);
+        let gate = portals::build_gate(&mut w, [x, Y, z + 4]);
+        life.gates.push(gate);
         life.entity(pond, Body::Young(Frog), 6);
         life.entities[0].age = Frog.growth_ticks() - 1;
         life.tick(&mut w, &[pond]);
-        // Arrange the encounter separately from inter-dimension transport.
-        let mut life = resume(&life);
-        let frog = &mut life.entities[0];
+        let mut source = resume(&life);
+        let frog = &source.entities[0];
         assert!(matches!(frog.body, Body::Creature(Frog)));
         assert_eq!(frog.fleece, coat);
-        frog.at = point(0, 0);
-        life.entity(point(1, 0), Body::Young(MagmaCube), 2);
-        ticks(&mut life, &mut nether, point(0, 0), 40);
+        // Lure the frog through the active field without moving it by hand.
+        let (mut traveler, mut p) = player(1, x);
+        p.feet = point(x, z + 4);
+        p.feet[2] -= 0.45;
+        traveler.pack.items.belt[0] = Some(Stack::one(341));
+        let trip = (0..80)
+            .find_map(|_| {
+                source.tick_players(&mut w, [(&traveler, &p)]);
+                traveler.journey.contact(&mut w, p.feet)
+            })
+            .unwrap();
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let destination = portals::scale_nether(gate, true);
+        life.gates
+            .push(portals::build_gate(&mut nether, destination));
+        assert!(life.ensure_gate(&mut nether, trip, std::iter::empty()));
+        let moved = source
+            .take_gate_frogs(&mut w, &traveler, trip)
+            .unwrap_or_else(|| panic!("frog outside {gate:?}: {:?}", source.entities));
+        assert!(source.entities.is_empty());
+        let feet = life.arrive(&mut nether, &mut traveler, trip);
+        assert_eq!(cell(feet), destination);
+        life.bring_gate_frogs(moved, feet);
+        let mut life = resume(&life);
+        assert_eq!(life.entities[0].fleece, coat);
+        let [x, y, z] = feet;
+        life.entity([x, y, z + 1.], Body::Young(MagmaCube), 2);
+        ticks(&mut life, &mut nether, feet, 40);
         assert_eq!(life.entities.len(), 2, "{:?}", life.entities);
         assert!(life.defeated.is_empty());
         let mut life = resume(&life);
@@ -284,10 +315,10 @@ fn frog_maturation_selects_the_froglight_and_only_one_survival_pickup() {
         assert!(matches!(drop.body,Body::Drop(s) if s==Stack::one(item)));
         let pos = drop.at;
         assert!(life.encounter.view(pos).rewards.is_empty());
-        let mut actor = Explorer::default();
-        life.tick_actor(&mut nether, &mut actor, pos, false);
-        life.tick_actor(&mut nether, &mut actor, pos, false);
-        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(item)));
+        life.tick_actor(&mut nether, &mut traveler, pos, false);
+        life.tick_actor(&mut nether, &mut traveler, pos, false);
+        assert_eq!(traveler.pack.items.belt[0], Some(Stack::one(341)));
+        assert_eq!(traveler.pack.items.belt[1], Some(Stack::one(item)));
         assert_eq!(life.entities.len(), 1);
     }
 }
