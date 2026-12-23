@@ -1,5 +1,5 @@
 //! A text connection gets only its own filtered view and delivered chat.
-use super::{GameHost, Id, WRITE_TIMEOUT};
+use super::{HostState, Id, WRITE_TIMEOUT};
 use crate::{
     agent::{Action, Verb},
     wire,
@@ -7,15 +7,12 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::time::Duration;
-use tokio::{
-    sync::{RwLock, watch},
-    time,
-};
+use tokio::{sync::watch, time};
 
 pub(super) async fn serve(
     conn: &quinn::Connection,
     session: &watch::Sender<()>,
-    state: &RwLock<GameHost>,
+    state: &HostState,
     id: Id,
     tick: &mut watch::Receiver<u64>,
     tx: &mut quinn::SendStream,
@@ -42,7 +39,7 @@ pub(super) async fn serve(
 
 async fn play(
     session: &watch::Sender<()>,
-    state: &RwLock<GameHost>,
+    state: &HostState,
     id: Id,
     tick: &mut watch::Receiver<u64>,
     action: &Action,
