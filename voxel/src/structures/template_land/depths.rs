@@ -1,5 +1,7 @@
 use super::*;
 
+mod rewards;
+
 pub(super) fn trail(b: &mut Brush) {
     let v = b.variant();
     let tower = 1 + v % 5;
@@ -70,18 +72,19 @@ pub(super) fn trial(b: &mut Brush) {
         "slanted",
     ];
     let room = rooms[(v % 8) as usize];
-    b.stamp(&format!("trial_chambers/chamber/{room}"), [0; 3], 0);
+    let root = format!("trial_chambers/chamber/{room}");
+    b.stamp(&root, [0; 3], 0);
     let center = match room {
         "eruption" | "pedestal" => Some("center_1"),
         "slanted" => Some("center"),
         _ => None,
     };
     if let Some(piece) = center {
-        b.stamp(
-            &format!("trial_chambers/chamber/{room}/{piece}"),
-            [0, 1, 0],
-            0,
-        );
+        let name = format!("{root}/{piece}");
+        b.stamp(&name, [0, 1, 0], 0);
+        if b.trials() {
+            rewards::branches(b, room, &name);
+        }
     }
     if b.configured_cages() {
         // Bind each pool once for the whole room. Both ranged speeds use
@@ -96,6 +99,10 @@ pub(super) fn trial(b: &mut Brush) {
             (0, 6, "slow_ranged", ranged),
             (0, 0, "breeze", "breeze"),
         ] {
+            if b.trials() && room == "eruption" && pool == "breeze" {
+                // This socket is under the ordinary vault. Use the slice's cage instead.
+                continue;
+            }
             b.stamp(
                 &format!("trial_chambers/spawner/{pool}/{species}"),
                 [x, 1, z],
@@ -119,10 +126,28 @@ pub(super) fn trial(b: &mut Brush) {
             b.stamp(&format!("trial_chambers/spawner/{enemy}"), [x, 1, 0], 0);
         }
         for z in [-4, 4] {
+            // Chamber 8's two south-facing sockets occupy the old supply pads.
+            let (x, z) = if b.trials() && room == "chamber_8" && z == 4 {
+                (x / 2, 2)
+            } else {
+                (x, z)
+            };
             b.stamp("trial_chambers/chests/supply", [x, 1, z], 0);
             b.set(x, 3, z, Air);
         }
     }
-    b.interior(-5, 2, 0);
+    if b.trials() && center.is_none() {
+        // Fit after the cage pads so their air cannot cut the vault floor.
+        rewards::direct(b, room, &root);
+    }
+    if b.trials() && room == "chamber_2" {
+        // The east socket's new floor covers the original inspection point.
+        b.interior(-6, 2, -1);
+    } else {
+        b.interior(-5, 2, 0);
+    }
     b.focus(-6, 2, 0);
 }
+
+#[cfg(test)]
+mod tests;

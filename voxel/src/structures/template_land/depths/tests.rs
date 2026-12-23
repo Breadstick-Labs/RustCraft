@@ -1,0 +1,116 @@
+use super::*;
+use crate::{Block, Generator, World, structures::view};
+
+#[test]
+fn reward_pieces_follow_the_room_turn_and_preserve_supplies_and_species() {
+    // Expected device cells relative to the root, independent of the socket
+    // math. Facing counts clockwise from north. Each first entry is ominous.
+    let rooms: [&[([i32; 3], u8)]; 8] = [
+        &[([-11, 4, 0], 1)],
+        &[([-4, 3, 0], 3)],
+        &[([-8, 9, -11], 2), ([-10, 3, -8], 1), ([9, 8, 7], 3)],
+        &[
+            ([-8, 19, 2], 1),
+            ([-5, 3, 4], 0),
+            ([5, 3, 4], 0),
+            ([0, 18, -5], 2),
+        ],
+        &[
+            ([2, 14, -12], 2),
+            ([12, 3, -4], 2),
+            ([-6, 8, 0], 1),
+            ([-15, 10, -5], 1),
+            ([-15, 10, 5], 1),
+        ],
+        &[([12, 9, 0], 3), ([-1, 2, 0], 1)],
+        &[([2, 8, 14], 0)],
+        &[([0, 8, 4], 2)],
+    ];
+    for (room, expected) in rooms.into_iter().enumerate() {
+        for turn in 0..4 {
+            let site = Site {
+                kind: TrialChambers,
+                generator: Generator::Trials,
+                origin: [0, -30, 0],
+                variant: ((room as u64) << 2) | turn,
+            };
+            let old = view::isolated(Site {
+                generator: Generator::CopperVeins,
+                ..site
+            });
+            let new = view::isolated(site);
+            let rotate = |p| Brush::turn_point(p, turn);
+            let at = |p| {
+                new.blocks
+                    .iter()
+                    .find(|(pos, _)| *pos == rotate(p))
+                    .map_or(Air, |(_, b)| *b)
+            };
+            assert!(old.blocks.iter().all(|(_, b)| b.vault_state().is_none()));
+            assert_eq!(
+                new.blocks
+                    .iter()
+                    .filter(|(_, b)| b.vault_state().is_some())
+                    .count(),
+                expected.len()
+            );
+            for (i, &([x, y, z], facing)) in expected.iter().enumerate() {
+                let (dx, dz) = [(0, -1), (1, 0), (0, 1), (-1, 0)][facing as usize];
+                assert_eq!(
+                    at([x, y, z]),
+                    Block::vault((facing + turn as u8) % 4, i == 0, 0)
+                );
+                assert_eq!(at([x + dx, y, z + dz]), Air);
+                assert_eq!(at([x + dx, y + 1, z + dz]), Air);
+                assert_eq!(at([x, y + 1, z]), Air);
+            }
+            if room == 7 {
+                assert_eq!(at([0, 8, 6]), WaxedOxidizedCopperGrate);
+            }
+            assert_eq!(new.blocks.iter().filter(|(_, b)| b.is_chest()).count(), 4);
+            assert_eq!(
+                new.blocks
+                    .iter()
+                    .filter(|(_, b)| b.trial_state().is_some())
+                    .count(),
+                5
+            );
+            for (pos, block) in old.blocks {
+                if let Some((cage, false, 1)) = block.trial_state() {
+                    let p = if room == 5 && cage == TrialBreezeSpawner {
+                        rotate([11, 4, 0])
+                    } else {
+                        pos
+                    };
+                    assert!(new.blocks.contains(&(p, block)));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn accepted_chamber_rewards_match_studio_across_negative_chunk_edges() {
+    let origin = [792, -22, -1368];
+    let site = crate::structures::sites_in(
+        Generator::Trials,
+        view::SEED,
+        crate::ChunkPos::at(origin[0], origin[2]),
+    )
+    .into_iter()
+    .find(|s| s.kind == TrialChambers && s.origin == origin)
+    .unwrap();
+    let preview = view::isolated(site);
+    let mut world = World::with_generator(view::SEED, Generator::Trials);
+    let mut old = World::with_generator(view::SEED, Generator::CopperVeins);
+    for (p, b) in [
+        ([9, 8, 7], VaultWest),
+        ([-8, 9, -11], OminousVaultSouth),
+        ([-10, 3, -8], VaultEast),
+    ] {
+        let [x, y, z] = std::array::from_fn(|i| origin[i] + p[i]);
+        assert!(preview.blocks.contains(&(p, b)));
+        assert_eq!(world.get(x, y, z), b);
+        assert_eq!(old.get(x, y, z).vault_state(), None);
+    }
+}

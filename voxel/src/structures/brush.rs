@@ -28,6 +28,10 @@ fn ruin_sand(piece: crate::templates::Template, variant: u64) -> [[i32; 3]; 5] {
 }
 
 impl Brush<'_> {
+    pub(super) fn trials(&self) -> bool {
+        self.site.generator == crate::Generator::Trials
+    }
+
     pub(super) fn configured_cages(&self) -> bool {
         self.site.generator.has_configured_cages()
     }
@@ -40,7 +44,7 @@ impl Brush<'_> {
         Self::turn_point([x, y, z], self.turn)
     }
 
-    fn turn_point([x, y, z]: [i32; 3], turn: u64) -> [i32; 3] {
+    pub(super) fn turn_point([x, y, z]: [i32; 3], turn: u64) -> [i32; 3] {
         match turn % 4 {
             0 => [x, y, z],
             1 => [-z, y, x],
