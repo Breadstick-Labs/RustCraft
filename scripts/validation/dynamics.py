@@ -332,9 +332,11 @@ def validate_energy(cases):
         "impact": dict(health=18, spent=100), "blocked": dict(health=20, spent=0),
         "fall": dict(health=18, spent=0), "dig": dict(completed=1, spent=5),
         "below": dict(food=10, saturation=0.5, balance=3875),
-        "at": dict(food=10, saturation=0, balance=0),
-        "over": dict(food=9, saturation=0, balance=125),
-        "carry": dict(food=8, saturation=0, balance=0),
+        # The saved 4.0 balance is still pending. Only a strict excess
+        # spends the half point of saturation, then food on the next charge.
+        "at": dict(food=10, saturation=0.5, balance=4000),
+        "over": dict(food=10, saturation=0, balance=125),
+        "carry": dict(food=9, saturation=0, balance=125),
     }
     require("energy", rows.keys(), expected.keys())
     for key, facts in expected.items():
