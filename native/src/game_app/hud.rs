@@ -453,7 +453,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
         Block::Lava => "Lava".into(),
         b if let Some(level) = b.light_level() => format!("Light · {level}/15"),
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
-        b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
+        b if b.launch_id() == 92 => format!("Cake · {}/7", b.cake_slices().unwrap()),
         Block::PowderSnow => "Powder Snow".into(),
         Block::LavaCauldron => "Lava Cauldron".to_owned(),
         b if let Some(level) = b.powder_level() => format!("Powder Snow Cauldron · {level}/3"),
@@ -596,8 +596,8 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
         assert_eq!(material(b), Some((Stack::one(id), description.into())));
     }
     assert_eq!(label(Block::SlimeBlock), "Slime Block");
-    for slices in 1..=6 {
-        assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/6"));
+    for slices in 1..=7 {
+        assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/7"));
     }
     assert_eq!(label(Block::PowderSnow), "Powder Snow");
     for snow in 1..=3 {

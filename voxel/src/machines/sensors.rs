@@ -166,7 +166,7 @@ impl Machines {
             .or_else(|| b.anchor_charges().map(|_| b.emission()))
             .or_else(|| b.powder_level())
             .or_else(|| b.honey())
-            .or_else(|| b.cake_slices().map(|s| if s == 6 { 14 } else { s * 2 }))
+            .or_else(|| b.cake_slices().map(|s| s * 2))
     }
 
     fn comparison(&self, w: &mut World, p: Cell, b: Block) -> u8 {

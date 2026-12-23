@@ -81,7 +81,7 @@ def emission(fields, state):
         base = re.sub(r"(?<=Furnace)(?:East|North|South|West)$", "", state)
         active = pairs[conditional[2]].get(base)
         return None if active is None else amount(conditional[1]) if active else 0
-    if (re.fullmatch(r"Cake(?:One|Two|Three|Four|Five)?", state)
+    if (re.fullmatch(r"Cake(?:One|Two|Three|Four|Five|Six)?", state)
             and re.fullmatch(r"With a candle : Yes \([0-9]+\) when lit Otherwise : No", text)):
         return 0
     return amount(text)

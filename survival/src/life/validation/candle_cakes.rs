@@ -45,7 +45,7 @@ fn candle_cakes_preserve_both_poses_and_the_original_cake_palette() {
     assert_eq!(Block::candle_cake(4199, false), None);
     assert_eq!(Block::candle_cake(4217, true), None);
     assert_eq!(Block::from_launch_id(92), Some(Cake));
-    for n in 1..=6 {
+    for n in 1..=7 {
         assert!(Block::cake(n).cake_candle().is_none());
     }
     for (i, dark) in unlit.into_iter().enumerate() {
@@ -54,7 +54,7 @@ fn candle_cakes_preserve_both_poses_and_the_original_cake_palette() {
         for lit in [false, true] {
             let b = Block::candle_cake(id, lit).unwrap();
             assert_eq!(b.cake_candle(), Some((id, lit)));
-            assert_eq!(b.cake_slices(), Some(6));
+            assert_eq!(b.cake_slices(), Some(7));
             assert_eq!(b.candle_wicks(), &[(8, 14, 8)]);
             assert!(b.candle().is_none());
             assert_eq!(b.launch_id(), 92);
@@ -137,21 +137,52 @@ fn candle_cakes_separate_lighting_and_extinguishing_from_a_serving() {
             );
             assert_eq!(at(&mut w, SITE), cake);
             assert!(life.entities.is_empty());
-            a.vitals.food = 10;
+            a.vitals.food = 6;
             a.vitals.saturation = 0.;
-            for n in [5, 4] {
+            for n in (0..7).rev() {
                 assert_eq!(
                     life.act(&mut w, &mut a, SIDE, false, Some(Command::Use))
                         .changed,
                     Some(SITE)
                 );
                 assert_eq!(at(&mut w, SITE), Block::cake(n));
+                assert_eq!(a.vitals.food, 20 - 2 * n);
+                assert!((a.vitals.saturation - 0.4 * f32::from(7 - n)).abs() < 0.001);
                 assert_eq!(life.entities.len(), 1);
                 assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(id)));
             }
-            assert_eq!(a.vitals.food, 14);
-            assert!((a.vitals.saturation - 0.8).abs() < 0.001);
         }
+    }
+}
+
+#[test]
+fn the_last_cake_slice_can_start_fractional_regeneration_after_reload() {
+    let mut w = World::new(41);
+    for cake in [Block::Cake, Block::LitBlueCandleCake] {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        put(&mut w, cake);
+        a.vitals.health = 16;
+        a.vitals.food = 6;
+        a.vitals.saturation = 0.;
+        for _ in 0..7 {
+            assert_eq!(
+                life.act(&mut w, &mut a, SIDE, false, Some(Command::Use))
+                    .changed,
+                Some(SITE)
+            );
+        }
+        assert_eq!(at(&mut w, SITE), Block::Air);
+        assert_eq!(a.vitals.food, 20);
+        assert!((a.vitals.saturation - 2.8).abs() < 0.001);
+        for _ in 0..9 {
+            a.vitals
+                .tick(crate::Difficulty::Normal, false, false, false, false);
+        }
+        assert_eq!(a.vitals.exact_health(), 16.);
+        let mut restored = reload(&a.vitals);
+        restored.tick(crate::Difficulty::Normal, false, false, false, false);
+        assert!((restored.exact_health() - (16. + 2.8 / 6.)).abs() < 0.001);
     }
 }
 
@@ -229,7 +260,7 @@ fn candle_cakes_accept_each_color_only_once_on_a_whole_supported_cake() {
             a.vitals.food = 20;
             a.pack.items.belt[0] = Some(Stack::one(if id == 4200 { 4216 } else { 4200 }));
             let before = a.pack.items.belt[0];
-            for cake in [b, Block::CakeFive, Block::CakeOne] {
+            for cake in [b, Block::CakeSix, Block::CakeFive, Block::CakeOne] {
                 put(&mut w, cake);
                 assert_eq!(
                     life.act(&mut w, &mut a, SIDE, false, Some(Command::Use))
@@ -283,18 +314,21 @@ fn candle_cakes_reject_invalid_stacks_missing_support_and_legacy_edits() {
         assert_eq!(at(&mut w, SITE), Block::Cake);
         assert_eq!(a.pack.items.belt[0], Some(hand));
     }
-    put(&mut w, Block::RedCandleCake);
     a.item_set = crate::ItemSet::Chest;
     a.vitals.food = 10;
-    for hand in [None, Some(Stack::one(259))] {
-        a.pack.items.belt[0] = hand;
-        assert_eq!(
-            life.act(&mut w, &mut a, SIDE, false, Some(Command::Use))
-                .changed,
-            None
-        );
-        assert_eq!(at(&mut w, SITE), Block::RedCandleCake);
-        assert_eq!(a.pack.items.belt[0], hand);
+    for cake in [Block::RedCandleCake, Block::CakeSix] {
+        put(&mut w, cake);
+        for hand in [None, Some(Stack::one(259))] {
+            a.pack.items.belt[0] = hand;
+            assert_eq!(
+                life.act(&mut w, &mut a, SIDE, false, Some(Command::Use))
+                    .changed,
+                None
+            );
+            assert_eq!(at(&mut w, SITE), cake);
+            assert_eq!(a.vitals.food, 10);
+            assert_eq!(a.pack.items.belt[0], hand);
+        }
     }
 }
 

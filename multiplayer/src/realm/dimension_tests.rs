@@ -839,7 +839,7 @@ fn two_guests_cannot_both_eat_the_last_serving() -> Result<()> {
             .get_mut(&id)
             .unwrap()
             .player
-            .relocate([16.8, 119., z]);
+            .relocate([16.875, 119., z]);
         realm.explorers.get_mut(&id).unwrap().vitals.food = 10;
     }
     for remaining in [1, 0] {

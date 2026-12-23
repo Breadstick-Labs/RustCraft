@@ -73,6 +73,8 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
         }
         match block.launch_id() {
             92 if block.cake_candle().is_some() => return Some(Block::Cake),
+            // The first bite on six-serving readers also leaves x=3..15.
+            92 if block == Block::CakeSix => return Some(Block::CakeFive),
             4200..=4216 if block.is_waterlogged() => return Some(Block::chain(1, true)),
             4200..=4216 => {
                 return Some(if block.candle()?.1 {

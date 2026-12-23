@@ -84,6 +84,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
             + 52
             + 9
             + 19
+            + 1
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -282,6 +283,9 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
                     4289 => assert_eq!(shown, Block::Cauldron),
                     4290 => assert_eq!(shown, Block::Bookshelf),
                     _ => {}
+                }
+                if b == Block::CakeSix {
+                    assert_eq!(shown, Block::CakeFive);
                 }
                 if b.cake_candle().is_some() {
                     assert_eq!(shown, Block::Cake);

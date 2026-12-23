@@ -367,7 +367,7 @@ fn a_reloaded_furnace_releases_the_empty_bucket_while_the_fire_keeps_burning() {
 }
 
 #[test]
-fn players_share_six_servings_and_resume_at_the_same_slice() {
+fn players_share_seven_servings_and_resume_at_the_same_slice() {
     use rustcraft_voxel::{Block, shape};
     let mut w = World::new(64);
     let mut life = Life::default();
@@ -405,8 +405,7 @@ fn players_share_six_servings_and_resume_at_the_same_slice() {
         a.vitals.saturation = 0.;
         a.pack.items.belt[0] = Some(Stack::one(260));
     }
-    let mut width = 16;
-    for n in 0..6 {
+    for n in 0..7 {
         let block = w.get(16, 116, -1);
         assert_eq!(block.launch_id(), 92);
         assert_eq!(crate::placement::pick(block), Some(Stack::one(354)));
@@ -414,9 +413,11 @@ fn players_share_six_servings_and_resume_at_the_same_slice() {
         let collision = shape::at(block, [Block::Air; 4], true);
         assert_eq!(visible.parts(), collision.parts());
         let bounds = visible.parts()[0];
-        let next = bounds.max[0] - bounds.min[0];
-        assert!(next > 0 && next < width);
-        width = next;
+        let remaining = 7 - n as u8;
+        assert_eq!(block.cake_slices(), Some(remaining));
+        assert_eq!(bounds.min, [1 + 2 * n as u8, 0, 1]);
+        assert_eq!(bounds.max, [15, 8, 15]);
+        let width = bounds.max[0] - bounds.min[0];
         let eater = &mut players[n % 2];
         let food = eater.vitals.food;
         let saturation = eater.vitals.saturation;
@@ -441,7 +442,7 @@ fn players_share_six_servings_and_resume_at_the_same_slice() {
         );
     }
     assert_eq!(w.get(16, 116, -1), Block::Air);
-    assert!(players.iter().all(|a| a.vitals.food == 17));
+    assert_eq!(players.map(|a| a.vitals.food), [19, 17]);
     assert!(life.entities.is_empty());
 }
 

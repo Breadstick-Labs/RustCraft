@@ -918,7 +918,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         92 => {
             let slices = block.cake_slices().unwrap();
-            shape.add([13 - 2 * slices, 0, 1], [15, 8, 15]);
+            shape.add([15 - 2 * slices, 0, 1], [15, 8, 15]);
             if block.cake_candle().is_some() {
                 // A single centered candle. The wick and flame are visual only.
                 shape.add([7, 8, 7], [9, 14, 9]);

@@ -92,7 +92,15 @@ fn all_1_4_states_keep_their_indices_before_the_first_serving() {
         assert_eq!(Block::cake(n).state_id(), 300 + u16::from(n));
         assert_eq!(Block::cake(n).cake_slices(), Some(n));
     }
-    assert_eq!(Block::cake(6), Block::Cake);
+    assert_eq!(Block::cake(6), Block::CakeSix);
+    assert_eq!(Block::CakeSix.state_id(), 11_677);
+    assert_eq!(Block::cake(7), Block::Cake);
+    for n in 6..=7 {
+        let b = Block::cake(n);
+        assert_eq!(Block::from_state_id(b.state_id()), Some(b));
+        assert_eq!(b.cake_slices(), Some(n));
+        assert_eq!((b.launch_id(), b.variant()), (92, 0));
+    }
     assert_eq!(Block::cake(0), Block::Air);
 }
 

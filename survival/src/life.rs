@@ -2024,6 +2024,7 @@ impl Life {
             && aim.hit.is_some_and(|(p, _)| {
                 let b = at(w, p);
                 b.is_flower_pot()
+                    || b == Block::CakeSix
                     || b.cake_candle().is_some()
                     || b.is_copper_chain()
                     || b.launch_id() >= crate::placement::FIRST_EXTENDED_BLOCK

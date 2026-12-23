@@ -302,11 +302,13 @@ fn menus_hide_bag_and_world_except_on_the_correct_screen() -> Result<()> {
 #[test]
 fn only_reachable_gauges_and_cakes_report_a_reading() {
     let (mut layer, mut player) = scene();
-    player.feet = [0.8, 115.65, 0.5];
+    player.feet = [0.875, 115.65, 0.5];
     let see = |layer: &mut Layer, p: &Player| {
         sight::view(layer, p, std::iter::empty(), None)["crosshair"].clone()
     };
     for (b, field, value) in [
+        (Block::Cake, "slices", 7),
+        (Block::CakeSix, "slices", 6),
         (Block::cake(1), "slices", 1),
         (Block::tideglass(7), "signal", 7),
     ] {

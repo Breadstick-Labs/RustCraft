@@ -86,6 +86,28 @@ fn a_static_redstone_block_overrides_the_comparator_from_either_side() {
     }
 }
 #[test]
+fn a_comparator_reads_two_per_slice_from_plain_and_decorated_cakes() {
+    let (mut w, mut m) = (World::new(11), Machines::default());
+    put(&mut w, &mut m, P, Block::Comparator);
+    let mut now = 0;
+    let mut check = |cake, expected| {
+        put(&mut w, &mut m, [-1, 115, 0], cake);
+        tick(&mut w, &mut m, now, now + 3);
+        assert_eq!(m.signal(P), expected, "{cake:?}");
+        now += 4;
+    };
+    for id in 4200..=4216 {
+        for lit in [false, true] {
+            check(Block::candle_cake(id, lit).unwrap(), 14);
+            check(Block::CakeSix, 12);
+        }
+    }
+    for remaining in (0..=7).rev() {
+        check(Block::cake(remaining), 2 * remaining);
+    }
+}
+
+#[test]
 fn a_statue_reports_its_pose_across_finishes_and_water() {
     let (mut w, mut m) = (World::new(11), Machines::default());
     put(&mut w, &mut m, P, Block::Comparator);
@@ -253,7 +275,7 @@ fn existing_observer_remembers_a_same_tick_edit_and_comparator_reads_through_sto
     assert_eq!(m.signal(P), 15);
     put(&mut w, &mut m, P, Block::Comparator);
     put(&mut w, &mut m, [-1, 115, 0], Block::Stone);
-    put(&mut w, &mut m, [-2, 115, 0], Block::cake(6));
+    put(&mut w, &mut m, [-2, 115, 0], Block::Cake);
     tick(&mut w, &mut m, 8, 10);
     assert_eq!(m.signal(P), 14);
     put(&mut w, &mut m, [-1, 115, 0], Block::Glass);

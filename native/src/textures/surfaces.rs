@@ -58,7 +58,7 @@ pub(super) fn cake(face: u32, x: u32, y: u32) -> Rgb {
         return if crumb % 4 == 1 { [170, 97, 52] } else { crust };
     }
     if face == 1 {
-        for (cx, cy) in [(3, 4), (12, 4), (7, 8), (3, 11), (12, 11)] {
+        for (cx, cy) in [(3, 4), (13, 4), (7, 8), (3, 11), (12, 11)] {
             if x == cx + 1 && y == cy - 1 {
                 return [111, 149, 65];
             }
@@ -329,8 +329,10 @@ mod tests {
                 assert_eq!(socket, portal_frame(1, y, x));
             }
         }
-        for slices in 1..=6 {
-            let left = 13 - 2 * slices;
+        use rustcraft_voxel::{Block, shape};
+        for slices in 1..=7 {
+            let bounds = shape::at(Block::cake(slices), [Block::Air; 4], false).parts()[0];
+            let left = u32::from(bounds.min[0]);
             assert!((left..15).any(|x| cake(1, x, 4) == [211, 48, 60]));
         }
     }

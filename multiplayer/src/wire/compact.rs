@@ -119,17 +119,28 @@ mod tests {
         // A stale count cannot opt into the scene or inventory by toggling
         // only the terrain or transport bits.
         for native in [false, true] {
-            let other = if native {
+            let version = if native {
                 TRIAL_COMPACT_PROTOCOL
             } else {
                 TRIAL_PROTOCOL
-            } ^ (1 << 8);
-            let frames = FrameProtocol::new(other, native);
-            assert!(!frames.compact);
-            assert!(!crate::wire::supports_emeralds(frames.version));
-            assert!(!crate::wire::supports_blocks(frames.version));
-            assert_eq!(item_set(frames.version), ItemSet::Original);
-            assert_eq!(previous_protocol(other), None);
+            };
+            // Check the published Veins palette, the last state before
+            // CakeSix and one unknown future state on both transports.
+            let states = rustcraft_voxel::Block::ALL.len() as u32;
+            for count in [
+                11_658,
+                rustcraft_voxel::Block::CakeSix.state_id() as u32,
+                states + 1,
+            ] {
+                let other = (version & !(0xffff << 8)) | (count << 8);
+                let frames = FrameProtocol::new(other, native);
+                assert!(!frames.compact);
+                assert!(!crate::wire::supports_emeralds(frames.version));
+                assert!(!crate::wire::supports_blocks(frames.version));
+                assert!(!crate::wire::supports_trials(frames.version));
+                assert_eq!(item_set(frames.version), ItemSet::Original);
+                assert_eq!(previous_protocol(other), None);
+            }
         }
         let trials = FrameProtocol::new(TRIAL_COMPACT_PROTOCOL, true);
         assert!(trials.compact);

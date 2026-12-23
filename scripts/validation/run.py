@@ -671,7 +671,7 @@ def validate(cases):
     validate_health(cases)
     elixirs.validate(cases)
     registry = cases["registry"]["live"]
-    require("serving", cases["serving"].keys(), map(str, range(1, 7)))
+    require("serving", cases["serving"].keys(), map(str, range(1, 8)))
     require("plant", cases.get("plant", {}).keys(),
             (f"{world}/{item}" for world in ("surface", "nether", "end")
              for item in (59, 104, 105, 115, 295, 361, 362, 372)))

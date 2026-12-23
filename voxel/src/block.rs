@@ -3244,7 +3244,9 @@ with_boards! {{
         WarmRuinSand2East, WarmRuinSand2South, WarmRuinSand2West,
         WarmRuinSand3Up, WarmRuinSand3Down, WarmRuinSand3North,
         WarmRuinSand3East, WarmRuinSand3South, WarmRuinSand3West
-    ];
+    ],
+    // Keep the original one-to-five slice counts at their saved indices.
+    CakeSix = Cake => [];
 }
 
 impl Block {
@@ -3363,14 +3365,16 @@ impl Block {
         match slices {
             0 => Self::Air,
             1..=5 => Self::ALL[Self::CakeOne as usize + slices as usize - 1],
-            6 => Self::Cake,
+            6 => Self::CakeSix,
+            7 => Self::Cake,
             _ => panic!("invalid slice count"),
         }
     }
     pub const fn cake_slices(self) -> Option<u8> {
         match self {
-            Self::Cake => Some(6),
-            _ if self.cake_candle().is_some() => Some(6),
+            Self::Cake => Some(7),
+            _ if self.cake_candle().is_some() => Some(7),
+            Self::CakeSix => Some(6),
             Self::CakeOne | Self::CakeTwo | Self::CakeThree | Self::CakeFour | Self::CakeFive => {
                 Some((self as u16 - Self::CakeOne as u16 + 1) as u8)
             }
