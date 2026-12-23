@@ -4,6 +4,16 @@ use super::*;
 fn palette(kind: u16) -> [Rgb; 8] {
     // Dark to light, two trim colors and the buckle.
     match kind {
+        5 => [
+            [37, 29, 42],
+            [58, 47, 62],
+            NETHERITE,
+            [143, 126, 146],
+            [221, 199, 198],
+            [45, 33, 45],
+            [180, 151, 146],
+            [240, 164, 93],
+        ],
         0 => [
             [68, 31, 30],
             [112, 49, 31],
@@ -118,6 +128,26 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
         b"3222111111633336",
         b"2111111110111117",
     ];
+    // A raised chevron around the clasp, two ridges on the pauldrons
+    // and a central brow plate on the helmet.
+    const BLACKSTEEL: [&[u8; 16]; 16] = [
+        b"3333222221333322",
+        b"4332222221432221",
+        b"3321111121321110",
+        b"2332111231333221",
+        b"2233223321222221",
+        b"2223443221111110",
+        b"1212332121333221",
+        b"2132112311111110",
+        b"2321111231343322",
+        b"1111001110322221",
+        b"3333443321211110",
+        b"4322332221233221",
+        b"3221221221322211",
+        b"2211221121211110",
+        b"3332442331611116",
+        b"1111221110111117",
+    ];
     // The turtle shell is worn on its own. Entire swatch stays opaque
     // so a texture pack can replace any of the panels.
     const SCUTES: [&[u8; 16]; 16] = [
@@ -146,12 +176,14 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
                 image::Rgba([r, g, b, 255]);
         }
     }
-    for kind in 0..5 {
-        let tile = armor_tile(298 + 4 * kind).unwrap();
+    for (kind, id) in [298, 302, 306, 310, 314, 668].into_iter().enumerate() {
+        let kind = kind as u16;
+        let tile = armor_tile(id).unwrap();
         let ramp = palette(kind);
         let swatch = match kind {
             0 => &HIDE,
             1 => &LINKS,
+            5 => &BLACKSTEEL,
             _ => &PLATE,
         };
         for (y, row) in swatch.iter().enumerate() {
@@ -165,9 +197,9 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
 }
 
 pub(super) fn armor(c: &mut Sprite, id: u16) {
-    let kind = (id - 298) / 4;
+    let kind = if id >= 668 { 5 } else { (id - 298) / 4 };
     let ramp = palette(kind);
-    match (id - 298) % 4 {
+    match (id - if kind == 5 { 668 } else { 298 }) % 4 {
         0 => {
             c.stamp(
                 [2, 2],
@@ -246,6 +278,18 @@ pub(super) fn armor(c: &mut Sprite, id: u16) {
                 ],
                 &ramp,
             );
+        }
+    }
+    if kind == 5 {
+        match id {
+            668 => c.stamp(
+                [3, 7],
+                &[b"3321441233", b"21..32..12", b"1...21...1"],
+                &ramp,
+            ),
+            669 => c.stamp([5, 5], &[b"3....3", b".3..3.", b"..77..", b"..11.."], &ramp),
+            670 => c.stamp([3, 9], &[b"3432..3432", b"1221..1221"], &ramp),
+            _ => c.stamp([1, 11], &[b".34432..23443.", b"332221..122233"], &ramp),
         }
     }
     if kind <= 1 {
@@ -361,6 +405,40 @@ pub(super) fn bow(c: &mut Sprite) {
             [155, 137, 44],
             [144, 116, 73],
             [211, 199, 170],
+        ],
+    );
+}
+
+// A fired red tablet with a recessed blue-green inlay.
+pub(super) fn upgrade(c: &mut Sprite) {
+    c.stamp(
+        [2, 1],
+        &[
+            b"..43334433..",
+            b".4322222221.",
+            b"432221122211",
+            b"322217712121",
+            b"322178671221",
+            b"321786667121",
+            b"217766666511",
+            b"221115651121",
+            b"321215651221",
+            b"432215651211",
+            b"232211112211",
+            b".2223212110.",
+            b".1111111100.",
+            b"..00000000..",
+        ],
+        &[
+            [68, 26, 36],
+            [106, 38, 41],
+            [158, 57, 51],
+            [192, 81, 65],
+            [236, 134, 100],
+            [28, 120, 133],
+            [59, 203, 194],
+            [117, 237, 212],
+            [224, 255, 231],
         ],
     );
 }

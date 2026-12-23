@@ -372,6 +372,21 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
             }
         }
         4290 => 0,
+        4296..=4298 if axis == 1 => {
+            if positive && part.max[1] == 16 {
+                1
+            } else {
+                2
+            }
+        }
+        4299 => {
+            let axle = usize::from(block.workshop_pose().unwrap().1 % 2) * 2;
+            if part.max[axle] - part.min[axle] == 8 {
+                u32::from(axis != axle)
+            } else {
+                2
+            }
+        }
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),

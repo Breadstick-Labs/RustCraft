@@ -577,7 +577,9 @@ fn small_pair(block: Block) -> [Block; 2] {
 
 // Hang the specimen from its real support without replacing the floor.
 fn hanging_anchor(block: Block) -> Option<Block> {
-    if matches!(
+    if block.launch_id() == 4299 && block.workshop_pose().unwrap().0 == 2 {
+        Some(Block::Stone)
+    } else if matches!(
         block.bell_state(),
         Some((_, rustcraft_voxel::BellMount::Ceiling, _))
     ) {
@@ -697,6 +699,10 @@ impl Exhibit {
         }
         // Show the mounting plate or angled torch against the selected wall.
         let support_wall = match block.launch_id() {
+            4299 if block.workshop_pose().unwrap().0 == 1 => {
+                let turn = block.workshop_pose().unwrap().1;
+                Some([[0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]][usize::from(turn)])
+            }
             75 | 76 | 247 => block.support(),
             _ if block.banner().is_some_and(|b| b.wall) => block.support(),
             _ => None,
@@ -1020,7 +1026,11 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
     if matches!(stack.id, 4256 | rustcraft_survival::alchemy::SHELL) {
         armor[0] = stack.id;
     } else if wearable {
-        let slot = (stack.id - 298) % 4;
+        let slot = u16::from(
+            rustcraft_survival::equipment(stack.id)
+                .armor_slot()
+                .unwrap(),
+        );
         if controls.armor_set {
             armor = std::array::from_fn(|i| stack.id - slot + i as u16);
         } else {
@@ -1170,6 +1180,10 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         if b.launch_id() == 4290 {
             pitch = 0.62;
         }
+        if let Some((1, turn)) = b.workshop_pose() {
+            // View the axle from the exposed side of the wall.
+            yaw += std::f32::consts::PI - f32::from(turn) * std::f32::consts::FRAC_PI_2;
+        }
         if b.launch_id() == 247 {
             let [x, _, z] = b.support().unwrap();
             // Look from the front of the hook, independently of its wall.
@@ -1193,6 +1207,8 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         }
         if controls.underside {
             pitch = -0.98;
+        } else if b.workshop_pose().is_some_and(|(mount, _)| mount == 2) {
+            pitch = 0.08;
         } else if hanging_anchor(b).is_some() && b.is_garden() {
             pitch = 0.12;
             distance = 3.3;

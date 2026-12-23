@@ -1,9 +1,9 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, bulb, candles, crafts, currents, fixtures, frost, geodes, hearth, kilns,
-    meadow, ocean, orchard, pennants, powder, power, prism, purpur, sensors, staves, straw, sulfur,
-    village, volcanic,
+    RgbaImage, amber, bulb, candles, crafts, currents, fixtures, forge, frost, geodes, hearth,
+    kilns, meadow, ocean, orchard, pennants, powder, power, prism, purpur, sensors, staves, straw,
+    sulfur, village, volcanic,
 };
 
 const _: () = {
@@ -40,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(forge::TOP == kilns::TOP + kilns::HEIGHT);
+    assert!(forge::FIRST == kilns::FIRST + kilns::HEIGHT);
     assert!(kilns::TOP == crafts::TOP + crafts::HEIGHT);
     assert!(kilns::FIRST == crafts::FIRST + crafts::HEIGHT);
     assert!(crafts::TOP == village::TOP + village::HEIGHT);
@@ -54,9 +56,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = kilns::TOP + kilns::HEIGHT;
+pub(crate) const END: u32 = forge::TOP + forge::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 23] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 24] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -81,6 +83,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 23] {
         (village::TOP, village::sheet(pack)),
         (crafts::TOP, crafts::sheet(pack)),
         (kilns::TOP, kilns::sheet(pack)),
+        (forge::TOP, forge::sheet(pack)),
     ]
 }
 
@@ -109,6 +112,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| village::index(tile).map(|slot| (20, slot)))
         .or_else(|| crafts::index(tile).map(|slot| (21, slot)))
         .or_else(|| kilns::index(tile).map(|slot| (22, slot)))
+        .or_else(|| forge::index(tile).map(|slot| (23, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

@@ -18,6 +18,7 @@ mod devices;
 pub(crate) mod earth;
 pub(crate) mod finishes;
 pub(crate) mod flora;
+pub(crate) mod forge;
 pub(crate) mod frost;
 pub(crate) mod garden;
 pub(crate) mod geodes;

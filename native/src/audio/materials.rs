@@ -58,6 +58,7 @@ enum Surface {
     Shoot,
     Bark,
     Metal,
+    Anvil,
     Copper,
     Grate,
     Chain,
@@ -275,8 +276,9 @@ impl Surface {
             17 | 151..=154 => Self::Bark,
             155 | 156 => Self::Dirt,
             242 => Self::PackedMud,
-            // String and the clay pot (including its planted poses) use stone.
-            248 | 249 => Self::Stone,
+            4296..=4298 => Self::Anvil,
+            4300 => Self::Wood,
+            248 | 249 | 4299 => Self::Stone,
             157 if block.nylium() => Self::Nylium,
             157 => Self::Wart,
             158 if block.nether_vine() != 0 => Self::Tendril,
@@ -339,6 +341,7 @@ impl Surface {
             Self::Copper => (481., 0.48, 0.073, 0.38, 0.83),
             // Thin ribs sustain a higher and shorter ring than a solid plate.
             Self::Grate => (679., 0.38, 0.049, 0.44, 0.91),
+            Self::Anvil => (836., 0.68, 0.092, 0.29, 0.46),
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
             Self::Chain => (834., 0.43, 0.067, 0.41, 0.64),
             Self::Lantern => (742., 0.51, 0.063, 0.38, 0.53),
@@ -390,6 +393,8 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Bramble, Impact::Place | Impact::Break) => 0.8,
             (Surface::Crop, Impact::Place) => 0.45,
             (Surface::Crop, Impact::Break) => 0.9,
+            (Surface::Anvil, Impact::Step) => 0.3,
+            (Surface::Anvil, _) => 0.65,
             (Surface::Bone, Impact::Place | Impact::Break) => 0.9,
             (Surface::Netherite, Impact::Place | Impact::Break) => 0.95,
             (Surface::PackedMud, _) => 0.3,
@@ -409,7 +414,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287)
+    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -685,6 +690,11 @@ mod tests {
             (Block::DeepslateCopperOre, Deepslate),
             (Block::CopperBlock, Copper),
             (Block::WaxedWeatheredCopper, Copper),
+            (Block::Anvil, Anvil),
+            (Block::ChippedAnvilWest, Anvil),
+            (Block::DamagedAnvilSouth, Anvil),
+            (Block::GrindstoneCeilingEast, Stone),
+            (Block::SmithingTable, Wood),
             (Block::Hopper, Metal),
             (Block::DisabledHopperEast, Metal),
             (Block::ActivatorRail, Metal),
@@ -1053,6 +1063,23 @@ mod tests {
     }
 
     #[test]
+    fn forge_contacts_keep_their_material_across_poses() {
+        for hit in [Impact::Step, Impact::Tap, Impact::Place, Impact::Break] {
+            let strike = |b| render(hit, b, 1., 5);
+            let ringing = strike(Block::Anvil);
+            assert_ne!(ringing, strike(Block::IronBlock));
+            assert_eq!(strike(Block::SmithingTable), strike(Block::Planks));
+            for &block in Block::ALL {
+                match block.launch_id() {
+                    4296..=4298 => assert_eq!(strike(block), ringing),
+                    4299 => assert_eq!(strike(block), strike(Block::FlowerPot)),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[test]
     fn contacts_are_immediate_varied_and_quieter_before_fracture() {
         use Block::*;
         use Impact::*;
@@ -1081,6 +1108,7 @@ mod tests {
             Planks,
             Log,
             IronBlock,
+            Anvil,
             IronChain,
             OakHangingSign,
             Glass,

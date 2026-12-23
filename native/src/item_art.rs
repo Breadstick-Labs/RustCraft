@@ -70,6 +70,7 @@ pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
 // The launch items and beds end at 141. The dyes start at 160.
 pub(crate) fn armor_tile(id: u16) -> Option<u32> {
     match id {
+        668..=671 => Some(984),
         298..=317 => Some(150 + u32::from((id - 298) / 4)),
         rustcraft_survival::alchemy::SHELL => Some(526),
         _ => None,
@@ -844,14 +845,19 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         }
         rails => rails,
     };
-    // The slot painter has no depth buffer. Finish with the two nearest
-    // walls so the far rim cannot cut through the sides of the bowl.
-    let basin;
-    let parts = if matches!(s.id, 118 | 4289)
+    // The slot painter has no depth buffer. Draw the near parts last.
+    let ordered;
+    let parts = if s.id == 4299
+        && let [post, cap, near, end, wheel] = parts
+    {
+        // The near axle cover overlaps the wheel in the slot projection.
+        ordered = [*post, *cap, *wheel, *near, *end];
+        &ordered[..]
+    } else if matches!(s.id, 118 | 4289)
         && let [base, west, east, north, south] = parts
     {
-        basin = [*base, *west, *north, *south, *east];
-        &basin[..]
+        ordered = [*base, *west, *north, *south, *east];
+        &ordered[..]
     } else {
         parts
     };

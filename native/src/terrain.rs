@@ -161,6 +161,14 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         }
         return if axis == arrow_axis { 1 } else { 2 };
     }
+    if block == Block::SmithingTable {
+        return match axis {
+            0 => 0, // Hanging hammers face east and west.
+            1 if positive => 1,
+            1 => 3,
+            _ => 2,
+        };
+    }
     if block.is_straw_bed() {
         // The three inventory faces show the side, top and cut end.
         // Reserve the fourth selector for the underside in the world.
@@ -323,6 +331,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     }
     if matches!(block.launch_id(), 4294 | 4295) {
         return pack_tile(crate::textures::kilns::selector(block, face));
+    }
+    if matches!(block.launch_id(), 4296..=4300) {
+        return pack_tile(crate::textures::forge::selector(block, face));
     }
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
@@ -521,6 +532,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     match block.launch_id() {
         0 => return 0,
+        4296..=4300 => return crate::textures::forge::source(block.launch_id(), face),
         149 => return [126, 3, 15][face as usize],
         210 => return crate::textures::hopper::source(face.min(2)),
         // Preserve the pack's iron grain, but give the narrow links a
@@ -1079,7 +1091,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 34
+            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 34
                 | 50
                 | 52
                 | 54 | 239..=241

@@ -86,6 +86,11 @@ impl Tiles {
                     ("Frame", faces(Block::Planks)),
                     ("Pillow", faces(Block::Wool)),
                 ])
+            } else if block == Some(Block::SmithingTable) {
+                BTreeMap::from([(
+                    "Underside",
+                    [terrain::source_tile(Block::SmithingTable, 3); 3],
+                )])
             } else if block.is_some_and(|b| b.launch_id() == 247) {
                 BTreeMap::from([("Eye", faces(Block::IronBlock))])
             } else if block == Some(Block::LavaCauldron) {
@@ -111,7 +116,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4295)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4300)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -151,6 +156,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4148..=4152) => "textures::purpur",
                     b if matches!(b.launch_id(), 4154..=4162 | 4171 | 4172) => "textures::frost",
                     b if b.launch_id() == 117 => "terrain::brewing",
+                    b if matches!(b.launch_id(), 4296..=4300) => "textures::forge",
                     b if b.launch_id() == 210 => "textures::hopper",
                     b if b.coral().is_some() => "textures::reef",
                     b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
@@ -190,6 +196,9 @@ impl Tiles {
                 50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
                 221 | 4177 => Some(["Shaft", "Tip", "Rim"]),
                 117 => Some(["Side", "Arms", "Stone"]),
+                4296..=4298 => Some(["Body", "Face", "Base"]),
+                4299 => Some(["Wheel", "Rim", "Frame"]),
+                4300 => Some(["Hammers", "Top", "Cabinet"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
                 236 | 237 => Some(["Entrance", "Lid", "Side"]),
                 4284 => Some(["Mode", "Deck", "Signal"]),
@@ -289,7 +298,7 @@ impl Entry {
     }
 
     pub(super) fn has_set(&self) -> bool {
-        (298..=317).contains(&self.stack.id)
+        matches!(self.stack.id, 298..=317 | 668..=671)
     }
 
     // Preserve the damage used by existing review sheets. The last
@@ -358,6 +367,7 @@ impl State {
         }
         if (self.block.glaze_turn().is_some()
             || self.block.is_aquatic_plant()
+            || self.block.workshop_pose().is_some()
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
             || self.block.is_wall()
@@ -628,15 +638,21 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 search.push_str(&items[i].search);
                 i
             });
+            if let Some((mount, _)) = block.workshop_pose().filter(|_| block.launch_id() == 4299) {
+                let label = ["Floor", "Wall", "Ceiling"][usize::from(mount)];
+                caption.push_str(&format!(" · {label}"));
+                search.push_str(&format!(" {label}").to_lowercase());
+            }
             let turn = block
                 .glaze_turn()
                 .map(usize::from)
                 .or_else(|| block.is_campfire().then(|| block.campfire_turn()))
                 .or_else(|| block.loom_turn().map(usize::from))
+                .or_else(|| block.workshop_pose().map(|(_, turn)| usize::from(turn)))
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
-                if block.is_campfire() {
+                if block.is_campfire() || block.launch_id() == 4299 {
                     caption.push(' ');
                     caption.push_str(&side[..1]);
                 } else {
@@ -985,7 +1001,10 @@ pub(super) fn items() -> Vec<Entry> {
             });
             let key = format!("{id}:{meta}");
             let name = labels::name(Some(stack));
-            let compact = formula_name(stack);
+            let compact = match id {
+                662 => Some("Netherite Upgrade Template".to_owned()),
+                _ => formula_name(stack),
+            };
             let mut search = format!(
                 "{name} {} {} {}",
                 compact.as_deref().unwrap_or_default(),
@@ -1229,7 +1248,8 @@ mod tests {
         assert_eq!(find("sprite:22"), ["278:0"]);
         assert_eq!(find("sprite:151"), ["302:0", "303:0", "304:0", "305:0"]);
         let materials: BTreeSet<_> = entries.iter().filter_map(|e| e.tiles.worn).collect();
-        assert_eq!(materials.len(), 6);
+        assert_eq!(materials.len(), 7);
+        assert_eq!(find("sprite:984"), ["668:0", "669:0", "670:0", "671:0"]);
         assert_eq!(find("sprite:526"), ["588:0"]);
         assert!(
             entries
@@ -1444,6 +1464,28 @@ mod tests {
             assert_eq!(row.matches("ready", &entries), level == 5);
         }
         assert_eq!(captions.len(), 48);
+    }
+
+    #[test]
+    fn forge_mounts_and_wear_grades_keep_their_stack_in_the_pose_list() {
+        let entries = items();
+        let mut seen = BTreeSet::new();
+        for row in states(&entries) {
+            let block = row.block;
+            let Some((mount, turn)) = block.workshop_pose() else {
+                continue;
+            };
+            let entry = &entries[row.item.unwrap()];
+            assert_eq!(entry.stack, Stack::one(block.launch_id()));
+            assert_eq!(row.list_name(&entries), &entry.name);
+            let side = ["north", "east", "south", "west"][usize::from(turn)];
+            assert!(row.matches(side, &entries));
+            if block.launch_id() == 4299 {
+                assert!(row.matches(["floor", "wall", "ceiling"][usize::from(mount)], &entries));
+            }
+            assert!(seen.insert((entry.stack.id, row.caption)));
+        }
+        assert_eq!(seen.len(), 24);
     }
 
     #[test]
@@ -1880,6 +1922,16 @@ mod tests {
                     })
                 );
                 assert_eq!(tiles.roles, Some(["Entrance", "Lid", "Side"]));
+            } else if matches!(block.launch_id(), 4296..=4300) {
+                assert_eq!(tiles.procedural, Some("textures::forge"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some(match block.launch_id() {
+                        4299 => [3, 4, 15],
+                        4300 => [15, 127, 15],
+                        _ => [126, 127, 128],
+                    })
+                );
             } else if block.launch_id() == 210 {
                 assert_eq!(tiles.procedural, Some("textures::hopper"));
                 assert_eq!(tiles.terrain, Some([126, 127, 128]));

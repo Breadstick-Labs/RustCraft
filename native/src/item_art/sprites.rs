@@ -25,6 +25,8 @@ mod prism;
 mod resources;
 mod scrap;
 
+const NETHERITE: Rgb = [88, 78, 94];
+
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
         351 => 160 + (s.meta as u32 & 15),
@@ -57,6 +59,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         4281 => 966,
         4282 => 967,
         653..=655 => 956 + u32::from(s.id - 653),
+        662..=671 => 974 + u32::from(s.id - 662),
         656 => 941,
         657..=661 => 968 + u32::from(s.id - 657),
         644..=646 => 942 + u32::from(s.id - 644),
@@ -263,16 +266,17 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
     let material = match id {
         268..=271 | 290 => WOOD,
         272..=275 | 291 => [138, 148, 143],
+        663..=667 => NETHERITE,
         276..=279 | 293 => DIAMOND,
         283..=286 | 294 => GOLD,
         _ => STEEL,
     };
     let shape = match id {
-        256 | 269 | 273 | 277 | 284 => Shovel,
-        257 | 270 | 274 | 278 | 285 => Pick,
-        258 | 271 | 275 | 279 | 286 => Axe,
-        267 | 268 | 272 | 276 | 283 => Sword,
-        290..=294 => Hoe,
+        256 | 269 | 273 | 277 | 284 | 665 => Shovel,
+        257 | 270 | 274 | 278 | 285 | 664 => Pick,
+        258 | 271 | 275 | 279 | 286 | 666 => Axe,
+        267 | 268 | 272 | 276 | 283 | 663 => Sword,
+        290..=294 | 667 => Hoe,
         _ => return None,
     };
     Some((shape, material))
@@ -287,6 +291,7 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
     );
     // Cool reflected edges on metal and gems, a broad matte highlight on stone.
     let [deep, low, lit, bright] = match rgb {
+        NETHERITE => [[38, 31, 43], [60, 49, 67], [150, 132, 150], [233, 208, 198]],
         WOOD => [[81, 42, 30], [111, 63, 34], [192, 134, 74], [233, 184, 112]],
         STEEL => [
             [66, 77, 96],
@@ -425,6 +430,14 @@ fn draw(c: &mut Sprite, s: Stack) {
     let id = s.id;
     if let Some((t, col)) = tool(id) {
         draw_tool(c, t, col);
+        if col == NETHERITE {
+            // Leather grip with a pair of bright ferrules.
+            c.stamp(
+                [1, 11],
+                &[b"..32", b".10.", b"21..", b"0..."],
+                &[[49, 34, 44], [127, 70, 56], [206, 142, 91], [231, 203, 164]],
+            );
+        }
         return;
     }
     match id {
@@ -477,7 +490,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         295 | 361 | 362 => harvest::seeds(c, id),
         296 => harvest::wheat(c),
         297 => food::bread(c),
-        298..=317 => gear::armor(c, id),
+        662 => gear::upgrade(c),
+        298..=317 | 668..=671 => gear::armor(c, id),
         318 => materials::flint(c),
         319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
