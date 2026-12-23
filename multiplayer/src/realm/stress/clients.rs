@@ -125,6 +125,21 @@ struct Observer {
     recording: Option<Recording>,
 }
 
+fn verify_terrain(actual: &World, expected: &World) {
+    assert_eq!(actual.seed(), expected.seed());
+    assert_eq!(actual.generator(), expected.generator());
+    assert_eq!(
+        actual.edited_positions().count(),
+        expected.edited_positions().count()
+    );
+    for pos in expected.edited_positions() {
+        assert!(
+            actual.column_edits(pos).eq(expected.column_edits(pos)),
+            "diverged at {pos:?}"
+        );
+    }
+}
+
 impl Observer {
     async fn run(
         mut client: Connection,
@@ -220,18 +235,7 @@ impl Observer {
     }
 
     fn verify(&self, expected: &World, scenario: Scenario) {
-        assert_eq!(self.world.seed(), expected.seed());
-        assert_eq!(self.world.generator(), expected.generator());
-        assert_eq!(
-            self.world.edited_positions().count(),
-            expected.edited_positions().count()
-        );
-        for pos in expected.edited_positions() {
-            assert!(
-                self.world.column_edits(pos).eq(expected.column_edits(pos)),
-                "diverged at {pos:?}"
-            );
-        }
+        verify_terrain(&self.world, expected);
         if matches!(scenario, Scenario::Spawners | Scenario::Mixed) {
             assert!(self.moving_mob && self.peak_entities == 512);
         }
@@ -382,10 +386,12 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         frames: Vec::new(),
     });
     let start = host.with_realm(|realm| realm.install(prepared)).await;
-    let observers = play(clients, start, ticks, recording).await?;
+    let mut observers = play(clients, start, ticks, recording).await?;
+    assert_eq!(host.player_names().await.len(), count);
+    // Prevent another step between taking the last snapshot and saving.
+    host.console("stop").await?;
     let mut trial = host.with_realm(|r| r.trial.take().unwrap()).await;
     assert_eq!(trial.samples.len(), ticks as usize);
-    assert_eq!(host.player_names().await.len(), count);
     host.shutdown().await?;
     let mut reopened = Realm::open(&folder, "ignored", None)?;
     assert_eq!(reopened.offline.len(), count);
@@ -408,8 +414,18 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         "checkpoint_bytes":std::fs::metadata(folder.join("level.rcnet"))?.len(),
     });
     trial.build.verify(&mut layer.world);
+    // Natural changes can continue after the first observer has drained.
+    // Check the final save separately, then every recipient at its exact tick.
+    assert_eq!(trial.drain.last_key_value().unwrap().0, &reopened.tick);
+    verify_terrain(&layer.world, &trial.terrain_at(reopened.tick)?);
+    observers.sort_unstable_by_key(|o| o.drain);
+    for group in observers.chunk_by(|a, b| a.drain == b.drain) {
+        let world = trial.terrain_at(start + ticks + group[0].drain)?;
+        for observer in group {
+            observer.verify(&world, scenario);
+        }
+    }
     for observer in observers {
-        observer.verify(&layer.world, scenario);
         if let (Some(folder), Some(trace)) = (&traces, observer.recording) {
             let path = Path::new(folder).join(format!("{scenario:?}.json"));
             let mut out = std::io::BufWriter::new(std::fs::File::create_new(path)?);

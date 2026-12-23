@@ -144,6 +144,45 @@ pub(super) struct Trial {
     samples: Vec<Duration>,
     first: Option<Instant>,
     wall: Duration,
+    // Recipients can finish on different ticks. Hold only copy-on-write
+    // terrain snapshots during drain, outside the timed simulation.
+    drain: std::collections::BTreeMap<u64, rustcraft_voxel::Snapshot>,
+}
+
+impl Trial {
+    fn terrain_at(&self, tick: u64) -> Result<World> {
+        let mut bytes = Vec::new();
+        self.drain
+            .get(&tick)
+            .context("missing drain tick")?
+            .write_to(&mut bytes)?;
+        Ok(World::from_bytes(&bytes)?)
+    }
+}
+
+#[test]
+fn draining_clients_compare_with_their_own_last_tick() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = open_trial(dir.path())?;
+    realm.join([1; 32], "Builder".into(), 1)?;
+    realm.step();
+    let start = realm.install(Build::prepare(Scenario::Control, 1, 1));
+    for block in [Block::Air, Block::Glass, Block::Stone] {
+        realm.step();
+        realm
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .set(4, 119, 4, block);
+        realm.record_tick(Instant::now());
+    }
+    let trial = realm.trial.unwrap();
+    assert_eq!(trial.samples.len(), 1);
+    assert!(trial.terrain_at(start + 1).is_err());
+    assert_eq!(trial.terrain_at(start + 2)?.get(4, 119, 4), Block::Glass);
+    assert_eq!(trial.terrain_at(start + 3)?.get(4, 119, 4), Block::Stone);
+    Ok(())
 }
 
 impl Realm {
@@ -173,6 +212,7 @@ impl Realm {
             samples: vec![],
             first: None,
             wall: Duration::ZERO,
+            drain: Default::default(),
         });
         self.tick
     }
@@ -185,6 +225,11 @@ impl Realm {
             t.build.observe(
                 self.layers.get_mut(&Dimension::Overworld).unwrap(),
                 t.samples.len(),
+            );
+        } else {
+            t.drain.insert(
+                self.tick,
+                self.layers[&Dimension::Overworld].world.snapshot(),
             );
         }
     }
