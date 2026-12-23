@@ -44,7 +44,7 @@ impl Brain {
                     || dist(me.at, p.feet) <= (range * p.visibility).max(2.).powi(2))
         });
         if me.kind == Zombie
-            && let Some(villager) = s.visible_mob(w, 14., |m| m.kind == Villager)
+            && let Some(villager) = s.visible_kind(w, 14., Villager)
             && player.is_none_or(|p| dist(me.at, villager.at) < dist(me.at, p.feet))
         {
             return herd::chase(villager, 0.078);

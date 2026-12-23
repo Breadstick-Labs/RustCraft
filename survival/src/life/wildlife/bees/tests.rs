@@ -597,6 +597,7 @@ fn apiary_pollination_needs_nectar_home_and_reach_and_caps_at_ten() {
         lead: None,
         me,
         others: &[],
+        groups: &[],
         moved_pets: &[],
         players: &[],
         now: 0,
