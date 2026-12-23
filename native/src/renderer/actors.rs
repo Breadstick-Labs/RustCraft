@@ -618,6 +618,11 @@ impl Actors {
                 0,
                 bytemuck::cast_slice(&self.rides.pivots),
             );
+            queue.write_buffer(
+                &bindings.pivots,
+                std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
+                bytemuck::cast_slice(&self.rides.grades),
+            );
         }
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
@@ -767,7 +772,7 @@ impl Actors {
                 let angle =
                     gait.gaze
                         .update(ride, index, peer.yaw, if self.network { blend } else { 1. });
-                head = Some((ranges, angle));
+                head = Some((ranges, angle, ride));
             } else if let Some(view) = horse {
                 gait.look = Default::default();
                 avatars::rider::append(
@@ -831,14 +836,22 @@ impl Actors {
                     .to_array()
             };
             interpolate(&mut vertices[start..], &mut self.offsets, offset);
-            if let Some((ranges, angle)) = head {
+            if let Some((ranges, angle, ride)) = head {
                 // Each moving peer owns exactly one offset, allocated
                 // before the entity offsets. The head uses its own pivot.
                 let index = self.offsets.len();
                 debug_assert!(index <= MAX_PEERS + 1);
                 self.rides.heads.resize(index, [0.; 4]);
                 self.rides.heads[index - 1] = glam::Vec3::from(peer.feet).extend(angle).to_array();
-                for range in ranges {
+                self.rides.heads[index - 1][1] = ride.rail.pitch;
+                if self.rides.grades[ride.slot][1] != 0. {
+                    for range in ranges.upper {
+                        for v in &mut vertices[range] {
+                            v.set_motion((MAX_OFFSETS + MAX_PEERS + 1 + index) as u32);
+                        }
+                    }
+                }
+                for range in ranges.head {
                     for v in &mut vertices[range] {
                         v.set_motion((MAX_OFFSETS + index) as u32);
                     }
@@ -1205,7 +1218,7 @@ impl Actors {
         if let Some((ride, index)) = self.rides.seat(entity.at) {
             instance.sit(
                 ride.slot,
-                ride.translation,
+                ride.visual_translation(),
                 ride.rail,
                 ride.view,
                 index,

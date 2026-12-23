@@ -24,8 +24,9 @@ struct View {
 // MAX_OFFSETS in actors.rs includes 512 entities, 32 peers and the viewer.
 @group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 545>;
 @group(0) @binding(5) var coats: texture_2d<f32>;
-// Slots 0..511 hold hull pivots, 512..544 seated necks.
-@group(0) @binding(6) var<uniform> pivots: array<vec4<f32>, 545>;
+// Slots 0..511 hold hull pivots, 512..544 seated necks. Pack two
+// [yaw, pitch delta] pairs into each of the 256 remaining entries.
+@group(0) @binding(6) var<uniform> pivots: array<vec4<f32>, 801>;
 
 // Hull, cargo, passengers and held gear rotate around the same origin.
 // Interpolate the short arc before translating the pivot toward its start.
@@ -35,6 +36,40 @@ fn ride_turn(pos: vec3<f32>, slot: u32) -> vec3<f32> {
     let p = pos.xz - pivot.xz;
     let xz = pivot.xz + mat2x2f(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;
     return vec3(xz.x, pos.y, xz.y);
+}
+
+// The current CPU pose is already on the track. Rotate back toward the
+// preceding slope before applying yaw. Rigid parts share the axle frame.
+// A seated player's upper body counter-leans over the hip as in rider.rs.
+fn grade(pos: vec3f, slot: u32, peer: u32, part: u32) -> vec3f {
+    let pair = pivots[545u + slot / 2u];
+    let rail = select(pair.xy, pair.zw, (slot & 1u) != 0u);
+    var delta = rail.y * (1. - camera.range_data.y);
+    if delta == 0. { return pos; }
+    let forward = vec3f(sin(rail.x), 0., cos(rail.x));
+    let up = vec3f(0., 1., 0.);
+    var p = pos - pivots[slot].xyz;
+    var shift = vec3f(0.);
+    if part != 0u {
+        let pitch = pivots[peer].y;
+        let prior = pitch + delta;
+        let hip = 0.34 * (up * cos(pitch) - forward * sin(pitch));
+        let before = 0.34 * (up * cos(prior) - forward * sin(prior));
+        let lean = -asin(0.34 * sin(pitch) / 0.675);
+        let old = -asin(0.34 * sin(prior) / 0.675);
+        if part == 1u {
+            // The gaze stays level and the neck stays centered.
+            return pos + up * (before.y - hip.y + 0.675 * (cos(old) - cos(lean)));
+        }
+        p -= hip;
+        shift = before - hip;
+        delta = old - lean;
+    }
+    let local = vec2f(dot(p, forward), p.y);
+    let c = cos(delta);
+    let s = sin(delta);
+    let step = mat2x2f(c, s, -s, c) * local - local;
+    return pos + shift + forward * step.x + up * step.y;
 }
 
 // Vertex packing in terrain.rs. Bits 9..16 hold light unless the motion
@@ -427,7 +462,8 @@ fn creature_surface(
     );
     var world = select(rotated, local, attached) + center;
     if seated && camera.range_data.y < 1. {
-        world = ride_turn(rotated + at, u32(stride)) + (center - at);
+        let cart = u32(stride);
+        world = ride_turn(grade(rotated + at, cart, 0u, 0u), cart) + (center - at);
     }
     var out = surface(vertex, world, color, 0u);
     out.light = lighting & 511u;
@@ -727,9 +763,14 @@ fn actor_surface(
     // Indices start at one. A solid-color vertex may have all bits set.
     let code = (tile >> 20u) & 1023u;
     var index = select(code, ((code & 3u) << 8u) | ((tile >> 9u) & 255u), (tile & BRIGHT) == BRIGHT);
+    var part = 0u;
     if index > 545u && index <= 578u {
         index -= 545u;
+        part = 1u;
         at = ride_turn(at, 512u + index - 1u);
+    } else if index > 578u && index <= 611u {
+        index -= 578u;
+        part = 2u;
     }
     if index > 0u && index <= 545u {
         let offset = offsets[index - 1u];
@@ -741,7 +782,8 @@ fn actor_surface(
             return hidden;
         }
         if abs(offset.w) >= 2. {
-            at = ride_turn(at, u32(abs(offset.w) - 2.));
+            let slot = u32(abs(offset.w) - 2.);
+            at = ride_turn(grade(at, slot, 512u + index - 1u, part), slot);
         } else {
             at += camera.player_offset.xyz * offset.w;
         }

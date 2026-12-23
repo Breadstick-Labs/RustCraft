@@ -85,7 +85,8 @@ fn limbs(
     lean: Quat,
     legs: [Vec3; 3],
     grips: [Vec3; 2],
-) {
+) -> [std::ops::Range<usize>; 2] {
+    let mut arms = [0..0, 0..0];
     let [hip, knee, sole] = legs;
     for (side, grip) in [-1., 1.].into_iter().zip(grips) {
         let reflect = |v: Vec3| v * Vec3::new(side, 1., 1.);
@@ -107,6 +108,7 @@ fn limbs(
         armor(out, peer.armor[2], knee, ankle, worn::Finish::Leg);
         armor(out, peer.armor[3], ankle, sole, worn::Finish::Boot);
         if free_hand(peer, side) {
+            let start = out.len();
             let shoulder = waist + lean * Vec3::new(10.8 * side, 19.8, 0.);
             let elbow = elbow(shoulder, hand);
             let (origin, overlay) = if right {
@@ -121,8 +123,10 @@ fn limbs(
             };
             arm.skin(out, layer);
             armor(out, peer.armor[1], shoulder, elbow, worn::Finish::Sleeve);
+            arms[usize::from(right)] = start..out.len();
         }
     }
+    arms
 }
 
 // Rider coordinates: +X right, -Z forward. Keep both limb sections at
@@ -143,6 +147,12 @@ fn folded(kind: rustcraft_voxel::vehicles::VehicleKind, index: usize) -> [Vec3; 
     [hip, knee, foot]
 }
 
+#[derive(Default)]
+pub(crate) struct Seated {
+    pub head: [std::ops::Range<usize>; 2],
+    pub upper: [std::ops::Range<usize>; 3],
+}
+
 pub(crate) fn craft(
     out: &mut Vec<Vertex>,
     peer: &Peer,
@@ -151,7 +161,7 @@ pub(crate) fn craft(
     index: usize,
     stroke: [f32; 2],
     rail: crate::machine_art::TrackPose,
-) -> [std::ops::Range<usize>; 2] {
+) -> Seated {
     let Some(feet) = view.seat(index) else {
         return Default::default();
     };
@@ -182,34 +192,40 @@ pub(crate) fn craft(
     };
     let start = out.len();
     let head = append_explorer(out, &local, layer, 0., 0., true, None);
-    for (i, v) in out.iter_mut().enumerate().skip(start) {
-        let p = Vec3::from(v.pos) * 32. - neck;
-        v.pos = if head.iter().any(|range| range.contains(&i)) {
-            p + (lean * neck - neck)
-        } else {
-            lean * p
-        }
-        .to_array();
-    }
     let grip = if index == 0 && view.kind.boat() {
         stroke.map(crate::machine_art::oar_grip)
     } else {
         [Vec3::new(0.29, 0.225, -0.235); 2]
     };
-    limbs(
+    let torso = start..out.len();
+    let [left, right] = limbs(
         out,
         peer,
         layer,
         Vec3::ZERO,
-        lean,
-        folded(view.kind, index).map(|p| deck * p),
-        grip.map(|hand| lean * hand * 32.),
+        Quat::IDENTITY,
+        folded(view.kind, index),
+        grip.map(|hand| hand * 32.),
     );
     let rotation = Quat::from_rotation_y(turn);
-    for v in &mut out[start..] {
-        v.pos = (anchor + rotation * Vec3::from(v.pos) / 32.).to_array();
+    let upper = [torso, left, right];
+    for (i, v) in out.iter_mut().enumerate().skip(start) {
+        let mut p = Vec3::from(v.pos);
+        if upper[0].contains(&i) {
+            p = p * 32. - neck;
+        }
+        if rail.pitch != 0. {
+            p = if head.iter().any(|r| r.contains(&i)) {
+                p + (lean * neck - neck)
+            } else if upper.iter().any(|r| r.contains(&i)) {
+                lean * p
+            } else {
+                deck * p
+            };
+        }
+        v.pos = (anchor + rotation * p / 32.).to_array();
     }
-    head
+    Seated { head, upper }
 }
 
 pub(crate) fn append(
@@ -389,16 +405,28 @@ fn cart_grade_keeps_the_neck_over_the_seat_and_both_boots_above_the_floor() {
     let mut flat = Vec::new();
     craft(&mut flat, &peer, 0, view, 0, [0.; 2], Default::default());
     let turn = Quat::from_rotation_y(view.yaw);
-    for pitch in [-0.7854, 0.7854] {
+    use std::f32::consts::FRAC_PI_4;
+    for pitch in [-FRAC_PI_4, FRAC_PI_4] {
         let pose = crate::machine_art::TrackPose { pitch, lift: 0. };
         let mut mesh = Vec::new();
         let ranges = craft(&mut mesh, &peer, 0, view, 0, [0.; 2], pose);
-        for i in ranges.into_iter().flatten() {
-            let delta = Vec3::from(mesh[i].pos) - Vec3::from(flat[i].pos);
-            assert!(delta.x.hypot(delta.z) < 1e-5);
-        }
         let waist = pose.seat(view.yaw, view.kind.seat_hip(0));
         let deck = Quat::from_rotation_x(pitch);
+        // Walk the shader's slope correction back to level track. Every
+        // vertex, including the cuffs and helmet, must meet the prior pose.
+        let center = Vec3::from(view.at);
+        let lean = -(0.34 * pitch.sin() / 0.675).asin();
+        for (i, (v, initial)) in mesh.iter().zip(&flat).enumerate() {
+            let p = Vec3::from(v.pos) - center;
+            let prior = if ranges.head.iter().any(|r| r.contains(&i)) {
+                p + Vec3::Y * (0.34 - waist.y + 0.675 * (1. - lean.cos()))
+            } else if ranges.upper.iter().any(|r| r.contains(&i)) {
+                Vec3::Y * 0.34 + turn * Quat::from_rotation_x(lean) * turn.conjugate() * (p - waist)
+            } else {
+                turn * deck * turn.conjugate() * p
+            };
+            assert!((center + prior).abs_diff_eq(initial.pos.into(), 1e-5));
+        }
         for sign in [-1., 1.] {
             let boot = folded(view.kind, 0)[2] * Vec3::new(sign, 1., 1.) / 32.;
             let p = waist + turn * Quat::from_rotation_y(std::f32::consts::PI) * deck * boot;

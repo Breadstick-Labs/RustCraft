@@ -13,6 +13,7 @@ pub(super) struct Rides {
     seats: Vec<([f32; 3], u64, usize)>,
     pub pivots: Vec<[f32; 4]>,
     pub heads: Vec<[f32; 4]>,
+    pub grades: Vec<[f32; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -24,6 +25,7 @@ pub(super) struct Ride {
     turn: f32,
     pub stroke: Rowing,
     pub rail: TrackPose,
+    incline: TrackPose,
     pub occupied: bool,
     continuous: bool,
 }
@@ -38,6 +40,7 @@ impl Ride {
             turn: 0.,
             stroke: Rowing::default(),
             rail: TrackPose::default(),
+            incline: TrackPose::default(),
             occupied,
             continuous: false,
         }
@@ -88,12 +91,29 @@ impl Ride {
         }
     }
 
+    fn align(&mut self, pose: TrackPose, prior: Option<&Self>, blend: f32) {
+        self.rail = pose;
+        if self.continuous
+            && let Some(old) = prior
+        {
+            self.incline = TrackPose {
+                pitch: old.rail.pitch + old.incline.pitch * (1. - blend) - pose.pitch,
+                lift: old.rail.lift + old.incline.lift * (1. - blend) - pose.lift,
+            };
+        }
+    }
+
+    // Keep axle lift out of the authoritative eye and picking rays.
+    pub fn visual_translation(self) -> Vec3 {
+        self.translation + Vec3::Y * self.incline.lift
+    }
+
     // w=0 is a regular translation, w=1 a walking viewer. Magnitudes
     // starting at two identify a vehicle pivot. Positive hides the local
     // avatar in first person, independently of the rest of the craft.
     pub fn offset(self, viewer: bool) -> [f32; 4] {
         let code = (self.slot + 2) as f32;
-        self.translation
+        self.visual_translation()
             .extend(if viewer { code } else { -code })
             .to_array()
     }
@@ -135,13 +155,21 @@ impl Rides {
             frame.tick,
             blend,
         );
-        for ride in self.current.values_mut() {
-            ride.rail = TrackPose::sample(ride.view, |p| {
+        self.grades.clear();
+        self.grades
+            .resize(self.pivots.len().min(super::MAX_ACTORS), [0.; 2]);
+        for ride in self.current.values_mut().filter(|r| !r.view.kind.boat()) {
+            let pose = TrackPose::sample(ride.view, |p| {
                 frame
                     .world
                     .loaded_block(p)
                     .unwrap_or(rustcraft_voxel::Block::Air)
             });
+            ride.align(pose, self.prior.get(&ride.view.id), blend);
+            self.pivots[ride.slot][1] += pose.lift;
+            if let Some(slope) = self.grades.get_mut(ride.slot) {
+                *slope = [ride.view.yaw, ride.incline.pitch];
+            }
         }
     }
 
@@ -220,6 +248,48 @@ mod tests {
         let mut e = life.entities.pop().unwrap();
         e.fleece = occupied;
         e
+    }
+
+    #[test]
+    fn grade_changes_inherit_early_packets_without_moving_the_viewpoint() {
+        let mut view = VehicleView {
+            id: 1,
+            kind: Kind::Cart,
+            at: [2., 4., 1.],
+            yaw: 1.5,
+        };
+        let from = Ride::new(view, 0, 0, true);
+        view.at[0] += 0.2;
+        let mut climbing = Ride::new(view, 1, 0, true);
+        climbing.follow(from, 1., 1);
+        climbing.align(
+            TrackPose {
+                pitch: 0.7,
+                lift: 0.08,
+            },
+            Some(&from),
+            1.,
+        );
+        for frame in 0..=12 {
+            let t = frame as f32 / 12.;
+            let pitch = climbing.rail.pitch + (1. - t) * climbing.incline.pitch;
+            let lift = climbing.rail.lift + (1. - t) * climbing.visual_translation().y;
+            assert!((pitch - 0.7 * t).abs() < 1e-5);
+            assert!((lift - 0.08 * t).abs() < 1e-5);
+            assert_eq!(climbing.viewer_offset(view.seat(0).unwrap(), t).y, 0.);
+        }
+        view.at[0] += 0.2;
+        let mut crest = Ride::new(view, 2, 0, true);
+        crest.follow(climbing, 0.25, 1);
+        crest.align(TrackPose::default(), Some(&climbing), 0.25);
+        assert!((crest.incline.pitch - 0.175).abs() < 1e-5);
+        assert!((crest.incline.lift - 0.02).abs() < 1e-5);
+        view.at[0] += 4.;
+        let mut warped = Ride::new(view, 3, 0, true);
+        warped.follow(crest, 0.25, 1);
+        warped.align(TrackPose::default(), Some(&crest), 0.25);
+        assert_eq!(warped.incline.pitch, 0.);
+        assert_eq!(warped.visual_translation(), Vec3::ZERO);
     }
 
     #[test]

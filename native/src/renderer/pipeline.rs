@@ -1,11 +1,18 @@
 //! GPU resource creation. Bindings and vertex locations mirror voxel.wgsl.
-use super::{actors::MAX_OFFSETS, camera, debris::Chip, motion::Instance};
+use super::{
+    actors::{MAX_ACTORS, MAX_OFFSETS},
+    camera,
+    debris::Chip,
+    motion::Instance,
+};
 use crate::{
     contact::Contacts,
     terrain::{ColumnQuad, Rectangle, Vertex},
 };
 use eframe::egui_wgpu::RenderState;
 use wgpu::util::DeviceExt;
+
+const PIVOTS: usize = MAX_OFFSETS + MAX_ACTORS.div_ceil(2);
 
 pub(super) struct Bindings {
     pub group: wgpu::BindGroup,
@@ -52,9 +59,11 @@ impl Bindings {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // Two [yaw, pitch delta] pairs share each trailing uniform vec4.
+        const { assert!(PIVOTS * 16 <= 16 * 1024) };
         let pivots = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Vehicle pivots and turn angles"),
-            size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
+            size: std::mem::size_of::<[[f32; 4]; PIVOTS]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -233,6 +242,22 @@ fn voxel_shaders_validate_without_a_display() {
     };
     assert_eq!(u64::from(*span), camera::VIEW_SIZE);
     assert!(*span <= 16 * 1024);
+    let (_, pivots) = shader
+        .global_variables
+        .iter()
+        .find(|(_, v)| v.name.as_deref() == Some("pivots"))
+        .unwrap();
+    let wgpu::naga::TypeInner::Array {
+        size: wgpu::naga::ArraySize::Constant(n),
+        stride,
+        ..
+    } = &shader.types[pivots.ty].inner
+    else {
+        panic!()
+    };
+    assert_eq!(n.get() as usize, PIVOTS);
+    assert_eq!(*stride, 16);
+    assert!(PIVOTS * 16 <= 16 * 1024);
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&shader)
         .unwrap();
