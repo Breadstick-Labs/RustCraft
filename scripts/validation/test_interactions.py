@@ -527,10 +527,14 @@ class FindingShelter(TestCase):
         for name, entity in [("Skeleton", 51), ("Villager", 120), ("Zombie", 54)]:
             for scene, first, final in [("clear", -1, -1), ("gap", 3, 3), ("flood", 3, 3),
                                          ("lost_roof", -1, 3), ("lost_floor", -1, 3)]:
+                if name == "Zombie":
+                    rows[f"{name}/{scene}"] = dict(entity=entity, day=True, sought_cover=False)
+                    continue
                 rows[f"{name}/{scene}"] = dict(entity=entity, day=entity != 120,
                                                first_x=first, final_x=final, covered=True, dry=True)
         interactions.validate_shelter({"shelter": rows})
-        for key, field, value in [("Villager/lost_roof", "final_x", -1), ("Zombie/flood", "dry", False),
+        for key, field, value in [("Villager/lost_roof", "final_x", -1), ("Zombie/clear", "sought_cover", True),
+                                  ("Skeleton/flood", "dry", False),
                                   ("Skeleton/gap", "first_x", -1), ("Villager/clear", "day", True)]:
             with patch.dict(rows[key], {field: value}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_shelter({"shelter": rows})

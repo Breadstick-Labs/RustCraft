@@ -77,7 +77,7 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
         .into_iter()
         .chain((0..8).map(|age| (241, age)))
         .chain([(95, 0)])
-        .chain((621..=642).map(|id| (id, 0)));
+        .chain((621..=643).map(|id| (id, 0)));
     assert!(creative::PALETTE[1258..].iter().copied().eq(chests));
     for index in 1258..creative::PALETTE.len() {
         let stack = creative::stack(index).unwrap();

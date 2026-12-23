@@ -211,7 +211,7 @@ fn swimming_follows_the_lure_only_while_selected() {
 // after the first choice to exercise the stored plan as well as the search.
 #[test]
 fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
-    for kind in [Skeleton, Villager] {
+    for kind in [Zombie, Skeleton, Villager] {
         for scenario in ["clear", "flood", "gap", "lost_roof", "lost_floor"] {
             let (mut life, mut w) = arena();
             if kind != Villager {
@@ -233,12 +233,15 @@ fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
             viewer.mode = Mode::Creative;
             life.tick_players(&mut w, [(&viewer, &p)]);
             let first = cell(life.brains[&id].plan.destination);
-            let initially_safe = !matches!(scenario, "flood" | "gap");
-            assert_eq!(
-                first,
-                [if initially_safe { -1 } else { 3 }, Y, 0],
-                "{kind:?} {scenario}"
-            );
+            let mut sought_cover = life.brains[&id].plan.goal == Goal::Shelter;
+            if kind != Zombie {
+                let initially_safe = !matches!(scenario, "flood" | "gap");
+                assert_eq!(
+                    first,
+                    [if initially_safe { -1 } else { 3 }, Y, 0],
+                    "{kind:?} {scenario}"
+                );
+            }
             match scenario {
                 "lost_roof" => {
                     w.set(-1, Y + 2, 0, Block::Air);
@@ -252,6 +255,20 @@ fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
                 serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
             for _ in 1..55 {
                 life.tick_players(&mut w, [(&viewer, &p)]);
+                sought_cover |= life.brains[&id].plan.goal == Goal::Shelter;
+            }
+            // A zombie can wander under a roof without choosing it as a goal.
+            if kind == Zombie {
+                assert!(!sought_cover, "{scenario}");
+                record(
+                    "shelter",
+                    format!("{kind:?}/{scenario}"),
+                    json!({
+                        "entity":expected(kind).0, "day":life.world_time() < 12_000,
+                        "sought_cover":sought_cover
+                    }),
+                );
+                continue;
             }
             let [x, y, z] = cell(mob(&life, id).at);
             assert_eq!(

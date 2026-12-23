@@ -475,6 +475,9 @@ def validate_shelter(cases):
     require("shelter", rows.keys(), (f"{name}/{scene}" for name, scene in product(kinds, layouts)))
     for key, row in rows.items():
         name, scene = key.split("/")
+        if name == "Zombie":
+            expect(row, f"shelter/{key}", entity=kinds[name], day=True, sought_cover=False)
+            continue
         expect(row, f"shelter/{key}", entity=kinds[name], day=name != "Villager",
                first_x=3 if scene in ("gap", "flood") else -1, final_x=-1 if scene == "clear" else 3,
                dry=True, covered=True)

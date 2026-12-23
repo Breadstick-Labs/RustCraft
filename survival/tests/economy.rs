@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 945);
+    assert_eq!(RECIPES.len(), 944);
     for (id, count) in [
         (145, 16),
         (146, 16),
@@ -57,6 +57,7 @@ fn recipe_book_matches_player_actions() {
         (240, 1),
         (241, 5),
         (642, 1),
+        (643, 1),
         (604, 1),
         (605, 3),
         (606, 1),
