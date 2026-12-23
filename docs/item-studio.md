@@ -71,6 +71,8 @@ The inventory area uses the game slot painter at ordinary and enlarged sizes. Th
 
 ## Inspect structures
 
+Use the [structure catalog and sample routes](structures.md) to find each example in a fresh world.
+
 Open **Structures** and filter by realm or search by family name. Choose **Copy location** to record the sample seed, origin, block count and point of interest. The preview isolates blocks from the generator so you can inspect buried rooms without digging. It does not open or change a saved world.
 
 | Preset | What to inspect |
