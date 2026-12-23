@@ -21,7 +21,9 @@ mod navigation;
 mod nearby;
 mod projectiles;
 pub mod recovery;
+mod relic;
 pub mod schools;
+pub(super) use relic::Relics;
 mod spawn;
 mod spawners;
 mod terrain;
@@ -52,6 +54,7 @@ pub(super) struct Observer {
     carved_mask: bool,
     pub(super) active: bool,
     pub(super) vulnerable: bool,
+    current: bool,
     visibility: f32,
 }
 
@@ -67,6 +70,7 @@ impl Observer {
             carved_mask: false,
             active: true,
             vulnerable: true,
+            current: true,
             visibility: 1.,
         }
     }
@@ -84,6 +88,7 @@ impl Observer {
             bee_lure: actor.item_set.supports_apiary()
                 && actor.pack.items.belt[player.slot].is_some_and(bees::food),
             active,
+            current: actor.item_set == crate::ItemSet::Current,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             visibility: actor.gear.visibility(player.sneaking),
         }

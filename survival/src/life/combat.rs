@@ -25,7 +25,7 @@ pub(super) fn base_hit(
     let damage: u8 = match held {
         268 | 283 => 4,
         272 => 5,
-        267 => 6,
+        267 | 678 => 6,
         276 => 7,
         663 => 8,
         _ => 1,

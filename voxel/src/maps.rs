@@ -277,8 +277,8 @@ impl MapSheet {
                     35 => 128 + b.variant(),
                     4200 => 191, // Undyed wax uses sand.
                     id @ 4201..=4216 => 128 + (id - 4201) as u8,
-                    117 | 4174 | 4175 | 4179..=4186 => 117,
-                    210 | 4286 | 4294 | 4295 => STONE_INK,
+                    117 | 4174 | 4175 | 4179..=4186 | 4317 => 117,
+                    210 | 4286 | 4294 | 4295 | 4318 | 4319 => STONE_INK,
                     // The red and yellow pigments and the gray of dead coral
                     // already have exact swatches on older maps.
                     215..=217 => match b.variant() {

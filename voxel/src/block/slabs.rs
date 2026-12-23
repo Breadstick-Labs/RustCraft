@@ -170,7 +170,7 @@ impl Block {
             || self.copper_statue().is_some()
             || matches!(
                 self.launch_id(),
-                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254 | 4275
+                63 | 68 | 85 | 96 | 154 | 160 | 193..=195 | 200 | 201 | 211..=215 | 217 | 221 | 226 | 227 | 229 | 254 | 4275 | 4317
             )
             || self.propagule()
             || self.is_lower_slab()
@@ -179,6 +179,13 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if self.launch_id() == 4317 {
+            return if wet {
+                Self::WetHeavyCore
+            } else {
+                Self::HeavyCore
+            };
+        }
         if let Some(mut statue) = self.copper_statue() {
             statue.wet = wet;
             return statue.block().unwrap();

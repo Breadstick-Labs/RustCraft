@@ -2878,6 +2878,60 @@ with_boards! {{
         WetSittingWaxedOxidizedCopperGolemStatueWest, WetRunningWaxedOxidizedCopperGolemStatueWest,
         WetStarWaxedOxidizedCopperGolemStatueWest
     ];
+    HeavyCore = 4317 => [];
+    WetHeavyCore = HeavyCore => [];
+    TrialSpawner = 4318 => [];
+    OminousTrialSpawner = TrialSpawner => [
+        ZombieTrialReady, ZombieTrialActive, ZombieTrialComplete, ZombieTrialEjecting,
+        ZombieTrialCooldown, OminousZombieTrialReady, OminousZombieTrialActive, OminousZombieTrialComplete,
+        OminousZombieTrialEjecting, OminousZombieTrialCooldown, HuskTrialReady, HuskTrialActive,
+        HuskTrialComplete, HuskTrialEjecting, HuskTrialCooldown, OminousHuskTrialReady,
+        OminousHuskTrialActive, OminousHuskTrialComplete, OminousHuskTrialEjecting, OminousHuskTrialCooldown,
+        SpiderTrialReady, SpiderTrialActive, SpiderTrialComplete, SpiderTrialEjecting,
+        SpiderTrialCooldown, OminousSpiderTrialReady, OminousSpiderTrialActive, OminousSpiderTrialComplete,
+        OminousSpiderTrialEjecting, OminousSpiderTrialCooldown, CaveSpiderTrialReady, CaveSpiderTrialActive,
+        CaveSpiderTrialComplete, CaveSpiderTrialEjecting, CaveSpiderTrialCooldown, OminousCaveSpiderTrialReady,
+        OminousCaveSpiderTrialActive, OminousCaveSpiderTrialComplete, OminousCaveSpiderTrialEjecting, OminousCaveSpiderTrialCooldown,
+        SilverfishTrialReady, SilverfishTrialActive, SilverfishTrialComplete, SilverfishTrialEjecting,
+        SilverfishTrialCooldown, OminousSilverfishTrialReady, OminousSilverfishTrialActive, OminousSilverfishTrialComplete,
+        OminousSilverfishTrialEjecting, OminousSilverfishTrialCooldown, SlimeTrialReady, SlimeTrialActive,
+        SlimeTrialComplete, SlimeTrialEjecting, SlimeTrialCooldown, OminousSlimeTrialReady,
+        OminousSlimeTrialActive, OminousSlimeTrialComplete, OminousSlimeTrialEjecting, OminousSlimeTrialCooldown,
+        BabyZombieTrialReady, BabyZombieTrialActive, BabyZombieTrialComplete, BabyZombieTrialEjecting,
+        BabyZombieTrialCooldown, OminousBabyZombieTrialReady, OminousBabyZombieTrialActive, OminousBabyZombieTrialComplete,
+        OminousBabyZombieTrialEjecting, OminousBabyZombieTrialCooldown, SkeletonTrialReady, SkeletonTrialActive,
+        SkeletonTrialComplete, SkeletonTrialEjecting, SkeletonTrialCooldown, OminousSkeletonTrialReady,
+        OminousSkeletonTrialActive, OminousSkeletonTrialComplete, OminousSkeletonTrialEjecting, OminousSkeletonTrialCooldown,
+        StrayTrialReady, StrayTrialActive, StrayTrialComplete, StrayTrialEjecting,
+        StrayTrialCooldown, OminousStrayTrialReady, OminousStrayTrialActive, OminousStrayTrialComplete,
+        OminousStrayTrialEjecting, OminousStrayTrialCooldown, BoggedTrialReady, BoggedTrialActive,
+        BoggedTrialComplete, BoggedTrialEjecting, BoggedTrialCooldown, OminousBoggedTrialReady,
+        OminousBoggedTrialActive, OminousBoggedTrialComplete, OminousBoggedTrialEjecting, OminousBoggedTrialCooldown,
+        SlowSkeletonTrialReady, SlowSkeletonTrialActive, SlowSkeletonTrialComplete, SlowSkeletonTrialEjecting,
+        SlowSkeletonTrialCooldown, OminousSlowSkeletonTrialReady, OminousSlowSkeletonTrialActive, OminousSlowSkeletonTrialComplete,
+        OminousSlowSkeletonTrialEjecting, OminousSlowSkeletonTrialCooldown, SlowStrayTrialReady, SlowStrayTrialActive,
+        SlowStrayTrialComplete, SlowStrayTrialEjecting, SlowStrayTrialCooldown, OminousSlowStrayTrialReady,
+        OminousSlowStrayTrialActive, OminousSlowStrayTrialComplete, OminousSlowStrayTrialEjecting, OminousSlowStrayTrialCooldown,
+        SlowBoggedTrialReady, SlowBoggedTrialActive, SlowBoggedTrialComplete, SlowBoggedTrialEjecting,
+        SlowBoggedTrialCooldown, OminousSlowBoggedTrialReady, OminousSlowBoggedTrialActive, OminousSlowBoggedTrialComplete,
+        OminousSlowBoggedTrialEjecting, OminousSlowBoggedTrialCooldown, BreezeTrialReady, BreezeTrialActive,
+        BreezeTrialComplete, BreezeTrialEjecting, BreezeTrialCooldown, OminousBreezeTrialReady,
+        OminousBreezeTrialActive, OminousBreezeTrialComplete, OminousBreezeTrialEjecting, OminousBreezeTrialCooldown,
+        CustomTrialReady, CustomTrialActive, CustomTrialComplete, CustomTrialEjecting,
+        CustomTrialCooldown, OminousCustomTrialReady, OminousCustomTrialActive, OminousCustomTrialComplete,
+        OminousCustomTrialEjecting, OminousCustomTrialCooldown
+    ];
+    Vault = 4319 => [];
+    VaultEast = Vault => [
+        VaultSouth, VaultWest, OminousVault, OminousVaultEast,
+        OminousVaultSouth, OminousVaultWest, ActiveVault, ActiveVaultEast,
+        ActiveVaultSouth, ActiveVaultWest, OminousActiveVault, OminousActiveVaultEast,
+        OminousActiveVaultSouth, OminousActiveVaultWest, UnlockingVault, UnlockingVaultEast,
+        UnlockingVaultSouth, UnlockingVaultWest, OminousUnlockingVault, OminousUnlockingVaultEast,
+        OminousUnlockingVaultSouth, OminousUnlockingVaultWest, EjectingVault, EjectingVaultEast,
+        EjectingVaultSouth, EjectingVaultWest, OminousEjectingVault, OminousEjectingVaultEast,
+        OminousEjectingVaultSouth, OminousEjectingVaultWest
+    ];
 }
 
 mod village;
@@ -2893,6 +2947,7 @@ mod campfire;
 mod candle;
 mod chest;
 mod coral;
+mod relic;
 mod sensors;
 mod wild_growth;
 mod workshop;
@@ -3251,7 +3306,7 @@ impl Block {
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
         if matches!(id, 4178 | 4229 | 4233 | 4273 | 4274 | 4280 | 4283)
-            || (matches!(id, 4294 | 4295) && metadata != 0)
+            || (matches!(id, 4294 | 4295 | 4317..=4319) && metadata != 0)
         {
             return None;
         }
@@ -3674,6 +3729,18 @@ impl Block {
             b if b.launch_id() == 4238 => 2,
             b if b.launch_id() == 4239 => 1,
             Self::FireflyBush => 2,
+            b if b.launch_id() == 4318 => match b.trial_state() {
+                Some((_, _, 1)) => 4,
+                Some((_, _, 2..=4)) => 8,
+                _ => 0,
+            },
+            b if b.launch_id() == 4319 => {
+                if matches!(b.vault_state(), Some((_, _, 0))) {
+                    6
+                } else {
+                    12
+                }
+            }
             Self::CryingObsidian => 10,
             b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
             Self::MagmaBlock => 3,

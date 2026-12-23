@@ -353,6 +353,8 @@ pub(crate) fn digging_with(
             material.cake_candle().map_or(0, |(id, _)| id),
         ),
         52 => (500, Tool::Pick, 1, 0),
+        4317 => (1000, Tool::Pick, 0, block),
+        4318 | 4319 => (5000, Tool::None, 0, 0),
         53 | 84 | 107 => (200, Tool::Axe, 0, block),
         57 | 144 => (500, Tool::Pick, 3, block),
         63 | 68 => (100, Tool::Axe, 0, 323),

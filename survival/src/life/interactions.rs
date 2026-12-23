@@ -195,6 +195,9 @@ impl Life {
             return true;
         }
         if let Some((target, position)) = aim.hit {
+            if self.use_relic(world, actor, aim, target, held, out) {
+                return true;
+            }
             let block = at(world, target);
             if block.copper_statue().is_some()
                 && super::dist(aim.feet, super::center(target)) > STATION_REACH_SQUARED

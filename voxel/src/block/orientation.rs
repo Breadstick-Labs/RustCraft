@@ -275,6 +275,10 @@ impl Block {
                 statue.turn = toward;
                 return statue.block().unwrap();
             }
+            4319 => {
+                let (_, ominous, state) = self.vault_state().unwrap();
+                return Self::vault(toward, ominous, state);
+            }
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(
@@ -686,6 +690,8 @@ impl Block {
             4277 => Self::RedstoneLamp,
             4109 => Self::DeepslateRedstoneOre,
             4248 => Self::PotentSulfur,
+            4318 => Self::TrialSpawner,
+            4319 => Self::Vault,
             123 => Self::Tideglass,
             _ => self,
         }

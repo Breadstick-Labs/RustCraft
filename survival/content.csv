@@ -421,3 +421,10 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4314,Waxed Exposed Copper Golem Statue,waxed_exposed_copper_golem_statue,waxed_exposed_copper_golem_statue,64,0,0
 4315,Waxed Weathered Copper Golem Statue,waxed_weathered_copper_golem_statue,waxed_weathered_copper_golem_statue,64,0,0
 4316,Waxed Oxidized Copper Golem Statue,waxed_oxidized_copper_golem_statue,waxed_oxidized_copper_golem_statue,64,0,0
+4317,Heavy Core,heavy_core,heavy_core,64,0,0
+4318,Trial Spawner,trial_spawner,trial_spawner,64,0,0
+4319,Vault,vault,vault,64,0,0
+675,Trial Key,,trial_key,64,0,0
+676,Ominous Trial Key,,ominous_trial_key,64,0,0
+677,Ominous Bottle,,ominous_bottle,64,0,0
+678,Mace,,mace,1,500,0

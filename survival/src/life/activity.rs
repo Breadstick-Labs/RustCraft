@@ -23,7 +23,7 @@ pub(super) fn bite_interval(duration: u64) -> u64 {
 }
 
 pub fn consumable(id: u16) -> bool {
-    id == 335 || food::nutrition(id).is_some()
+    matches!(id, 335 | 677) || food::nutrition(id).is_some()
 }
 
 /// Bottles share one item ID. Only the drinkable variants use a hold.
@@ -59,7 +59,8 @@ impl Activity {
             Self::Idle => "",
             Self::Eating { item: 335, .. } => "Drinking milk",
             Self::Eating {
-                item: 373 | 620, ..
+                item: 373 | 620 | 677,
+                ..
             } => "Drinking",
             Self::Eating { .. } => "Eating",
             Self::Resting { .. } => "Resting",
@@ -148,7 +149,7 @@ impl Explorer {
             return;
         };
         let item = stack.id;
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620) {
+        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373 | 620 | 677) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
@@ -246,12 +247,15 @@ impl Life {
                 }
 
                 let before = a.vitals.food;
-                if item == 620 {
+                if item == 677 {
+                    self.drink_omen(a, aim);
+                } else if item == 620 {
                     self.drink_honey(a, aim);
                 } else {
                     a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
                     if item == 335 {
                         self.flowers.players.clear(a.owner);
+                        self.relics.clear_omen(a.owner);
                     }
                 }
                 if a.mode == Mode::Creative {
@@ -269,7 +273,7 @@ impl Life {
                 a.interaction.tell(
                     match item {
                         335 => Feedback::Drank,
-                        373 | 620 => Feedback::FinishedBottle,
+                        373 | 620 | 677 => Feedback::FinishedBottle,
                         _ => Feedback::Ate(item, gain),
                     },
                     self.time,

@@ -159,7 +159,7 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
         if block == Block::WitherRose {
             world.wither_roses += 1;
         }
-        if block.configured_spawner() {
+        if block.indexed_device() {
             world.spawners.set(pos, index, block);
         }
     }

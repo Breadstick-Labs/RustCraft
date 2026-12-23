@@ -83,7 +83,7 @@ impl Interaction {
             // Short servings have only one audible bite.
             let interval = super::activity::bite_interval(duration);
             if (interval..duration).contains(&elapsed) {
-                let sound = if matches!(item, 335 | 373 | 620) {
+                let sound = if matches!(item, 335 | 373 | 620 | 677) {
                     ActionSound::Sip
                 } else {
                     ActionSound::Bite

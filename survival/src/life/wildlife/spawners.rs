@@ -63,6 +63,9 @@ impl Countdown {
 
 impl Life {
     pub fn configured_egg(&self, p: Cell, block: Block) -> Option<crate::eggs::Egg> {
+        if let Some((Block::EmptySpawner, _, _)) = block.trial_state() {
+            return self.relics.custom_egg(p);
+        }
         if block == Block::SquidSpawner
             && let Some(egg) = self.spawner_ticks.get(&p).and_then(|c| c.fish())
         {
@@ -88,6 +91,7 @@ impl Life {
                     .filter(|(p, _)| dist(p.map(|n| n as f32 + 0.5), o.feet) < 16. * 16.),
             );
         }
+        self.tick_relics(w, observers, &mut active);
         for (p, block) in active {
             let Some(egg) = self.configured_egg(p, block) else {
                 continue;

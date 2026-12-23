@@ -103,6 +103,7 @@ pub fn from_meta(meta: u64) -> Option<Egg> {
 }
 
 pub fn configured(block: Block) -> Option<Egg> {
+    let block = block.trial_state().map_or(block, |(cage, _, _)| cage);
     // Trial profiles are generated block states, not additional inventory
     // items. Keep the exact state (including slow ranged) on the returned egg.
     Some(match block {

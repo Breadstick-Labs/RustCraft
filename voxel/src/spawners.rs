@@ -1,4 +1,4 @@
-//! Only configured cages need an active countdown and a miniature. Keep
+//! Configured cages and chamber devices need nearby player updates. Keep
 //! a sparse, derived index instead of scanning terrain or every world edit.
 use crate::{Block, ChunkPos, WIDTH, World};
 use std::collections::BTreeMap;
@@ -8,7 +8,7 @@ pub(crate) struct Index(BTreeMap<ChunkPos, BTreeMap<u32, Block>>);
 
 impl Index {
     pub(crate) fn set(&mut self, pos: ChunkPos, index: u32, block: Block) {
-        if block.configured_spawner() {
+        if block.indexed_device() {
             self.0.entry(pos).or_default().insert(index, block);
         } else if let Some(entries) = self.0.get_mut(&pos) {
             entries.remove(&index);

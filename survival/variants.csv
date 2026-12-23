@@ -1604,3 +1604,10 @@ slot,id,meta,key,variant_name
 ,4316,1,waxed_oxidized_copper_golem_statue_sitting,Waxed Oxidized Copper Golem Statue (Sitting)
 ,4316,2,waxed_oxidized_copper_golem_statue_running,Waxed Oxidized Copper Golem Statue (Running)
 ,4316,3,waxed_oxidized_copper_golem_statue_star,Waxed Oxidized Copper Golem Statue (Star)
+1556,4317,0,heavy_core,
+1557,4318,0,trial_spawner,
+1558,4319,0,vault,
+1559,675,0,trial_key,
+1560,676,0,ominous_trial_key,
+1561,677,0,ominous_bottle,
+1562,678,0,mace,

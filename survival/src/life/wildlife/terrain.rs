@@ -24,6 +24,15 @@ pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
 pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, false)
+}
+
+// A solid cage is the target of the ray, not an intervening obstruction.
+pub(super) fn sees_device(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, true)
+}
+
+fn trace(w: &mut World, start: Point, end: Point, device: bool) -> bool {
     let mut p = cell(start);
     let dest = cell(end);
     let mut step = [0; 3];
@@ -40,6 +49,9 @@ pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
     }
     // Every caller has a short perception range, never traverse unloaded paths to remote targets.
     for _ in 0..128 {
+        if device && p == dest {
+            return true;
+        }
         let block = at(w, p);
         // The source retained by copper profiles does not fill the sight gap.
         // A grate still has a full collision face, even when it transmits light.

@@ -34,6 +34,12 @@ fn resistance(block: Block) -> f32 {
     if block.launch_id() == 158 {
         return 0.;
     }
+    if block.launch_id() == 4317 {
+        return 1200.;
+    }
+    if matches!(block.launch_id(), 4318 | 4319) {
+        return 50.;
+    }
     if block.is_hall_fixture() {
         return 3_600_000.0;
     }

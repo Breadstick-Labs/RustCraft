@@ -670,6 +670,9 @@ impl Life {
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));
             }
+            if matches!(block.launch_id(), 4318 | 4319) {
+                self.relics.forget(p);
+            }
             if block.configured_spawner() {
                 self.spawner_ticks.remove(&p);
                 self.recovery.cages.remove(&p);

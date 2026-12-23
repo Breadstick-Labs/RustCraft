@@ -114,7 +114,7 @@ impl World {
             }
             // Index final cells only, after replaying any broken or retuned cage.
             for (key, block) in column.cages() {
-                if block.configured_spawner() {
+                if block.indexed_device() {
                     self.spawners.set(pos, key, block);
                 }
             }
@@ -131,7 +131,7 @@ impl World {
     pub fn unload(&mut self, pos: ChunkPos) {
         if let Some(column) = self.columns.remove(&pos) {
             for (key, block) in column.cages() {
-                if block.configured_spawner()
+                if block.indexed_device()
                     && !self
                         .edits
                         .get(&pos)
@@ -255,7 +255,7 @@ impl World {
         if block == Block::WitherRose {
             self.wither_roses += 1;
         }
-        if old.configured_spawner() || block.configured_spawner() {
+        if old.indexed_device() || block.indexed_device() {
             self.spawners.set(pos, index, block);
         }
         true

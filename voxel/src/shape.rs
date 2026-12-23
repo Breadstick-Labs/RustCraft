@@ -938,6 +938,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([2, 5, 0], [14, 16, 2]);
             shape.add([2, 5, 14], [14, 16, 16]);
         }
+        4317 => shape.add([4, 0, 4], [12, 8, 12]),
         4187 | 4188 => shape.add([3, 0, 3], [13, 10, 13]),
         4192 | 4199 => shape.add([0, 0, 0], [16, 3, 16]),
         4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),

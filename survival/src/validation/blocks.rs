@@ -336,7 +336,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(silk, drops, "{b:?} with Silk Touch");
                 }
                 20 | 51 | 52 | 79 | 92 | 95 | 102 | 160 | 253 | 4171 | 4172 | 4178 | 4226
-                | 4233 => {
+                | 4233 | 4318 | 4319 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
                 4253 => {

@@ -59,3 +59,4 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 669,Chestplate,0,1,0,0,0,8
 670,Leggings,0,1,0,0,0,6
 671,Boots,0,1,0,0,0,3
+678,Mace,0,1,0,1,0,0

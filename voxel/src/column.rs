@@ -411,9 +411,9 @@ impl Column {
                 Arc::make_mut(springs).retain(|&at| at != key);
             }
         }
-        if (old.launch_id() == 52) != (block.launch_id() == 52) {
+        if old.cage_or_vault() != block.cage_or_vault() {
             let key = ((y * WIDTH + z) * WIDTH + x) as u32;
-            if block.launch_id() == 52 {
+            if block.cage_or_vault() {
                 Arc::make_mut(self.cages.get_or_insert_with(Arc::default)).push(key);
             } else if let Some(cages) = &mut self.cages {
                 Arc::make_mut(cages).retain(|&at| at != key);

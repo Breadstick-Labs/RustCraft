@@ -374,6 +374,8 @@ pub struct Life {
     library: village::Library,
     #[serde(default)]
     compost_roll: u64,
+    #[serde(default, skip_serializing_if = "wildlife::Relics::empty")]
+    relics: wildlife::Relics,
     #[serde(default, skip_serializing_if = "flowers::Flowers::empty")]
     flowers: flowers::Flowers,
     #[serde(default, skip_serializing_if = "apiary::Apiary::unused")]
@@ -694,6 +696,9 @@ impl Life {
             // A honey-only edit on a generated nest can be the first action
             // in the column. Preserve its origin after the successful write.
             self.register_colony(w, p, b, wild);
+        }
+        if matches!(old.launch_id(), 4318 | 4319) {
+            self.relics.forget(p);
         }
         if old.configured_spawner() {
             self.spawner_ticks.remove(&p);

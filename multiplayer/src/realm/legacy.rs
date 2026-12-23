@@ -136,6 +136,11 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 return Some(Block::chain(1, block.is_waterlogged()));
             }
             4309..=4316 => return Some(Block::Stone),
+            4317 => {
+                let wet = block.is_waterlogged() && items != ItemSet::Original;
+                return Some(Block::Slab.with_waterlogged(wet));
+            }
+            4318 | 4319 => return Some(Block::Spawner),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1183,7 +1188,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1555) {
+    for i in (1292..=1321).chain(1430..=1562) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2206,5 +2211,28 @@ fn wild_growth_has_read_only_views_for_older_peers() {
             assert!(old.allows(Stack::one(shown.launch_id())));
             assert!(!old.allows(stack));
         }
+    }
+}
+
+#[test]
+fn relic_proxies_hide_every_phase_only_from_older_peers() {
+    for &block in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4317..=4319))
+    {
+        for items in [ItemSet::Original, ItemSet::Chest] {
+            assert_eq!(
+                proxy(block, items),
+                Some(if block.launch_id() == 4317 {
+                    Block::Slab.with_waterlogged(
+                        block == Block::WetHeavyCore && items != ItemSet::Original,
+                    )
+                } else {
+                    Block::Spawner
+                })
+            );
+            assert!(!items.allows(Stack::one(block.launch_id())));
+        }
+        assert_eq!(proxy(block, ItemSet::Current), None);
     }
 }
