@@ -265,10 +265,11 @@ def validate_effects(cases):
         close("Invisibility/" + field, samples["Invisibility"][field], value)
     for level, speed in [("Base", 0.40), ("Strong", 0.10)]:
         close("Resistance/" + level, samples["Resistance/" + level]["speed"], speed)
+    walk_distance = 4.317 * 0.2  # Unobstructed walking for 200 ms.
     for name, field, factor in [("Speed", "slow", 0.40), ("Speed", "swift", 1.40),
                                 ("Weaving/motion", "plain", 0.25), ("Weaving/motion", "woven", 0.50)]:
-        close(name + "/normal", samples[name]["normal"], 0.88)
-        close(name + "/" + field, samples[name][field], 0.88 * factor)
+        close(name + "/normal", samples[name]["normal"], walk_distance)
+        close(name + "/" + field, samples[name][field], walk_distance * factor)
     launch = samples["WindCharged"]["after"]
     if not (launch[0] > 1.5 and launch[1] > 112 and launch[2] == 0.5):
         raise ValueError("Wind Charged impulse did not carry the target away")
