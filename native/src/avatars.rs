@@ -797,12 +797,13 @@ mod tests {
             Body::Creature(Creature::MagmaCube),
             Body::Young(Creature::MagmaCube),
             Body::Creature(Creature::Pig),
+            Body::Young(Creature::Pig),
             Body::SaddledPig,
             Body::Creature(Creature::Creeper),
             Body::ChargedCreeper,
         ] {
             e.body = body;
-            for fleece in 0..=63 {
+            for fleece in 0..=u8::MAX {
                 e.fleece = fleece;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
@@ -823,7 +824,14 @@ mod tests {
                 }
             }
         }
-        // Only sheep need distinct meshes for their 32 fleece states.
-        assert_eq!(models.len(), 2 * 32 + 8);
+        // Voice and bonding bits cannot create additional coats. Each coat
+        // must be cached independently for adults, young and saddled pigs.
+        for coat in 0..=2 {
+            assert!(models.contains_key(&CreatureModel::Adult(Creature::Pig, coat)));
+            assert!(models.contains_key(&CreatureModel::Young(Creature::Pig, coat)));
+            assert!(models.contains_key(&CreatureModel::SaddledPig(coat)));
+        }
+        // Two ages of sheep, three pig shapes and six invariant bodies.
+        assert_eq!(models.len(), 2 * 32 + 3 * 3 + 6);
     }
 }
