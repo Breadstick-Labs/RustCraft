@@ -241,7 +241,9 @@ class Probes(unittest.TestCase):
         signals = {str(tool): dict(runs=52, ticks=ticks) for tool, ticks in
                    zip([0, 270, 274, 257, 278, 285, 279], [24, 12, 6, 4, 3, 2, 24])}
         names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
-        names += " CopperOre DeepslateCopperOre"
+        names += " CopperOre DeepslateCopperOre AncientDebris NetherGoldOre"
+        names += " DeepslateCoalOre DeepslateDiamondOre DeepslateGoldOre DeepslateIronOre"
+        names += " DeepslateLapisOre DeepslateRedstoneOre DeepslateGlowingOre"
         rewards = {f"{name}/{mode}": {} for name in names.split()
                    for mode in ("pick", "silk", "hand", "creative")}
         pickups = {key: dict(finish=150 if i < 4 else 159, count_at_10=count)
@@ -253,6 +255,10 @@ class Probes(unittest.TestCase):
         with patch.dict(pickups["stream"], finish=159), self.assertRaisesRegex(ValueError, "finish"):
             run.validate_mining(cases, 306)
         run.validate_mining(cases, 306)
+        missing = rewards.copy()
+        del missing["DeepslateGlowingOre/silk"]
+        with self.assertRaisesRegex(ValueError, "DeepslateGlowingOre/silk"):
+            run.validate_mining(cases | {"mining_xp": missing}, 306)
         for group in cases:
             wrong = cases[group].copy()
             wrong["unrelated"] = wrong.pop(next(iter(wrong)))
