@@ -302,7 +302,10 @@ pub(crate) fn miniature_block(
         let high = Vec3::from(part.max.map(f32::from));
         // Partial pieces sample the texels they occupy in a block.
         // Build those faces in the original grid before rotating them.
-        let crop = !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
+        // The chart wraps a corner and the loom threads cross the lip.
+        // Keep world-space orientation on these full cubes too.
+        let crop = matches!(b.launch_id(), 4291..=4293)
+            || !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
         let tint = crate::terrain::color(b, 1, true);
         let mid = (low + high) * 0.5;
         let half = (high - low) * 0.5;

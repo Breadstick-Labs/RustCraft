@@ -111,7 +111,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4290)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4293)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -142,6 +142,7 @@ impl Tiles {
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if b.is_banner() => "textures::pennants",
                     b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => "textures::power",
+                    b if matches!(b.launch_id(), 4291..=4293) => "textures::crafts",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
                     b if matches!(b.launch_id(), 4111..=4121) => "textures::prism",
@@ -198,6 +199,9 @@ impl Tiles {
                 249 => Some(["Clay", "Rim", "Foot"]),
                 4097 | 4099 | 4149 => Some(["Side", "End", "Turned"]),
                 4173 => Some(["Side", "Top", "End"]),
+                4291 => Some(["Globe", "Chart", "Boards"]),
+                4292 => Some(["Bow", "Tools", "Target"]),
+                4293 => Some(["Front", "Warp", "Side"]),
                 4096..=4152 | 4154..=4172 | 4174 | 4175 | 4178..=4186 | 4276 | 4277 => {
                     Some(["Side", "Top", "Base"])
                 }
@@ -617,6 +621,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 .glaze_turn()
                 .map(usize::from)
                 .or_else(|| block.is_campfire().then(|| block.campfire_turn()))
+                .or_else(|| block.loom_turn().map(usize::from))
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
@@ -1326,7 +1331,12 @@ mod tests {
                 continue;
             }
             if !block.bee_home() {
-                assert_eq!(item_pose(block), block);
+                let expected = if block.loom_turn().is_some() {
+                    Block::LoomSouth
+                } else {
+                    block
+                };
+                assert_eq!(item_pose(block), expected);
                 continue;
             }
             let id = block.launch_id();
@@ -1800,6 +1810,17 @@ mod tests {
                 };
                 assert_eq!(tiles.terrain, Some(slots));
                 assert_eq!(tiles.roles, Some(roles));
+            } else if matches!(block.launch_id(), 4291..=4293) {
+                assert_eq!(tiles.procedural, Some("textures::crafts"));
+                assert_eq!(tiles.terrain, Some([15, 16, 15]));
+                assert_eq!(
+                    tiles.roles,
+                    Some(match block {
+                        Block::CartographyTable => ["Globe", "Chart", "Boards"],
+                        Block::FletchingTable => ["Bow", "Tools", "Target"],
+                        _ => ["Front", "Warp", "Side"],
+                    })
+                );
             } else if block == Block::HoneyBlock {
                 assert_eq!(tiles.procedural, Some("textures::apiary"));
                 assert_eq!(tiles.terrain, Some([60, 61, 62]));
@@ -2172,6 +2193,33 @@ mod tests {
             seen[usize::from(block.launch_id() == 4247)] += 1;
         }
         assert_eq!(seen, [24, 24]);
+    }
+    #[test]
+    fn craft_station_states_link_one_creative_stack_per_workstation() {
+        let catalog = items();
+        let mut counts = [0; 3];
+        for row in states(&catalog) {
+            let id = row.block.launch_id();
+            if !(4291..=4293).contains(&id) {
+                continue;
+            }
+            let i = usize::from(id - 4291);
+            counts[i] += 1;
+            let entry = &catalog[row.item.unwrap()];
+            assert_eq!(entry.stack, Stack::one(id));
+            assert!(entry.creative);
+            assert_eq!(
+                entry.name,
+                ["Cartography Table", "Fletching Table", "Loom"][i]
+            );
+            if let Some(turn) = row.block.loom_turn() {
+                let heading = ["North", "East", "South", "West"][usize::from(turn)];
+                assert!(row.caption.ends_with(heading));
+                assert!(row.matches(&heading.to_lowercase(), &catalog));
+                assert_eq!(crate::item_art::item_pose(row.block), Block::LoomSouth);
+            }
+        }
+        assert_eq!(counts, [1, 1, 4]);
     }
 
     #[test]

@@ -253,7 +253,8 @@ impl Surface {
             | 223
             | 236
             | 237
-            | 247 => Self::Wood,
+            | 247
+            | 4291..=4293 => Self::Wood,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
             4176 | 4177 | 4246 | 4247 | 4250 | 4254 | 4256 | 4273 | 4274 | 4285 | 4289 | 4290 => {
@@ -584,6 +585,19 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn craft_station_contacts_sound_like_wood_in_every_pose() {
+        for impact in [Impact::Place, Impact::Tap, Impact::Break, Impact::Step] {
+            let wood = render(impact, Block::Planks, 1., 6);
+            for &block in Block::ALL
+                .iter()
+                .filter(|b| matches!(b.launch_id(), 4291..=4293))
+            {
+                assert_eq!(render(impact, block, 1., 6), wood, "{block:?}");
+            }
+        }
+    }
 
     #[test]
     fn banner_contacts_use_the_oak_voice_in_every_pose() {

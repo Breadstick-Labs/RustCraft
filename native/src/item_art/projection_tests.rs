@@ -666,6 +666,19 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             assert_eq!(fourth, GLAZE + usize::from(b.variant()));
             seen.entry(fourth).or_insert((b, 3));
         }
+        if matches!(b.launch_id(), 4291..=4293) {
+            let fourth = icon_tile(b, 3);
+            assert_eq!(fourth, CRAFT_EXTRAS + usize::from(b.launch_id() - 4291));
+            if let Some((previous, face)) = seen.insert(fourth, (b, 3)) {
+                // Only loom poses share the same underside.
+                assert!(b.loom_turn().is_some() && previous.loom_turn().is_some());
+                assert_eq!(face, 3);
+                assert_eq!(
+                    crate::terrain::face_tile(previous, 3),
+                    crate::terrain::face_tile(b, 3)
+                );
+            }
+        }
         if b.timber_axis() == Some(2) {
             assert_eq!(icon_tile(b, 3), b.attached([0, 1, 0]).unwrap() as usize * 3);
         }

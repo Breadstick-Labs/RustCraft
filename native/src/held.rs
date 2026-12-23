@@ -292,7 +292,7 @@ impl Hand {
                 * match stack.id {
                     4284 | 4286 => 4.5,
                     4285 => 2.,
-                    4288..=4290 => 3.5,
+                    4288..=4293 => 3.5,
                     _ => 0.,
                 };
         }
@@ -863,6 +863,22 @@ mod tests {
         }
         assert_eq!(count, 98); // Includes the resin brick slab.
         assert_eq!(copper, [1; 8]);
+    }
+
+    #[test]
+    fn craft_station_tops_stay_visible_as_the_grip_returns() {
+        for id in 4291..=4293 {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                for swing in [0., 1.] {
+                    let mesh = model(Some(Stack::one(id)), swing, aspect);
+                    let (top, bottom) = projected_extents(&mesh, aspect);
+                    assert!(
+                        bottom.y >= 1. && top.y < 0.9,
+                        "{id} {aspect} {swing} {top:?}..{bottom:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

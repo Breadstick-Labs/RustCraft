@@ -755,3 +755,148 @@ fn village_fittings_in_world_and_in_hand() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn craft_stations_in_both_looks_and_every_loom_direction() -> anyhow::Result<()> {
+    use rustcraft_survival::Slot;
+
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state.clone(), &Art::default());
+    let scene = export::Readback::new(&state, [320, 320]);
+    let icons = export::Readback::new(&state, [128, 128]);
+    let entries = catalog::items();
+    let mut first_look = Vec::new();
+    for look in Look::ALL {
+        let art = Art::builtin(look);
+        stage.gpu.apply_art(&state.queue, &art);
+        item_art::install(&ctx, &art.terrain);
+        let save = |name: String, frame: &image::RgbaImage| -> anyhow::Result<()> {
+            if let Some(dir) = std::env::var_os("RUSTCRAFT_CRAFT_SCREENSHOTS") {
+                frame.save(Path::new(&dir).join(format!("{look:?}-{name}.png")))?;
+            }
+            Ok(())
+        };
+        let mut models = Vec::new();
+        for block in [
+            Block::CartographyTable,
+            Block::FletchingTable,
+            Block::Loom,
+            Block::LoomEast,
+            Block::LoomSouth,
+            Block::LoomWest,
+        ] {
+            let base = Controls {
+                state: Some(block),
+                ..Default::default()
+            };
+            for (name, controls) in [
+                ("near", base),
+                (
+                    "far",
+                    Controls {
+                        zoom: -0.64,
+                        yaw: -0.48,
+                        ..base
+                    },
+                ),
+                (
+                    "back",
+                    Controls {
+                        yaw: std::f32::consts::PI,
+                        ..base
+                    },
+                ),
+                (
+                    "below",
+                    Controls {
+                        underside: true,
+                        ..base
+                    },
+                ),
+                (
+                    "night",
+                    Controls {
+                        night: true,
+                        ..base
+                    },
+                ),
+                (
+                    "floor",
+                    Controls {
+                        neighbors: Neighbors::Floor,
+                        ..base
+                    },
+                ),
+                (
+                    "wall",
+                    Controls {
+                        neighbors: Neighbors::Wall,
+                        ..base
+                    },
+                ),
+            ] {
+                let frame = scene.scene(&state, |target| {
+                    stage.render(target, None, View::Model, controls)
+                })?;
+                save(format!("{block:?}-{name}"), &frame)?;
+                if name == "near" {
+                    assert!(!models.contains(&frame), "{block:?}");
+                    assert!(
+                        !first_look.contains(&frame),
+                        "{block:?} unchanged on pack switch"
+                    );
+                    models.push(frame);
+                }
+            }
+        }
+        first_look = models;
+        let mut seen = Vec::new();
+        for id in [58, 4291, 4292, 4293] {
+            let stack = Stack::one(id);
+            let entry = entries.iter().find(|e| e.stack == stack).unwrap();
+            let slot = |item| {
+                icons.paint(&ctx, &state, |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    item_art::paint_slot(
+                        &painter,
+                        ctx.screen_rect().shrink(8.),
+                        Slot::Belt(0),
+                        item,
+                    );
+                })
+            };
+            let icon = slot(Some(stack))?;
+            assert_ne!(icon, slot(None)?);
+            assert!(!seen.contains(&icon));
+            save(format!("{id}-Icon"), &icon)?;
+            seen.push(icon);
+            for step in 0..4 {
+                let controls = Controls {
+                    swing: step as f32 / 3.,
+                    ..Default::default()
+                };
+                let frame = scene.scene(&state, |target| {
+                    stage.render(target, Some(entry), View::Hand, controls)
+                })?;
+                save(format!("{id}-swing-{step}"), &frame)?;
+            }
+            save(
+                format!("{id}-Count"),
+                &slot(Some(Stack { count: 64, ..stack }))?,
+            )?;
+            for view in VIEWS {
+                let mut draw = |entry| {
+                    scene.scene(&state, |target| {
+                        stage.render(target, entry, view, Controls::default())
+                    })
+                };
+                let frame = draw(Some(entry))?;
+                assert_ne!(frame, draw(None)?, "{id} {view:?}");
+                save(format!("{id}-{view:?}"), &frame)?;
+            }
+        }
+    }
+    Ok(())
+}

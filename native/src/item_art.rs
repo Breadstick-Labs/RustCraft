@@ -27,7 +27,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         4233 => return Stack::one(51),
         _ => {}
     }
-    if block.bee_home() || block.is_banner() {
+    if block.bee_home() || block.is_banner() || block.loom_turn().is_some() {
         return Stack::one(id);
     }
     if (rustcraft_survival::item(id).is_none()
@@ -175,6 +175,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         21 | 22 => [69, 102, 168],
         4278..=4283 => crate::textures::ocean::pigment(id),
         4173 => crate::textures::straw::pigment(),
+        4291..=4293 => crate::textures::crafts::pigment(id),
         4174..=4177 | 4179..=4186 => crate::textures::fixtures::pigment(id),
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         35 | 147 | 148 | 171 => crate::terrain::FLEECE[meta as usize & 15],
@@ -292,7 +293,10 @@ const fn panel_slot(id: usize) -> usize {
         panel_source(id)
     }
 }
-const ICON_TILES: usize = (FIRST_SIGN + SIGN_GROUPS + panel_slot(STATES) - AFTER_SIGNS) * 3 + 16;
+// The wardrobe can show all six sides of carried blocks. Append a
+// triplet after the entire state palette for the extra station faces.
+const CRAFT_EXTRAS: usize = (FIRST_SIGN + SIGN_GROUPS + panel_slot(STATES) - AFTER_SIGNS) * 3 + 16;
+const ICON_TILES: usize = CRAFT_EXTRAS + 3;
 const _: () = assert!(GLAZE + 16 <= PAGE_TILES && (PAGE_TILES - 16).is_multiple_of(3));
 
 fn sign_group(block: rustcraft_voxel::Block) -> Option<usize> {
@@ -322,6 +326,8 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
     if face == 3 && block.timber_axis() == Some(2) {
         // The fourth face of a Z beam is the upright block's bark.
         block.attached([0, 1, 0]).unwrap() as usize * 3
+    } else if face == 3 && matches!(block.launch_id(), 4291..=4293) {
+        CRAFT_EXTRAS + usize::from(block.launch_id() - 4291)
     } else if face == 3 && block.launch_id() == 235 {
         GLAZE + usize::from(block.variant())
     } else if (block as usize) < rustcraft_voxel::Block::IronChain as usize {
@@ -444,14 +450,14 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
         } else {
             flat_icon_face(block)
         };
-        let glazed = block.launch_id() == 235;
+        let four_faces = matches!(block.launch_id(), 235 | 4291..=4293);
         let solid = if block.is_wall() {
             Some(crate::terrain::color(block, 1, true).map(|c| (255. * c).round() as u8))
         } else {
             matches!(block.launch_id(), 35 | 147 | 148 | 171)
                 .then(|| block_color(block.launch_id(), block.variant().into()))
         };
-        for face in 0..if glazed { 4 } else { 3 } {
+        for face in 0..if four_faces { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
             // Cropping a paired flower to its lower cell hides the blossom.
             let tile = block
@@ -636,7 +642,8 @@ impl BlockIcon {
         if let Some((_, turn)) = crate::textures::glaze::decode(tile) {
             return turn as usize;
         }
-        (0..if self.block.timber_axis() == Some(2) {
+        (0..if self.block.timber_axis() == Some(2) || matches!(self.block.launch_id(), 4291..=4293)
+        {
             4
         } else {
             3
@@ -649,8 +656,8 @@ impl BlockIcon {
         let tile = if face < 3 {
             self.first + face as u32
         } else {
-            // The historical fourth glaze and upright bark tiles are on page zero.
-            icon_tile(self.block, face) as u32
+            // Fourth faces can be noncontiguous within this page.
+            icon_address(icon_tile(self.block, face)).1
         };
         let (u, v) = icon_texel(tile, 0, 0);
         let [width, height] = self.size.map(|n| n as f32);
@@ -758,7 +765,7 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
         block.barrel_pose(2, false)
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
-    } else if block.bee_home() || block.launch_id() == 4256 {
+    } else if block.bee_home() || block.launch_id() == 4256 || block.loom_turn().is_some() {
         block.facing([0., 0., -1.])
     } else {
         block
@@ -2254,5 +2261,38 @@ fn sensor_icons_share_the_projected_world_faces_for_every_pose() {
             }
         }
         assert_eq!(poses, 76);
+    }
+}
+
+#[test]
+fn craft_station_inventory_and_wardrobe_preserve_each_face() {
+    use crate::textures::{Look, crafts};
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let sheet = crafts::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        for b in [
+            Block::CartographyTable,
+            Block::FletchingTable,
+            Block::LoomSouth,
+        ] {
+            assert!(visible[b as usize]);
+            let icon = BlockIcon::for_test(b);
+            for f in 0..4 {
+                let address = icon_tile(b, f);
+                assert_eq!(icon_address(address).0, icon_address(icon_tile(b, 0)).0);
+                assert_eq!(icon.face(crate::terrain::face_tile(b, f as u32)), f);
+                let origin = (crafts::selector(b, f as u32) - crafts::FIRST) * 16;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, address as u32, x, y),
+                            sheet[(origin + x, y)]
+                        );
+                    }
+                }
+            }
+        }
     }
 }

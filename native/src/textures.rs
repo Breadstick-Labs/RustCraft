@@ -12,6 +12,7 @@ pub(crate) mod chain;
 pub(crate) mod chests;
 pub(crate) mod concrete;
 pub(crate) mod copper;
+pub(crate) mod crafts;
 pub(crate) mod currents;
 mod devices;
 pub(crate) mod earth;

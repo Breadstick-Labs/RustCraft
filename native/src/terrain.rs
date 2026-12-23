@@ -125,6 +125,9 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if matches!(block.launch_id(), 4291..=4293) {
+        return crate::textures::crafts::face(block, axis, positive);
+    }
     if block.is_barrel() {
         let front = block.barrel_front();
         return match front[axis] * if positive { 1 } else { -1 } {
@@ -269,6 +272,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4291..=4293) {
+        return pack_tile(crate::textures::crafts::selector(block, face));
+    }
     if matches!(block.launch_id(), 4284..=4287) {
         return pack_tile(crate::textures::sensors::selector(block, face));
     }
@@ -423,6 +429,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4291..=4293) {
+        return crate::textures::crafts::source(block, face);
+    }
     if matches!(block.launch_id(), 4284..=4287) {
         return crate::textures::sensors::source(block.launch_id(), face);
     }
@@ -663,6 +672,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if matches!(b.launch_id(), 4291..=4293) => {
+            crate::textures::crafts::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
         b if b.is_straw_bed() => crate::textures::straw::pigment().map(|v| f32::from(v) / 255.),
         b if b.copper_bulb().is_some() => {
             let bulb = b.copper_bulb().unwrap();
@@ -2540,4 +2552,47 @@ fn copper_faces_use_only_the_selector_fields_and_stay_inside_the_declared_pack()
         }
     }
     assert_eq!(count, (425 + 1024 + 32) * 3);
+}
+
+#[test]
+fn craft_station_normals_survive_column_and_carried_packing() {
+    use crate::textures::crafts::FIRST;
+    use glam::Vec3;
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(9472, Generator::End);
+    let pos = ChunkPos::at(-512, 512);
+    // Slots in -X, +X, -Y, +Y, -Z, +Z order.
+    for (block, expected) in [
+        (Block::CartographyTable, [3, 2, 2, 1, 2, 0]),
+        (Block::FletchingTable, [6, 6, 7, 5, 4, 4]),
+        (Block::Loom, [9, 9, 10, 11, 8, 9]),
+        (Block::LoomEast, [9, 8, 10, 12, 9, 9]),
+        (Block::LoomSouth, [9, 9, 10, 13, 9, 8]),
+        (Block::LoomWest, [8, 9, 10, 14, 9, 9]),
+    ] {
+        world.set(-512, 124, 512, block);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let mut visible = [None; 6];
+        for q in mesh.as_chunks::<4>().0 {
+            let material = q[0].material;
+            let tile = u32::from((material & 511) | ((material >> 3) & 3584));
+            let Some(slot) = crate::textures::crafts::index(tile) else {
+                continue;
+            };
+            let [a, b, c, _] = q.map(|v| Vec3::from(v.position()));
+            let n = (b - a).cross(c - a);
+            let axis = n.to_array().iter().position(|v| *v != 0.).unwrap();
+            visible[axis * 2 + usize::from(n[axis] > 0.)] = Some(slot);
+        }
+        assert_eq!(visible, expected.map(Some), "{block:?}");
+        let mut model = Vec::new();
+        crate::avatars::miniature_block(&mut model, [0.; 3], 0., block, None);
+        assert_eq!(model.len(), 36);
+        for (face, slot) in model.as_chunks::<6>().0.iter().zip(expected) {
+            assert!(
+                face.iter()
+                    .all(|v| tile_index(v.tile) == FIRST + slot && v.color[2] < 0.)
+            );
+        }
+    }
 }
