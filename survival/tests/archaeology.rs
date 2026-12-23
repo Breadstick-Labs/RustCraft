@@ -538,3 +538,6 @@ fn brush_generated_well_through_water_with_a_mid_dig_reload() {
         vec![([player.feet[0], y as f32 + 0.3, player.feet[2]], prize)]
     );
 }
+
+#[path = "archaeology/egg_to_seed.rs"]
+mod egg_to_seed;
