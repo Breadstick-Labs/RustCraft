@@ -116,6 +116,7 @@ impl Slot {
 
 impl Save {
     pub fn write(&self) -> io::Result<()> {
+        self.check_dimensions()?;
         let mut others = BTreeMap::new();
         for (dim, snapshot) in &self.others {
             others.insert(*dim, encode(snapshot)?);

@@ -200,6 +200,41 @@ mod tests {
     }
 
     #[test]
+    fn mismatched_layer_never_replaces_a_readable_checkpoint() -> io::Result<()> {
+        use rustcraft_voxel::Generator;
+        let dir = tempfile::tempdir()?;
+        for shared in [true, false] {
+            let (mut slot, mut world) = legacy_slot(dir.path())?;
+            if shared {
+                slot.upgrade(&world, 162)?;
+            }
+            let path = slot.path.clone();
+            let index = path.join("player.json");
+            let committed = fs::read(&index)?;
+            world.set(-17, 91, 0, Block::Glass);
+            for (dim, wrong) in [
+                (Dimension::Nether, Generator::NetherOresWilderness),
+                (Dimension::End, Generator::TallEnd),
+            ] {
+                let original = slot
+                    .parked
+                    .insert(dim, World::with_generator(world.seed(), wrong))
+                    .unwrap();
+                let error = slot.save(&world).unwrap_err();
+                assert!(error.to_string().contains("checkpoint"));
+                assert_eq!(fs::read(&index)?, committed);
+                slot.parked.insert(dim, original);
+            }
+            drop(slot);
+            let (restored, mut active) = Slot::open(path)?;
+            assert_eq!(active.get(-17, 91, 0), Block::Stone);
+            assert_eq!(restored.parked.len(), 2);
+            assert_eq!(restored.info.sharing.is_some(), shared);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn private_and_shared_slots_refuse_swapped_same_seed_profiles() -> io::Result<()> {
         use rustcraft_voxel::Generator;
         let dir = tempfile::tempdir()?;

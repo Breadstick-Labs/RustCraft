@@ -463,8 +463,18 @@ impl Slot {
     }
 
     fn capture(&self, world: &World, info: Info) -> Save {
+        // Capture the check while the worlds are available. The background
+        // writer only retains their sparse snapshots.
+        let dimensions_valid = rustcraft_net::SlotState::checked_home(
+            info.explorer.journey.dimension,
+            world,
+            &self.parked,
+            &info.other_life,
+        )
+        .is_ok();
         Save {
             path: self.path.clone(),
+            dimensions_valid,
             info,
             terrain: world.snapshot(),
             others: self
@@ -721,11 +731,19 @@ mod modes {
 
 pub struct Save {
     path: PathBuf,
+    dimensions_valid: bool,
     info: Info,
     terrain: rustcraft_voxel::Snapshot,
     others: Vec<(Dimension, rustcraft_voxel::Snapshot)>,
 }
 impl Save {
+    fn check_dimensions(&self) -> io::Result<()> {
+        if !self.dimensions_valid {
+            return Err(io::Error::other("Mismatched dimension in checkpoint"));
+        }
+        Ok(())
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub fn write(mut self) -> io::Result<()> {
         self.commit()
@@ -736,6 +754,7 @@ impl Save {
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn commit_with(&mut self, mut before_write: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+        self.check_dimensions()?;
         self.info.check_apiaries()?;
         let index = self.path.join("player.json");
         let old = match fs::read(&index) {
