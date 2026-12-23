@@ -1024,6 +1024,31 @@ impl Actors {
                     0.38
                 }
             }
+            CreatureModel::Adult(Creature::HappyGhast, _)
+            | CreatureModel::Young(Creature::HappyGhast, _) => {
+                instance.pulse(frame.tick, entity.id, false);
+                if matches!(entity.body, Body::Young(_)) {
+                    instance.lighting |= 1 << 10;
+                    0.42
+                } else {
+                    1.8
+                }
+            }
+            CreatureModel::Young(Creature::Frog, _) => {
+                instance.swim(frame.tick, entity.id);
+                0.14
+            }
+            CreatureModel::Adult(Creature::Frog, _) => 0.24,
+            CreatureModel::Adult(Creature::Turtle, _) => 0.54,
+            CreatureModel::Adult(Creature::Sniffer, _) => 0.94,
+            CreatureModel::Young(Creature::Sniffer | Creature::Turtle, _) => {
+                instance.lighting |= 1 << 10;
+                if matches!(entity.body, Body::Young(Creature::Turtle)) {
+                    0.16
+                } else {
+                    0.47
+                }
+            }
             CreatureModel::Young(Creature::Horse, _) => {
                 instance.lighting |= 1 << 10;
                 0.42

@@ -6,6 +6,7 @@ mod classic;
 mod crawlers;
 mod elementals;
 mod glow;
+pub(super) mod hatchlings;
 mod hides;
 pub(super) use glow::glow_squid;
 mod tide;

@@ -54,8 +54,10 @@ species!(
     Cow,
     Creeper,
     Enderman,
+    Frog,
     Ghast,
     GlowSquid,
+    HappyGhast,
     Horse,
     Husk,
     MagmaCube,
@@ -68,11 +70,13 @@ species!(
     Silverfish,
     Skeleton,
     Slime,
+    Sniffer,
     SnowGolem,
     Spider,
     Squid,
     Stray,
     TropicalFish,
+    Turtle,
     Villager,
     Wolf,
     Zombie,
@@ -426,6 +430,30 @@ impl Actor {
         )
     }
 
+    fn hovers(self) -> bool {
+        self.bee()
+            || matches!(
+                self,
+                Self::Mob(Mob::Creature {
+                    kind: Creature::HappyGhast,
+                    ..
+                })
+            )
+    }
+
+    fn young_name(self) -> Option<&'static str> {
+        let Self::Mob(Mob::Creature { kind, .. }) = self else {
+            return None;
+        };
+        match kind {
+            Creature::Frog => Some("Tadpole"),
+            Creature::HappyGhast => Some("Ghastling"),
+            Creature::Sniffer => Some("Snifflet"),
+            Creature::Turtle => Some("Hatchling"),
+            _ => None,
+        }
+    }
+
     fn glow_squid(self) -> bool {
         matches!(
             self,
@@ -437,7 +465,18 @@ impl Actor {
     }
 
     fn swims(self) -> bool {
-        self.glow_squid() || matches!(self, Self::Mob(Mob::Fish(_)))
+        self.glow_squid()
+            || matches!(
+                self,
+                Self::Mob(
+                    Mob::Fish(_)
+                        | Mob::Creature {
+                            kind: Creature::Frog,
+                            young: true,
+                            ..
+                        }
+                )
+            )
     }
 
     fn walks(self) -> bool {
@@ -445,7 +484,13 @@ impl Actor {
             self,
             Self::Mob(
                 Mob::Creature {
-                    kind: Creature::Chicken
+                    kind: Creature::Frog,
+                    young: false,
+                    ..
+                } | Mob::Creature {
+                    kind: Creature::Sniffer
+                        | Creature::Turtle
+                        | Creature::Chicken
                         | Creature::Zombie
                         | Creature::Skeleton
                         | Creature::Villager
@@ -518,7 +563,10 @@ impl Actor {
                 let y = if matches!(
                     mob,
                     Mob::Creature {
-                        kind: Creature::Ghast | Creature::GlowSquid | Creature::Bee,
+                        kind: Creature::Ghast
+                            | Creature::HappyGhast
+                            | Creature::GlowSquid
+                            | Creature::Bee,
                         ..
                     }
                 ) {
@@ -537,6 +585,30 @@ impl Actor {
 
     fn shot(self) -> String {
         let (field, camera, end) = match self {
+            Self::Mob(Mob::Creature {
+                kind: Creature::HappyGhast,
+                young: false,
+                ..
+            }) => (
+                12,
+                "camera -5, 4, -9 | 0, 3, 0 | 43\nat 60 camera smooth 5, 4, -9 | 0, 3, 0 | 43",
+                "",
+            ),
+            Self::Mob(
+                Mob::Creature {
+                    kind: Creature::Frog,
+                    ..
+                }
+                | Mob::Creature {
+                    kind: Creature::Turtle,
+                    young: true,
+                    ..
+                },
+            ) => (
+                8,
+                "camera -0.7, 0.6, -1.3 | 0, 0.18, 0 | 43\nat 60 camera smooth 0.7, 0.6, -1.3 | 0, 0.18, 0 | 43",
+                "",
+            ),
             Self::Mob(_) => (
                 8,
                 "camera -3, 1.8, -5.5 | 0, 1.05, 0 | 43\nat 60 camera smooth 3, 1.6, -5.5 | 0, 1.05, 0 | 43",
@@ -591,8 +663,13 @@ pub(super) fn listing() -> serde_json::Value {
             if let Actor::Mob(Mob::Fish(fish)) = actor {
                 fish::properties(fish, &mut row);
             }
-            if actor.bee() {
+            if let Some(name) = actor.young_name() {
+                row["young_name"] = json!(name);
+            }
+            if actor.hovers() {
                 row["hover"] = json!(true);
+            }
+            if actor.bee() {
                 row["appearances"] =
                     json!(["nectar", "angry", "nectar angry", "spent", "nectar spent"]);
             }

@@ -245,6 +245,47 @@ fn creature_surface(
             local.y = hinge.y + offset.x*s + offset.y*c;
         }
         local.y += 0.72 * unit * sin(phase);
+    } else if joint == 52u || joint == 53u {
+        // Match the 40-tick hover clock. Tentacles trail from a fixed
+        // socket plane with a staggered ripple across the underside.
+        let phase = stride + (camera.range_data.y - 1.) * 0.15707963;
+        let unit = select(4., 0.95, size < 1.) / 32.;
+        if joint == 53u {
+            let row = round(pos.z / (10. * unit));
+            let column = round(pos.x / (10. * unit));
+            let reach = max(0., 6. * unit - pos.y);
+            local.x += 0.21 * reach * sin(phase + row + column);
+            local.z += 0.28 * reach * cos(phase + row - column);
+        }
+        local.y += unit * (0.55 + 0.5 * sin(phase));
+    } else if joint == 54u || joint == 55u {
+        // Turtle paddles sweep in the horizontal plane. Keep the inner
+        // edge tucked under the plastron, even at full extension.
+        let unit = select(0.4, 0.12, size < 1.) / 12.;
+        let paddle = select(-1., 1., joint == 55u) * select(-1., 1., pos.z < 0.);
+        local.z += paddle * stride * 0.7 * max(0., abs(pos.x) - 10. * unit);
+        local.y += max(0., stride * paddle) * unit;
+    } else if joint >= 56u && joint <= 58u {
+        // Two tripods alternate beneath the sniffer. Its nose dips
+        // slightly at both ends of the stride.
+        let unit = select(1.75, 0.875, size < 1.) / 28.;
+        if joint == 58u {
+            local.y -= unit * abs(stride) * 2.;
+        } else {
+            let step = select(-stride, stride, joint == 56u);
+            local.z += step * 1.625 * unit;
+            local.y += max(0., step) * 3. * unit;
+        }
+    } else if joint >= 59u && joint <= 61u {
+        // Extend both hind legs on the upstroke. The forefeet reach
+        // forward and return together on landing.
+        let lift = abs(stride);
+        local.y += lift * 0.15;
+        if joint != 59u {
+            local.z += select(-0.08, 0.18, pos.z > 0.) * lift;
+            local.x += select(-0.02, 0.02, joint == 61u) * lift;
+            local.y -= lift * 0.06;
+        }
     } else if mantle {
         // The eight arms rotate around their own sockets. All pieces of
         // one arm share the same transform, including the luminous tip.

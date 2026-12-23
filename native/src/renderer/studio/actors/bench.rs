@@ -20,7 +20,8 @@ impl Row {
         let key = actor.key();
         Self {
             actor,
-            search: format!("{title} {key}").to_lowercase(),
+            search: format!("{title} {key} {}", actor.young_name().unwrap_or_default())
+                .to_lowercase(),
             title,
             key,
             thumbnail: None,
@@ -141,7 +142,7 @@ impl Workbench {
         self.display.gear = Default::default();
         self.display.walk &= actor.walks();
         self.display.swim &= actor.swims();
-        self.display.hover &= actor.bee();
+        self.display.hover &= actor.hovers();
         self.display.curing &= actor.infected();
         self.notice = None;
     }
@@ -284,6 +285,7 @@ impl Workbench {
             ui.ctx().copy_text(key.clone());
         }
         ui::heading(ui, "APPEARANCE");
+        let young_name = self.display.actor.young_name().unwrap_or("Young");
         match &mut self.display.actor {
             Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
             Actor::Mob(Mob::Creature {
@@ -294,7 +296,7 @@ impl Workbench {
                 let forms = if matches!(kind, Creature::Slime | Creature::MagmaCube) {
                     ["Large", "Small"]
                 } else {
-                    ["Adult", "Young"]
+                    ["Adult", young_name]
                 };
                 ui.horizontal(|ui| {
                     ui.selectable_value(young, false, forms[0]);
@@ -375,7 +377,10 @@ impl Workbench {
             ui.selectable_value(&mut self.display.night, false, "Day");
             ui.selectable_value(&mut self.display.night, true, "Night");
         });
-        if self.display.actor.bee() {
+        // A frog changes from a swimmer to a walker on maturity.
+        self.display.swim &= self.display.actor.swims();
+        self.display.walk &= self.display.actor.walks();
+        if self.display.actor.hovers() {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.display.hover, false, "Turntable");
                 ui.selectable_value(&mut self.display.hover, true, "Hover");

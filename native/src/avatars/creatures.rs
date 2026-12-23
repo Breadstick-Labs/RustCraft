@@ -113,6 +113,9 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
+            HappyGhast | Frog | Turtle | Sniffer => {
+                return wild::hatchlings::draw(vertices, at, kind, young, ornate);
+            }
             Bee => return wild::bee(vertices, at, young, fleece, ornate),
             // Squid hatchlings have shorter arms, not a scaled adult pose.
             GlowSquid => return wild::glow_squid(vertices, at, young, ornate),

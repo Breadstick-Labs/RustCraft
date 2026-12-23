@@ -127,7 +127,7 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Breeze | Ghast | Enderman | GlowSquid => return None,
+            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid => return None,
             Slime | MagmaCube => {
                 let lift = if self.kind == Slime { 0.24 } else { 0.32 };
                 return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
@@ -303,7 +303,10 @@ impl Nearby {
             // A sparse frame can cross a due time. Retain the intended
             // inflection and next due time instead of drifting each call.
             let due = track.idle;
-            let heard = track.listen(now, at, e.health, e.id);
+            let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
+                // Tadpoles have neither a croak nor footsteps.
+                !(young && kind == Frog && matches!(sound, Sound::Idle | Sound::Motion))
+            });
             use rustcraft_survival::life::MobSignal::{Fuse, Strike};
             let old = std::mem::replace(&mut track.signal, e.mob_signal());
             let warning = match (kind, old, track.signal) {

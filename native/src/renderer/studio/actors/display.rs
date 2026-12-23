@@ -79,7 +79,7 @@ impl Display {
                 "nectar" | "angry" | "spent" if display.actor.bee() => {
                     appearance.push_str(&format!(" {opt}"))
                 }
-                "hover" if !display.hover && display.actor.bee() => display.hover = true,
+                "hover" if !display.hover && display.actor.hovers() => display.hover = true,
                 "dim" | "ink" if display.actor.glow_squid() => {
                     appearance.push_str(&format!(" {opt}"))
                 }
@@ -144,8 +144,8 @@ impl Display {
                 }
                 "field" if !display.field => display.field = true,
                 "night" if !display.night => display.night = true,
-                "swim" if !display.swim && display.actor.swims() => display.swim = true,
-                "walk" if !display.walk && display.actor.walks() => display.walk = true,
+                "swim" if !display.swim => display.swim = true,
+                "walk" if !display.walk => display.walk = true,
                 "curing" if !display.curing && display.actor.infected() => display.curing = true,
                 "frame" if !frame => {
                     display.frame = opts
@@ -164,6 +164,15 @@ impl Display {
             };
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
         }
+        // Age can appear after the motion option. Check the resolved body.
+        ensure!(
+            !display.swim || display.actor.swims(),
+            "This form cannot swim"
+        );
+        ensure!(
+            !display.walk || display.actor.walks(),
+            "This form cannot walk"
+        );
         if let Some(meta) = tint {
             display
                 .gear
@@ -265,7 +274,7 @@ impl Display {
         let lift = |lo: Vec3| match self.actor {
             Actor::Projectile(_) | Actor::Eye => 1.35,
             Actor::Dragon => 3.,
-            _ if self.actor.bee() => 0.55,
+            _ if self.actor.hovers() => 0.55,
             Actor::Mob(_) => (-lo.y).max(0.),
         };
         let origin = FEET + Vec3::Y * lift(lo);
