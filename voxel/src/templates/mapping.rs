@@ -78,6 +78,26 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         board.wet = wet;
         return board.block().unwrap();
     }
+    if let Some(mut bulb) = base.copper_bulb() {
+        bulb.lit = flag("lit");
+        bulb.powered = flag("powered");
+        return bulb.block().unwrap();
+    }
+    if base.lantern_hanging().is_some() {
+        let support = if flag("hanging") { 1 } else { -1 };
+        return base
+            .attached([0, support, 0])
+            .unwrap()
+            .with_waterlogged(wet);
+    }
+    if base.flower_count().is_some() {
+        return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
+    }
+    if half == "upper"
+        && let Some((_, top)) = base.meadow_partner([0; 3])
+    {
+        return top;
+    }
     if let Some(mut fixture) = base.copper_fixture() {
         fixture.powered = flag("powered");
         fixture.open = flag("open");
@@ -182,6 +202,31 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
 // material before applying shared rotation, waterlogging and half rules.
 fn extended_material(name: &str) -> Option<Block> {
     Some(match name {
+        "blue_ice" => BlueIce,
+        "cactus_flower" => CactusFlower,
+        "cinnabar" => Cinnabar,
+        "end_rod" => EndRod,
+        "firefly_bush" => FireflyBush,
+        "lantern" => Lantern,
+        "large_fern" => LargeFern,
+        "lilac" => Lilac,
+        "packed_ice" => PackedIce,
+        "peony" => Peony,
+        "pink_petals" => PinkPetals,
+        "powder_snow" => PowderSnow,
+        "purpur_block" => PurpurBlock,
+        "purpur_pillar" => PurpurPillar,
+        "purpur_slab" => PurpurSlab,
+        "purpur_stairs" => PurpurStairs,
+        "rose_bush" => RoseBush,
+        "short_dry_grass" => ShortDryGrass,
+        "soul_lantern" => SoulLantern,
+        "straw_bed" => StrawBedFootNorth,
+        "sulfur" => Sulfur,
+        "tall_dry_grass" => TallDryGrass,
+        "waxed_copper_bulb" => WaxedCopperBulb,
+        "wildflowers" => Wildflowers,
+        "tall_grass" => DoubleTallGrass,
         "packed_mud" => PackedMud,
         "mud_bricks" => MudBricks,
         "mud_brick_slab" => MudBrickSlab,
@@ -803,6 +848,68 @@ mod tests {
             ("wither_rose", WitherRose),
         ] {
             assert_eq!(map(state, 1), block, "{state}");
+        }
+    }
+
+    #[test]
+    fn extended_rooms_rotate_stems_beds_patches_and_fixtures_together() {
+        let along = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
+        for (turn, step) in along.into_iter().enumerate() {
+            let at = |state: &str| super::map(Materials::Extended, state, turn as u64);
+            let foot = at("straw_bed[facing=north,occupied=false,part=foot]");
+            let head = at("straw_bed[facing=north,occupied=false,part=head]");
+            assert!(foot.is_straw_bed());
+            assert_eq!(foot.bed_partner([0; 3]), Some((step, head)));
+            assert_eq!(head.bed_partner(step), Some(([0; 3], foot)));
+            assert_eq!(at("end_rod[facing=north]").end_rod_facing(), Some(step));
+            assert_eq!(at("end_rod[facing=up]"), EndRod);
+            assert_eq!(
+                at("purpur_pillar[axis=z]"),
+                if step[2] == 0 {
+                    PurpurPillarX
+                } else {
+                    PurpurPillarZ
+                }
+            );
+            assert_eq!(
+                at("purpur_stairs[facing=north,half=top,waterlogged=true]"),
+                PurpurStairs.stair().unwrap().block(turn as u8, true, true)
+            );
+            for (name, expected) in [("wildflowers", Wildflowers), ("pink_petals", PinkPetals)] {
+                for count in 1..=4 {
+                    let state = format!("{name}[facing=north,flower_amount={count}]");
+                    assert_eq!(at(&state), expected.flower_patch(turn as u8, count));
+                }
+            }
+            for plant in ["large_fern", "lilac", "peony", "rose_bush", "tall_grass"] {
+                let bottom = at(&format!("{plant}[half=lower]"));
+                let top = at(&format!("{plant}[half=upper]"));
+                assert_eq!(bottom.meadow_partner([0; 3]), Some(([0, 1, 0], top)));
+                assert_eq!(top.meadow_partner([0, 1, 0]), Some(([0; 3], bottom)));
+            }
+        }
+    }
+
+    #[test]
+    fn extended_lanterns_and_bulbs_keep_independent_properties() {
+        for a in [false, true] {
+            for b in [false, true] {
+                for name in ["lantern", "soul_lantern"] {
+                    let state = format!("{name}[hanging={a},waterlogged={b}]");
+                    let lamp = super::map(Materials::Extended, &state, 3);
+                    assert_eq!(lamp.lantern_hanging(), Some(a));
+                    assert_eq!(lamp.is_waterlogged(), b);
+                    assert_eq!(
+                        lamp.launch_id(),
+                        if name == "lantern" { 4174 } else { 4175 }
+                    );
+                }
+                let state = format!("waxed_copper_bulb[lit={a},powered={b}]");
+                let bulb = super::map(Materials::Extended, &state, 2);
+                let pose = bulb.copper_bulb().unwrap();
+                assert_eq!(bulb.launch_id(), WaxedCopperBulb.launch_id());
+                assert_eq!((pose.lit, pose.powered), (a, b));
+            }
         }
     }
 

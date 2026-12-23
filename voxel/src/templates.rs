@@ -334,21 +334,46 @@ mod tests {
 
     #[test]
     fn historical_placements_match_every_palette_and_turn() {
+        // A stamp from before the Cages generator replaces the profile
+        // with a generic spawner. All other placements must be identical.
+        let mut profiles = Sha256::new();
         let mut hash = Sha256::new();
+        let mut configured = Vec::new();
         let mut bytes = Vec::new();
         for piece in catalog() {
             for variant in 0..piece.variants() as u64 {
                 for turn in 0..4 {
                     bytes.clear();
+                    configured.clear();
                     piece.visit_named_for(Materials::Historical, variant, turn, |pos, block, _| {
-                        bytes.extend(pos.map(|v| u8::try_from(v).unwrap()));
-                        bytes.extend(block.state_id().to_le_bytes());
+                        let pos = pos.map(|v| u8::try_from(v).unwrap());
+                        configured.extend(pos);
+                        configured.extend(block.state_id().to_le_bytes());
+                        let old = if block.configured_spawner() {
+                            Block::Spawner
+                        } else {
+                            block
+                        };
+                        bytes.extend(pos);
+                        bytes.extend(old.state_id().to_le_bytes());
                     });
+                    writeln!(
+                        profiles,
+                        "{} {variant} {turn} {}",
+                        piece.name(),
+                        configured.len()
+                    )
+                    .unwrap();
+                    profiles.update(&configured);
                     writeln!(hash, "{} {variant} {turn} {}", piece.name(), bytes.len()).unwrap();
                     hash.update(&bytes);
                 }
             }
         }
+        assert_eq!(
+            format!("{:x}", profiles.finalize()),
+            "956d765ac4447a72e01ec24ca4de72e3affc63c0333f204e4d825db644736289"
+        );
         assert_eq!(
             format!("{:x}", hash.finalize()),
             "27278a7f11f1e6e9a16db6087d96e111711ef5dab83a349e9b6e7cf3453c039d"
@@ -359,6 +384,30 @@ mod tests {
     fn preview_replaces_only_the_expected_source_materials_in_every_turn() {
         use Block::*;
         let replacements = [
+            ("blue_ice", 88, BlueIce),
+            ("cactus_flower", 8, CactusFlower),
+            ("cinnabar", 841, Cinnabar),
+            ("end_rod", 58, EndRod),
+            ("firefly_bush", 14, FireflyBush),
+            ("lantern", 206, Lantern),
+            ("large_fern", 212, LargeFern),
+            ("lilac", 42, Lilac),
+            ("packed_ice", 270, PackedIce),
+            ("peony", 34, Peony),
+            ("pink_petals", 72, PinkPetals),
+            ("powder_snow", 398, PowderSnow),
+            ("purpur_block", 2233, PurpurBlock),
+            ("purpur_pillar", 561, PurpurPillar),
+            ("purpur_slab", 79, PurpurSlab),
+            ("purpur_stairs", 845, PurpurStairs),
+            ("rose_bush", 84, RoseBush),
+            ("short_dry_grass", 17, ShortDryGrass),
+            ("soul_lantern", 131, SoulLantern),
+            ("straw_bed", 600, StrawBedFootNorth),
+            ("sulfur", 985, Sulfur),
+            ("tall_dry_grass", 36, TallDryGrass),
+            ("waxed_copper_bulb", 924, WaxedCopperBulb),
+            ("wildflowers", 107, Wildflowers),
             ("packed_mud", 68, PackedMud),
             ("mud_bricks", 3889, MudBricks),
             ("mud_brick_slab", 118, MudBrickSlab),
@@ -411,7 +460,8 @@ mod tests {
             expected.insert(name, (count, block));
         }
         assert_eq!(remaining, substitutions());
-        // Poppy was an alias for Rose, never a reported substitution.
+        // These aliases never counted as reported substitutions.
+        expected.insert("tall_grass", (528, DoubleTallGrass));
         expected.insert("poppy", (57, Poppy));
 
         let mut old = Vec::new();
@@ -422,10 +472,10 @@ mod tests {
                     old.clear();
                     piece.cells(Materials::Historical, variant, |p, state| {
                         if let Some(block) = piece.placement(state, turn) {
-                            let key = if state.key == "minecraft:poppy" {
-                                Some("poppy")
-                            } else {
-                                state.substitute
+                            let key = match state.key {
+                                "minecraft:poppy" => Some("poppy"),
+                                k if k.starts_with("minecraft:tall_grass[") => Some("tall_grass"),
+                                _ => state.substitute,
                             };
                             old.push((p, block, key));
                         }
@@ -440,7 +490,10 @@ mod tests {
                             let (_, base) = expected[name];
                             match base {
                                 MudBrickSlab | MudBrickStairs | MudBrickWall | BoneBlock
-                                | HayBlock | Tripwire | TripwireHook => {
+                                | HayBlock | Tripwire | TripwireHook | PurpurPillar
+                                | PurpurSlab | PurpurStairs | LargeFern | RoseBush | Lilac
+                                | Peony | DoubleTallGrass | PinkPetals | Wildflowers | Lantern
+                                | SoulLantern | EndRod | StrawBedFootNorth | WaxedCopperBulb => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -460,13 +513,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 80);
+        assert_eq!(report.len(), 56);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            11_031
+            2_186
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -475,8 +528,8 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 11_031);
-        assert!(report.contains_key("purpur_block"));
+        assert_eq!(by_piece, 2_186);
+        assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }
 
