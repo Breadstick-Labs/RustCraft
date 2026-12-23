@@ -8,7 +8,7 @@ use rustcraft_net::{
 };
 use rustcraft_survival::{
     creative,
-    life::{Body, Command},
+    life::{Body, Command, Station},
     progress::Mode,
 };
 use rustcraft_voxel::{Block, World, vehicles::VehicleKind};
@@ -39,6 +39,11 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
             world.set(0, y + h, z, Block::Air);
         }
     }
+    // A horizontal seated ray reaches the table to the rider's right.
+    let table = [2, y + 1, -3];
+    world.set(1, y + 1, -3, Block::Air);
+    world.set(2, y, -3, Block::Stone);
+    world.set(2, y + 1, -3, Block::CraftingTable);
     let path = folder.path().join("lane.rcvox");
     world.save(&path)?;
     let config = Config {
@@ -96,7 +101,30 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
         assert_eq!(idle.player.feet, [rest[0], rest[1] + 0.45, rest[2]]);
     }
     assert_eq!(cart(&walker.exchange(Input::default()).await?, false), rest);
-    let mut ride = start;
+    // A legacy client can send descend and Use in the same packet.
+    // Give priority to the interaction and keep the seat through Close.
+    let opened = rider
+        .exchange(Input {
+            yaw: std::f32::consts::FRAC_PI_2,
+            descend: true,
+            command: Some(Command::Use),
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(opened.explorer.station, Station::Table(table));
+    assert!(opened.explorer.mount.is_some());
+    let mut ride = rider
+        .exchange(Input {
+            command: Some(Command::Close),
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(ride.explorer.station, Station::Closed);
+    assert!(ride.explorer.mount.is_some());
+    assert_eq!(ride.player.feet, start.player.feet);
+    let witness = walker.exchange(Input::default()).await?;
+    assert_eq!(witness.peers[0].feet, ride.player.feet);
+    assert_eq!(witness.explorer.station, Station::Closed);
     for _ in 0..14 {
         let last = ride.tick;
         let z = cart(&ride, false)[2];
