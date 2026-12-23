@@ -304,6 +304,17 @@ impl Hand {
             pose.wrist.y = -11.7;
             pose.size = 1.18;
         }
+        // Turn the south face toward the player and rest the lower lip,
+        // glass or shell on the palm. The loose conduit is already enlarged.
+        let raised_fixture = match self.stack.map(|s| s.id) {
+            Some(4354..=4366) => Some((16., -7.5, 0.68)),
+            Some(4380) => Some((15.5, -6.5, 0.64)),
+            Some(4381) => Some((16., -8.75, 0.79)),
+            _ => None,
+        };
+        if let Some((x, y, size)) = raised_fixture {
+            pose = Pose::new([x, y, -24.], [0.01, -0.94, -0.03], size);
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4389..=4391)) {
             // Keep the entire level badge and both sides of each outline in view.
             pose = Pose::new([16.1, -7.8, -24.], [0.13, 0., 0.], 0.88);
@@ -434,7 +445,7 @@ impl Hand {
             ) || rustcraft_voxel::Block::is_logic_item(s.id) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture || candle || tack || produce || ominous {
+        let edge = if fixture || raised_fixture.is_some() || candle || tack || produce || ominous {
             1. / 1.6
         } else {
             0.5
@@ -1067,6 +1078,78 @@ mod tests {
                         base.y >= 1. && visible > 0.7,
                         "{id} at {aspect}: {rim:?}..{base:?}, visible {visible}"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn held_shelves_beacons_and_conduits_show_their_front_above_the_palm() {
+        use crate::terrain::{face_tile, tile_index};
+        for id in (4354..=4366).chain([4380, 4381]) {
+            let stack = Stack::one(id);
+            let block = crate::item_art::item_pose(crate::item_art::model_block(stack).unwrap());
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                for swing in [0., 1.] {
+                    let mesh = model(Some(stack), swing, aspect);
+                    let (lo, hi) = projected_extents(&mesh, aspect);
+                    assert!(
+                        lo.x > 0.6 && hi.x < 0.99 && hi.y >= 1.,
+                        "{id} at {aspect}: {lo:?}..{hi:?}"
+                    );
+                    // Positive Z of the first cuboid is the lip, plinth or shell.
+                    let front = &mesh[30..36];
+                    let face = if id == 4380 { 2 } else { 0 };
+                    assert_eq!(
+                        tile_index(front[0].tile),
+                        tile_index(face_tile(block, face))
+                    );
+                    let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(front[i].pos));
+                    assert!((b - a).cross(c - a).dot(-a) > 0., "{id} faces away");
+                    let (left, right) = match id {
+                        // Both ends of the top edge of the lower lip.
+                        4354..=4366 => projected_extents(&[front[2], front[5]], aspect),
+                        // Entire plinth and luminous core, inside the glass.
+                        4380 => {
+                            assert_eq!(tile_index(mesh[36].tile), tile_index(face_tile(block, 1)));
+                            projected_extents(&mesh[..72], aspect)
+                        }
+                        _ => {
+                            // The aperture occupies the central two of six texels.
+                            let center = (a + c) * 0.5;
+                            let aperture = [0, 1, 2, 5].map(|i| Vertex {
+                                pos: center.lerp(Vec3::from(front[i].pos), 1. / 3.).to_array(),
+                                ..front[i]
+                            });
+                            projected_extents(&aperture, aspect)
+                        }
+                    };
+                    assert!(
+                        right.y < 1. && right.x - left.x > 0.035,
+                        "{id} at {aspect}: {left:?}..{right:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn raised_fixtures_clear_the_sight_through_a_swing() {
+        for id in [4354, 4380, 4381] {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                for step in 0..=20 {
+                    let swing = step as f32 / 20.;
+                    for sway in [Vec2::ZERO, Vec2::Y, Vec2::new(-1., -1.)] {
+                        let mut mesh = Vec::new();
+                        Equip::default()
+                            .view(Some(Stack::one(id)), None, swing, sway, aspect, None)
+                            .vertices(&mut mesh);
+                        let (lo, _) = projected_extents(&mesh, aspect);
+                        assert!(
+                            (lo.x - 0.5) * aspect > 0.02 || lo.y > 0.52,
+                            "{id} at {aspect}, swing {swing}, sway {sway:?}: {lo:?}"
+                        );
+                    }
                 }
             }
         }
