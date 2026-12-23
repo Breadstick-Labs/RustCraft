@@ -294,3 +294,49 @@ fn a_destination_snapshot_cannot_be_imported_as_the_home_world() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn tall_rejoin_checks_private_pot_designs_before_downgrade() -> Result<()> {
+    use rustcraft_survival::{ItemSet, Stack};
+    use rustcraft_voxel::{Generator, World};
+    let root = tempfile::tempdir()?;
+    let folder = root.path().join("realm");
+    let map = root.path().join("home.rcworld");
+    World::with_generator(2, Generator::Tall).save(&map)?;
+    let mut realm = Realm::open(&folder, "2", Some(&map))?;
+    let warm = Stack {
+        meta: (1 << 12) | 3,
+        ..Stack::one(4328)
+    };
+    let cold = Stack {
+        meta: (1 << 20) | 6,
+        ..Stack::one(4328)
+    };
+    let bag = [42; 32];
+    let personal = [43; 32];
+    realm.join(bag, "Bag".into(), 2)?;
+    realm.join(personal, "Storage".into(), 2)?;
+    realm.explorers.get_mut(&bag).unwrap().pack.items.bag[26] = Some(warm);
+    let mut storage = [None; 27];
+    storage[26] = Some(cold);
+    realm
+        .explorers
+        .get_mut(&personal)
+        .unwrap()
+        .restore_ender_slots(storage);
+    realm.checkpoint().write()?;
+    drop(realm);
+
+    let reopened = Realm::open(&folder, "2", None)?;
+    reopened.check_terrain(crate::HEIGHT_PROTOCOL)?;
+    let old = crate::wire::item_set(crate::HEIGHT_PROTOCOL);
+    reopened.check_legacy(&[44; 32], old)?;
+    for id in [bag, personal] {
+        let rejection = reopened.check_legacy(&id, old).unwrap_err();
+        assert!(rejection.to_string().contains("saved inventory"));
+        reopened.check_legacy(&id, ItemSet::Current)?;
+    }
+    assert_eq!(reopened.explorers[&bag].pack.items.bag[26], Some(warm));
+    assert_eq!(reopened.explorers[&personal].ender_slots()[26], Some(cold));
+    Ok(())
+}

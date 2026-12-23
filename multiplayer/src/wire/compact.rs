@@ -130,6 +130,7 @@ mod tests {
             for count in [
                 11_658,
                 rustcraft_voxel::Block::CakeSix.state_id() as u32,
+                rustcraft_voxel::Block::ColdRuinGravel.state_id() as u32,
                 states + 1,
             ] {
                 let other = (version & !(0xffff << 8)) | (count << 8);

@@ -83,8 +83,9 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
             + 37
             + 52
             + 9
-            + 19
-            + 1
+            + 19 // warm ruin sand
+            + 1 // six cake servings
+            + 19 // cold ruin gravel
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {

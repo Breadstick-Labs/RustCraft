@@ -125,7 +125,7 @@ pub const VEIN_PROTOCOL: u32 = BLOCK_PROTOCOL | (1 << 28) | (1 << 27);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const VEIN_COMPACT_PROTOCOL: u32 = VEIN_PROTOCOL | (1 << 7);
 
-/// Trial rooms and warm ruin archaeology change generated cells on 46.
+/// Trial rooms, ocean archaeology and new terrain features change cells on 46.
 /// Leave the negotiated palette and native compact flag untouched.
 pub const TRIAL_PROTOCOL: u32 = VEIN_PROTOCOL | (1 << 26);
 #[cfg(not(target_arch = "wasm32"))]

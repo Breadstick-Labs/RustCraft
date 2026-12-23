@@ -955,29 +955,31 @@ impl Frame {
             self.furnishings.shelves.clear();
             self.furnishings.pots.clear();
             self.furnishings.banners.clear();
-            // Old readers interpret Frost Walker as broken boots. Hide only
-            // in this viewer's copy, just as for unavailable hopper contents.
-            let frost = |s: Stack| s.id == 403 || s.frost_walker_boots() != 0;
+            // Old readers interpret Frost Walker as broken boots and reject
+            // patterned pot metadata. Hide these only in this viewer's copy.
+            let hide_stack = |s: Stack| {
+                s.id == 403 || s.frost_walker_boots() != 0 || (s.id == 4328 && s.meta != 0)
+            };
             let furnace = self
                 .furnace
                 .iter_mut()
                 .flat_map(|f| [&mut f.input, &mut f.output, &mut f.fuel]);
             for slot in self.chest.iter_mut().flatten().chain(furnace) {
-                if slot.is_some_and(frost) {
+                if slot.is_some_and(hide_stack) {
                     *slot = None;
                     affected = true;
                 }
             }
             self.entities.retain(|e| {
-                let hide = matches!(e.body, Body::Drop(stack) if frost(stack));
+                let hide = matches!(e.body, Body::Drop(stack) if hide_stack(stack));
                 affected |= hide;
                 !hide
             });
             self.collections.retain(|c| {
-                !matches!(c.kind, rustcraft_survival::life::Collected::Item { stack, .. } if frost(stack))
+                !matches!(c.kind, rustcraft_survival::life::Collected::Item { stack, .. } if hide_stack(stack))
             });
             for peer in &mut self.peers {
-                if peer.held.is_some_and(frost) {
+                if peer.held.is_some_and(hide_stack) {
                     peer.held = None;
                     affected = true;
                 }
@@ -2513,8 +2515,8 @@ fn relic_proxies_hide_every_phase_only_from_older_peers() {
 }
 
 #[test]
-fn frost_walker_books_and_boots_require_current_readers() -> Result<()> {
-    use rustcraft_survival::life::Body;
+fn frost_walker_and_patterned_pots_require_current_readers() -> Result<()> {
+    use rustcraft_survival::life::{Body, Collected, Collection};
     let root = tempfile::tempdir()?;
     let mut realm = Realm::open(root.path(), "49", None)?;
     let viewer = [41; 32];
@@ -2530,13 +2532,22 @@ fn frost_walker_books_and_boots_require_current_readers() -> Result<()> {
     realm.explorers.get_mut(&wearer).unwrap().gear.armor[3] = Some(boots);
     assert!(realm.check_legacy(&wearer, ItemSet::Chest).is_err());
     realm.check_legacy(&wearer, ItemSet::Current)?;
-    for stack in [boots, book] {
+    let warm = Stack {
+        meta: (1 << 12) | 3,
+        ..Stack::one(4328)
+    };
+    let cold = Stack {
+        meta: (1 << 20) | 6,
+        ..Stack::one(4328)
+    };
+    let plain = Stack::one(4328);
+    for stack in [boots, book, warm, cold] {
         let copy: Stack = postcard::from_bytes(&postcard::to_allocvec(&stack)?)?;
         assert_eq!(copy, stack);
         for items in [ItemSet::Chest, ItemSet::Current] {
             let mut frame = realm.frame(&viewer, &mut Baseline::default())?;
             frame.peers[0].held = Some(stack);
-            frame.chest = Some(vec![Some(stack), Some(Stack::one(340))]);
+            frame.chest = Some(vec![Some(stack), Some(plain)]);
             frame.furnace = Some(Furnace {
                 input: Some(stack),
                 ..Default::default()
@@ -2544,13 +2555,25 @@ fn frost_walker_books_and_boots_require_current_readers() -> Result<()> {
             let mut life = Life::default();
             life.entity([0.; 3], Body::Drop(stack), 1);
             frame.entities = life.entities;
+            frame.collections.push(Collection {
+                tick: 0,
+                at: [0.; 3],
+                feet: [0.; 3],
+                local: false,
+                kind: Collected::Item {
+                    entity: frame.entities[0].id,
+                    stack,
+                    complete: true,
+                },
+            });
             let mut warned = false;
             frame.legacy_view(items, &mut warned);
             let expected = (items == ItemSet::Current).then_some(stack);
             assert_eq!(frame.peers[0].held, expected);
-            assert_eq!(frame.chest.unwrap(), [expected, Some(Stack::one(340))]);
+            assert_eq!(frame.chest.unwrap(), [expected, Some(plain)]);
             assert_eq!(frame.furnace.unwrap().input, expected);
             assert_eq!(frame.entities.is_empty(), expected.is_none());
+            assert_eq!(frame.collections.is_empty(), expected.is_none());
             assert_eq!(warned, expected.is_none());
         }
     }
