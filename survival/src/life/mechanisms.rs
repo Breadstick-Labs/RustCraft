@@ -913,7 +913,7 @@ impl Life {
                             }
                             _ => 0,
                         };
-                        let damage = combat::creature_hit(
+                        let (damage, fresh) = combat::creature_impact(
                             &mut self.creature_recovery,
                             e.id,
                             self.time,
@@ -935,6 +935,17 @@ impl Life {
                                 .map_or(1., horses::Armor::knockback_scale);
                             let to = std::array::from_fn(|i| e.at[i] + scale * contact.push[i]);
                             e.knockback(w, to, damage >= e.health);
+                        } else if item == 262 && damage > 0 && fresh {
+                            let (dx, dz) = (dest[0] - start[0], dest[2] - start[2]);
+                            let scale = 0.4 / dx.hypot(dz).max(0.001);
+                            wildlife::Brain::hit_motion(
+                                &mut self.brains,
+                                w,
+                                e,
+                                self.time,
+                                [dx * scale, dz * scale],
+                                damage >= e.health,
+                            );
                         }
                         e.health = e.health.saturating_sub(damage);
                         let damage = if item == 262 && self.alchemy.payloads.contains_key(&id) {

@@ -16,6 +16,7 @@ pub enum MobSignal {
     Defeat(u8),
     Affection,
 }
+pub const DEATH_TICKS: u8 = 20;
 const TAG: u32 = 0xc700_0000;
 
 impl Entity {
@@ -35,7 +36,7 @@ impl Entity {
             3 if n <= 16 => MobSignal::Draw(n),
             4 => MobSignal::Follow,
             5 => MobSignal::Flee,
-            6 if n <= 4 => MobSignal::Defeat(n),
+            6 if n < DEATH_TICKS => MobSignal::Defeat(n),
             7 => MobSignal::Affection,
             _ => MobSignal::Rest,
         }
@@ -63,7 +64,9 @@ impl Life {
                 return;
             };
             (
-                MobSignal::Defeat(4u64.saturating_sub(until.saturating_sub(self.time)) as u8),
+                MobSignal::Defeat(
+                    u64::from(DEATH_TICKS).saturating_sub(until.saturating_sub(self.time)) as u8,
+                ),
                 e.at,
             )
         } else if let Some(&ticks) = self.creeper_fuses.get(&e.id).filter(|&&n| n > 0) {

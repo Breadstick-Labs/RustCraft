@@ -159,3 +159,90 @@ fn malformed_displacements_never_request_a_distant_terrain_scan() {
         ));
     }
 }
+
+fn punch(life: &mut Life, w: &mut World) {
+    let aim = Aim {
+        feet: point(0, 0),
+        direction: [1., 0., 0.],
+        ..aim(0.)
+    };
+    life.attack(w, aim, 0, &mut Explorer::default(), 0);
+}
+
+#[test]
+fn grounded_hits_arc_once_and_land_after_a_checkpoint() {
+    for body in [
+        Adult(Pig),
+        Young(Cow),
+        Adult(Zombie),
+        Adult(Creeper),
+        Adult(Spider),
+        Adult(Horse),
+    ] {
+        let (mut l, mut w) = arena();
+        let start = point(2, 0);
+        l.entity(start, body, 20);
+        let id = l.entities[0].id;
+        punch(&mut l, &mut w);
+        let first = mob(&l, id).clone();
+        assert!(first.health < 20 && first.at[0] > start[0]);
+        punch(&mut l, &mut w);
+        assert_eq!(mob(&l, id).at, first.at);
+        ticks(&mut l, &mut w, point(-6, 0), 5);
+        let apex = mob(&l, id).at;
+        assert!(
+            (1.1..1.25).contains(&(apex[1] - start[1])),
+            "{body:?} {apex:?}"
+        );
+        assert!(apex[0] > first.at[0]);
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        ticks(&mut l, &mut w, point(-6, 0), 7);
+        assert_eq!(mob(&l, id).at[1], start[1], "{body:?}");
+    }
+}
+
+#[test]
+fn recoil_respects_walls_headroom_and_airborne_hits() {
+    for airborne in [false, true] {
+        let (mut l, mut w) = arena();
+        let start = above(point(2, 0), if airborne { 1. } else { 0. });
+        l.entity(start, Adult(Zombie), 20);
+        if !airborne {
+            w.set(3, Y, 0, Block::Stone);
+            w.set(2, Y + 2, 0, Block::Stone);
+        }
+        punch(&mut l, &mut w);
+        ticks(&mut l, &mut w, point(-6, 0), 1);
+        let at = l.entities[0].at;
+        if airborne {
+            assert!(at[1] < start[1]);
+        } else {
+            assert_eq!(at, start);
+        }
+    }
+}
+
+#[test]
+fn fatal_hit_leaves_only_a_timed_visual_copy() {
+    let (mut l, mut w) = arena();
+    l.entity(point(2, 0), Adult(Pig), 1);
+    let id = l.entities[0].id;
+    punch(&mut l, &mut w);
+    for age in 0..DEATH_TICKS {
+        assert!(l.entities.iter().all(|e| e.id != id));
+        let view = l
+            .visible(point(0, 0))
+            .into_iter()
+            .find(|e| e.id == id)
+            .unwrap();
+        assert_eq!(view.mob_signal(), MobSignal::Defeat(age));
+        if age == 5 {
+            assert!(view.at[1] > Y as f32 + 1.);
+        }
+        if age >= 12 {
+            assert_eq!(view.at[1], Y as f32);
+        }
+        l.tick(&mut w, &[point(0, 0)]);
+    }
+    assert!(l.visible(point(0, 0)).iter().all(|e| e.id != id));
+}

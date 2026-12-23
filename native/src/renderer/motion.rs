@@ -93,7 +93,17 @@ impl Instance {
             Strike(n) if matches!(e.body, Body::Creature(Creature::Skeleton)) => (5, n),
             Strike(n) => (2, n),
             Draw(n) => (3, n),
-            Defeat(n) => (4, n),
+            Defeat(n) => {
+                self.stride = 0.;
+                match e.body {
+                    Body::Creature(k) | Body::Young(k) => match k {
+                        Creature::Squid | Creature::GlowSquid => return,
+                        Creature::Spider | Creature::CaveSpider | Creature::Silverfish => (6, n),
+                        _ => (4, n),
+                    },
+                    _ => (4, n),
+                }
+            }
             Flee => {
                 self.stride *= 1.45;
                 return;
@@ -258,21 +268,30 @@ impl Motion {
     ) -> (Self, Instance) {
         let last = previous.unwrap_or_else(|| Self::new(at, health));
         let delta = Vec3::from(at) - Vec3::from(last.at);
-        let warp = delta.length_squared() > 4.;
+        // Enchanted attacks can displace a resident by 2.4 blocks.
+        // Keep the narrower teleport guard for ordinary movement.
+        let hit = health < last.health;
+        let warp = delta.length_squared() > if hit { 9. } else { 4. };
         let travel = Vec2::new(delta.x, -delta.z);
         let distance = travel.length();
         let mut heading = last.heading;
         let mut phase = last.phase;
         if !warp && distance > 0.0001 {
             let goal = travel / distance;
-            let angle = heading.angle_to(goal).clamp(-0.45, 0.45);
-            heading = Vec2::from_angle(angle).rotate(heading).normalize_or_zero();
+            // Recoil carries the body backwards while the legs keep moving.
+            if !(hit && distance > 0.18 || time < last.flash_until && delta.y.abs() > 0.001) {
+                let angle = heading.angle_to(goal).clamp(-0.45, 0.45);
+                heading = Vec2::from_angle(angle).rotate(heading).normalize_or_zero();
+            }
             phase = (phase + distance * 6.) % std::f32::consts::TAU;
         }
-        let flash_until = if warp || last.flash_until > time.saturating_add(8) {
+        // Match the combat recovery interval. Stronger follow-up hits
+        // within the same interval can reduce HP without restarting it.
+        use rustcraft_survival::life::combat::HURT_TICKS;
+        let flash_until = if warp || last.flash_until > time.saturating_add(HURT_TICKS) {
             0
-        } else if health < last.health {
-            time.saturating_add(8)
+        } else if hit && time >= last.flash_until {
+            time.saturating_add(HURT_TICKS)
         } else {
             last.flash_until
         };
@@ -340,6 +359,29 @@ fn motion_interpolates_walks_but_snaps_teleports_and_expires_damage() {
     assert_eq!(warp.previous, warp.at);
     assert_eq!(warp.lighting, 42);
     assert_eq!(warp.stride, 0.);
+}
+
+#[test]
+fn hurt_window_survives_skipped_frames_but_does_not_restart_on_extra_damage() {
+    let at = [2.4, 0., 0.];
+    let (before, first) = Motion::sample(None, [0.; 3], 20, 10, 42);
+    assert_eq!(first.lighting, 42);
+    let (mut last, hit) = Motion::sample(Some(before), at, 17, 11, 42);
+    assert_eq!(hit.previous, before.at);
+    assert_eq!(hit.facing, first.facing);
+    assert_eq!(hit.lighting, 42 | 512);
+    for (tick, hp, hurt) in [
+        (11, 17, true),
+        (16, 15, true),
+        (20, 15, true),
+        (21, 15, false),
+        (23, 12, true),
+        (1, 12, false),
+    ] {
+        let (motion, frame) = Motion::sample(Some(last), at, hp, tick, 42);
+        assert_eq!(frame.lighting & 512 != 0, hurt, "tick {tick}");
+        last = motion;
+    }
 }
 
 #[test]

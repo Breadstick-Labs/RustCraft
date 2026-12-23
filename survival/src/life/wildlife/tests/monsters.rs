@@ -21,7 +21,8 @@ fn the_pigman_group_retaliates_against_its_instigator_and_leaves_other_groups_ne
         false,
         Some(Command::Attack),
     );
-    for _ in 0..24 {
+    // Allow the struck pigman to land before closing the gap.
+    for _ in 0..36 {
         life.tick_players(&mut w, [(&passerby, &q), (&attacker, &p)]);
         life.tick_actor(&mut w, &mut passerby, q.feet, false);
         life.tick_actor(&mut w, &mut attacker, p.feet, false);

@@ -179,9 +179,16 @@ fn tropical_defeat_animation_keeps_markings_and_drops_only_once() {
             .count()
     };
     assert_eq!(drops(&life), 1);
-    for _ in 0..5 {
+    for _ in 1..crate::life::DEATH_TICKS {
         life.tick(&mut world, &[FEET]);
+        let seen = life.visible(AT);
+        assert_eq!(
+            life.fish_view(AT, &seen)
+                .animal(seen.iter().find(|e| e.id == id).unwrap()),
+            Some(reef())
+        );
     }
+    life.tick(&mut world, &[FEET]);
     assert!(life.fish_view(AT, &life.visible(AT)).patterns.is_empty());
     assert_eq!(drops(&reload(&life)), 1);
 }

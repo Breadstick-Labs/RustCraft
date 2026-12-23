@@ -108,7 +108,7 @@ pub(in crate::life) struct Brain {
     pub(super) next_blink: u64,
     pub(super) volley: u8,
     pub(super) next_thought: u64,
-    navigation: Navigation,
+    pub(super) navigation: Navigation,
     #[serde(default)]
     pub(super) egg_wait: u16,
     #[serde(default)]

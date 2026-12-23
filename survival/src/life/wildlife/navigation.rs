@@ -10,6 +10,87 @@ pub(super) struct Navigation {
     vertical: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     impulse: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) recoil: Option<Point>,
+}
+
+impl Brain {
+    /// The initial horizontal sweep is immediate. Continue the impulse
+    /// on the simulation clock so a hitbox, shadow and mesh travel together.
+    pub(in crate::life) fn hit_motion(
+        brains: &mut std::collections::BTreeMap<u64, Self>,
+        w: &mut World,
+        entity: &mut Entity,
+        now: u64,
+        push: [f32; 2],
+        terminal: bool,
+    ) {
+        let Some(mut me) = entity.collision_body() else {
+            return;
+        };
+        me.id = entity.id;
+        let [x, y, z] = me.at;
+        entity.knockback(w, [x + push[0], y, z + push[1]], terminal);
+        // Bees and fish have separate flight and swimming controllers.
+        if me.kind.fish()
+            || me.kind == Creature::Bee
+            || water(at(w, cell(me.at)))
+            || floor_here(w, me) != Some(y)
+        {
+            return;
+        }
+        let brain = brains
+            .entry(entity.id)
+            .or_insert_with(|| Self::new(me, now));
+        let nav = &mut brain.navigation;
+        nav.clear_route();
+        nav.impulse = None;
+        nav.vertical = 0.;
+        let dx = entity.at[0] - x;
+        let dz = entity.at[2] - z;
+        let scale = 0.16 / dx.hypot(dz).max(0.4);
+        nav.recoil = Some([dx * scale, 0.4, dz * scale]);
+    }
+}
+
+pub(super) fn advance_recoil(
+    recoil: &mut Option<Point>,
+    w: &mut World,
+    e: &mut Entity,
+    me: Mob,
+) -> bool {
+    let Some([mut vx, vy, mut vz]) = recoil.take() else {
+        return false;
+    };
+    if ![vx, vy, vz].into_iter().all(|v| v.abs() <= 0.5) || water(at(w, cell(e.at))) {
+        return false;
+    }
+    let next = above(e.at, vy);
+    if vy <= 0.
+        && let Some(ground) = terrain::surface(w, e.at, me.radius(), next[1], e.at[1])
+    {
+        e.at[1] = ground;
+        return true;
+    }
+    let mut speed = vy;
+    if fits(w, me, next) {
+        e.at = next;
+    } else if vy <= 0. {
+        return false;
+    } else {
+        speed = 0.;
+    }
+    let start = e.at;
+    e.displace(w, [start[0] + vx, start[1], start[2] + vz], false);
+    if e.at == start {
+        vx = 0.;
+        vz = 0.;
+    }
+    // Release long falls back to normal navigation after the impulse.
+    if speed > -0.4 {
+        *recoil = Some([vx * 0.86, (speed - 0.08) * 0.98, vz * 0.86]);
+    }
+    true
 }
 
 impl Navigation {
@@ -31,8 +112,12 @@ impl Navigation {
         if let Some([x, y, z]) = w.slime_launch(e.at) {
             // The accepted stroke already supplied the first one-block
             // sweep at twenty ticks per second.
+            self.recoil = None;
             self.vertical = y.max(0.) / 20.;
             self.impulse = Some([x / 20., z / 20.]);
+            return;
+        }
+        if advance_recoil(&mut self.recoil, w, e, me) {
             return;
         }
         if let Some([x, z]) = self.impulse.take()

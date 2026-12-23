@@ -86,6 +86,15 @@ impl Dragon {
         self.healing
             .map(|i| Self::crystal_positions(seed)[usize::from(i)])
     }
+    pub fn hurt_flash(&self) -> bool {
+        match self.phase {
+            Phase::Flying => self.hurt > 0,
+            // Flight timers stop during the longer ascent.
+            Phase::Dying(t) => t < u16::from(self.hurt),
+            Phase::Finished => false,
+        }
+    }
+
     pub fn wing_phase(&self) -> f32 {
         self.age as f32 * 0.24
     }

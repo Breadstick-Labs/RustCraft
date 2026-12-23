@@ -416,6 +416,10 @@ impl Life {
                     speed = 0.;
                 }
             }
+            if senses.ridden {
+                // A driven mount can bypass autonomous movement entirely.
+                brain.navigation.recoil = None;
+            }
             if me.kind == Creature::Horse
                 && let Some(h) = self.horses.get_mut(&me.id)
             {

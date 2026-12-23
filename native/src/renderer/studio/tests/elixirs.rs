@@ -376,6 +376,7 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
             stage.gpu.actors.clear();
             l.time = 100 + i as u64 * 40;
             let _ = actors(&mut stage, &l, None, 4.)?;
+            let neutral = l.entities[0].clone();
             let normal = actors(&mut stage, &l, None, 4.)?;
             let name = format!("{}-{i}-{kind:?}", look.name());
             capture(&name, &normal)?;
@@ -431,11 +432,67 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
                 }
                 assert!(struck, "{kind:?}");
             }
+            // Compare identical poses so a moving limb or a flashing fuse
+            // cannot make a missing hurt overlay pass.
+            l.entities[0] = neutral;
             l.entities[0].health = 14;
             l.time += 1;
             let hit = actors(&mut stage, &l, None, 4.)?;
             capture(&format!("{name}-hit"), &hit)?;
             assert!(changed(&normal, &hit) > 100);
+            l.time += 10;
+            let recovered = actors(&mut stage, &l, None, 4.)?;
+            let redder = recovered
+                .pixels()
+                .zip(hit.pixels())
+                .filter(|(p, q)| q[0] > p[0] && q[1] < p[1] && q[2] < p[2])
+                .count();
+            assert!(redder > 100, "{name}: {redder} redder pixels");
+        }
+
+        use rustcraft_survival::life::{Aim, Command, Explorer};
+        stage.gpu.actors.clear();
+        let mut pigs = Life::default();
+        pigs.time = 6000;
+        pigs.rules.spawn_animals = false;
+        pigs.rules.spawn_monsters = false;
+        pigs.entity(feet, Body::Creature(Creature::Pig), 2);
+        let mut aim = Aim {
+            feet: (FEET - Vec3::Z * 2.).to_array(),
+            direction: [0., -0.48, 0.877],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        let normal = actors(&mut stage, &pigs, None, -4.)?;
+        capture(&format!("{}-pig", look.name()), &normal)?;
+        let mut actor = Explorer::default();
+        let mut smoke = None;
+        // Follow a real hit, landing, second hit, death roll and smoke.
+        for tick in 0..=46 {
+            if tick == 0 || tick == 12 {
+                aim.feet = (Vec3::from(pigs.entities[0].at) - Vec3::Z * 2.).to_array();
+                pigs.act(&mut world, &mut actor, aim, false, Some(Command::Attack));
+            }
+            let mut scene = Life::default();
+            scene.time = pigs.time;
+            scene.entities = pigs
+                .visible(feet)
+                .into_iter()
+                .filter(|e| matches!(e.body, Body::Creature(Creature::Pig)))
+                .collect();
+            assert_eq!(scene.entities.len(), usize::from(tick < 32));
+            if tick < 32 {
+                assert_eq!(scene.entities[0].health, u8::from(tick < 12));
+            }
+            let frame = actors(&mut stage, &scene, None, -4.)?;
+            capture(&format!("{}-pig-{tick}", look.name()), &frame)?;
+            if tick == 32 {
+                smoke = Some(frame);
+            } else if tick == 46 {
+                assert!(changed(smoke.as_ref().unwrap(), &frame) > 100);
+            }
+            pigs.tick(&mut world, &[aim.feet]);
         }
     }
     Ok(())
