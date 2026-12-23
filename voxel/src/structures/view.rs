@@ -18,6 +18,12 @@ pub fn preview(kind: Kind) -> Preview {
 }
 
 pub(super) fn isolated(site: super::Site) -> Preview {
+    preview_at(SEED, site)
+}
+
+/// Build a preview of a real start from `sites_in`. Keep the terrain profile,
+/// rotation, materials and seed used by that save, including historical ones.
+pub fn preview_at(seed: u64, site: super::Site) -> Preview {
     let kind = site.kind;
     // Show constructed water features while keeping flooded rooms readable.
     let show_water = kind.village() || matches!(kind, DesertWell | AncientCity);
@@ -25,7 +31,7 @@ pub(super) fn isolated(site: super::Site) -> Preview {
     let p = site.profile();
     let r = p.radius;
     let mut result = Preview {
-        seed: SEED,
+        seed,
         origin: site.origin,
         radius: r,
         blocks: Vec::new(),
@@ -44,16 +50,23 @@ pub(super) fn isolated(site: super::Site) -> Preview {
             let pos = ChunkPos { x: cx, z: cz };
             let col = if matches!(kind, EndPlatform | EndSpike) {
                 result.focus = match kind {
-                    EndSpike => [0, crate::realms::pillars(SEED)[0][1] - y, 0],
+                    EndSpike => [
+                        0,
+                        crate::realms::pillars(seed)
+                            .into_iter()
+                            .find(|p| p[0] == a && p[2] == c)
+                            .map_or(0, |p| p[1] - y),
+                        0,
+                    ],
                     _ => [0; 3],
                 };
-                kind.generator().column(SEED, pos)
+                site.generator.column(seed, pos)
             } else {
-                let mut col = Column::empty_for(kind.generator());
-                (result.interior, result.focus) = brush::draw(SEED, site, pos, &mut col);
+                let mut col = Column::empty_for(site.generator);
+                (result.interior, result.focus) = brush::draw(seed, site, pos, &mut col);
                 // Resolve submerged fittings before hiding room water in the preview.
                 if site.generator.has_copper_veins() {
-                    col.configure_currents(SEED, pos, false);
+                    col.configure_currents(seed, pos, false);
                 }
                 col
             };

@@ -463,6 +463,57 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
 pub(super) fn example(k: Kind) -> Site {
     let [x, z] = match k {
         Stronghold => [0, 877],
+        AncientCity => [24, 72],
+        // Chamber 4 shows both kinds of reward pedestal in a single visit.
+        TrialChambers => [792, -1368],
+        MonsterRoom => [-75, -86],
+        Mineshaft => [-182, -24],
+        WoodlandMansion => [5432, -2360],
+        Village => [3000, 664],
+        DesertVillage => [-1592, -2632],
+        SavannaVillage => [-264, 392],
+        TaigaVillage => [2008, -1608],
+        SnowyVillage => [1928, -232],
+        AbandonedVillage => [-8024, -408],
+        PillagerOutpost => [-1336, -2536],
+        DesertPyramid => [-392, 760],
+        JunglePyramid => [2856, -3240],
+        Igloo => [2056, -792],
+        SwampHut => [1176, 3592],
+        TrailRuins => [-408, -1768],
+        AbandonedCamp => [-152, 280],
+        RuinedPortal => [-312, 232],
+        OceanMonument => [600, 216],
+        Shipwreck => [280, 24],
+        WarmOceanRuins => [376, -1208],
+        ColdOceanRuins => [184, 184],
+        BuriedTreasure => [649, -711],
+        DesertWell => [-184, 664],
+        Fossil => [-232, 536],
+        Geode => [24, 8],
+        Iceberg => [-216, -504],
+        NetherFortress => [133, 123],
+        BastionRemnant => [-72, -200],
+        NetherRuinedPortal => [-424, -488],
+        NetherFossil => [-88, -56],
+        EndPlatform => [100, 0],
+        EndSpike => [41, 2],
+        EndGateway => [60, 0],
+        EndCity => [-936, -1192],
+        EndFountain => return Site::new(k.generator(), k, realms::EXIT, 0),
+    };
+    sites_in(k.generator(), super::view::SEED, ChunkPos::at(x, z))
+        .into_iter()
+        .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
+        .expect("Studio fixture must be reachable through the world planner")
+}
+
+// Test historical loot, rotations and blueprint fingerprints in their own
+// generation family. Keep these inputs independent of the Studio selection.
+#[cfg(test)]
+pub(super) fn legacy_example(k: Kind) -> Site {
+    let [x, z] = match k {
+        Stronghold => [0, 877],
         AncientCity => [568, -136],
         // Chamber 4 shows both kinds of reward pedestal in a single visit.
         TrialChambers => [792, -1368],
@@ -492,17 +543,9 @@ pub(super) fn example(k: Kind) -> Site {
         Fossil => [-232, 8],
         Geode => [-120, 184],
         Iceberg => [1128, 648],
-        NetherFortress => [133, 123],
-        BastionRemnant => [-72, -200],
-        NetherRuinedPortal => [-424, -488],
-        NetherFossil => [-88, -56],
-        EndPlatform => [100, 0],
-        EndSpike => [41, 2],
-        EndGateway => [60, 0],
-        EndCity => [-936, -1192],
-        EndFountain => return Site::new(k.generator(), k, realms::EXIT, 0),
+        _ => return example(k),
     };
-    sites_in(k.generator(), super::view::SEED, ChunkPos::at(x, z))
+    sites_in(Generator::Trials, super::view::SEED, ChunkPos::at(x, z))
         .into_iter()
         .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
         .expect("Studio fixture must be reachable through the world planner")

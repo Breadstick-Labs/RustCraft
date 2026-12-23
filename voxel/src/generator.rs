@@ -63,8 +63,8 @@ pub enum Generator {
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::Trials;
-    pub const WILDERNESS: Self = Self::CopperVeinsWilderness;
+    pub const CURRENT: Self = Self::Watersheds;
+    pub const WILDERNESS: Self = Self::WatershedsWilderness;
     /// Regional terrain, with the same climate on both structures settings.
     pub const fn has_watersheds(self) -> bool {
         matches!(self, Self::Watersheds | Self::WatershedsWilderness)

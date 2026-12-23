@@ -78,8 +78,8 @@ fn mines_cannot_erase_dungeon_cages_on_new_saves() {
         assert_eq!(old.get(x, y, z), Block::Air);
         let mut prior = World::with_generator(seed, Generator::Cages);
         assert!(prior.get(x, y, z).configured_spawner());
-        let mut world = World::new(seed);
-        let [_, y, _] = sites_in(Generator::CURRENT, seed, ChunkPos::at(x, z))
+        let mut world = World::with_generator(seed, Generator::Trials);
+        let [_, y, _] = sites_in(Generator::Trials, seed, ChunkPos::at(x, z))
             .into_iter()
             .find(|s| s.kind == Kind::MonsterRoom && s.origin[0] == x && s.origin[2] == z)
             .unwrap()
@@ -96,8 +96,8 @@ fn mines_cannot_erase_dungeon_cages_on_new_saves() {
 #[test]
 fn furnished_sites_inherit_natural_layouts_and_keep_their_material_version() {
     for &kind in catalog() {
-        let site = plan::example(kind);
-        let current = kind.generator();
+        let site = plan::legacy_example(kind);
+        let current = site.generator;
         let previous = match kind.profile().generator {
             Generator::NaturalNether => Generator::TallNether,
             Generator::NaturalEnd => Generator::TallEnd,
@@ -131,11 +131,11 @@ fn furnished_sites_inherit_natural_layouts_and_keep_their_material_version() {
 
 #[test]
 fn versions_preserve_destinations_and_wilderness() {
-    for g in (1..=46).filter_map(Generator::from_version) {
-        assert_eq!(g.has_copper_veins(), matches!(g as u16, 41 | 42 | 46));
+    for g in (1..=49).filter_map(Generator::from_version) {
+        assert_eq!(g.has_copper_veins(), matches!(g as u16, 41 | 42 | 46..=48));
         assert_eq!(
             g.has_furnished_landmarks(),
-            matches!(g as u16, 41 | 43 | 45 | 46)
+            matches!(g as u16, 41 | 43 | 45..=47)
         );
     }
     for g in [
@@ -307,7 +307,7 @@ fn configured_cages_are_scoped_to_new_worlds_and_their_canonical_sites() {
         [ZombieSpawner, ZombieSpawner, SkeletonSpawner, SpiderSpawner]
     );
     for &kind in catalog() {
-        let sample = preview(kind);
+        let sample = view::isolated(plan::legacy_example(kind));
         let cages: Vec<_> = sample
             .blocks
             .iter()

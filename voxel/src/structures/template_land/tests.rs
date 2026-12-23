@@ -273,7 +273,7 @@ fn ruin_brushables_match_studio_and_leave_the_prepared_seabed_alone() {
         (WarmOceanRuins, Sand, WarmRuinSand),
         (ColdOceanRuins, Gravel, ColdRuinGravel),
     ] {
-        let p = preview(kind);
+        let p = crate::structures::view::isolated(crate::structures::plan::legacy_example(kind));
         let [a, b, c] = p.origin;
         let mut world = World::with_generator(p.seed, Generator::Trials);
         let mut previous = World::with_generator(p.seed, Generator::CopperVeins);

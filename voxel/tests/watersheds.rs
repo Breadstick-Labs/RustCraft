@@ -1,7 +1,8 @@
 use Generator::{Void, Watersheds, WatershedsWilderness};
 use rustcraft_voxel::{
-    Block, ChunkPos, Generator, World,
+    Block, ChunkPos, Generator, WIDTH, World,
     climate::Habitat,
+    player::Player,
     structures::{Kind, sites_in},
 };
 use std::collections::HashSet;
@@ -171,4 +172,135 @@ fn rooms_use_versioned_attempts_and_respect_the_structure_switch() {
         assert_eq!(w.get(792, -20, -1368), Block::BreezeTrialReady);
     }
     assert_ne!(bare.get(792, -20, -1368), Block::BreezeTrialReady);
+}
+
+#[test]
+fn surviving_cages_are_walkable_only_in_their_generation_family() {
+    let seed = 3_905_553;
+    let trials = Block::TrialBreezeSpawner.trial_pose(false, 1);
+    for (point, kind, block, old, current) in [
+        (
+            [0, 10, 95],
+            Kind::MonsterRoom,
+            Block::SpiderSpawner,
+            true,
+            false,
+        ),
+        (
+            [-75, 17, -86],
+            Kind::MonsterRoom,
+            Block::SpiderSpawner,
+            false,
+            true,
+        ),
+        (
+            [152, -37, -1],
+            Kind::MonsterRoom,
+            Block::SpiderSpawner,
+            false,
+            true,
+        ),
+        ([792, -20, -1368], Kind::TrialChambers, trials, true, true),
+    ] {
+        let [x, y, z] = point;
+        for (g, present) in [
+            (Generator::Trials, old),
+            (Generator::CURRENT, current),
+            (Generator::WILDERNESS, false),
+            (Generator::Void, false),
+        ] {
+            let mut world = World::with_generator(seed, g);
+            assert_eq!(world.get(x, y, z) == block, present, "{g:?} {point:?}");
+            let starts = sites_in(g, seed, ChunkPos::at(x, z));
+            assert_eq!(
+                starts
+                    .iter()
+                    .any(|s| s.kind == kind && s.origin[0] == x && s.origin[2] == z),
+                present
+            );
+            if !present {
+                continue;
+            }
+            let mut player = Player::in_world(&world);
+            player.relocate([x as f32 + 0.5, y as f32, z as f32 - 1.5]);
+            player.yaw = std::f32::consts::PI;
+            for _ in 0..5 {
+                player.step(&mut world, glam::Vec2::Y, false, 0.05);
+            }
+            assert_eq!(player.feet[1], y as f32);
+            assert!(player.feet[2] > z as f32 - 1.);
+            assert!(
+                world
+                    .spawners_near(player.feet)
+                    .any(|entry| entry == (point, block))
+            );
+            assert!(world.set(x, y, z, Block::Air));
+            let mut data = Vec::new();
+            world.snapshot().write_to(&mut data).unwrap();
+            let mut restored = World::from_bytes(&data).unwrap();
+            assert_eq!(restored.generator(), g);
+            assert_eq!(restored.get(x, y, z), Block::Air);
+            assert!(!restored.spawners_near(player.feet).any(|(p, _)| p == point));
+        }
+    }
+}
+
+#[test]
+fn independent_workers_reverse_chunks_at_spawn_structure_and_signed_seams() {
+    let route = [
+        ChunkPos::at(0, 0),
+        ChunkPos::at(-1, -1),
+        ChunkPos::at(-75, -86),
+        ChunkPos::at(-81, -86),
+        ChunkPos::at(152, -1),
+        ChunkPos::at(152, 0),
+        ChunkPos::at(792, -1368),
+        ChunkPos::at(800, -1368),
+        ChunkPos::at(i32::MIN, i32::MAX),
+        ChunkPos::at(i32::MAX, i32::MIN),
+    ];
+    for seed in [64, 3_905_553, u64::MAX] {
+        for g in [Generator::CURRENT, Generator::WILDERNESS, Generator::Void] {
+            assert!(!g.has_millwater());
+            let worker = std::thread::spawn(move || {
+                let mut world = World::with_generator(seed, g);
+                for p in route.into_iter().rev() {
+                    world.column(p);
+                }
+                world
+            });
+            let mut forward = World::with_generator(seed, g);
+            for p in route {
+                forward.column(p);
+            }
+            let reverse = worker.join().unwrap();
+            let [x, y, z] = g.spawn(seed);
+            assert_ne!(forward.get(x, y - 1, z), Block::Air);
+            assert_eq!(forward.get(x, y, z), Block::Air);
+            assert_eq!(forward.get(x, y + 1, z), Block::Air);
+            assert_eq!(
+                Player::in_world(&forward).feet,
+                [x as f32 + 0.5, y as f32, z as f32 + 0.5]
+            );
+            for p in route {
+                let a = forward.loaded(p).unwrap();
+                let b = reverse.loaded(p).unwrap();
+                for y in -64..320 {
+                    for z in 0..WIDTH {
+                        for x in 0..WIDTH {
+                            let cell = a.get_signed(x, y, z);
+                            assert_eq!(
+                                cell,
+                                b.get_signed(x, y, z),
+                                "{seed} {g:?} {p:?} {x} {y} {z}"
+                            );
+                            if !g.structures() {
+                                assert!(!cell.configured_spawner());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

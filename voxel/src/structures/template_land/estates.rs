@@ -252,7 +252,7 @@ fn trials_village_beetroots_replace_only_source_wheat_across_columns() {
         (SnowyVillage, 0),
         (AbandonedVillage, 0),
     ] {
-        let site = plan::example(kind);
+        let site = plan::legacy_example(kind);
         let old = view::isolated(Site {
             generator: Generator::CopperVeins,
             ..site

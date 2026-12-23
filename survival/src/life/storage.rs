@@ -257,7 +257,7 @@ impl Life {
             if matches!(
                 (generator, source),
                 (
-                    Generator::CopperVeins | Generator::Trials,
+                    Generator::CopperVeins | Generator::Trials | Generator::Watersheds,
                     Some(ChestSource::Landmark(Kind::RuinedPortal))
                 ) | (
                     Generator::NetherOres,

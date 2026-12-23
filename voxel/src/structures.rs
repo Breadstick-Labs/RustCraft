@@ -27,7 +27,7 @@ pub use plan::{Site, sites_in};
 pub use terrain::{
     gateway_cells, gateway_destination, gateway_index, gateway_sites, uses_gateway_blocks,
 };
-pub use view::{Preview, preview};
+pub use view::{Preview, preview, preview_at};
 
 #[derive(Clone, Copy)]
 struct Profile {

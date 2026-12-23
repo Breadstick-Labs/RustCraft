@@ -496,7 +496,7 @@ impl Online {
                         ui,
                         &mut self.game_mode,
                         &mut self.structures,
-                        false,
+                        None,
                     );
                     field(ui, "World name", &mut self.world_name);
                     field(ui, "World folder", &mut self.folder);

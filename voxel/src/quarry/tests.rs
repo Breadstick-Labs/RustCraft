@@ -80,12 +80,15 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         (44, Generator::NetherOresWilderness),
         (45, Generator::FurnishedEnd),
         (46, Generator::Trials),
+        (47, Generator::Watersheds),
+        (48, Generator::WatershedsWilderness),
+        (49, Generator::Void),
     ] {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Trials);
-    assert_eq!(Generator::WILDERNESS, Generator::CopperVeinsWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Watersheds);
+    assert_eq!(Generator::WILDERNESS, Generator::WatershedsWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,

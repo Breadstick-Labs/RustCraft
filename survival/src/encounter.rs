@@ -333,7 +333,8 @@ impl Life {
                     }
                 } else if w.generator().structures() && self.encounter.eyes.len() < 64 {
                     self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
-                    self.encounter.eyes.push(FlyingEye::throw(
+                    self.encounter.eyes.push(FlyingEye::toward(
+                        w.generator(),
                         w.seed(),
                         origin,
                         self.encounter.sequence,

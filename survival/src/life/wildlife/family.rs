@@ -286,7 +286,7 @@ impl Life {
             return;
         };
         let home = self.brains[&id].home;
-        if w.generator() == rustcraft_voxel::Generator::Trials
+        if w.generator().has_trials()
             && dist(parent.at, home) <= 9. * 9.
             && !terrain::water(at(w, cell(parent.at)))
             && let Some(site) = incubation::nest(w, parent.at, Creature::Turtle)
@@ -334,8 +334,7 @@ impl Life {
             young.owner = self.environment.owner.get(&id).copied();
             // The parents may have moved or a simulation action may have
             // changed the floor since target selection. Never spawn in a wall.
-            let return_home =
-                kind == Creature::Turtle && w.generator() == rustcraft_voxel::Generator::Trials;
+            let return_home = kind == Creature::Turtle && w.generator().has_trials();
             let landing = if ticks == COURTSHIP_TICKS
                 && dist(a.at, b.at)
                     <= if kind == Creature::Sniffer {

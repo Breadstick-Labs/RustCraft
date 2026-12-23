@@ -20,8 +20,8 @@ fn fresh_terrain_has_no_fixed_route_in_either_load_order() {
             (37, Generator::Tall, true),
             (32, Generator::NaturalWilderness, false),
             (41, Generator::CopperVeins, true),
-            (46, Generator::CURRENT, true),
-            (42, Generator::WILDERNESS, false),
+            (46, Generator::Trials, true),
+            (42, Generator::CopperVeinsWilderness, false),
             (38, Generator::TallWilderness, false),
         ] {
             assert_eq!(Generator::from_version(version), Some(generator));
@@ -93,15 +93,15 @@ fn villages_can_use_the_former_reserve() {
         Generator::Landmarks,
         Generator::Natural,
         Generator::NaturalWilderness,
-        Generator::CURRENT,
-        Generator::WILDERNESS,
+        Generator::Trials,
+        Generator::CopperVeinsWilderness,
     ] {
         let village = sites_in(generator, seed, pos)
             .iter()
             .any(|site| site.kind == Kind::TaigaVillage && site.origin == [x, y, z]);
         assert_eq!(
             village,
-            matches!(generator, Generator::Natural | Generator::CURRENT)
+            matches!(generator, Generator::Natural | Generator::Trials)
         );
         let mut world = World::with_generator(seed, generator);
         assert_eq!(world.get(x, y + 1, z) == Block::Water, village);

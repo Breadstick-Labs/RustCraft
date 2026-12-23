@@ -162,7 +162,7 @@ fn signed_galleries_preserve_tall_caves_and_match_each_ore_to_its_host() {
     for (x, z) in SAMPLES {
         let pos = ChunkPos { x, z };
         let old = Generator::TallWilderness.column(2, pos);
-        let current = Generator::WILDERNESS.column(2, pos);
+        let current = Generator::CopperVeinsWilderness.column(2, pos);
         for y in -64..0 {
             for z in 0..WIDTH {
                 for x in 0..WIDTH {

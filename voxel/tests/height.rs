@@ -59,10 +59,10 @@ fn players_can_walk_up_to_a_generated_breeze_below_zero() {
 
 #[test]
 fn old_worlds_and_new_dimensions_retain_their_own_bounds() {
-    for id in 1..=46 {
+    for id in 1..=49 {
         let g = Generator::from_version(id).unwrap();
         let (bottom, top) = match id {
-            37 | 38 | 41 | 42 | 46 => (-64, 320),
+            37 | 38 | 41 | 42 | 46..=49 => (-64, 320),
             39 | 40 | 43..=45 => (0, 256),
             _ => (0, 128),
         };
@@ -174,7 +174,7 @@ fn terrain_uses_the_extra_depth_and_high_country() {
         for cz in -18..=18 {
             let pos = ChunkPos { x: cx, z: cz };
             if !deep_room {
-                for s in sites_in(Generator::Tall, w.seed(), pos) {
+                for s in sites_in(w.generator(), w.seed(), pos) {
                     let [x, y, z] = s.origin;
                     if s.kind == Kind::MonsterRoom && y < 0 {
                         assert!((-58..0).contains(&y));

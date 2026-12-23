@@ -15,10 +15,14 @@ fn rotated(k: Kind, mut x: i32, mut z: i32) -> [i32; 2] {
 #[test]
 fn legacy_ruined_frames_can_be_repaired_and_ignited() {
     for k in [RuinedPortal, NetherRuinedPortal] {
-        let p = preview(k);
+        let site = crate::structures::plan::legacy_example(k);
+        let p = crate::structures::view::isolated(site);
         let [x, y, z] = p.origin;
         let cell = |dx, dy| {
-            let [u, v] = rotated(k, dx, 0);
+            let (mut u, mut v) = (dx, 0);
+            for _ in 0..site.variant % 4 {
+                (u, v) = (-v, u);
+            }
             [x + u, y + dy, z + v]
         };
         let mut w = World::with_generator(
