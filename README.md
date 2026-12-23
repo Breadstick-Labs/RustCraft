@@ -152,7 +152,7 @@ Use **Settings → Controls** to search by action, group or current key. Select 
 | Toggle fullscreen | F11 | M |
 | Pause or release the mouse | Esc | Esc |
 
-Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to toggle Creative flight. While riding, aim at a nearby station and press **Use** to open it. Stop rowing first if you’re steering a boat. Press **Sneak** to get out.
+Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to toggle Creative flight. From a minecart or boat, aim at a nearby station and press **Use** to open it. Stop rowing first if you’re steering a boat. Press **Sneak** to get out.
 
 **Quick move** can share a key with an action used outside inventory. Hold it while clicking a stack to transfer it or a crafting result to make as many as fit. Choose a separate key from Inventory and your hotbar slots. Inventory clicks and drags, text editing and menu navigation keep their usual controls. **Esc** always works, even if you assign an extra pause key. Browser shortcuts can take priority over game keys.
 

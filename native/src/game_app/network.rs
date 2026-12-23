@@ -163,26 +163,43 @@ impl Desktop {
 
     // The outline and the requested block must use the same ray as the
     // displayed view. The host still repeats the raycast to validate edits.
-    pub(super) fn aiming_view(&self) -> Player {
-        let mut player = self.explorer.aiming_player(&self.player);
-        let offset = if self.embedded.is_some()
+    fn aiming_offset(&self) -> Vec3 {
+        if self.embedded.is_some()
             || matches!(
                 self.explorer.mount,
                 Some(
                     rustcraft_survival::life::Ride::Horse(_)
                         | rustcraft_survival::life::Ride::Craft(_)
                 )
-            ) {
+            )
+        {
             self.viewer_offset()
         } else {
             self.remote.offset
-        };
+        }
+    }
+
+    pub(super) fn aiming_view(&self) -> Player {
+        self.aiming_view_at(self.aiming_offset())
+    }
+
+    fn aiming_view_at(&self, offset: Vec3) -> Player {
+        let mut player = self.explorer.aiming_player(&self.player);
         player.feet = (Vec3::from(player.feet) + offset).to_array();
         player
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        let player = self.aiming_view();
+        self.aimed_block_at(self.aiming_offset())
+    }
+
+    // Rendering may prepare chunks between the camera and the outline.
+    // Reuse the camera sample instead of advancing a moving seat twice.
+    pub(super) fn aimed_block_at(
+        &mut self,
+        offset: Vec3,
+    ) -> Option<rustcraft_survival::placement::Target> {
+        let player = self.aiming_view_at(offset);
         rustcraft_survival::placement::target(
             &mut self.world,
             &player,

@@ -16,7 +16,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | **Use** | Place the selected block, board a vehicle, interact with a station or use an item. Stop rowing before using a station from a boat. A click-only accessibility control can send one tap, including to wake up. Hold to place repeatedly or draw a bow. |
 | **Eat** or **Drink** | Hold for 1.6 seconds. This button appears for food, milk, water and drinkable potions. Tap **Use** to feed animals or put items into a dispenser. |
 | **Jump** | Jump or swim up. Double-tap in Creative to toggle flight. Hold while flying to rise. |
-| **Crouch** | Hold to sneak or fly downward. Tap while riding to dismount. |
+| **Crouch** | Hold to sneak or fly downward. Tap to leave a minecart or boat. |
 | Bottom row | Tap a slot to select it. |
 | Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **Done**. In Survival, select a transfer mode below. |
 | **Pick** | In Creative, put a copy of the targeted block in the selected slot. |

@@ -736,7 +736,7 @@ impl Desktop {
         let aimed = (matches!(self.menu, Menu::Play)
             && !self.explorer.interaction.resting()
             && matches!(self.explorer.station, Station::Closed))
-        .then(|| self.aimed_block())
+        .then(|| self.aimed_block_at(sample))
         .flatten();
         let target = aimed.map(|hit| hit.hit.0).filter(|&cell| {
             self.world.loaded_block(cell).is_none_or(|b| {

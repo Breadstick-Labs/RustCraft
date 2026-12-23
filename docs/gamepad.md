@@ -9,7 +9,7 @@ The desktop game uses GilRs. The browser game uses the first connected controlle
 | Control | During play |
 | --- | --- |
 | Left stick | Walk. Click to toggle sprint. |
-| Right stick | Look. Hold the stick button to sneak or descend. Press it to dismount. |
+| Right stick | Look. Hold the stick button to sneak or descend. Press it to leave a minecart or boat. |
 | A | Jump, swim up or ascend. Double-tap to toggle Creative flight. |
 | B | Drop one item. |
 | X / Y | Open the recipe guide / inventory. |
