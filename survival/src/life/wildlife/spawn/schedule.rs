@@ -49,6 +49,33 @@ fn water(w: &World, x: i32, z: i32, level: i32, draw: u64) -> Option<Cell> {
         .find(|&p| w.loaded_block(p).is_some_and(terrain::breathable_water))
 }
 
+// Vary the depth on deep-water turns as well. Surface schools retain
+// their own admission band, while nautiluses can use the shelf below.
+fn shelf(w: &World, x: i32, z: i32, level: i32, draw: u64) -> Option<Cell> {
+    if level >= 50 && draw & (1 << 27) != 0 {
+        let y = 38 + ((draw >> 30) % 21) as i32;
+        if w.loaded_block([x, y, z])
+            .is_some_and(terrain::breathable_water)
+        {
+            return Some([x, y, z]);
+        }
+    }
+    water(w, x, z, level, draw >> 16)
+}
+
+fn lava_shore(w: &World, x: i32, z: i32, level: i32) -> Option<Cell> {
+    (0..=48).flat_map(|d| [level - d, level + d]).find_map(|y| {
+        (y > w.min_y()
+            && y < w.max_y() - 1
+            && matches!(
+                w.loaded_block([x, y - 1, z]),
+                Some(Block::Lava | Block::FlowingLava)
+            )
+            && w.loaded_block([x, y, z]) == Some(Block::Air))
+        .then_some([x, y, z])
+    })
+}
+
 impl Life {
     // This is an existing settlement resident, with its own local limit,
     // independent of the livestock and hostile pools.
@@ -142,8 +169,26 @@ impl Life {
                 continue;
             }
             let site = match category {
-                Category::Monster if cave => floor_near(w, x, z, y),
-                Category::Squid | Category::Fish => water(w, x, z, y, draw >> 16),
+                Category::Monster if w.generator().is_overworld() => {
+                    let land = || {
+                        if cave {
+                            floor_near(w, x, z, y)
+                        } else {
+                            surface(w, x, z)
+                        }
+                    };
+                    // A submerged candidate can admit Drowned. A failed
+                    // land species keeps its draw instead of becoming one.
+                    if draw & (1 << 28) != 0 {
+                        shelf(w, x, z, y, draw).or_else(land)
+                    } else {
+                        land()
+                    }
+                }
+                Category::Ambient | Category::Monster => floor_near(w, x, z, y),
+                Category::Animal if w.generator().is_nether() => lava_shore(w, x, z, y),
+                Category::Squid => shelf(w, x, z, y, draw),
+                Category::Fish | Category::Axolotl => water(w, x, z, y, draw >> 16),
                 _ => surface(w, x, z),
             };
             let Some(site) = site else {
@@ -152,7 +197,10 @@ impl Life {
             if !area.allows(center(site)) {
                 continue;
             }
-            if category == Category::Animal && self.village_resident(w, site) {
+            if category == Category::Animal
+                && w.generator().is_overworld()
+                && self.village_resident(w, site)
+            {
                 break;
             }
             if let Some(pack) = Pack::choose(w, site, category, mix(draw))
@@ -199,12 +247,18 @@ impl Life {
                 self.underground_school(w, players, feet, draw);
                 self.attempt(w, &area, feet, Category::Squid, mix(draw ^ 7));
                 self.attempt(w, &area, feet, Category::Fish, mix(draw ^ 11));
-                // Rotate passive turns independently to avoid synchronizing
-                // the 400-tick interval with the size of the party.
-                if self.time.is_multiple_of(400) {
-                    let pasture = players[(self.time as usize / 400 * batch + i) % players.len()];
-                    self.attempt(w, &area, pasture, Category::Animal, mix(draw ^ 17));
+                let [x, y, z] = cell(feet);
+                if y < w.surface(x, z).height {
+                    self.attempt(w, &area, feet, Category::Ambient, mix(draw ^ 29));
+                    self.attempt(w, &area, feet, Category::Axolotl, mix(draw ^ 31));
                 }
+            }
+            // Rotate passive turns independently to avoid synchronizing
+            // the 400-tick interval with the size of the party.
+            if self.rules.spawn_animals && !w.generator().is_end() && self.time.is_multiple_of(400)
+            {
+                let pasture = players[(self.time as usize / 400 * batch + i) % players.len()];
+                self.attempt(w, &area, pasture, Category::Animal, mix(draw ^ 17));
             }
             if self.rules.allows_monsters() {
                 self.attempt(w, &area, feet, Category::Monster, mix(draw ^ 23));

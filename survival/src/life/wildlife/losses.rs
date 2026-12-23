@@ -14,7 +14,18 @@ impl Creature {
     }
 
     pub(super) fn fireproof(self) -> bool {
-        matches!(self, Blaze | MagmaCube | Ghast | Pigman | Shulker)
+        matches!(
+            self,
+            Blaze
+                | MagmaCube
+                | Ghast
+                | Pigman
+                | Shulker
+                | Strider
+                | WitherSkeleton
+                | Wither
+                | Zoglin
+        )
     }
 }
 
@@ -230,20 +241,24 @@ impl Life {
         let draw = mix(w.seed() ^ id.rotate_left(31) ^ self.time);
         let mut remaining = 2 + draw % 3;
         let child = Mob::unowned(kind, at, true);
-        if !terrain::fits(w, child, at) {
+        // Allow a parent grazing a wall to split on its unobstructed
+        // side. Never emerge from inside a solid block.
+        let [x, y, z] = cell(at);
+        if w.get(x, y, z).is_solid() {
             return;
         }
-        // Four non-overlapping corners fit inside the original footprint.
-        // Prefer opposite corners, then try edges and center in a tight space.
+        // Separate siblings by at least a full body width. Include axial
+        // positions for one-block lanes and account for f32 rounding.
+        let step = child.radius() + 0.02;
         for [dx, dz] in [
-            [-0.22, -0.22],
-            [0.22, 0.22],
-            [0.22, -0.22],
-            [-0.22, 0.22],
-            [-0.22, 0.],
-            [0.22, 0.],
-            [0., -0.22],
-            [0., 0.22],
+            [-step, -step],
+            [step, step],
+            [step, -step],
+            [-step, step],
+            [-step, 0.],
+            [step, 0.],
+            [0., -step],
+            [0., step],
             [0., 0.],
         ] {
             let candidate = Mob {

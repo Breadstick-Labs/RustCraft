@@ -162,7 +162,13 @@ fn every_registered_body_survives_a_health_round_trip() {
     }
     let restored = reload(&state);
     assert_eq!(restored.entities.len(), 2 * Creature::ALL.len());
-    for (pair, &kind) in restored.entities.chunks_exact(2).zip(Creature::ALL) {
+    for (pair, &kind) in restored
+        .entities
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(Creature::ALL)
+    {
         let (_, hp, _) = expected(kind);
         for (entry, health) in pair.iter().zip([hp, hp.saturating_sub(1)]) {
             assert_eq!(entry.health, health, "{kind:?}");
@@ -663,7 +669,12 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         let child = life.entities[2].clone();
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, expected(kind).1, "{kind:?}");
-        assert_eq!(child.fleece, if kind == Sheep { 14 } else { 0 }, "{kind:?}");
+        if kind == Pig {
+            assert_eq!(child.fleece & 31, 0);
+            assert!(child.fleece >> 5 < 3);
+        } else {
+            assert_eq!(child.fleece, if kind == Sheep { 14 } else { 0 }, "{kind:?}");
+        }
         let mut preview = Life::default();
         preview.creature_loot(&child, 0);
         assert!(preview.entities.is_empty(), "{kind:?} young");

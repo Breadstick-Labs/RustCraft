@@ -48,7 +48,7 @@ pub(super) fn generation_chance(region: Habitat) -> u64 {
 }
 
 // Zero weights omit a species without reallocating or retrying another.
-fn animals(region: Habitat) -> [Group; 6] {
+fn animals(region: Habitat) -> [Group; 9] {
     let farm = matches!(
         region,
         Plains
@@ -95,6 +95,40 @@ fn animals(region: Habitat) -> [Group; 6] {
         Savanna | SavannaPlateau | WindsweptSavanna => 1,
         _ => 0,
     };
+    let local = match region {
+        Plains | SunflowerPlains => group(Donkey, 1, 1, 3),
+        Meadow => group(Donkey, 1, 1, 2),
+        Savanna | SavannaPlateau | WindsweptSavanna => group(Donkey, 1, 1, 1),
+        Desert => group(Camel, 1, 1, 1),
+        DappledForest | Grove => group(Fox, 4, 2, 4),
+        Taiga | SnowyTaiga | OldGrowthPineTaiga | OldGrowthSpruceTaiga => group(Fox, 8, 2, 4),
+        FrozenPeaks | JaggedPeaks | SnowySlopes => group(Goat, 5, 1, 3),
+        BambooJungle | Jungle => group(Parrot, 40, 1, 2),
+        IceSpikes | SnowyPlains | FrozenOcean | DeepFrozenOcean => group(PolarBear, 1, 1, 2),
+        NetherWastes | SoulSandValley | BasaltDeltas | CrimsonForest | WarpedForest => {
+            group(Strider, 60, 1, 2)
+        }
+        _ => four(Donkey, 0),
+    };
+    let small = match region {
+        Savanna | SavannaPlateau | WindsweptSavanna => group(Armadillo, 10, 2, 3),
+        Badlands | WoodedBadlands | ErodedBadlands => group(Armadillo, 6, 1, 2),
+        CherryGrove | Meadow => group(Rabbit, 2, 2, 6),
+        DappledForest => group(Rabbit, 4, 2, 4),
+        Desert => group(Rabbit, 12, 2, 3),
+        FlowerForest | Taiga | SnowyTaiga | OldGrowthPineTaiga | OldGrowthSpruceTaiga
+        | SnowySlopes => group(Rabbit, 4, 2, 3),
+        Grove => group(Rabbit, 8, 2, 3),
+        IceSpikes | SnowyPlains => group(Rabbit, 10, 2, 3),
+        _ => four(Rabbit, 0),
+    };
+    let herd = match region {
+        SavannaPlateau => four(Llama, 8),
+        WindsweptHills | WindsweptForest | WindsweptGravellyHills => group(Llama, 5, 4, 6),
+        BambooJungle => group(Panda, 80, 1, 2),
+        Jungle => group(Panda, 1, 1, 2),
+        _ => four(Llama, 0),
+    };
     let chickens = if matches!(region, Jungle | SparseJungle | BambooJungle) {
         20
     } else {
@@ -115,10 +149,13 @@ fn animals(region: Habitat) -> [Group; 6] {
         four(Cow, 8 * stock),
         extra,
         group(Horse, horse, 2, 6),
+        local,
+        small,
+        herd,
     ]
 }
 
-fn monsters(region: Habitat) -> [Group; 9] {
+fn monsters(region: Habitat) -> [Group; 13] {
     let (zombies, patients) = match region {
         Desert => (19, 1),
         OldGrowthPineTaiga => (100, 25),
@@ -145,6 +182,29 @@ fn monsters(region: Habitat) -> [Group; 9] {
         }
         _ => four(Stray, 0),
     };
+    let local = match region {
+        Plains | SunflowerPlains | Savanna | SavannaPlateau | WindsweptSavanna | SnowyPlains => {
+            group(ZombieHorse, 5, 1, 1)
+        }
+        Desert => four(Parched, 50),
+        // Ocelots use the nocturnal candidate pool but count as animals once admitted.
+        Jungle => group(Ocelot, 2, 1, 3),
+        BambooJungle => group(Ocelot, 2, 1, 1),
+        _ => four(Ocelot, 0),
+    };
+    let aquatic = match region {
+        r if r.is_ocean() => group(Drowned, 5, 1, 1),
+        River => group(Drowned, 100, 1, 1),
+        FrozenRiver => group(Drowned, 1, 1, 1),
+        DripstoneCaves => four(Drowned, 95),
+        _ => four(Drowned, 0),
+    };
+    let frost = match region {
+        IceCaves => 50,
+        IceSpikes | FrozenPeaks | FrozenRiver | DeepFrozenOcean | FrozenOcean => 25,
+        JaggedPeaks | SnowySlopes | SnowyPlains => 10,
+        _ => 0,
+    };
     [
         four(Spider, 100),
         four(Zombie, zombies),
@@ -160,6 +220,10 @@ fn monsters(region: Habitat) -> [Group; 9] {
         four(Slime, 100),
         group(Enderman, 10, 1, 4),
         special,
+        group(Witch, 5, 1, 1),
+        local,
+        aquatic,
+        four(Frostbite, frost),
     ]
 }
 
@@ -170,6 +234,14 @@ pub(super) fn select(
     roll: u64,
 ) -> Option<Group> {
     let list: &[Group] = match category {
+        Category::Ambient => match region {
+            DeepDark | TheVoid | TheEnd | EndBarrens | EndMidlands | EndHighlands
+            | SmallEndIslands | NetherWastes | SoulSandValley | WarpedForest | CrimsonForest
+            | BasaltDeltas => &[],
+            _ => &[group(Bat, 10, 8, 8)],
+        },
+        Category::Axolotl if region == LushCaves => &[group(Axolotl, 10, 4, 6)],
+        Category::Axolotl => &[],
         Category::Underground => match region {
             IceCaves => &[group(GlowSquid, 10, 2, 4)],
             DeepDark | SulfurCaves | TheVoid | TheEnd | EndBarrens | EndMidlands | EndHighlands
@@ -181,6 +253,7 @@ pub(super) fn select(
         Category::Monster if fortress => &[
             group(Blaze, 10, 2, 3),
             four(Pigman, 5),
+            group(WitherSkeleton, 8, 5, 5),
             group(Skeleton, 2, 5, 5),
             four(MagmaCube, 3),
         ],
@@ -190,7 +263,11 @@ pub(super) fn select(
                 &[four(Enderman, 10)]
             }
             WarpedForest => &[four(Enderman, 1)],
-            CrimsonForest => &[group(Pigman, 1, 2, 4)],
+            CrimsonForest => &[
+                group(Pigman, 1, 2, 4),
+                group(Hoglin, 9, 3, 4),
+                group(Piglin, 5, 3, 4),
+            ],
             BasaltDeltas => &[group(Ghast, 40, 1, 1), group(MagmaCube, 100, 2, 5)],
             SoulSandValley => &[
                 group(Skeleton, 20, 5, 5),
@@ -200,6 +277,7 @@ pub(super) fn select(
             NetherWastes => &[
                 four(Ghast, 50),
                 four(Pigman, 100),
+                four(Piglin, 15),
                 four(MagmaCube, 2),
                 four(Enderman, 1),
             ],
@@ -208,6 +286,8 @@ pub(super) fn select(
                 group(Skeleton, 50, 2, 2),
                 group(Slime, 25, 1, 1),
                 group(CaveSpider, 20, 1, 1),
+                group(SulfurCube, 100, 2, 4),
+                group(Witch, 1, 1, 1),
                 group(Zombie, 50, 2, 2),
                 patient(5),
                 group(Enderman, 10, 1, 1),
@@ -215,12 +295,29 @@ pub(super) fn select(
             _ => &monsters(region),
         },
         Category::Squid => match region {
-            WarmOcean => &[four(Squid, 10)],
-            LukewarmOcean => &[group(Squid, 10, 1, 2)],
+            WarmOcean => &[
+                four(Squid, 10),
+                group(Dolphin, 2, 1, 2),
+                group(Nautilus, 5, 1, 1),
+            ],
+            LukewarmOcean => &[
+                group(Squid, 10, 1, 2),
+                group(Dolphin, 2, 1, 2),
+                group(Nautilus, 5, 1, 1),
+            ],
             River | FrozenRiver => &[group(Squid, 2, 1, 4)],
-            ColdOcean | DeepColdOcean => &[group(Squid, 3, 1, 4)],
-            DeepLukewarmOcean => &[group(Squid, 8, 1, 4)],
-            Ocean | DeepOcean | FrozenOcean | DeepFrozenOcean => &[group(Squid, 1, 1, 4)],
+            ColdOcean | DeepColdOcean => &[group(Squid, 3, 1, 4), group(Nautilus, 2, 1, 1)],
+            DeepLukewarmOcean => &[
+                group(Squid, 8, 1, 4),
+                group(Dolphin, 2, 1, 2),
+                group(Nautilus, 5, 1, 1),
+            ],
+            Ocean | DeepOcean => &[
+                group(Squid, 1, 1, 4),
+                group(Dolphin, 1, 1, 2),
+                group(Nautilus, 5, 1, 1),
+            ],
+            FrozenOcean | DeepFrozenOcean => &[group(Squid, 1, 1, 4), group(Nautilus, 2, 1, 1)],
             _ => &[],
         },
         Category::Fish => match region {
@@ -253,7 +350,7 @@ pub(super) fn select(
 pub(super) fn density(region: Habitat, kind: Creature) -> Option<(f32, f32)> {
     match (region, kind) {
         (WarpedForest, Enderman) => Some((1., 0.12)),
-        (SoulSandValley, Skeleton | Ghast | Enderman) => Some((0.7, 0.15)),
+        (SoulSandValley, Skeleton | Ghast | Enderman | Strider) => Some((0.7, 0.15)),
         _ => None,
     }
 }

@@ -20,6 +20,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                 || matches!(
                     kind,
                     Chicken
+                        | Pig
                         | Wolf
                         | Squid
                         | TropicalFish
@@ -42,7 +43,19 @@ fn every_body_checks_the_path_and_the_available_clearance() {
                 || (!young
                     && matches!(
                         kind,
-                        Ghast | Spider | Slime | MagmaCube | GlowSquid | Turtle | Shulker
+                        Ghast
+                            | Spider
+                            | Slime
+                            | MagmaCube
+                            | GlowSquid
+                            | Turtle
+                            | Shulker
+                            | Pig
+                            | Sheep
+                            | Cow
+                            | Mooshroom
+                            | Squid
+                            | SnowGolem
                     ));
             let mut results = serde_json::Map::new();
             for (name, dx, dy, block, clear) in [

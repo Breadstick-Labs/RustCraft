@@ -157,7 +157,8 @@ fn naturally_spawned_creatures_travel_on_generated_terrain_in_all_three_dimensio
     use std::collections::{BTreeMap, HashSet};
     for dimension in [Generator::Launch, Generator::Nether, Generator::End] {
         let seed = if dimension == Generator::Nether {
-            29
+            // This valley also opens onto a fortress approach.
+            23
         } else {
             64
         };

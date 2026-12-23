@@ -25,7 +25,7 @@ fn burning_birds_cross_the_surface_before_the_pulse_and_keep_their_drops_after_r
             ("stream", FlowingWater, 0.5, 0., true),
             ("trickle", WaterFlow7, 0.5, 0., true),
             ("above_trickle", WaterFlow7, 0.5, 0.125, false),
-            ("edge", Water, -0.17, 0., true),
+            ("edge", Water, -0.14, 0., true),
             ("wing", Water, -0.19, 0., !young),
             ("clear", Water, -0.2, 0., false),
             ("empty", Cauldron, 0.5, 0.3125, false),

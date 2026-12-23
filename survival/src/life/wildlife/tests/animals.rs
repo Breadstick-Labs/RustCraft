@@ -32,37 +32,44 @@ fn each_farm_species_visits_its_own_habitat_and_pauses_there() {
 
 #[test]
 fn food_draws_each_farm_species_and_young_follow_an_adult_until_they_grow() {
-    let (mut life, mut w) = arena();
-    let (mut farmer, p) = player(4, 7);
-    farmer.pack.items.belt[0] = Some(Stack::one(296));
-    let mut animals = vec![];
-    for (i, kind) in [Sheep, Cow, Mooshroom, Chicken, Pig]
-        .into_iter()
-        .enumerate()
-    {
-        let z = i as i32 - 2;
-        let adult = add(&mut life, kind, 0, z);
-        life.entity(point(-6, z), Body::Young(kind), 8);
-        animals.push((adult, life.entities.last().unwrap().id));
-    }
-    for _ in 0..40 {
-        life.tick_players(&mut w, [(&farmer, &p)]);
-    }
-    for &(adult, child) in &animals {
-        assert!(mob(&life, adult).at[0] > 3.);
-        assert!(mob(&life, child).at[0] > -2.);
-        assert_eq!(life.brains[&child].plan.goal, Goal::Follow);
-    }
-    for e in &mut life.entities {
-        e.age = DAY as u32;
-    }
-    farmer.pack.items.belt[0] = None;
-    for _ in 0..10 {
-        life.tick_players(&mut w, [(&farmer, &p)]);
-    }
-    for (adult, child) in animals {
-        assert!(matches!(mob(&life, child).body, Body::Creature(_)));
-        assert_ne!(life.brains[&adult].plan.goal, Goal::Follow);
+    for (food, kinds) in [
+        (296, &[Sheep, Cow, Mooshroom, Chicken][..]),
+        (crate::alchemy::CARROT, &[Pig][..]),
+    ] {
+        let (mut life, mut w) = arena();
+        let (mut farmer, p) = player(4, 7);
+        farmer.pack.items.belt[0] = Some(Stack::one(food));
+        let mut animals = vec![];
+        for (i, kind) in kinds.iter().copied().enumerate() {
+            let z = i as i32 - kinds.len() as i32 / 2;
+            let adult = add(&mut life, kind, 0, z);
+            life.entity(point(-6, z), Body::Young(kind), 8);
+            animals.push((adult, life.entities.last().unwrap().id));
+        }
+        for _ in 0..40 {
+            life.tick_players(&mut w, [(&farmer, &p)]);
+        }
+        for &(adult, child) in &animals {
+            assert!(
+                mob(&life, adult).at[0] > 3.,
+                "{:?} {:?}",
+                mob(&life, adult).body,
+                mob(&life, adult).at
+            );
+            assert!(mob(&life, child).at[0] > -2.);
+            assert_eq!(life.brains[&child].plan.goal, Goal::Follow);
+        }
+        for e in &mut life.entities {
+            e.age = DAY as u32;
+        }
+        farmer.pack.items.belt[0] = None;
+        for _ in 0..10 {
+            life.tick_players(&mut w, [(&farmer, &p)]);
+        }
+        for (adult, child) in animals {
+            assert!(matches!(mob(&life, child).body, Body::Creature(_)));
+            assert_ne!(life.brains[&adult].plan.goal, Goal::Follow);
+        }
     }
 }
 

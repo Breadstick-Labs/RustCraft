@@ -125,7 +125,7 @@ fn a_nearby_player_excludes_an_entire_seeded_group() {
 
 #[test]
 fn dark_water_outside_the_underground_population_table_is_cage_only() {
-    let mut w = chamber(34, 2, 30);
+    let mut w = chamber(12, 2, 30);
     assert_eq!(
         w.habitat(2, 30, 30),
         rustcraft_voxel::climate::Habitat::SulfurCaves
@@ -133,6 +133,6 @@ fn dark_water_outside_the_underground_population_table_is_cage_only() {
     assert!(dark_water(&mut w, [2, 30, 30]));
     assert!(!habitat(&mut w, [2, 30, 30]));
     let mut l = Life::default();
-    l.underground_school(&mut w, &[HOME], HOME, mix(34));
+    l.underground_school(&mut w, &[HOME], HOME, mix(12));
     assert!(l.glow_squids.is_empty());
 }

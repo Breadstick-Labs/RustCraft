@@ -7,19 +7,8 @@ const WARM: u8 = 1;
 const COLD: u8 = 2;
 
 pub(super) fn variant(w: &World, at: Point) -> u8 {
-    use rustcraft_voxel::climate::Biome::*;
-    let [x, _, z] = cell(at);
-    if w.generator().is_nether() {
-        WARM
-    } else if w.generator().is_end() {
-        COLD
-    } else {
-        match w.surface(x, z).biome {
-            Desert | SandstoneBluffs | MangroveSwamp | Jungle | Savanna | WarmOcean => WARM,
-            FrozenRiver | IcePlains | HighPeaks => COLD,
-            _ => 0,
-        }
-    }
+    let [x, y, z] = cell(at);
+    spawn::regional_coat(Frog, w.habitat(x, y, z), 0)
 }
 
 pub(super) fn prey(m: &Mob) -> bool {

@@ -116,10 +116,17 @@ fn habitat_weights_are_grouped_and_empty_tables_stay_empty() {
             Category::Squid,
             Category::Monster,
             Category::Underground,
+            Category::Axolotl,
+            Category::Ambient,
         ] {
             for roll in 0..600 {
                 if let Some(group) = habitat::select(region, category, false, roll) {
-                    assert_eq!(Category::of(group.kind), Some(category));
+                    if group.kind == Ocelot {
+                        assert_eq!(category, Category::Monster);
+                        assert_eq!(Category::of(Ocelot), Some(Category::Animal));
+                    } else {
+                        assert_eq!(Category::of(group.kind), Some(category));
+                    }
                     assert!(group.min >= 1 && group.max >= group.min && group.max <= 8);
                     assert!(!matches!(region, TheVoid | DeepDark));
                     if matches!(
@@ -132,9 +139,16 @@ fn habitat_weights_are_grouped_and_empty_tables_stay_empty() {
             }
         }
     }
-    for (kind, n) in [(Sheep, 12), (Pig, 10), (Chicken, 10), (Cow, 8), (Horse, 5)] {
+    for (kind, n) in [
+        (Sheep, 12),
+        (Pig, 10),
+        (Chicken, 10),
+        (Cow, 8),
+        (Horse, 5),
+        (Donkey, 1),
+    ] {
         assert_eq!(
-            (0..45)
+            (0..46)
                 .filter(|&r| habitat::select(Plains, Category::Animal, false, r)
                     .unwrap()
                     .kind

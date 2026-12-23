@@ -9,26 +9,41 @@ pub(in crate::life::wildlife) enum Category {
     Squid,
     Fish,
     Underground,
+    Ambient,
+    Axolotl,
 }
 
 impl Category {
     pub(super) fn of(kind: Creature) -> Option<Self> {
-        use Creature::*;
-        match kind {
-            Villager | SnowGolem | Shulker => None,
-            GlowSquid => Some(Self::Underground),
-            Squid => Some(Self::Squid),
-            k if k.fish() => Some(Self::Fish),
-            k if k.monster() => Some(Self::Monster),
-            _ => Some(Self::Animal),
+        use crate::life::species::Population;
+        if kind == Creature::Shulker {
+            return None;
         }
+        match kind.species().population {
+            Population::Animal => Some(Self::Animal),
+            Population::Monster => Some(Self::Monster),
+            Population::Water => Some(Self::Squid),
+            Population::CaveWater => Some(Self::Underground),
+            Population::Fish => Some(Self::Fish),
+            Population::Axolotl => Some(Self::Axolotl),
+            Population::Ambient => Some(Self::Ambient),
+            Population::Other => None,
+        }
+    }
+
+    pub(super) fn can_despawn(self) -> bool {
+        matches!(
+            self,
+            Self::Monster | Self::Ambient | Self::Squid | Self::Axolotl
+        )
     }
 
     pub(super) fn cap(self) -> usize {
         match self {
             Self::Monster => 70,
             Self::Animal => 10,
-            Self::Squid | Self::Underground => 5,
+            Self::Squid | Self::Underground | Self::Axolotl => 5,
+            Self::Ambient => 15,
             Self::Fish => 20,
         }
     }
@@ -215,7 +230,9 @@ impl Life {
                 return true;
             }
             let eligible = match e.body {
-                Body::Creature(k) | Body::Young(k) => fish || k.monster() || k == Creature::Squid,
+                Body::Creature(k) | Body::Young(k) => {
+                    fish || Category::of(k).is_some_and(Category::can_despawn)
+                }
                 Body::ChargedCreeper => true,
                 _ => false,
             };

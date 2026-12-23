@@ -76,8 +76,12 @@ fn followers_already_in_water_can_reach_a_dry_bank_after_reload() {
     let (base, mut w) = arena();
     flooded_lane(&mut w);
     let (mut owner, p) = player(44, 3);
-    owner.pack.items.belt[0] = Some(Stack::one(296));
     for kind in [Wolf, Cow, Sheep, Pig, Chicken, Mooshroom] {
+        owner.pack.items.belt[0] = Some(Stack::one(if kind == Pig {
+            crate::alchemy::CARROT
+        } else {
+            296
+        }));
         let mut life = base.clone();
         let id = add(&mut life, kind, -4, 0);
         if kind == Wolf {

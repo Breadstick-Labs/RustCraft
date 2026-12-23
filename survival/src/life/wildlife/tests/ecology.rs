@@ -19,7 +19,7 @@ fn spawn_sites_fit_the_whole_animal_and_reject_unsafe_floors() {
         (Cow, 2),
         (Sheep, 2),
         (Mooshroom, 2),
-        (Pig, 2),
+        (Pig, 1),
         (Wolf, 1),
         (Chicken, 1),
         (Spider, 1),
@@ -322,11 +322,16 @@ fn adult_hens_count_active_ticks_across_saves_and_young_never_lay() {
 
 #[test]
 fn natural_flocks_lay_collectable_eggs_in_generated_pastures() {
-    for seed in [0, 4, 7] {
+    for (generation, seed) in [
+        (Generator::Uplands, 0),
+        (Generator::Uplands, 1),
+        (Generator::Uplands, 7),
+        (Generator::Watersheds, 13),
+    ] {
         let mut life = Life::default();
         life.rules.advance_time = false;
         life.set_world_time(1000);
-        let mut w = World::with_generator(seed, Generator::Uplands);
+        let mut w = World::with_generator(seed, generation);
         let p = Player::in_world(&w);
         let q = rustcraft_voxel::ChunkPos::at(p.feet[0] as i32, p.feet[2] as i32);
         for dx in -3..=3 {

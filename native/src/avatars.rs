@@ -831,7 +831,14 @@ mod tests {
             assert!(models.contains_key(&CreatureModel::Young(Creature::Pig, coat)));
             assert!(models.contains_key(&CreatureModel::SaddledPig(coat)));
         }
-        // Two ages of sheep, three pig shapes and six invariant bodies.
-        assert_eq!(models.len(), 2 * 32 + 3 * 3 + 6);
+        // Adult slime and magma sizes have separate keys. Their smallest
+        // (young) forms deliberately ignore any size bits.
+        for kind in [Creature::Slime, Creature::MagmaCube] {
+            for index in 0..kind.coats().len() {
+                assert!(models.contains_key(&CreatureModel::Adult(kind, index as u8)));
+            }
+            assert!(models.contains_key(&CreatureModel::Young(kind, 0)));
+        }
+        assert_eq!(models.len(), 2 * 32 + 3 * 3 + 3 + 2 + 2 + 2);
     }
 }

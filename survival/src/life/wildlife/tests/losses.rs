@@ -40,7 +40,11 @@ fn lightning_releases_the_rider_and_saddle_once_and_drops_no_pork() {
         life.spawn_creature(point(0, 0), Pig);
         let id = life.next_id;
         let (mut rider, _) = player(77, 0);
-        for hand in [Some(Stack::one(329)), Some(Stack::one(296)), None] {
+        for hand in [
+            Some(Stack::one(329)),
+            Some(Stack::one(crate::alchemy::CARROT)),
+            None,
+        ] {
             rider.pack.items.belt[0] = hand;
             life.act(&mut w, &mut rider, near(), false, Some(Command::Use));
         }

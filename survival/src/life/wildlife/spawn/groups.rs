@@ -49,19 +49,81 @@ fn density_allows(life: &Life, w: &World, region: Habitat, kind: Creature, pos: 
     true
 }
 
-fn soil(kind: Creature, support: Block, y: i32) -> bool {
+fn soil(kind: Creature, support: Block, y: i32, region: Habitat) -> bool {
     match kind {
         Mooshroom => support == Block::Mycelium,
         Frog => matches!(
             support,
             Block::Grass | Block::Mud | Block::MangroveRoots | Block::MuddyMangroveRoots
         ),
-        Wolf => matches!(
+        Armadillo => matches!(
             support,
-            Block::Grass | Block::CoarseDirt | Block::Podzol | Block::Snow
+            Block::Grass
+                | Block::CoarseDirt
+                | Block::RedSand
+                | Block::Terracotta
+                | Block::WhiteTerracotta
+                | Block::OrangeTerracotta
+                | Block::YellowTerracotta
+                | Block::RedTerracotta
+                | Block::BrownTerracotta
+                | Block::LightGrayTerracotta
+        ),
+        Camel => incubation::sand(support),
+        Goat => matches!(
+            support,
+            Block::Grass
+                | Block::Stone
+                | Block::Snow
+                | Block::SnowLayer
+                | Block::PackedIce
+                | Block::Gravel
+        ),
+        PolarBear if matches!(region, Habitat::FrozenOcean | Habitat::DeepFrozenOcean) => {
+            support == Block::Ice
+        }
+        Rabbit => matches!(
+            support,
+            Block::Grass | Block::Sand | Block::Snow | Block::SnowLayer
+        ),
+        Parrot => {
+            matches!(support, Block::Grass | Block::Air) || matches!(support.launch_id(), 17 | 18)
+        }
+        Ocelot => y >= 63 && (support == Block::Grass || support.launch_id() == 18),
+        Fox | Wolf => matches!(
+            support,
+            Block::Grass | Block::CoarseDirt | Block::Podzol | Block::Snow | Block::SnowLayer
         ),
         Turtle => y <= 66 && incubation::sand(support),
         _ => support == Block::Grass,
+    }
+}
+
+// The water and lava cases have no dry, full block at the foot of
+// the body. The caller still checks the entire volume and prior members.
+fn open_water(w: &mut World, [x, y, z]: Cell, kind: Creature) -> bool {
+    let submerged = |h| {
+        w.loaded_block([x, h, z])
+            .is_some_and(terrain::breathable_water)
+    };
+    match kind {
+        // The water placement check needs a clear ceiling. A one-block
+        // clay pool has air above it and is a viable axolotl nursery.
+        Axolotl | Drowned => {
+            let base = if kind == Axolotl {
+                w.loaded_block([x, y - 1, z]) == Some(Block::Clay)
+            } else {
+                submerged(y - 1)
+            };
+            base && submerged(y) && w.loaded_block([x, y + 1, z]).is_some_and(|b| !b.is_solid())
+        }
+        Nautilus => {
+            (38..=58).contains(&y)
+                && submerged(y - 1)
+                && submerged(y)
+                && w.loaded_block([x, y + 1, z]) == Some(Block::Water)
+        }
+        _ => Life::water_column(w, [x, y, z], kind),
     }
 }
 
@@ -78,26 +140,63 @@ impl Life {
             return None;
         }
         let floor = w.get(x, y - 1, z);
+        let feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+        let sky = (self.daylight() * 15.).round() as u8;
         match Category::of(kind)? {
+            Category::Ambient => {
+                if !self.rules.spawn_animals
+                    || draw & 1 != 0
+                    || y > w.surface(x, z).height
+                    || !matches!(
+                        floor,
+                        Block::Stone
+                            | Block::Granite
+                            | Block::Andesite
+                            | Block::Diorite
+                            | Block::Tuff
+                            | Block::Deepslate
+                            | Block::DeepslateX
+                            | Block::DeepslateZ
+                    )
+                    || w.light_at(site, sky) > ((draw >> 8) & 3) as u8
+                {
+                    return None;
+                }
+            }
             Category::Underground => return None, // Separate dark-water schools.
             Category::Monster => {
                 if !self.monster_site(w, kind, site, draw) {
                     return None;
                 }
+                if kind == Drowned {
+                    return open_water(w, site, kind).then_some(feet);
+                }
+            }
+            Category::Animal if kind == Strider => {
+                return (self.rules.spawn_animals
+                    && matches!(floor, Block::Lava | Block::FlowingLava)
+                    && w.get(x, y, z) == Block::Air)
+                    .then_some(feet);
             }
             Category::Animal => {
                 if !self.rules.spawn_animals
-                    || !soil(kind, floor, y)
-                    || w.light_at(site, (self.daylight() * 15.).round() as u8) < 9
+                    || !soil(kind, floor, y, w.habitat(x, y, z))
+                    || if kind == Ocelot {
+                        draw.is_multiple_of(3)
+                    } else {
+                        w.light_at(site, sky) < 9
+                    }
                 {
                     return None;
                 }
-            }
-            Category::Fish | Category::Squid => {
-                if !self.rules.spawn_animals || !Life::water_column(w, site, kind) {
-                    return None;
+                if floor == Block::Ice
+                    || matches!(kind, Parrot | Ocelot) && matches!(floor.launch_id(), 0 | 17 | 18)
+                {
+                    return (w.get(x, y, z) == Block::Air).then_some(feet);
                 }
-                return Some([x as f32 + 0.5, y as f32, z as f32 + 0.5]);
+            }
+            Category::Fish | Category::Squid | Category::Axolotl => {
+                return (self.rules.spawn_animals && open_water(w, site, kind)).then_some(feet);
             }
         }
         self.spawn_position(w, site, kind)
@@ -111,10 +210,14 @@ impl Life {
         draw: u64,
     ) {
         self.spawn_with_fleece(pos, kind, draw);
-        if kind == Frog {
-            self.entities.last_mut().unwrap().fleece = frogs::variant(w, pos);
-        }
-        if kind.monster() || kind == Squid {
+        let [x, y, z] = cell(pos);
+        regional::paint(
+            self.entities.last_mut().unwrap(),
+            kind,
+            w.habitat(x, y, z),
+            draw,
+        );
+        if Category::of(kind).is_some_and(Category::can_despawn) {
             self.wild_since.insert(self.next_id, self.time);
         }
     }
@@ -131,9 +234,22 @@ impl Life {
             return match kind {
                 MagmaCube | Blaze => true,
                 Ghast => roll.is_multiple_of(20),
-                Pigman => w.get(x, y - 1, z) != Block::NetherWartBlock,
+                Pigman | Piglin | Hoglin => w.get(x, y - 1, z) != Block::NetherWartBlock,
                 _ => w.light_at(p, 0) <= 7,
             };
+        }
+        if kind == SulfurCube {
+            return true;
+        }
+        if kind == Drowned {
+            let common = matches!(w.habitat(x, y, z), Habitat::River | Habitat::FrozenRiver);
+            if !(if common {
+                roll.is_multiple_of(15)
+            } else {
+                y < 58 && roll.is_multiple_of(40)
+            }) {
+                return false;
+            }
         }
         if kind == Slime {
             let pocket = mix((x.div_euclid(16) as u64)
@@ -149,7 +265,8 @@ impl Life {
                 && roll % 8 < moon
                 && w.light_at(p, (self.daylight() * 15.).round() as u8) <= ((roll >> 8) % 8) as u8;
         }
-        if (kind == Husk || kind == Stray && w.habitat(x, y, z) != Habitat::IceCaves)
+        if (matches!(kind, Husk | Parched)
+            || matches!(kind, Stray | Frostbite) && w.habitat(x, y, z) != Habitat::IceCaves)
             && !terrain::exposed(w, center(p))
         {
             return false;
@@ -158,7 +275,8 @@ impl Life {
             return false;
         }
         let sky = (self.daylight() * 15.).round() as u8;
-        w.light_at(p, sky) <= (roll % 8) as u8
+        let light_roll = if kind == Drowned { roll >> 12 } else { roll };
+        w.light_at(p, sky) <= (light_roll % 8) as u8
     }
 }
 
@@ -238,7 +356,13 @@ impl Pack {
             if !population::ready(w, sx, sz) {
                 continue;
             }
-            let site = if n == 0 || matches!(self.category, Category::Fish | Category::Squid) {
+            let site = if n == 0
+                || matches!(
+                    self.category,
+                    Category::Fish | Category::Squid | Category::Axolotl
+                )
+                || matches!(kind, Drowned | Strider)
+            {
                 [sx, y, sz]
             } else {
                 let Some(p) = support(w, sx, sz, y - 2, y + 2) else {
@@ -328,3 +452,6 @@ impl Pack {
         !seats.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests;

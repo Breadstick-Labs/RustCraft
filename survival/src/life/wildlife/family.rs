@@ -279,6 +279,26 @@ impl Life {
         ]
         .into_iter()
         .find_map(|[dx, dz]| beside(w, dx, dz))
+        .or_else(|| {
+            // A wide pair may fill a single-file lane. Try just beyond
+            // either parent, keeping the same swept terrain and body checks.
+            if gap <= 0.
+                || !matches!(
+                    young.kind,
+                    Creature::Cow | Creature::Sheep | Creature::Mooshroom | Creature::Pig
+                )
+            {
+                return None;
+            }
+            let reach = gap * 0.5
+                + young.radius()
+                + Mob::unowned(young.kind, center, false).radius()
+                + 0.02;
+            [1., -1.].into_iter().find_map(|side| {
+                let scale = side * reach / gap;
+                beside(w, dx * scale, dz * scale)
+            })
+        })
     }
 
     pub(super) fn lay_clutch(&mut self, w: &mut World, id: u64) {

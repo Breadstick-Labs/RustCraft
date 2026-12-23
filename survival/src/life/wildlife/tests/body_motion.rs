@@ -37,10 +37,16 @@ fn displacement_checks_width_and_full_path_in_both_directions() {
     for (body, clear) in [
         (Adult(Ghast), false),
         (Adult(Spider), false),
-        (Adult(Cow), true),
+        (Adult(Cow), false),
         (Young(Slime), true),
     ] {
-        assert_eq!(moved(&mut w, body, a, edge, false), clear);
+        assert_eq!(moved(&mut w, body, a, edge, false), clear, "{body:?}");
+    }
+    for (x, clear) in [(1.54, true), (1.56, false)] {
+        assert_eq!(
+            moved(&mut w, Adult(Cow), a, [x, Y as f32, 0.5], false),
+            clear
+        );
     }
 }
 

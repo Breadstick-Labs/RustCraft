@@ -1,0 +1,110 @@
+use super::*;
+use rustcraft_voxel::climate::Habitat::*;
+
+#[test]
+fn clay_pool_accepts_a_wild_axolotl_without_a_second_layer_of_water() {
+    let mut w = World::with_generator(3_905_553, Generator::Watersheds);
+    let site @ [x, y, z] = [-22, 10, -444];
+    let q = ChunkPos::at(x, z);
+    for a in -4..=4 {
+        for b in -4..=4 {
+            w.column(ChunkPos {
+                x: q.x + a,
+                z: q.z + b,
+            });
+        }
+    }
+    assert_eq!(w.habitat(x, y, z), LushCaves);
+    assert_eq!(
+        [y - 1, y, y + 1].map(|j| w.get(x, j, z)),
+        [Block::Clay, Block::Water, Block::Air]
+    );
+    assert!(open_water(&mut w, site, Axolotl));
+    assert!(!open_water(&mut w, site, Drowned));
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    assert!(!life.try_group(&mut w, site, Axolotl, 1));
+    life.rules.spawn_animals = true;
+    assert!(life.try_group(&mut w, site, Axolotl, 1));
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Creature(Axolotl)) && e.fleece < 4)
+    );
+    w.set(x, y - 1, z, Block::Dirt);
+    assert!(!open_water(&mut w, site, Axolotl));
+    w.set(x, y - 1, z, Block::Clay);
+    w.set(x, y + 1, z, Block::Stone);
+    assert!(!open_water(&mut w, site, Axolotl));
+}
+
+#[test]
+fn nautilus_needs_deep_water_while_a_drowned_can_surface() {
+    let mut w = World::with_generator(64, Generator::Watersheds);
+    for y in 36..=60 {
+        w.set(1, y, 1, Block::Water);
+    }
+    for y in [37, 38, 39, 57, 58, 59] {
+        assert_eq!(
+            open_water(&mut w, [1, y, 1], Nautilus),
+            (38..=58).contains(&y)
+        );
+    }
+    w.set(1, 59, 1, Block::Air);
+    assert!(open_water(&mut w, [1, 58, 1], Drowned));
+    assert!(!open_water(&mut w, [1, 58, 1], Nautilus));
+    w.set(1, 57, 1, Block::Sand);
+    assert!(!open_water(&mut w, [1, 58, 1], Drowned));
+}
+
+#[test]
+fn substrates_and_altitude_are_specific_to_each_species() {
+    for (kind, region, yes, no) in [
+        (Mooshroom, MushroomFields, Block::Mycelium, Block::Grass),
+        (Armadillo, Badlands, Block::Terracotta, Block::Sand),
+        (Goat, JaggedPeaks, Block::Stone, Block::Sand),
+        (Rabbit, Desert, Block::Sand, Block::Stone),
+        (Wolf, Taiga, Block::Podzol, Block::Gravel),
+        (PolarBear, FrozenOcean, Block::Ice, Block::Grass),
+        (Frog, MangroveSwamp, Block::Mud, Block::Stone),
+        (Parrot, Jungle, Block::Air, Block::Stone),
+        (Camel, Desert, Block::Sand, Block::Grass),
+    ] {
+        assert!(soil(kind, yes, 64, region), "{kind:?}");
+        assert!(!soil(kind, no, 64, region), "{kind:?}");
+    }
+    for y in 62..=67 {
+        assert_eq!(soil(Ocelot, Block::Grass, y, Jungle), y >= 63);
+        assert_eq!(soil(Turtle, Block::Sand, y, Beach), y <= 66);
+    }
+}
+
+#[test]
+fn voice_choices_are_independent_of_climate_and_breeding_only_variants_stay_rare() {
+    for kind in [Cow, Pig, Chicken, Frog, Wolf, Goat, Axolotl, Rabbit, Parrot] {
+        let mut life = Life::default();
+        life.spawn_with_fleece([0.; 3], kind, 0);
+        let e = &mut life.entities[0];
+        let mut voices = std::collections::BTreeSet::new();
+        for draw in 0..500 {
+            regional::paint(e, kind, SnowyTaiga, draw);
+            let cold = e.fleece;
+            regional::paint(e, kind, Jungle, draw);
+            assert_eq!(cold >> 5, e.fleece >> 5);
+            voices.insert(kind.voice(e.fleece));
+            let coat = e.fleece & 15;
+            match kind {
+                Cow | Pig | Chicken | Frog => assert_eq!((cold & 15, coat), (2, 1)),
+                Wolf => assert_eq!((cold & 15, coat), (1, 4)),
+                Rabbit => assert!(matches!(cold & 15, 1 | 3) && matches!(coat, 0 | 2 | 5)),
+                Axolotl => assert!(coat < 4),
+                Parrot => assert!(coat < 5),
+                _ => assert_eq!(coat, 0),
+            }
+        }
+        assert_eq!(voices.len(), kind.voices().len().max(1), "{kind:?}");
+    }
+    assert_eq!(regional::regional_coat(Pig, DappledForest, 1), 2);
+    assert_eq!(regional::regional_coat(Frog, DappledForest, 1), 0);
+    assert_eq!(regional::regional_coat(Frog, IceCaves, 1), 2);
+}

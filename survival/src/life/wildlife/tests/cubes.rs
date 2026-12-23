@@ -50,8 +50,8 @@ fn a_wall_or_another_resident_can_reduce_a_split_to_one_or_none() {
             w.set(1, Y, 0, Block::Stone);
             let at = [0.8, Y as f32, 0.5];
             life.entity(at, Body::Creature(kind), 0);
-            for z in [0.28, 0.72].into_iter().take(blocked) {
-                life.entity([0.58, Y as f32, z], Body::Young(Chicken), 4);
+            for z in [0.22, 0.78].into_iter().take(blocked) {
+                life.entity([0.52, Y as f32, z], Body::Young(Chicken), 4);
             }
             life.tick(&mut w, &[]);
             let mut n = 0;
