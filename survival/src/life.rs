@@ -33,7 +33,7 @@ pub mod combat;
 mod sensors;
 mod shulkers;
 mod signals;
-pub use signals::{DEATH_TICKS, MobSignal};
+pub use signals::{BOW_DRAW_TICKS, DEATH_TICKS, MobSignal};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
@@ -299,7 +299,9 @@ pub struct Explorer {
     weapon: Option<combat::WeaponUse>,
     #[serde(skip)]
     falling: bool,
-    /// Zero denotes a raised sword. Bow progress runs from one to twenty-one.
+    #[serde(skip)]
+    guard_facing: [f32; 2],
+    /// Zero denotes a ready guard. A bow uses 1–21 and a rising shield 22–26.
     #[serde(default)]
     pub weapon_pose: Option<u8>,
 }
@@ -1442,13 +1444,12 @@ impl Life {
             a.interaction.tell(Feedback::Born, self.time);
         }
         a.moving = moving;
-        a.weapon_pose = a.weapon.map(|held| {
-            if crate::equipment(held.item).kind == crate::EquipmentKind::Bow {
-                1 + self.time.saturating_sub(held.since).min(20) as u8
-            } else {
-                0
-            }
-        });
+        if a.weapon.is_some_and(|held| held.item == combat::SHIELD)
+            && let Some(view) = player.as_deref()
+        {
+            a.guard_facing = [view.yaw.sin(), -view.yaw.cos()];
+        }
+        a.weapon_pose = a.weapon_progress(self.time);
         let previous = a.last_position;
         self.check_pig_ride(a);
         self.frost_walk(w, a, feet, player.as_deref());
@@ -1612,6 +1613,16 @@ impl Life {
                         .unwrap_or_else(|| combat::arrow_damage(velocity, false, 0)),
                     _ => 4,
                 };
+                if let Some((velocity, _)) = e.arrow_sample()
+                    && a.guard_hit(self.time, velocity, damage)
+                {
+                    if let Body::Missile { velocity, .. } | Body::Thrown { velocity, .. } =
+                        &mut e.body
+                    {
+                        *velocity = velocity.map(|v| -0.1 * v);
+                    }
+                    continue;
+                }
                 a.arrow_hit(damage, self.alchemy.payloads.remove(&e.id));
                 a.vitals.fatal(FatalHit::Arrow);
                 self.apiary.shooters.remove(&e.id);

@@ -523,3 +523,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 697,Explorer Pottery Sherd,,explorer_pottery_sherd,64,0,0
 698,Mourner Pottery Sherd,,mourner_pottery_sherd,64,0,0
 699,Plenty Pottery Sherd,,plenty_pottery_sherd,64,0,0
+700,Shield,,shield,1,336,0

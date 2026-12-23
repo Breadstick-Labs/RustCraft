@@ -68,6 +68,8 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         PourWater => 0.36,
         Brush => 0.19,
         Shear => 0.24,
+        ShieldBlock => 0.26,
+        ShieldBreak => 0.39,
     };
     let mut state = tone.variant.wrapping_mul(0x9e37_79b9) | 1;
     let detune = [1., 0.91, 1.12][tone.variant as usize % 3];
@@ -147,6 +149,17 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                     let snip = (TAU * 1690. * s * detune).sin() * envelope(s, 0.067);
                     grain * (envelope(t, 0.132) + 1.35 * envelope(s, 0.156)) + 0.32 * snip
                 }
+                ShieldBlock | ShieldBreak => {
+                    let wood = (TAU * t * detune * 152.).sin() * envelope(t, 0.114);
+                    let rim = (TAU * t * detune * 1123.).sin() * envelope(t, 0.225);
+                    let mut hit = wood * 0.9 + rim * 0.37 + grain * envelope(t, 0.09);
+                    if sound == ShieldBreak {
+                        for delay in [0.047, 0.092, 0.153] {
+                            hit += (noise - low) * 0.66 * envelope(t - delay, 0.18);
+                        }
+                    }
+                    hit
+                }
                 Bond => {
                     let second = (t - 0.105).max(0.);
                     0.4 * ((TAU * 493.88 * t).sin() * envelope(t, 0.25)
@@ -167,8 +180,20 @@ mod tests {
     fn action_cues_have_distinct_variants_silent_edges_and_linear_gain() {
         use ActionSound::*;
         for sound in [
-            Bite, Feed, Finish, Sip, Gulp, Bond, FillMilk, FillBowl, Brush, Shear, DrawWater,
+            Bite,
+            Feed,
+            Finish,
+            Sip,
+            Gulp,
+            Bond,
+            FillMilk,
+            FillBowl,
+            Brush,
+            Shear,
+            DrawWater,
             PourWater,
+            ShieldBlock,
+            ShieldBreak,
         ] {
             let samples = |gain, variant| {
                 super::super::render(Tone {

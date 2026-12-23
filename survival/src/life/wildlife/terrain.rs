@@ -323,6 +323,16 @@ impl Entity {
         })
     }
 
+    /// Aim originates at the eyes, independent of the direction of travel.
+    pub(in crate::life) fn gaze_height(&self) -> f32 {
+        match self.body {
+            Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged) => 1.74,
+            Body::SaddledPig | Body::Creature(Creature::Pig) => 0.765,
+            Body::Young(Creature::Pig) => 0.3825,
+            _ => self.collision_body().map_or(1., |m| m.eye_height()),
+        }
+    }
+
     /// Bounds of visible flames, including young and variant bodies.
     pub fn flame_bounds(&self) -> Option<(f32, f32)> {
         if !self.on_fire() {

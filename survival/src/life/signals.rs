@@ -17,6 +17,7 @@ pub enum MobSignal {
     Affection,
 }
 pub const DEATH_TICKS: u8 = 20;
+pub const BOW_DRAW_TICKS: u8 = 20;
 const TAG: u32 = 0xc700_0000;
 
 // The high bit of the view-only pose byte is independent of the pose.
@@ -43,11 +44,11 @@ impl Entity {
         {
             return MobSignal::Rest;
         }
-        let n = self.age as u8;
-        match (self.age >> 8) as u8 & 0x7f {
+        let n = self.age as u8 & 31;
+        match (self.age >> 8) as u8 & 7 {
             1 if n <= 30 => MobSignal::Fuse(n),
             2 if n < 8 => MobSignal::Strike(n),
-            3 if n <= 16 => MobSignal::Draw(n),
+            3 if n <= BOW_DRAW_TICKS => MobSignal::Draw(n),
             4 => MobSignal::Follow,
             5 => MobSignal::Flee,
             6 if n < DEATH_TICKS => MobSignal::Defeat(n),
@@ -56,12 +57,68 @@ impl Entity {
         }
     }
 
-    pub fn aim_yaw(&self) -> Option<f32> {
+    fn watching(&self) -> bool {
+        // Resting actors can watch someone without following or attacking.
         matches!(
             self.mob_signal(),
             MobSignal::Strike(_) | MobSignal::Draw(_) | MobSignal::Follow
-        )
-        .then(|| f32::from((self.age >> 16) as u8) * std::f32::consts::TAU / 256.)
+        ) || (self.age & 0xff00_071f == TAG | 31
+            && matches!(
+                self.body,
+                Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
+            ))
+    }
+
+    pub fn aim_yaw(&self) -> Option<f32> {
+        self.watching()
+            .then(|| f32::from((self.age >> 16) as u8) * std::f32::consts::TAU / 256.)
+    }
+
+    /// Radians above the horizon. Split the signed seven-bit angle across
+    /// spare bits in the pose and timer so existing level poses still work.
+    pub fn aim_pitch(&self) -> Option<f32> {
+        self.watching().then(|| {
+            let bits = ((self.age >> 11 & 15) << 3 | (self.age >> 5 & 7)) as i8;
+            f32::from((bits << 1) >> 1) * std::f32::consts::FRAC_PI_2 / 63.
+        })
+    }
+
+    /// Stage the same view data as the host without running a second clock.
+    #[must_use]
+    pub fn with_mob_pose(mut self, signal: MobSignal, yaw: f32, pitch: f32, burning: bool) -> Self {
+        if matches!(
+            self.body,
+            Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
+        ) {
+            self.set_pose(signal, Some((yaw, pitch)), burning);
+        }
+        self
+    }
+
+    fn set_pose(&mut self, signal: MobSignal, aim: Option<(f32, f32)>, burning: bool) {
+        let code: u16 = match signal {
+            MobSignal::Fuse(n) => 0x100 + u16::from(n.min(31)),
+            MobSignal::Strike(n) => 0x200 + u16::from(n.min(31)),
+            MobSignal::Draw(n) => 0x300 + u16::from(n.min(31)),
+            MobSignal::Follow => 0x400,
+            MobSignal::Flee => 0x500,
+            MobSignal::Defeat(n) => 0x600 + u16::from(n.min(31)),
+            MobSignal::Affection => 0x700,
+            MobSignal::Rest if aim.is_some() => 31,
+            MobSignal::Rest => 0,
+        };
+        let (yaw, pitch) = aim.unwrap_or_default();
+        let angle = (yaw * 256. / std::f32::consts::TAU).round() as i32 as u8;
+        let pitch = ((pitch * 63. / std::f32::consts::FRAC_PI_2)
+            .round()
+            .clamp(-63., 63.) as i8) as u32
+            & 127;
+        self.age = TAG
+            | (if burning { ON_FIRE } else { 0 })
+            | (u32::from(angle) << 16)
+            | ((pitch >> 3) << 11)
+            | ((pitch & 7) << 5)
+            | u32::from(code);
     }
 }
 
@@ -104,19 +161,66 @@ impl Life {
         } else {
             return;
         };
-        let code: u16 = match signal {
-            MobSignal::Fuse(n) => 0x100 + u16::from(n),
-            MobSignal::Strike(n) => 0x200 + u16::from(n),
-            MobSignal::Draw(n) => 0x300 + u16::from(n),
-            MobSignal::Follow => 0x400,
-            MobSignal::Flee => 0x500,
-            MobSignal::Defeat(n) => 0x600 + u16::from(n),
-            MobSignal::Affection => 0x700,
-            MobSignal::Rest => 0,
+        let aim = (target != e.at).then(|| {
+            let dx = target[0] - e.at[0];
+            let dz = target[2] - e.at[2];
+            let dy = (target[1] - e.at[1]) + 1.62 - e.gaze_height();
+            (dx.atan2(-dz), dy.atan2(dx.hypot(dz)))
+        });
+        e.set_pose(signal, aim, burning);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::{FRAC_PI_2, TAU};
+
+    #[test]
+    fn poses_round_trip_without_stealing_fire_timer_or_velocity_bits() {
+        let mut l = Life::default();
+        l.entity([0.; 3], Body::Creature(Creature::Skeleton), 20);
+        let original = &l.entities[0];
+        for pitch in -63..=63 {
+            let p = pitch as f32 * FRAC_PI_2 / 63.;
+            for burning in [false, true] {
+                for signal in (0..=20).map(MobSignal::Draw).chain([
+                    MobSignal::Rest,
+                    MobSignal::Strike(7),
+                    MobSignal::Follow,
+                    MobSignal::Fuse(30),
+                    MobSignal::Defeat(19),
+                ]) {
+                    let e = original.clone().with_mob_pose(signal, -0.7, p, burning);
+                    assert_eq!(e.on_fire(), burning);
+                    assert_eq!(e.mob_signal(), signal);
+                    if matches!(signal, MobSignal::Fuse(_) | MobSignal::Defeat(_)) {
+                        assert_eq!(e.aim_pitch(), None);
+                    } else {
+                        assert!((e.aim_yaw().unwrap() - (TAU - 0.7)).abs() <= TAU / 512.);
+                        assert!((e.aim_pitch().unwrap() - p).abs() < 0.0001);
+                    }
+                }
+            }
+        }
+        assert_eq!(original.age, 0);
+        let mut legacy = original.clone();
+        legacy.age = 0xc700_8304;
+        assert_eq!(legacy.aim_pitch(), Some(0.));
+        assert_eq!(legacy.mob_signal(), MobSignal::Draw(4));
+        legacy.set_pose(MobSignal::Rest, None, true);
+        assert!(legacy.on_fire());
+        assert_eq!(legacy.aim_yaw(), None);
+        legacy.body = Body::Thrown {
+            item: 262,
+            velocity: [1., 0., 0.],
         };
-        let yaw = (target[0] - e.at[0]).atan2(e.at[2] - target[2]);
-        let angle = (yaw * 256. / std::f32::consts::TAU).round() as i32 as u8;
-        e.age =
-            TAG | (if burning { ON_FIRE } else { 0 }) | u32::from(angle) << 16 | u32::from(code);
+        legacy.age = 8;
+        assert_eq!(
+            legacy
+                .with_mob_pose(MobSignal::Draw(20), 0., 0., false)
+                .arrow_sample(),
+            Some(([1., 0., 0.], 8))
+        );
     }
 }

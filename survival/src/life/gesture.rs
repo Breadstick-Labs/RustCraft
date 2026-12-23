@@ -16,6 +16,8 @@ pub enum ActionSound {
     Shear,
     DrawWater,
     PourWater,
+    ShieldBlock,
+    ShieldBreak,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]

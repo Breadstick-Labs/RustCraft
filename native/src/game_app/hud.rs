@@ -276,6 +276,10 @@ impl Desktop {
             paint.line_segment([left, right], (3., Color32::BLACK));
             let (width, color) = match charge {
                 0 => (20., Color32::LIGHT_BLUE),
+                22.. => (
+                    20. * rustcraft_survival::life::combat::guard_lift(Some(charge)),
+                    Color32::LIGHT_BLUE,
+                ),
                 21.. => (20., Color32::GOLD),
                 draw => (f32::from(draw - 1), Color32::WHITE),
             };

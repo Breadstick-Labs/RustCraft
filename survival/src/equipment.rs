@@ -10,6 +10,7 @@ pub enum EquipmentKind {
     Shovel,
     Hoe,
     Sword,
+    Shield,
     Shears,
     Bow,
     Rod,

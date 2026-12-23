@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 25;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 26;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -256,7 +256,9 @@ impl Peer {
                 .gesture
                 .meal_tick
                 .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
-            && self.weapon_pose.is_none_or(|pose| pose <= 21)
+            && self
+                .weapon_pose
+                .is_none_or(|pose| pose <= rustcraft_survival::life::combat::LAST_GUARD_POSE)
             && self.pitch.is_finite()
             && self.yaw.is_finite()
             && self.feet.iter().all(|n| n.is_finite())

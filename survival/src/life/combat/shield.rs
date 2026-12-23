@@ -1,0 +1,107 @@
+use super::*;
+
+fn raise() -> (Life, Explorer, Aim) {
+    let mut life = Life::default();
+    life.time = 120;
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(SHIELD));
+    let aim = Aim {
+        feet: [0.5, 116., 0.5],
+        direction: [0., 0., -1.],
+        hit: None,
+        can_place: true,
+        slot: 0,
+    };
+    life.act(&mut World::new(64), &mut a, aim, false, Some(Command::Use));
+    (life, a, aim)
+}
+
+#[test]
+fn workbench_guard_accepts_mixed_planks_and_checks_the_iron_position() {
+    let p = Some(Stack::one(5));
+    let iron = Some(Stack::one(265));
+    let mut grid = crate::CraftGrid {
+        slots: [p, iron, p, p, p, p, None, p, None],
+    };
+    grid.slots[5].as_mut().unwrap().meta = 2;
+    let shield = Stack::one(SHIELD);
+    assert_eq!(grid.result(true), Some(shield));
+    assert_eq!(grid.result(false), None);
+    grid.slots.swap(1, 4);
+    assert_eq!(grid.result(true), None);
+    assert!(crate::creative::search("shield").any(|(_, item, _)| item == shield));
+    assert!(
+        Stack {
+            meta: 335,
+            ..shield
+        }
+        .valid()
+    );
+    assert!(
+        !Stack {
+            meta: 336,
+            ..shield
+        }
+        .valid()
+    );
+    assert!(!Stack { count: 2, ..shield }.valid());
+}
+
+#[test]
+fn guard_delay_and_contact_half_plane_are_authoritative() {
+    let (mut l, mut a, aim) = raise();
+    let front = [0., -0.25, 1.];
+    for age in 0..5 {
+        assert_eq!(guard_lift(a.weapon_progress(l.time + age)), age as f32 / 5.);
+        assert!(!a.guard_hit(l.time + age, front, 4));
+    }
+    assert_eq!(a.interaction.last_sound, None);
+    assert!(a.guard_hit(125, front, 2));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(SHIELD)));
+    assert_eq!(a.weapon_progress(125), Some(0));
+    assert!(!a.guard_hit(126, [1., 0., -0.001], 4));
+    assert!(!a.guard_hit(126, [0., 1., 0.], 4));
+    assert!(a.guard_hit(126, [1., 0., 0.], 3));
+    assert!(a.guard_hit(127, [-1., 0., 0.001], 4));
+    assert_eq!(a.pack.items.belt[0].unwrap().meta, 9);
+    assert_eq!(
+        a.interaction.last_sound,
+        Some((127, ActionSound::ShieldBlock))
+    );
+    a.guard_facing = [0., 1.];
+    assert!(!a.guard_hit(128, front, 4));
+    assert!(a.guard_hit(128, [0., 0., -1.], 4));
+    l.time = 129;
+    l.act(
+        &mut World::new(64),
+        &mut a,
+        aim,
+        false,
+        Some(Command::ReleaseWeapon),
+    );
+    assert!(!a.guard_hit(130, [0., 0., -1.], 4));
+    assert_eq!(a.weapon_progress(130), None);
+    assert!(l.entities.is_empty());
+}
+
+#[test]
+fn last_guard_absorbs_the_hit_then_breaks_and_invalid_hands_never_defend() {
+    let (_, mut a, _) = raise();
+    let front = [0., 0., 1.];
+    a.pack.items.belt[0] = Some(Stack::one(267));
+    assert!(!a.guard_hit(130, front, 4));
+    a.pack.items.belt[0] = Some(Stack {
+        meta: 331,
+        ..Stack::one(SHIELD)
+    });
+    let mut reload: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+    assert!(!reload.guard_hit(130, front, 4));
+    assert!(a.guard_hit(130, front, 4));
+    assert_eq!(
+        a.interaction.last_sound,
+        Some((130, ActionSound::ShieldBreak))
+    );
+    assert_eq!(a.pack.items.belt[0], None);
+    assert!(!a.guard_hit(131, front, 4));
+    assert_eq!(a.weapon_progress(131), None);
+}

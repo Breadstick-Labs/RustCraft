@@ -432,7 +432,11 @@ impl Brain {
             _ => return,
         };
         let health = actor.vitals.health;
-        actor.hurt(combat.1.attack(combat.0, e.id, damage), 0, true);
+        let damage = combat.1.attack(combat.0, e.id, damage);
+        let incoming = std::array::from_fn(|i| feet[i] - e.at[i]);
+        if !actor.guard_hit(now, incoming, damage) {
+            actor.hurt(damage, 0, true);
+        }
         if self.kind == Creature::CaveSpider && actor.vitals.health < health {
             actor.poison = actor.poison.max(match combat.2 {
                 Difficulty::Hard => 300,
