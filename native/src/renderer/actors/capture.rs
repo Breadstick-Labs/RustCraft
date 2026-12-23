@@ -121,8 +121,12 @@ impl Actors {
         for entity in frame.entities {
             if let Some(key) = CreatureModel::of(entity) {
                 self.instance_creature(device, columns, &frame, entity, key);
-            } else if matches!(entity.body, Body::Drop(_)) {
-                let (pos, _) = collections::pose(entity.at, entity.id, frame.tick);
+            } else {
+                let pos = match entity.body {
+                    Body::Drop(_) => collections::pose(entity.at, entity.id, frame.tick).0,
+                    Body::ShulkerBullet { .. } => entity.at,
+                    _ => continue,
+                };
                 let (motion, _) =
                     Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
                 self.motion.insert(entity.id, motion);

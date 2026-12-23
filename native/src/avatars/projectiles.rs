@@ -23,10 +23,12 @@ enum Model {
     Blaze,
     Eye,
     IceBall,
+    ShulkerBullet,
 }
 
 pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
     let (model, velocity) = match e.body {
+        Body::ShulkerBullet { velocity } => (Model::ShulkerBullet, velocity),
         Body::Missile { arrow, velocity } => (
             if arrow {
                 Model::SkeletonArrow
@@ -50,6 +52,62 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
         _ => unreachable!("only airborne items have a flight model"),
     };
     model.append(vertices, e.at, orientation(velocity), ornate);
+}
+
+// Six hooked ivory prongs around an amethyst seed. The longer edges
+// sweep in different planes, leaving the center visible as the bolt spins.
+fn bullet(out: &mut Vec<Vertex>, ornate: bool) {
+    let ivory = if ornate {
+        [1., 0.94, 0.79]
+    } else {
+        [0.96, 0.98, 1.]
+    };
+    let start = out.len();
+    block(out, [0.; 3], [0.068; 3], [0.59, 0.21, 0.79]);
+    for axis in 0..3 {
+        for sign in [-1., 1.] {
+            let mut hook = |d: f32, shift: f32, r, span, color| {
+                let mut at = [0.; 3];
+                let mut half = [0.022; 3];
+                at[axis] = sign * d;
+                at[(axis + 1) % 3] = sign * shift;
+                half[axis] = r;
+                half[(axis + 1) % 3] = span;
+                block(out, at, half, color);
+            };
+            hook(0.092, 0., 0.030, 0.022, [0.83, 0.58, 1.]);
+            hook(0.13625, 0.027, 0.020, 0.075, ivory);
+            if ornate {
+                hook(0.101, 0.084, 0.017, 0.018, [1., 0.76, 0.43]);
+            }
+        }
+    }
+    luminous(&mut out[start..]);
+}
+
+pub(crate) fn guided(
+    out: &mut Vec<Vertex>,
+    at: Point,
+    velocity: Point,
+    ornate: bool,
+    tick: u64,
+    id: u64,
+    prior: Point,
+) {
+    let phase = ((tick % 80 + id % 80) % 80) as f32 * std::f32::consts::TAU / 80.;
+    let spin = Mat3::from_rotation_z(phase * 7.) * Mat3::from_rotation_y(phase * 3.);
+    Model::ShulkerBullet.append(out, at, orientation(velocity) * spin, ornate);
+    let step = (Vec3::from(at) - Vec3::from(prior)).clamp_length_max(0.25);
+    if step.length_squared() > 0.0001 {
+        let start = out.len();
+        for n in 1..=3 {
+            let t = n as f32;
+            let offset = Vec3::new((phase * 5. + t).sin(), (phase * 3. + t).cos(), 0.) * 0.025;
+            let spark = Vec3::from(at) - step * t + offset;
+            block(out, spark.into(), [0.034 - t * 0.007; 3], [1.; 3]);
+        }
+        luminous(&mut out[start..]);
+    }
 }
 
 fn orientation([x, y, z]: Point) -> Mat3 {
@@ -84,11 +142,12 @@ impl Model {
     }
 
     fn mesh(self, ornate: bool) -> &'static [Vertex] {
-        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 11] =
-            [const { [const { OnceLock::new() }; 2] }; 11];
+        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 12] =
+            [const { [const { OnceLock::new() }; 2] }; 12];
         CACHE[self as usize][usize::from(ornate)].get_or_init(|| {
             let mut mesh = Vec::new();
             match self {
+                Self::ShulkerBullet => bullet(&mut mesh, ornate),
                 Self::Arrow => arrow(&mut mesh, false, ornate, None),
                 Self::SkeletonArrow => arrow(&mut mesh, true, ornate, None),
                 Self::Ghast => fireball(&mut mesh, false, ornate),
@@ -849,6 +908,46 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
 mod tests {
     use super::*;
     use rustcraft_survival::life::Life;
+
+    #[test]
+    fn shulker_bullet_spins_about_its_center_and_leaves_a_trail_only_in_flight() {
+        for ornate in [false, true] {
+            let at = [1.5, 4.5, -3.5];
+            for direction in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
+                let frame = |tick, prior| {
+                    let mut vertices = Vec::new();
+                    guided(&mut vertices, at, direction.into(), ornate, tick, 80, prior);
+                    assert!(
+                        vertices
+                            .iter()
+                            .all(|v| v.tile == 510 | crate::terrain::BRIGHT)
+                    );
+                    vertices
+                        .into_iter()
+                        .map(|v| Vec3::from(v.pos) - Vec3::from(at))
+                        .collect::<Vec<_>>()
+                };
+                let still = frame(0, at);
+                let spin = frame(1, at);
+                assert_eq!(still, frame(80, at));
+                assert_ne!(still, spin);
+                let mut bounds = Vec3::ZERO;
+                for (&a, &b) in still.iter().zip(&spin) {
+                    bounds = bounds.max(a.abs());
+                    assert!((a.length() - b.length()).abs() < 1e-6);
+                }
+                assert!(bounds.abs_diff_eq(Vec3::splat(0.15625), 1e-6));
+                let moving = frame(0, (Vec3::from(at) - direction * 0.25).into());
+                assert_eq!(&moving[..still.len()], &still);
+                assert_eq!(moving.len(), still.len() + 3 * 36);
+                assert!(
+                    moving[still.len()..]
+                        .iter()
+                        .all(|p| p.dot(direction) < -0.15625)
+                );
+            }
+        }
+    }
 
     #[test]
     fn ice_ball_has_its_own_painted_facets_on_the_legacy_snowball_body() {

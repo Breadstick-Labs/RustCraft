@@ -76,6 +76,11 @@ impl Display {
             match opt {
                 "young" if !young => young = true,
                 "shorn" => appearance.push_str(" shorn"),
+                "open" | "floor" | "ceiling" | "north" | "south" | "west" | "east"
+                    if display.actor.name() == "Shulker" =>
+                {
+                    appearance.push_str(&format!(" {opt}"))
+                }
                 "nectar" | "angry" | "spent" if display.actor.bee() => {
                     appearance.push_str(&format!(" {opt}"))
                 }
@@ -205,7 +210,10 @@ impl Display {
     // Preview ticks feed the same instance phase as gameplay. A static
     // turntable keeps the bee still while the camera moves around it.
     pub(super) fn pose_tick(self, now: u64) -> u64 {
-        if self.actor.swims() || self.hover {
+        if self.actor.swims()
+            || self.hover
+            || self.actor == Actor::Projectile(Projectile::ShulkerBullet)
+        {
             now.wrapping_add(u64::from(self.frame))
         } else {
             now

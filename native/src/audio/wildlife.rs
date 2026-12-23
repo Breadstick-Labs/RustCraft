@@ -127,7 +127,7 @@ impl Track {
             return None;
         }
         let spacing = match self.kind {
-            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid => return None,
+            Blaze | Breeze | Ghast | HappyGhast | Enderman | GlowSquid | Shulker => return None,
             Slime | MagmaCube => {
                 let lift = if self.kind == Slime { 0.24 } else { 0.32 };
                 return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);

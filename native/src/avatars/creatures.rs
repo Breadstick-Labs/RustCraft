@@ -61,6 +61,7 @@ impl CreatureModel {
             Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             k if k.fish() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
+            Creature::Shulker => entity.fleece & 15,
             Creature::Bee => entity.fleece & 7,
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
@@ -119,6 +120,7 @@ impl CreatureModel {
             HappyGhast | Frog | Turtle | Sniffer => {
                 return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
             }
+            Shulker => return super::shulker::draw(vertices, at, fleece, ornate),
             Bee => return wild::bee(vertices, at, young, fleece, ornate),
             // Squid hatchlings have shorter arms, not a scaled adult pose.
             GlowSquid => return wild::glow_squid(vertices, at, young, ornate),

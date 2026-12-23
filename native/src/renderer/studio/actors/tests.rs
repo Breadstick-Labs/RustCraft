@@ -10,6 +10,18 @@ fn variants() -> Vec<Actor> {
     let mut actors = Vec::new();
     for actor in Actor::all() {
         if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
+            if kind == Creature::Shulker {
+                for face in 0..6 {
+                    for fleece in [face, face | 8] {
+                        actors.push(Actor::Mob(Mob::Creature {
+                            kind,
+                            young: false,
+                            fleece,
+                        }));
+                    }
+                }
+                continue;
+            }
             for young in [false, true] {
                 let colors = match kind {
                     Creature::Bee => 6,
@@ -59,8 +71,8 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    assert_eq!(list["mobs"].as_array().unwrap().len(), 40);
-    assert_eq!(list["projectiles"].as_array().unwrap().len(), 10);
+    assert_eq!(list["mobs"].as_array().unwrap().len(), 41);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), 11);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
@@ -73,8 +85,8 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), 50);
-    assert_eq!(variants().len(), 443);
+    assert_eq!(keys.len(), 52);
+    assert_eq!(variants().len(), 456);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -109,7 +121,46 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (432, 9));
+    assert_eq!((models.len(), projectiles.len()), (444, 10));
+    Ok(())
+}
+
+#[test]
+fn shulker_previews_round_trip_the_attachment_and_opening() -> Result<()> {
+    let catalog = listing();
+    let row = catalog["mobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Shulker")
+        .unwrap();
+    assert_eq!(row["young"], false);
+    assert_eq!(row["appearances"].as_array().unwrap().len(), 12);
+    for (face, support) in SUPPORTS.iter().enumerate() {
+        for option in ["", " open"] {
+            let display = preview("mob:Shulker", &format!("{support}{option}"))?;
+            let life = display.actor.at_origin(3, 0).0;
+            assert_eq!(
+                life.entities[0].fleece,
+                face as u8 | if option.is_empty() { 0 } else { 8 }
+            );
+            assert!(
+                display
+                    .actor
+                    .snippet()
+                    .starts_with(&format!("mob fern Shulker {support}{option}\n"))
+            );
+        }
+    }
+    for bad in ["young", "open open", "west north", "top", "walk", "dye 2"] {
+        assert!(preview("mob:Shulker", bad).is_err());
+    }
+    let shot = preview("projectile:ShulkerBullet", "frame 7")?;
+    assert_eq!(shot.pose_tick(6000), 6007);
+    assert!(matches!(
+        shot.actor.at_origin(3, 0).0.entities[0].body,
+        Body::ShulkerBullet { .. }
+    ));
     Ok(())
 }
 

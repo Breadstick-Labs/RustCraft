@@ -289,6 +289,22 @@ impl Workbench {
         match &mut self.display.actor {
             Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
             Actor::Mob(Mob::Creature {
+                kind: Creature::Shulker,
+                fleece,
+                ..
+            }) => {
+                let mut open = *fleece & 8 != 0;
+                let mut support = *fleece & 7;
+                ui.checkbox(&mut open, "Open");
+                ui.label("Attached to");
+                ui.horizontal_wrapped(|ui| {
+                    for (face, name) in SUPPORTS.iter().enumerate() {
+                        ui.selectable_value(&mut support, face as u8, *name);
+                    }
+                });
+                *fleece = support | u8::from(open) << 3;
+            }
+            Actor::Mob(Mob::Creature {
                 kind,
                 young,
                 fleece,

@@ -172,6 +172,7 @@ pub(super) struct Motion {
     flash_until: u64,
     heading: Vec2,
     phase: f32,
+    lid: Option<u8>,
     horse: HorseGait,
 }
 
@@ -191,6 +192,7 @@ impl Motion {
             flash_until: 0,
             heading: Vec2::Y,
             phase: 0.,
+            lid: None,
             horse: HorseGait::default(),
         }
     }
@@ -266,6 +268,28 @@ impl Motion {
         (Self::new(at, 1), last)
     }
 
+    // A sentry can teleport even one cell. Never blend its position or
+    // turn it toward that displacement. Only the lid and head move.
+    pub fn shulker(&mut self, instance: &mut Instance, previous: Option<&Self>, state: u8) {
+        const STEPS: u8 = 5;
+        let target = if state & 8 != 0 { STEPS } else { 0 };
+        let last = previous
+            .filter(|p| p.at == self.at)
+            .and_then(|p| p.lid)
+            .unwrap_or(target);
+        let next = if last < target {
+            last + 1
+        } else {
+            last.saturating_sub(1).max(target)
+        };
+        self.lid = Some(next);
+        instance.previous = self.at;
+        instance.facing =
+            [last, next].map(|n| (f32::from(n) - f32::from(target)) / f32::from(STEPS));
+        // Signed cardinal index in voxel.wgsl::shell_axis.
+        instance.stride = [2., 3., 4., 5., 0., 1., 2., 2.][usize::from(state & 7)];
+    }
+
     pub fn sample(
         previous: Option<Self>,
         at: [f32; 3],
@@ -309,6 +333,7 @@ impl Motion {
             flash_until,
             heading,
             phase,
+            lid: None,
             horse: HorseGait::default(),
         };
         let instance = Instance {
@@ -552,5 +577,38 @@ fn horse_walk_loops_on_a_twenty_frame_turn_without_a_stop() {
             assert_eq!((instance.lighting >> 13) & 63, 18);
         }
         prior = Some(m);
+    }
+}
+
+#[test]
+fn shulker_lid_reverses_in_place_and_snaps_to_a_new_attachment() {
+    let at = [12.5, 15., -5.5];
+    for (face, axis) in [2., 3., 4., 5., 0., 1.].into_iter().enumerate() {
+        let mut previous = None;
+        for (tick, open, expected) in [
+            (0, false, [0., 0.]),
+            (1, true, [-1., -0.8]),
+            (2, true, [-0.8, -0.6]),
+            (3, false, [0.4, 0.2]),
+            (4, false, [0.2, 0.]),
+        ] {
+            let (mut motion, mut instance) = Motion::sample(previous, at, 30, tick, 98);
+            motion.shulker(
+                &mut instance,
+                previous.as_ref(),
+                face as u8 | if open { 8 } else { 0 },
+            );
+            assert_eq!(instance.stride, axis);
+            assert_eq!(instance.facing, expected);
+            assert_eq!(instance.previous, at);
+            assert_eq!(instance.lighting, 98);
+            previous = Some(motion);
+        }
+        let moved = [13.5, 15., -5.5];
+        let (mut motion, mut instance) = Motion::sample(previous, moved, 24, 5, 98);
+        motion.shulker(&mut instance, previous.as_ref(), 8);
+        assert_eq!(instance.previous, moved);
+        assert_eq!(instance.facing, [0., 0.]);
+        assert_eq!(instance.lighting, 98 | 512);
     }
 }

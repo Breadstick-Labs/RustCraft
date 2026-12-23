@@ -152,6 +152,8 @@ fn creature_surface(
     facing: vec2<f32>,
 ) -> Surface {
     let joint = part & 255u;
+    let shell = joint == 62u || joint == 63u;
+    let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = joint >= 44u && joint <= 47u;
     let tentacle = joint == 45u || joint == 47u;
     let size = select(1., 0.58, (lighting & 1024u) != 0u);
@@ -208,6 +210,12 @@ fn creature_surface(
             p = tail + mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * (p-tail);
         }
         local = vec3(pos.x, p * scale);
+    } else if attached {
+        // Anchored sentries use facing for the previous and current lid
+        // offsets from the authored pose and stride for the outward axis.
+        let shift = mix(facing.x, facing.y, camera.range_data.y);
+        let reach = select(1., 0.5, joint == 64u);
+        if joint != 62u { local += shell_axis(u32(stride)) * (reach * shift); }
     } else if joint >= 40u && joint <= 43u {
         // Rigid motion keeps the colored markings attached to the flanks.
         // Only the fork bends at its species-specific pivot.
@@ -387,7 +395,7 @@ fn creature_surface(
         local.y,
         local.x * facing.x + local.z * facing.y,
     );
-    var out = surface(vertex, rotated + center, color, 0u);
+    var out = surface(vertex, select(rotated, local, attached) + center, color, 0u);
     out.light = lighting & 511u;
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.
@@ -401,6 +409,7 @@ fn creature_surface(
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);
     if face == 2u { out.ambient = 0.68; }
+    if shell { out.tile |= 16u; }
     if painted {
         out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;
         if face == 3u { out.tile |= 4u; }
@@ -1439,7 +1448,10 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
     let dist = length(view);
     let uv = floor(s.face_uv);
     var color = s.color;
-    if (s.tile & 1u) != 0u {
+    if (s.tile & 16u) != 0u {
+        let origin = finish_origin(3433u - 1929u);
+        color *= textureLoad(atlas, origin + vec2<i32>(uv), 0).rgb;
+    } else if (s.tile & 1u) != 0u {
         let ink = textureLoad(coats, vec2<i32>(uv), 0);
         if ink.a > 0.75 {
             color = ink.rgb * select(0.84, 1., (s.tile & 4u) != 0u);

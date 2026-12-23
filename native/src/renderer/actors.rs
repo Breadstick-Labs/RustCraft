@@ -894,7 +894,29 @@ impl Actors {
             return;
         }
         let start = vertices.len();
-        if let Body::Drop(stack) = entity.body {
+        if let Body::ShulkerBullet { velocity } = entity.body {
+            let (motion, prior) =
+                Motion::pickup(self.previous_motion.get(&entity.id).copied(), entity.at);
+            self.motion.insert(entity.id, motion);
+            avatars::projectiles::guided(
+                vertices,
+                entity.at,
+                velocity,
+                self.ornate,
+                frame.tick,
+                entity.id,
+                prior,
+            );
+            if blend {
+                interpolate(
+                    &mut vertices[start..],
+                    &mut self.offsets,
+                    (glam::Vec3::from(prior) - glam::Vec3::from(entity.at))
+                        .extend(0.)
+                        .to_array(),
+                );
+            }
+        } else if let Body::Drop(stack) = entity.body {
             let (pos, phase) = collections::pose(entity.at, entity.id, frame.tick);
             let (motion, prior) =
                 Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
@@ -986,7 +1008,11 @@ impl Actors {
             light,
         );
 
-        instance.react(entity);
+        if let CreatureModel::Adult(Creature::Shulker, state) = key {
+            motion.shulker(&mut instance, self.previous_motion.get(&entity.id), state);
+        } else {
+            instance.react(entity);
+        }
         // Horse gait uses the same bits as the death roll.
         if entity.health > 0
             && matches!(
@@ -1078,7 +1104,7 @@ impl Actors {
             CreatureModel::Adult(Creature::Chicken, _) => 0.31,
             _ => 0.48,
         };
-        if !status.invisible {
+        if !status.invisible && !matches!(key, CreatureModel::Adult(Creature::Shulker, _)) {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
         }

@@ -8,6 +8,7 @@ pub(crate) mod look;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
 pub(crate) mod rider;
+mod shulker;
 mod wild;
 mod worn;
 
@@ -700,7 +701,9 @@ pub fn append_entity(
 ) {
     use rustcraft_survival::life::Body;
     match e.body {
-        Body::Missile { .. } | Body::Thrown { .. } => projectiles::draw(vertices, e, ornate),
+        Body::Missile { .. } | Body::Thrown { .. } | Body::ShulkerBullet { .. } => {
+            projectiles::draw(vertices, e, ornate)
+        }
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {

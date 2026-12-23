@@ -67,6 +67,7 @@ species!(
     Pufferfish,
     Salmon,
     Sheep,
+    Shulker,
     Silverfish,
     Skeleton,
     Slime,
@@ -81,6 +82,8 @@ species!(
     Wolf,
     Zombie,
 );
+
+const SUPPORTS: [&str; 6] = ["floor", "ceiling", "north", "south", "west", "east"];
 
 // Frozen instants on the authoritative appearance clock. Keep gallery
 // previews static while the user orbits the model or switches packs.
@@ -142,6 +145,25 @@ impl Mob {
         } = &mut mob
         {
             *age = young;
+            if *kind == Creature::Shulker {
+                ensure!(!young, "Shulkers have no young form");
+                let mut support = None;
+                for word in words {
+                    match word {
+                        "open" if *fleece & 8 == 0 => *fleece |= 8,
+                        _ if support.is_none() => {
+                            let face = SUPPORTS
+                                .iter()
+                                .position(|s| *s == word)
+                                .context("choose floor, ceiling, north, south, west or east")?;
+                            support = Some(face as u8);
+                        }
+                        _ => bail!("choose one support and optionally open"),
+                    }
+                }
+                *fleece |= support.unwrap_or(0);
+                return Ok(mob);
+            }
             if *kind == Creature::Bee {
                 for option in words {
                     match option {
@@ -265,10 +287,11 @@ pub(super) enum Projectile {
     BlazeFireball,
     SkeletonArrow,
     GolemSnowball,
+    ShulkerBullet,
 }
 
 impl Projectile {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Arrow,
         Self::Snowball,
         Self::Egg,
@@ -278,6 +301,7 @@ impl Projectile {
         Self::BlazeFireball,
         Self::SkeletonArrow,
         Self::GolemSnowball,
+        Self::ShulkerBullet,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -291,6 +315,7 @@ impl Projectile {
             Self::BlazeFireball => "BlazeFireball",
             Self::SkeletonArrow => "SkeletonArrow",
             Self::GolemSnowball => "GolemSnowball",
+            Self::ShulkerBullet => "ShulkerBullet",
         }
     }
 
@@ -300,6 +325,7 @@ impl Projectile {
 
     pub(super) fn body(self, velocity: [f32; 3]) -> Body {
         let item = match self {
+            Self::ShulkerBullet => return Body::ShulkerBullet { velocity },
             Self::SkeletonArrow | Self::GolemSnowball => {
                 return Body::Missile {
                     velocity,
@@ -519,6 +545,11 @@ impl Actor {
                 let mut line = format!("{form} fern {}", mob.name());
                 if let Mob::Fish(fish) = mob {
                     line.push_str(&fish::snippet(fish));
+                } else if mob.name() == "Shulker" {
+                    line.push_str(&format!(" {}", SUPPORTS[usize::from(mob.fleece() & 7)]));
+                    if mob.fleece() & 8 != 0 {
+                        line.push_str(" open");
+                    }
                 } else if self.bee() {
                     for (bit, word) in [(1, " nectar"), (2, " angry"), (4, " spent")] {
                         if mob.fleece() & bit != 0 {
@@ -564,6 +595,7 @@ impl Actor {
                     mob,
                     Mob::Creature {
                         kind: Creature::Ghast
+                            | Creature::Shulker
                             | Creature::HappyGhast
                             | Creature::GlowSquid
                             | Creature::Bee,
@@ -668,6 +700,15 @@ pub(super) fn listing() -> serde_json::Value {
             }
             if actor.hovers() {
                 row["hover"] = json!(true);
+            }
+            if actor.name() == "Shulker" {
+                row["young"] = json!(false);
+                row["appearances"] = json!(
+                    SUPPORTS
+                        .iter()
+                        .flat_map(|side| [side.to_string(), format!("{side} open")])
+                        .collect::<Vec<_>>()
+                );
             }
             if actor.bee() {
                 row["appearances"] =
