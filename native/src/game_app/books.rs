@@ -57,6 +57,18 @@ impl Desktop {
         {
             return false;
         }
+        if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = self.explorer.mount
+            && if self.online.playing {
+                self.life
+                    .entities
+                    .iter()
+                    .any(|e| e.rowing_at(self.player.feet))
+            } else {
+                self.life.fleet.rowing(ticket)
+            }
+        {
+            return false;
+        }
         let slot = self.player.slot;
         let held = self.explorer.pack.items.belt[slot];
         let target = self.aimed_block().map(|h| {

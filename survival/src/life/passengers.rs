@@ -2,6 +2,23 @@
 //! renews only live attachments, before any autonomous movement.
 use super::*;
 
+impl Entity {
+    /// A peer has a snapshot rather than a local Fleet. Only the front
+    /// seat owns the oars, including reverse thrust without a stroke.
+    pub fn rowing_at(&self, feet: Point) -> bool {
+        let Body::Vehicle(kind, yaw) = self.body else {
+            return false;
+        };
+        let view = rustcraft_voxel::vehicles::VehicleView {
+            id: self.id,
+            kind,
+            yaw,
+            at: self.at,
+        };
+        kind.boat() && self.fleece & 0x38 != 0 && view.seat(0) == Some(feet)
+    }
+}
+
 impl Body {
     pub fn can_ride_vehicle(self) -> bool {
         use Creature::*;

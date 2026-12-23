@@ -2044,9 +2044,21 @@ impl Life {
         }
         // Active paddles occupy the driver's hands. Coasting and a rear
         // seat do not. Keep release and dismount commands intact.
-        let cmd = if matches!(cmd, Some(Command::Use | Command::RepeatUse | Command::Eat))
-            && a.craft_ticket().is_some_and(|t| self.fleet.rowing(t))
-        {
+        let rowing = a.craft_ticket().is_some_and(|t| self.fleet.rowing(t));
+        let mining = mining && !rowing;
+        let cmd = if rowing
+            && matches!(
+                cmd,
+                Some(
+                    Command::Use
+                        | Command::RepeatUse
+                        | Command::Eat
+                        | Command::Attack
+                        | Command::WriteBook { .. }
+                        | Command::TurnPage { .. }
+                        | Command::TakeBook { .. }
+                )
+            ) {
             a.placing = None;
             None
         } else {

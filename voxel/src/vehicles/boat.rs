@@ -214,6 +214,8 @@ impl Vehicle {
             true => 0x30,
             _ if side > 0. => 0x10,
             _ if side < 0. => 0x20,
+            // Reverse occupies the hands without a forward oar stroke.
+            _ if forward < 0. => 0x08,
             _ => 0,
         };
         let thrust = if forward > 0. {
@@ -472,7 +474,7 @@ mod seating {
             fleet.tick(&mut w, &mut machines, &[front], t);
             let hull = fleet.crafts[0].view;
             assert!(!fleet.rowing(b));
-            assert_eq!(fleet.rowing(a), t <= 22);
+            assert_eq!(fleet.rowing(a), !(23..=32).contains(&t));
             match t {
                 0 => assert!((before.at[2] - hull.at[2] - 0.04).abs() < 0.0001),
                 19 => {

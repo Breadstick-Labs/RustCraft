@@ -413,6 +413,13 @@ fn rowing_blocks_use_only_for_the_active_driver() {
         .tick(&mut w, &mut l.machines, &[front.feet, rear.feet], l.time);
     let z = l.fleet.views().next().unwrap().at[2];
     assert!(z < 0.5);
+    let hull = l.fleet.views().next().unwrap();
+    let view = l
+        .view_candidates(front.feet)
+        .find(|e| matches!(e.body, Body::Vehicle(..)))
+        .unwrap();
+    assert!(view.rowing_at(hull.seat(0).unwrap()));
+    assert!(!view.rowing_at(hull.seat(1).unwrap()));
     let seat = press(&mut w, &mut l, &mut a, &front, Command::Use, None)
         .teleport
         .unwrap();
