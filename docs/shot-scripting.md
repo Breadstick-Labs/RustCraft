@@ -286,7 +286,7 @@ at 30 lid 0 0 0 close
 
 ### Film a live circuit
 
-**Examples → Breakwater** runs a bank of sticky pistons. **Examples → Lantern Loom** shifts a pattern across eight rows of Tideglass. Both use the same machine simulation as the game. The camera, clock and lever presses are scripted. You can change the input timing and see the output change.
+**Examples → Breakwater** runs a bank of sticky pistons. **Examples → Lantern Loom** shifts a pattern across eight rows of redstone repeaters. Both use the same machine simulation as the game. The camera, clock and lever presses are scripted. You can change the input timing and see the output change.
 
 Use `stage breakwater` or `stage loom` as the last stage in a shot. Leave at least 31 blocks on X, 18 on Z, 10 below and 20 above the origin. A radius of 6 keeps the deck clear of fog in a wide shot. This pulse raises the first bank after four game ticks and releases it four ticks after the switch goes off.
 

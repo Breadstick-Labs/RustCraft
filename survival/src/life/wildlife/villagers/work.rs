@@ -611,8 +611,11 @@ mod tests {
     fn the_village_saw_is_an_exclusive_mason_post_that_restocks_after_reload() {
         let mut w = World::new(3905553);
         let site = [1235, 71, 877];
-        let visitor = [1234.5, 71., 879.5];
-        assert_eq!(w.get(1235, 71, 877), Block::Stonecutter);
+        let visitor = [1234.5, 71., 878.5];
+        assert_eq!(
+            w.get(1235, 71, 877).launch_id(),
+            Block::Stonecutter.launch_id()
+        );
         let mut l = Life::default();
         l.rules.spawn_animals = false;
         l.rules.spawn_monsters = false;

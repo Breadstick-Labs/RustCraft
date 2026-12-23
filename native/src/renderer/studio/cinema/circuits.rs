@@ -19,6 +19,16 @@ impl Scene {
         self.wire_device(self.origin + IVec3::new(x, y, z), part);
     }
 
+    fn side_relay(&mut self, x: i32, z: i32, direction: i32) {
+        self.set(x, 0, z, Repeater);
+        self.life.machines.edit(
+            &mut self.world,
+            (self.origin + IVec3::new(x, 0, z)).to_array(),
+            [0., 0., direction as f32],
+            [0, -1, 0],
+        );
+    }
+
     fn relay(&mut self, x: i32, z: i32, setting: u8) -> Result<()> {
         self.component(x, 0, z, Repeater);
         let p = self.origin + IVec3::new(x, 0, z);
@@ -83,13 +93,7 @@ impl Scene {
             // relay. The entry pair and each later relay take four ticks.
             self.component(-26, 0, 0, Lever);
             self.component(-25, 0, -2, Lever);
-            self.set(-25, 0, -1, Repeater);
-            self.life.machines.edit(
-                &mut self.world,
-                (self.origin + IVec3::new(-25, 0, -1)).to_array(),
-                [0., 0., 1.],
-                [0, -1, 0],
-            );
+            self.side_relay(-25, -1, 1);
             self.relay(-25, 0, 1)?;
             self.component(-24, 0, 0, RedstoneWire);
             for i in 0..16 {
@@ -102,7 +106,6 @@ impl Scene {
                     if z == 0 {
                         continue;
                     }
-                    self.component(x - 1, 0, z, Tideglass);
                     self.component(x + 1, 0, z, StickyPistonUp);
                     let cap = match z.abs() {
                         1 | 9 => GoldBlock,
@@ -114,8 +117,8 @@ impl Scene {
                 }
             }
         } else {
-            // Eight isolated serial lanes. Each tap drives a pair of
-            // three-lamp strips, the central lamps supporting the dust.
+            // Outward-facing repeaters light two ticks after their tap.
+            // Opposite rows face each other without feeding the next lane.
             for bit in 0..8 {
                 check()?;
                 let z = 3 * bit - 10;
@@ -124,10 +127,9 @@ impl Scene {
                     let x = 3 * i - 22;
                     self.relay(x - 1, z, 4)?;
                     for tap in [x, x + 1] {
-                        self.component(tap, -1, z, Tideglass);
                         self.component(tap, 0, z, RedstoneWire);
                         for side in [-1, 1] {
-                            self.component(tap, 0, z + side, Tideglass);
+                            self.side_relay(tap, z + side, side);
                         }
                     }
                 }

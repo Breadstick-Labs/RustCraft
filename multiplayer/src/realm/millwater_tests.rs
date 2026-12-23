@@ -46,7 +46,9 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
         (1, -1),
         (1, 0),
         (2, -2),
+        (1, -1),
         (2, -1),
+        (4, 0),
         (2, 0),
         (2, 1),
         (3, 0),
@@ -115,7 +117,9 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
         (-7, 7),
         (-1, -1),
         (0, 0),
+        (1, -1),
         (2, -1),
+        (4, 0),
         (8, 5),
         (77, 54), // Mason house on the Studio seed.
         (9, 18),
@@ -142,7 +146,15 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
             assert_eq!((arrival.seed, arrival.generator), (seed, generator));
             let hosted = &mut host.layers.get_mut(&Dimension::Overworld).unwrap().world;
             if seed == 3905553 {
-                assert_eq!(hosted.get(1235, 71, 877) == Block::Stonecutter, structures);
+                assert_eq!(
+                    hosted.get(1235, 71, 877).launch_id() == Block::Stonecutter.launch_id(),
+                    structures
+                );
+            }
+            for (x, z) in [(26, -2), (72, 0), (74, 0)] {
+                for y in 0..HEIGHT as i32 {
+                    assert!(!hosted.get(x, y, z).is_legacy_millwater());
+                }
             }
             for pos in positions.into_iter().rev() {
                 assert_eq!(
@@ -159,6 +171,18 @@ fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Res
 const A: [u8; 32] = [11; 32];
 const B: [u8; 32] = [42; 32];
 const OVER: Dimension = Dimension::Overworld;
+
+// Use a pre-removal world to exercise the compatibility path, including
+// first-time travel across previously unexplored chunks after a restart.
+fn legacy_realm(folder: &std::path::Path) -> anyhow::Result<Realm> {
+    let path = folder.join("landmarks.rcvox");
+    World::with_generator(64, Generator::Landmarks).save(&path)?;
+    let realm = Realm::open(folder, "64", Some(&path))?;
+    realm.check_terrain(crate::LANDMARK_PROTOCOL)?;
+    realm.check_terrain(crate::NATURAL_PROTOCOL)?;
+    assert!(realm.check_terrain(crate::CHEST_PROTOCOL).is_err());
+    Ok(realm)
+}
 
 fn contest(realm: &mut Realm, order: [[u8; 32]; 2]) -> anyhow::Result<[u8; 32]> {
     use rustcraft_survival::life::{Command, trail::Notice};
@@ -208,7 +232,7 @@ fn contest(realm: &mut Realm, order: [[u8; 32]; 2]) -> anyhow::Result<[u8; 32]> 
 fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> anyhow::Result<()> {
     use rustcraft_survival::{Stack, life::mill::Status};
     let folder = tempfile::tempdir()?;
-    let mut realm = Realm::open(folder.path(), "64", None)?;
+    let mut realm = legacy_realm(folder.path())?;
     realm
         .layers
         .get_mut(&OVER)
@@ -323,7 +347,7 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
 fn exactly_two_reeds_race_before_and_after_relocating_during_return() -> anyhow::Result<()> {
     use rustcraft_survival::Stack;
     let folder = tempfile::tempdir()?;
-    let mut realm = Realm::open(folder.path(), "64", None)?;
+    let mut realm = legacy_realm(folder.path())?;
     realm
         .layers
         .get_mut(&OVER)
@@ -468,7 +492,7 @@ fn a_late_traveler_can_choose_the_other_seal_after_two_reconnections() -> anyhow
         life::trail::{Reward, Stage},
     };
     let folder = tempfile::tempdir()?;
-    let mut realm = Realm::open(folder.path(), "64", None)?;
+    let mut realm = legacy_realm(folder.path())?;
     realm
         .layers
         .get_mut(&OVER)
@@ -490,6 +514,13 @@ fn a_late_traveler_can_choose_the_other_seal_after_two_reconnections() -> anyhow
     use_at(&mut realm, A, COUNTER)?;
     follow_inlet(&mut realm, A)?;
     use_at(&mut realm, A, TIDE)?;
+    let edit_y = millwater::deck(64) + 8;
+    realm
+        .layers
+        .get_mut(&OVER)
+        .unwrap()
+        .world
+        .set(79, edit_y, 3, Block::BlueWool);
     assert_eq!(
         realm.explorers[&A].trail.stage,
         Stage::Chosen(Reward::Waylamp)
@@ -519,6 +550,16 @@ fn a_late_traveler_can_choose_the_other_seal_after_two_reconnections() -> anyhow
     let mut realm = Realm::open(folder.path(), "fresh", None)?;
     let (_, mut a) = realm.join(A, "Hiker".into(), 2)?;
     let (_, mut b) = realm.join(B, "Returning".into(), 2)?;
+    let world = &mut realm.layers.get_mut(&OVER).unwrap().world;
+    assert_eq!(world.generator(), Generator::Landmarks);
+    assert_eq!(world.get(79, edit_y, 3), Block::BlueWool);
+    let mut old = World::with_generator(64, Generator::Landmarks);
+    let boundary = ChunkPos::at(80, 3);
+    assert_eq!(digest(world, boundary), digest(&mut old, boundary));
+    assert_eq!(
+        realm.explorers[&A].pack.items.belt[1],
+        Some(Stack::one(126))
+    );
     for _ in 0..3 {
         use_at(&mut realm, A, COFFER)?;
         use_at(&mut realm, B, COFFER)?;
@@ -552,7 +593,7 @@ fn two_players_feed_the_pen_once_and_see_the_same_lamb_after_restart() -> anyhow
         life::{Body, Command, Creature, Feedback, Station},
     };
     let folder = tempfile::tempdir()?;
-    let mut realm = Realm::open(folder.path(), "64", None)?;
+    let mut realm = legacy_realm(folder.path())?;
     realm
         .layers
         .get_mut(&OVER)

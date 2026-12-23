@@ -202,7 +202,19 @@ impl Column {
     }
 
     pub(crate) fn place_chest(&mut self, x: usize, y: usize, z: usize, source: ChestSource) {
-        self.set(x, y, z, Block::Chest);
+        self.place_chest_state(x, y, z, Block::Chest, source);
+    }
+
+    pub(crate) fn place_chest_state(
+        &mut self,
+        x: usize,
+        y: usize,
+        z: usize,
+        state: Block,
+        source: ChestSource,
+    ) {
+        debug_assert!(state.is_chest() && state.launch_id() != Block::EnderChest.launch_id());
+        self.set(x, y, z, state);
         let slots = Arc::make_mut(self.chests.get_or_insert_with(Arc::default));
         let key = ((y * WIDTH + z) * WIDTH + x) as u16;
         // An overlapping room can put a second chest in the same cell.
@@ -225,7 +237,7 @@ impl Column {
         if old == block {
             return false;
         }
-        if old == Block::Chest
+        if old.is_chest()
             && let Some(slots) = &mut self.chests
         {
             let key = ((y * WIDTH + z) * WIDTH + x) as u16;

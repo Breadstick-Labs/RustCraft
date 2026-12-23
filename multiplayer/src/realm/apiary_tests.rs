@@ -25,19 +25,17 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
     assert_eq!(crate::wire::item_set(APIARY_PROTOCOL), ItemSet::Current);
     assert_eq!(postcard::to_allocvec(&Creature::GlowSquid)?, [26]);
     assert_eq!(postcard::to_allocvec(&Creature::Bee)?, [27]);
-    for (structures, expected) in [
-        (true, Generator::Landmarks),
-        (false, Generator::ApiariesWilderness),
-    ] {
+    for (structures, expected) in [(true, Generator::CURRENT), (false, Generator::WILDERNESS)] {
         let root = tempfile::tempdir()?;
         let mut r =
             Realm::open_with_rules(root.path(), "3905553", None, Default::default(), structures)?;
         let id = [82; 32];
         let (arrival, _) = r.join(id, "Keeper".into(), 2)?;
         assert_eq!(arrival.generator, expected);
-        r.check_terrain(crate::LANDMARK_PROTOCOL)?;
-        assert_eq!(r.check_terrain(crate::CHEST_PROTOCOL).is_err(), structures);
-        assert_eq!(r.check_terrain(APIARY_PROTOCOL).is_err(), structures);
+        r.check_terrain(crate::NATURAL_PROTOCOL)?;
+        assert!(r.check_terrain(crate::LANDMARK_PROTOCOL).is_err());
+        assert!(r.check_terrain(crate::CHEST_PROTOCOL).is_err());
+        assert!(r.check_terrain(APIARY_PROTOCOL).is_err());
         assert!(
             r.check_legacy(&id, ItemSet::Copper)
                 .unwrap_err()

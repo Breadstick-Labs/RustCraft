@@ -16,7 +16,11 @@ impl Brush<'_> {
     }
 
     fn rotate(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
-        match self.turn {
+        Self::turn_point([x, y, z], self.turn)
+    }
+
+    fn turn_point([x, y, z]: [i32; 3], turn: u64) -> [i32; 3] {
+        match turn % 4 {
             0 => [x, y, z],
             1 => [-z, y, x],
             2 => [-x, y, -z],
@@ -25,7 +29,7 @@ impl Brush<'_> {
     }
 
     fn local(&self, p: [i32; 3]) -> [i32; 3] {
-        let profile = self.site.kind.profile();
+        let profile = self.site.profile();
         debug_assert!(
             p[0].abs().max(p[2].abs()) <= profile.radius
                 && (profile.bottom..=profile.top).contains(&p[1]),
@@ -47,6 +51,69 @@ impl Brush<'_> {
         let [x, y, z] = self.local([x, y, z]).map(|a| a as usize);
         (x < WIDTH && z < WIDTH && y < HEIGHT).then_some([x, y, z])
     }
+    /// Place the lower center of a piece at a local offset. Orient its
+    /// states once for the composed turn, independently of chunk clipping.
+    pub(super) fn stamp(&mut self, name: &str, center: [i32; 3], turn: u64) {
+        let piece =
+            crate::templates::get(name).unwrap_or_else(|| panic!("missing template {name}"));
+        let [w, h, d] = piece.size();
+        let point = |[x, y, z]: [i32; 3]| {
+            let v = Self::turn_point([x - w / 2, y, z - d / 2], turn);
+            std::array::from_fn(|i| center[i] + v[i])
+        };
+        // Only decode the template for columns which touch its rotated box.
+        let a = self.local(point([0; 3]));
+        let b = self.local(point([w - 1, h - 1, d - 1]));
+        if [0, 2]
+            .into_iter()
+            .any(|i| a[i].max(b[i]) < 0 || a[i].min(b[i]) >= WIDTH as i32)
+        {
+            return;
+        }
+        let overgrowth = name == "pillager_outpost/watchtower_overgrown";
+        piece.visit_named(
+            self.variant(),
+            (self.turn + turn) % 4,
+            |p, mut block, state| {
+                let [x, y, z] = point(p);
+                // The weathered tower overlays the intact tower at 5% integrity.
+                // Sample in site space so clipping cannot restart a random stream.
+                if overgrowth
+                    && (block == Block::Air
+                        || !crate::climate::hash(self.variant(), x.into(), y.into(), z.into())
+                            .is_multiple_of(20))
+                {
+                    return;
+                }
+                if self.site.kind == Kind::AbandonedVillage {
+                    let roll = crate::climate::hash(self.variant(), x.into(), y.into(), z.into());
+                    block = super::template_land::abandoned(name, state, block, roll);
+                }
+                if matches!(
+                    self.site.kind,
+                    Kind::WarmOceanRuins | Kind::ColdOceanRuins | Kind::EndCity
+                ) && block == Block::Air
+                {
+                    // Keep the seabed flooded and preserve intersecting city walls.
+                    return;
+                }
+                if let Some([x, y, z]) = self.cell(x, y, z) {
+                    if block.is_chest() && block.launch_id() != Block::EnderChest.launch_id() {
+                        self.col.place_chest_state(
+                            x,
+                            y,
+                            z,
+                            block,
+                            ChestSource::Landmark(self.site.kind),
+                        );
+                    } else {
+                        self.col.set(x, y, z, block);
+                    }
+                }
+            },
+        );
+    }
+
     pub(super) fn door(&mut self, x: i32, y: i32, z: i32, south: bool) {
         use Block::*;
         let facing = (self.turn as usize + if south { 2 } else { 0 }) % 4;
@@ -125,6 +192,16 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
         focus: [0; 3],
         interior: [0; 3],
     };
+    let built = match site.generator {
+        crate::Generator::Natural => super::template_land::build(&mut b, site, seed),
+        crate::Generator::NaturalNether | crate::Generator::NaturalEnd => {
+            super::template_realms::build(&mut b, site.kind)
+        }
+        _ => false,
+    };
+    if built {
+        return (b.interior, b.focus);
+    }
     match site.kind {
         MonsterRoom | Mineshaft | Stronghold => {
             if site.kind == Mineshaft {

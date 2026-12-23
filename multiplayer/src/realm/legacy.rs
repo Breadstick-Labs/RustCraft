@@ -221,13 +221,20 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
 #[cfg(not(target_arch = "wasm32"))]
 impl<S> Simulation<S> {
     pub(crate) fn check_terrain(&self, protocol: u32) -> Result<()> {
+        use rustcraft_voxel::Generator;
+        let home = self.layers[&Dimension::Overworld].world.generator();
+        let supported = match home {
+            Generator::Natural | Generator::NaturalWilderness => {
+                protocol == crate::NATURAL_PROTOCOL
+            }
+            Generator::Landmarks => {
+                matches!(protocol, crate::LANDMARK_PROTOCOL | crate::NATURAL_PROTOCOL)
+            }
+            _ => true,
+        };
         ensure!(
-            matches!(
-                protocol,
-                crate::wire::LANDMARK_PROTOCOL | crate::wire::AGENT_PROTOCOL
-            ) || self.layers[&Dimension::Overworld].world.generator()
-                != rustcraft_voxel::Generator::Landmarks,
-            "Update RustCraft to join. This world requires landmark terrain support."
+            supported || protocol == crate::wire::AGENT_PROTOCOL,
+            "Update RustCraft to join. This world requires newer terrain support."
         );
         Ok(())
     }

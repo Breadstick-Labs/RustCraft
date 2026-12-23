@@ -1,4 +1,4 @@
-//! Copper Lake. Fly around the Millwater wharf using the player's terrain,
+//! Circle a naturally generated plains village using the player's terrain,
 //! lighting, textures and creature renderer. No save slot or simulation ticks.
 use crate::{
     preferences::Preferences,
@@ -14,15 +14,17 @@ use rustcraft_survival::{
     life::{Body, Creature, Entity, Life},
     travel::Dimension,
 };
-use rustcraft_voxel::{Block, ChunkPos, Generator, World, millwater};
+use rustcraft_voxel::{Block, ChunkPos, World};
 
-const SEED: u64 = 64;
+// Same naturally accepted site as the Studio plains village.
+const SEED: u64 = 3905553;
+const CENTER: Vec3 = Vec3::new(1224.5, 70., 888.5);
 const PERIOD: f64 = 144.;
 const RADIUS: i32 = 4;
-const DISTANCE: f32 = 14.5;
+const DISTANCE: f32 = 23.;
 
 pub fn world() -> World {
-    World::with_generator(SEED, Generator::Uplands)
+    World::new(SEED)
 }
 
 pub struct Lake {
@@ -33,12 +35,19 @@ pub struct Lake {
 
 impl Default for Lake {
     fn default() -> Self {
-        let deck = millwater::deck(SEED) as f32;
         let mut cast = Life::default();
-        cast.entity([26., deck + 1., 7.5], Body::Creature(Creature::Sheep), 8);
-        cast.entity([26., deck + 1., 9.5], Body::Creature(Creature::Chicken), 4);
+        cast.entity(
+            (CENTER + Vec3::new(16., 1., 0.)).to_array(),
+            Body::Creature(Creature::Sheep),
+            8,
+        );
+        cast.entity(
+            (CENTER + Vec3::new(-16., 1., 0.)).to_array(),
+            Body::Creature(Creature::Chicken),
+            4,
+        );
         Self {
-            pivot: Vec3::new(26., deck + 7.1, -1.),
+            pivot: CENTER + Vec3::Y * 4.,
             flock: cast.entities,
             started: None,
         }
@@ -54,15 +63,15 @@ impl Lake {
         // Reduce in f64 before taking the angle, even after a long idle session.
         let phase = (seconds.rem_euclid(PERIOD) * std::f64::consts::TAU / PERIOD) as f32;
         let (sin, cos) = (phase - 0.83).sin_cos();
-        let eye = self.pivot + Vec3::new(DISTANCE * cos, 2.35, DISTANCE * sin);
-        // Place the wharf beside the controls on a wide display. Keep it
+        let eye = self.pivot + Vec3::new(DISTANCE * cos, 10., DISTANCE * sin);
+        // Place the village beside the controls on a wide display. Keep it
         // centered on narrow screens, with a fixed horizon in both cases.
         let offset = -0.55 * ((aspect - 1.) / 0.65).clamp(0., 1.);
         let projection = Mat4::from_translation(Vec3::X * offset)
             * Mat4::perspective_rh(59f32.to_radians(), aspect.max(0.1), 0.05, 128.);
-        // The two tracks stay on flat grass inside the fenced pen.
-        self.flock[0].at[0] = 26. + 2.8 * (8. * phase).sin();
-        self.flock[1].at[0] = 26. + 2.1 * (12. * phase).cos();
+        // The two tracks stay on the gravel path to either side of the meeting point.
+        self.flock[0].at[0] = CENTER.x + 16. + 2.8 * (8. * phase).sin();
+        self.flock[1].at[0] = CENTER.x - 16. + 2.1 * (12. * phase).cos();
         Landscape {
             view: projection * Mat4::look_at_rh(eye, self.pivot, Vec3::Y),
             eye,
@@ -178,7 +187,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn orbit_stays_clear_and_aims_at_the_wharf_on_every_screen() {
+    fn orbit_stays_clear_and_aims_at_the_village_on_every_screen() {
         let mut lake = Lake::default();
         let mut world = world();
         let prefs = Preferences::default();
@@ -196,7 +205,7 @@ mod tests {
                 for animal in &lake.flock {
                     let [x, y, z] = Vec3::from(animal.at).floor().as_ivec3().to_array();
                     assert_eq!(world.get(x, y, z), Block::Air);
-                    assert_eq!(world.get(x, y - 1, z), Block::Grass);
+                    assert_eq!(world.get(x, y - 1, z), Block::Gravel);
                 }
             }
         }

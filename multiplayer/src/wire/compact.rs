@@ -1,7 +1,8 @@
 //! Independent LZ4 blocks for negotiated native snapshots. Requests, login,
 //! WebSockets and legacy frames keep their original length and payload.
 use super::{
-    CHEST_PROTOCOL, COMPACT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL, Result, ensure,
+    CHEST_PROTOCOL, COMPACT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL, LANDMARK_PROTOCOL,
+    NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, ensure,
 };
 use lz4_flex::block;
 
@@ -15,9 +16,14 @@ pub(crate) struct FrameProtocol {
 
 impl FrameProtocol {
     pub(crate) fn new(version: u32, native: bool) -> Self {
-        let compact = native && matches!(version, COMPACT_PROTOCOL | LANDMARK_COMPACT_PROTOCOL);
+        let compact = native
+            && matches!(
+                version,
+                COMPACT_PROTOCOL | LANDMARK_COMPACT_PROTOCOL | NATURAL_COMPACT_PROTOCOL
+            );
         Self {
             version: match (native, version) {
+                (true, NATURAL_COMPACT_PROTOCOL) => NATURAL_PROTOCOL,
                 (true, COMPACT_PROTOCOL) => CHEST_PROTOCOL,
                 (true, LANDMARK_COMPACT_PROTOCOL) => LANDMARK_PROTOCOL,
                 _ => version,
@@ -65,6 +71,14 @@ mod tests {
 
     #[test]
     fn transport_is_native_only_and_falls_back_to_the_same_scene() {
+        let natural = FrameProtocol::new(NATURAL_COMPACT_PROTOCOL, true);
+        assert!(natural.compact);
+        assert_eq!(natural.version, NATURAL_PROTOCOL);
+        assert_eq!(
+            previous_protocol(NATURAL_COMPACT_PROTOCOL),
+            Some(LANDMARK_COMPACT_PROTOCOL)
+        );
+        assert_eq!(previous_protocol(NATURAL_PROTOCOL), Some(LANDMARK_PROTOCOL));
         let newest = FrameProtocol::new(LANDMARK_COMPACT_PROTOCOL, true);
         assert!(newest.compact);
         assert_eq!(newest.version, LANDMARK_PROTOCOL);

@@ -1,0 +1,213 @@
+//! Current overworld layouts. Every piece is positioned in the same local
+//! coordinate system as the site reservation, before the final quarter turn.
+use super::{
+    Brush,
+    Kind::{self, *},
+    Site,
+};
+use crate::{
+    Block::*,
+    climate::{Biome, SEA_LEVEL},
+    templates,
+};
+
+mod depths;
+mod estates;
+
+pub(super) use estates::abandoned;
+
+pub(super) fn build(b: &mut Brush, site: Site, seed: u64) -> bool {
+    let [x, y, z] = site.origin;
+    let biome = || site.generator.base_surface(seed, x.into(), z.into()).biome;
+    match site.kind {
+        k if k.village() => estates::village(b, k, biome()),
+        WoodlandMansion => estates::mansion(b),
+        AbandonedCamp => camp(b, biome()),
+        PillagerOutpost => outpost(b),
+        Igloo => igloo(b),
+        DesertWell => {
+            b.stamp("desert_well/well", [0, -2, 0], 0);
+            b.stamp("desert_well/suspicious_sand", [0, -1, 0], 0);
+            b.interior(0, 1, 0);
+            b.focus(0, 0, 0);
+        }
+        RuinedPortal => portal(b),
+        Shipwreck => wreck(b),
+        WarmOceanRuins | ColdOceanRuins => ruins(b, site.kind, SEA_LEVEL - y),
+        AncientCity => depths::city(b),
+        TrialChambers => depths::trial(b),
+        TrailRuins => depths::trail(b),
+        Fossil => {
+            let v = b.variant();
+            let shape = if v & 4 == 0 { "spine" } else { "skull" };
+            b.stamp(&format!("fossil/{shape}_{}", 1 + v % 4), [0; 3], 0);
+            b.interior(0, 1, 0);
+            b.focus(0, 2, 0);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn igloo(b: &mut Brush) {
+    b.stamp("igloo/top", [0; 3], 0);
+    b.interior(0, 1, 0);
+    b.focus(-2, 1, -1);
+    if b.variant() & 4 == 0 {
+        b.set(0, 0, 1, Snow);
+        return;
+    }
+    // The trapdoor, every middle ladder, and the lower landing line up.
+    let depth = 3 * (4 + (b.variant() >> 3) % 6) as i32;
+    for i in (3..=depth).step_by(3) {
+        b.stamp("igloo/middle", [0, -i, 1], 0);
+    }
+    b.stamp("igloo/bottom", [0, -depth - 6, -2], 0);
+    b.focus(-2, -depth - 5, 0);
+}
+
+fn outpost(b: &mut Brush) {
+    let v = b.variant();
+    b.stamp("pillager_outpost/watchtower", [0; 3], 0);
+    b.stamp("pillager_outpost/watchtower_overgrown", [0; 3], 0);
+    let cages = ["cage1", "cage2", "cage_with_allays"];
+    for (name, x, z, turn) in [
+        (cages[((v >> 2) % 3) as usize], -11, -5, 3),
+        (if v & 2 == 0 { "tent1" } else { "tent2" }, 11, -5, 1),
+        ("targets", -11, 6, 3),
+        ("logs", 11, 6, 1),
+    ] {
+        b.stamp(&format!("pillager_outpost/feature_{name}"), [x, 1, z], turn);
+    }
+    b.interior(0, 2, 0);
+    b.focus(2, 14, 3);
+}
+
+fn camp(b: &mut Brush, biome: Biome) {
+    // Camp east connector and tent west connector share a ground level.
+    // Offsets are measured from the unrotated lower NW corners.
+    let v = b.variant();
+    let i = (v % 4) as usize;
+    let (style, y, z) = match biome {
+        Biome::Taiga => ("taiga", 0, [4, 5, 4, 4][i]),
+        Biome::BirchGrove => ("birch_forest", 0, [4, 4, 5, 4][i]),
+        Biome::Jungle => ("sparse_jungle", 0, [4, 4, 5, 4][i]),
+        Biome::CherryGrove => ("cherry_grove", [0, 0, 0, 1][i], [8, 6, 5, 5][i]),
+        Biome::PaleGarden => ("pale_garden", 0, 4),
+        Biome::DappledForest => ("dappled_forest", 0, 4),
+        Biome::Savanna => ("savanna", 0, [4, 4, 6, 4][i]),
+        _ => ("forest", [1, 0, 0, 2][i], 4),
+    };
+    // Each pool has 45 shared and four biome-specific camps. Shared
+    // campsites put the connector three blocks below the top of their box.
+    let pick = v % 49;
+    let (base, y, z) = if pick < 45 {
+        let loot = ["barrel", "chest", "special"][(pick / 15) as usize];
+        let name = format!(
+            "abandoned_camp/camp/default/campsite_default_{loot}_{}",
+            1 + pick % 15
+        );
+        let level = templates::get(&name).unwrap().size()[1] - 3;
+        (name, level, 4)
+    } else {
+        (
+            format!("abandoned_camp/camp/{style}/campsite_{style}_{}", 1 + i),
+            y,
+            z,
+        )
+    };
+    let tent = format!(
+        "abandoned_camp/tent/{style}/tent_{style}_{}",
+        1 + (v >> 8) % 10
+    );
+    let [w, _, d] = templates::get(&base).unwrap().size();
+    let [t, _, _] = templates::get(&tent).unwrap().size();
+    let start = -(w + t) / 2;
+    b.stamp(&base, [start + w / 2, -y, d / 2 - z], 0);
+    b.stamp(&tent, [start + w + t / 2, 0, 1], 0);
+    b.interior(start + w + 2, 1, 0);
+    b.focus(start + w / 2, 2, 0);
+}
+
+/// Anchor the repairable lower pair at x=0..1 in either dimension. Large
+/// frames and fallen fragments need extra obsidian for the launch-sized gate.
+pub(super) fn portal(b: &mut Brush) {
+    let frames = [
+        [3, 2, 2],
+        [5, 4, 3],
+        [4, 3, 3],
+        [4, 3, 3],
+        [2, 3, 2],
+        [2, 1, 1],
+        [3, 0, 3],
+        [5, 3, 3],
+        [4, 1, 4],
+        [3, 1, 4],
+    ];
+    let v = b.variant();
+    let (name, [x, y, z]) = if v.is_multiple_of(20) {
+        (
+            format!("ruined_portal/giant_portal_{}", 1 + (v / 20) % 3),
+            [5, 3, 5],
+        )
+    } else {
+        let i = ((v >> 1) % 10) as usize;
+        (format!("ruined_portal/portal_{}", i + 1), frames[i])
+    };
+    let [w, _, d] = templates::get(&name).unwrap().size();
+    b.stamp(&name, [d / 2 - z, -y, x - w / 2], 3);
+    b.fill([0, 1, 0], [1, 3, 0], Air);
+    b.interior(0, 1, 0);
+    b.focus(0, 0, 0);
+}
+
+fn wreck(b: &mut Brush) {
+    let v = b.variant();
+    let hull = ["rightsideup", "sideways", "upsidedown"];
+    let section = ["full", "fronthalf", "backhalf"];
+    let i = (v % 10) as usize;
+    let kind = if i == 9 {
+        "with_mast".to_owned()
+    } else {
+        format!("{}_{}", hull[i / 3], section[i % 3])
+    };
+    let wear = if (v / 10) & 1 == 0 { "" } else { "_degraded" };
+    b.stamp(&format!("shipwreck/{kind}{wear}"), [0, -4, 0], 0);
+    b.interior(0, 0, 0);
+    b.focus(0, 0, 2);
+}
+
+fn ruins(b: &mut Brush, kind: Kind, depth: i32) {
+    let v = b.variant();
+    let warm = kind == WarmOceanRuins;
+    let material = if warm {
+        "warm"
+    } else {
+        ["brick", "mossy", "cracked"][((v >> 4) % 3) as usize]
+    };
+    let i = (v % 4) as usize;
+    let large = if warm { [4, 5, 6, 7] } else { [1, 2, 3, 8] };
+    let height = if warm { [9, 6, 6, 7] } else { [6, 8, 12, 4] };
+    let big = (v >> 10) % 10 < 3 && depth > height[i];
+    if big {
+        b.stamp(
+            &format!("underwater_ruin/big_{material}_{}", large[i]),
+            [0; 3],
+            0,
+        );
+    } else {
+        for (j, x) in [-5, 5].into_iter().enumerate() {
+            let number = 1 + (v % 8 + j as u64 * 3) % 8;
+            b.stamp(
+                &format!("underwater_ruin/{material}_{number}"),
+                [x, 0, 0],
+                j as u64 * 2,
+            );
+        }
+    }
+    b.interior(0, 1, 0);
+    b.focus(if big { 0 } else { -5 }, 1, 0);
+}
+
+#[cfg(test)]
+mod tests;

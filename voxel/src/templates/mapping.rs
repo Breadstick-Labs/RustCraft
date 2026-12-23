@@ -1,0 +1,735 @@
+//! Translate the embedded structure palette into saved block states. The catalog
+//! compiler resolves jigsaw replacements and removes authoring markers upstream.
+//! Joins (stairs, walls, panes, fences) are computed by RustCraft from neighbors.
+use crate::Block;
+use Block::*;
+
+pub(super) fn map(state: &str, turn: u64) -> Block {
+    let state = state.strip_prefix("minecraft:").unwrap_or(state);
+    let Some((name, props)) = state.split_once('[') else {
+        return material(state);
+    };
+    let base = material(name);
+    let props = props.trim_end_matches(']');
+    let prop = |key: &str| {
+        props
+            .split(',')
+            .find_map(|entry| {
+                let (k, v) = entry.split_once('=')?;
+                (k == key).then_some(v)
+            })
+            .unwrap_or("")
+    };
+    let flag = |key| prop(key) == "true";
+    let number = |key| prop(key).parse::<u8>().unwrap_or(0);
+    let turn = (turn % 4) as usize;
+    let wet = flag("waterlogged");
+
+    if name.ends_with("_slab") {
+        let slab = base.slab().unwrap();
+        return match prop("type") {
+            "double" => slab.double,
+            "top" => slab.upper.with_waterlogged(wet),
+            _ => slab.lower.with_waterlogged(wet),
+        };
+    }
+    let axis = prop("axis");
+    if !axis.is_empty() {
+        let along = match axis {
+            "y" => [0, 1, 0],
+            _ if (axis == "x") == turn.is_multiple_of(2) => [1, 0, 0],
+            _ => [0, 0, 1],
+        };
+        return base.attached(along).unwrap_or(base).with_waterlogged(wet);
+    }
+
+    let facing = prop("facing");
+    let dir = (turn
+        + match facing {
+            "east" => 1,
+            "south" => 2,
+            "west" => 3,
+            _ => 0,
+        })
+        % 4;
+    let face = match facing {
+        "up" => [0, 1, 0],
+        "down" => [0, -1, 0],
+        _ => [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][dir],
+    };
+    let support = face.map(|d| -d);
+    let forward = face.map(|d| d as f32);
+    let half = prop("half");
+    if let Some(stair) = base.stair() {
+        return stair.block(dir as u8, half == "top", wet);
+    }
+    if base.is_chest() {
+        // RustCraft side 2 joins the block clockwise of its front.
+        let side = match prop("type") {
+            "left" => 2,
+            "right" => 1,
+            _ => 0,
+        };
+        return base.chest_pose(dir as u8, side);
+    }
+    if let Some(mut board) = base.sign() {
+        board.rotation = ((dir + 2) % 4 * 4) as u8;
+        board.wet = wet;
+        return board.block().unwrap();
+    }
+    if let Some(mut fixture) = base.copper_fixture() {
+        fixture.powered = flag("powered");
+        fixture.open = flag("open");
+        if fixture.hatch {
+            fixture.turn = ((dir + 2) % 4) as u8;
+            fixture.upper = half == "top";
+            fixture.wet = wet;
+        } else {
+            fixture.turn = dir as u8;
+            fixture.upper = half == "upper";
+            fixture.right = prop("hinge") == "right";
+        }
+        return fixture.block().unwrap();
+    }
+
+    let block = match name {
+        _ if name.ends_with("_door") => base
+            .facing(forward)
+            .with_hinge(prop("hinge") == "left")
+            .door_state(half == "upper", flag("open")),
+        _ if name.ends_with("_fence_gate") => base.facing(forward).door_state(false, flag("open")),
+        // An open hatch occupies the side opposite its outward facing.
+        _ if name.ends_with("_trapdoor") => base
+            .mounted_hatch((dir + 2) % 4, half == "top")
+            .door_state(false, flag("open")),
+        _ if name.ends_with("_bed") => {
+            let foot = base.facing(forward);
+            if prop("part") == "head" {
+                foot.bed_partner([0; 3]).unwrap().1
+            } else {
+                foot
+            }
+        }
+        _ if name.ends_with("_glazed_terracotta") => base.facing(support.map(|d| d as f32)),
+        "ladder" | "wall_torch" | "end_rod" => base.attached(support).unwrap(),
+        "pointed_dripstone" | "sulfur_spike" => base
+            .attached(if prop("vertical_direction") == "down" {
+                [0, 1, 0]
+            } else {
+                [0, -1, 0]
+            })
+            .unwrap(),
+        "stonecutter" | "grindstone" | "damaged_anvil" => base.facing(support.map(|d| d as f32)),
+        "furnace" | "blast_furnace" | "smoker" => base
+            .facing(support.map(|d| d as f32))
+            .furnace_state(flag("lit")),
+        "hopper" => Block::hopper(face, flag("enabled")),
+        "sticky_piston" | "dispenser" => base.facing(forward),
+        "piston_head" => Block::piston_head(face),
+        "oak_button" | "jungle_button" | "tripwire_hook" => {
+            let mount = match prop("face") {
+                "floor" => [0, -1, 0],
+                "ceiling" => [0, 1, 0],
+                _ => support,
+            };
+            base.facing(forward)
+                .attached(mount)
+                .unwrap()
+                .button_power(flag("powered"))
+        }
+        "stone_button" if flag("powered") => DownButton,
+        "stone_pressure_plate" if flag("powered") => DownStonePlate,
+        _ if name.ends_with("_pressure_plate") => base.plate_power(u8::from(flag("powered"))),
+        "lever" if flag("powered") => OnLever,
+        "repeater" | "comparator" if flag("powered") => PoweredRepeater,
+        "redstone_torch" | "redstone_wall_torch" if !flag("lit") => UnlitRedstoneTorch,
+        "redstone_wire" if number("power") > 0 => LitWire,
+        "redstone_lamp" if !flag("lit") => BrownStainedGlass,
+        "waxed_copper_bulb" if !flag("lit") => WaxedChiseledCopper,
+        "campfire" if flag("lit") => JackOLantern,
+        "candle" | "white_candle" | "red_candle" if !flag("lit") => DeadBush,
+        "water" => Block::water(number("level").min(8)),
+        "lava" if number("level") != 0 => FlowingLava,
+        "snow" if number("layers") == 8 => Snow,
+        "water_cauldron" => Block::cauldron(number("level")),
+        "brewing_stand" => Block::brewing_stand(
+            u8::from(flag("has_bottle_0"))
+                | u8::from(flag("has_bottle_1")) << 1
+                | u8::from(flag("has_bottle_2")) << 2,
+        )
+        .unwrap(),
+        "wheat" => Block::wheat(number("age")),
+        "carrots" | "potatoes" => Block::carrots(number("age")),
+        "leaf_litter" => Block::litter(dir as u8, number("segment_amount")),
+        _ => base,
+    };
+    if wet {
+        block.with_waterlogged(true)
+    } else {
+        block
+    }
+}
+
+fn material(name: &str) -> Block {
+    match name {
+        "acacia_fence" => AcaciaFence,
+        "acacia_leaves" => AcaciaLeaves,
+        "acacia_log" => AcaciaLog,
+        "acacia_planks" => AcaciaPlanks,
+        "acacia_pressure_plate" => AcaciaPressurePlate,
+        "acacia_sapling" => AcaciaSapling,
+        "acacia_slab" => AcaciaSlab,
+        "acacia_stairs" => AcaciaStairs,
+        "acacia_wood" => AcaciaWood,
+        "air" => Air,
+        "bamboo_fence" => BambooFence,
+        "basalt" => Basalt,
+        "birch_fence" => BirchFence,
+        "birch_leaves" => BirchLeaves,
+        "birch_log" => BirchLog,
+        "birch_planks" => BirchPlanks,
+        "birch_slab" => BirchSlab,
+        "birch_stairs" => BirchStairs,
+        "black_carpet" => BlackCarpet,
+        "black_glazed_terracotta" => BlackGlazedTerracotta,
+        "black_stained_glass" => BlackStainedGlass,
+        "black_wool" => BlackWool,
+        "blackstone" => Blackstone,
+        "blackstone_slab" => BlackstoneSlab,
+        "blackstone_stairs" => BlackstoneStairs,
+        "blackstone_wall" => BlackstoneWall,
+        "blue_carpet" => BlueCarpet,
+        "blue_terracotta" => BlueTerracotta,
+        "blue_wool" => BlueWool,
+        "bookshelf" => Bookshelf,
+        "brewing_stand" => BrewingStand,
+        "brick_slab" => BrickSlab,
+        "brick_stairs" => BrickStairs,
+        "brick_wall" => BrickWall,
+        "bricks" => Bricks,
+        "brown_carpet" => BrownCarpet,
+        "brown_mushroom" => BrownMushroom,
+        "brown_mushroom_block" => BrownMushroomBlock,
+        "brown_stained_glass" => BrownStainedGlass,
+        "brown_terracotta" => BrownTerracotta,
+        "brown_wool" => BrownWool,
+        "bush" => Bush,
+        "cactus" => Cactus,
+        "carrots" => Carrots,
+        "cauldron" => Cauldron,
+        "cherry_fence" => CherryFence,
+        "cherry_leaves" => CherryLeaves,
+        "cherry_log" => CherryLog,
+        "cherry_sapling" => CherrySapling,
+        "chest" => Chest,
+        "chiseled_deepslate" => ChiseledDeepslate,
+        "chiseled_polished_blackstone" => ChiseledPolishedBlackstone,
+        "chiseled_sandstone" => ChiseledSandstone,
+        "chiseled_stone_bricks" => ChiseledStoneBricks,
+        "chiseled_tuff" => ChiseledTuff,
+        "chiseled_tuff_bricks" => ChiseledTuffBricks,
+        "clay" => Clay,
+        "coal_ore" => CoalOre,
+        "coarse_dirt" => CoarseDirt,
+        "cobbled_deepslate" => CobbledDeepslate,
+        "cobbled_deepslate_slab" => CobbledDeepslateSlab,
+        "cobbled_deepslate_stairs" => CobbledDeepslateStairs,
+        "cobbled_deepslate_wall" => CobbledDeepslateWall,
+        "cobblestone" => Cobblestone,
+        "cobblestone_slab" => CobblestoneSlab,
+        "cobblestone_wall" => CobblestoneWall,
+        "cobweb" => Cobweb,
+        "copper_block" => CopperBlock,
+        "cracked_deepslate_bricks" => CrackedDeepslateBricks,
+        "cracked_deepslate_tiles" => CrackedDeepslateTiles,
+        "cracked_polished_blackstone_bricks" => CrackedPolishedBlackstoneBricks,
+        "cracked_stone_bricks" => CrackedStoneBricks,
+        "crafting_table" => CraftingTable,
+        "cut_sandstone" => CutSandstone,
+        "cyan_carpet" => CyanCarpet,
+        "cyan_glazed_terracotta" => CyanGlazedTerracotta,
+        "cyan_terracotta" => CyanTerracotta,
+        "cyan_wool" => CyanWool,
+        "dark_oak_fence" => DarkOakFence,
+        "dark_oak_leaves" => DarkOakLeaves,
+        "dark_oak_log" => DarkOakLog,
+        "dark_oak_planks" => DarkOakPlanks,
+        "dark_oak_sapling" => DarkOakSapling,
+        "dark_oak_slab" => DarkOakSlab,
+        "dark_oak_stairs" => DarkOakStairs,
+        "dead_bush" => DeadBush,
+        "deepslate" => Deepslate,
+        "deepslate_brick_slab" => DeepslateBrickSlab,
+        "deepslate_brick_stairs" => DeepslateBrickStairs,
+        "deepslate_brick_wall" => DeepslateBrickWall,
+        "deepslate_bricks" => DeepslateBricks,
+        "deepslate_tile_slab" => DeepslateTileSlab,
+        "deepslate_tile_stairs" => DeepslateTileStairs,
+        "deepslate_tile_wall" => DeepslateTileWall,
+        "deepslate_tiles" => DeepslateTiles,
+        "diamond_block" => DiamondBlock,
+        "diorite" => Diorite,
+        "diorite_slab" => DioriteSlab,
+        "diorite_stairs" => DioriteStairs,
+        "diorite_wall" => DioriteWall,
+        "dirt" => Dirt,
+        "dirt_path" => DirtPath,
+        "dispenser" => Dispenser,
+        "end_stone_bricks" => EndStoneBricks,
+        "ender_chest" => EnderChest,
+        "farmland" => Farmland,
+        "fern" => Fern,
+        "fire" => Fire,
+        "furnace" => Furnace,
+        "gilded_blackstone" => GildedBlackstone,
+        "glass" => Glass,
+        "glass_pane" => GlassPane,
+        "glowstone" => Glowstone,
+        "gold_block" => GoldBlock,
+        "gold_ore" => GoldOre,
+        "granite" => Granite,
+        "granite_stairs" => GraniteStairs,
+        "granite_wall" => GraniteWall,
+        "gravel" => Gravel,
+        "gray_carpet" => GrayCarpet,
+        "gray_terracotta" => GrayTerracotta,
+        "gray_wool" => GrayWool,
+        "green_carpet" => GreenCarpet,
+        "green_wool" => GreenWool,
+        "hopper" => Hopper,
+        "ice" => Ice,
+        "iron_bars" => IronBars,
+        "iron_chain" => IronChain,
+        "iron_door" => IronDoor,
+        "iron_ore" => IronOre,
+        "jungle_button" => JungleButton,
+        "jungle_fence" => JungleFence,
+        "jungle_leaves" => JungleLeaves,
+        "jungle_log" => JungleLog,
+        "jungle_planks" => JunglePlanks,
+        "jungle_sapling" => JungleSapling,
+        "jungle_slab" => JungleSlab,
+        "jungle_stairs" => JungleStairs,
+        "ladder" => Ladder,
+        "lapis_block" => LapisBlock,
+        "lava" => Lava,
+        "leaf_litter" => LeafLitter,
+        "lever" => Lever,
+        "light_blue_carpet" => LightBlueCarpet,
+        "light_blue_glazed_terracotta" => LightBlueGlazedTerracotta,
+        "light_blue_terracotta" => LightBlueTerracotta,
+        "light_blue_wool" => LightBlueWool,
+        "light_gray_carpet" => LightGrayCarpet,
+        "light_gray_glazed_terracotta" => LightGrayGlazedTerracotta,
+        "light_gray_stained_glass" => LightGrayStainedGlass,
+        "light_gray_terracotta" => LightGrayTerracotta,
+        "light_gray_wool" => LightGrayWool,
+        "lily_pad" => LilyPad,
+        "lime_carpet" => LimeCarpet,
+        "lime_glazed_terracotta" => LimeGlazedTerracotta,
+        "lime_terracotta" => LimeTerracotta,
+        "lime_wool" => LimeWool,
+        "magenta_carpet" => MagentaCarpet,
+        "magenta_stained_glass" => MagentaStainedGlass,
+        "mangrove_leaves" => MangroveLeaves,
+        "mangrove_log" => MangroveLog,
+        "mangrove_roots" => MangroveRoots,
+        "mangrove_wood" => MangroveWood,
+        "melon" => Melon,
+        "melon_stem" => MelonStem,
+        "moss_block" => MossBlock,
+        "moss_carpet" => MossCarpet,
+        "mossy_cobblestone" => MossyCobblestone,
+        "mossy_cobblestone_slab" => MossyCobblestoneSlab,
+        "mossy_cobblestone_stairs" => MossyCobblestoneStairs,
+        "mossy_cobblestone_wall" => MossyCobblestoneWall,
+        "mossy_stone_bricks" => MossyStoneBricks,
+        "mud" => Mud,
+        "muddy_mangrove_roots" => MuddyMangroveRoots,
+        "nether_wart" => NetherWart,
+        "netherrack" => Netherrack,
+        "note_block" => NoteBlock,
+        "oak_button" => OakButton,
+        "oak_slab" => OakSlab,
+        "oak_stairs" => OakStairs,
+        "obsidian" => Obsidian,
+        "orange_carpet" => OrangeCarpet,
+        "orange_glazed_terracotta" => OrangeGlazedTerracotta,
+        "orange_poplar_leaves" => OrangePoplarLeaves,
+        "orange_stained_glass_pane" => OrangeStainedGlassPane,
+        "orange_terracotta" => OrangeTerracotta,
+        "orange_wool" => OrangeWool,
+        "oxidized_copper_chest" => OxidizedCopperChest,
+        "oxidized_cut_copper" => OxidizedCutCopper,
+        "pale_hanging_moss" => PaleHangingMoss,
+        "pale_moss_block" => PaleMossBlock,
+        "pale_moss_carpet" => PaleMossCarpet,
+        "pale_oak_fence" => PaleOakFence,
+        "pale_oak_leaves" => PaleOakLeaves,
+        "pale_oak_log" => PaleOakLog,
+        "pink_carpet" => PinkCarpet,
+        "piston_head" => PistonHead,
+        "podzol" => Podzol,
+        "polished_andesite" => PolishedAndesite,
+        "polished_basalt" => PolishedBasalt,
+        "polished_blackstone_brick_stairs" => PolishedBlackstoneBrickStairs,
+        "polished_blackstone_bricks" => PolishedBlackstoneBricks,
+        "polished_deepslate" => PolishedDeepslate,
+        "polished_deepslate_slab" => PolishedDeepslateSlab,
+        "polished_deepslate_stairs" => PolishedDeepslateStairs,
+        "polished_deepslate_wall" => PolishedDeepslateWall,
+        "polished_diorite" => PolishedDiorite,
+        "polished_granite" => PolishedGranite,
+        "polished_tuff" => PolishedTuff,
+        "polished_tuff_slab" => PolishedTuffSlab,
+        "poplar_fence" => PoplarFence,
+        "poplar_log" => PoplarLog,
+        "poplar_sapling" => PoplarSapling,
+        "pumpkin" => Pumpkin,
+        "pumpkin_stem" => PumpkinStem,
+        "purple_carpet" => PurpleCarpet,
+        "purple_glazed_terracotta" => PurpleGlazedTerracotta,
+        "quartz_block" => QuartzBlock,
+        "rail" => Rail,
+        "red_carpet" => RedCarpet,
+        "red_concrete" => RedConcrete,
+        "red_glazed_terracotta" => RedGlazedTerracotta,
+        "red_mushroom" => RedMushroom,
+        "red_mushroom_block" => RedMushroomBlock,
+        "red_poplar_leaves" => RedPoplarLeaves,
+        "red_sand" => RedSand,
+        "red_sandstone" => RedSandstone,
+        "red_terracotta" => RedTerracotta,
+        "red_wool" => RedWool,
+        "redstone_torch" => RedstoneTorch,
+        "redstone_wire" => RedstoneWire,
+        "repeater" => Repeater,
+        "sand" => Sand,
+        "sandstone" => Sandstone,
+        "sandstone_slab" => SandstoneSlab,
+        "sandstone_stairs" => SandstoneStairs,
+        "sandstone_wall" => SandstoneWall,
+        "smooth_basalt" => SmoothBasalt,
+        "smooth_quartz" => SmoothQuartz,
+        "smooth_quartz_slab" => SmoothQuartzSlab,
+        "smooth_sandstone" => SmoothSandstone,
+        "smooth_sandstone_slab" => SmoothSandstoneSlab,
+        "smooth_sandstone_stairs" => SmoothSandstoneStairs,
+        "smooth_stone" => SmoothStone,
+        "smooth_stone_slab" => SmoothStoneSlab,
+        "soul_sand" => SoulSand,
+        "spawner" => Spawner,
+        "spruce_fence" => SpruceFence,
+        "spruce_leaves" => SpruceLeaves,
+        "spruce_log" => SpruceLog,
+        "spruce_planks" => SprucePlanks,
+        "spruce_pressure_plate" => SprucePressurePlate,
+        "spruce_slab" => SpruceSlab,
+        "spruce_stairs" => SpruceStairs,
+        "spruce_wood" => SpruceWood,
+        "sticky_piston" => StickyPiston,
+        "stone" => Stone,
+        "stone_brick_slab" => StoneBrickSlab,
+        "stone_brick_stairs" => StoneBrickStairs,
+        "stone_brick_wall" => StoneBrickWall,
+        "stone_bricks" => StoneBricks,
+        "stone_button" => StoneButton,
+        "stonecutter" => Stonecutter,
+        "stripped_acacia_log" => StrippedAcaciaLog,
+        "stripped_oak_log" => StrippedOakLog,
+        "stripped_oak_wood" => StrippedOakWood,
+        "stripped_spruce_log" => StrippedSpruceLog,
+        "stripped_spruce_wood" => StrippedSpruceWood,
+        "sugar_cane" => SugarCane,
+        "tall_grass" => TallGrass,
+        "terracotta" => Terracotta,
+        "tnt" => Tnt,
+        "torch" => Torch,
+        "trapped_chest" => TrappedChest,
+        "tuff" => Tuff,
+        "tuff_bricks" => TuffBricks,
+        "water" => Water,
+        "waxed_chiseled_copper" => WaxedChiseledCopper,
+        "waxed_copper_block" => WaxedCopperBlock,
+        "waxed_copper_grate" => WaxedCopperGrate,
+        "waxed_cut_copper" => WaxedCutCopper,
+        "waxed_cut_copper_slab" => WaxedCutCopperSlab,
+        "waxed_cut_copper_stairs" => WaxedCutCopperStairs,
+        "waxed_oxidized_chiseled_copper" => WaxedOxidizedChiseledCopper,
+        "waxed_oxidized_copper" => WaxedOxidizedCopper,
+        "waxed_oxidized_copper_grate" => WaxedOxidizedCopperGrate,
+        "waxed_oxidized_cut_copper" => WaxedOxidizedCutCopper,
+        "waxed_oxidized_cut_copper_slab" => WaxedOxidizedCutCopperSlab,
+        "waxed_oxidized_cut_copper_stairs" => WaxedOxidizedCutCopperStairs,
+        "wheat" => Wheat,
+        "white_carpet" => WhiteCarpet,
+        "white_concrete" => WhiteConcrete,
+        "white_glazed_terracotta" => WhiteGlazedTerracotta,
+        "white_stained_glass" => WhiteStainedGlass,
+        "white_stained_glass_pane" => WhiteStainedGlassPane,
+        "white_terracotta" => WhiteTerracotta,
+        "white_wool_stairs" => WhiteWoolStairs,
+        "yellow_carpet" => YellowCarpet,
+        "yellow_glazed_terracotta" => YellowGlazedTerracotta,
+        "yellow_poplar_leaves" => YellowPoplarLeaves,
+        "yellow_stained_glass_pane" => YellowStainedGlassPane,
+        "yellow_terracotta" => YellowTerracotta,
+        "yellow_wool" => YellowWool,
+
+        // Alternate registry names and initial poses.
+        "cave_air" => Air,
+        "cobblestone_stairs" => CobbleStairs,
+        "white_wool" => Wool,
+        "grass_block" => Grass,
+        "stone_slab" => Slab,
+        "snow_block" => Snow,
+        "snow" => SnowLayer,
+        "vine" => Vines,
+        "wall_torch" => Torch,
+        "redstone_wall_torch" => RedstoneTorch,
+        "water_cauldron" => Cauldron,
+        "short_grass" => GrassTuft,
+        "dandelion" => Flower,
+        "poppy" => Rose,
+        "oak_log" => Log,
+        "oak_sapling" => Sapling,
+        "oak_leaves" => Leaves,
+        "oak_planks" => Planks,
+        "oak_wall_sign" => WallSign,
+        "spruce_wall_sign" => SpruceWallSign,
+        "oak_fence" => Fence,
+        "oak_door" => WoodDoor,
+        "oak_pressure_plate" => WoodPlate,
+        "stone_pressure_plate" => StonePlate,
+        "oak_trapdoor" => Trapdoor,
+        "oak_fence_gate" => FenceGate,
+        "waxed_copper_door" => WaxedCopperDoor,
+        "waxed_oxidized_copper_door" => WaxedOxidizedCopperDoor,
+        "oxidized_copper_trapdoor" => OxidizedCopperTrapdoor,
+        "waxed_oxidized_copper_trapdoor" => WaxedOxidizedCopperTrapdoor,
+        "red_bed" => BedFootNorth,
+        "attached_pumpkin_stem" => PumpkinStem,
+        "attached_melon_stem" => MelonStem,
+        "acacia_door" => AcaciaDoorNorth,
+        "acacia_fence_gate" => AcaciaGateNorth,
+        "black_bed" => BlackBedFootNorth,
+        "blue_bed" => BlueBedFootNorth,
+        "brown_bed" => BrownBedFootNorth,
+        "cyan_bed" => CyanBedFootNorth,
+        "dark_oak_door" => DarkOakDoorNorth,
+        "dark_oak_fence_gate" => DarkOakGateNorth,
+        "dark_oak_trapdoor" => DarkOakTrapdoorNorth,
+        "gray_bed" => GrayBedFootNorth,
+        "green_bed" => GreenBedFootNorth,
+        "jungle_door" => JungleDoorNorth,
+        "jungle_fence_gate" => JungleGateNorth,
+        "jungle_trapdoor" => JungleTrapdoorNorth,
+        "light_blue_bed" => LightBlueBedFootNorth,
+        "light_gray_bed" => LightGrayBedFootNorth,
+        "lime_bed" => LimeBedFootNorth,
+        "magenta_bed" => MagentaBedFootNorth,
+        "orange_bed" => OrangeBedFootNorth,
+        "pink_bed" => PinkBedFootNorth,
+        "purple_bed" => PurpleBedFootNorth,
+        "spruce_door" => SpruceDoorNorth,
+        "spruce_fence_gate" => SpruceGateNorth,
+        "spruce_trapdoor" => SpruceTrapdoorNorth,
+        "white_bed" => WhiteBedFootNorth,
+        "yellow_bed" => YellowBedFootNorth,
+        _ => substitute(name)
+            .unwrap_or_else(|| panic!("unmapped embedded structure material: {name}")),
+    }
+}
+
+/// Classify the unnamespaced name after resolving jigsaws and excluding markers.
+/// Count a placement for each block record in each palette alternative. Aliases
+/// and lost properties of a supported material do not count as substitutions.
+/// Use map on the full state to report the actual pose and lit/unlit variants.
+pub(super) fn is_substitute(name: &str) -> bool {
+    substitute(name).is_some()
+}
+
+fn substitute(name: &str) -> Option<Block> {
+    Some(match name {
+        // Keep the source silhouette where a material lacks a full set of shapes.
+        "straw_bed" => YellowBedFootNorth,
+        "iron_trapdoor" => OxidizedCopperTrapdoor,
+        "packed_mud" => Mud,
+        "mud_bricks" => Bricks,
+        "mud_brick_slab" => BrickSlab,
+        "mud_brick_stairs" => BrickStairs,
+        "mud_brick_wall" => BrickWall,
+        "purpur_block" => MagentaTerracotta,
+        "purpur_pillar" | "bone_block" => QuartzPillar,
+        "purpur_stairs" => MagentaConcreteStairs,
+        "purpur_slab" => MagentaConcreteSlab,
+        "end_rod" | "pointed_dripstone" | "sulfur_spike" => WaxedLightningRod,
+        "carved_pumpkin" => Pumpkin,
+        "hay_block" => YellowWool,
+        "suspicious_sand" => Sand,
+        "infested_stone_bricks" => StoneBricks,
+        "infested_chiseled_stone_bricks" => ChiseledStoneBricks,
+        "infested_mossy_stone_bricks" => MossyStoneBricks,
+        "infested_cobblestone" => Cobblestone,
+        "powder_snow" => Snow,
+        "packed_ice" | "blue_ice" => Ice,
+        "prismarine" => OxidizedCutCopper,
+        "coal_block" => Blackstone,
+        "reinforced_deepslate" => ChiseledDeepslate,
+        "magma_block" => GlowingOre,
+        "cinnabar" => RedTerracotta,
+        "sulfur" | "potent_sulfur" => YellowTerracotta,
+        "resin_block" => OrangeTerracotta,
+        "creaking_heart" => PaleOakLog,
+
+        // Compact furnishings, devices and light sources.
+        "white_wall_banner"
+        | "light_gray_wall_banner"
+        | "black_wall_banner"
+        | "gray_wall_banner"
+        | "magenta_wall_banner"
+        | "brown_wall_banner"
+        | "dragon_wall_head" => WallSign,
+        "grindstone" | "damaged_anvil" => Stonecutter,
+        "barrel" | "vault" => Chest,
+        "trial_spawner" => Spawner,
+        "flower_pot" | "decorated_pot" | "composter" => Cauldron,
+        "smoker" | "blast_furnace" => Furnace,
+        "cartography_table" | "smithing_table" | "fletching_table" | "loom" => CraftingTable,
+        "lectern" => Bookshelf,
+        "bell" => IronChain,
+        "soul_lantern" | "oxidized_copper_lantern" => CopperTorch,
+        "lantern" | "candle" | "white_candle" | "red_candle" => Torch,
+        "soul_fire" => Fire,
+        "sea_lantern" | "redstone_lamp" | "waxed_copper_bulb" => Glowstone,
+        "campfire" => SpruceSlab,
+        "redstone_block" => RedConcrete,
+        "target" => NoteBlock,
+        "tripwire" => RedstoneWire,
+        "tripwire_hook" => OakButton,
+        "comparator" => Repeater,
+        "sculk_sensor" => DetectorRail,
+        "skeleton_skull" => WhiteConcreteSlab,
+        "oxidized_copper_golem_statue" => OxidizedCopper,
+
+        // Prefer a matching plant over a solid pot blocking the path.
+        "potted_cactus" => Cactus,
+        "potted_dead_bush" => DeadBush,
+        "potted_birch_sapling" => BirchSapling,
+        "potted_spruce_sapling" => SpruceSapling,
+        "potted_oxeye_daisy" | "potted_dandelion" | "potted_azure_bluet" | "potted_blue_orchid"
+        | "potted_white_tulip" | "lily_of_the_valley" | "oxeye_daisy" | "white_tulip"
+        | "orange_tulip" | "azure_bluet" | "cornflower" | "blue_orchid" | "wildflowers"
+        | "cactus_flower" | "closed_eyeblossom" => Flower,
+        "potted_poppy" | "potted_red_tulip" | "potted_allium" | "rose_bush" | "peony" | "lilac"
+        | "red_tulip" | "pink_tulip" | "allium" | "pink_petals" => Rose,
+        "seagrass" | "short_dry_grass" => GrassTuft,
+        "tall_dry_grass" => TallGrass,
+        "firefly_bush" | "sweet_berry_bush" => Bush,
+        "large_fern" => Fern,
+        "mushroom_stem" => BrownMushroomBlock,
+        "cocoa" => BrownMushroom,
+        "potatoes" => Carrots,
+        "sea_pickle" => SmallDripleaf,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn material_aliases_and_substitutions_are_explicit() {
+        assert!(!is_substitute("oak_planks"));
+        assert!(!is_substitute("chiseled_tuff_bricks"));
+        assert!(!is_substitute("water"));
+        assert!(is_substitute("mud_brick_slab"));
+        assert!(is_substitute("waxed_copper_bulb"));
+        assert_eq!(map("minecraft:cave_air", 0), Air);
+        assert_eq!(map("minecraft:oak_planks", 0), Planks);
+        assert_eq!(map("minecraft:chiseled_tuff_bricks", 0), ChiseledTuffBricks);
+        assert_eq!(map("minecraft:water[level=6]", 0), WaterFlow6);
+        assert_eq!(map("minecraft:wheat[age=4]", 0), Wheat4);
+        assert_eq!(
+            map("minecraft:mud_brick_slab[type=double]", 0),
+            BrickSlab.slab().unwrap().double
+        );
+        assert_eq!(
+            map("minecraft:purpur_stairs[facing=east,half=bottom]", 1),
+            MagentaConcreteStairs
+        );
+        assert_eq!(map("minecraft:campfire[lit=true]", 0), JackOLantern);
+        assert_eq!(
+            map("minecraft:waxed_copper_bulb[lit=false]", 0),
+            WaxedChiseledCopper
+        );
+    }
+
+    #[test]
+    fn rotated_axes_shapes_and_mounts_keep_their_material() {
+        assert_eq!(map("minecraft:spruce_log[axis=x]", 1), SpruceLogZ);
+        assert_eq!(map("minecraft:spruce_log[axis=x]", 2), SpruceLogX);
+        assert_eq!(map("minecraft:spruce_log[axis=y]", 3), SpruceLog);
+        assert_eq!(
+            map(
+                "minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=true]",
+                1
+            ),
+            WetUpperOakStairsEast
+        );
+        let slab = map("minecraft:cobblestone_slab[type=top,waterlogged=true]", 2);
+        assert!(slab.is_upper_slab() && slab.is_waterlogged());
+        let east = [1, 0, 0];
+        assert_eq!(
+            map("minecraft:ladder[facing=north]", 1).support(),
+            Some([-1, 0, 0])
+        );
+        assert_eq!(
+            map("minecraft:wall_torch[facing=west]", 2).support(),
+            Some([-1, 0, 0])
+        );
+        assert_eq!(
+            map("minecraft:furnace[facing=south,lit=true]", 3).furnace_front(),
+            Some(east)
+        );
+        assert_eq!(
+            map("minecraft:dispenser[facing=north]", 1).device_front(),
+            Some(east)
+        );
+        assert_eq!(
+            map("minecraft:sticky_piston[facing=up]", 3).device_front(),
+            Some([0, 1, 0])
+        );
+    }
+
+    #[test]
+    fn halves_still_pair_after_turning() {
+        let foot = map("minecraft:blue_bed[facing=north,part=foot]", 1);
+        let head = map("minecraft:blue_bed[facing=north,part=head]", 1);
+        assert_eq!(foot, BlueBedFootEast);
+        assert_eq!(foot.bed_partner([0; 3]), Some(([1, 0, 0], head)));
+        let left = map("minecraft:chest[facing=north,type=left]", 1);
+        let right = map("minecraft:chest[facing=north,type=right]", 1);
+        assert_eq!(left.chest_front(), [1, 0, 0]);
+        assert_eq!(left.chest_partner([0; 3]), Some(([0, 0, 1], right)));
+        let lower = map(
+            "minecraft:spruce_door[facing=west,half=lower,hinge=left,open=true]",
+            2,
+        );
+        let upper = map(
+            "minecraft:spruce_door[facing=west,half=upper,hinge=left,open=true]",
+            2,
+        );
+        assert!(lower.is_open_door() && lower.left_hinge());
+        assert_eq!(lower.fixture_side(), Some([1, 0, 0]));
+        assert_eq!(lower.door_partner([0; 3]), Some(([0, 1, 0], upper)));
+        let hatch = map(
+            "minecraft:waxed_oxidized_copper_trapdoor[facing=north,half=top,open=true,powered=true,waterlogged=true]",
+            1,
+        );
+        let p = hatch.copper_fixture().unwrap();
+        assert!(p.hatch && p.open && p.wet && p.upper && p.powered);
+        assert_eq!(hatch.hatch_side(), Some([-1, 0, 0]));
+    }
+}

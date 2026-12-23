@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 // The optional fifth argument selects the expected format and Overworld generator.
-// Preserve the 1.1.1 default used in the Millwater release instructions.
+// Preserve the 1.1.1 default used in the 1.2 release instructions.
 const releases = new Map([['1.1', [1, 2]], ['1.2', [2, 6]], ['1.3', [2, 7]], ['1.4', [2, 9]]])
 const from = process.argv[6] ?? '1.1'
 if (![6, 7].includes(process.argv.length) || !releases.has(from)) {

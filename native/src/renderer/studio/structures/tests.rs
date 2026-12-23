@@ -160,3 +160,58 @@ fn structures_window_browses_and_switches_presets() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn export_contains_each_final_sample_cell_once() {
+    assert!(data(catalog().len()).is_err());
+    for (index, &kind) in catalog().iter().enumerate() {
+        let sample = preview(kind);
+        let export = data(index).unwrap();
+        assert_eq!(export["name"], kind.name());
+        assert_eq!(export["origin"], serde_json::json!(sample.origin));
+        let mut expected: std::collections::BTreeMap<_, _> = sample.blocks.into_iter().collect();
+        expected.retain(|_, b| *b != Block::Air);
+        let blocks = export["blocks"].as_array().unwrap();
+        assert!(!blocks.is_empty());
+        for cell in blocks {
+            let pos: [i32; 3] = serde_json::from_value(cell["pos"].clone()).unwrap();
+            let b = expected.remove(&pos).unwrap();
+            assert!(!b.is_legacy_millwater());
+            assert_eq!(cell["state"], format!("{b:?}"));
+        }
+        assert!(expected.is_empty());
+    }
+}
+
+#[test]
+fn every_visible_piece_has_geometry_at_both_cutaway_anchors() {
+    let mut count = 0;
+    for &choice in &choices()[catalog().len()..] {
+        let sample = choice.sample();
+        for section in [Section::Interior(0), Section::Detail(0)] {
+            assert!(
+                sample
+                    .blocks
+                    .iter()
+                    .any(|(p, _)| section.accepts(&sample, *p)),
+                "{choice:?}"
+            );
+        }
+        assert!(sample.blocks.iter().all(|(_, b)| !b.is_legacy_millwater()));
+        count += 1;
+    }
+    println!("{count} piece views");
+    assert!(count >= 1400);
+}
+
+#[test]
+fn source_export_has_explicit_air_and_rejects_invalid_palettes() {
+    let ship = Site::new(Choice::Piece("end_city/ship", 0));
+    assert!(ship.substitutions > 0);
+    assert!(ship.description().contains("material substitutions"));
+    let export = piece_data("empty", 0).unwrap();
+    assert_eq!(export["blocks"][0]["state"], "minecraft:air");
+    assert!(piece_data("empty", 1).is_err());
+    assert!(piece_data("absent", 0).is_err());
+}

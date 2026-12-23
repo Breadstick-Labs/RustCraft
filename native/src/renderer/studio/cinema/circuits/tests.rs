@@ -5,6 +5,11 @@ fn read(scene: &Scene, [x, y, z]: [i32; 3]) -> Block {
     scene.world.loaded_block(p.to_array()).unwrap()
 }
 
+fn signal(scene: &Scene, x: i32, z: i32) -> u8 {
+    let p = scene.origin + IVec3::new(x, 0, z);
+    scene.life.machines.signal(p.to_array())
+}
+
 fn verify_gate(source: &str, input: impl Fn(u64) -> bool) -> Result<()> {
     let film = Script::parse(source)?;
     let shot = &film.shots[0];
@@ -32,10 +37,10 @@ fn verify_gate(source: &str, input: impl Fn(u64) -> bool) -> Result<()> {
                 }
                 let level = if up { 15 - z.unsigned_abs() as u8 } else { 0 };
                 assert_eq!(
-                    read(&scene, [x - 1, 0, z]),
-                    Block::tideglass(level),
-                    "tick {t}, bank {i}, row {z}"
+                    read(&scene, [x, 0, z]),
+                    if up { LitWire } else { RedstoneWire }
                 );
+                assert_eq!(signal(&scene, x, z), level, "tick {t}, bank {i}, row {z}");
                 if head {
                     banks |= 1 << i;
                 }
@@ -61,7 +66,9 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
         let mut observed = [0u8; 16];
         for (i, word) in observed.iter_mut().enumerate() {
             let x = -22 + i as i32 * 3;
-            let expected = t.checked_sub((i as u64 + 1) * 8).map_or(0, &input);
+            let delay = (i as u64 + 1) * 8;
+            let expected = t.checked_sub(delay).map_or(0, &input);
+            let display = t.checked_sub(delay + 2).map_or(0, &input);
             for bit in 0..8 {
                 let z = -10 + bit * 3;
                 let live = expected & (1 << bit) != 0;
@@ -75,11 +82,16 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
                         read(&scene, [tap, 0, z]),
                         if live { LitWire } else { RedstoneWire }
                     );
-                    for [h, dz] in [[0, -1], [-1, 0], [0, 1]] {
-                        let lamp = read(&scene, [tap, h, z + dz]);
+                    assert_eq!(signal(&scene, tap, z), level);
+                    for dz in [-1, 1] {
+                        let lamp = read(&scene, [tap, 0, z + dz]);
                         assert_eq!(
                             lamp,
-                            Block::tideglass(level),
+                            if display & (1 << bit) != 0 {
+                                PoweredRepeater
+                            } else {
+                                Repeater
+                            },
                             "tick {t}, column {i}, bit {bit}"
                         );
                         if lamp.emission() > 0 {
@@ -88,7 +100,7 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
                     }
                 }
             }
-            assert_eq!(*word, expected, "tick {t}, column {i}");
+            assert_eq!(*word, display, "tick {t}, column {i}");
         }
         if observed != previous {
             println!("Lantern Loom frame {f} tick {t} lit {observed:02x?}");
@@ -182,7 +194,11 @@ fn invalid_sets_inputs_and_checks_fail_with_context() -> Result<()> {
         assert!(Script::parse(&s).is_err());
     }
     for (s, reason) in [
-        (test_shot("loom", 8, 20, 1) + "at 2 use 0 0 0\n", "found"),
+        // The signal tap is wire. The neighboring display repeater accepts clicks.
+        (
+            test_shot("loom", 8, 20, 1) + "at 2 use 0 0 -1\n",
+            "found RedstoneWire",
+        ),
         (
             test_shot("breakwater", 8, 20, 1) + "at 2 expect -21 1 1 PistonHeadUp\n",
             "expected PistonHeadUp",
@@ -208,19 +224,19 @@ fn edits_rewire_a_live_branch_and_buttons_keep_the_full_pulse() -> Result<()> {
     let source = test_shot("loom", 34, 30, 3)
         + "place -2 0 -13 Lever
 place -1 0 -13 RedstoneWire
-place 0 0 -13 Tideglass
+place 0 0 -13 RedstoneWire
 place 3 0 -13 StoneButton
 at 1 use -2 0 -13
 at 1 use 3 0 -13
-at 1 expect 0 0 -13 Tideglass
-at 2 expect 0 0 -13 Tideglass15
+at 1 expect 0 0 -13 RedstoneWire
+at 2 expect 0 0 -13 LitWire
 at 2 expect 3 0 -13 DownButton
 at 3 break -1 0 -13 LitWire
-at 3 expect 0 0 -13 Tideglass
+at 3 expect 0 0 -13 RedstoneWire
 at 5 place -1 0 -13 RedstoneWire
-at 5 expect 0 0 -13 Tideglass15
+at 5 expect 0 0 -13 LitWire
 at 6 use -2 0 -13
-at 6 expect 0 0 -13 Tideglass
+at 6 expect 0 0 -13 RedstoneWire
 at 31 expect 3 0 -13 DownButton
 at 32 expect 3 0 -13 StoneButton\n";
     rehearse(&Script::parse(&source)?, |_, _| Ok(()))?;

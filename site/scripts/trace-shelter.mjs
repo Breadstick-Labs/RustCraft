@@ -6,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 
 const origin = process.env.RUSTCRAFT_TEST_URL || 'http://127.0.0.1:8793'
-const out = resolve(process.argv[2] || '../target/millwater-trace')
+const out = resolve(process.argv[2] || '../target/shelter-trace')
 await mkdir(out, { recursive: true })
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true })
@@ -58,12 +58,6 @@ async function look(toYaw, toPitch = 0) {
   }
   await ticks(2)
 }
-async function point(state, x, y, z) {
-  const [px, py, pz] = state.player.feet
-  const dx = x + 0.5 - px
-  const dz = z + 0.5 - pz
-  await look(Math.atan2(dx, -dz), Math.atan2(y + 0.5 - py - 1.62, Math.hypot(dx, dz)))
-}
 async function click(button = 'right') {
   await page.mouse.down({ button })
   await ticks(2)
@@ -73,18 +67,6 @@ async function click(button = 'right') {
 async function capture(name) {
   await ticks(4)
   await page.screenshot({ path: join(out, name + '.png') })
-  // The desktop gallery shows the normal captured-pointer view. Keep the
-  // original fallback banner in the trace, hide it only for these stills.
-  if (['01-path', '04-counter', '08-landing'].includes(name)) {
-    const hint = page.locator('#capture')
-    const hidden = await hint.evaluate(el => el.hidden)
-    try {
-      await hint.evaluate(el => { el.hidden = true })
-      await page.screenshot({ path: join(out, name + '.jpg'), quality: 95 })
-    } finally {
-      await hint.evaluate((el, value) => { el.hidden = value }, hidden)
-    }
-  }
 }
 async function readSave() {
   return page.evaluate(async () => {
@@ -103,7 +85,7 @@ async function readSave() {
       const raw = Uint8Array.from(atob(terrain.slice(0, 28)), c => c.charCodeAt(0))
       if (new DataView(raw.buffer).getBigUint64(12, true) !== 64n) throw new Error('Expected seed 64')
       const { player, explorer, life } = info
-      return { player, ticks: life.time, mode: explorer.mode, items: explorer.pack.items.belt, trail: explorer.trail,
+      return { player, ticks: life.time, mode: explorer.mode, items: explorer.pack.items.belt,
         air: explorer.vitals.air, health: explorer.vitals.health, jumps: explorer.journal.jumps,
         tables: explorer.journal.used[58] ?? 0 }
     } finally {
@@ -118,7 +100,7 @@ async function save(name, reopen = false) {
   assert.equal(await page.locator('#world').getAttribute('data-screen'), 'paused')
   const state = await readSave()
   route.push({ name, ...state })
-  console.log(name, state.player.feet, state.player.yaw, state.player.pitch, state.ticks, state.trail, state.items.filter(Boolean))
+  console.log(name, state.player.feet, state.player.yaw, state.player.pitch, state.ticks, state.items.filter(Boolean))
   await writeFile(join(out, 'route.json'), JSON.stringify(route, null, 2))
   if (reopen) {
     await page.mouse.click(640, 450)
@@ -141,23 +123,6 @@ async function save(name, reopen = false) {
   }
   assert.equal(await page.locator('#world').getAttribute('data-screen'), 'solo')
   return state
-}
-
-async function sizes(name) {
-  for (const [width, height] of [[390, 700], [844, 390], [1024, 768]]) {
-    await page.setViewportSize({ width, height })
-    await ticks(5)
-    await page.touchscreen.tap(width / 2, height / 2)
-    await ticks(4)
-    assert(await page.locator('#touch').isVisible())
-    await capture(name + '-' + width)
-  }
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await ticks(4)
-  // Switch back to mouse on an indestructible seal.
-  await page.mouse.click(640, 360)
-  await ticks(5)
-  assert(!await page.locator('#touch').isVisible())
 }
 
 async function shelter() {
@@ -237,8 +202,7 @@ try {
   await screen('solo')
   await frames(18)
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 500)))
-  if (process.argv[3] === '--shelter') await shelter()
-  else await expedition()
+  await shelter()
   assert.deepEqual(errors, [])
 } catch (error) {
   console.error(errors)
@@ -246,101 +210,4 @@ try {
   throw error
 } finally {
   await browser.close()
-}
-
-async function expedition() {
-  await look(Math.PI / 2)
-  // Let the far bank and tree crowns stream in before the gallery still.
-  await ticks(104)
-  await capture('01-path')
-  await hold('w', 86)
-  await capture('02-wharf')
-  assert.equal((await save('path')).mode, 'Survival')
-  await look(0)
-  await hold('w', 32)
-  await look(Math.PI / 2)
-  await hold('w', 12)
-  const field = await save('field')
-  for (const x of [21, 22]) {
-    await point(field, x, 66, -8)
-    if (x === 21) await capture('03-sunreed')
-    await click('left')
-    await ticks(11)
-  }
-  const harvest = await save('harvest')
-  assert.deepEqual(harvest.items[0], { id: 124, count: 2, meta: 0 })
-  await look(-Math.PI / 2)
-  await hold('w', 12)
-  await look(Math.PI)
-  await hold('w', 32)
-  await look(Math.PI / 2)
-  await hold('w', 32)
-  const desk = await save('counter')
-  await point(desk, 26, 66, -2)
-  await capture('04-counter')
-  await click()
-  await capture('05-sale')
-  const sold = await save('sold')
-  assert.equal(sold.trail.stage, 'Clue')
-  assert.deepEqual(sold.items[0], { id: 297, count: 2, meta: 0 })
-  await look(Math.PI / 2, -0.22)
-  await hold('w', 28)
-  await capture('06-inlet')
-  await hold('w', 67)
-  await capture('07-diving')
-  await hold('w', 31)
-  await save('bank')
-  await page.keyboard.down('Space')
-  await hold('w', 25)
-  await page.keyboard.up('Space')
-  await ticks(12)
-  await look(Math.PI / 2)
-  await capture('08-landing')
-  const landing = await save('landing')
-  assert.equal(landing.trail.stage, 'Landed')
-  assert.equal(landing.air, 300)
-  await hold('w', Math.round((71.4 - landing.player.feet[0]) / 0.22))
-  await look(Math.PI / 2, -0.17)
-  await capture('09-hall')
-  const hall = await save('hall')
-  assert(Math.abs(hall.player.feet[0] - 71.4) < 0.3, 'Bridge exit must allow walking without jumping')
-  await point(hall, 72, 66, -2)
-  await capture('10-tide')
-  await sizes('10-tide')
-  await click()
-  const chosen = await save('chosen', true)
-  assert.deepEqual(chosen.trail.stage, { Chosen: 'Waylamp' })
-  assert.equal(chosen.items.filter(Boolean).length, 1)
-  await point(chosen, 74, 66, 0)
-  await capture('11-confirm')
-  await click()
-  const claimed = await save('claimed', true)
-  assert.deepEqual(claimed.trail.stage, { Claimed: 'Waylamp' })
-  assert.deepEqual(claimed.items[1], { id: 126, count: 1, meta: 0 })
-  await click()
-  await capture('12-claimed')
-  const retry = await save('retry')
-  assert.deepEqual(retry.items, claimed.items)
-  await point(retry, 72, 66, 2)
-  await click()
-  const home = await save('home')
-  assert.equal(home.player.feet[0], 28.5)
-  await look(-Math.PI / 2)
-  await hold('w', 54)
-  const build = await save('build')
-  await page.keyboard.press('2')
-  await ticks(6)
-  await point(build, 14, 65, 0)
-  await click()
-  await point(build, 14, 66, 0)
-  await capture('13-waylamp')
-  const placed = await save('placed', true)
-  assert.equal(placed.items[1], null)
-  await click()
-  const returned = await save('returned')
-  assert.equal(returned.player.feet[0], 28.5)
-  assert.equal(returned.health, 20)
-  assert.equal(returned.air, 300)
-  assert.deepEqual(returned.trail.stage, { Claimed: 'Waylamp' })
-  await capture('14-returned')
 }

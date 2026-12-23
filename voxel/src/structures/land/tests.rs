@@ -25,6 +25,7 @@ fn land_plans_keep_their_caches_and_view_targets_across_column_edges() {
             (TrialChambers, Spawner, 3),
         ] {
             let site = Site {
+                generator: crate::Generator::Landmarks,
                 kind,
                 origin: [0, 48, 0],
                 variant,

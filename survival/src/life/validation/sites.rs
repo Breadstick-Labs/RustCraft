@@ -410,7 +410,7 @@ fn new_landmark_loot_is_persistent_and_does_not_restock_on_replacement() {
         let ([x, y, z], _) = view
             .blocks
             .into_iter()
-            .find(|(_, m)| *m == Block::Chest)
+            .find(|(_, m)| m.launch_id() == Block::Chest.launch_id())
             .unwrap();
         let pos = [a + x, b + y, c + z];
         assert!(life.open_storage(&mut w, pos), "{kind:?} {pos:?}");

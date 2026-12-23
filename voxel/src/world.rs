@@ -131,7 +131,10 @@ impl World {
         let loot = self.generator.structures()
             || matches!(
                 self.generator,
-                crate::Generator::NetherLandmarks | crate::Generator::EndIslands
+                crate::Generator::NetherLandmarks
+                    | crate::Generator::EndIslands
+                    | crate::Generator::NaturalNether
+                    | crate::Generator::NaturalEnd
             );
         if !loot || !(0..HEIGHT as i32).contains(&y) || self.edited_block(p).is_some() {
             return None;

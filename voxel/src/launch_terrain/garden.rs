@@ -14,7 +14,7 @@ pub(super) fn place(
     for (z, row) in surfaces.iter().enumerate() {
         for (x, ground) in row.iter().enumerate() {
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
-            if wx.abs().max(wz.abs()) < 104
+            if wx.abs().max(wz.abs()) < generator.spawn_reserve()
                 || (generator.has_millwater() && crate::millwater::reshapes(wx, wz))
             {
                 continue;

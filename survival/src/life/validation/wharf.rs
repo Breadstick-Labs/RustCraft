@@ -31,7 +31,7 @@ fn wharf_charges_only_for_a_complete_basket() {
         ("blocked", pair, None, None, [pair, None]),
         ("sheep", pair, None, None, [single, None]),
     ] {
-        let mut w = World::new(64);
+        let mut w = World::with_generator(64, rustcraft_voxel::Generator::Landmarks);
         let mut life = Life::default();
         let mut a = Explorer {
             owner: 7,

@@ -53,7 +53,7 @@ fn contact_requires_positive_overlap_on_every_axis() {
                 let mut sample = |at: Point, inside| {
                     let mut life = Life::default();
                     place(&mut life, &mut w, p, pad);
-                    place(&mut life, &mut w, gauge, Block::Tideglass);
+                    place(&mut life, &mut w, gauge, Block::RedstoneWire);
                     let feet = if let Some(b) = body {
                         life.entity(at, b, 10);
                         NEAR

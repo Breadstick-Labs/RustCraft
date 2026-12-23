@@ -1,0 +1,64 @@
+# Compare a structure sample block by block
+
+Use a [desktop Studio build](item-studio.md#build-from-source), Python 3.10+ and a local template you created or supplied. Run from the source checkout. Keep templates, maps and reports in a local scratch directory such as `target/`.
+
+## Check the original piece
+
+```sh
+target/desktop/rustcraft-studio structures pieces
+target/desktop/rustcraft-studio structures piece end_city/ship 0 target/ship.json
+python3 -B scripts/structure_qa.py target/ship.nbt target/ship.json --source
+target/desktop/rustcraft-studio structures substitutions
+```
+
+The source export includes explicit air, local coordinates, sorted state properties and placement markers. Use a new output filename. For a piece with multiple palettes, pass the same zero-based number to Studio and to the comparison with `--palette`. The substitution report groups placement counts by original material and RustCraft replacement across all palettes. It counts alternate palettes separately. It cannot measure changes to individual properties.
+
+To verify every supplied template, point the compiler at a local ZIP containing a `structure/` or `structures/` directory. The check compares the indexed tables and a digest covering all 1,234,741 source records. The Rust test decodes the tables and recalculates the digest, including piece names, dimensions, palette indices, positions, states and markers.
+
+```sh
+python3 -B scripts/compile_structures.py target/pack.zip --check
+cargo test --locked -p rustcraft-voxel --lib templates::
+```
+
+Omit `--check` only when updating the checked-in tables. Leave archives and extracted NBT files outside version control.
+
+## Compare an assembled sample
+
+```sh
+target/desktop/rustcraft-studio structures list
+target/desktop/rustcraft-studio structures data 0 target/sample.json
+python3 -B scripts/structure_qa.py target/demo.nbt target/sample.json
+```
+
+Replace `0` with the zero-based index from the list. Studio exports the sample name, seed, world origin and blocks. Each block has a signed `pos` relative to that origin in world X, Y, Z order and a case-sensitive RustCraft `state`. Compare templates in the same orientation. Use `--offset X Y Z` for the Studio position of the template's local corner `[0,0,0]`. For example, if template position `[3,1,5]` should land at the sample origin, use `--offset -3 -1 -5`. The tool adds this offset without rotating, mirroring or fitting the sample.
+
+Use raw or gzip-compressed big-endian NBT with a root compound containing `size`, `blocks` (each with `pos` and a zero-based `state` index), and a `palette` of compounds. For multiple `palettes`, select one explicitly with `--palette 0` or another zero-based index. The reader accepts UTF-8 names and state strings, up to 16 MiB uncompressed, two million tags and 64 levels of nesting.
+
+## Review state mappings
+
+Without a map or `--source`, the comparison lists all used reference keys under `unmapped_states` and exits with status 1. Create `target/states.json` with the correspondences you can verify. Keys preserve the full `Name` and all string `Properties` sorted by property name. For example, an original test palette might use this map.
+
+```json
+{
+  "demo:blank": "Air",
+  "demo:floor": "Stone",
+  "demo:marker[axis=y,lit=false]": "Dirt"
+}
+```
+
+Each variant needs an explicit decision. Mapping several variants to one Studio state makes those differences invisible. Leave unsupported states unmapped to keep them in the report.
+
+```sh
+python3 -B scripts/structure_qa.py target/demo.nbt target/sample.json \
+  --map target/states.json --offset -3 -1 -5 --limit 50
+```
+
+## Read the JSON report
+
+The comparison visits every position present on either side, treating absent blocks as `Air`. It counts matches, missing blocks, extra blocks, changed states and unmapped references. An unmapped reference takes precedence at its position. The first 20 differences by Studio X, Y, Z appear by default. `--limit` affects only the detail list. `omitted` gives the remaining difference count.
+
+For a single piece within a larger sample, add `--crop` to exclude Studio blocks outside the translated template bounds. Review `excluded` for the number of positions dropped. Holes within those bounds still count as air.
+
+Exit status 0 means all compared positions match under the given mapping. Status 1 means differences or unmapped states. Status 2 means invalid input. The [Studio sample](structures.md) can omit terrain and water. This comparison checks one preview and skips entities, block entity data, loot and behavior. Verify placement and interactions in the world separately.
+
+Run the synthetic CLI tests with `python3 -B scripts/structure_qa_test.py -v`.

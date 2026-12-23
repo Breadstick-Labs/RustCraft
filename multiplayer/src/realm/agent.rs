@@ -91,7 +91,7 @@ fn command(
         }
         Choose if menu::palette(actor) => {
             ensure!(
-                (1..=creative::PALETTE.len()).contains(&usize::from(index)),
+                index > 0 && creative::stack(usize::from(index - 1)).is_some(),
                 "Choose a Creative search result index"
             );
             Some(Command::CreativeSlot(index - 1))

@@ -53,17 +53,18 @@ impl Workbench {
         }
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.realm, None, "All");
-            for realm in ["Overworld", "Nether", "End"] {
+            for realm in ["Overworld", "Nether", "End", "Pieces"] {
                 ui.selectable_value(&mut self.realm, Some(realm), realm);
             }
         });
         let query = self.query.trim().to_lowercase();
-        let list: Vec<_> = catalog()
+        let list: Vec<_> = choices()
             .iter()
             .copied()
             .filter(|kind| {
-                self.realm.is_none_or(|r| kind.realm() == r)
-                    && kind.name().to_lowercase().contains(&query)
+                self.realm
+                    .map_or(matches!(kind, Choice::Start(_)), |r| kind.realm() == r)
+                    && (query.is_empty() || kind.name().to_lowercase().contains(&query))
             })
             .collect();
         if list.is_empty() {
@@ -85,23 +86,27 @@ impl Workbench {
             }
         });
         ui.separator();
-        egui::ScrollArea::vertical()
+        let mut scroll = egui::ScrollArea::vertical()
             .id_salt("structures")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (i, &kind) in list.iter().enumerate() {
-                    let response = ui.add_sized(
-                        [ui.available_width(), 31.],
-                        egui::SelectableLabel::new(index == i, kind.name()),
-                    );
-                    if response.clicked() {
-                        index = i
-                    }
-                    if i == index && self.site.kind != kind {
-                        response.scroll_to_me(None);
-                    }
+            .auto_shrink([false, false]);
+        let row = 31.;
+        if list[index] != self.site.kind || search.changed() {
+            let offset = (row + ui.spacing().item_spacing.y) * index as f32;
+            scroll = scroll.vertical_scroll_offset((offset - ui.available_height() * 0.4).max(0.));
+        }
+        scroll.show_rows(ui, row, list.len(), |ui, range| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            for i in range {
+                let name = list[i].name();
+                let response = ui.add_sized(
+                    [ui.available_width(), row],
+                    egui::SelectableLabel::new(index == i, name.as_str()),
+                );
+                if response.on_hover_text(name).clicked() {
+                    index = i;
                 }
-            });
+            }
+        });
         if list[index] != self.site.kind {
             self.site = Site::new(list[index]);
             self.notice = None;
@@ -132,7 +137,12 @@ impl Workbench {
             .frame(frame.fill(INK).inner_margin(16))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.heading(RichText::new(self.site.kind.name()).color(MINT));
+                    let name = self.site.kind.name();
+                    ui.add_sized(
+                        [(ui.available_width() - 232.).clamp(80., 480.), 25.],
+                        egui::Label::new(RichText::new(&name).heading().color(MINT)).truncate(),
+                    )
+                    .on_hover_text(name);
                     ui.colored_label(SOFT, self.site.kind.realm());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Save PNG…").clicked() {
@@ -141,7 +151,7 @@ impl Workbench {
                                 .add_filter("PNG", &["png"])
                                 .set_file_name(format!(
                                     "{}-{:?}.png",
-                                    self.site.kind.name(),
+                                    self.site.kind.name().replace('/', "-"),
                                     self.camera.angle
                                 ))
                                 .save_file()
@@ -266,10 +276,10 @@ pub(in crate::renderer::studio) fn capture(
     options: &[OsString],
     path: &Path,
 ) -> Result<()> {
-    let &kind = catalog()
+    let &kind = choices()
         .iter()
         .find(|k| k.name().eq_ignore_ascii_case(key))
-        .context("Choose a family from structures list")?;
+        .context("Choose a name from structures list or structures pieces")?;
     let angle = match options {
         [] => Angle::Global,
         [value] => {

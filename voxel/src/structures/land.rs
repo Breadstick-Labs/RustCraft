@@ -27,7 +27,7 @@ pub(super) fn build(b: &mut Brush, kind: Kind) {
 /// Starting one cell past the lower landing, climb a block every two
 /// treads, leaving clearance through any upper floor. The sign of rise
 /// selects the Z direction. Width extends toward positive X.
-fn flight(
+pub(super) fn flight(
     b: &mut Brush,
     [x, floor, start]: [i32; 3],
     width: i32,

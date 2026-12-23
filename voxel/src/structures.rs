@@ -6,6 +6,8 @@ mod features;
 mod land;
 mod plan;
 mod realms;
+mod template_land;
+mod template_realms;
 mod terrain;
 mod view;
 
@@ -43,49 +45,74 @@ macro_rules! profiles {
 }
 
 profiles! {
-    Wharf Landmarks "Millwater Wharf" "Market counter" [10,0,6] None;
-    Hall Landmarks "Millwater Hall" "Sealed coffer" [9,-1,9] None;
-    Stronghold Landmarks "Stronghold" "Portal frames" [29,0,6] None;
-    AncientCity Landmarks "Ancient City" "Echo arch" [22,-2,18] Some((24,8,20083232));
-    TrialChambers Landmarks "Trial Chambers" "Copper arena" [19,-2,12] Some((34,12,94251327));
-    MonsterRoom Landmarks "Monster Room" "Spawner" [4,0,5] None;
-    Mineshaft Landmarks "Mineshaft" "Spider gallery" [32,-1,3] None;
-    WoodlandMansion Landmarks "Woodland Mansion" "Hidden library" [20,-5,23] Some((80,20,10387319));
-    Village Landmarks "Plains Village" "Mason's workshop" [23,-4,9] Some((34,8,10387312));
-    DesertVillage Landmarks "Desert Village" "Mason's workshop" [23,-4,9] None;
-    SavannaVillage Landmarks "Savanna Village" "Mason's workshop" [23,-4,9] None;
-    TaigaVillage Landmarks "Taiga Village" "Mason's workshop" [23,-4,9] None;
-    SnowyVillage Landmarks "Snowy Village" "Mason's workshop" [23,-4,9] None;
-    AbandonedVillage Landmarks "Abandoned Village" "Webbed workshop" [23,-4,9] None;
-    PillagerOutpost Landmarks "Pillager Outpost" "Signal deck" [13,-4,20] Some((32,8,165745296));
-    DesertPyramid Landmarks "Desert Pyramid" "Buried vault" [12,-9,12] Some((32,8,14357617));
-    JunglePyramid Landmarks "Jungle Pyramid" "Mossy undercroft" [11,-6,11] Some((32,8,14357619));
-    Igloo Landmarks "Igloo" "Ice workshop" [8,-10,5] Some((32,8,14357618));
-    SwampHut Landmarks "Swamp Hut" "Brewing loft" [9,-6,10] Some((32,8,14357620));
-    TrailRuins Landmarks "Trail Ruins" "Buried kiln" [14,-11,5] Some((34,8,83469867));
-    AbandonedCamp Landmarks "Abandoned Camp" "Campfire cache" [10,-3,7] Some((37,8,91231127));
-    RuinedPortal Landmarks "Ruined Portal" "Broken frame" [6,-3,7] Some((40,15,34222645));
-    OceanMonument Landmarks "Ocean Monument" "Gold vault" [14,-6,11] Some((32,5,10387313));
-    Shipwreck Landmarks "Shipwreck" "Captain's cabin" [11,-4,10] Some((24,4,165745295));
-    WarmOceanRuins Landmarks "Warm Ocean Ruins" "Sandstone court" [9,-3,6] Some((20,8,14357621));
-    ColdOceanRuins Landmarks "Cold Ocean Ruins" "Sunken belfry" [9,-3,6] None;
-    BuriedTreasure Landmarks "Buried Treasure" "Hidden cache" [2,-4,0] Some((8,2,4102));
-    DesertWell Landmarks "Desert Well" "Spring" [3,-2,5] Some((30,6,4103));
-    Fossil Landmarks "Fossil" "Exposed spine" [8,-1,5] Some((8,3,4104));
-    Geode Landmarks "Crystal Geode" "Crystal heart" [6,-6,6] Some((8,3,4105));
-    Iceberg Landmarks "Iceberg" "Ice chimney" [10,-5,20] Some((16,4,4106));
-    NetherFortress NetherLandmarks "Nether Fortress" "Blaze cage" [44,-47,6] None;
-    BastionRemnant NetherLandmarks "Bastion Remnant" "Lava vault" [15,-8,16] Some((27,4,30084232));
-    NetherRuinedPortal NetherLandmarks "Nether Ruined Portal" "Broken frame" [6,-3,7] Some((40,15,34222645));
-    NetherFossil NetherLandmarks "Nether Fossil" "Rib cage" [8,-2,7] Some((6,2,14357921));
-    EndPlatform EndIslands "End Platform" "Arrival" [2,0,3] None;
-    EndSpike EndIslands "End Spike" "Crystal seat" [5,0,50] None;
-    EndGateway EndIslands "End Gateway" "Gateway core" [3,-2,5] None;
-    EndFountain EndIslands "End Fountain" "Dragon egg" [3,-1,4] None;
-    EndCity EndIslands "End City" "Sky dock" [21,-6,32] Some((20,11,10387313));
+    Stronghold Natural "Stronghold" "Portal frames" [29,0,6] None;
+    AncientCity Natural "Ancient City" "Echo arch" [22,-2,18] Some((24,8,20083232));
+    TrialChambers Natural "Trial Chambers" "Copper arena" [19,-2,12] Some((34,12,94251327));
+    MonsterRoom Natural "Monster Room" "Spawner" [4,0,5] None;
+    Mineshaft Natural "Mineshaft" "Spider gallery" [32,-1,3] None;
+    WoodlandMansion Natural "Woodland Mansion" "Hidden library" [20,-5,23] Some((80,20,10387319));
+    Village Natural "Plains Village" "Mason's workshop" [23,-4,9] Some((34,8,10387312));
+    DesertVillage Natural "Desert Village" "Mason's workshop" [23,-4,9] None;
+    SavannaVillage Natural "Savanna Village" "Mason's workshop" [23,-4,9] None;
+    TaigaVillage Natural "Taiga Village" "Mason's workshop" [23,-4,9] None;
+    SnowyVillage Natural "Snowy Village" "Mason's workshop" [23,-4,9] None;
+    AbandonedVillage Natural "Abandoned Village" "Webbed workshop" [23,-4,9] None;
+    PillagerOutpost Natural "Pillager Outpost" "Signal deck" [13,-4,20] Some((32,8,165745296));
+    DesertPyramid Natural "Desert Pyramid" "Buried vault" [12,-9,12] Some((32,8,14357617));
+    JunglePyramid Natural "Jungle Pyramid" "Mossy undercroft" [11,-6,11] Some((32,8,14357619));
+    Igloo Natural "Igloo" "Ice workshop" [8,-10,5] Some((32,8,14357618));
+    SwampHut Natural "Swamp Hut" "Brewing loft" [9,-6,10] Some((32,8,14357620));
+    TrailRuins Natural "Trail Ruins" "Buried kiln" [14,-11,5] Some((34,8,83469867));
+    AbandonedCamp Natural "Abandoned Camp" "Campfire cache" [10,-3,7] Some((37,8,91231127));
+    RuinedPortal Natural "Ruined Portal" "Broken frame" [6,-3,7] Some((40,15,34222645));
+    OceanMonument Natural "Ocean Monument" "Gold vault" [14,-6,11] Some((32,5,10387313));
+    Shipwreck Natural "Shipwreck" "Captain's cabin" [11,-4,10] Some((24,4,165745295));
+    WarmOceanRuins Natural "Warm Ocean Ruins" "Sandstone court" [9,-3,6] Some((20,8,14357621));
+    ColdOceanRuins Natural "Cold Ocean Ruins" "Sunken belfry" [9,-3,6] None;
+    BuriedTreasure Natural "Buried Treasure" "Hidden cache" [2,-4,0] Some((8,2,4102));
+    DesertWell Natural "Desert Well" "Spring" [3,-2,5] Some((30,6,4103));
+    Fossil Natural "Fossil" "Exposed spine" [8,-1,5] Some((8,3,4104));
+    Geode Natural "Crystal Geode" "Crystal heart" [6,-6,6] Some((8,3,4105));
+    Iceberg Natural "Iceberg" "Ice chimney" [10,-5,20] Some((16,4,4106));
+    NetherFortress NaturalNether "Nether Fortress" "Blaze cage" [44,-47,6] None;
+    BastionRemnant NaturalNether "Bastion Remnant" "Lava vault" [15,-8,16] Some((27,4,30084232));
+    NetherRuinedPortal NaturalNether "Nether Ruined Portal" "Broken frame" [6,-3,7] Some((40,15,34222645));
+    NetherFossil NaturalNether "Nether Fossil" "Rib cage" [8,-2,7] Some((6,2,14357921));
+    EndPlatform NaturalEnd "End Platform" "Arrival" [2,0,3] None;
+    EndSpike NaturalEnd "End Spike" "Crystal seat" [5,0,50] None;
+    EndGateway NaturalEnd "End Gateway" "Gateway core" [3,-2,5] None;
+    EndFountain NaturalEnd "End Fountain" "Dragon egg" [3,-1,4] None;
+    EndCity NaturalEnd "End City" "Sky dock" [21,-6,32] Some((20,11,10387313));
 }
 
 impl Kind {
+    // Layouts on disk include the *reservation* as well as the drawn cells.
+    // An expanded template must never displace an old neighboring candidate.
+    fn profile_for(self, g: Generator) -> Profile {
+        use Kind::*;
+        let mut p = self.profile();
+        if matches!(
+            g,
+            Generator::Natural | Generator::NaturalNether | Generator::NaturalEnd
+        ) {
+            let bounds = match self {
+                AncientCity => [22, -2, 30],
+                BastionRemnant => [17, -8, 16],
+                TrialChambers => [19, -2, 23],
+                k if k.village() => [23, -4, 17],
+                PillagerOutpost => [15, -4, 22],
+                Igloo => [8, -33, 5],
+                AbandonedCamp => [15, -3, 13],
+                RuinedPortal | NetherRuinedPortal => [11, -4, 13],
+                Shipwreck => [14, -4, 16],
+                WarmOceanRuins | ColdOceanRuins => [9, -3, 15],
+                _ => return p,
+            };
+            [p.radius, p.bottom, p.top] = bounds;
+        }
+        p
+    }
+
     pub fn name(self) -> &'static str {
         self.profile().name
     }
@@ -97,8 +124,8 @@ impl Kind {
     }
     pub fn realm(self) -> &'static str {
         match self.generator() {
-            Generator::NetherLandmarks => "Nether",
-            Generator::EndIslands => "End",
+            Generator::NaturalNether => "Nether",
+            Generator::NaturalEnd => "End",
             _ => "Overworld",
         }
     }
@@ -126,13 +153,10 @@ pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     for site in sites {
         use Kind::*;
         // Already emitted by the protected legacy passes.
-        if matches!(
-            site.kind,
-            Wharf | Hall | NetherFortress | EndSpike | EndPlatform
-        ) {
+        if matches!(site.kind, NetherFortress | EndSpike | EndPlatform) {
             continue;
         }
-        terrain::prepare(seed, site, pos, col);
+        terrain::prepare(g, seed, site, pos, col);
         brush::draw(seed, site, pos, col);
     }
     col.prune_generated_nests();

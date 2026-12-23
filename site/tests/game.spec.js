@@ -1426,7 +1426,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
       // Let the 20 Hz host advance beyond tick 100 even on a slow renderer.
       await page.waitForTimeout(4100)
       await expectRenderedWorld(page)
-      await page.screenshot({ path: test.info().outputPath('tideglass.png') })
+      await page.screenshot({ path: test.info().outputPath('wire-output.png') })
       writeFileSync(join(workshop, 'frames.json'), JSON.stringify(packets), { flag: 'wx' })
     }
     host.stdin.write('list\n')

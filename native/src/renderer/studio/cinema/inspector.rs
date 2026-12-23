@@ -19,7 +19,7 @@ impl Catalog {
 
     pub fn search(&self, filter: &str, query: &str) -> Result<String> {
         if filter == "Structures" {
-            return Ok(structures::listing().to_string());
+            return Ok(structures::listing(query == "pieces").to_string());
         }
         if filter == "Actors" {
             return Ok(actors::listing().to_string());
@@ -46,7 +46,11 @@ impl Catalog {
 
     fn resolve(&self, states: bool, index: usize) -> Result<(Option<&Entry>, Option<Block>)> {
         if states {
-            let s = self.states.get(index).context("Unknown block state")?;
+            let s = self
+                .states
+                .get(index)
+                .filter(|s| !s.block.is_legacy_millwater())
+                .context("Unknown block state")?;
             Ok((s.item.map(|i| &self.items[i]), Some(s.block)))
         } else {
             Ok((Some(self.items.get(index).context("Unknown item")?), None))

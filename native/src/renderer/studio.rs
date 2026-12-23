@@ -37,7 +37,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | structures [list] | preview structure:NAME FILE.png [global|outside|inside|special] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [coat NAME] [marking NAME] [saddle] [armor MATERIAL] [tint RRGGBB] [size NAME] [puff STAGE] [preset NAME | pattern NAME [base 0-15] [accent 0-15]] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | structures [list | pieces | substitutions | data INDEX FILE.json | piece NAME PALETTE FILE.json] | preview structure:NAME FILE.png [global|outside|inside|special] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [coat NAME] [marking NAME] [saddle] [armor MATERIAL] [tint RRGGBB] [size NAME] [puff STAGE] [preset NAME | pattern NAME [base 0-15] [accent 0-15]] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -72,8 +72,35 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 .map_err(|e| format!("{e:#}"))?;
         }
         [mode, cmd] if mode == "actors" && cmd == "list" => println!("{}", actors::listing()),
-        [mode, cmd] if mode == "structures" && cmd == "list" => {
-            println!("{}", structures::listing());
+        [mode, cmd, index, path] if mode == "structures" && cmd == "data" => {
+            let index = index
+                .to_str()
+                .ok_or("Expected a structure index")?
+                .parse()?;
+            let sample = structures::data(index)?;
+            std::io::Write::write_all(
+                &mut std::fs::File::create_new(path)?,
+                &serde_json::to_vec(&sample)?,
+            )?;
+        }
+        [mode, cmd] if mode == "structures" && cmd == "substitutions" => {
+            println!(
+                "{}",
+                serde_json::to_string(&rustcraft_voxel::templates::substitutions())?
+            );
+        }
+        [mode, cmd, name, variant, path] if mode == "structures" && cmd == "piece" => {
+            let sample = structures::piece_data(
+                name.to_str().ok_or(USAGE)?,
+                variant.to_str().ok_or(USAGE)?.parse()?,
+            )?;
+            std::io::Write::write_all(
+                &mut std::fs::File::create_new(path)?,
+                &serde_json::to_vec(&sample)?,
+            )?;
+        }
+        [mode, cmd] if mode == "structures" && (cmd == "list" || cmd == "pieces") => {
+            println!("{}", structures::listing(cmd == "pieces"));
         }
         args if args.is_empty()
             || matches!(args,[mode] if mode=="actors" || mode=="structures")

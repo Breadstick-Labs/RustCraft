@@ -159,7 +159,7 @@ fn a_second_chamber_needs_its_own_delay_after_the_last_supply_is_cut() {
                 around(&mut w, at);
             }
             device(&mut life, &mut w, PART, StoneButton);
-            device(&mut life, &mut w, [16, 116, 0], Tideglass);
+            device(&mut life, &mut w, [16, 116, 0], NoteBlock);
             assert!(life.machines.interact(&mut w, PART, 0));
             assert!(life.change(&mut w, old, Water));
             for _ in 0..3 {
@@ -185,7 +185,7 @@ fn a_second_chamber_needs_its_own_delay_after_the_last_supply_is_cut() {
                     restore(&mut w, &mut life);
                 }
                 assert_eq!(life.machines.signal(PART) == 0, wet);
-                assert_eq!(w.get(16, 116, 0).emission() == 0, wet);
+                assert_eq!(life.machines.signal([16, 116, 0]) == 0, wet);
                 assert_eq!(pickups(&life).len(), usize::from(wet));
             }
             let expected = match mode {
@@ -342,7 +342,7 @@ fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
                 around(&mut w, PART);
                 around(&mut w, inlet);
                 device(&mut life, &mut w, PART, b);
-                device(&mut life, &mut w, SWITCH, Tideglass);
+                device(&mut life, &mut w, SWITCH, NoteBlock);
                 assert!(life.change(&mut w, inlet, source));
                 for _ in 0..delay - 2 {
                     step(&mut w, &mut life);
@@ -365,7 +365,8 @@ fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
                     power,
                     "{b:?} {source:?} {inlet:?}"
                 );
-                assert_eq!(life.machines.signal(SWITCH), power);
+                assert_eq!(life.machines.adjacent(&mut w, SWITCH), power);
+                assert_eq!(life.machines.signal(SWITCH), 15);
                 restore(&mut w, &mut life);
                 step(&mut w, &mut life);
                 if button {
@@ -376,6 +377,7 @@ fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
                         "{b:?} {source:?} {inlet:?}"
                     );
                     assert_eq!(life.machines.signal(PART), 0);
+                    assert_eq!(life.machines.adjacent(&mut w, SWITCH), 0);
                     assert_eq!(life.machines.signal(SWITCH), 0);
                     assert_eq!(pickups(&life), [crate::placement::pick(b).unwrap()]);
                 } else {

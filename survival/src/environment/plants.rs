@@ -706,8 +706,12 @@ mod tests {
 
     #[test]
     fn irrigation_reaches_four_cells_on_both_axes_at_soil_height_or_one_above() {
-        let mut w = World::new(64);
         let soil = [15, 110, -1];
+        // Keep the seam coordinates and select a climate with liquid rain.
+        let mut w = (0..64)
+            .map(World::new)
+            .find(|w| Weather::Rain.local(w, soil[0], soil[2]) == Some(Precipitation::Rain))
+            .expect("rainy biome");
         w.set(15, 110, -1, Block::Farmland);
         w.set(16, 110, 0, Block::Stone);
         for (x, y, z, wet) in [

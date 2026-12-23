@@ -10,7 +10,7 @@ use rustcraft_survival::life::Body;
 use rustcraft_voxel::Block;
 
 const NEAR: [f32; 3] = [0.5, 110., 0.5];
-const LAMP: [i32; 3] = [1, 110, 4];
+const OUTPUT: [i32; 3] = [1, 110, 4];
 const SOURCE: [i32; 3] = [-2, 110, 1];
 
 fn workshop() -> Layer {
@@ -37,7 +37,7 @@ fn workshop() -> Layer {
         (-2, Block::StoneButton),
         (-1, Block::RedstoneWire),
         (0, Block::Repeater),
-        (1, Block::Tideglass),
+        (1, Block::RedstoneWire),
     ] {
         world.set(x, 110, 4, b);
         life.machines
@@ -96,7 +96,7 @@ fn workshop() -> Layer {
 
 #[derive(Debug, PartialEq)]
 struct Observation {
-    lamp: Block,
+    output: Block,
     cake: Block,
     water: Vec<Block>,
     stack: Vec<Block>,
@@ -109,7 +109,7 @@ struct Observation {
 
 fn observe(w: &mut World, entities: &[rustcraft_survival::life::Entity]) -> Observation {
     Observation {
-        lamp: w.get(LAMP[0], LAMP[1], LAMP[2]),
+        output: w.get(OUTPUT[0], OUTPUT[1], OUTPUT[2]),
         cake: w.get(0, 110, 3),
         water: (-2..=5).map(|x| w.get(x, 110, 1)).collect(),
         stack: (110..=123).map(|y| w.get(0, y, 6)).collect(),
@@ -139,7 +139,7 @@ fn tick(layer: &mut Layer) -> Observation {
     observe(&mut layer.world, &layer.life.visible(NEAR))
 }
 
-fn replay_gauge(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
+fn replay_wire(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
     let viewer = frame.player;
     // The returning player's status survived a backup, restore and the
     // wire format. This player is online for less than 30 seconds here.
@@ -151,7 +151,7 @@ fn replay_gauge(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observatio
     );
     let time = replay(w, frame, expected);
     let target = viewer.target(w).expect("returning player has a target");
-    assert_eq!(target.cell.to_array(), LAMP, "gauge at tick {time}");
+    assert_eq!(target.cell.to_array(), OUTPUT, "wire at tick {time}");
     time
 }
 
@@ -193,10 +193,10 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
         }
         expected.insert(time, view);
     }
-    assert_eq!(expected[&23].lamp, Block::Tideglass15);
+    assert_eq!(expected[&23].output, Block::LitWire);
     assert!(expected[&26].falling > 0);
     let end = &expected[&140];
-    assert_eq!(end.lamp, Block::Tideglass);
+    assert_eq!(end.output, Block::RedstoneWire);
     assert_eq!(end.cake.cake_slices(), Some(3));
     assert_eq!(end.water[0], Block::Stone);
     assert!(end.water[1..].iter().all(|&b| b == Block::Air));
@@ -243,11 +243,11 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             layer.world.unload(ChunkPos { x: 0, z: 0 });
             assert_eq!(tick(&mut layer), expected[&time]);
         }
-        // Aim at the center of the gauge, within reach from the test platform.
+        // Aim at the center of the wire, within reach from the test platform.
         let mut observer = Player::in_world(&layer.world);
         observer.relocate([-2.5, 110., 6.5]);
         observer.yaw = 4_f32.atan2(2.);
-        observer.pitch = (-1.12_f32).atan2(20_f32.sqrt());
+        observer.pitch = (-1.59_f32).atan2(20_f32.sqrt());
         realm
             .offline
             .insert(key.verifying_key().to_bytes(), observer);
@@ -308,9 +308,9 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             ),
             native.exchange(Input::default())
         )?;
-        let first = replay_gauge(&mut web_map, a, &expected);
+        let first = replay_wire(&mut web_map, a, &expected);
         let second = replay(&mut native_map, b, &expected);
-        saw_lit |= web_map.get(1, 110, 4) == Block::Tideglass15;
+        saw_lit |= web_map.get(1, 110, 4) == Block::LitWire;
         if first.min(second) >= 100 {
             break;
         }
@@ -354,9 +354,9 @@ fn check_browser(
     let mut saw_motion = false;
     for bytes in &messages {
         let frame: Frame = postcard::from_bytes(bytes)?;
-        let time = replay_gauge(&mut map, frame, expected);
+        let time = replay_wire(&mut map, frame, expected);
         let view = &expected[&time.min(140)];
-        saw_motion |= view.lamp == Block::Tideglass15 && view.falling > 0;
+        saw_motion |= view.output == Block::LitWire && view.falling > 0;
         ticks.push(time);
     }
     println!("Chromium observed ticks {ticks:?}");

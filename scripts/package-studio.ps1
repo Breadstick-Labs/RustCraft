@@ -63,9 +63,9 @@ try {
         'docs/browser-studio.md' = @('delivery.md')
         'docs/studio-video.md' = @('../native/src/renderer/studio/cinema/circuits.rs',
             '../native/src/renderer/studio/cinema/circuits/tests.rs')
-        'docs/villagers.md' = @('millwater.md')
+        'docs/item-studio.md' = @('structures.md', 'structure-qa.md')
         'docs/horse-care.md' = @('server.md')
-        'docs/farming.md' = @('millwater.md', 'server.md', '../README.md')
+        'docs/farming.md' = @('server.md', '../README.md')
     }
     foreach ($guide in $guides) {
         if (!$online.ContainsKey($guide)) { continue }
@@ -95,6 +95,8 @@ $launch from the extracted folder. Studio runs on its own.
 5. Choose Actors to inspect the cast. Press 5 for the Iso view. Switch
    between Classic and Storybook in Look. Use Terrain to save the selected
    atlas or preview your own textures.
+6. Open Structures to orbit a site, cut through a roof or inspect a feature.
+   Select Pieces and search for end_city/ship to see a single template.
 
 Use the arrow beside Export for MP4 or numbered PNGs. PNG export works
 with Studio alone. For movies, install FFmpeg separately with libvpx-vp9

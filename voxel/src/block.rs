@@ -1991,6 +1991,15 @@ impl Block {
         }
     }
 
+    /// Keep the original forms addressable by saves and protocol IDs only.
+    pub const fn is_legacy_millwater(self) -> bool {
+        Self::is_legacy_item(self.launch_id())
+    }
+
+    pub const fn is_legacy_item(id: u16) -> bool {
+        matches!(id, 123..=127)
+    }
+
     pub const fn tideglass(level: u8) -> Self {
         assert!(level <= 15);
         Self::ALL[Self::Tideglass as usize + level as usize]

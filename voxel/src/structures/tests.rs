@@ -3,6 +3,7 @@ use crate::World;
 
 #[test]
 fn studio_matches_real_starts_in_every_touched_chunk() {
+    assert_eq!(catalog().len(), 38);
     let mut total = 0;
     for &k in catalog() {
         let view = preview(k);
@@ -39,7 +40,9 @@ fn studio_matches_real_starts_in_every_touched_chunk() {
                 );
             }
             assert_eq!(world.get(u, v, w), mat, "{k:?} at {cell:?}");
-            if mat == Block::Chest {
+            if mat.launch_id() == Block::EnderChest.launch_id() {
+                assert_eq!(world.chest_source(cell), None);
+            } else if mat.is_chest() {
                 chests += 1;
                 let expected = match k {
                     Kind::Mineshaft => ChestSource::Mine,
@@ -88,6 +91,8 @@ fn versions_preserve_destinations_and_wilderness() {
         Generator::Landmarks,
         Generator::NetherLandmarks,
         Generator::EndIslands,
+        Generator::NaturalNether,
+        Generator::NaturalEnd,
     ] {
         assert_eq!(Some(g), Generator::from_version(g as u16));
     }
@@ -96,8 +101,10 @@ fn versions_preserve_destinations_and_wilderness() {
         assert_eq!(g.nether(), Generator::NetherQuarry);
         assert!(sites_in(g, 42, ChunkPos::at(26, -2)).is_empty());
     }
-    assert_eq!(Generator::CURRENT.end(), Generator::EndIslands);
-    assert_eq!(Generator::CURRENT.nether(), Generator::NetherLandmarks);
+    assert_eq!(Generator::Landmarks.end(), Generator::EndIslands);
+    assert_eq!(Generator::CURRENT.end(), Generator::NaturalEnd);
+    assert_eq!(Generator::Landmarks.nether(), Generator::NetherLandmarks);
+    assert_eq!(Generator::CURRENT.nether(), Generator::NaturalNether);
     for x in [i32::MIN, i32::MAX] {
         assert!(sites_in(Generator::CURRENT, 42, ChunkPos::at(x, 0)).is_empty());
     }
@@ -156,17 +163,27 @@ fn village_doors_turn_and_open_as_pairs() {
                 continue;
             }
             let [x, y, z] = std::array::from_fn(|i| view.origin[i] + offset[i]);
-            assert_eq!(w.get(x, y + 1, z), block.door_state(true, false));
+            // Some templates leave the door ajar. Both halves must
+            // start in the authored state and toggle together.
+            let open = block.is_open_door();
+            assert_eq!(w.get(x, y + 1, z), block.door_state(true, open));
             assert!(machines.interact(&mut w, [x, y + 1, z], 1));
-            assert_eq!(w.get(x, y, z), block.door_state(false, true));
-            assert_eq!(w.get(x, y + 1, z), block.door_state(true, true));
+            assert_eq!(w.get(x, y, z), block.door_state(false, !open));
+            assert_eq!(w.get(x, y + 1, z), block.door_state(true, !open));
             doors += 1;
         }
         if kind == Kind::AbandonedVillage {
             assert_eq!(doors, 0);
             assert!(view.blocks.iter().all(|(_, b)| *b != Block::Gravel));
         } else {
-            assert!((4..=6).contains(&doors), "{kind:?}");
+            let expected = match kind {
+                Kind::Village => 7,
+                Kind::DesertVillage => 6,
+                Kind::SavannaVillage => 5,
+                Kind::SnowyVillage | Kind::TaigaVillage => 4,
+                _ => unreachable!(),
+            };
+            assert_eq!(doors, expected, "{kind:?}");
         }
     }
 }
@@ -189,6 +206,7 @@ fn landmarks_keep_their_own_water_and_supports() {
     assert_eq!(w.get(x + 7, y, z + 7), Block::SoulSand);
     for turn in 0..4 {
         let site = Site {
+            generator: crate::Generator::Landmarks,
             kind: Kind::Fossil,
             origin: [8, 18, 8],
             variant: turn,

@@ -289,6 +289,11 @@ fn lookup_reaches_every_state_through_one_stack() {
     for &block in &Block::ALL[1..] {
         let query = format!("#{}", block.state_id());
         let mut matches = entries.iter().filter(|entry| entry.matches(&query));
+        if block.is_legacy_millwater() {
+            assert!(matches.next().is_none());
+            assert!(catalog::state_query(&query).is_none());
+            continue;
+        }
         let found = matches.next().unwrap();
         if block.is_inscription_addition()
             && let Some(sign) = block.sign()

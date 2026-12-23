@@ -13,10 +13,138 @@ mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use desktop::{Workbench, capture};
 
-pub(super) fn listing() -> serde_json::Value {
-    catalog()
+/// Export final visible occupancy in the same coordinate system as the
+/// inspector. Event builders can overwrite a position as the plan develops.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn data(index: usize) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let &kind = catalog().get(index).context("Unknown structure index")?;
+    let sample = preview(kind);
+    let occupied: std::collections::BTreeMap<_, _> = sample.blocks.into_iter().collect();
+    let blocks: Vec<_> = occupied
+        .into_iter()
+        .filter(|(_, b)| *b != Block::Air)
+        .map(|(pos, b)| json!({"pos": pos, "state": format!("{b:?}")}))
+        .collect();
+    Ok(json!({
+        "name": kind.name(), "seed": sample.seed, "origin": sample.origin,
+        "realm": kind.realm(), "blocks": blocks,
+    }))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Choice {
+    Start(Kind),
+    Piece(&'static str, usize),
+}
+
+impl From<Kind> for Choice {
+    fn from(value: Kind) -> Self {
+        Self::Start(value)
+    }
+}
+
+fn choices() -> &'static [Choice] {
+    static ROWS: std::sync::LazyLock<Vec<Choice>> = std::sync::LazyLock::new(|| {
+        let mut rows = catalog()
+            .iter()
+            .copied()
+            .map(Choice::Start)
+            .collect::<Vec<_>>();
+        for piece in rustcraft_voxel::templates::catalog() {
+            for variant in 0..piece.variants() {
+                if piece.visible(variant) {
+                    rows.push(Choice::Piece(piece.name(), variant));
+                }
+            }
+        }
+        rows
+    });
+    &ROWS
+}
+
+impl Choice {
+    fn name(self) -> String {
+        match self {
+            Self::Start(k) => k.name().into(),
+            Self::Piece(name, 0) => name.into(),
+            Self::Piece(name, i) => format!("{name} [palette {i}]"),
+        }
+    }
+
+    fn realm(self) -> &'static str {
+        match self {
+            Self::Start(k) => k.realm(),
+            Self::Piece(..) => "Pieces",
+        }
+    }
+
+    fn special(self) -> &'static str {
+        match self {
+            Self::Start(k) => k.special(),
+            Self::Piece(..) => "Template detail",
+        }
+    }
+
+    fn sample(self) -> Sample {
+        let (name, variant) = match self {
+            Self::Start(kind) => return preview(kind),
+            Self::Piece(name, i) => (name, i),
+        };
+        let piece = rustcraft_voxel::templates::get(name).unwrap();
+        let [w, h, d] = piece.size();
+        let mut blocks = Vec::new();
+        piece.visit(variant as u64, 0, |[x, y, z], b| {
+            if b != Block::Air {
+                blocks.push(([x - w / 2, y, z - d / 2], b));
+            }
+        });
+        let distance = |[x, y, z]: [i32; 3]| x.abs() + (y - h / 2).abs() + z.abs();
+        let interior = blocks.iter().min_by_key(|(p, _)| distance(*p)).unwrap().0;
+        let focus = blocks
+            .iter()
+            .min_by_key(|(p, b)| {
+                let priority = match b {
+                    Block::Chest | Block::Spawner => 0,
+                    Block::GoldBlock | Block::Bookshelf | Block::CraftingTable => 1,
+                    _ => 2,
+                };
+                (priority, distance(*p))
+            })
+            .unwrap()
+            .0;
+        Sample {
+            seed: 0,
+            origin: [0, 1, 0],
+            radius: w.max(d),
+            blocks,
+            focus,
+            interior,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn piece_data(name: &str, variant: usize) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let piece = rustcraft_voxel::templates::get(name).context("Unknown template")?;
+    anyhow::ensure!(variant < piece.variants(), "Unknown palette");
+    let mut blocks = Vec::new();
+    piece.source(variant as u64, |pos, state, marker| {
+        let mut cell = json!({"pos":pos,"state":state});
+        if !marker.is_empty() {
+            cell["marker"] = json!(marker);
+        }
+        blocks.push(cell);
+    });
+    Ok(json!({"name":name,"palette":variant,"size":piece.size(),"blocks":blocks}))
+}
+
+pub(super) fn listing(pieces: bool) -> serde_json::Value {
+    choices()
         .iter()
         .enumerate()
+        .filter(|(_, kind)| matches!(kind, Choice::Piece(..)) == pieces)
         .map(|(index, kind)| {
             serde_json::json!({
                 "index": index,
@@ -243,23 +371,31 @@ impl Model {
 }
 
 pub(super) struct Site {
-    kind: Kind,
+    kind: Choice,
     sample: Sample,
+    substitutions: usize,
     model: Option<Model>,
 }
 
 impl Site {
-    pub fn new(kind: Kind) -> Self {
+    fn new(kind: impl Into<Choice>) -> Self {
+        let kind = kind.into();
         Self {
             kind,
-            sample: preview(kind),
+            sample: kind.sample(),
+            substitutions: match kind {
+                Choice::Piece(name, i) => rustcraft_voxel::templates::get(name)
+                    .unwrap()
+                    .substituted_cells(i),
+                Choice::Start(_) => 0,
+            },
             model: None,
         }
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn select(slot: &mut Option<Self>, index: usize) -> Result<&mut Self> {
-        let &kind = catalog().get(index).context("Unknown structure")?;
+        let &kind = choices().get(index).context("Unknown structure")?;
         if slot.as_ref().is_none_or(|s| s.kind != kind) {
             *slot = Some(Self::new(kind));
         }
@@ -268,6 +404,15 @@ impl Site {
 
     pub fn description(&self) -> String {
         let s = &self.sample;
+        if let Choice::Piece(name, i) = self.kind {
+            let p = rustcraft_voxel::templates::get(name).unwrap();
+            let [w, h, d] = p.size();
+            return format!(
+                "{w} × {h} × {d}  ·  Palette {i}  ·  {} visible blocks  ·  {} material substitutions",
+                s.blocks.len(),
+                self.substitutions
+            );
+        }
         let [x, y, z] = s.origin;
         format!(
             "Seed {}  ·  XYZ {x}, {y}, {z}  ·  {} blocks  ·  {}",

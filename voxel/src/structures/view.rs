@@ -14,11 +14,15 @@ pub struct Preview {
 }
 
 pub fn preview(kind: Kind) -> Preview {
+    isolated(plan::example(kind))
+}
+
+pub(super) fn isolated(site: super::Site) -> Preview {
+    let kind = site.kind;
     // Show constructed water features while keeping flooded rooms readable.
     let show_water = kind.village() || matches!(kind, DesertWell | AncientCity);
-    let site = plan::example(kind);
     let [a, y, c] = site.origin;
-    let p = kind.profile();
+    let p = site.profile();
     let r = p.radius;
     let mut result = Preview {
         seed: SEED,
@@ -38,10 +42,8 @@ pub fn preview(kind: Kind) -> Preview {
     for cz in (c - r).div_euclid(16)..=(c + r).div_euclid(16) {
         for cx in (a - r).div_euclid(16)..=(a + r).div_euclid(16) {
             let pos = ChunkPos { x: cx, z: cz };
-            let col = if matches!(kind, Wharf | Hall | EndPlatform | EndSpike) {
+            let col = if matches!(kind, EndPlatform | EndSpike) {
                 result.focus = match kind {
-                    Wharf => [0, 1, 0],
-                    Hall => [2, 1, 0],
                     EndSpike => [0, crate::realms::pillars(SEED)[0][1] - y, 0],
                     _ => [0; 3],
                 };
@@ -57,10 +59,7 @@ pub fn preview(kind: Kind) -> Preview {
                     let wz = cz * 16 + z as i32;
                     let dx = wx - a;
                     let dz = wz - c;
-                    if dx.abs().max(dz.abs()) > r
-                        || kind == Wharf && (!(21..=32).contains(&wx) || !(-8..=5).contains(&wz))
-                        || kind == Hall && (!(65..=78).contains(&wx) || wz.abs() > 6)
-                    {
+                    if dx.abs().max(dz.abs()) > r {
                         continue;
                     }
                     for dy in p.bottom..=p.top {

@@ -39,7 +39,7 @@ One switch sends a pulse through 16 banks of 18 upward-facing sticky pistons. A 
 
 - Place the drive at `(-26,0,0)`, pointing into an eastward repeater at `(-25,0,0)`. The lock lever at `(-25,0,-2)` feeds a southward repeater at `(-25,0,-1)`. Both repeaters use setting 1. Put dust at `(-24,0,0)`.
 - Number the banks from 0 through 15. For each bank set `x = 3 × bank − 22`. Place an eastward repeater at `(x−1,0,0)` on setting 1 in the first bank and setting 2 thereafter. Run dust from `(x,0,−9)` through `(x,0,9)`. The tap at `(x+1,0,0)` continues the signal to the next bank.
-- At each nonzero Z along the line, put Tideglass one block west and a sticky piston one block east. Put a movable cap on each piston. The first bank takes four game ticks to lift or return. Each further bank adds four. Meter strength falls from 14 beside the center to 6 at the ends.
+- At each nonzero Z along the line, put a sticky piston one block east of the dust. Put a movable cap on each piston. The first bank takes four game ticks to lift or return. Each further bank adds four. Wire strength falls from 14 beside the center to 6 at the ends.
 
 | Input | First bank | Last bank |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ One switch sends a pulse through 16 banks of 18 upward-facing sticky pistons. A 
 
 ### Lantern Loom
 
-Eight parallel lanes carry one byte at a time. Each row of lights is a bit, with bit 0 at the north edge. At `z = 3 × bit − 10`, set a lever at `(-24,0,z)`. For each of 16 columns use `x = 3 × column − 22`. Place an eastward repeater on setting 4 at `(x−1,0,z)` and dust at X positions `x` and `x+1` on the same row. Each piece of dust rests on Tideglass and has a Tideglass block directly north and south. The two strips light at strengths 15 and 14.
+Eight parallel lanes carry one byte at a time. Each row of lights is a bit, with bit 0 at the north edge. At `z = 3 × bit − 10`, set a lever at `(-24,0,z)`. For each of 16 columns use `x = 3 × column − 22`. Place an eastward repeater on setting 4 at `(x−1,0,z)` and dust at X positions `x` and `x+1` on the same row. The two dust taps reach strengths 15 and 14. On each side of each tap, place a repeater on setting 1. Face the north repeater north and the south repeater south so each reads the dust. These four repeaters light two ticks after the tap.
 
 Start at zero. Beginning at tick 8, flip only the levers whose bits changed, every eight game ticks. These hexadecimal values form a hollow diamond followed by a solid one.
 
@@ -57,11 +57,11 @@ Start at zero. Beginning at tick 8, flip only the levers whose bits changed, eve
 18 24 42 81 42 24 18 00  18 3C 7E FF 7E 3C 18 00
 ```
 
-Column 0 repeats the input eight game ticks later. Column 15 trails the input by 128 ticks. The first lit pair arrives at tick 16 in column 0 and at 136 in column 15. Returning the inputs to zero at tick 128 clears the last column at 256.
+Column 0 repeats the input eight game ticks later. Column 15 trails the input by 128 ticks. The first two bits reach the dust at tick 16 in column 0 and at 136 in column 15. The display repeaters light at ticks 18 and 138. Returning the inputs to zero at tick 128 clears the last dust at 256 and the display at 258.
 
 ### Check every output
 
-The [stage plans](../native/src/renderer/studio/cinema/circuits.rs) place the components. The [timing tests](../native/src/renderer/studio/cinema/circuits/tests.rs) compare their actual states against delayed input histories on every frame. A separate test fills all 288 pistons and all 768 display lamps, then drains each circuit three times. To see the output masks, run
+The [stage plans](../native/src/renderer/studio/cinema/circuits.rs) place the components. The [timing tests](../native/src/renderer/studio/cinema/circuits/tests.rs) compare their actual states against delayed input histories on every frame. A separate test fills all 288 pistons and all 512 display repeaters, then drains each circuit three times. To see the output masks, run
 
 ```sh
 cargo test --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-native -- renderer::studio::cinema::circuits:: --nocapture --test-threads=1

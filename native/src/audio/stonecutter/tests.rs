@@ -88,12 +88,15 @@ fn only_an_accepted_result_sounds_once_for_each_click_or_batch() {
 #[test]
 fn a_real_mason_gets_a_work_cue_only_at_the_saw_during_a_shift() {
     let mut world = World::new(3905553);
-    assert_eq!(world.get(1235, 71, 877), Block::Stonecutter);
+    assert_eq!(
+        world.get(1235, 71, 877).launch_id(),
+        Block::Stonecutter.launch_id()
+    );
     let (mut audio, rx) = listener();
     let mut life = Life::default();
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
-    let feet = [1234.5, 71., 879.5];
+    let feet = [1234.5, 71., 878.5];
     life.set_world_time(2500);
     life.entity([1234.5, 71., 877.5], Body::Creature(Creature::Villager), 20);
     let newcomer = life.entities.clone();

@@ -9,7 +9,10 @@ pub(super) const GATES: [[i32; 3]; 2] = [[60, 67, 0], [1152, 64, 0]];
 /// A return step lands off the trigger. A player can disable either endpoint
 /// by breaking its light or blocking the destination.
 pub fn gateway_destination(world: &mut World, feet: [f32; 3]) -> Option<[f32; 3]> {
-    if world.generator() != Generator::EndIslands {
+    if !matches!(
+        world.generator(),
+        Generator::EndIslands | Generator::NaturalEnd
+    ) {
         return None;
     }
     let [x, y, z] = feet.map(|v| v.floor() as i32);
@@ -56,7 +59,7 @@ pub(super) fn islands(seed: u64, pos: ChunkPos, col: &mut Column) {
 
 // Grade before clipping a plan into the column. Underground rooms carve
 // their own space so a deep start can never clear the hillside overhead.
-pub(super) fn prepare(seed: u64, s: Site, pos: ChunkPos, col: &mut Column) {
+pub(super) fn prepare(generator: Generator, seed: u64, s: Site, pos: ChunkPos, col: &mut Column) {
     use Block::*;
     let [a, y, c] = s.origin;
     let k = s.kind;
@@ -94,15 +97,15 @@ pub(super) fn prepare(seed: u64, s: Site, pos: ChunkPos, col: &mut Column) {
             };
             if k.generator().is_end() {
                 paint(y - 4 - (r - d).min(14), y, EndStone);
-                paint(y + 1, y + k.profile().top, Air);
+                paint(y + 1, y + s.profile().top, Air);
             } else if k.generator().is_nether() {
                 paint((y - 9).max(1), y, Netherrack);
                 if k == NetherFossil {
                     paint(y, y, SoulSand);
                 }
-                paint(y + 1, y + k.profile().top, Air);
+                paint(y + 1, y + s.profile().top, Air);
             } else {
-                let base = Generator::Landmarks.base_surface(seed, wx.into(), wz.into());
+                let base = generator.base_surface(seed, wx.into(), wz.into());
                 if ocean {
                     paint(
                         base.height.min(y) - 2,

@@ -93,7 +93,7 @@ export function catalog(root, request, save) {
   let yaw = 0, pitch = 0
   let iconPage, iconData, paintedPage
   let motion, lid
-  options(filter, isSite ? { All: 'All realms', Overworld: 'Overworld', Nether: 'Nether', End: 'End' }
+  options(filter, isSite ? { All: 'All realms', Overworld: 'Overworld', Nether: 'Nether', End: 'End', Pieces: 'Pieces' }
     : isActor ? actors : items)
   options(view, isSite ? { 0: 'Global', 1: 'Outside', 2: 'Inside', 3: 'Special' }
     : isActor ? { '': 'Angle', front: 'Front', side: 'Side', back: 'Back', iso: 'Iso' }
@@ -103,7 +103,7 @@ export function catalog(root, request, save) {
   if (isSite) {
     model.setAttribute('aria-label', 'Structure preview')
     frame.setAttribute('aria-label', 'Orbit frame')
-    root.querySelector('.note').textContent = 'Global frames the whole structure. Outside shows the facade. Inside and Special cut through the roof to reveal the interior and a landmark. Drag to orbit or use Play for a full turn.'
+    root.querySelector('.note').textContent = 'Global frames the whole structure. Outside shows the facade. Inside and Special cut through the roof to reveal the interior and a landmark. Choose Pieces to inspect an individual template. Drag to orbit or use Play for a full turn.'
     const angles = document.createElement('div')
     angles.setAttribute('role', 'group')
     angles.setAttribute('aria-label', 'Structure view')
@@ -400,7 +400,12 @@ export function catalog(root, request, save) {
     const text = query.value.trim()
     try {
       if (isSite) {
-        listing ??= await request({ filter: 'Structures', query: '' }, signal)
+        const pieces = filter.value === 'Pieces'
+        if (!listing || (listing[0]?.realm === 'Pieces') !== pieces) {
+          const result = await request({ filter: 'Structures', query: pieces ? 'pieces' : '' }, signal)
+          signal.throwIfAborted()
+          listing = result
+        }
         signal.throwIfAborted()
         matches = listing.filter(row => (filter.value === 'All' || row.realm === filter.value) &&
           row.key.toLowerCase().includes(text.toLowerCase()))

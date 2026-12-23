@@ -388,7 +388,12 @@ fn export_states(
     let targets = std::array::from_fn::<_, 4, _>(|_| Target::new(&state, [144, 128]));
     let output = Readback::new(&state, [W.next_multiple_of(64), HEIGHT]);
     let mut records = vec![];
-    for (index, batch) in Block::ALL.chunks(COLS as usize * 10).enumerate() {
+    let visible: Vec<_> = Block::ALL
+        .iter()
+        .copied()
+        .filter(|b| !b.is_legacy_millwater())
+        .collect();
+    for (index, batch) in visible.chunks(COLS as usize * 10).enumerate() {
         let sheet = format!("states-{:02}.png", index + 1);
         let mut pixels = RgbaImage::new(COLS * W, (batch.len() as u32).div_ceil(COLS) * HEIGHT);
         for (i, &b) in batch.iter().enumerate() {
@@ -445,7 +450,7 @@ fn export_states(
             }));
         }
         pixels.save(dir.join(&sheet))?;
-        println!("{}  {}/{}", sheet, records.len(), Block::ALL.len());
+        println!("{}  {}/{}", sheet, records.len(), visible.len());
     }
     for (_, id) in targets {
         state.renderer.write().free_texture(&id);
@@ -472,6 +477,7 @@ fn export_connections(
     let mut entries = Block::ALL
         .iter()
         .copied()
+        .filter(|b| !b.is_legacy_millwater())
         .zip(states)
         .filter(|&(block, _)| patterns[0].supports(block))
         .collect::<Vec<_>>();

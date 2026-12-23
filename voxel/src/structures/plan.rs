@@ -2,40 +2,42 @@
 //! whole, even if only its furthest wall touches the requested column.
 use super::{ChunkPos, Generator, Kind, Kind::*, catalog};
 use crate::climate::{Biome, SEA_LEVEL, field, hash};
-use crate::{millwater, realms, strongholds};
+use crate::{realms, strongholds};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Site {
     pub kind: Kind,
     pub origin: [i32; 3],
+    pub(super) generator: Generator,
     pub(super) variant: u64,
 }
 
 impl Site {
-    fn new(kind: Kind, origin: [i32; 3], variant: u64) -> Self {
+    fn new(generator: Generator, kind: Kind, origin: [i32; 3], variant: u64) -> Self {
         Self {
+            generator,
             kind,
             origin,
             variant,
         }
     }
+    pub(super) fn profile(self) -> super::Profile {
+        self.kind.profile_for(self.generator)
+    }
     pub fn radius(self) -> i32 {
-        self.kind.profile().radius
+        self.profile().radius
     }
     // Blend surface foundations into the surrounding slope, staying
     // within the three blocks reserved between adjacent builds.
     pub(super) fn terrain_radius(self) -> i32 {
-        let blend = self.kind.generator() == Generator::Landmarks
+        let blend = self.kind.generator().is_overworld()
             && self.origin[1] >= SEA_LEVEL
-            && !matches!(
-                self.kind,
-                Wharf | Hall | SwampHut | Iceberg | Shipwreck | BuriedTreasure
-            );
+            && !matches!(self.kind, SwampHut | Iceberg | Shipwreck | BuriedTreasure);
         self.radius() + if blend { 3 } else { 0 }
     }
-    pub(super) fn accepted(self, seed: u64) -> bool {
+    pub(super) fn accepted(self, g: Generator, seed: u64) -> bool {
         let [x, y, z] = self.origin;
-        let p = self.kind.profile();
+        let p = self.profile();
         // A fixed priority and a coordinate tie-break make this decision
         // independent of who asks first. A rejected site's reservation may
         // leave a gap, but cannot start an unbounded chain of chunk reads.
@@ -45,7 +47,7 @@ impl Site {
             p.radius + 3
         };
         let mut ok = true;
-        candidates(p.generator, seed, [x, z], margin, |other| {
+        candidates(g, seed, [x, z], margin, |other| {
             let [ox, oy, oz] = other.origin;
             if (other.kind, other.origin) >= (self.kind, self.origin) {
                 return;
@@ -54,7 +56,7 @@ impl Site {
             if self.kind == PillagerOutpost && other.kind.village() && d <= 160 {
                 ok = false;
             }
-            let q = other.kind.profile();
+            let q = other.profile();
             if d <= p.radius + q.radius + 3
                 && y + p.top + 2 >= oy + q.bottom
                 && oy + q.top + 2 >= y + p.bottom
@@ -78,7 +80,7 @@ pub fn sites_in(g: Generator, seed: u64, pos: ChunkPos) -> Vec<Site> {
     candidates(g, seed, [x + 7, z + 7], 11, |s| {
         let [a, _, b] = s.origin;
         let r = s.terrain_radius();
-        if a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15 && s.accepted(seed) {
+        if a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15 && s.accepted(g, seed) {
             result.push(s);
         }
     });
@@ -87,25 +89,20 @@ pub fn sites_in(g: Generator, seed: u64, pos: ChunkPos) -> Vec<Site> {
 
 fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit: impl FnMut(Site)) {
     let nearby = |kind: Kind, ax: i32, az: i32| {
-        x.abs_diff(ax).max(z.abs_diff(az)) <= (margin + kind.profile().radius) as u32
+        x.abs_diff(ax).max(z.abs_diff(az)) <= (margin + kind.profile_for(g).radius) as u32
     };
     let mut fixed = |kind, ax, y, az| {
         if nearby(kind, ax, az) {
-            visit(Site::new(kind, [ax, y, az], 0))
+            visit(Site::new(g, kind, [ax, y, az], 0))
         }
     };
     match g {
-        Generator::Landmarks => {
-            if x.abs().max(z.abs()) < 128 + margin {
-                let y = millwater::deck(seed);
-                fixed(Wharf, 26, y, -2);
-                fixed(Hall, 72, y, 0);
-            }
+        Generator::Landmarks | Generator::Natural => {
             for [a, b] in strongholds(seed) {
                 fixed(Stronghold, a, 24, b);
             }
         }
-        Generator::EndIslands => {
+        Generator::EndIslands | Generator::NaturalEnd => {
             fixed(EndPlatform, 100, 49, 0);
             for [a, _, b, _] in realms::pillars(seed) {
                 fixed(EndSpike, a, 55, b);
@@ -114,22 +111,30 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
                 fixed(EndGateway, a, y, b);
             }
         }
-        Generator::NetherLandmarks => {}
+        Generator::NetherLandmarks | Generator::NaturalNether => {}
         _ => return,
     }
+    // Both landmark generations share the catalog. Keep using the saved
+    // generator for terrain, reservations and competing candidates.
+    let realm = match g {
+        Generator::Landmarks => Generator::Natural,
+        Generator::NetherLandmarks => Generator::NaturalNether,
+        Generator::EndIslands => Generator::NaturalEnd,
+        _ => g,
+    };
     for &k in catalog() {
-        if k.generator() != g {
+        if k.generator() != realm {
             continue;
         }
-        let Some((spacing, _, _)) = grid(k) else {
+        let Some((spacing, _, _)) = grid(g, k) else {
             continue;
         };
-        let reach = margin + k.profile().radius;
+        let reach = margin + k.profile_for(g).radius;
         for j in (z - reach).div_euclid(spacing)..=(z + reach).div_euclid(spacing) {
             for i in (x - reach).div_euclid(spacing)..=(x + reach).div_euclid(spacing) {
-                let (a, b, h) = anchor(seed, k, i, j);
+                let (a, b, h) = anchor(g, seed, k, i, j);
                 if nearby(k, a, b)
-                    && let Some(s) = viable(seed, k, a, b, h)
+                    && let Some(s) = viable(g, seed, k, a, b, h)
                 {
                     visit(s)
                 }
@@ -140,11 +145,12 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
 
 // The original underworld and gallery coordinates are part of existing
 // gameplay routes. The other rows express spacing in chunks in the catalog.
-fn grid(k: Kind) -> Option<(i32, i32, u64)> {
+fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
     match k {
         MonsterRoom => Some((96, 0, 41)),
         Mineshaft => Some((224, 0, 56)),
         NetherFortress => Some((240, 0, 890)),
+        NetherFossil if g == Generator::NaturalNether => Some((32, 16, 14357921)),
         _ => k
             .profile()
             .grid
@@ -152,8 +158,8 @@ fn grid(k: Kind) -> Option<(i32, i32, u64)> {
     }
 }
 
-fn anchor(seed: u64, k: Kind, i: i32, j: i32) -> (i32, i32, u64) {
-    let (step, sep, salt) = grid(k).unwrap();
+fn anchor(g: Generator, seed: u64, k: Kind, i: i32, j: i32) -> (i32, i32, u64) {
+    let (step, sep, salt) = grid(g, k).unwrap();
     let h = hash(seed ^ salt, i.into(), 0, j.into());
     let (x, z) = (
         i64::from(i) * i64::from(step),
@@ -181,10 +187,10 @@ fn anchor(seed: u64, k: Kind, i: i32, j: i32) -> (i32, i32, u64) {
     ((x + i64::from(dx)) as i32, (z + i64::from(dz)) as i32, h)
 }
 
-fn viable(seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
+fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
     let (a, b) = (i64::from(x), i64::from(z));
     let variant = hash(seed ^ 0x4c41_594f_5554, a, 1, b);
-    let make = |kind, y| Some(Site::new(kind, [x, y, z], variant));
+    let make = |kind, y| Some(Site::new(g, kind, [x, y, z], variant));
     match k {
         MonsterRoom => return make(k, 9 + (h % 32) as i32),
         Mineshaft => return make(k, 16 + (h % 24) as i32),
@@ -198,17 +204,15 @@ fn viable(seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
         }
         EndCity => {
             return (a.abs().max(b.abs()) > 1060 && field(seed ^ 32003, a, b, 96) > 0)
-                .then_some(Site::new(k, [x, 64, z], variant));
+                .then_some(Site::new(g, k, [x, 64, z], variant));
         }
         _ => {}
     }
-    // Protect both the authored route and the spawn clearing.
-    if a.abs().max(b.abs()) < 104 + i64::from(k.profile().radius) {
+    // Older saves reserved the full introductory area.
+    if a.abs().max(b.abs()) < g.spawn_reserve() + i64::from(k.profile_for(g).radius) {
         return None;
     }
-    let sample = |dx: i32, dz: i32| {
-        Generator::Landmarks.base_surface(seed, a + i64::from(dx), b + i64::from(dz))
-    };
+    let sample = |dx: i32, dz: i32| g.base_surface(seed, a + i64::from(dx), b + i64::from(dz));
     let s = sample(0, 0);
     let y = s.height;
     use Biome::*;
@@ -283,10 +287,12 @@ fn viable(seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
         }
         Shipwreck if ocean && y <= SEA_LEVEL - 4 => return make(k, SEA_LEVEL),
         OceanMonument | WarmOceanRuins if ocean => {
-            let r = k.profile().radius;
+            let r = k.profile_for(g).radius;
             if k == WarmOceanRuins && s.biome == Ocean {
                 k = ColdOceanRuins;
             }
+            // The larger reservations allow tall ruins in deeper water.
+            // Shallower starts select pieces fitting the original depth.
             let depth = k.profile().top + 1;
             if y > SEA_LEVEL - depth {
                 return None;
@@ -311,7 +317,7 @@ fn viable(seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
         }
         _ => return None,
     }
-    let p = k.profile();
+    let p = k.profile_for(g);
     if y < SEA_LEVEL || y + p.top >= 127 {
         return None;
     }
@@ -332,8 +338,6 @@ fn viable(seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
 /// The gameplay planner still supplies height, orientation and variant.
 pub(super) fn example(k: Kind) -> Site {
     let [x, z] = match k {
-        Wharf => [26, -2],
-        Hall => [72, 0],
         Stronghold => [0, 877],
         AncientCity => [568, -136],
         TrialChambers => [104, 200],
@@ -349,7 +353,7 @@ pub(super) fn example(k: Kind) -> Site {
         PillagerOutpost => [-648, 152],
         DesertPyramid => [72, 568],
         JunglePyramid => [1672, 1240],
-        Igloo => [-328, -1016],
+        Igloo => [-824, 648],
         SwampHut => [-776, 1736],
         TrailRuins => [1160, -856],
         AbandonedCamp => [-440, 1352],
@@ -371,7 +375,7 @@ pub(super) fn example(k: Kind) -> Site {
         EndSpike => [41, 2],
         EndGateway => [60, 0],
         EndCity => [-936, -1192],
-        EndFountain => return Site::new(k, realms::EXIT, 0),
+        EndFountain => return Site::new(k.generator(), k, realms::EXIT, 0),
     };
     sites_in(k.generator(), super::view::SEED, ChunkPos::at(x, z))
         .into_iter()

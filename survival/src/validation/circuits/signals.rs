@@ -62,7 +62,7 @@ fn parked_carts_hold_a_detector_over_a_save_and_release_it_on_removal() {
         let gauge = [-16, 116, 0];
         w.set(-17, 115, 0, Block::Stone);
         place(&mut w, &mut life.machines, p, Block::DetectorRail, EAST);
-        place(&mut w, &mut life.machines, gauge, Block::Tideglass, EAST);
+        place(&mut w, &mut life.machines, gauge, Block::NoteBlock, EAST);
         let id = life.fleet.launch(&mut w, kind, p, [1., 0., 0.]).unwrap();
         let mut held = 0;
         for tick in 1..=42 {
@@ -76,7 +76,7 @@ fn parked_carts_hold_a_detector_over_a_save_and_release_it_on_removal() {
             life.tick(&mut w, &[[-14.5, 116., 0.5]]);
             let on = read(&mut w, p) == Block::ActiveDetectorRail;
             assert_eq!(on, tick < 41, "{kind:?} at tick {tick}");
-            assert_eq!(read(&mut w, gauge).emission(), if on { 15 } else { 0 });
+            assert_eq!(life.machines.signal(gauge), if on { 15 } else { 0 });
             held += u32::from(on);
         }
         record(
@@ -102,7 +102,7 @@ fn repeater_settings_retime_short_inputs_and_ignore_the_sides() {
             let delay = 2 * (setting + 1);
             let mut m = Machines::default();
             place(&mut w, &mut m, p, Block::Repeater, d);
-            place(&mut w, &mut m, front, Block::Tideglass, d);
+            place(&mut w, &mut m, front, Block::NoteBlock, d);
             for lever in [side, back] {
                 place(&mut w, &mut m, lever, Block::Lever, d);
                 assert!(m.interact(&mut w, lever, 0));
@@ -125,11 +125,7 @@ fn repeater_settings_retime_short_inputs_and_ignore_the_sides() {
                 } else {
                     0
                 };
-                assert_eq!(
-                    read(&mut w, front).emission(),
-                    expected,
-                    "{d:?} delay {delay} tick {t}"
-                );
+                assert_eq!(m.signal(front), expected, "{d:?} delay {delay} tick {t}");
                 if m.signal(p) > 0 {
                     ticks.push(t);
                 }
@@ -145,16 +141,13 @@ fn repeater_settings_retime_short_inputs_and_ignore_the_sides() {
 }
 
 #[test]
-fn a_gauge_reads_each_wire_strength_and_traction_expires_after_eight_links() {
+fn each_wire_reports_its_strength_and_traction_expires_after_eight_links() {
     let mut w = World::new(42);
     for material in [Block::RedstoneWire, Block::PoweredRail] {
         let mut m = Machines::default();
         let at = |i| [-18 + i, 116, 0];
         for i in 1..=17 {
             place(&mut w, &mut m, at(i), material, EAST);
-            if material == Block::RedstoneWire {
-                place(&mut w, &mut m, [-18 + i, 116, 1], Block::Tideglass, EAST);
-            }
         }
         place(&mut w, &mut m, at(0), Block::Lever, EAST);
         let mut levels = vec![];
@@ -169,7 +162,14 @@ fn a_gauge_reads_each_wire_strength_and_traction_expires_after_eight_links() {
                 };
                 assert_eq!(m.signal(at(i)), level, "{material:?} cell {i} tick {tick}");
                 if material == Block::RedstoneWire {
-                    assert_eq!(w.get(-18 + i, 116, 1).emission(), level);
+                    assert_eq!(
+                        read(&mut w, at(i)),
+                        if level > 0 {
+                            Block::LitWire
+                        } else {
+                            Block::RedstoneWire
+                        }
+                    );
                 }
                 if tick == 0 {
                     levels.push(m.signal(at(i)));
@@ -290,10 +290,10 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
         place(&mut world, &mut m, stone, Stone, EAST);
         world.set(16, 116, 0, RedstoneTorch);
         m.edit(&mut world, inverter, [0., 0., 1.], [-1, 0, 0]);
-        place(&mut world, &mut m, output, Tideglass, EAST);
+        place(&mut world, &mut m, output, NoteBlock, EAST);
         m.tick(&mut world, 0);
         m.tick(&mut world, 2);
-        assert_eq!(read(&mut world, output).emission(), 15);
+        assert_eq!(m.signal(output), 15);
         let source = match input {
             RedstoneTorch => [15, 115, 0],
             Repeater => [14, 116, 0],
@@ -324,7 +324,7 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
         let mut off = None;
         for t in 3..=9 {
             m.tick(&mut world, t);
-            if read(&mut world, output).emission() == 0 {
+            if m.signal(output) == 0 {
                 off.get_or_insert(t);
             }
             assert_eq!(m.signal(wire), 0, "weak power must not feed dust");
@@ -345,12 +345,12 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
         let mut restored = None;
         for t in 10..=12 {
             m.tick(&mut world, t);
-            if read(&mut world, output).emission() > 0 {
+            if m.signal(output) > 0 {
                 restored.get_or_insert(t);
             }
         }
         assert_eq!(restored, Some(12), "{input:?}");
-        assert_eq!(read(&mut world, output).emission(), 15, "{input:?}");
+        assert_eq!(m.signal(output), 15, "{input:?}");
         record(
             "inverter",
             format!("{input:?}"),
@@ -360,7 +360,7 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
 }
 
 // Drive the material through a repeater and read the far side with a
-// Tideglass gauge. Leave the middle cell passive even for device shapes.
+// note block. Leave the middle cell passive even for device shapes.
 // The active device matrix is separate, as an active source can mask a leak.
 #[test]
 fn every_passive_material_relays_the_same_signal_from_each_side() {
@@ -378,7 +378,7 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
             w.set(middle[0], middle[1], middle[2], block);
             place(&mut w, &mut m, switch, Lever, d);
             place(&mut w, &mut m, repeater, Repeater, d);
-            place(&mut w, &mut m, gauge, Tideglass, d);
+            place(&mut w, &mut m, gauge, NoteBlock, d);
             assert!(m.interact(&mut w, switch, 0));
             for tick in 0..=5 {
                 if tick == 3 {
@@ -389,7 +389,7 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 let level = m.signal(gauge);
                 let high = (2..5).contains(&tick);
                 assert_eq!(m.signal(repeater), if high { 15 } else { 0 });
-                assert_eq!(read(&mut w, gauge), Block::tideglass(level));
+                assert_eq!(m.adjacent(&mut w, gauge), level);
                 assert_eq!(read(&mut w, middle), block);
                 if tick == 2 {
                     assert!(matches!(level, 0 | 15));
@@ -436,7 +436,7 @@ fn a_full_size_receiver_cannot_bridge_a_gap_before_registration() {
             if registered {
                 m.edit(&mut w, middle, [0., 1., 0.], DOWN);
             }
-            place(&mut w, &mut m, gauge, Tideglass, EAST);
+            place(&mut w, &mut m, gauge, NoteBlock, EAST);
             w.set(switch[0], switch[1], switch[2], Lever);
             m.edit(&mut w, switch, [0., 0., 1.], EAST);
             assert!(m.interact(&mut w, switch, 0));
@@ -445,11 +445,7 @@ fn a_full_size_receiver_cannot_bridge_a_gap_before_registration() {
             if device == Tideglass {
                 assert_eq!(m.signal(middle), if registered { 15 } else { 0 });
             }
-            assert_eq!(
-                read(&mut w, gauge),
-                Tideglass,
-                "{device:?} registered={registered}"
-            );
+            assert_eq!(m.signal(gauge), 0, "{device:?} registered={registered}");
         }
     }
 }
@@ -482,7 +478,7 @@ fn a_repeater_drives_one_cell_through_a_dispenser_or_note_block() {
                     w.set(middle[0], middle[1], middle[2], b);
                 }
                 place(&mut w, &mut m, receiver, NoteBlock, d);
-                place(&mut w, &mut m, beyond, Tideglass, d);
+                place(&mut w, &mut m, beyond, NoteBlock, d);
                 let mut notes = Vec::new();
                 let mut actions = Vec::new();
                 for t in 0..=14 {

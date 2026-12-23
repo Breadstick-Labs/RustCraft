@@ -105,7 +105,7 @@ fn clocks_cannot_starve_first_delivery_or_subsequent_distant_edits() -> Result<(
     let mut realm = Realm::open(dir.path(), "Clocks", None)?;
     let id = [1; 32];
     let (_, mut baseline) = realm.join(id, "Observer".into(), 1)?;
-    for (round, pass) in [Block::Tideglass15, Block::Air].into_iter().enumerate() {
+    for (round, pass) in [Block::Glowstone, Block::Air].into_iter().enumerate() {
         let mut received = false;
         for tick in 0..3 {
             let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();

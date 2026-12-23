@@ -253,7 +253,7 @@ impl Life {
         aim: Aim,
         target: Cell,
     ) -> bool {
-        if at(w, target) != Block::MillCounter {
+        if !w.generator().has_millwater() || at(w, target) != Block::MillCounter {
             return false;
         }
         if a.mode == Mode::Creative {

@@ -61,7 +61,7 @@ fn a_lost_support_returns_a_single_portable_item_and_releases_its_load() {
         } else {
             floor
         };
-        place(&mut w, &mut life.machines, gauge, Tideglass, EAST);
+        place(&mut w, &mut life.machines, gauge, NoteBlock, EAST);
         assert_eq!(
             put(&mut life, &mut w, item, support, part),
             None,
@@ -89,7 +89,8 @@ fn a_lost_support_returns_a_single_portable_item_and_releases_its_load() {
             life.tick(&mut w, &[[16.5, 115., 0.5]]);
             life.take_changes();
         }
-        let before = read(&mut w, gauge).emission();
+        let before = life.machines.adjacent(&mut w, gauge);
+        assert_eq!(life.machines.signal(gauge), before);
         if matches!(block, WoodDoor | IronDoor) {
             assert!(read(&mut w, part).is_open_door());
             assert!(w.get(16, 116, 0).is_upper_door());
@@ -104,7 +105,9 @@ fn a_lost_support_returns_a_single_portable_item_and_releases_its_load() {
         }
         assert_eq!(w.get(16, 116, 0), Air, "{block:?} left an upper half");
         assert_eq!(read(&mut w, part), Air, "{block:?} still in air");
-        assert_eq!(read(&mut w, gauge).emission(), 0, "{block:?} stayed on");
+        let after = life.machines.adjacent(&mut w, gauge);
+        assert_eq!(life.machines.signal(gauge), after);
+        assert_eq!(after, 0, "{block:?} stayed on");
         let drops = life
             .entities
             .iter()
@@ -118,7 +121,7 @@ fn a_lost_support_returns_a_single_portable_item_and_releases_its_load() {
             "mount",
             format!("{block:?}"),
             json!({"material":block.launch_id(),
-            "side":mounted,"drops":drops,"before":before,"after":read(&mut w,gauge).emission()}),
+            "side":mounted,"drops":drops,"before":before,"after":after}),
         );
     }
 }
@@ -165,7 +168,7 @@ fn moving_a_support_releases_a_live_wall_control_across_the_chunk_seam() {
                 place(&mut w, &mut life.machines, [15, 115, -1], mover, [0, 0, 1]);
                 place(&mut w, &mut life.machines, switch, Lever, EAST);
             }
-            place(&mut w, &mut life.machines, gauge, Tideglass, EAST);
+            place(&mut w, &mut life.machines, gauge, NoteBlock, EAST);
             assert_eq!(put(&mut life, &mut w, item, support, part), None, "{key}");
             if control != RedstoneTorch {
                 assert!(life.machines.interact(&mut w, part, 0));
@@ -174,7 +177,8 @@ fn moving_a_support_releases_a_live_wall_control_across_the_chunk_seam() {
                 life.tick(&mut w, &[[16.5, 115., 3.5]]);
                 life.take_changes();
             }
-            let before = read(&mut w, gauge).emission();
+            let before = life.machines.adjacent(&mut w, gauge);
+            assert_eq!(life.machines.signal(gauge), before);
             assert_eq!(before, 15, "{key} initial power");
             if falls {
                 assert!(life.change(&mut w, floor, Air));
@@ -194,7 +198,8 @@ fn moving_a_support_releases_a_live_wall_control_across_the_chunk_seam() {
                 assert_eq!(w.get(15, 115, 1), Stone);
             }
             assert_eq!(read(&mut w, part), Air, "{key} orphan control");
-            let after = read(&mut w, gauge).emission();
+            let after = life.machines.adjacent(&mut w, gauge);
+            assert_eq!(life.machines.signal(gauge), after);
             assert_eq!(after, 0, "{key} stuck output");
             assert_eq!(life.machines.signal(part), 0, "{key}");
             let drops: Vec<_> = life

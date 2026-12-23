@@ -7,7 +7,8 @@ use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
 use rustcraft_net::{
     CHEST_PROTOCOL, COLLECTION_PROTOCOL, FISH_PROTOCOL, Frame, Hello, Input, LANDMARK_PROTOCOL,
-    MAX_FRAME, Request, SCENE_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
+    MAX_FRAME, NATURAL_PROTOCOL, Request, SCENE_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL,
+    Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
@@ -95,7 +96,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: LANDMARK_PROTOCOL,
+            protocol: NATURAL_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -203,7 +204,10 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if matches!(self.protocol, CHEST_PROTOCOL | LANDMARK_PROTOCOL) {
+                let frame = if matches!(
+                    self.protocol,
+                    CHEST_PROTOCOL | LANDMARK_PROTOCOL | NATURAL_PROTOCOL
+                ) {
                     Frame::with_chests(packet(&data)?).context("Invalid chest view")?
                 } else if rustcraft_net::supports_glow_ink(self.protocol) {
                     Frame::with_glow_ink(packet(&data)?).context("Invalid sign glow")?
