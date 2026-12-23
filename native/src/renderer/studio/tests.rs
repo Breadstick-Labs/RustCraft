@@ -683,6 +683,54 @@ fn power_camera_views_stay_on_the_free_side_of_wall_torches() {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn passage_gateway_and_charged_lids_animate_and_loop() -> anyhow::Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state.clone(), &Art::default());
+    let scene = export::Readback::new(&state, [320, 240]);
+    for look in Look::ALL {
+        stage.gpu.apply_art(&state.queue, &Art::builtin(look));
+        for (block, step, period) in [
+            (Block::EndGateway, 8, 128),
+            (Block::RespawnAnchor, 4, 20),
+            (Block::RespawnAnchor1, 4, 20),
+            (Block::RespawnAnchor2, 4, 20),
+            (Block::RespawnAnchor3, 4, 20),
+            (Block::RespawnAnchor4, 4, 20),
+        ] {
+            let controls = Controls {
+                state: Some(block),
+                ..Default::default()
+            };
+            let mut render = |tick| {
+                scene.scene(&state, |target| {
+                    stage.render(target, None, View::Model, Controls { tick, ..controls })
+                })
+            };
+            let first = render(0)?;
+            // Allow rounding in the interpolated frame clock across GPU backends.
+            let changed = |frame: &image::RgbaImage| {
+                first
+                    .as_raw()
+                    .iter()
+                    .zip(frame.as_raw())
+                    .filter(|(a, b)| a.abs_diff(**b) > 2)
+                    .count()
+            };
+            let next = changed(&render(step)?);
+            if block == Block::RespawnAnchor {
+                assert_eq!(next, 0, "{look:?} empty lid moved");
+            } else {
+                assert!(next > 100, "{look:?} {block:?} stayed still");
+            }
+            assert_eq!(changed(&render(period)?), 0, "{look:?} {block:?} loop");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn village_fittings_in_world_and_in_hand() -> anyhow::Result<()> {
     use rustcraft_survival::Slot;
     let state = export::headless(&WgpuConfiguration::default())?;

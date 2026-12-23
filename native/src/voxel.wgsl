@@ -1065,6 +1065,14 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
+    } else if tile == 3833u || (tile >= 3859u && tile < 3879u) {
+        // A slow sixteen-frame star field and five ripples per charge level.
+        let gateway = tile == 3833u;
+        let frame = tick * select(0.25, 0.125, gateway);
+        let count = select(5u, 16u, gateway);
+        origin = finish_origin(tile - 1929u + u32(frame) % count);
+        next_origin = finish_origin(tile - 1929u + (u32(frame) + 1u) % count);
+        fade = fract(frame);
     } else if tile >= 1929u && tile < 4073u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
