@@ -25,6 +25,8 @@ pub(super) fn actors(
     actors_from(stage, life, view, focus, focus + Vec3::Z * distance)
 }
 
+pub(super) const ACTOR_FOV: f32 = 0.68;
+
 pub(super) fn actors_from(
     stage: &mut Stage,
     life: &Life,
@@ -62,7 +64,7 @@ pub(super) fn actors_from(
         },
     );
     export::Readback::new(&state, [320, 240]).scene(&state, |image| {
-        let projection = Mat4::perspective_rh(0.68, image.aspect, 0.025, 260.);
+        let projection = Mat4::perspective_rh(ACTOR_FOV, image.aspect, 0.025, 260.);
         let scene = Landscape {
             player_offset: Some(Vec3::ZERO),
             hand: None,
