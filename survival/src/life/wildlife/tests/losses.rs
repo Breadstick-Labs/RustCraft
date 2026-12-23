@@ -418,3 +418,33 @@ fn rain_does_not_load_a_distant_pen() {
     assert_eq!(mob(&life, id).health, Cow.max_hp() - 1);
     assert!(life.burning.contains_key(&id));
 }
+
+#[test]
+fn turtle_seagrass_survives_reload_and_waits_for_a_compatible_pack() {
+    let (mut life, mut w) = arena_in(rustcraft_voxel::Generator::Tall);
+    let feet = point(0, 0);
+    life.time = 6;
+    life.entity(feet, Body::Creature(Turtle), 0);
+    life = reload(&life);
+    let turtle = life.entities.pop().unwrap();
+    life.finish_creature(&mut w, turtle, 0);
+    assert_eq!(items(&life, 4282), 2);
+    life = reload(&life);
+    ticks(&mut life, &mut w, feet, 21);
+    let mut old = Explorer {
+        item_set: crate::ItemSet::Chest,
+        ..Default::default()
+    };
+    life.tick_actor(&mut w, &mut old, feet, false);
+    assert_eq!(items(&life, 4282), 2);
+    let mut current = Explorer::default();
+    life.tick_actor(&mut w, &mut current, feet, false);
+    assert_eq!(items(&life, 4282), 0);
+    assert_eq!(
+        current.pack.items.belt[0],
+        Some(Stack {
+            count: 2,
+            ..Stack::one(4282)
+        })
+    );
+}

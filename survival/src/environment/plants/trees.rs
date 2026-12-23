@@ -187,6 +187,19 @@ impl Environment {
         for (q, block) in edits {
             self.set(w, t, q, block);
         }
+        // Try one exposed side of the lower trunk on half of grown poplars.
+        // A shelf is optional. A neighbor or player can block it without
+        // preventing an otherwise valid sapling from growing.
+        if sapling == Block::PoplarSapling {
+            let draw = roll(w.seed() ^ 0x0073_6865_6c66, t, p);
+            if draw.is_multiple_of(2) {
+                let shelf = Block::shelf_mushroom((draw >> 8) as u8 % 4, draw >> 63 != 0);
+                let q = add(add(p, UP), shelf.support().unwrap().map(|d| -d));
+                if get(w, q) == Block::Air && !occupants.blocks(q, shelf) {
+                    self.set(w, t, q, shelf);
+                }
+            }
+        }
         if let Some(q) = nest
             && get(w, q) == Block::Air
             && self.set(w, t, q, Block::BeeNestSouth)

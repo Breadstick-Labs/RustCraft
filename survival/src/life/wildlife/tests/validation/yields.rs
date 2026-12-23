@@ -126,3 +126,38 @@ fn squid_drop_raw_ink_from_the_first_to_last_looting_tier() {
         );
     }
 }
+
+#[test]
+fn adult_turtle_seagrass_follows_each_looting_distribution() {
+    let mut life = Life::default();
+    life.entity(point(0, 0), Body::Creature(Turtle), 0);
+    let adult = life.entities.pop().unwrap();
+    let baby = Entity {
+        body: Body::Young(Turtle),
+        ..adult.clone()
+    };
+    for (level, weights) in [
+        (0, [1, 1, 1, 0, 0, 0]),
+        (1, [1, 2, 2, 1, 0, 0]),
+        (2, [1, 3, 4, 3, 1, 0]),
+        (3, [1, 3, 5, 5, 3, 1]),
+    ] {
+        let mut counts = [0_u32; 6];
+        for t in 0..u64::from(SAMPLES) {
+            life.time = t;
+            let [amount, _] = sample(&mut life, &adult, level, 4282, None);
+            assert!(amount <= 2 + usize::from(level));
+            counts[amount] += 1;
+            if t < 128 {
+                assert_eq!(sample(&mut life, &baby, level, 4282, None), [0, 0]);
+            }
+        }
+        let total = weights.iter().sum::<u32>();
+        for (count, weight) in counts.into_iter().zip(weights) {
+            assert!(
+                count.abs_diff(SAMPLES * weight / total) < SAMPLES / 100,
+                "Looting {level}, {counts:?}"
+            );
+        }
+    }
+}

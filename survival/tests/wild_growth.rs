@@ -176,6 +176,70 @@ fn wild_growth_mining_through_popped_fruit_and_silk_without_fortune() {
 }
 
 #[test]
+fn wild_growth_poplar_saplings_supply_shelves_without_overwriting_neighbors() {
+    // The selected trees grow an east-facing shelf across a column seam.
+    let site = [16, 117, 0];
+    for (time, occupied, nearby, expected) in [
+        (7, Air, false, Air),
+        (18, Air, false, Block::shelf_mushroom(1, false)),
+        (27, Air, false, Block::shelf_mushroom(1, true)),
+        (27, Torch, false, Torch),
+        (27, Air, true, Air),
+    ] {
+        let mut w = World::new(43);
+        w.set(15, 115, 0, Dirt);
+        let mut l = Life::default();
+        l.time = time;
+        let mut a = Explorer::default();
+        a.pack.items.belt[3] = placement::pick(PoplarSapling);
+        l.act(
+            &mut w,
+            &mut a,
+            aim([15, 115, 0], P),
+            false,
+            Some(Command::Use),
+        );
+        assert_eq!(w.get(15, 116, 0), PoplarSapling);
+        if occupied != Air {
+            w.set(16, 116, 0, Stone);
+            w.set(16, 117, 0, occupied);
+        }
+        a.pack.items.belt[3] = Some(Stack {
+            meta: 15,
+            ..Stack::one(351)
+        });
+        let mut use_meal = aim(P, [15, 117, 0]);
+        if nearby {
+            use_meal.feet = [16.5, 116., 0.5];
+        }
+        l.act(&mut w, &mut a, use_meal, false, Some(Command::Use));
+        assert_eq!(a.pack.items.belt[3], None);
+        assert_eq!(w.get(15, 117, 0), PoplarLog);
+        assert_eq!(w.get(16, 117, 0), expected);
+        if let Some((_, large)) = expected.shelf() {
+            assert!(l.take_changes().contains(&site));
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut w = World::from_bytes(&bytes).unwrap();
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            assert_eq!(w.get(16, 117, 0), expected);
+            l.act(&mut w, &mut a, aim(site, [16, 117, -1]), true, None);
+            assert_eq!(w.get(16, 117, 0), Air);
+            assert_eq!(w.get(15, 117, 0), PoplarLog);
+            let drop = Stack {
+                count: 1 + u8::from(large),
+                ..Stack::one(4304)
+            };
+            assert!(
+                l.entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Drop(s) if s == drop))
+            );
+        }
+    }
+}
+
+#[test]
 fn wild_growth_shelves_attach_grow_reload_drop_and_craft() {
     for (turn, [x, y, z]) in [[15, 116, 1], [14, 116, 0], [15, 116, -1], [16, 116, 0]]
         .into_iter()

@@ -117,7 +117,7 @@ fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
         HappyGhast => return (None, 20, &[]),
         Frog => return (None, 10, &[]),
         Sniffer => return (None, 14, &[]),
-        Turtle => return (None, 30, &[]),
+        Turtle => return (None, 30, &[(4282, 0, 2)]),
     };
     (Some(id), hp, drops)
 }

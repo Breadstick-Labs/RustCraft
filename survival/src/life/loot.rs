@@ -131,6 +131,7 @@ impl Life {
             // before it becomes black dye, without changing its quantity.
             Body::Creature(Squid) => give(601, 1 + roll(351, 3) + bonus(351)),
             Body::Creature(GlowSquid) => give(602, 1 + roll(602, 3) + bonus(602)),
+            Body::Creature(Turtle) => give(4282, roll(4282, 3) + bonus(4282)),
             Body::Creature(kind @ (Cod | Salmon | TropicalFish | Pufferfish)) => {
                 let item = match kind {
                     Cod if burning => 350,
