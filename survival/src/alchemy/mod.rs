@@ -41,6 +41,7 @@ pub enum Effect {
     Glowing,
     Haste,
     ConduitPower,
+    Levitation,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {

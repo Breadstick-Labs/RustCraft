@@ -196,10 +196,8 @@ impl Life {
         if actor.vitals.health == 0 {
             return false;
         }
-        let slow_falling = actor
-            .gear
-            .active(crate::alchemy::Effect::SlowFalling)
-            .is_some();
+        // Sample before aging effects, including the last protected landing.
+        let protected_from_falls = actor.protected_from_falls();
         let jump = f32::from(actor.gear.jump_level());
         self.tick_body_effects(
             actor,
@@ -236,7 +234,7 @@ impl Life {
         let landing = motion
             .touchdown
             .or_else(|| support.map(|b| (feet[1], b.springy_landing())));
-        let stopped = body.breaks_fall() || actor.mount.is_some() || slow_falling;
+        let stopped = body.breaks_fall() || actor.mount.is_some() || protected_from_falls;
         actor.falling = descending && !stopped && landing.is_none();
         let mut peak = motion.peak.unwrap_or(feet[1]);
         if !motion.interrupted {
@@ -244,7 +242,7 @@ impl Life {
         }
         if let Some((y, springy)) = landing
             && actor.mount.is_none()
-            && !slow_falling
+            && !protected_from_falls
             && !soft
             && body.sweet_berry_age.is_none()
             && (!stopped || motion.touchdown.is_some())

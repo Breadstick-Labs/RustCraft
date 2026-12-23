@@ -67,3 +67,54 @@ fn checkpoints_keep_the_fall_and_frames_agree_with_the_input_replay() -> Result<
     assert_eq!(fall(false)?, fall(true)?);
     Ok(())
 }
+
+#[test]
+fn levitation_predicts_from_the_wire_across_a_midair_rejoin() -> Result<()> {
+    use rustcraft_survival::alchemy::Effect;
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "77", None)?;
+    realm.join(A, "Traveler".into(), 1)?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    layer.world.set(8, 109, 8, Block::Stone);
+    for y in 110..=125 {
+        layer.world.set(8, y, 8, Block::Air);
+    }
+    let mut predicted = realm.online[&A].player;
+    predicted.relocate([8.5, 110., 8.5]);
+    realm.online.get_mut(&A).unwrap().player = predicted;
+    realm.explorers.get_mut(&A).unwrap().levitate(20);
+    for tick in 0..30 {
+        let host = realm.frame(&A, &mut Baseline::default())?;
+        let village = (&host, &host.collections, &host.leads, &host.village);
+        let horses = ((village, host.explorer.journey.home_emeralds), &host.horses);
+        let scene = ((horses, &host.fish), &host.village.orders);
+        let bytes = postcard::to_allocvec(&(scene, &host.elixirs))?;
+        let frame = Frame::with_elixirs(postcard::from_bytes(&bytes)?).unwrap();
+        assert_eq!(frame.player.feet, predicted.feet);
+        // Start each prediction with a freshly decoded server pose.
+        predicted = frame.player;
+        assert_eq!(
+            frame.explorer.gear.active(Effect::Levitation),
+            (tick < 20).then_some(0)
+        );
+        if tick == 20 {
+            assert!(predicted.feet[1] > 110.6);
+        }
+        let input = Input::default();
+        realm.input(&A, input)?;
+        let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        input.step_player(world, &mut predicted, &frame.explorer);
+        realm.step();
+        if tick == 9 {
+            realm.checkpoint().write()?;
+            drop(realm);
+            realm = Realm::open(dir.path(), "ignored", None)?;
+            realm.join(A, "Traveler".into(), 1)?;
+        }
+    }
+    assert!(predicted.grounded());
+    assert!(predicted.launch_velocity().is_none());
+    Ok(())
+}

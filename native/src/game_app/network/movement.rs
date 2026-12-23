@@ -2,7 +2,7 @@
 //! reply replaces one prediction. Only discrepancies need visual correction.
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustcraft_net::{Input, TICK_DURATION};
-use rustcraft_survival::life::Explorer;
+use rustcraft_survival::{alchemy::Effect, life::Explorer};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::VecDeque;
 use web_time::Instant;
@@ -113,7 +113,7 @@ impl Motion {
         world: &mut World,
     ) {
         let expected = self.path.as_mut().and_then(|path| {
-            let next = preview(path.to, input, actor, world)?;
+            let next = preview(path.to, input, actor, world, self.pending.len())?;
             let old = Vec3::from(path.to.feet);
             let goal = Vec3::from(next.feet).xz();
             let stride = old.xz().distance(goal);
@@ -181,8 +181,8 @@ impl Motion {
         }
         // Reapply only continuous movement on a copy. Discrete actions, chat,
         // inventory and world edits are never resubmitted or simulated here.
-        for sample in &mut self.pending {
-            sample.expected = preview(end, sample.input, actor, world);
+        for (elapsed, sample) in self.pending.iter_mut().enumerate() {
+            sample.expected = preview(end, sample.input, actor, world, elapsed);
             if let Some(next) = sample.expected {
                 end = next;
             }
@@ -252,6 +252,7 @@ fn preview(
     input: Input,
     actor: &Explorer,
     world: &mut World,
+    elapsed: usize,
 ) -> Option<Player> {
     // Reduced movement depends on private action state. In that case, or
     // while nearby terrain streams in, blend confirmed poses only.
@@ -266,6 +267,24 @@ fn preview(
     {
         return None;
     }
+    // Several unacknowledged inputs can straddle the last tick of lift.
+    // Drop the expired dose only on the prediction copy, never the server frame.
+    let mut falling;
+    let actor = if actor
+        .gear
+        .effects
+        .iter()
+        .any(|dose| dose.effect == Effect::Levitation && usize::from(dose.ticks) <= elapsed)
+    {
+        falling = actor.clone();
+        falling
+            .gear
+            .effects
+            .retain(|d| d.effect != Effect::Levitation);
+        &falling
+    } else {
+        actor
+    };
     input.step_player(world, &mut player, actor)?;
     // Only the server can confirm a relocation after a void fall.
     (at.distance_squared(player.feet.into()) <= 4.).then_some(player)

@@ -121,6 +121,7 @@ impl Explorer {
                 Effect::Glowing => "Glowing",
                 Effect::Haste => "Haste",
                 Effect::ConduitPower => "Conduit Power",
+                Effect::Levitation => "Levitation",
                 _ => continue,
             };
             if !text.is_empty() {

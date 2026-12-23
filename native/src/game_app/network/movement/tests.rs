@@ -486,7 +486,7 @@ fn movement_checks_collisions_and_does_not_generate_missing_terrain() {
     let actor = Explorer::default();
     let now = Instant::now();
     world.set(8, 121, 11, Block::Stone);
-    let stopped = preview(player, input, &actor, &mut world).unwrap();
+    let stopped = preview(player, input, &actor, &mut world, 0).unwrap();
     assert!(stopped.feet[2] >= 12.29);
     let mut empty = World::new(42);
     let mut motion = Motion::default();
@@ -573,7 +573,7 @@ fn hunger_and_held_meals_use_the_same_speed_when_predicting_and_stepping() {
             };
         }
         let start = player.feet[2];
-        let expected = preview(player, input, &actor, &mut world).expect("resident terrain");
+        let expected = preview(player, input, &actor, &mut world, 0).expect("resident terrain");
         assert_eq!(
             input.step_player(&mut world, &mut player, &actor),
             Some(sprint)
@@ -629,4 +629,31 @@ fn climbing_hanging_and_sliding_match_the_host_through_touchdown() {
         assert_eq!(host.feet[1], 121.);
         assert_eq!(actor.vitals.health, 20);
     }
+}
+
+#[test]
+fn levitation_expires_in_queued_and_replayed_inputs_without_aging_the_frame() {
+    let (mut world, mut host, _) = runway();
+    host.relocate([8.5, 122., 12.5]);
+    let mut actor = Explorer::default();
+    actor.levitate(2);
+    let mut motion = Motion::default();
+    let now = Instant::now();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    let input = Input::default();
+    for t in 0..4 {
+        motion.sent(now + TICK_DURATION * t, input, None, &actor, &mut world);
+    }
+    assert_eq!(actor.gear.effects[0].ticks, 2);
+    input.step_player(&mut world, &mut host, &actor);
+    let confirmed = host;
+    input.step_player(&mut world, &mut host, &actor);
+    for _ in 0..2 {
+        input.step_player(&mut world, &mut host, &Explorer::default());
+    }
+    assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
+    actor.gear.effects[0].ticks = 1;
+    motion.receive(now + TICK_DURATION * 4, 1, confirmed, 3, &actor, &mut world);
+    assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
+    assert_eq!(actor.gear.effects[0].ticks, 1);
 }

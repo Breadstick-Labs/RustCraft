@@ -58,6 +58,7 @@ fn tone(effect: Effect) -> [u8; 3] {
         Glowing => return [148, 160, 97],
         Haste => return [217, 192, 67],
         ConduitPower => return [29, 194, 209],
+        Levitation => return [206, 255, 255],
     })
 }
 
@@ -214,6 +215,7 @@ fn bounded_motes_follow_the_authoritative_radius_and_expiry() {
     assert_eq!(tone(Effect::Resistance), [143, 69, 237]);
     assert_eq!(tone(Effect::Haste), [217, 192, 67]);
     assert_eq!(tone(Effect::ConduitPower), [29, 194, 209]);
+    assert_eq!(tone(Effect::Levitation), [206, 255, 255]);
     for f in Formula::all() {
         assert_eq!(color(f.stack(Delivery::Lingering)), solution(f));
     }

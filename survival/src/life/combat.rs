@@ -54,13 +54,7 @@ impl Explorer {
     }
 
     pub fn melee_damage(&self, base: u8) -> u8 {
-        if self.falling
-            && !self.blocking()
-            && self
-                .gear
-                .active(crate::alchemy::Effect::SlowFalling)
-                .is_none()
-        {
+        if self.falling && !self.blocking() && !self.protected_from_falls() {
             base.saturating_add(base / 2)
         } else {
             base

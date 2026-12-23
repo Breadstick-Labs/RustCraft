@@ -74,6 +74,7 @@ pub struct Motion {
     pub sprint: bool,
     pub jump_speed: f32,
     pub slow_falling: bool,
+    pub levitating: bool,
     pub weaving: bool,
     pub leather_boots: bool,
 }
@@ -84,6 +85,7 @@ impl Default for Motion {
             sprint: false,
             jump_speed: 8.3,
             slow_falling: false,
+            levitating: false,
             weaving: false,
             leather_boots: false,
         }
@@ -167,7 +169,7 @@ impl Player {
         self.feet = next;
     }
 
-    /// Sprint jumps and rebounds carry their velocity through corrections.
+    /// Sprint jumps, rebounds and levitation carry velocity through corrections.
     pub fn launch_velocity(&self) -> Option<[f32; 3]> {
         self.launch.map(|[x, z]| [x, self.velocity, z])
     }
@@ -367,6 +369,15 @@ impl Player {
             if surface && against_bank { 9.0 } else { 3.0 }
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
+        } else if control.levitating && !body.water && !body.lava {
+            // Reuse the launch snapshot so a midair join or correction
+            // preserves vertical speed without adding horizontal momentum.
+            self.launch.get_or_insert([0.; 2]);
+            // At 20 Hz approach 1 block/s by 20%, then apply 2% drag.
+            // Interpolate that recurrence over the controller substeps.
+            let carry = 0.8_f32 * 0.98;
+            let terminal = 0.2 * 0.98 / (1. - carry);
+            terminal + (self.velocity - terminal) * carry.powf(dt * 20.)
         } else if control.slow_falling && self.velocity <= 0. {
             (self.velocity - 3. * dt).max(-9.8)
         } else {
