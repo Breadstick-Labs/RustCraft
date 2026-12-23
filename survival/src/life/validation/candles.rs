@@ -41,6 +41,8 @@ fn put(w: &mut World, [x, y, z]: Cell, b: Block) {
 
 #[test]
 fn candles_have_one_portable_stack_and_twelve_world_poses_per_color() {
+    let mut world = World::new(17);
+    let mut placed = Vec::new();
     for (i, key) in KEYS.into_iter().enumerate() {
         let id = 4200 + i as u16;
         let one = Stack::one(id);
@@ -64,6 +66,9 @@ fn candles_have_one_portable_stack_and_twelve_world_poses_per_color() {
         for (lit, wet) in [(false, false), (true, false), (false, true)] {
             for count in 1..=4 {
                 let b = poses.next().unwrap();
+                let cell = [i as i32, 116, (placed.len() % 12) as i32];
+                put(&mut world, cell, b);
+                placed.push((cell, b));
                 assert_eq!(base.with_candles(count, lit, wet), Some(b));
                 assert_eq!(b.candle(), Some((count, lit)));
                 assert_eq!(b.is_waterlogged(), wet);
@@ -97,6 +102,13 @@ fn candles_have_one_portable_stack_and_twelve_world_poses_per_color() {
             json!({"launch":id, "slot":slots[0].0, "first_state":base.state_id(),
                     "last_state":base.with_candles(4, false, true).unwrap().state_id()}),
         );
+    }
+    // The light gray poses span the boundary between 13- and 14-bit IDs.
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut restored = World::from_bytes(&bytes).unwrap();
+    for (cell, b) in placed {
+        assert_eq!(at(&mut restored, cell), b);
     }
 }
 
@@ -399,4 +411,49 @@ fn moving_a_candle_support_releases_all_four_and_leaves_the_water() {
         ..Stack::one(4213)
     };
     assert!(matches!(life.entities[0].body, Body::Drop(s) if s == expected));
+}
+
+#[test]
+fn candles_use_the_actual_cluster_when_the_placer_overlaps_the_cell_edge() {
+    let mut w = World::new(31);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    let mut player = Player::new(31);
+    player.yaw = 0.;
+    put(&mut w, FLOOR, Block::Stone);
+    put(&mut w, SITE, Block::Air);
+    for (z, old, expected) in [
+        (-0.8, Block::Air, Block::Candle),
+        (-0.8, Block::Candle, Block::TwoCandle),
+        (-1.1, Block::TwoCandle, Block::TwoCandle),
+    ] {
+        player.feet = [0.5, 116., z];
+        let height = if old == Block::Air { 0. } else { 0.3 };
+        player.pitch = (height - 1.62_f32).atan2(z + 1.5);
+        assert!(player.overlaps(SITE.into()));
+        let hand = Some(Stack::one(4200));
+        a.pack.items.belt[0] = hand;
+        let ray = placement::target(&mut w, &player, hand).unwrap();
+        assert_eq!(ray.destination, SITE);
+        let aim = Aim {
+            feet: player.feet,
+            direction: player.forward().into(),
+            hit: Some(ray.hit),
+            can_place: ray.clear_of(&player),
+            ..AIM
+        };
+        let placed = old != expected;
+        assert_eq!(aim.can_place, placed, "{old:?}");
+        let out = life.act_from(
+            &mut w,
+            &mut a,
+            aim,
+            false,
+            Some(Command::Use),
+            Some(&player),
+        );
+        assert_eq!(out.changed, placed.then_some(SITE));
+        assert_eq!(at(&mut w, SITE), expected);
+        assert_eq!(a.pack.items.belt[0], if placed { None } else { hand });
+    }
 }

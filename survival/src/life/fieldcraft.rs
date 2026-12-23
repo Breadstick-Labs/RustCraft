@@ -226,6 +226,12 @@ impl Life {
                         self.open_sign(a, h, back);
                     }
                 } else if let Some(remaining) = at(w, h).cake_slices() {
+                    // A sneaking builder uses the face without taking a serving.
+                    if player.is_some_and(|p| p.sneaking)
+                        && held.and_then(crate::placement::block).is_some()
+                    {
+                        return None;
+                    }
                     let cake = at(w, h);
                     let candle = cake.cake_candle();
                     if cake == Block::Cake

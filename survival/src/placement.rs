@@ -149,6 +149,7 @@ pub struct Target {
     pub destination: Cell,
     extra: Option<Cell>,
     boat_top: Option<f32>,
+    candle: Option<Block>,
     pub(crate) edit: Option<Edit>,
 }
 impl Target {
@@ -184,6 +185,9 @@ impl Target {
             return !edit.blocked(self.destination, |p, s| {
                 PressureBody::Player.intersects_shape(player.feet, p, s)
             });
+        }
+        if let Some(wax) = self.candle {
+            return !PressureBody::Player.intersects(player.feet, self.destination, wax);
         }
         if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
             return true;
@@ -259,7 +263,14 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
             .map(|(cell, _)| cell),
         _ => None,
     };
+    // Project the new cluster for both the builder and nearby visitors.
+    // A player can share the cell without intersecting the wax.
+    let candle = building.filter(|b| b.candle().is_some()).map(|item| {
+        let [x, y, z] = destination;
+        add_candle(w.get(x, y, z), item).unwrap_or(item)
+    });
     Some(Target {
+        candle,
         edit,
         hit: (cell, adjacent),
         destination,

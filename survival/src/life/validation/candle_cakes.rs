@@ -331,3 +331,65 @@ fn candle_cakes_burning_shots_need_a_real_hit_and_water_douses_without_flooding(
         assert_eq!(w.light_at([-1, 116, -2], 0), 0);
     }
 }
+
+#[test]
+fn candle_cakes_break_falling_sand_without_losing_wax() {
+    for cake in [
+        Block::LitBlueCandleCake,
+        Block::CandleCake,
+        Block::Cake,
+        Block::CakeOne,
+    ] {
+        let mut w = World::new(31);
+        let mut env = crate::environment::Environment::default();
+        put(&mut w, cake);
+        assert!(env.set(&mut w, 1, [0, 120, -2], Block::Sand));
+        for t in 2..=25 {
+            env.tick(&mut w, t, &[AIM.feet]);
+        }
+        assert_eq!(at(&mut w, SITE), cake);
+        assert_eq!(w.get(0, 117, -2), Block::Air, "{cake:?}");
+        assert_eq!(env.detached, [(SITE, Stack::one(12))]);
+    }
+}
+
+#[test]
+fn sneaking_places_sand_on_candle_cakes_without_taking_a_bite() {
+    let mut w = World::new(31);
+    let mut player = Player::new(31);
+    player.feet = AIM.feet;
+    player.sneaking = true;
+    player.yaw = 0.;
+    player.pitch = (-1.1_f32).atan2(2.);
+    let mut a = Explorer::default();
+    a.vitals.food = 10;
+    let mut life = Life::default();
+    put(&mut w, Block::LitBlueCandleCake);
+    a.pack.items.belt[0] = Some(Stack::one(12));
+    let ray = placement::target(&mut w, &player, a.pack.items.belt[0]).unwrap();
+    let top = [0, 117, -2];
+    assert_eq!(ray.hit, (SITE, top));
+    let aim = Aim {
+        direction: player.forward().into(),
+        hit: Some(ray.hit),
+        can_place: ray.clear_of(&player),
+        ..AIM
+    };
+    let out = life.act_from(
+        &mut w,
+        &mut a,
+        aim,
+        false,
+        Some(Command::Use),
+        Some(&player),
+    );
+    assert_eq!(out.changed, Some(top));
+    for t in 1..=20 {
+        life.environment.tick(&mut w, t, &[AIM.feet]);
+    }
+    assert_eq!(at(&mut w, SITE), Block::LitBlueCandleCake);
+    assert_eq!(at(&mut w, top), Block::Sand);
+    assert_eq!(a.pack.items.belt[0], None);
+    assert_eq!(a.vitals.food, 10);
+    assert!(life.entities.is_empty() && life.environment.detached.is_empty());
+}
