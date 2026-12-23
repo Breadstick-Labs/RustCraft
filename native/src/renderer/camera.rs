@@ -49,8 +49,14 @@ fn material_frames(clock: u64) -> [f32; 4] {
         (clock % 6600) as f32 / 300.,
         (clock % 80) as f32 / 10.,
         0.,
-        0.,
+        gateway_frame(clock),
     ]
+}
+
+// The gateway advances by half a loop each day. Keep the fractional
+// frame exact even when the world clock no longer fits in an f32.
+fn gateway_frame(clock: u64) -> f32 {
+    (clock % 128) as f32 / 8.
 }
 
 // The rest of View is two independent ranges. Only write active
@@ -119,6 +125,11 @@ impl CameraUniform {
         if !banners.is_empty() {
             queue.write_buffer(uniform, START, bytemuck::cast_slice(banners));
         }
+    }
+
+    #[cfg(feature = "item-studio")]
+    pub(super) fn gateway_clock(&mut self, clock: u64) {
+        self.material_frames[3] = gateway_frame(clock);
     }
 
     pub(super) fn tall_overworld(&mut self) {
@@ -224,6 +235,17 @@ mod tests {
     use glam::{Mat4, Vec3};
     use rustcraft_survival::travel::Dimension;
     use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn gateway_frames_cross_day_boundaries_without_restarting() {
+        let frame = |tick| material_frames(tick)[3];
+        assert_eq!(frame(DAY - 1), 7.875);
+        assert_eq!(frame(DAY), 8.);
+        assert_eq!(frame(DAY + 1), 8.125);
+        assert_eq!(frame(2 * DAY - 1), 15.875);
+        assert_eq!(frame(2 * DAY), 0.);
+        assert_eq!(frame(u64::MAX), 15.875);
+    }
 
     #[test]
     fn ocean_tiles_advance_and_wrap_on_independent_clocks() {

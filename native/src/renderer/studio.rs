@@ -907,7 +907,8 @@ impl Stage {
         let placed = exhibit.is_some();
         let aspect = image.aspect;
         let mut life = Life::default();
-        life.time = if controls.night { 18000 } else { 6000 } + controls.tick % 3000;
+        let start = if controls.night { 18000 } else { 6000 };
+        life.time = start + controls.tick % 3000;
         if view == View::Drop
             && let Some(stack) = stack
         {
@@ -1079,7 +1080,10 @@ impl Stage {
             resolution: 100,
             benchmark_drawn: None,
         };
-        scene.upload_view(gpu, &state.device, &state.queue, 1.);
+        let mut camera = super::CameraUniform::new(&scene, 1.);
+        // The 3,000-tick lighting preview repeats mid-cycle for the gateway.
+        camera.gateway_clock(start.wrapping_add(controls.tick));
+        scene.upload_camera(gpu, &state.device, &state.queue, camera, None);
         if isolated && let Some(stack) = stack {
             centered_model(&mut gpu.hand_vertices, stack, aspect, controls);
             gpu.columns

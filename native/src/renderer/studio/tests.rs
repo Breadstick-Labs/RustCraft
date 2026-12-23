@@ -725,6 +725,12 @@ fn passage_gateway_and_charged_lids_animate_and_loop() -> anyhow::Result<()> {
                 assert!(next > 100, "{look:?} {block:?} stayed still");
             }
             assert_eq!(changed(&render(period)?), 0, "{look:?} {block:?} loop");
+            if block == Block::EndGateway {
+                // Identical preview lighting. After one reset the field has
+                // moved seven frames. After sixteen both cycles line up.
+                assert!(changed(&render(3000)?) > 100, "{look:?} preview reset");
+                assert_eq!(changed(&render(48000)?), 0, "{look:?} shared loop");
+            }
         }
     }
     Ok(())

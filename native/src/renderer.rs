@@ -445,6 +445,18 @@ impl Landscape {
         interpolation: f32,
         rim_height: Option<u32>,
     ) {
+        let camera = CameraUniform::new(self, interpolation);
+        self.upload_camera(gpu, device, queue, camera, rim_height);
+    }
+
+    fn upload_camera(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut camera: CameraUniform,
+        rim_height: Option<u32>,
+    ) {
         gpu.hand_vertices.clear();
         if let Some(hand) = self.hand {
             hand.vertices(&mut gpu.hand_vertices);
@@ -456,7 +468,6 @@ impl Landscape {
                 .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
         }
         upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
-        let mut camera = CameraUniform::new(self, interpolation);
         if gpu.columns.tall_overworld {
             camera.tall_overworld();
         }

@@ -11,7 +11,7 @@ struct View {
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
-    material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs
+    material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs, gateway
     bells: array<vec4<f32>, 16>, // cell and signed age
     banners: array<vec4<u32>, 256>,
     masks: array<vec4<u32>, 128>, // 32 loom choices, one word per texel
@@ -1078,7 +1078,7 @@ fn block_color(
     } else if tile == 3833u || (tile >= 3859u && tile < 3879u) {
         // A slow sixteen-frame star field and five ripples per charge level.
         let gateway = tile == 3833u;
-        let frame = tick * select(0.25, 0.125, gateway);
+        let frame = select(tick * 0.25, camera.material_frames.w, gateway);
         let count = select(5u, 16u, gateway);
         origin = finish_origin(tile - 1929u + u32(frame) % count);
         next_origin = finish_origin(tile - 1929u + (u32(frame) + 1u) % count);
