@@ -69,7 +69,11 @@ pub(super) fn face(b: Block, part: &Bounds, axis: usize, positive: bool) -> u32 
         && positive == matches!(turn, 1 | 2)
         && part.max[depth] - part.min[depth] > 1
     {
-        0
+        if part.min[1] == 0 && b.shelf_power() != 0 {
+            crate::textures::shelves::CATCH
+        } else {
+            0
+        }
     } else {
         2
     }
@@ -114,9 +118,26 @@ fn shelf_parts_follow_every_turn_and_open_only_the_joined_ends() {
         assert_eq!(bar(0), matches!(power, 0 | 1 | 4));
         assert_eq!(bar(5) && bar(10), power == 0);
         let base = art::FIRST + u32::from(b.launch_id() - 4354) * 4;
+        let catch = art::selector(b.launch_id(), art::CATCH).unwrap();
+        let front = [(2, false), (0, true), (2, true), (0, false)][t as usize];
+        for part in boards {
+            for axis in 0..3 {
+                for positive in [false, true] {
+                    assert_eq!(
+                        face(b, part, axis, positive) == art::CATCH,
+                        power != 0 && part.min[1] == 0 && (axis, positive) == front,
+                        "{b:?} {part:?}"
+                    );
+                }
+            }
+        }
         let mut model = Vec::new();
         crate::avatars::miniature_block(&mut model, [0.; 3], 0.4, b, None);
         assert_eq!(model.len(), 36 * boards.len());
+        assert_eq!(
+            model.iter().filter(|v| tile_index(v.tile) == catch).count(),
+            if power == 0 { 0 } else { 6 }
+        );
         for face in [0, if t.is_multiple_of(2) { 1 } else { 3 }, 2] {
             assert!(model.iter().any(|v| tile_index(v.tile) == base + face));
         }
@@ -131,10 +152,15 @@ fn shelf_parts_follow_every_turn_and_open_only_the_joined_ends() {
             mesh.iter().any(ColumnVertex::translucent),
             b.is_waterlogged()
         );
+        let mut has_catch = false;
         for v in &mesh {
             let select = u32::from(v.material & 511 | (v.material >> 3) & 3584);
             if !v.translucent() {
-                assert!((base..base + 4).contains(&select), "{b:?} {select}");
+                has_catch |= select == catch;
+                assert!(
+                    select == catch || (base..base + 4).contains(&select),
+                    "{b:?} {select}"
+                );
             } else {
                 let p = v.position();
                 let depth = match t {
@@ -146,6 +172,7 @@ fn shelf_parts_follow_every_turn_and_open_only_the_joined_ends() {
                 assert!(depth <= 13. / 16.);
             }
         }
+        assert_eq!(has_catch, power != 0);
         assert!(
             mesh.iter()
                 .any(|v| u32::from(v.material & 511 | (v.material >> 3) & 3584) == base)
