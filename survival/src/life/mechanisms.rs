@@ -1355,7 +1355,7 @@ impl Life {
                 }
             }
             VehicleKind::Cart => {
-                a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
+                a.mount = self.fleet.board_cart(w, v.id, self.time).map(Ride::Craft);
             }
             VehicleKind::FurnaceCart => {
                 if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())

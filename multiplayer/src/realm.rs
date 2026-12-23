@@ -440,14 +440,9 @@ impl<S> Simulation<S> {
             let layer = self.layers.get_mut(&actor.journey.dimension).unwrap();
             let life = &mut layer.life;
             life.leave_bed(&mut layer.world, actor);
-            if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
-                && life.fleet.rider_kind(ticket).is_some_and(|k| k.boat())
-            {
-                life.fleet.dismount(ticket);
-                actor.mount = None;
-            }
-            if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_))) {
+            if actor.mount.is_some() {
                 life.depart(actor, p.player.feet);
+                life.sync_passengers();
                 actor.reset_fall();
             } else {
                 life.close(actor, p.player.feet);

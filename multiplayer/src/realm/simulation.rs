@@ -340,6 +340,14 @@ impl<S> Simulation<S> {
                     player.relocate(feet);
                 }
                 layer.life.validate_ride(actor);
+                // A later driver's departure can promote an earlier
+                // passenger. Publish the final seat for both viewpoints.
+                if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
+                    && let Some(at) = layer.life.fleet.rider_position(ticket)
+                    && player.feet != at
+                {
+                    player.relocate(at);
+                }
                 // A later player can seal a lid or remove another player's
                 // station in this tick. Close that view before sending frames.
                 layer

@@ -23,6 +23,7 @@ test.skip(missingGame, 'Build the browser engine first')
 test.use({
   viewport: { width: 1280, height: 720 },
   launchOptions: {
+    ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
     // On headless Linux, put the WebGPU canvas and the compositor on the
     // same software backend. Otherwise a game can run behind a blank page.
     args: [

@@ -773,6 +773,7 @@ impl Life {
             }
             (Creature::Pig, _) if self.saddles.contains_key(&id) && !kind.accepts_food(held) => {
                 if a.mount.is_none()
+                    && !self.vehicle_passenger(id)
                     && let Some(occupant) = self.saddles.get_mut(&id)
                     && occupant.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
                 {

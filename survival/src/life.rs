@@ -1993,6 +1993,9 @@ impl Life {
             a.falling = false;
             result.teleport = Some(exit);
         }
+        // A driver may take the helm from a mob, leave or destroy
+        // the hull between the fleet tick and the first rendered frame.
+        self.sync_passengers();
         result
     }
 
