@@ -72,7 +72,7 @@ fn cold_sherds_keep_their_sides_across_the_atlas_split() {
                 pot,
             );
             assert_eq!(out.len(), 24);
-            for (face, selector) in out.chunks_exact(6).zip(expected) {
+            for (face, selector) in out.as_chunks::<6>().0.iter().zip(expected) {
                 assert!(face.iter().all(|v| super::tile_index(v.tile) == selector));
             }
         }
