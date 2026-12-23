@@ -17,6 +17,26 @@ players can require more resident terrain and simulation work.
 
 See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
 
+### Exercise the desktop invitation listener
+
+Use this separate loopback check for **Pause → Invite to LAN**. It uses
+the desktop slot adapter and an owner with real QUIC guests. Choose
+34–1,024 total players including the owner (default 128). Allow a socket
+per guest and start small on machines with a low open-file limit.
+
+```sh
+RUSTCRAFT_STRESS_PLAYERS=128 cargo test --locked --profile desktop -p rustcraft-net --test sharing_scale -- --ignored --nocapture
+```
+
+The test ramps up guests in batches, then times 200 ticks at full occupancy.
+It checks ordered replies, the visible roster, guest identities across
+closing and a guest-record round trip. The snapshot time covers copying
+guest records only. Clients are idle at spawn. Run the dedicated workloads
+below for edits and WebSocket clients. Physical network latency, rendering
+and the desktop save writer need separate measurements.
+
+### Dedicated and in-process server workloads
+
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback ports for QUIC and optional WebSockets. It does not accept a remote target or open an existing save.
 
 ```powershell
