@@ -193,7 +193,7 @@ impl Machines {
         n.signal = level;
         if changed {
             self.write(w, p, b);
-            self.register_bulbs(w, p);
+            self.register_generated_loads(w, p);
             self.wake_neighbors(p, true);
         }
     }

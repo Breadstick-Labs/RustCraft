@@ -939,6 +939,20 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([2, 5, 14], [14, 16, 16]);
         }
         4317 => shape.add([4, 0, 4], [12, 8, 12]),
+        4320..=4326 => {
+            let head = block.head().unwrap();
+            let min = if head.wall {
+                match head.rotation {
+                    0 => [4, 4, 0],
+                    4 => [8, 4, 4],
+                    8 => [4, 4, 8],
+                    _ => [0, 4, 4],
+                }
+            } else {
+                [4, 0, 4]
+            };
+            shape.add(min, min.map(|n| n + 8));
+        }
         4187 | 4188 => shape.add([3, 0, 3], [13, 10, 13]),
         4192 | 4199 => shape.add([0, 0, 0], [16, 3, 16]),
         4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),

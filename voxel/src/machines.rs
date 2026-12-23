@@ -59,7 +59,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287|4288|4290)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287|4288|4290|4320..=4326)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -182,6 +182,7 @@ impl Node {
                 || b.copper_fixture().is_some_and(|p| p.powered)
                 || b.bell_state().is_some_and(|(_, _, powered)| powered)
                 || b.copper_bulb().is_some_and(|p| p.powered)
+                || b.head().is_some_and(|p| p.powered)
             {
                 15
             } else if b.launch_id() == 123 {
@@ -502,9 +503,9 @@ impl Machines {
         }
         Some(old)
     }
-    // Generated bulbs and bells have terrain state but no circuit node. Adopt only the
+    // Generated bulbs, bells and heads have terrain state but no circuit node. Adopt only the
     // ones reachable from a new source, without generating a neighboring column.
-    fn register_bulbs(&mut self, w: &World, p: Cell) {
+    fn register_generated_loads(&mut self, w: &World, p: Cell) {
         let source = self.nodes.get(&p);
         let support = source.and_then(|n| n.powered_support(p));
         let wire = source.is_some_and(|n| n.id == 55);
@@ -512,7 +513,7 @@ impl Machines {
             for d in NEIGHBORS {
                 let q = offset(center, d, 1);
                 if let Some(b) = w.loaded_block(q).or_else(|| w.edited_block(q))
-                    && (b.copper_bulb().is_some() || b.launch_id() == 4288)
+                    && (b.copper_bulb().is_some() || b.launch_id() == 4288 || b.is_head())
                 {
                     self.nodes.entry(q).or_insert_with(|| Node::new(b));
                 }
@@ -600,7 +601,7 @@ impl Machines {
                 .get(&p)
                 .is_some_and(|n| n.powered_support(p).is_some())
         {
-            self.register_bulbs(w, p);
+            self.register_generated_loads(w, p);
         }
         self.register_sensors(w, p);
         self.sensor_change(p, read(w, p));
@@ -664,7 +665,7 @@ impl Machines {
         let due = time.saturating_add(8);
         node.pending = Some((due, 0));
         self.due.entry(due).or_default().insert(p);
-        self.register_bulbs(w, p);
+        self.register_generated_loads(w, p);
         self.wake(p);
         true
     }
@@ -685,7 +686,7 @@ impl Machines {
         node.signal = 15;
         self.due.entry(due).or_default().insert(p);
         self.transition(w, p, 4290, true, time);
-        self.register_bulbs(w, p);
+        self.register_generated_loads(w, p);
         self.wake(p);
     }
 
@@ -770,7 +771,7 @@ impl Machines {
             _ => n.manual = !n.manual,
         }
         if matches!(id, 69 | 77 | 93) {
-            self.register_bulbs(w, p);
+            self.register_generated_loads(w, p);
         }
         self.wake(p);
         true

@@ -48,6 +48,11 @@ impl Machines {
                 let (turn, book, _) = read(w, p).lectern_state().unwrap();
                 Block::lectern(turn, book, on)
             }
+            4320..=4326 => {
+                let block = read(w, p);
+                let head = block.head().unwrap();
+                block.head_pose(head.rotation, head.wall, on).unwrap()
+            }
             4163 => {
                 let mut bulb = read(w, p).copper_bulb().unwrap();
                 if on && !bulb.powered {
@@ -196,6 +201,7 @@ impl Machines {
             || b.is_aquatic_plant()
             || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
             || b.copper_statue().is_some()
+            || b.is_head()
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5

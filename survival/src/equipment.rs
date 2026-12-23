@@ -66,6 +66,15 @@ pub struct Durability {
 }
 
 impl Stack {
+    /// Decorative heads occupy the helmet slot without a durability profile.
+    pub fn armor_slot(self) -> Option<u8> {
+        if matches!(self.id, 4256 | 4320..=4326) {
+            self.valid().then_some(0)
+        } else {
+            equipment(self.id).armor_slot()
+        }
+    }
+
     pub fn durability(self) -> Option<Durability> {
         let total = item(self.id)?.wear;
         (total != 0).then(|| Durability {

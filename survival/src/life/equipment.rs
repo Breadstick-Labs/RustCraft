@@ -518,6 +518,21 @@ impl Life {
             (Station::Closed, Some(Command::Use)) => {}
             _ => return false,
         }
+        if aim.hit.is_none()
+            && a.gear.armor[0].is_none()
+            && let Some(stack) = held
+            && matches!(stack.id, 4320..=4326)
+            && stack.armor_slot() == Some(0)
+            && a.item_set.allows(stack)
+        {
+            return super::transfers::deposit(
+                a.item_set,
+                Slot::Armor(0),
+                &mut a.pack.items.belt[slot],
+                &mut a.gear.armor[0],
+                false,
+            );
+        }
         if self.bottle_dragon_breath(a, aim) {
             return true;
         }

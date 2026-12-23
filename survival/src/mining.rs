@@ -167,6 +167,7 @@ pub(crate) fn digging_with(
         4307 => (1000, Tool::Axe, 0, 653),
         4308 => (0, Tool::None, 0, 653),
         181 | 238 | 249 | 250 | 4187..=4199 | 4305 | 4306 => (0, Tool::None, 0, block),
+        4320..=4326 => (100, Tool::None, 0, block),
         60 => (60, Tool::Shovel, 0, 3),
         80 => (20, Tool::Shovel, 1, 332),
         81 => (40, Tool::None, 0, 81),

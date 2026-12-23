@@ -428,3 +428,10 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 676,Ominous Trial Key,,ominous_trial_key,64,0,0
 677,Ominous Bottle,,ominous_bottle,64,0,0
 678,Mace,,mace,1,500,0
+4320,Creeper Head,creeper_head,creeper_head,64,0,0
+4321,Dragon Head,dragon_head,dragon_head,64,0,0
+4322,Piglin Head,piglin_head,piglin_head,64,0,0
+4323,Player Head,player_head,player_head,64,0,0
+4324,Skeleton Skull,skeleton_skull,skeleton_skull,64,0,0
+4325,Wither Skeleton Skull,wither_skeleton_skull,wither_skeleton_skull,64,0,0
+4326,Zombie Head,zombie_head,zombie_head,64,0,0

@@ -408,7 +408,7 @@ impl Machines {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
-        if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277 | 4288) {
+        if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277 | 4288 | 4320..=4326) {
             // These loads can change observable properties without supplying power. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {

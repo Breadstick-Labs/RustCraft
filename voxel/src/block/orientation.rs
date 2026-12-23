@@ -406,6 +406,14 @@ impl Block {
             let side = SIDES.iter().position(|&d| d == offset)?;
             return Some(Self::shelf_mushroom((side as u8 + 2) % 4, large));
         }
+        // Heads keep their pose even if the clicked block is removed later.
+        if let Some(head) = self.head() {
+            if offset == [0, -1, 0] {
+                return self.head_pose(head.rotation, false, head.powered);
+            }
+            let rotation = (super::signs::side(offset)? + 8) % 16;
+            return self.head_pose(rotation, true, head.powered);
+        }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
         }

@@ -17,7 +17,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             (
                 [
                     1 + (i % 30) as i32,
-                    116 + 3 * (i / 720) as i32,
+                    99 + 3 * (i / 720) as i32,
                     8 + ((i / 30) % 24) as i32,
                 ],
                 b,
@@ -67,6 +67,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 148
             + 256
             + 186
+            + 280
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -259,6 +260,9 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                     let sign = shown.sign().unwrap();
                     assert_eq!(sign.mount.side(), banner.wall);
                     assert_eq!(sign.rotation, banner.rotation);
+                }
+                if b.is_head() {
+                    assert_eq!(shown, Block::Slab);
                 }
                 if b.is_meadow() {
                     if let Some(n) = b.flower_count() {

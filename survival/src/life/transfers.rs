@@ -148,17 +148,9 @@ pub(super) fn on_palette(cmd: Command) -> bool {
     }
 }
 
-fn armor_slot(stack: Stack) -> Option<u8> {
-    if stack.id == 4256 && stack.valid() {
-        Some(0)
-    } else {
-        crate::equipment(stack.id).armor_slot()
-    }
-}
-
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
-        Slot::Armor(i) => armor_slot(stack) == Some(i),
+        Slot::Armor(i) => stack.armor_slot() == Some(i),
         Slot::Brew(0..=2) => crate::alchemy::holder(stack),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
         Slot::Brew(4) => crate::alchemy::powder(stack),
@@ -527,8 +519,9 @@ impl Life {
             }
         } else {
             let mut targets = Vec::new();
-            let armor_slot =
-                armor_slot(stack).filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
+            let armor_slot = stack
+                .armor_slot()
+                .filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
             match actor.station {
                 Station::Loom(_) | Station::Cartography(..) => {
                     targets.extend(actor.station.input_slot(stack))

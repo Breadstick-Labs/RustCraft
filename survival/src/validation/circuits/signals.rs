@@ -426,6 +426,10 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 } else {
                     None
                 };
+                if let Some(head) = block.head() {
+                    expected_block = block.head_pose(head.rotation, head.wall, high).unwrap();
+                    assert_eq!(level, 0, "{block:?} {direction} tick {tick}");
+                }
                 if let Some((turn, mount, _)) = block.bell_state() {
                     expected_block = Block::bell(turn, mount, high);
                     assert_eq!(level, 0, "{block:?} {direction} tick {tick}");

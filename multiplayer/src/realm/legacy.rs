@@ -141,6 +141,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 return Some(Block::Slab.with_waterlogged(wet));
             }
             4318 | 4319 => return Some(Block::Spawner),
+            4320..=4326 => return Some(Block::Slab),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -791,6 +792,12 @@ impl Frame {
         let mut affected = false;
         if items != ItemSet::Current {
             self.explorer.books = Default::default();
+            for peer in &mut self.peers {
+                if matches!(peer.armor[0], 4320..=4326) {
+                    peer.armor[0] = 0;
+                    affected = true;
+                }
+            }
             self.devices
                 .retain(|event| !event.sound.requires_block_palette());
         }
@@ -1188,7 +1195,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1562) {
+    for i in (1292..=1321).chain(1430..=1569) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2235,4 +2242,25 @@ fn relic_proxies_hide_every_phase_only_from_older_peers() {
         }
         assert_eq!(proxy(block, ItemSet::Current), None);
     }
+}
+
+#[test]
+fn mounted_heads_keep_wearer_identity_private_to_capable_palettes() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let viewer = [41; 32];
+    let wearer = [42; 32];
+    realm.join(viewer, "Viewer".into(), 2)?;
+    realm.join(wearer, "Wearer".into(), 2)?;
+    for id in 4320..=4326 {
+        realm.explorers.get_mut(&wearer).unwrap().gear.armor[0] = Some(Stack::one(id));
+        for (items, expected) in [(ItemSet::Chest, 0), (ItemSet::Current, id)] {
+            let mut frame = realm.frame(&viewer, &mut Baseline::default())?;
+            let mut warned = false;
+            frame.legacy_view(items, &mut warned);
+            assert_eq!(frame.peers[0].armor[0], expected);
+            assert_eq!(warned, items != ItemSet::Current);
+        }
+    }
+    Ok(())
 }

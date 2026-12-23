@@ -2932,6 +2932,98 @@ with_boards! {{
         EjectingVaultSouth, EjectingVaultWest, OminousEjectingVault, OminousEjectingVaultEast,
         OminousEjectingVaultSouth, OminousEjectingVaultWest
     ];
+    // Heads keep twenty placements per power state, all sharing one stack.
+    CreeperHead = 4320 => [];
+    CreeperHeadSsw = CreeperHead => [
+        CreeperHeadSw, CreeperHeadWsw,
+        CreeperHeadW, CreeperHeadWnw, CreeperHeadNw, CreeperHeadNnw,
+        CreeperHeadN, CreeperHeadNne, CreeperHeadNe, CreeperHeadEne,
+        CreeperHeadE, CreeperHeadEse, CreeperHeadSe, CreeperHeadSse,
+        CreeperWallHeadS, CreeperWallHeadW, CreeperWallHeadN, CreeperWallHeadE,
+        PoweredCreeperHead, PoweredCreeperHeadSsw, PoweredCreeperHeadSw, PoweredCreeperHeadWsw,
+        PoweredCreeperHeadW, PoweredCreeperHeadWnw, PoweredCreeperHeadNw, PoweredCreeperHeadNnw,
+        PoweredCreeperHeadN, PoweredCreeperHeadNne, PoweredCreeperHeadNe, PoweredCreeperHeadEne,
+        PoweredCreeperHeadE, PoweredCreeperHeadEse, PoweredCreeperHeadSe, PoweredCreeperHeadSse,
+        PoweredCreeperWallHeadS, PoweredCreeperWallHeadW, PoweredCreeperWallHeadN, PoweredCreeperWallHeadE
+    ];
+    DragonHead = 4321 => [];
+    DragonHeadSsw = DragonHead => [
+        DragonHeadSw, DragonHeadWsw,
+        DragonHeadW, DragonHeadWnw, DragonHeadNw, DragonHeadNnw,
+        DragonHeadN, DragonHeadNne, DragonHeadNe, DragonHeadEne,
+        DragonHeadE, DragonHeadEse, DragonHeadSe, DragonHeadSse,
+        DragonWallHeadS, DragonWallHeadW, DragonWallHeadN, DragonWallHeadE,
+        PoweredDragonHead, PoweredDragonHeadSsw, PoweredDragonHeadSw, PoweredDragonHeadWsw,
+        PoweredDragonHeadW, PoweredDragonHeadWnw, PoweredDragonHeadNw, PoweredDragonHeadNnw,
+        PoweredDragonHeadN, PoweredDragonHeadNne, PoweredDragonHeadNe, PoweredDragonHeadEne,
+        PoweredDragonHeadE, PoweredDragonHeadEse, PoweredDragonHeadSe, PoweredDragonHeadSse,
+        PoweredDragonWallHeadS, PoweredDragonWallHeadW, PoweredDragonWallHeadN, PoweredDragonWallHeadE
+    ];
+    PiglinHead = 4322 => [];
+    PiglinHeadSsw = PiglinHead => [
+        PiglinHeadSw, PiglinHeadWsw,
+        PiglinHeadW, PiglinHeadWnw, PiglinHeadNw, PiglinHeadNnw,
+        PiglinHeadN, PiglinHeadNne, PiglinHeadNe, PiglinHeadEne,
+        PiglinHeadE, PiglinHeadEse, PiglinHeadSe, PiglinHeadSse,
+        PiglinWallHeadS, PiglinWallHeadW, PiglinWallHeadN, PiglinWallHeadE,
+        PoweredPiglinHead, PoweredPiglinHeadSsw, PoweredPiglinHeadSw, PoweredPiglinHeadWsw,
+        PoweredPiglinHeadW, PoweredPiglinHeadWnw, PoweredPiglinHeadNw, PoweredPiglinHeadNnw,
+        PoweredPiglinHeadN, PoweredPiglinHeadNne, PoweredPiglinHeadNe, PoweredPiglinHeadEne,
+        PoweredPiglinHeadE, PoweredPiglinHeadEse, PoweredPiglinHeadSe, PoweredPiglinHeadSse,
+        PoweredPiglinWallHeadS, PoweredPiglinWallHeadW, PoweredPiglinWallHeadN, PoweredPiglinWallHeadE
+    ];
+    PlayerHead = 4323 => [];
+    PlayerHeadSsw = PlayerHead => [
+        PlayerHeadSw, PlayerHeadWsw,
+        PlayerHeadW, PlayerHeadWnw, PlayerHeadNw, PlayerHeadNnw,
+        PlayerHeadN, PlayerHeadNne, PlayerHeadNe, PlayerHeadEne,
+        PlayerHeadE, PlayerHeadEse, PlayerHeadSe, PlayerHeadSse,
+        PlayerWallHeadS, PlayerWallHeadW, PlayerWallHeadN, PlayerWallHeadE,
+        PoweredPlayerHead, PoweredPlayerHeadSsw, PoweredPlayerHeadSw, PoweredPlayerHeadWsw,
+        PoweredPlayerHeadW, PoweredPlayerHeadWnw, PoweredPlayerHeadNw, PoweredPlayerHeadNnw,
+        PoweredPlayerHeadN, PoweredPlayerHeadNne, PoweredPlayerHeadNe, PoweredPlayerHeadEne,
+        PoweredPlayerHeadE, PoweredPlayerHeadEse, PoweredPlayerHeadSe, PoweredPlayerHeadSse,
+        PoweredPlayerWallHeadS, PoweredPlayerWallHeadW, PoweredPlayerWallHeadN, PoweredPlayerWallHeadE
+    ];
+    SkeletonSkull = 4324 => [];
+    SkeletonSkullSsw = SkeletonSkull => [
+        SkeletonSkullSw, SkeletonSkullWsw,
+        SkeletonSkullW, SkeletonSkullWnw, SkeletonSkullNw, SkeletonSkullNnw,
+        SkeletonSkullN, SkeletonSkullNne, SkeletonSkullNe, SkeletonSkullEne,
+        SkeletonSkullE, SkeletonSkullEse, SkeletonSkullSe, SkeletonSkullSse,
+        SkeletonWallSkullS, SkeletonWallSkullW, SkeletonWallSkullN, SkeletonWallSkullE,
+        PoweredSkeletonSkull, PoweredSkeletonSkullSsw, PoweredSkeletonSkullSw, PoweredSkeletonSkullWsw,
+        PoweredSkeletonSkullW, PoweredSkeletonSkullWnw, PoweredSkeletonSkullNw, PoweredSkeletonSkullNnw,
+        PoweredSkeletonSkullN, PoweredSkeletonSkullNne, PoweredSkeletonSkullNe, PoweredSkeletonSkullEne,
+        PoweredSkeletonSkullE, PoweredSkeletonSkullEse, PoweredSkeletonSkullSe, PoweredSkeletonSkullSse,
+        PoweredSkeletonWallSkullS, PoweredSkeletonWallSkullW, PoweredSkeletonWallSkullN, PoweredSkeletonWallSkullE
+    ];
+    WitherSkeletonSkull = 4325 => [];
+    WitherSkeletonSkullSsw = WitherSkeletonSkull => [
+        WitherSkeletonSkullSw, WitherSkeletonSkullWsw,
+        WitherSkeletonSkullW, WitherSkeletonSkullWnw, WitherSkeletonSkullNw, WitherSkeletonSkullNnw,
+        WitherSkeletonSkullN, WitherSkeletonSkullNne, WitherSkeletonSkullNe, WitherSkeletonSkullEne,
+        WitherSkeletonSkullE, WitherSkeletonSkullEse, WitherSkeletonSkullSe, WitherSkeletonSkullSse,
+        WitherSkeletonWallSkullS, WitherSkeletonWallSkullW, WitherSkeletonWallSkullN, WitherSkeletonWallSkullE,
+        PoweredWitherSkeletonSkull, PoweredWitherSkeletonSkullSsw, PoweredWitherSkeletonSkullSw, PoweredWitherSkeletonSkullWsw,
+        PoweredWitherSkeletonSkullW, PoweredWitherSkeletonSkullWnw, PoweredWitherSkeletonSkullNw, PoweredWitherSkeletonSkullNnw,
+        PoweredWitherSkeletonSkullN, PoweredWitherSkeletonSkullNne, PoweredWitherSkeletonSkullNe, PoweredWitherSkeletonSkullEne,
+        PoweredWitherSkeletonSkullE, PoweredWitherSkeletonSkullEse, PoweredWitherSkeletonSkullSe, PoweredWitherSkeletonSkullSse,
+        PoweredWitherSkeletonWallSkullS, PoweredWitherSkeletonWallSkullW, PoweredWitherSkeletonWallSkullN, PoweredWitherSkeletonWallSkullE
+    ];
+    ZombieHead = 4326 => [];
+    ZombieHeadSsw = ZombieHead => [
+        ZombieHeadSw, ZombieHeadWsw,
+        ZombieHeadW, ZombieHeadWnw, ZombieHeadNw, ZombieHeadNnw,
+        ZombieHeadN, ZombieHeadNne, ZombieHeadNe, ZombieHeadEne,
+        ZombieHeadE, ZombieHeadEse, ZombieHeadSe, ZombieHeadSse,
+        ZombieWallHeadS, ZombieWallHeadW, ZombieWallHeadN, ZombieWallHeadE,
+        PoweredZombieHead, PoweredZombieHeadSsw, PoweredZombieHeadSw, PoweredZombieHeadWsw,
+        PoweredZombieHeadW, PoweredZombieHeadWnw, PoweredZombieHeadNw, PoweredZombieHeadNnw,
+        PoweredZombieHeadN, PoweredZombieHeadNne, PoweredZombieHeadNe, PoweredZombieHeadEne,
+        PoweredZombieHeadE, PoweredZombieHeadEse, PoweredZombieHeadSe, PoweredZombieHeadSse,
+        PoweredZombieWallHeadS, PoweredZombieWallHeadW, PoweredZombieWallHeadN, PoweredZombieWallHeadE
+    ];
 }
 
 mod village;
@@ -2962,6 +3054,8 @@ mod flower_pot;
 mod fungus;
 mod garden;
 pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
+mod head;
+pub use head::Head;
 mod hopper;
 mod joinery;
 mod mangrove;
@@ -3128,6 +3222,14 @@ impl Block {
             banner.wall = false;
             banner.rotation = signs::turn([x, y, z], 1);
             return banner.block().unwrap();
+        }
+        if self.is_head() {
+            let rotation = if x == 0. && z == 0. {
+                0
+            } else {
+                ((x.atan2(-z) * (8. / std::f32::consts::PI)).round() as i8).rem_euclid(16) as u8
+            };
+            return self.head_pose(rotation, false, false).unwrap();
         }
         if let Some(device) = self.aimed_device([x, y, z]) {
             return device;
