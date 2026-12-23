@@ -1,4 +1,5 @@
 pub(super) mod apiary;
+mod channel;
 mod chests;
 mod elixirs;
 mod forge;
