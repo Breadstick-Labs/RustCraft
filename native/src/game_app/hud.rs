@@ -440,7 +440,7 @@ fn trail_panel(
 fn material(block: Block) -> Option<(Stack, String)> {
     // Preserve visible material variants without revealing hidden states.
     let block = match block {
-        Block::Air | Block::EndGateway => return None,
+        b if b.is_air() || b == Block::EndGateway => return None,
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
         Block::FlowingLava => Block::Lava,
@@ -451,6 +451,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
         b if let Some(n) = b.anchor_charges() => format!("Respawn Anchor · {n}/4"),
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
+        b if let Some(level) = b.light_level() => format!("Light · {level}/15"),
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
         b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
         Block::PowderSnow => "Powder Snow".into(),
@@ -618,8 +619,8 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
         );
     }
     for &block in &Block::ALL[1..] {
-        if block == Block::EndGateway {
-            assert!(material(block).is_none());
+        if block.is_air() || block == Block::EndGateway {
+            assert_eq!(material(block), None);
             continue;
         }
         let (icon, text) = material(block).unwrap();

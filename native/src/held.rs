@@ -296,6 +296,10 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        if self.stack.is_some_and(|s| matches!(s.id, 4389..=4391)) {
+            // Keep the entire level badge and both sides of each outline in view.
+            pose = Pose::new([16.1, -7.8, -24.], [0.13, 0., 0.], 0.88);
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4377 | 4378)) {
             // Hold the machine by its base so the outlet clears the wrist.
             pose.wrist.y += 6. * pose.size;
@@ -409,7 +413,7 @@ impl Hand {
         let fixture = self.stack.is_some_and(|s| {
             matches!(
                 s.id,
-                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285 | 4373 | 4374 | 4376
+                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285 | 4373 | 4374 | 4376 | 4389..=4391
             ) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
@@ -1007,6 +1011,20 @@ mod tests {
                 assert!(
                     lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
                     "{name} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn indicator_grips_clear_the_sight_and_the_right_edge() {
+        for id in 4389..=4391 {
+            for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(Stack::one(id)), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.6 && hi.x < 0.99 && lo.y < 0.88 && (1.0..1.04).contains(&hi.y),
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
                 );
             }
         }

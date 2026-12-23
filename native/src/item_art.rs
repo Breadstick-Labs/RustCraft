@@ -23,7 +23,14 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
     // Currents and soul flames have no portable stack. Keep their real
     // world poses in Studio under the corresponding liquid and fire.
     match id {
-        4379 => return Stack::one(id),
+        4379 | 4389 | 4391 => return Stack::one(id),
+        4390 => {
+            return Stack {
+                id,
+                count: 1,
+                meta: 1 + u64::from(block.light_level().unwrap()),
+            };
+        }
         4229 => return Stack::one(9),
         4233 => return Stack::one(51),
         // Studio groups temporary Frost Walker poses under ice. There is no stack.
@@ -442,7 +449,7 @@ fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     } else if crate::terrain::plant(block)
         || matches!(
             block.launch_id(),
-            65 | 101 | 226 | 4200..=4216 | 4246 | 4247 | 4373..=4376
+            65 | 101 | 226 | 4200..=4216 | 4246 | 4247 | 4373..=4376 | 4389..=4391
         )
     {
         Some(0)

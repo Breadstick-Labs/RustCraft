@@ -246,7 +246,10 @@ impl Studio {
 
     fn state_without_item(&self) -> bool {
         self.filter == Filter::States
-            && matches!(self.controls.state, Some(Block::Air | Block::EndGateway))
+            && self
+                .controls
+                .state
+                .is_some_and(|block| block.is_air() || block == Block::EndGateway)
     }
 
     pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
@@ -874,7 +877,7 @@ impl Studio {
             .controls
             .state
             .or_else(|| entry.placed())
-            .filter(|&b| b != Block::Air);
+            .filter(|&b| !b.is_air());
         if !self.controls.grip
             && let Some(b) = preview_chest(block, Some(stack))
         {

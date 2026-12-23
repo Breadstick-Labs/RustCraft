@@ -1,14 +1,16 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
-use super::scaffolding;
 use super::{
     RgbaImage, amber, ancient, automation, bulb, candles, channel, crafts, currents, earthen,
     effigy, fixtures, forge, frost, geodes, heads, hearth, incubation, kilns, meadow, ocean,
     orchard, pale, passage, pennants, powder, power, prism, purpur, relic, rime, sculk, sediment,
     sensors, shelves, shulker, staves, straw, sulfur, village, volcanic, wild_growth,
 };
+use super::{indicators, scaffolding};
 
 const _: () = {
+    assert!(indicators::TOP - prism::TOP == indicators::FIRST - prism::FIRST);
+    assert!(indicators::FIRST + indicators::HEIGHT <= 4095);
     assert!(volcanic::TOP == prism::TOP + prism::HEIGHT);
     assert!(volcanic::FIRST == prism::FIRST + prism::HEIGHT);
     assert!(purpur::TOP == volcanic::TOP + volcanic::HEIGHT);
@@ -42,6 +44,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(indicators::TOP == rime::TOP + rime::HEIGHT);
+    assert!(indicators::FIRST == rime::FIRST + rime::HEIGHT);
     assert!(rime::TOP == passage::TOP + passage::HEIGHT);
     assert!(rime::FIRST == passage::FIRST + passage::HEIGHT);
     assert!(passage::TOP == channel::TOP + channel::HEIGHT);
@@ -92,9 +96,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = rime::TOP + rime::HEIGHT;
+pub(crate) const END: u32 = indicators::TOP + indicators::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 41] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 42] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -137,6 +141,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 41] {
         (channel::TOP, channel::sheet(pack)),
         (passage::TOP, passage::sheet(pack)),
         (rime::TOP, rime::sheet(pack)),
+        (indicators::TOP, indicators::sheet(pack)),
     ]
 }
 
@@ -183,6 +188,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| channel::index(tile).map(|slot| (38, slot)))
         .or_else(|| passage::index(tile).map(|slot| (39, slot)))
         .or_else(|| rime::index(tile).map(|slot| (40, slot)))
+        .or_else(|| indicators::index(tile).map(|slot| (41, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

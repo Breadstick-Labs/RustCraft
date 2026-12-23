@@ -854,13 +854,17 @@ fn ocean(tile: u32) -> bool {
     return tile >= 2633u && tile < 2697u;
 }
 
+fn indicator(tile: u32) -> bool {
+    return tile >= 3945u && tile < 3963u;
+}
+
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || relic(tile) || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
         || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3945u);
+        || (tile >= 1929u && tile < 3977u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -1054,15 +1058,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile == 3833u || (tile >= 3859u && tile < 3879u) {
-        // A slow sixteen-frame star field and five ripples per charge level.
-        let gateway = tile == 3833u;
-        let frame = tick * select(0.25, 0.125, gateway);
-        let count = select(5u, 16u, gateway);
-        origin = finish_origin(tile - 1929u + u32(frame) % count);
-        next_origin = finish_origin(tile - 1929u + (u32(frame) + 1u) % count);
-        fade = fract(frame);
-    } else if tile >= 1929u && tile < 3945u {
+    } else if tile >= 1929u && tile < 3977u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -1128,7 +1124,7 @@ fn block_color(
     if (tile == 3775u || tile == 3776u) && texel.a < 0.5 {
         discard;
     }
-    if !stained && texel.a < 0.5 && (tile == 3754u || tile == 3755u || relic(tile) || ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (indicator(tile) || tile == 3754u || tile == 3755u || relic(tile) || ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -1501,7 +1497,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     }
     // Keep the live siphon and lichen's pale spore flecks visible at
     // night. Fog, water tint and the colony's actual light field remain.
-    if tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
+    if indicator(tile) || tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
         var glowing = s;
         glowing.light = 512u;
         return illuminate(glowing, base, view, dist);

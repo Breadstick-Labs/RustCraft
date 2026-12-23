@@ -6,6 +6,7 @@ mod actors;
 mod camera;
 mod columns;
 mod debris;
+pub(crate) mod indicators;
 mod motion;
 mod pipeline;
 #[cfg(feature = "item-studio")]
@@ -100,6 +101,8 @@ pub struct TerrainGpu {
     actors: Actors,
     hand: Option<(wgpu::Buffer, u32)>,
     hand_vertices: Vec<crate::terrain::Vertex>,
+    indicators: Option<(wgpu::Buffer, u32)>,
+    marks: Vec<crate::terrain::Vertex>,
     world_pass: WorldPass,
     bindings: Bindings,
     pipelines: Pipelines,
@@ -113,6 +116,8 @@ impl TerrainGpu {
             columns: Columns::new(&state.device),
             hand: None,
             hand_vertices: Vec::new(),
+            indicators: None,
+            marks: Vec::new(),
             lids: Default::default(),
             bells: Default::default(),
             actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
@@ -162,6 +167,9 @@ impl TerrainGpu {
         impact: Option<[f32; 3]>,
         world: &rustcraft_voxel::World,
     ) {
+        if block.is_air() || matches!(block.launch_id(), 4389..=4391) {
+            return;
+        }
         let effect = if block.stair().is_some() && impact.is_none() {
             let neighbors = rustcraft_voxel::shape::horizontal(cell, |q| {
                 world.loaded_block(q).unwrap_or(Block::Air)
@@ -188,6 +196,7 @@ impl TerrainGpu {
     pub fn clear(&mut self) {
         self.columns.clear();
         self.actors.clear();
+        self.indicators = None;
     }
 }
 
@@ -462,6 +471,11 @@ impl Landscape {
     fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) -> usize {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
+        if let Some((buffer, count)) = &gpu.indicators {
+            pass.set_pipeline(&gpu.pipelines.actors);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
         gpu.columns.draw(pass, self.view, &gpu.pipelines, false);
 
         // Shade sky only where opaque geometry left the far plane untouched.

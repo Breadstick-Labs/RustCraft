@@ -343,7 +343,7 @@ fn lookup_reaches_every_state_through_one_stack() {
     for &block in &Block::ALL[1..] {
         let query = format!("#{}", block.state_id());
         let mut matches = entries.iter().filter(|entry| entry.matches(&query));
-        if block == Block::EndGateway {
+        if block.is_air() || block == Block::EndGateway {
             assert!(matches.next().is_none());
             assert_eq!(catalog::state_query(&query), Some(block));
             continue;
@@ -968,6 +968,165 @@ fn craft_stations_in_both_looks_and_every_loom_direction() -> anyhow::Result<()>
                 let frame = draw(Some(entry))?;
                 assert_ne!(frame, draw(None)?, "{id} {view:?}");
                 save(format!("{id}-{view:?}"), &frame)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn indicators_in_world_and_in_hand() -> anyhow::Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state.clone(), &Art::default());
+    let scene = export::Readback::new(&state, [320, 320]);
+    let icons = export::Readback::new(&state, [64, 64]);
+    let entries = catalog::items();
+    for look in Look::ALL {
+        let art = Art::builtin(look);
+        stage.gpu.apply_art(&state.queue, &art);
+        item_art::install(&ctx, &art.terrain);
+        let save = |name: String, frame: &image::RgbaImage| -> anyhow::Result<()> {
+            if let Some(dir) = std::env::var_os("RUSTCRAFT_INDICATORS") {
+                frame.save(Path::new(&dir).join(format!("{look:?}-{name}.png")))?;
+            }
+            Ok(())
+        };
+        let mut draw = |entry: Option<&Entry>, view, controls| {
+            scene.scene(&state, |target| stage.render(target, entry, view, controls))
+        };
+        let model = |b| Controls {
+            state: Some(b),
+            ..Default::default()
+        };
+        let air = draw(None, View::Model, model(Block::Air))?;
+        save("Air".into(), &air)?;
+        let stone = draw(None, View::Model, model(Block::Stone))?;
+        save("Stone".into(), &stone)?;
+        assert!(stone != air);
+        let mut marks = Vec::new();
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4389..=4393))
+        {
+            let frame = draw(None, View::Model, model(b))?;
+            save(format!("{b:?}"), &frame)?;
+            if b.is_air() {
+                assert!(frame == air, "{b:?}");
+            } else {
+                assert!(
+                    frame != air && frame != stone && !marks.contains(&frame),
+                    "{b:?}"
+                );
+                marks.push(frame);
+            }
+            for (name, c) in [
+                (
+                    "walk",
+                    Controls {
+                        zoom: -0.64,
+                        yaw: -0.48,
+                        ..model(b)
+                    },
+                ),
+                (
+                    "night",
+                    Controls {
+                        night: true,
+                        ..model(b)
+                    },
+                ),
+            ] {
+                let frame = draw(None, View::Model, c)?;
+                save(format!("{b:?}-{name}"), &frame)?;
+            }
+        }
+        assert_eq!(marks.len(), 35);
+        for b in [
+            Block::Barrier,
+            Block::StructureVoid,
+            Block::Light,
+            Block::WetLight0,
+            Block::WetBarrier,
+        ] {
+            for neighbors in [Neighbors::Wall, Neighbors::Floor] {
+                let frame = draw(
+                    None,
+                    View::Model,
+                    Controls {
+                        neighbors,
+                        ..model(b)
+                    },
+                )?;
+                save(format!("{b:?}-{neighbors:?}"), &frame)?;
+            }
+        }
+        let mut slots = Vec::new();
+        for entry in entries.iter().filter(|e| matches!(e.stack.id, 4389..=4391)) {
+            let stack = entry.stack;
+            let slot = |item| {
+                icons.paint(&ctx, &state, |ctx| {
+                    let p = ctx.layer_painter(egui::LayerId::background());
+                    item_art::paint_slot(
+                        &p,
+                        ctx.screen_rect().shrink(8.),
+                        rustcraft_survival::Slot::Belt(0),
+                        item,
+                    );
+                })
+            };
+            let icon = slot(Some(stack))?;
+            save(format!("{}-{}-Icon", stack.id, stack.meta), &icon)?;
+            assert!(icon != slot(None)?);
+            if stack.meta == 0 {
+                let full = slot(Some(entry.slot_sample()))?;
+                save(format!("{}-full", stack.id), &full)?;
+                for step in 1..=3 {
+                    let frame = draw(
+                        Some(entry),
+                        View::Hand,
+                        Controls {
+                            swing: step as f32 / 3.,
+                            ..Default::default()
+                        },
+                    )?;
+                    save(format!("{}-swing-{step}", stack.id), &frame)?;
+                }
+            }
+            if stack.id != 4390 || stack.meta != 0 {
+                assert!(!slots.contains(&icon));
+                slots.push(icon);
+            }
+            for view in VIEWS {
+                let frame = draw(Some(entry), view, Controls::default())?;
+                save(format!("{}-{}-{view:?}", stack.id, stack.meta), &frame)?;
+            }
+        }
+        assert_eq!(slots.len(), 18);
+        for (b, control) in [
+            (Block::CaveAir, Block::Air),
+            (Block::VoidAir, Block::Air),
+            (Block::Light0, Block::Air),
+            (Block::Barrier, Block::Air),
+            (Block::StructureVoid, Block::Air),
+            (Block::WetBarrier, Block::Water),
+            (Block::WetLight0, Block::Water),
+        ] {
+            for id in [4389, 4390, 4391] {
+                let entry = entries.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+                let pin = |b| Controls {
+                    pin: Some(b),
+                    ..Default::default()
+                };
+                let frame = draw(Some(entry), View::Hand, pin(b))?;
+                save(format!("{b:?}-holding-{id}"), &frame)?;
+                let reference = draw(Some(entry), View::Hand, pin(control))?;
+                assert_eq!(
+                    frame != reference,
+                    b.operator_indicator(id),
+                    "{b:?} held {id}"
+                );
             }
         }
     }

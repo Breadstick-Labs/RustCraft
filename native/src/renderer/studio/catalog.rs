@@ -77,7 +77,7 @@ impl Tiles {
                 y + x / 16
             }),
             worn: stack.and_then(|s| item_art::armor_tile(s.id)),
-            terrain: block.filter(|&b| b != Block::Air).map(faces),
+            terrain: block.filter(|&b| !b.is_air() && !matches!(b.launch_id(), 4389..=4391)).map(faces),
             // Only paired fabric beds use a wood frame and wool pillow.
             // The low straw roll uses the same sheaf as the mattress.
             parts: if block.is_some_and(|b| b.launch_id() == 26 && b.bed_partner([0; 3]).is_some())
@@ -111,7 +111,7 @@ impl Tiles {
                     }
                 })
                 .filter(|&b| {
-                    b.is_head() || crate::machine_art::special(b)
+                    matches!(b.launch_id(), 4389..=4391) || b.is_head() || crate::machine_art::special(b)
                         || b.is_banner()
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_wood_shelf()
@@ -155,6 +155,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4301..=4304) => "textures::wild_growth",
                     b if matches!(b.launch_id(), 4382..=4384) => "textures::passage",
                     b if b.is_head() => "textures::heads",
+                    b if matches!(b.launch_id(), 4389..=4391) => "textures::indicators",
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
                     b if b.automation().is_some() => "textures::automation",
                     b if b.scaffolding().is_some() => "textures::scaffolding",
@@ -405,6 +406,11 @@ impl State {
             4380 => return "Beacon",
             4382 => return "End Gateway",
             4386 => return "Frosted Ice",
+            4389 => return "Barrier",
+            4390 => return "Light",
+            4391 => return "Structure Void",
+            4392 => return "Cave Air",
+            4393 => return "Void Air",
             4367 => return "Beetroots",
             4368 => return "Pitcher Crop",
             4369 => return "Pitcher Plant",
@@ -587,7 +593,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             let mut caption = format!("#{}", block.state_id());
             let mut search = name.to_lowercase();
             // Keep slot numbers stable for the native and web inspectors.
-            let item = (!matches!(block, Block::Air | Block::EndGateway) && !block.is_legacy_millwater()).then(|| {
+            let item = (!block.is_air() && block != Block::EndGateway && !block.is_legacy_millwater()).then(|| {
                 let key = material_key(block);
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
@@ -1233,6 +1239,10 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 search.push(' ');
                 search.push_str(&kind.to_lowercase());
             }
+            if let Some(level) = block.light_level() {
+                caption.push_str(&format!("  Level {level}"));
+                search.push_str(&format!(" level {level}"));
+            }
             if block.is_waterlogged() {
                 if block.slab().is_none() && block.stair().is_none() {
                     caption.push_str(
@@ -1287,7 +1297,7 @@ pub(super) fn items() -> Vec<Entry> {
     keys.extend(
         Block::ALL
             .iter()
-            .filter(|b| !matches!(b, Block::Air | Block::EndGateway))
+            .filter(|b| !b.is_air() && **b != Block::EndGateway)
             .copied()
             .map(material_key),
     );
@@ -1316,7 +1326,7 @@ pub(super) fn items() -> Vec<Entry> {
             // The catalog also previews machine-only piston parts and
             // items that bypass standard placement, like signs and buckets.
             let block = placement::block(stack).or(match id {
-                34 | 36 | 323 | 600 => Block::from_item(id, meta),
+                34 | 36 | 323 | 600 | 4389..=4391 => Block::from_item(id, meta),
                 326 => Some(Block::Water),
                 327 => Some(Block::Lava),
                 652 => Some(Block::PowderSnow),
@@ -1535,7 +1545,7 @@ mod tests {
                 continue;
             }
             assert!(row.matches(&format!("#{id}"), &entries));
-            if matches!(row.block, Block::Air | Block::EndGateway) {
+            if row.block.is_air() || row.block == Block::EndGateway {
                 assert!(row.item.is_none());
             } else {
                 let item = &entries[row.item.unwrap()];
@@ -1672,7 +1682,19 @@ mod tests {
         assert_eq!(find("variant:3"), ["31:2"]);
         assert_eq!(find("variant:15"), ["98:2", "4242:0"]);
         for entry in entries {
-            assert!(entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some());
+            if matches!(entry.stack.id, 4389..=4391) {
+                // Invisible blocks have an authored Creative guide and no terrain face.
+                assert_eq!(entry.tiles.procedural, Some("textures::indicators"));
+                assert_eq!(entry.tiles.terrain, None);
+                let block = entry.block.expect("a guide must identify its placed state");
+                assert!(crate::textures::indicators::selector(block).is_some());
+            } else {
+                assert!(
+                    entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some(),
+                    "{}",
+                    entry.key
+                );
+            }
             if let Some(tile) = entry.tiles.sprite {
                 assert!((tile as usize) < item_art::SPRITE_TILES);
             }
@@ -2191,6 +2213,9 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
+            } else if matches!(block.launch_id(), 4389..=4391) {
+                assert_eq!(tiles.procedural, Some("textures::indicators"));
+                assert!(tiles.terrain.is_none());
             } else if matches!(block.launch_id(), 4317..=4319) {
                 assert_eq!(tiles.procedural, Some("textures::relic"));
                 assert_eq!(
@@ -3120,7 +3145,7 @@ mod tests {
         assert!(!keys.iter().any(|(id, _)| *id == 180));
         let mut carrots = 0;
         for b in &Block::ALL[1..] {
-            if b.is_legacy_millwater() {
+            if b.is_air() || b.is_legacy_millwater() {
                 continue;
             }
             if *b == Block::EndGateway {
@@ -3315,4 +3340,35 @@ fn scaffold_states_link_the_same_stack_and_describe_the_lower_deck() {
         assert!(seen.insert(row.caption.split_once(' ').unwrap().1.to_owned()));
     }
     assert_eq!(seen.len(), 32);
+}
+
+#[test]
+fn indicator_state_rows_distinguish_wet_levels_and_omit_air_stacks() {
+    let entries = items();
+    let rows = states(&entries);
+    let mut count = 0;
+    for row in rows
+        .iter()
+        .filter(|r| matches!(r.block.launch_id(), 4389..=4393))
+    {
+        count += 1;
+        let b = row.block;
+        assert!(row.matches(&format!("#{}", b.state_id()), &entries));
+        assert_eq!(row.tiles.water.is_some(), b.is_waterlogged());
+        assert_eq!(row.tiles.terrain, None);
+        if b.is_air() {
+            assert!(row.item.is_none());
+            assert!(row.list_name(&entries).ends_with(" Air"));
+        } else {
+            let entry = &entries[row.item.unwrap()];
+            assert!(!entry.creative);
+            assert_eq!(entry.stack.id, b.launch_id());
+            assert_eq!(entry.placed().unwrap().light_level(), b.light_level());
+            if let Some(level) = b.light_level() {
+                assert!(row.caption.contains(&format!("Level {level}")));
+                assert_eq!(entry.stack.meta, u64::from(level) + 1);
+            }
+        }
+    }
+    assert_eq!(count, 37);
 }

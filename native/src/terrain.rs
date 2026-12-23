@@ -362,6 +362,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(selector) = crate::textures::indicators::selector(block) {
+        return pack_tile(selector);
+    }
     if matches!(block.launch_id(), 4382..=4384) {
         return pack_tile(crate::textures::passage::selector(block, face));
     }
@@ -577,6 +580,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_air() || matches!(block.launch_id(), 4389..=4391) {
+        return 0;
+    }
     if block.scaffolding().is_some() {
         return crate::textures::scaffolding::source(face);
     }
@@ -848,6 +854,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if matches!(b.launch_id(), 4389..=4391) => [1.; 3],
+        b if b.is_air() => [0.; 3],
         b if b.scaffolding().is_some() => {
             crate::textures::scaffolding::PIGMENT.map(|v| f32::from(v) / 255.)
         }
@@ -982,7 +990,6 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Water => [0.22, 0.52, 0.64],
         Block::Log => [0.41, 0.29, 0.17],
         Block::Leaves | Block::PlacedLeaves => [0.24, 0.45, 0.19],
-        Block::Air => [0.0; 3],
         _ => match block.launch_id() {
             123 => {
                 let strength = f32::from(block.emission()) / 15.;
@@ -1623,7 +1630,7 @@ pub fn mesh_column(
                         };
                         if block.propagule() || plant(block) {
                             foliage_at(out, pos, p, block, field.sample(p), &read);
-                        } else if !device {
+                        } else if !device && !matches!(block.launch_id(), 4389 | 4390) {
                             models::append(out, pos, p, block, &read, &field, &mut walls);
                         }
                         let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();

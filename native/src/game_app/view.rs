@@ -654,6 +654,10 @@ impl Desktop {
         let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
         self.update_lids();
+        let indicator = crate::renderer::indicators::held(
+            self.explorer.mode,
+            self.explorer.pack.items.belt[self.player.slot],
+        );
         let player_offset = {
             let mut renderer = self.renderer.renderer.write();
             let gpu = renderer
@@ -664,6 +668,7 @@ impl Desktop {
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
             gpu.lids = self.lids.blocks();
             gpu.vehicle_lids(self.lids.vehicles());
+            gpu.indicators(&self.renderer, &self.world, eye, indicator);
             gpu.face_boards(
                 &self.renderer.device,
                 &self.renderer.queue,
@@ -692,7 +697,12 @@ impl Desktop {
             && matches!(self.explorer.station, Station::Closed))
         .then(|| self.aimed_block())
         .flatten();
-        let target = aimed.map(|hit| hit.hit.0);
+        let target = aimed.map(|hit| hit.hit.0).filter(|&cell| {
+            self.world.loaded_block(cell).is_none_or(|b| {
+                !matches!(b.launch_id(), 4389..=4391)
+                    || indicator.is_some_and(|id| b.operator_indicator(id))
+            })
+        });
         if target.is_some() {
             self.input.continue_swing();
         }

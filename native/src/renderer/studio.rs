@@ -377,7 +377,13 @@ impl Neighbors {
         match self {
             Self::Solo => true,
             Self::Wall if block.is_wall() => true,
-            Self::Wall | Self::Floor if block.is_wood_shelf() || block == Block::EndGateway => true,
+            Self::Wall | Self::Floor
+                if block.is_wood_shelf()
+                    || matches!(block.launch_id(), 4389..=4391)
+                    || block == Block::EndGateway =>
+            {
+                true
+            }
             Self::Floor if block.is_campfire() => true,
             Self::Floor | Self::Wall if block.compost_level().is_some() => true,
             Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319 | 4380 | 4381) => {
@@ -965,7 +971,8 @@ impl Stage {
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let actor_block = block.filter(|b| {
             placed
-                && (b.configured_spawner()
+                && (matches!(b.launch_id(), 4389..=4391)
+                    || b.configured_spawner()
                     || b.is_sign()
                     || b.brush_face().is_some()
                     || matches!(b.launch_id(), 4318 | 4319)
@@ -994,6 +1001,19 @@ impl Stage {
                 self.world.set(8 + x, y + dy, 8 + z, b);
             }
         }
+        // A model exhibits its own guide. A pinned first-person view
+        // reproduces the live matching-tool filter, including a wrong hand.
+        let indicator = if hand {
+            stack.map(|s| s.id)
+        } else {
+            actor_block.map(Block::launch_id)
+        };
+        gpu.indicators(
+            state,
+            &self.world,
+            eye,
+            indicator.filter(|id| matches!(id, 4389..=4391)),
+        );
         gpu.update_actors(
             &state.device,
             &state.queue,

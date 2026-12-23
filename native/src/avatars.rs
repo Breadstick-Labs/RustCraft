@@ -397,7 +397,9 @@ pub(crate) fn miniature_block(
 
 // Carry thin cutouts upright. The placed shape still follows its supports.
 pub(crate) fn portable_cutout(block: rustcraft_voxel::Block) -> bool {
-    crate::terrain::plant(block) || block == rustcraft_voxel::Block::SculkVein
+    crate::terrain::plant(block)
+        || block == rustcraft_voxel::Block::SculkVein
+        || matches!(block.launch_id(), 4389..=4391)
 }
 
 pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_survival::Stack) {

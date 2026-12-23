@@ -24,9 +24,10 @@ static SHAPES: std::sync::LazyLock<[Shape; Block::ALL.len()]> = std::sync::LazyL
     let mut i = 0;
     while i < table.len() {
         table[i] = match Block::ALL[i] {
-            Block::Air => Shape::Air,
+            b if b.is_air() => Shape::Air,
             b if b.is_water() => Shape::Water,
             b if b.is_waterlogged() => Shape::Waterlogged,
+            b if matches!(b.launch_id(), 4389..=4391) => Shape::Air,
             Block::Glass => Shape::Glass,
             b if matches!(
                 b.launch_id(),
