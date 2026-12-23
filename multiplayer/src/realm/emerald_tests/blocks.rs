@@ -5,7 +5,7 @@ use crate::{BLOCK_PROTOCOL, CHEST_PROTOCOL};
 use rustcraft_survival::ItemSet;
 
 #[tokio::test]
-async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -> Result<()> {
+async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let cells: Vec<_> = Block::ALL
@@ -105,6 +105,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
         crate::CAGE_PROTOCOL,
         crate::HEIGHT_PROTOCOL,
         BLOCK_PROTOCOL,
+        crate::VEIN_PROTOCOL,
     ] {
         let host = start(root, import.take(), Mode::Creative).await?;
         // Paired with the live support test below. Read the saved IDs before
@@ -157,7 +158,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             .patches
             .extend(native.exchange(Input::default()).await?.patches);
         assert_eq!(current.explorer.item_set, ItemSet::Current);
-        let latest = protocol == BLOCK_PROTOCOL;
+        let latest = matches!(protocol, BLOCK_PROTOCOL | crate::VEIN_PROTOCOL);
         assert_eq!(current.furnishings.banners.get(&banner), Some(&design));
         assert_eq!(
             browser.furnishings.banners.get(&banner),

@@ -3,7 +3,8 @@
 use super::{
     BLOCK_PROTOCOL, CAGE_COMPACT_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COMPACT_BLOCK_PROTOCOL,
     COMPACT_PROTOCOL, HEIGHT_COMPACT_PROTOCOL, HEIGHT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL,
-    LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, ensure,
+    LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, VEIN_COMPACT_PROTOCOL,
+    VEIN_PROTOCOL, ensure,
 };
 use lz4_flex::block;
 
@@ -18,6 +19,7 @@ pub(crate) struct FrameProtocol {
 impl FrameProtocol {
     pub(crate) fn new(version: u32, native: bool) -> Self {
         let plain = match version {
+            VEIN_COMPACT_PROTOCOL if native => VEIN_PROTOCOL,
             COMPACT_BLOCK_PROTOCOL if native => BLOCK_PROTOCOL,
             HEIGHT_COMPACT_PROTOCOL if native => HEIGHT_PROTOCOL,
             CAGE_COMPACT_PROTOCOL if native => CAGE_PROTOCOL,
@@ -113,6 +115,19 @@ mod tests {
         assert!(frames.compact);
         assert_eq!(frames.version, CHEST_PROTOCOL);
         assert_eq!(item_set(frames.version), ItemSet::Chest);
+        let veins = FrameProtocol::new(VEIN_COMPACT_PROTOCOL, true);
+        assert!(veins.compact);
+        assert_eq!(veins.version, VEIN_PROTOCOL);
+        assert_eq!(item_set(veins.version), ItemSet::Current);
+        assert_eq!(
+            previous_protocol(VEIN_COMPACT_PROTOCOL),
+            Some(COMPACT_BLOCK_PROTOCOL)
+        );
+        assert_eq!(previous_protocol(VEIN_PROTOCOL), Some(BLOCK_PROTOCOL));
+        assert!(!FrameProtocol::new(VEIN_PROTOCOL, true).compact);
+        let web_veins = FrameProtocol::new(VEIN_COMPACT_PROTOCOL, false);
+        assert!(!web_veins.compact);
+        assert!(!crate::wire::supports_emeralds(web_veins.version));
         let current = FrameProtocol::new(COMPACT_BLOCK_PROTOCOL, true);
         assert!(current.compact);
         assert_eq!(current.version, BLOCK_PROTOCOL);

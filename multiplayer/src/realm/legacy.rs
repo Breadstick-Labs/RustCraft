@@ -506,6 +506,24 @@ impl<S> Simulation<S> {
     pub(crate) fn check_terrain(&self, protocol: u32) -> Result<()> {
         use rustcraft_voxel::Generator;
         let home = self.layers[&Dimension::Overworld].world.generator();
+        // All three dimensions use the peer's generator, including parked
+        // layers that can become active without a fresh admission.
+        if self.layers.values().any(|layer| {
+            matches!(
+                layer.world.generator(),
+                Generator::CopperVeins
+                    | Generator::CopperVeinsWilderness
+                    | Generator::NetherOres
+                    | Generator::NetherOresWilderness
+                    | Generator::FurnishedEnd
+            )
+        }) {
+            ensure!(
+                matches!(protocol, crate::wire::AGENT_PROTOCOL | crate::VEIN_PROTOCOL),
+                "Update RustCraft to join. This world requires newer terrain support."
+            );
+            return Ok(());
+        }
         let supported = match home {
             Generator::Tall | Generator::TallWilderness => protocol == crate::HEIGHT_PROTOCOL,
             Generator::Cages => matches!(protocol, crate::CAGE_PROTOCOL | crate::HEIGHT_PROTOCOL),
@@ -530,7 +548,9 @@ impl<S> Simulation<S> {
             supported
                 || matches!(
                     protocol,
-                    crate::wire::AGENT_PROTOCOL | crate::wire::BLOCK_PROTOCOL
+                    crate::wire::AGENT_PROTOCOL
+                        | crate::wire::BLOCK_PROTOCOL
+                        | crate::VEIN_PROTOCOL
                 ),
             "Update RustCraft to join. This world requires newer terrain support."
         );
@@ -1121,6 +1141,7 @@ fn profile_notes_keep_their_pitch_and_use_a_known_instrument_on_older_clients() 
     let id = [41; 32];
     realm.join(id, "Player".into(), 2)?;
     for protocol in [
+        crate::VEIN_PROTOCOL,
         crate::BLOCK_PROTOCOL,
         crate::NATURAL_PROTOCOL,
         crate::CHEST_PROTOCOL,

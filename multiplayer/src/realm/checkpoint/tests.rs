@@ -182,9 +182,104 @@ fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<(
 }
 
 #[test]
+fn checkpoints_keep_their_dimension_family_and_require_a_matching_reader() -> Result<()> {
+    use rustcraft_voxel::{Generator::*, World};
+    for (home, nether, end) in [
+        (Cages, CagesNether, NaturalEnd),
+        (Tall, TallNether, TallEnd),
+        (TallWilderness, TallNether, TallEnd),
+        (CopperVeins, NetherOres, FurnishedEnd),
+        (CopperVeinsWilderness, NetherOresWilderness, TallEnd),
+    ] {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("realm");
+        let map = root.path().join("home.rcworld");
+        World::with_generator(2, home).save(&map)?;
+        let mut realm = Realm::open(&folder, "2", Some(&map))?;
+        let y = home.min_y() + 3;
+        for (dim, g) in [
+            (Dimension::Overworld, home),
+            (Dimension::Nether, nether),
+            (Dimension::End, end),
+        ] {
+            let layer = realm.layers.get_mut(&dim).unwrap();
+            assert_eq!(layer.world.generator(), g);
+            layer
+                .world
+                .set(-17, y.max(g.min_y() + 3), 82, Block::DiamondOre);
+        }
+        realm.checkpoint().write()?;
+        drop(realm);
+        let mut reopened = Realm::open(&folder, "2", None)?;
+        reopened.check_terrain(crate::VEIN_PROTOCOL)?;
+        reopened.check_terrain(crate::wire::AGENT_PROTOCOL)?;
+        let historical = !home.has_copper_veins();
+        assert_eq!(
+            reopened.check_terrain(crate::BLOCK_PROTOCOL).is_ok(),
+            historical
+        );
+        assert_eq!(
+            reopened.check_terrain(crate::HEIGHT_PROTOCOL).is_ok(),
+            historical
+        );
+        assert_eq!(
+            reopened.check_terrain(crate::CAGE_PROTOCOL).is_ok(),
+            home == Cages
+        );
+        for (dim, g) in [
+            (Dimension::Overworld, home),
+            (Dimension::Nether, nether),
+            (Dimension::End, end),
+        ] {
+            let layer = reopened.layers.get_mut(&dim).unwrap();
+            assert_eq!(layer.world.generator(), g);
+            assert_eq!(
+                layer.world.get(-17, y.max(g.min_y() + 3), 82),
+                Block::DiamondOre
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn parked_dimensions_require_new_terrain_support_and_matching_checkpoints() -> Result<()> {
+    use rustcraft_voxel::{Generator::*, World};
+    for (dim, g) in [
+        (Dimension::Nether, NetherOres),
+        (Dimension::Nether, NetherOresWilderness),
+        (Dimension::End, FurnishedEnd),
+    ] {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("realm");
+        let map = root.path().join("home.rcworld");
+        World::with_generator(2, Tall).save(&map)?;
+        let mut realm = Realm::open(&folder, "2", Some(&map))?;
+        realm.check_terrain(crate::BLOCK_PROTOCOL)?;
+        realm.layers.get_mut(&dim).unwrap().world = World::with_generator(2, g);
+        assert!(realm.check_terrain(crate::BLOCK_PROTOCOL).is_err());
+        realm.check_terrain(crate::VEIN_PROTOCOL)?;
+        realm.checkpoint().write()?;
+        drop(realm);
+        let err = Realm::open(&folder, "2", None).err().unwrap();
+        assert!(err.to_string().contains("Mismatched dimension"));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_destination_snapshot_cannot_be_imported_as_the_home_world() -> Result<()> {
     use rustcraft_voxel::{Generator, World};
-    for g in [Generator::NetherLandmarks, Generator::EndIslands] {
+    for g in [
+        Generator::NetherLandmarks,
+        Generator::CagesNether,
+        Generator::TallNether,
+        Generator::NetherOres,
+        Generator::NetherOresWilderness,
+        Generator::EndIslands,
+        Generator::TallEnd,
+        Generator::FurnishedEnd,
+    ] {
         let root = tempfile::tempdir()?;
         let map = root.path().join("destination.rcworld");
         World::with_generator(42, g).save(&map)?;

@@ -32,8 +32,10 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
         let id = [82; 32];
         let (arrival, _) = r.join(id, "Keeper".into(), 2)?;
         assert_eq!(arrival.generator, expected);
-        r.check_terrain(crate::BLOCK_PROTOCOL)?;
-        r.check_terrain(crate::HEIGHT_PROTOCOL)?;
+        r.check_terrain(crate::VEIN_PROTOCOL)?;
+        r.check_terrain(crate::wire::AGENT_PROTOCOL)?;
+        assert!(r.check_terrain(crate::BLOCK_PROTOCOL).is_err());
+        assert!(r.check_terrain(crate::HEIGHT_PROTOCOL).is_err());
         assert!(r.check_terrain(crate::CAGE_PROTOCOL).is_err());
         assert!(r.check_terrain(crate::NATURAL_PROTOCOL).is_err());
         assert!(r.check_terrain(crate::LANDMARK_PROTOCOL).is_err());
@@ -56,6 +58,8 @@ fn natural_saves_admit_both_generations_of_clients() -> Result<()> {
     let path = root.path().join("natural.rcvox");
     World::with_generator(64, Generator::Natural).save(&path)?;
     let realm = Realm::open(root.path(), "64", Some(&path))?;
+    realm.check_terrain(crate::VEIN_PROTOCOL)?;
+    realm.check_terrain(crate::BLOCK_PROTOCOL)?;
     realm.check_terrain(crate::NATURAL_PROTOCOL)?;
     realm.check_terrain(crate::CAGE_PROTOCOL)?;
     realm.check_terrain(crate::HEIGHT_PROTOCOL)?;

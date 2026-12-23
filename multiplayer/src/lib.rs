@@ -30,9 +30,9 @@ pub use wire::{
     EQUESTRIAN_PROTOCOL, FISH_PROTOCOL, GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HEIGHT_PROTOCOL,
     HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL, JOINERY_PROTOCOL, LANDMARK_PROTOCOL, MAX_FRAME,
     NATURAL_PROTOCOL, QUARRY_PROTOCOL, Request, SCENE_PROTOCOL, SHAPE_PROTOCOL, STAND_PROTOCOL,
-    SWITCH_PROTOCOL, TIMBER_PROTOCOL, VILLAGE_PROTOCOL, WALL_PROTOCOL, Welcome, previous_protocol,
-    supports_chests, supports_elixirs, supports_emeralds, supports_glow_ink, supports_horses,
-    supports_inscriptions, supports_quarry, supports_stands, web_proof,
+    SWITCH_PROTOCOL, TIMBER_PROTOCOL, VEIN_PROTOCOL, VILLAGE_PROTOCOL, WALL_PROTOCOL, Welcome,
+    previous_protocol, supports_chests, supports_elixirs, supports_emeralds, supports_glow_ink,
+    supports_horses, supports_inscriptions, supports_quarry, supports_stands, web_proof,
 };
 pub use wire::{
     Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,

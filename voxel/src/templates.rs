@@ -306,16 +306,6 @@ impl Template {
         self.visit_named_for(Materials::Extended, variant, turn, |p, b, _| f(p, b));
     }
 
-    // Keep the original brush path stable for generator versions through 34.
-    pub(crate) fn visit_named(
-        self,
-        variant: u64,
-        turn: u64,
-        f: impl FnMut([i32; 3], Block, &'static str),
-    ) {
-        self.visit_named_for(Materials::Historical, variant, turn, f);
-    }
-
     // Processors must distinguish source materials even when two of them
     // map to the same simulation block (for example candles and torches).
     pub(crate) fn visit_named_for(

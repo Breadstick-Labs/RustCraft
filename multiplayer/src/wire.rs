@@ -119,6 +119,12 @@ pub const BLOCK_PROTOCOL: u32 =
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_BLOCK_PROTOCOL: u32 = BLOCK_PROTOCOL | (1 << 7);
 
+/// Generators 41 through 45 add ore deposits and new landmark materials.
+/// Keep the state count in bits 8..24 and the native transport bit independent.
+pub const VEIN_PROTOCOL: u32 = BLOCK_PROTOCOL | (1 << 28) | (1 << 27);
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const VEIN_COMPACT_PROTOCOL: u32 = VEIN_PROTOCOL | (1 << 7);
+
 /// Signed world heights and generator-relative u32 cell indices. Postcard
 /// encodes previous in-range indices with the same unsigned varint bytes.
 pub const HEIGHT_PROTOCOL: u32 = CAGE_PROTOCOL | (1 << 1);
@@ -134,6 +140,7 @@ pub fn supports_chests(protocol: u32) -> bool {
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
             | BLOCK_PROTOCOL
+            | VEIN_PROTOCOL
     )
 }
 
@@ -142,7 +149,7 @@ pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        BLOCK_PROTOCOL => ItemSet::Current,
+        BLOCK_PROTOCOL | VEIN_PROTOCOL => ItemSet::Current,
         HEIGHT_PROTOCOL | CAGE_PROTOCOL | NATURAL_PROTOCOL | LANDMARK_PROTOCOL | CHEST_PROTOCOL
         | APIARY_PROTOCOL => ItemSet::Chest,
         COPPER_PROTOCOL => ItemSet::Copper,
@@ -185,6 +192,7 @@ pub fn supports_inscriptions(protocol: u32) -> bool {
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
             | BLOCK_PROTOCOL
+            | VEIN_PROTOCOL
     )
 }
 
@@ -206,6 +214,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
             | BLOCK_PROTOCOL
+            | VEIN_PROTOCOL
     )
 }
 
@@ -243,6 +252,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
             | BLOCK_PROTOCOL
+            | VEIN_PROTOCOL
     )
 }
 
@@ -274,11 +284,14 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | CAGE_PROTOCOL
             | HEIGHT_PROTOCOL
             | BLOCK_PROTOCOL
+            | VEIN_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        #[cfg(not(target_arch = "wasm32"))]
+        VEIN_COMPACT_PROTOCOL => Some(COMPACT_BLOCK_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
         COMPACT_BLOCK_PROTOCOL => Some(HEIGHT_COMPACT_PROTOCOL),
         #[cfg(not(target_arch = "wasm32"))]
@@ -295,6 +308,7 @@ pub fn previous_protocol(current: u32) -> Option<u32> {
         CAGE_PROTOCOL => Some(NATURAL_PROTOCOL),
         NATURAL_PROTOCOL => Some(LANDMARK_PROTOCOL),
         LANDMARK_PROTOCOL => Some(CHEST_PROTOCOL),
+        VEIN_PROTOCOL => Some(BLOCK_PROTOCOL),
         BLOCK_PROTOCOL => Some(HEIGHT_PROTOCOL),
         CHEST_PROTOCOL => Some(APIARY_PROTOCOL),
         APIARY_PROTOCOL => Some(COPPER_PROTOCOL),
