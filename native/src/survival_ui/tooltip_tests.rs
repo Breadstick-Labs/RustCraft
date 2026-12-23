@@ -214,3 +214,19 @@ fn slot_tooltips_wrap_when_the_viewport_really_is_narrow() {
     assert_eq!(text, "Diamond Pickaxe\nDurability 1561/1561 (100%)");
     assert!(rows > text.lines().count());
 }
+
+#[test]
+fn logic_access_hint_follows_the_stack_in_the_same_slot() {
+    let pos = pos2(286., 190.);
+    let mut cell = Cell::new(vec2(320., 220.), pos);
+    for id in 4394..=4398 {
+        cell.value = Some(Stack::one(id));
+        let text = cell.hover(pos).unwrap().0;
+        assert_eq!(
+            text,
+            format!("{}\nCreative operators · /logic help", name(cell.value))
+        );
+    }
+    cell.value = Some(Stack::one(1));
+    assert_eq!(cell.hover(pos), Some(("Stone".into(), 1)));
+}

@@ -37,6 +37,7 @@ pub(crate) mod incubation;
 pub(crate) mod indicators;
 pub(crate) mod joinery;
 pub(crate) mod kilns;
+pub(crate) mod logic;
 mod look;
 pub(crate) mod lush;
 pub(crate) mod masonry;

@@ -129,6 +129,9 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if Block::is_logic_item(block.launch_id()) {
+        return crate::textures::logic::face(block, axis, positive);
+    }
     if let Some(pose) = block.automation() {
         return crate::textures::automation::face(pose, axis, positive);
     }
@@ -362,6 +365,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if Block::is_logic_item(block.launch_id()) {
+        return pack_tile(crate::textures::logic::selector(block, face));
+    }
     if let Some(selector) = crate::textures::indicators::selector(block) {
         return pack_tile(selector);
     }
@@ -580,6 +586,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if Block::is_logic_item(block.launch_id()) {
+        return crate::textures::logic::source(block.launch_id(), face);
+    }
     if block.is_air() || matches!(block.launch_id(), 4389..=4391) {
         return 0;
     }
@@ -888,6 +897,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if Block::is_logic_item(b.launch_id()) => {
+            crate::textures::logic::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
         b if matches!(b.launch_id(), 4380 | 4381) => {
             crate::textures::channel::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
@@ -2529,6 +2541,7 @@ mod tests {
                         v.translucent(),
                         matches!(i / 3, 8 | 9)
                             || (868..=870).contains(&i)
+                            || i == crate::textures::channel::FIRST
                             || (1704..=1706).contains(&i)
                             || (2305..=2307).contains(&i)
                             || (3881..=3888).contains(&i)
@@ -2731,6 +2744,48 @@ mod tests {
                 "{head:?} {normals:?}"
             );
         }
+    }
+
+    #[test]
+    fn logic_terminals_and_roll_marks_survive_column_packing() {
+        use crate::textures::logic::index;
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        let mut seen = std::collections::HashSet::new();
+        for &block in Block::ALL {
+            if !Block::is_logic_item(block.launch_id()) {
+                continue;
+            }
+            world.set(-512, 124, 512, block);
+            let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+            let mut faces = std::collections::BTreeMap::new();
+            for quad in mesh.as_chunks::<4>().0 {
+                let word = u32::from(quad[0].material);
+                let Some(slot) = index((word & 511) | ((word >> 3) & 3584)) else {
+                    continue;
+                };
+                let [a, b, c, _] = quad.map(|v| Vec3::from(v.position()));
+                let normal = (b - a).cross(c - a).as_ivec3().to_array();
+                if let Some((front, conditional)) = block.command() {
+                    assert_eq!(slot / 12, u32::from(block.launch_id() - 4394));
+                    assert_eq!(slot % 12 >= 6, conditional);
+                    assert_eq!(slot % 6 == 0, normal == front);
+                    assert_eq!(slot % 6 == 5, normal == front.map(|x| -x));
+                } else if let Some((front, top)) = block.jigsaw() {
+                    assert_eq!((36..40).contains(&slot), normal == front);
+                    assert_eq!((48..52).contains(&slot), normal == front.map(|x| -x));
+                    if front[1] != 0 {
+                        assert_eq!((40..44).contains(&slot), normal == top);
+                    }
+                } else {
+                    assert_eq!(slot, 52 + u32::from(block.structure_mode().unwrap()));
+                }
+                assert!(faces.insert(normal, slot).is_none());
+            }
+            assert_eq!(faces.len(), 6, "{block:?}");
+            assert!(seen.insert(faces), "{block:?}");
+        }
+        assert_eq!(seen.len(), 52);
     }
 
     #[test]

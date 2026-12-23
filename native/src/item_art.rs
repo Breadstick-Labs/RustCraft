@@ -42,6 +42,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         return Stack::one(id);
     }
     if block.bee_home()
+        || rustcraft_voxel::Block::is_logic_item(id)
         || block.automation().is_some()
         || block.is_shulker_box()
         || block.is_head()
@@ -199,6 +200,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
         4278..=4283 => crate::textures::ocean::pigment(id),
+        4394..=4398 => crate::textures::logic::pigment(id),
         4380 | 4381 => crate::textures::channel::pigment(id),
         4317..=4319 => crate::textures::relic::pigment(id),
         4327 | 4328 => crate::textures::earthen::pigment(id),
@@ -340,7 +342,8 @@ const fn panel_slot(id: usize) -> usize {
 // triplet after the entire state palette for the extra station faces.
 const CRAFT_EXTRAS: usize = (FIRST_SIGN + SIGN_GROUPS + panel_slot(STATES) - AFTER_SIGNS) * 3 + 16;
 const SERVICE_PLATES: usize = CRAFT_EXTRAS + 3;
-const ICON_TILES: usize = SERVICE_PLATES + 2;
+const LOGIC_BACKS: usize = SERVICE_PLATES + 2;
+const ICON_TILES: usize = LOGIC_BACKS + 10;
 const _: () = assert!(GLAZE + 16 <= PAGE_TILES && (PAGE_TILES - 16).is_multiple_of(3));
 
 fn sign_group(block: rustcraft_voxel::Block) -> Option<usize> {
@@ -384,6 +387,8 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
         block.attached([0, 1, 0]).unwrap() as usize * 3
     } else if face == 3 && matches!(block.launch_id(), 4291..=4293) {
         CRAFT_EXTRAS + usize::from(block.launch_id() - 4291)
+    } else if face == 3 && matches!(block.launch_id(), 4394..=4397) {
+        LOGIC_BACKS + crate::textures::logic::back(block)
     } else if face == 3 && block.automation().is_some() {
         SERVICE_PLATES + usize::from(block.launch_id() - 4377)
     } else if face == 3 && block.launch_id() == 235 {
@@ -517,7 +522,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
         } else {
             flat_icon_face(block)
         };
-        let four_faces = matches!(block.launch_id(), 235 | 4291..=4293 | 4377 | 4378);
+        let four_faces = matches!(block.launch_id(), 235 | 4291..=4293 | 4377 | 4378 | 4394..=4397);
         let solid = if block.is_wall() {
             Some(crate::terrain::color(block, 1, true).map(|c| (255. * c).round() as u8))
         } else {
@@ -538,6 +543,10 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
                 .banner()
                 .filter(|_| face == 2)
                 .map(|b| crate::textures::pennants::icon(b.color))
+                .or_else(|| {
+                    (block == rustcraft_voxel::Block::StructureBlock)
+                        .then_some(crate::textures::logic::BLANK)
+                })
                 .or_else(|| crate::textures::meadow::icon(block.launch_id()))
                 .or_else(|| crate::textures::pale::icon(block.launch_id()))
                 .or_else(|| crate::textures::ancient::icon(block.launch_id()))
@@ -720,13 +729,18 @@ impl BlockIcon {
         if let Some((_, turn)) = crate::textures::glaze::decode(tile) {
             return turn as usize;
         }
+        if self.block == rustcraft_voxel::Block::StructureBlock
+            && tile == crate::textures::logic::BLANK
+        {
+            return 0;
+        }
         if self.block.is_head()
             && let Some(slot) = crate::textures::heads::index(tile)
         {
             return (slot % 5) as usize;
         }
         (0..if self.block.timber_axis() == Some(2)
-            || matches!(self.block.launch_id(), 4291..=4293)
+            || matches!(self.block.launch_id(), 4291..=4293 | 4394..=4397)
             || self.block.automation().is_some()
         {
             4
@@ -855,6 +869,17 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 /// Inventory, Studio's default model and miniature stacks show the same
 /// south face. Explicit world and State Browser poses never enter here.
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
+    use rustcraft_voxel::Block;
+    if block.command().is_some() {
+        return block.command_pose([0, 0, 1], false);
+    }
+    if block.jigsaw().is_some() {
+        return Block::jigsaw_pose([0, 0, 1], [0, 1, 0]);
+    }
+    if block.structure_mode().is_some() {
+        return Block::StructureBlock;
+    }
+
     if block.automation().is_some() {
         block.automation_pose([0, 0, 1], [0, 1, 0], false, false)
     } else if let Some(mask) = block.shelf_mask() {
@@ -2873,6 +2898,48 @@ fn channel_art_preserves_stack_identity_and_separate_faces() {
             assert!(v.iter().all(
                 |a| a.color[0] as u32 / 16 == slot % 16 && a.color[1] as u32 / 16 == slot / 16
             ));
+        }
+    }
+}
+
+#[test]
+fn logic_stack_icons_and_rotated_miniatures_use_the_same_six_faces() {
+    use crate::{
+        terrain,
+        textures::{Look, logic},
+    };
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let atlas = logic::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        for id in 4394..=4398 {
+            let b = item_pose(Block::from_item(id, 0).unwrap());
+            assert!(visible[b as usize]);
+            let mut mesh = Vec::new();
+            crate::avatars::miniature(&mut mesh, [1., 2., 3.], 0.6, Stack::one(id));
+            assert_eq!(mesh.len(), 36);
+            for (i, quad) in mesh.chunks_exact(6).enumerate() {
+                let face = terrain::face_index(b, i / 2, i % 2 != 0);
+                let tile = if id == 4398 {
+                    logic::BLANK
+                } else {
+                    terrain::tile_index(terrain::face_tile(b, face))
+                };
+                assert!(
+                    quad.iter()
+                        .all(|v| terrain::tile_index(v.tile) == tile && v.color[2] < 0.)
+                );
+                let icon = BlockIcon::for_test(b);
+                let dst = icon_tile(b, icon.face(quad[0].tile)) as u32;
+                let slot = logic::index(tile).unwrap();
+                for p in 0..256 {
+                    assert_eq!(
+                        icon_pixel(&pages, dst, p % 16, p / 16),
+                        atlas[(slot % 16 * 16 + p % 16, slot / 16 * 16 + p / 16)]
+                    );
+                }
+            }
         }
     }
 }

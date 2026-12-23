@@ -119,6 +119,7 @@ impl Tiles {
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
                         || matches!(b.launch_id(), 4380 | 4381)
+                        || Block::is_logic_item(b.launch_id())
                         || b.brush_host().is_some()
                         || matches!(b.launch_id(), 4367..=4371)
                         || b.scaffolding().is_some()
@@ -157,6 +158,7 @@ impl Tiles {
                     b if b.is_head() => "textures::heads",
                     b if matches!(b.launch_id(), 4389..=4391) => "textures::indicators",
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
+                    b if Block::is_logic_item(b.launch_id()) => "textures::logic",
                     b if b.automation().is_some() => "textures::automation",
                     b if b.scaffolding().is_some() => "textures::scaffolding",
                     b if matches!(b.launch_id(), 4385..=4388) => "textures::rime",
@@ -219,6 +221,9 @@ impl Tiles {
                 4288 => Some(["Bell", "Stone", "Yoke"]),
                 4289 => Some(["Slats", "Rim", "Fill"]),
                 4290 => Some(["Shelf", "Desk", "Base"]),
+                4394..=4396 => Some(["Output", "Arrow", "Case"]),
+                4397 => Some(["Socket", "Stripe", "Guide"]),
+                4398 => Some(["Plate"; 3]),
                 4380 => Some(["Glass", "Core", "Plinth"]),
                 4381 => Some(["Shell", "Crown", "Foot"]),
                 4317 => Some(["Side", "Crown", "Socket"]),
@@ -441,6 +446,7 @@ impl State {
             || self.block.copper_bulb().is_some()
             || self.block.automation().is_some()
             || matches!(self.block.launch_id(), 4385 | 4387 | 4388)
+            || Block::is_logic_item(self.block.launch_id())
             || self.block.lantern_hanging().is_some()
             || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334 | 4373..=4376)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
@@ -469,6 +475,7 @@ impl State {
         } else {
             query.split_whitespace().all(|word| match word {
                 // A substring search for lit would include UnlitCampfire.
+                "conditional" => self.block.command().is_some_and(|(_, gated)| gated),
                 "powered" if self.block.is_wood_shelf() => self.block.shelf_power() != 0,
                 "unpowered" if self.block.is_wood_shelf() => self.block.shelf_power() == 0,
                 "lit" if self.block.is_campfire() => self.block.campfire_lit(),
@@ -582,6 +589,18 @@ fn sensor_caption(block: Block, caption: &mut String, search: &mut String) {
         };
         caption.push_str(&format!(" {mode} {power}/15"));
         search.push_str(&format!(" {mode} power {power}").to_lowercase());
+    }
+}
+
+fn direction(v: [i32; 3]) -> &'static str {
+    match v {
+        [0, 0, -1] => "North",
+        [1, 0, 0] => "East",
+        [0, 0, 1] => "South",
+        [-1, 0, 0] => "West",
+        [0, 1, 0] => "Up",
+        [0, -1, 0] => "Down",
+        _ => unreachable!(),
     }
 }
 
@@ -812,16 +831,21 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 } else if let Some((count, stage)) = block.turtle_eggs() {
                     caption.push_str(&format!("  ×{count} · Hatch {stage}/2"));
                     search.push_str(&format!(" eggs {count} hatch {stage}"));
+                } else if let Some((front, gated)) = block.command() {
+                    let side = direction(front);
+                    let test = if gated { "Conditional" } else { "Unconditional" };
+                    let kind = ["impulse", "chain", "repeat"][usize::from(block.launch_id() - 4394)];
+                    caption.push_str(&format!("  {side} {test}"));
+                    search.push_str(&format!(" {kind} facing {side} {test}").to_lowercase());
+                } else if let Some((front, top)) = block.jigsaw() {
+                    let (side, key) = (direction(front), direction(top));
+                    caption.push_str(&format!("  {side} top {key}"));
+                    search.push_str(&format!(" facing {side} top {key} {side}_{key}").to_lowercase());
+                } else if let Some(mode) = block.structure_mode() {
+                    let label = ["Data", "Save", "Load", "Corner"][usize::from(mode)];
+                    caption.push_str(&format!("  {label}"));
+                    search.push_str(&format!(" mode {label}").to_lowercase());
                 } else if let Some(pose) = block.automation() {
-                    let direction = |v: [i32; 3]| match v {
-                        [0, 0, -1] => "North",
-                        [1, 0, 0] => "East",
-                        [0, 0, 1] => "South",
-                        [-1, 0, 0] => "West",
-                        [0, 1, 0] => "Up",
-                        [0, -1, 0] => "Down",
-                        _ => unreachable!(),
-                    };
                     let mut text = direction(pose.front).to_owned();
                     if block.launch_id() == 4378 && pose.front[1] != 0 {
                         text.push_str(&format!(" top {}", direction(pose.top)));
@@ -1897,7 +1921,14 @@ mod tests {
                 } else if block.loom_turn().is_some() {
                     Block::LoomSouth
                 } else {
-                    block
+                    match block.launch_id() {
+                        4394 => Block::CommandBlock2,
+                        4395 => Block::ChainCommandBlock2,
+                        4396 => Block::RepeatingCommandBlock2,
+                        4397 => Block::Jigsaw2,
+                        4398 => Block::StructureBlock,
+                        _ => block,
+                    }
                 };
                 assert_eq!(item_pose(block), expected);
                 continue;
@@ -2418,6 +2449,16 @@ mod tests {
                 let source = crate::textures::ancient::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([source; 3]));
                 assert_eq!(tiles.procedural, Some("textures::ancient"));
+            } else if Block::is_logic_item(block.launch_id()) {
+                assert_eq!(tiles.procedural, Some("textures::logic"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some(match block.launch_id() {
+                        4397 => [147, 148, 149],
+                        4398 => [147; 3],
+                        _ => [126, 128, 128],
+                    })
+                );
             } else if block.automation().is_some() {
                 let sources = if block.launch_id() == 4377 {
                     [12, 14, 14]
@@ -3340,6 +3381,49 @@ fn scaffold_states_link_the_same_stack_and_describe_the_lower_deck() {
         assert!(seen.insert(row.caption.split_once(' ').unwrap().1.to_owned()));
     }
     assert_eq!(seen.len(), 32);
+}
+
+#[test]
+fn logic_states_are_searchable_without_advertising_operator_items_in_creative() {
+    let entries = items();
+    let mut seen = [0; 5];
+    for row in states(&entries) {
+        let id = row.block.launch_id();
+        if !Block::is_logic_item(id) {
+            continue;
+        }
+        let entry = &entries[row.item.unwrap()];
+        assert_eq!(entry.stack, Stack::one(id));
+        assert!(!entry.creative);
+        assert_eq!(row.list_name(&entries), entry.list_name());
+        assert_eq!(row.tiles.procedural, Some("textures::logic"));
+        assert_eq!(
+            row.tiles.terrain,
+            Some([0, 1, 2].map(|f| crate::textures::logic::source(id, f)))
+        );
+        if let Some((front, conditional)) = row.block.command() {
+            assert!(row.caption.contains(direction(front)));
+            assert_eq!(row.matches("conditional", &entries), conditional);
+            assert_eq!(row.matches("unconditional", &entries), !conditional);
+            assert_eq!(entry.placed().unwrap().command(), Some(([0, 0, 1], false)));
+        } else if let Some((front, top)) = row.block.jigsaw() {
+            assert!(row.matches(
+                &format!("{}_{}", direction(front), direction(top)).to_lowercase(),
+                &entries
+            ));
+            assert_eq!(
+                entry.placed().unwrap().jigsaw(),
+                Some(([0, 0, 1], [0, 1, 0]))
+            );
+        } else {
+            let label = ["Data", "Save", "Load", "Corner"]
+                [usize::from(row.block.structure_mode().unwrap())];
+            assert!(row.caption.contains(label));
+            assert!(row.matches(&label.to_lowercase(), &entries));
+        }
+        seen[usize::from(id - 4394)] += 1;
+    }
+    assert_eq!(seen, [12, 12, 12, 12, 4]);
 }
 
 #[test]

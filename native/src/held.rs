@@ -304,6 +304,13 @@ impl Hand {
             // Hold the machine by its base so the outlet clears the wrist.
             pose.wrist.y += 6. * pose.size;
         }
+        if self
+            .stack
+            .is_some_and(|s| rustcraft_voxel::Block::is_logic_item(s.id))
+        {
+            // Keep both the terminal and its direction visible above the grip.
+            pose = Pose::new([15., -8.7, -24.], [0.01, -1.04, -0.03], 0.74);
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4327 | 4328)) {
             // Tip the shelves toward the player and show the painted
             // shoulder below the overhanging lip.
@@ -414,7 +421,7 @@ impl Hand {
             matches!(
                 s.id,
                 50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285 | 4373 | 4374 | 4376 | 4389..=4391
-            ) || crate::item_art::model_block(s)
+            ) || rustcraft_voxel::Block::is_logic_item(s.id) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
         let edge = if fixture || tack || produce {
@@ -1107,7 +1114,7 @@ mod tests {
 
     #[test]
     fn automation_outlets_clear_the_wrist_without_floating_on_return() {
-        for id in [4377, 4378] {
+        for id in [4377, 4378, 4394, 4395, 4396, 4397, 4398] {
             for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
                 for swing in [0., 1.] {
                     let mesh = model(Some(Stack::one(id)), swing, aspect);

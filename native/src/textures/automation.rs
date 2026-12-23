@@ -49,7 +49,7 @@ pub(crate) fn face(pose: Automation, axis: usize, positive: bool) -> u32 {
 
 // Project a tangent into the same UV basis as block_uv in voxel.wgsl.
 // Wall U runs east or south, wall V runs down, horizontal V runs south.
-fn turn([x, y, z]: [i32; 3], horizontal: bool) -> u32 {
+pub(super) fn turn([x, y, z]: [i32; 3], horizontal: bool) -> u32 {
     match if horizontal { [x, z] } else { [x + z, -y] } {
         [0, -1] => 0,
         [1, 0] => 1,

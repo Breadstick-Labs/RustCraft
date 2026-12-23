@@ -682,7 +682,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                 }
             }
         }
-        if b.automation().is_some() {
+        if b.automation().is_some() || matches!(b.launch_id(), 4394..=4397) {
             let fourth = icon_tile(b, 3);
             assert_eq!(icon_address(fourth).0, icon_address(icon_tile(b, 0)).0);
             if let Some((other, face)) = seen.insert(fourth, (b, 3)) {

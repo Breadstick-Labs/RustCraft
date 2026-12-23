@@ -250,18 +250,22 @@ fn inventory_draws_equipped_panels_from_the_shared_sprite_sheet() {
 }
 
 #[test]
-fn glazed_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
+fn glazed_and_logic_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
     let ctx = egui::Context::default();
     let outfit = Wardrobe::new(&ctx, super::ranger());
     crate::item_art::install(&ctx, &crate::textures::original());
-    for meta in 0..16 {
-        let block = rustcraft_voxel::Block::from_item(235, meta).unwrap();
+    use rustcraft_survival::Stack;
+    let glazed = (0..16).map(|meta| Stack {
+        id: 235,
+        meta,
+        count: 1,
+    });
+    for held in glazed.chain((4394..=4398).map(Stack::one)) {
+        let block = crate::item_art::item_pose(
+            rustcraft_voxel::Block::from_item(held.id, held.meta).unwrap(),
+        );
         let faces = crate::item_art::block_icon(&ctx, block).unwrap();
-        let held = rustcraft_survival::Stack {
-            id: 235,
-            meta,
-            count: 1,
-        };
+        let total = if held.id == 4398 { 3 } else { 4 };
         let frame = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 outfit.inventory(ui, egui::vec2(192., 256.), [0; 4], Some(held));
@@ -273,7 +277,7 @@ fn glazed_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
                 && mesh.texture_id == faces.texture
             {
                 for v in &mesh.vertices {
-                    assert!((0..4).any(|turn| faces.uv(turn, 0., 0., 16., 16.).contains(v.uv)));
+                    assert!((0..total).any(|turn| faces.uv(turn, 0., 0., 16., 16.).contains(v.uv)));
                 }
                 count += mesh.indices.len();
             }

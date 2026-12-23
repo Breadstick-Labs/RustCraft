@@ -341,6 +341,7 @@ pub(crate) fn miniature_block(
         // Keep world-space orientation on these full cubes too.
         let crop = matches!(b.launch_id(), 4291..=4293)
             || b.automation().is_some()
+            || rustcraft_voxel::Block::is_logic_item(b.launch_id())
             || !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
         let tint = crate::terrain::color(b, 1, true);
         let mid = (low + high) * 0.5;
@@ -373,8 +374,12 @@ pub(crate) fn miniature_block(
             if inward {
                 face.reverse();
             }
-            let tile =
-                crate::terrain::part_tile(b, part, side) | crate::terrain::MINIATURE | BRIGHT;
+            let tile = if b == rustcraft_voxel::Block::StructureBlock {
+                crate::terrain::pack_tile(crate::textures::logic::BLANK)
+            } else {
+                crate::terrain::part_tile(b, part, side)
+            } | crate::terrain::MINIATURE
+                | BRIGHT;
             for v in face {
                 if crop {
                     if b.launch_id() == 4290 {

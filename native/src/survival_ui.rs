@@ -163,6 +163,9 @@ fn interact_hint(
     };
     if let Some(stack) = value {
         use std::fmt::Write;
+        if rustcraft_voxel::Block::is_logic_item(stack.id) {
+            label.push_str("\nCreative operators · /logic help");
+        }
         for (id, dye) in stack.banner_layers() {
             let pigment = name(Some(Stack {
                 meta: u64::from(15 - dye),
