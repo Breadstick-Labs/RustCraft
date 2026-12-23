@@ -22,7 +22,15 @@ extern "C" {
     pub fn mobile_layout() -> bool;
     pub fn escaped() -> bool;
     pub fn take_suspension() -> bool;
-    pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool);
+    pub fn screen(
+        name: &str,
+        activity: &str,
+        protect_tab: bool,
+        resting: bool,
+        view: &str,
+        debug: bool,
+        mounted: bool,
+    );
     pub fn home();
     pub fn screenshot();
     pub fn fullscreen();

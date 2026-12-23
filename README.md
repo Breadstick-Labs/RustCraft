@@ -126,7 +126,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 
 ### Keyboard and mouse
 
-Use **Settings → Controls** to search by action, group or current key. Select a binding and press a key, mouse button or scroll the wheel. **Esc** cancels. Choosing an assigned control swaps the two bindings. Choose **Unbind**, **Reset** for a single action or **Reset all keys** for the defaults below. Double-tap gestures follow your new Forward and Jump controls.
+Use **Settings → Controls** to search by action, group or current key. Select a binding and press a key, mouse button or scroll the wheel. **Esc** cancels. If a key is taken, choose **Swap**, **Replace** or **Cancel**. Replace unbinds the other action. Choose **Unbind**, **Reset** for a single action or **Reset all keys** for the defaults below. Double-tap gestures follow your new Forward and Jump controls.
 
 | Action | Desktop | Browser |
 | --- | --- | --- |

@@ -176,12 +176,8 @@ test('embedded solo freezes through a hidden tab and resumes from its checkpoint
   await expectRenderedWorld(page)
 })
 
-test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
-  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
-  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
-  await page.goto('/play/')
-  await screen(page, 'title')
-  await page.evaluate(async data => {
+async function insertWorld(page, data, name) {
+  await page.evaluate(async ({ data, name }) => {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('rustcraft')
       open.onsuccess = () => resolve(open.result)
@@ -189,7 +185,7 @@ test('offline browser travels from a native portal checkpoint and restores both 
     })
     const tx = db.transaction('worlds', 'readwrite')
     tx.objectStore('worlds').put({
-      key: crypto.randomUUID(), name: 'Portal', details: 'Travel', data,
+      key: crypto.randomUUID(), name, details: 'Travel', data,
       time: Date.now(), revision: crypto.randomUUID(),
     })
     await new Promise((resolve, reject) => {
@@ -197,7 +193,15 @@ test('offline browser travels from a native portal checkpoint and restores both 
       tx.onabort = () => reject(tx.error)
     })
     db.close()
-  }, data)
+  }, { data, name })
+}
+
+test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'Portal')
   for (const key of ['6', '4']) {
     await page.reload()
     await screen(page, 'title')
@@ -222,6 +226,88 @@ test('offline browser travels from a native portal checkpoint and restores both 
     await context.setOffline(false)
   }
 })
+
+async function cycleViews(page, camera, debug) {
+  const world = page.locator('#world')
+  await expect(world).toHaveAttribute('data-view', 'first')
+  await page.keyboard.down(camera)
+  await expect(world).toHaveAttribute('data-view', 'rear')
+  await page.keyboard.down(camera) // repeated keydown while held
+  await frames(page)
+  await expect(world).toHaveAttribute('data-view', 'rear')
+  await page.keyboard.up(camera)
+  await expectRenderedWorld(page)
+  await page.keyboard.press(camera)
+  await expect(world).toHaveAttribute('data-view', 'front')
+  await expectRenderedWorld(page)
+  await page.keyboard.press(camera)
+  await expect(world).toHaveAttribute('data-view', 'first')
+  await page.keyboard.press(debug)
+  await expect(world).toHaveAttribute('data-debug', '')
+  await page.keyboard.press(debug)
+  await expect(world).not.toHaveAttribute('data-debug', '')
+}
+
+test('camera and statistics use browser defaults and restore changed keys on reload', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 493)
+  await screen(page, 'solo')
+  await cycleViews(page, 'v', 'g')
+  await saveAndLeave(page)
+  await changeRideKeys(page)
+  await reopenWorld(page)
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await frames(page)
+  await expect(page.locator('#world')).not.toHaveAttribute('data-debug', '')
+  await cycleViews(page, 'k', 'j')
+})
+
+async function changeRideKeys(page) {
+  await page.evaluate(() => {
+    const key = 'rustcraft/preferences'
+    const prefs = JSON.parse(localStorage.getItem(key) || '{}')
+    prefs.bindings = { ...prefs.bindings, perspective: 'K', debug: 'J', sneak: 'Z', use: 'U' }
+    localStorage.setItem(key, JSON.stringify(prefs))
+  })
+}
+
+for (const route of ['river', 'raft', 'station']) {
+  test(`saved controls board, ride and dismount on the ${route} course`, async ({ page }) => {
+    test.skip(!process.env.RUSTCRAFT_TEST_RIDES, 'Generate browser_riding_courses first')
+    const data = readFileSync(join(process.env.RUSTCRAFT_TEST_RIDES, route + '.json'), 'utf8')
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await insertWorld(page, data, route)
+    await changeRideKeys(page)
+    await reopenWorld(page)
+    const world = page.locator('#world')
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page)
+    await expect(world).not.toHaveAttribute('data-mounted', '')
+    await page.keyboard.press('u')
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await cycleViews(page, 'k', 'j')
+    await page.keyboard.press('Shift')
+    await page.keyboard.press('u')
+    await frames(page, 6)
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await page.keyboard.down('w')
+    await frames(page, 12)
+    await page.keyboard.up('w')
+    await expect(world).toHaveAttribute('data-mounted', '')
+    await page.keyboard.down('z')
+    await expect(world).not.toHaveAttribute('data-mounted', '')
+    await page.keyboard.up('z')
+    await saveAndLeave(page)
+    const saved = (await savedWorld(page)).info
+    expect(saved.explorer.mount).toBeNull()
+    expect(saved.life.fleet.crafts[0].view.at).not.toEqual(JSON.parse(data).info.life.fleet.crafts[0].view.at)
+  })
+}
 
 test('legacy browser inventory key takes priority and survives reload', async ({ page }) => {
   await page.addInitScript(() => {

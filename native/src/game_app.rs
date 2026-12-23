@@ -416,6 +416,13 @@ impl eframe::App for Desktop {
             &self.interaction_label(),
             self.saves.protect_tab(self.menu, self.slot.is_some()),
             self.menu == Menu::Play && self.explorer.interaction.resting(),
+            match self.view_mode {
+                view::ViewMode::FirstPerson => "first",
+                view::ViewMode::Behind => "rear",
+                view::ViewMode::Facing => "front",
+            },
+            self.debug_overlay,
+            self.menu == Menu::Play && self.explorer.mount.is_some(),
         );
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(

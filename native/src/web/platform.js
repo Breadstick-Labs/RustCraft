@@ -159,7 +159,10 @@ export function movement(axis) {
   return value
 }
 let unsavedCheckpoint = false
-export function screen(name, activity, unsaved, resting) {
+export function screen(name, activity, unsaved, resting, view, debug, mounted) {
+  if (canvas.dataset.view !== view) canvas.dataset.view = view
+  if (canvas.hasAttribute('data-debug') !== debug) canvas.toggleAttribute('data-debug', debug)
+  if (canvas.hasAttribute('data-mounted') !== mounted) canvas.toggleAttribute('data-mounted', mounted)
   if (canvas.hasAttribute('data-resting') !== resting) canvas.toggleAttribute('data-resting', resting)
   unsavedCheckpoint = unsaved
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
