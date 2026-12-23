@@ -9,6 +9,26 @@ use std::{
 
 mod mapping;
 
+/// Select once per template. Existing worlds must keep the original
+/// material substitutions even when the catalog gains new block states.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Materials {
+    Historical,
+    Extended,
+}
+
+impl Materials {
+    fn states(self) -> &'static [State] {
+        static HISTORICAL: LazyLock<Vec<State>> =
+            LazyLock::new(|| load_states(Materials::Historical));
+        static EXTENDED: LazyLock<Vec<State>> = LazyLock::new(|| load_states(Materials::Extended));
+        match self {
+            Self::Historical => &HISTORICAL,
+            Self::Extended => &EXTENDED,
+        }
+    }
+}
+
 struct State {
     key: &'static str,
     marker: &'static str,
@@ -16,7 +36,7 @@ struct State {
     substitute: Option<&'static str>,
 }
 
-fn resolve(key: &str, marker: &str, turn: u64) -> Option<Block> {
+fn resolve(materials: Materials, key: &str, marker: &str, turn: u64) -> Option<Block> {
     let key = match key.split('[').next()? {
         "minecraft:structure_void" => return None,
         // Shipwreck and End City use a marker *above* an actual container.
@@ -33,10 +53,10 @@ fn resolve(key: &str, marker: &str, turn: u64) -> Option<Block> {
         "minecraft:jigsaw" => marker,
         _ => key,
     };
-    Some(mapping::map(key, turn))
+    Some(mapping::map(materials, key, turn))
 }
 
-static STATES: LazyLock<Vec<State>> = LazyLock::new(|| {
+fn load_states(materials: Materials) -> Vec<State> {
     include_str!("templates/states.txt")
         .lines()
         .map(|line| {
@@ -51,16 +71,16 @@ static STATES: LazyLock<Vec<State>> = LazyLock::new(|| {
                 .next()
                 .unwrap()
                 .trim_start_matches("minecraft:");
-            let substitute = mapping::is_substitute(name).then_some(name);
+            let substitute = mapping::is_substitute(materials, name).then_some(name);
             State {
                 key,
                 marker,
                 substitute,
-                blocks: std::array::from_fn(|turn| resolve(key, marker, turn as u64)),
+                blocks: std::array::from_fn(|turn| resolve(materials, key, marker, turn as u64)),
             }
         })
         .collect()
-});
+}
 
 struct Piece {
     name: &'static str,
@@ -113,7 +133,12 @@ pub fn catalog() -> impl ExactSizeIterator<Item = Template> {
 /// Count material substitutions per placement record, including alternate
 /// palettes. Property differences on supported materials are separate.
 pub fn substitutions() -> BTreeMap<&'static str, BTreeMap<String, usize>> {
-    let mut counts = vec![0usize; STATES.len()];
+    substitutions_for(Materials::Extended)
+}
+
+fn substitutions_for(materials: Materials) -> BTreeMap<&'static str, BTreeMap<String, usize>> {
+    let states = materials.states();
+    let mut counts = vec![0usize; states.len()];
     for piece in catalog() {
         let layout = piece.layout();
         for &(slot, len) in &layout.runs {
@@ -125,7 +150,7 @@ pub fn substitutions() -> BTreeMap<&'static str, BTreeMap<String, usize>> {
         }
     }
     let mut report = BTreeMap::<_, BTreeMap<_, usize>>::new();
-    for (state, count) in STATES.iter().zip(counts) {
+    for (state, count) in states.iter().zip(counts) {
         if let (Some(name), Some(block)) = (state.substitute, state.blocks[0]) {
             *report
                 .entry(name)
@@ -177,14 +202,15 @@ impl Template {
         })
     }
 
-    fn cells(self, variant: u64, mut f: impl FnMut([i32; 3], &State)) {
+    fn cells(self, materials: Materials, variant: u64, mut f: impl FnMut([i32; 3], &State)) {
         let [w, h, d] = self.size();
         let layout = self.layout();
+        let states = materials.states();
         let index = (variant % layout.palettes[0].len() as u64) as usize;
         let mut offset = 0;
         for &(slot, len) in &layout.runs {
             if slot != 0 {
-                let state = &STATES[layout.palettes[slot - 1][index]];
+                let state = &states[layout.palettes[slot - 1][index]];
                 for i in offset..offset + len {
                     f([i % w, i / (w * d), i / w % d], state);
                 }
@@ -239,13 +265,14 @@ impl Template {
     /// Source cells in this palette that use a different material in game.
     /// This excludes orientation and other property changes.
     pub fn substituted_cells(self, variant: usize) -> usize {
+        let states = Materials::Extended.states();
         let layout = self.layout();
         layout
             .runs
             .iter()
             .filter_map(|&(slot, len)| {
                 let row = &layout.palettes[slot.checked_sub(1)?];
-                let state = &STATES[row[variant % row.len()]];
+                let state = &states[row[variant % row.len()]];
                 state.substitute.map(|_| len as usize)
             })
             .sum()
@@ -253,8 +280,9 @@ impl Template {
 
     /// Some connector and spawn templates have no geometry to render.
     pub fn visible(self, variant: usize) -> bool {
+        let states = Materials::Extended.states();
         self.layout().palettes.iter().any(|row| {
-            self.placement(&STATES[row[variant % row.len()]], 0)
+            self.placement(&states[row[variant % row.len()]], 0)
                 .is_some_and(|b| b != Block::Air)
         })
     }
@@ -262,24 +290,35 @@ impl Template {
     /// Source coordinates and unmodified palette states, including explicit
     /// air. The last field is the jigsaw final state or structure marker.
     pub fn source(self, variant: u64, mut f: impl FnMut([i32; 3], &'static str, &'static str)) {
-        self.cells(variant, |p, s| f(p, s.key, s.marker));
+        self.cells(Materials::Extended, variant, |p, s| f(p, s.key, s.marker));
     }
 
-    /// Rotate block properties. The caller transforms positions and clips
-    /// the resulting assembly to its destination column.
+    /// Preview the extended palette with rotated block properties. The caller
+    /// transforms positions and clips the assembly to its destination column.
     pub fn visit(self, variant: u64, turn: u64, mut f: impl FnMut([i32; 3], Block)) {
-        self.visit_named(variant, turn, |p, b, _| f(p, b));
+        self.visit_named_for(Materials::Extended, variant, turn, |p, b, _| f(p, b));
     }
 
-    // Processors must distinguish source materials even when two of them
-    // map to the same simulation block (for example candles and torches).
+    // Keep the original brush path stable for generator versions through 34.
     pub(crate) fn visit_named(
         self,
         variant: u64,
         turn: u64,
+        f: impl FnMut([i32; 3], Block, &'static str),
+    ) {
+        self.visit_named_for(Materials::Historical, variant, turn, f);
+    }
+
+    // Processors must distinguish source materials even when two of them
+    // map to the same simulation block (for example candles and torches).
+    pub(crate) fn visit_named_for(
+        self,
+        materials: Materials,
+        variant: u64,
+        turn: u64,
         mut f: impl FnMut([i32; 3], Block, &'static str),
     ) {
-        self.cells(variant, |p, state| {
+        self.cells(materials, variant, |p, state| {
             if let Some(block) = self.placement(state, (turn % 4) as usize) {
                 f(p, block, state.key);
             }
@@ -294,15 +333,140 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn historical_placements_match_every_palette_and_turn() {
+        let mut hash = Sha256::new();
+        let mut bytes = Vec::new();
+        for piece in catalog() {
+            for variant in 0..piece.variants() as u64 {
+                for turn in 0..4 {
+                    bytes.clear();
+                    piece.visit_named_for(Materials::Historical, variant, turn, |pos, block, _| {
+                        bytes.extend(pos.map(|v| u8::try_from(v).unwrap()));
+                        bytes.extend(block.state_id().to_le_bytes());
+                    });
+                    writeln!(hash, "{} {variant} {turn} {}", piece.name(), bytes.len()).unwrap();
+                    hash.update(&bytes);
+                }
+            }
+        }
+        assert_eq!(
+            format!("{:x}", hash.finalize()),
+            "27278a7f11f1e6e9a16db6087d96e111711ef5dab83a349e9b6e7cf3453c039d"
+        );
+    }
+
+    #[test]
+    fn preview_replaces_only_the_expected_source_materials_in_every_turn() {
+        use Block::*;
+        let replacements = [
+            ("packed_mud", 68, PackedMud),
+            ("mud_bricks", 3889, MudBricks),
+            ("mud_brick_slab", 118, MudBrickSlab),
+            ("mud_brick_stairs", 177, MudBrickStairs),
+            ("mud_brick_wall", 16, MudBrickWall),
+            ("bone_block", 762, BoneBlock),
+            ("coal_block", 2, CoalBlock),
+            ("hay_block", 56, HayBlock),
+            ("prismarine", 31, Prismarine),
+            ("sea_lantern", 28, SeaLantern),
+            ("tripwire", 13, Tripwire),
+            ("tripwire_hook", 6, TripwireHook),
+            ("allium", 15, Allium),
+            ("azure_bluet", 16, AzureBluet),
+            ("blue_orchid", 16, BlueOrchid),
+            ("cornflower", 8, Cornflower),
+            ("lily_of_the_valley", 14, LilyOfTheValley),
+            ("orange_tulip", 8, OrangeTulip),
+            ("oxeye_daisy", 7, OxeyeDaisy),
+            ("pink_tulip", 11, PinkTulip),
+            ("red_tulip", 9, RedTulip),
+            ("white_tulip", 6, WhiteTulip),
+            ("flower_pot", 1, FlowerPot),
+            ("potted_dandelion", 6, PottedDandelion),
+            ("potted_birch_sapling", 4, PottedBirchSapling),
+            ("potted_cactus", 55, PottedCactus),
+            ("potted_dead_bush", 20, PottedDeadBush),
+            ("potted_spruce_sapling", 1, PottedSpruceSapling),
+            ("potted_allium", 9, PottedAllium),
+            ("potted_azure_bluet", 3, PottedAzureBluet),
+            ("potted_blue_orchid", 3, PottedBlueOrchid),
+            ("potted_oxeye_daisy", 4, PottedOxeyeDaisy),
+            ("potted_poppy", 3, PottedPoppy),
+            ("potted_red_tulip", 5, PottedRedTulip),
+            ("potted_white_tulip", 6, PottedWhiteTulip),
+        ];
+        let mut remaining = substitutions_for(Materials::Historical);
+        assert_eq!(remaining.len(), 115);
+        assert_eq!(
+            remaining
+                .values()
+                .flat_map(|poses| poses.values())
+                .sum::<usize>(),
+            16_427
+        );
+        let mut expected = BTreeMap::new();
+        for (name, count, block) in replacements {
+            let poses = remaining.remove(name).unwrap();
+            assert_eq!(poses.values().sum::<usize>(), count, "{name}");
+            expected.insert(name, (count, block));
+        }
+        assert_eq!(remaining, substitutions());
+        // Poppy was an alias for Rose, never a reported substitution.
+        expected.insert("poppy", (57, Poppy));
+
+        let mut old = Vec::new();
+        for turn in 0..4 {
+            let mut counts = BTreeMap::new();
+            for piece in catalog() {
+                for variant in 0..piece.variants() as u64 {
+                    old.clear();
+                    piece.cells(Materials::Historical, variant, |p, state| {
+                        if let Some(block) = piece.placement(state, turn) {
+                            let key = if state.key == "minecraft:poppy" {
+                                Some("poppy")
+                            } else {
+                                state.substitute
+                            };
+                            old.push((p, block, key));
+                        }
+                    });
+                    let mut previous = old.iter();
+                    piece.visit(variant, turn as u64, |pos, block| {
+                        let &(p, before, key) = previous.next().unwrap();
+                        assert_eq!(pos, p);
+                        if block != before {
+                            let name =
+                                key.expect("unexpected change to an exact material or marker");
+                            let (_, base) = expected[name];
+                            match base {
+                                MudBrickSlab | MudBrickStairs | MudBrickWall | BoneBlock
+                                | HayBlock | Tripwire | TripwireHook => {
+                                    assert_eq!(block.launch_id(), base.launch_id(), "{name}")
+                                }
+                                _ => assert_eq!(block, base, "{name}"),
+                            }
+                            *counts.entry(name).or_insert(0) += 1;
+                        }
+                    });
+                    assert!(previous.next().is_none());
+                }
+            }
+            for (&name, &(count, _)) in &expected {
+                assert_eq!(counts[name], count, "{name}, turn {turn}");
+            }
+        }
+    }
+
+    #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 115);
+        assert_eq!(report.len(), 80);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            16_427
+            11_031
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -311,7 +475,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 16_427);
+        assert_eq!(by_piece, 11_031);
         assert!(report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }

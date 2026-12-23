@@ -1,15 +1,16 @@
-//! Translate the embedded structure palette into saved block states. The catalog
-//! compiler resolves jigsaw replacements and removes authoring markers upstream.
+//! Translate the embedded structure palette into saved block states. The caller
+//! resolves jigsaw replacements and handles authoring markers before mapping.
 //! Joins (stairs, walls, panes, fences) are computed by RustCraft from neighbors.
+use super::Materials;
 use crate::Block;
 use Block::*;
 
-pub(super) fn map(state: &str, turn: u64) -> Block {
+pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
     let state = state.strip_prefix("minecraft:").unwrap_or(state);
     let Some((name, props)) = state.split_once('[') else {
-        return material(state);
+        return material(materials, state);
     };
-    let base = material(name);
+    let base = material(materials, name);
     let props = props.trim_end_matches(']');
     let prop = |key: &str| {
         props
@@ -126,6 +127,13 @@ pub(super) fn map(state: &str, turn: u64) -> Block {
         "hopper" => Block::hopper(face, flag("enabled")),
         "sticky_piston" | "dispenser" => base.facing(forward),
         "piston_head" => Block::piston_head(face),
+        "tripwire" if base == Tripwire => {
+            base.with_tripwire_state(flag("attached"), flag("powered"))
+        }
+        "tripwire_hook" if base == TripwireHook => base
+            .attached(support)
+            .unwrap()
+            .with_tripwire_state(flag("attached"), flag("powered")),
         "oak_button" | "jungle_button" | "tripwire_hook" => {
             let mount = match prop("face") {
                 "floor" => [0, -1, 0],
@@ -170,7 +178,71 @@ pub(super) fn map(state: &str, turn: u64) -> Block {
     }
 }
 
-fn material(name: &str) -> Block {
+// This is also the exception list for the substitution audit. Resolve the
+// material before applying shared rotation, waterlogging and half rules.
+fn extended_material(name: &str) -> Option<Block> {
+    Some(match name {
+        "packed_mud" => PackedMud,
+        "mud_bricks" => MudBricks,
+        "mud_brick_slab" => MudBrickSlab,
+        "mud_brick_stairs" => MudBrickStairs,
+        "mud_brick_wall" => MudBrickWall,
+        "bone_block" => BoneBlock,
+        "coal_block" => CoalBlock,
+        "dried_kelp_block" => DriedKelpBlock,
+        "hay_block" => HayBlock,
+        "netherite_block" => NetheriteBlock,
+        "raw_gold_block" => RawGoldBlock,
+        "raw_iron_block" => RawIronBlock,
+        "prismarine" => Prismarine,
+        "prismarine_bricks" => PrismarineBricks,
+        "dark_prismarine" => DarkPrismarine,
+        "sea_lantern" => SeaLantern,
+        "prismarine_slab" => PrismarineSlab,
+        "prismarine_brick_slab" => PrismarineBrickSlab,
+        "dark_prismarine_slab" => DarkPrismarineSlab,
+        "prismarine_stairs" => PrismarineStairs,
+        "prismarine_brick_stairs" => PrismarineBrickStairs,
+        "dark_prismarine_stairs" => DarkPrismarineStairs,
+        "prismarine_wall" => PrismarineWall,
+        "tripwire" => Tripwire,
+        "tripwire_hook" => TripwireHook,
+        "allium" => Allium,
+        "azure_bluet" => AzureBluet,
+        "blue_orchid" => BlueOrchid,
+        "cornflower" => Cornflower,
+        "golden_dandelion" => GoldenDandelion,
+        "lily_of_the_valley" => LilyOfTheValley,
+        "orange_tulip" => OrangeTulip,
+        "oxeye_daisy" => OxeyeDaisy,
+        "pink_tulip" => PinkTulip,
+        "poppy" => Poppy,
+        "red_tulip" => RedTulip,
+        "white_tulip" => WhiteTulip,
+        "wither_rose" => WitherRose,
+        "flower_pot" => FlowerPot,
+        "potted_dandelion" => PottedDandelion,
+        "potted_birch_sapling" => PottedBirchSapling,
+        "potted_cactus" => PottedCactus,
+        "potted_dead_bush" => PottedDeadBush,
+        "potted_spruce_sapling" => PottedSpruceSapling,
+        "potted_allium" => PottedAllium,
+        "potted_azure_bluet" => PottedAzureBluet,
+        "potted_blue_orchid" => PottedBlueOrchid,
+        "potted_oxeye_daisy" => PottedOxeyeDaisy,
+        "potted_poppy" => PottedPoppy,
+        "potted_red_tulip" => PottedRedTulip,
+        "potted_white_tulip" => PottedWhiteTulip,
+        _ => return None,
+    })
+}
+
+fn material(materials: Materials, name: &str) -> Block {
+    if materials == Materials::Extended
+        && let Some(block) = extended_material(name)
+    {
+        return block;
+    }
     match name {
         "acacia_fence" => AcaciaFence,
         "acacia_leaves" => AcaciaLeaves,
@@ -545,8 +617,9 @@ fn material(name: &str) -> Block {
 /// Count a placement for each block record in each palette alternative. Aliases
 /// and lost properties of a supported material do not count as substitutions.
 /// Use map on the full state to report the actual pose and lit/unlit variants.
-pub(super) fn is_substitute(name: &str) -> bool {
+pub(super) fn is_substitute(materials: Materials, name: &str) -> bool {
     substitute(name).is_some()
+        && (materials == Materials::Historical || extended_material(name).is_none())
 }
 
 fn substitute(name: &str) -> Option<Block> {
@@ -639,13 +712,20 @@ fn substitute(name: &str) -> Option<Block> {
 mod tests {
     use super::*;
 
+    fn map(state: &str, turn: u64) -> Block {
+        super::map(Materials::Historical, state, turn)
+    }
+
     #[test]
     fn material_aliases_and_substitutions_are_explicit() {
-        assert!(!is_substitute("oak_planks"));
-        assert!(!is_substitute("chiseled_tuff_bricks"));
-        assert!(!is_substitute("water"));
-        assert!(is_substitute("mud_brick_slab"));
-        assert!(is_substitute("waxed_copper_bulb"));
+        assert!(!is_substitute(Materials::Historical, "oak_planks"));
+        assert!(!is_substitute(
+            Materials::Historical,
+            "chiseled_tuff_bricks"
+        ));
+        assert!(!is_substitute(Materials::Historical, "water"));
+        assert!(is_substitute(Materials::Historical, "mud_brick_slab"));
+        assert!(is_substitute(Materials::Historical, "waxed_copper_bulb"));
         assert_eq!(map("minecraft:cave_air", 0), Air);
         assert_eq!(map("minecraft:oak_planks", 0), Planks);
         assert_eq!(map("minecraft:chiseled_tuff_bricks", 0), ChiseledTuffBricks);
@@ -664,6 +744,91 @@ mod tests {
             map("minecraft:waxed_copper_bulb[lit=false]", 0),
             WaxedChiseledCopper
         );
+    }
+
+    #[test]
+    fn extended_masonry_and_pillars_keep_rotated_poses() {
+        let map = |state: &str, turn| super::map(Materials::Extended, state, turn);
+        for (name, upright, x, z) in [
+            ("bone_block", BoneBlock, BoneBlockX, BoneBlockZ),
+            ("hay_block", HayBlock, HayBlockX, HayBlockZ),
+        ] {
+            for turn in 0..4 {
+                let (east, south) = if turn % 2 == 0 { (x, z) } else { (z, x) };
+                assert_eq!(map(&format!("{name}[axis=x]"), turn), east);
+                assert_eq!(map(&format!("{name}[axis=z]"), turn), south);
+                assert_eq!(map(&format!("{name}[axis=y]"), turn), upright);
+            }
+        }
+        for (state, block) in [
+            ("mud_brick_slab[type=double]", DoubleMudBrickSlab),
+            (
+                "mud_brick_slab[type=top,waterlogged=true]",
+                WetUpperMudBrickSlab,
+            ),
+            (
+                "mud_brick_stairs[facing=north,half=top,waterlogged=true]",
+                WetUpperMudBrickStairsEast,
+            ),
+            ("mud_brick_wall[waterlogged=true]", WetMudBrickWall),
+            (
+                "prismarine_slab[type=bottom,waterlogged=true]",
+                WetPrismarineSlab,
+            ),
+            (
+                "prismarine_brick_slab[type=double]",
+                DoublePrismarineBrickSlab,
+            ),
+            ("dark_prismarine_slab[type=top]", UpperDarkPrismarineSlab),
+            (
+                "prismarine_stairs[facing=east,half=top]",
+                UpperPrismarineStairs,
+            ),
+            (
+                "prismarine_brick_stairs[facing=south]",
+                PrismarineBrickStairsWest,
+            ),
+            (
+                "dark_prismarine_stairs[facing=west,waterlogged=true]",
+                WetDarkPrismarineStairsNorth,
+            ),
+            ("prismarine_wall[waterlogged=true]", WetPrismarineWall),
+            ("prismarine_bricks", PrismarineBricks),
+            ("dark_prismarine", DarkPrismarine),
+            ("dried_kelp_block", DriedKelpBlock),
+            ("netherite_block", NetheriteBlock),
+            ("raw_gold_block", RawGoldBlock),
+            ("raw_iron_block", RawIronBlock),
+            ("golden_dandelion", GoldenDandelion),
+            ("wither_rose", WitherRose),
+        ] {
+            assert_eq!(map(state, 1), block, "{state}");
+        }
+    }
+
+    #[test]
+    fn extended_tripwire_keeps_contact_tension_and_rotated_support() {
+        for attached in [false, true] {
+            for powered in [false, true] {
+                let flags = format!("attached={attached},powered={powered}");
+                let wire = super::map(Materials::Extended, &format!("tripwire[{flags}]"), 0);
+                assert_eq!(wire.tripwire_attached(), attached);
+                assert_eq!(wire.tripwire_powered(), powered);
+                if powered && !attached {
+                    continue; // A powered hook is always attached.
+                }
+                let state = format!("tripwire_hook[facing=east,{flags}]");
+                for (turn, support) in [[-1, 0, 0], [0, 0, -1], [1, 0, 0], [0, 0, 1]]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let hook = super::map(Materials::Extended, &state, turn as u64);
+                    assert_eq!(hook.support(), Some(support));
+                    assert_eq!(hook.tripwire_attached(), attached);
+                    assert_eq!(hook.tripwire_powered(), powered);
+                }
+            }
+        }
     }
 
     #[test]
