@@ -36,6 +36,23 @@ fn woven_banner_and_station_views() -> Result<()> {
         )
         .unwrap();
     }
+    // Read the original mount through the same nearby furnishing view as
+    // play. A plain magenta banner must stay visually distinct from it.
+    let mut world = World::with_generator(3905553, rustcraft_voxel::Generator::FurnishedEnd);
+    let at = [-940, 88, -1200];
+    let city_pose = world.block_state(at);
+    assert_eq!(city_pose, Block::MagentaWallBannerW);
+    let view = Life::default().furnishings.view_in(
+        &world,
+        at.map(|x| x as f32 + 0.5),
+        &Explorer::default(),
+    );
+    let magenta = items.iter().find(|e| e.stack == Stack::one(4259)).unwrap();
+    let mut city = magenta.clone();
+    city.stack = view.banners[&at];
+    let mut first = city.clone();
+    first.stack = city.stack.wash_banner().unwrap();
+    assert_eq!(first.stack.wash_banner(), Some(magenta.stack));
     for look in Look::ALL {
         let capture = |name: String, image: &image::RgbaImage| -> Result<()> {
             if let Some(dir) = std::env::var_os("RUSTCRAFT_WEAVING_SCREENSHOTS") {
@@ -115,6 +132,72 @@ fn woven_banner_and_station_views() -> Result<()> {
                 );
             })
         };
+        let mut icons = std::collections::HashSet::new();
+        for id in 4257..=4272 {
+            let icon = paint(Stack::one(id))?;
+            capture(format!("Dye-{id}-Icon"), &icon)?;
+            assert!(
+                icons.insert(icon.into_raw()),
+                "{look:?} duplicate icon {id}"
+            );
+        }
+        for wall in [false, true] {
+            let mut colors = std::collections::HashSet::new();
+            for id in 4257..=4272 {
+                let cloth = items.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+                let mut pose = cloth.placed().unwrap().banner().unwrap();
+                pose.wall = wall;
+                pose.rotation = if wall { 8 } else { 0 };
+                let block = pose.block().unwrap();
+                let frame = output.scene(&state, |target| {
+                    stage.render(
+                        target,
+                        Some(cloth),
+                        View::Model,
+                        Controls {
+                            state: Some(block),
+                            ..Default::default()
+                        },
+                    )
+                })?;
+                capture(format!("Dye-{block:?}"), &frame)?;
+                assert!(
+                    colors.insert(frame.into_raw()),
+                    "{look:?} duplicate cloth {block:?}"
+                );
+            }
+        }
+        for (view, pose) in [
+            (View::Model, Some(city_pose)),
+            (View::Hand, None),
+            (View::Drop, None),
+        ] {
+            let mut draw = |entry| {
+                output.scene(&state, |target| {
+                    stage.render(
+                        target,
+                        Some(entry),
+                        view,
+                        Controls {
+                            state: pose,
+                            ..Default::default()
+                        },
+                    )
+                })
+            };
+            let framed = draw(&city)?;
+            let washed = draw(&first)?;
+            let blank = draw(magenta)?;
+            assert!(
+                framed != blank && framed != washed && washed != blank,
+                "{look:?} {view:?} city chevrons"
+            );
+            capture(format!("City-{view:?}"), &framed)?;
+            capture(format!("City-{view:?}-Washed"), &washed)?;
+        }
+        let city_icon = paint(city.stack)?;
+        assert!(city_icon != paint(magenta.stack)? && city_icon != paint(first.stack)?);
+        capture("City-Icon".into(), &city_icon)?;
         let woven = paint(design.stack)?;
         assert!(woven != paint(plain.stack)?);
         capture("Icon".into(), &woven)?;
