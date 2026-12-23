@@ -2,6 +2,7 @@ use super::*;
 use crate::ItemSet;
 
 mod generated;
+mod payout;
 
 const P: Cell = [8, 116, 8];
 const FEET: Point = [8.5, 116., 10.5];
