@@ -90,11 +90,25 @@ pub(super) fn village(b: &mut Brush, kind: Kind, biome: Biome) {
         "savanna" => ("large_farm_1", 2, 0),
         _ => ("large_farm_1", 1, 0),
     };
-    b.stamp(
-        &format!("village/{style}/houses/{style}_{farm}"),
-        [7, y, 17],
-        turn,
-    );
+    let name = format!("village/{style}/houses/{style}_{farm}");
+    let center = [7, y, 17];
+    b.stamp(&name, center, turn);
+    if b.trials() && matches!(kind, Village | DesertVillage) {
+        // The plains wheat rules try carrots (30%) and potatoes (20%)
+        // before beetroots (10%). Apply just the marginal beetroot chance
+        // to source wheat, leaving other crop types and ages untouched.
+        let chance = if kind == DesertVillage { 200 } else { 56 };
+        let piece = templates::get(&name).unwrap();
+        let [w, _, d] = piece.size();
+        piece.source(v, |[x, y, z], state, _| {
+            if state.split('[').next() == Some("minecraft:wheat")
+                && crate::climate::hash(v, x.into(), y.into(), z.into()) % 1000 < chance
+            {
+                let [dx, dy, dz] = Brush::turn_point([x - w / 2, y, z - d / 2], turn);
+                b.set(center[0] + dx, center[1] + dy, center[2] + dz, Beetroots);
+            }
+        });
+    }
 }
 
 /// Apply the village style's abandonment rules before another piece can
@@ -224,4 +238,43 @@ pub(super) fn mansion(b: &mut Brush) {
     super::super::land::flight(b, [-1, 0, -6], 3, 8, DarkOakPlanks, OakSlab);
     b.interior(0, 2, -10);
     b.focus(-8, 2, 8);
+}
+
+#[test]
+fn trials_village_beetroots_replace_only_source_wheat_across_columns() {
+    use crate::{
+        Generator, World,
+        structures::{plan, view},
+    };
+    for (kind, count) in [
+        (Village, 1),
+        (DesertVillage, 9),
+        (SnowyVillage, 0),
+        (AbandonedVillage, 0),
+    ] {
+        let site = plan::example(kind);
+        let old = view::isolated(Site {
+            generator: Generator::CopperVeins,
+            ..site
+        });
+        let new = view::isolated(site);
+        let [a, b, c] = site.origin;
+        let mut world = World::with_generator(new.seed, Generator::Trials);
+        assert_eq!(old.blocks.len(), new.blocks.len());
+        let mut crops = 0;
+        for ((p, before), (q, after)) in old.blocks.into_iter().zip(new.blocks).rev() {
+            assert_eq!(p, q);
+            assert!(before.beetroot_age().is_none());
+            if after != Beetroots {
+                assert_eq!(before, after);
+                continue;
+            }
+            assert!(before.wheat_age().is_some());
+            let [x, y, z] = [a + p[0], b + p[1], c + p[2]];
+            assert_eq!(world.get(x, y, z), Beetroots);
+            assert_eq!(world.get(x, y - 1, z), Farmland);
+            crops += 1;
+        }
+        assert_eq!(crops, count, "{kind:?}");
+    }
 }

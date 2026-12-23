@@ -323,3 +323,90 @@ fn meals_and_dyes_use_the_actual_harvest() {
             .any(|e| e.effect == Effect::NightVision && e.ticks == 100)
     );
 }
+
+#[test]
+fn village_beetroot_grows_from_the_first_harvest_into_soup() {
+    use rustcraft_voxel::structures::{Kind, preview};
+    let farm = preview(Kind::DesertVillage);
+    let [a, b, c] = farm.origin;
+    let ([dx, dy, dz], _) = farm
+        .blocks
+        .into_iter()
+        .find(|(_, block)| *block == Beetroots)
+        .unwrap();
+    let p @ [x, y, z] = [a + dx, b + dy, c + dz];
+    let soil = [x, y - 1, z];
+    let mut w = World::with_generator(farm.seed, Generator::Trials);
+    assert_eq!(at(&mut w, p), Beetroots);
+    assert_eq!(at(&mut w, soil), Farmland);
+    let mut l = Life::default();
+    let mut actor = Explorer::default();
+    let attack = Aim {
+        feet: [x as f32 + 0.5, y as f32, z as f32 + 1.5],
+        hit: Some((p, [x, y + 1, z])),
+        ..AIM
+    };
+    // Start with no seeds. Even an immature village crop drops one.
+    for harvest in 0..=6 {
+        l.act(&mut w, &mut actor, attack, true, None);
+        assert_eq!(at(&mut w, p), Air);
+        assert_eq!(drops(&l, BEETROOT), u8::from(harvest > 0));
+        assert!((1..=4).contains(&drops(&l, BEETROOT_SEEDS)));
+        for drop in &mut l.entities {
+            drop.age = 20;
+        }
+        l.collect_drops(&mut actor, attack.feet);
+        assert_eq!(drops(&l, BEETROOT_SEEDS), 0);
+        if harvest == 6 {
+            break;
+        }
+        let slot = actor
+            .pack
+            .items
+            .belt
+            .iter()
+            .position(|s| s.is_some_and(|s| s.id == BEETROOT_SEEDS))
+            .unwrap();
+        let plant = Aim {
+            slot,
+            hit: Some((soil, p)),
+            ..attack
+        };
+        l.act(&mut w, &mut actor, plant, false, Some(Command::Use));
+        assert_eq!(at(&mut w, p), Beetroots);
+        if harvest == 0 {
+            reload(&mut w, &mut l);
+        }
+        for _ in 0..300 {
+            l.time += 1;
+            l.environment.plant_tick(&mut w, l.time, 6000, p);
+            if at(&mut w, p) == Beetroots3 {
+                break;
+            }
+        }
+        assert_eq!(at(&mut w, p), Beetroots3);
+    }
+    let pack = &mut actor.pack;
+    let roots = pack
+        .items
+        .belt
+        .iter_mut()
+        .find(|s| s.is_some_and(|s| s.id == BEETROOT))
+        .unwrap();
+    for slot in &mut pack.grid.slots[..6] {
+        *slot = crate::inventory::take_one(roots);
+    }
+    assert!(roots.is_none());
+    pack.grid.slots[6] = Some(Stack::one(281));
+    assert_eq!(
+        pack.take_result(true, Some(Slot::Belt(8))),
+        Some(Stack::one(BEETROOT_SOUP))
+    );
+    assert!(pack.grid.slots.iter().all(Option::is_none));
+    actor.vitals.food = 10;
+    actor.vitals.saturation = 0.;
+    actor.consume_meal(8, BEETROOT_SOUP, farm.seed);
+    assert_eq!(actor.vitals.food, 16);
+    assert!((actor.vitals.saturation - 7.2).abs() < 0.001);
+    assert_eq!(actor.pack.items.belt[8], Some(Stack::one(281)));
+}
