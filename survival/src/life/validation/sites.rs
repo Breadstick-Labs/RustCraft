@@ -217,6 +217,23 @@ fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents
                 let (mut w, mut life) = (World::new(seed), Life::default());
                 assert_eq!(w.chest_source(p), Some(source));
                 let mut expected = pristine(&mut w, p);
+                if source == ChestSource::Mine {
+                    let loot: Vec<_> = expected
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, item)| item.map(|s| (i, s.id, s.meta, s.count)))
+                        .collect();
+                    assert_eq!(
+                        loot,
+                        [
+                            (10, 297, 0, 2),
+                            (12, 66, 0, 7),
+                            (20, 257, 0, 1),
+                            (21, 351, 4, 4),
+                            (24, 331, 0, 2),
+                        ]
+                    );
+                }
                 let [x, y, z] = p;
                 w.set(x, y - 1, z, Block::Stone);
                 match state {

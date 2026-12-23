@@ -112,9 +112,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 55);
     assert!(seen.contains(&584) && seen.contains(&585));
     assert!(seen.contains(&199));
-    assert_eq!(seen.iter().filter(|&&id| id != 620).count(), 79);
     assert!(seen.contains(&620));
-    assert_eq!(seen.len(), 80);
+    assert!(seen.contains(&656));
+    assert_eq!(seen.len(), 81);
 }
 
 #[test]
@@ -294,7 +294,9 @@ fn lookup_reaches_every_state_through_one_stack() {
             assert!(catalog::state_query(&query).is_none());
             continue;
         }
-        let found = matches.next().unwrap();
+        let found = matches
+            .next()
+            .unwrap_or_else(|| panic!("No entry for {block:?}"));
         if block.is_inscription_addition()
             && let Some(sign) = block.sign()
         {
@@ -307,7 +309,14 @@ fn lookup_reaches_every_state_through_one_stack() {
             assert_eq!((base.item(), base.kind), (sign.item(), sign.kind));
             assert!(!base.mount.side());
         } else {
-            assert_eq!(found.block.unwrap().launch_id(), block.launch_id());
+            assert_eq!(
+                found
+                    .block
+                    .unwrap_or_else(|| panic!("No model for {block:?} at {}", found.key))
+                    .launch_id(),
+                block.launch_id(),
+                "{block:?}"
+            );
         }
         assert!(matches.next().is_none());
         assert_eq!(catalog::state_query(&query), Some(block));
@@ -441,7 +450,7 @@ fn stair_views_show_the_expected_join_without_rotating_the_subject() {
             count += 1;
         }
     }
-    assert_eq!(count, 90 * 16 * 4);
+    assert_eq!(count, 102 * 16 * 4);
 }
 
 #[test]

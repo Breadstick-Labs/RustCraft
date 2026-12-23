@@ -390,7 +390,12 @@ mod tests {
                     for sign in [false, true] {
                         let f = face_index(b, normal, sign);
                         assert_eq!(f == 1, len == normal);
-                        assert_eq!(tile_index(face_tile(b, f)), selector(base, f));
+                        let expected = if base.is_quarry() {
+                            selector(base, f)
+                        } else {
+                            tile_index(face_tile(base, f))
+                        };
+                        assert_eq!(tile_index(face_tile(b, f)), expected, "{b:?} face {f}");
                     }
                 }
             }

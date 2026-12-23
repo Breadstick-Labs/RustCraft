@@ -124,6 +124,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (584, 6),
         (585, 3),
         (620, 6),
+        (656, 1),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -157,7 +158,11 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                 );
             }
             edge(&mut s, true);
-            let duration = if id == 620 { 40 } else { MEAL_TICKS };
+            let duration = match id {
+                620 => 40,
+                656 => 16,
+                _ => MEAL_TICKS,
+            };
             for t in 0..duration {
                 for _ in 0..t % 4 {
                     s.frame(vec![]);

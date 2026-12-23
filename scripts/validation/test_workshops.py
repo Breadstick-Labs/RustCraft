@@ -144,8 +144,9 @@ class Workshops(unittest.TestCase):
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:
                     cases["site_pair"][f"{source}/{side}/{half}"] = dict(slots=54, remaining=27, offset=start)
+            tall_count = 5 if source == "Mine" else count
             for reason, block in [("mine", 1), ("world", 0)]:
-                for kind, n in [("sealed", count), ("partial", count - 1), ("empty", 0), ("replacement", 0)]:
+                for kind, n in [("sealed", tall_count), ("partial", tall_count - 1), ("empty", 0), ("replacement", 0)]:
                     cases["site_removal"][f"{source}/{reason}/{kind}"] = dict(
                         spilled=n, drops=n + block, replacement=0)
         for name, seed, size in [("floor", 15901, 27), ("overwrite", 17451, 27), ("corridor", 98, 0),
@@ -160,6 +161,7 @@ class Workshops(unittest.TestCase):
             ("site_source", "Bamboo/Mine", "stacks", 5),
             ("site_pair", "Mine/south/site", "offset", 27),
             ("site_removal", "Dungeon/world/sealed", "spilled", 0),
+            ("site_source", "Launch/Mine", "stacks", 5),
             ("site_removal", "Mine/world/sealed", "spilled", 4),
             ("site_removal", "Mine/mine/partial", "drops", 4),
             ("site_removal", "Stronghold/mine/replacement", "replacement", 1),

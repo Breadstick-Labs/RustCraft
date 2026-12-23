@@ -749,6 +749,7 @@ pub(super) fn items() -> Vec<Entry> {
                 34 | 36 | 323 | 600 => Block::from_item(id, meta),
                 326 => Some(Block::Water),
                 327 => Some(Block::Lava),
+                652 => Some(Block::PowderSnow),
                 _ => None,
             });
             let key = format!("{id}:{meta}");
@@ -908,6 +909,9 @@ mod tests {
             assert_eq!(material_key(basin), material_key(Block::Cauldron));
         }
         assert_eq!(material_key(Block::PowderSnow), (652, 0));
+        let bucket = entries.iter().find(|e| e.stack.id == 652).unwrap();
+        assert_eq!(bucket.block, Some(Block::PowderSnow));
+        assert_eq!(placement::block(bucket.stack), None);
         assert_eq!(
             Tiles::new(None, Some(Block::PowderSnow)).procedural,
             Some("textures::powder")
