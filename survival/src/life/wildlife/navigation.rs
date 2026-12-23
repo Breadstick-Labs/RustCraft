@@ -177,7 +177,14 @@ impl Navigation {
                 return;
             }
         }
-        let stride = (plan.speed * speed).min(0.25);
+        // A steering boost peaks just above a quarter block per tick.
+        // Keep the full curve with ordinary speed effects on a ridden pig.
+        let cap = if s.ridden && me.kind == Creature::Pig {
+            0.37
+        } else {
+            0.25
+        };
+        let stride = (plan.speed * speed).min(cap);
         let current = at(w, cell(e.at));
         if me.kind.fish()
             || me.kind == Creature::HappyGhast
@@ -361,6 +368,9 @@ fn follow_spacing(w: &mut World, s: &Senses, plan: Plan, stride: f32) -> Option<
     let gap = match me.kind {
         Creature::Chicken => 0.75,
         Creature::Horse => 2.,
+        // Two adult radii and the piglet's full width, with a little
+        // slack for placing the child in a one-block-wide lane.
+        Creature::Pig => 1.38,
         _ => 1.15,
     };
     let nearby = |m: &Mob| !m.young && m.kind == me.kind && m.at[1] == p[1];

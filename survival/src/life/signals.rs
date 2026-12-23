@@ -24,6 +24,10 @@ const TAG: u32 = 0xc700_0000;
 // Keep the tag, yaw and countdown intact even for a burning archer.
 const ON_FIRE: u32 = 1 << 15;
 
+// Signed pitch normally spans -63..63. Reserve the unused -64 for a
+// fuse or ridden pig with no heading (for example after explicit ignition).
+const NO_HEADING: u32 = 64;
+
 impl Entity {
     pub fn on_fire(&self) -> bool {
         self.age >> 24 == TAG >> 24
@@ -57,11 +61,35 @@ impl Entity {
         }
     }
 
+    fn optional_heading(&self, signal: MobSignal) -> bool {
+        matches!(
+            (signal, &self.body),
+            (
+                MobSignal::Fuse(_),
+                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
+            ) | (MobSignal::Follow | MobSignal::Flee, Body::SaddledPig)
+        )
+    }
+
+    fn pitch_bits(&self) -> u32 {
+        (self.age >> 11 & 15) << 3 | (self.age >> 5 & 7)
+    }
+
     fn watching(&self) -> bool {
+        let signal = self.mob_signal();
+        if self.optional_heading(signal) {
+            return self.pitch_bits() != NO_HEADING;
+        }
         // Resting actors can watch someone without following or attacking.
         matches!(
-            self.mob_signal(),
+            signal,
             MobSignal::Strike(_) | MobSignal::Draw(_) | MobSignal::Follow
+        ) || matches!(
+            (signal, &self.body),
+            (
+                MobSignal::Flee,
+                Body::Creature(Creature::Pig) | Body::Young(Creature::Pig)
+            )
         ) || (self.age & 0xff00_071f == TAG | 31
             && matches!(
                 self.body,
@@ -78,7 +106,7 @@ impl Entity {
     /// spare bits in the pose and timer so existing level poses still work.
     pub fn aim_pitch(&self) -> Option<f32> {
         self.watching().then(|| {
-            let bits = ((self.age >> 11 & 15) << 3 | (self.age >> 5 & 7)) as i8;
+            let bits = self.pitch_bits() as i8;
             f32::from((bits << 1) >> 1) * std::f32::consts::FRAC_PI_2 / 63.
         })
     }
@@ -109,10 +137,14 @@ impl Entity {
         };
         let (yaw, pitch) = aim.unwrap_or_default();
         let angle = (yaw * 256. / std::f32::consts::TAU).round() as i32 as u8;
-        let pitch = ((pitch * 63. / std::f32::consts::FRAC_PI_2)
-            .round()
-            .clamp(-63., 63.) as i8) as u32
-            & 127;
+        let pitch = if aim.is_none() && self.optional_heading(signal) {
+            NO_HEADING
+        } else {
+            ((pitch * 63. / std::f32::consts::FRAC_PI_2)
+                .round()
+                .clamp(-63., 63.) as i8) as u32
+                & 127
+        };
         self.age = TAG
             | (if burning { ON_FIRE } else { 0 })
             | (u32::from(angle) << 16)
@@ -140,6 +172,8 @@ impl Life {
                 .map_or(0, |brain| brain.squid_ink(self.time));
         }
         let burning = e.health > 0 && self.burning.get(&e.id).is_some_and(|&end| end > self.time);
+        let brain = self.brains.get(&e.id);
+        let gaze = brain.and_then(|b| b.gaze(self.time));
         let (signal, target) = if e.health == 0 {
             let Some(until) = defeated_until else {
                 return;
@@ -152,11 +186,13 @@ impl Life {
             )
         } else if let Some(&ticks) = self.creeper_fuses.get(&e.id).filter(|&&n| n > 0) {
             (MobSignal::Fuse(ticks), e.at)
+        } else if brain.is_some_and(|b| b.priming(self.time)) {
+            (MobSignal::Fuse(0), e.at)
         } else if self.affection.contains_key(&e.id) {
             (MobSignal::Affection, e.at)
-        } else if let Some(action) = self.brains.get(&e.id).and_then(|b| b.signal(self.time)) {
+        } else if let Some(action) = brain.and_then(|b| b.signal(self.time)) {
             action
-        } else if burning {
+        } else if burning || gaze.is_some() {
             (MobSignal::Rest, e.at)
         } else {
             return;
@@ -167,6 +203,11 @@ impl Life {
             let dy = (target[1] - e.at[1]) + 1.62 - e.gaze_height();
             (dx.atan2(-dz), dy.atan2(dx.hypot(dz)))
         });
+        let aim = if matches!(signal, MobSignal::Defeat(_) | MobSignal::Affection) {
+            None
+        } else {
+            gaze.or(aim)
+        };
         e.set_pose(signal, aim, burning);
     }
 }
@@ -209,6 +250,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_missing_heading_does_not_steal_a_valid_angle_or_a_fuse_tick() {
+        let mut l = Life::default();
+        l.entity([0.; 3], Body::Creature(Creature::Creeper), 20);
+        let mut e = l.entities[0].clone();
+        for (body, signal) in [
+            (Body::Creature(Creature::Creeper), MobSignal::Fuse(0)),
+            (Body::ChargedCreeper, MobSignal::Fuse(29)),
+            (Body::SaddledPig, MobSignal::Follow),
+            (Body::SaddledPig, MobSignal::Flee),
+        ] {
+            e.body = body;
+            for burning in [false, true] {
+                e.set_pose(signal, None, burning);
+                assert_eq!(e.mob_signal(), signal);
+                assert_eq!(e.on_fire(), burning);
+                assert_eq!((e.aim_pitch(), e.aim_yaw()), (None, None));
+                for y in 0..=u8::MAX {
+                    let yaw = f32::from(y) * TAU / 256.;
+                    for p in -63..=63 {
+                        let pitch = p as f32 * FRAC_PI_2 / 63.;
+                        e.set_pose(signal, Some((yaw, pitch)), burning);
+                        assert_eq!(e.mob_signal(), signal);
+                        assert_eq!(e.on_fire(), burning);
+                        assert_eq!(e.aim_yaw(), Some(yaw));
+                        assert!((e.aim_pitch().unwrap() - pitch).abs() < 0.0001);
+                    }
+                }
+            }
+        }
+        e.body = Body::ChargedCreeper;
+        for t in 0..=30 {
+            e.set_pose(MobSignal::Fuse(t), None, true);
+            assert_eq!(e.mob_signal(), MobSignal::Fuse(t));
+            assert_eq!(e.aim_yaw(), None);
+            // Older fuse packets have zeroes in the pitch and yaw fields.
+            e.age = 0xc700_8100 | u32::from(t);
+            assert_eq!(e.mob_signal(), MobSignal::Fuse(t));
+            assert_eq!(e.aim_yaw(), Some(0.));
+            assert_eq!(e.aim_pitch(), Some(0.));
+            assert!(e.on_fire());
+        }
+        e.age = 0;
+        assert_eq!(e.mob_signal(), MobSignal::Rest);
+        assert_eq!(e.aim_yaw(), None);
     }
 
     #[test]

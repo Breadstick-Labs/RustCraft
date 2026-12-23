@@ -16,7 +16,7 @@ fn young_faces_take_feed_before_the_dispenser() {
         (Chicken, 295, 0.247, 0.34),
         (Cow, 296, 0.42, 0.47),
         (Sheep, 124, 0.42, 0.47),
-        (Pig, 296, 0.42, 0.47),
+        (Pig, crate::alchemy::CARROT, 0.42, 0.47),
         (Mooshroom, 296, 0.42, 0.47),
         (Wolf, 366, 0.42, 0.47),
     ] {

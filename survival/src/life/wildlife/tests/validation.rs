@@ -546,7 +546,7 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         (Chicken, 361),
         (Chicken, 362),
         (Mooshroom, 296),
-        (Pig, 296),
+        (Pig, crate::orchard::POTATO),
         (Pig, 585),
     ] {
         let (mut life, mut w) = arena();

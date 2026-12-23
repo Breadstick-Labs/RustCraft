@@ -17,7 +17,7 @@ pub use view::{Appearance, HorseView};
 mod tests;
 
 pub use collision::SEAT;
-pub(in crate::life) use collision::{exit, room_for_rider};
+pub(in crate::life) use collision::{exit, room_for_passenger, room_for_rider};
 pub use gear::{Armor, Tack, TackSlot};
 pub use genetics::{Coat, Color, Marking};
 pub(in crate::life) use genetics::{Herd, Traits};

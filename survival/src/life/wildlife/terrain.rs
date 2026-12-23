@@ -109,7 +109,9 @@ impl Mob {
     }
 
     pub(super) fn eye_height(self) -> f32 {
-        if self.archer() && !self.young {
+        if self.kind == Creature::Pig && self.young {
+            0.40625
+        } else if self.archer() && !self.young {
             1.74
         } else {
             self.height() * 0.85
@@ -148,7 +150,9 @@ impl Mob {
             Turtle => return if self.young { 0.12 } else { 0.4 },
             Sniffer => return if self.young { 0.875 } else { 1.75 },
             Ghast => 1.9,
-            Creeper | Blaze => 1.6,
+            Pig => return if self.young { 0.45 } else { 0.9 },
+            Creeper => 1.7,
+            Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
             Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
             _ => 1.3,
@@ -204,6 +208,14 @@ impl Mob {
                     0.95
                 }
             }
+            Pig => {
+                if self.young {
+                    0.225
+                } else {
+                    0.45
+                }
+            }
+            Creeper => 0.3,
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,
@@ -344,7 +356,7 @@ impl Entity {
         match self.body {
             Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged) => 1.74,
             Body::SaddledPig | Body::Creature(Creature::Pig) => 0.765,
-            Body::Young(Creature::Pig) => 0.3825,
+            Body::Young(Creature::Pig) => 0.40625,
             _ => self.collision_body().map_or(1., |m| m.eye_height()),
         }
     }

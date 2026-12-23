@@ -1,0 +1,394 @@
+//! Host-side head motion. Watching does not replace a destination, and
+//! a tempting hand has its own retry timer independent of a steering stick.
+use super::*;
+use brain::Focus;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(super) struct Attention {
+    updated: u64,
+    look: Option<(f32, f32)>,
+    watch: Option<(u64, u64)>,
+    idle: Option<(Point, u64)>,
+    lure: Option<usize>,
+    ready: [u64; 2],
+    pace: f32,
+    pursuit: Option<Focus>,
+    swelling: bool,
+    #[serde(default)]
+    resume: u64,
+}
+
+fn visible(w: &mut World, me: Mob, eye: Point) -> bool {
+    terrain::archer_sight(w, above(me.at, me.eye_height()), eye)
+}
+
+fn nearest(s: &Senses, range: f32, mut eligible: impl FnMut(Observer) -> bool) -> Option<Observer> {
+    let me = s.me;
+    s.players
+        .iter()
+        .copied()
+        .filter(|p| {
+            let disguise = if me.kind.head_item() == Some(p.helmet) {
+                0.5
+            } else {
+                1.
+            };
+            p.active
+                && dist(me.at, p.feet) <= (range * disguise * p.target_visibility).max(2.).powi(2)
+                && eligible(*p)
+        })
+        .min_by(|a, b| {
+            dist(me.at, a.feet)
+                .total_cmp(&dist(me.at, b.feet))
+                .then(a.owner.cmp(&b.owner))
+        })
+}
+
+impl Attention {
+    // A turn is measured in the host's aim convention, with yaw zero facing -Z.
+    // Reduce to the short arc before applying the per-tick head speed.
+    fn face(&mut self, s: &Senses, eye: Option<Point>, rapid: bool) {
+        let me = s.me;
+        if self.updated.checked_add(1) != Some(s.now) {
+            self.look = None;
+        }
+        self.updated = s.now;
+        let Some(point) = eye else {
+            self.look = None;
+            return;
+        };
+        let dx = point[0] - me.at[0];
+        let dz = point[2] - me.at[2];
+        let dy = point[1] - me.at[1] - me.eye_height();
+        let horizontal = dx.hypot(dz);
+        let previous = self.look.unwrap_or((dx.atan2(-dz), 0.));
+        let bearing = if horizontal < 0.001 {
+            previous.0
+        } else {
+            dx.atan2(-dz)
+        };
+        let angle = bearing - previous.0;
+        // A tempting hand can turn both the head and the walking body.
+        let turn = if rapid { 75_f32 } else { 10_f32 }.to_radians();
+        let yaw = previous.0 + angle.sin().atan2(angle.cos()).clamp(-turn, turn);
+        let limit = 40_f32.to_radians();
+        let pitch = dy.atan2(horizontal).clamp(-limit, limit);
+        let tilt = if rapid { 40_f32 } else { 10_f32 }.to_radians();
+        self.look = Some((
+            yaw.rem_euclid(std::f32::consts::TAU),
+            previous.1 + (pitch - previous.1).clamp(-tilt, tilt),
+        ));
+    }
+
+    fn watch(&mut self, w: &mut World, s: &Senses, range: f32, rest: bool) -> Option<Point> {
+        let me = s.me;
+        let roll = s.draw(w);
+        if let Some((id, end)) = self.watch.take()
+            && s.now < end
+            && let Some(p) = s.player(id)
+            && dist(me.at, p.feet) <= range * range
+            && visible(w, me, p.eye)
+        {
+            self.watch = Some((id, end));
+            return Some(p.eye);
+        }
+        // Independent two-percent draws on alternate goal ticks. A short
+        // glance in empty space does not require a nearby observer.
+        let choose = (s.now ^ me.id).is_multiple_of(2);
+        if choose
+            && roll.is_multiple_of(50)
+            && let Some(p) = nearest(s, range, |p| visible(w, me, p.eye))
+        {
+            self.watch = Some((p.owner, s.now + 40 + ((roll >> 16) % 40)));
+            self.idle = None;
+            return Some(p.eye);
+        }
+        if !rest {
+            self.idle = None;
+            return None;
+        }
+        if let Some((point, end)) = self.idle
+            && end > s.now
+        {
+            return Some(point);
+        }
+        self.idle = None;
+        if choose && (roll >> 12).is_multiple_of(50) {
+            let (dx, dz) = (std::f32::consts::TAU * (roll >> 24) as u16 as f32 / 65536.).sin_cos();
+            let point = [me.at[0] + dx, me.at[1] + me.eye_height(), me.at[2] + dz];
+            self.idle = Some((point, s.now + 20 + (roll >> 40) % 20));
+            return Some(point);
+        }
+        None
+    }
+
+    fn tempt(&mut self, s: &Senses, allow: bool) -> Option<(Plan, Point)> {
+        let prior = self.lure.take();
+        let mut order = [0, 1];
+        if prior == Some(1) {
+            order.reverse();
+        }
+        for i in order {
+            if allow
+                && self.ready[i] <= s.now
+                && let Some(p) = nearest(s, 10., |p| {
+                    if i == 0 {
+                        p.held == 643
+                    } else {
+                        Creature::Pig.accepts_food(p.held)
+                    }
+                })
+            {
+                self.lure = Some(i);
+                let d = dist(s.me.at, p.feet);
+                // Slow over the last half block instead of crossing the
+                // target when navigation stops at 2.5 blocks.
+                self.pace = if d < 6.25 {
+                    self.pace * 0.7
+                } else {
+                    self.pace * 0.65 + 0.069
+                };
+                let stop = if d < 6.25 { 2. } else { 2.48 };
+                return Some((
+                    Plan::go(Goal::Follow, p.feet, self.pace)
+                        .within(stop)
+                        .target(Focus::Player(p.owner)),
+                    p.eye,
+                ));
+            }
+            if prior == Some(i) {
+                self.ready[i] = s.now + 100;
+                self.pace = 0.;
+            }
+        }
+        None
+    }
+}
+
+impl Brain {
+    pub(in crate::life) fn gaze(&self, now: u64) -> Option<(f32, f32)> {
+        self.attention
+            .as_ref()
+            .filter(|a| a.updated == now)
+            .and_then(|a| a.look)
+    }
+    pub(in crate::life) fn priming(&self, now: u64) -> bool {
+        self.attention
+            .as_ref()
+            .is_some_and(|a| a.updated == now && a.swelling)
+    }
+
+    pub(super) fn pig(&mut self, w: &mut World, s: &Senses) -> Plan {
+        let mut a = self.attention.take().unwrap_or_default();
+        let free = self.alarm.is_none() && s.mate.is_none();
+        let (plan, eye, rapid) = if let Some((plan, eye)) = a.tempt(s, free) {
+            (plan, Some(eye), true)
+        } else {
+            let plan = self.farm_animal(w, s);
+            match plan.goal {
+                Goal::Court | Goal::Follow | Goal::Flee => {
+                    (plan, Some(above(plan.destination, s.me.eye_height())), true)
+                }
+                _ => {
+                    let eye = a.watch(w, s, 6., plan.speed == 0. || plan.reached(s.me.at));
+                    (plan, eye, false)
+                }
+            }
+        };
+        if rapid {
+            a.watch = None;
+            a.idle = None;
+        }
+        a.face(s, eye, rapid);
+        self.attention = Some(a);
+        plan
+    }
+}
+
+// Skeletons and creepers have the same acquisition and retention
+// radius. Apply visibility modifiers on acquisition only.
+pub(super) const REACH: f32 = 16.;
+
+#[derive(Clone, Copy)]
+pub(super) struct Mark {
+    pub(super) focus: Focus,
+    pub(super) feet: Point,
+    pub(super) eye: Point,
+    pub(super) height: f32,
+}
+
+impl Mark {
+    fn player(p: Observer) -> Self {
+        Self {
+            focus: Focus::Player(p.owner),
+            feet: p.feet,
+            eye: p.eye,
+            height: 1.8,
+        }
+    }
+    pub(super) fn creature(m: Mob) -> Self {
+        Self {
+            focus: Focus::Creature(m.id),
+            feet: m.at,
+            eye: above(m.at, m.eye_height()),
+            height: m.height(),
+        }
+    }
+    pub(super) fn find(s: &Senses, focus: Focus) -> Option<Self> {
+        match focus {
+            Focus::Player(owner) => s.player(owner).filter(|p| p.vulnerable).map(Self::player),
+            Focus::Creature(id) => s.neighbors().find(|m| m.id == id).map(Self::creature),
+        }
+        .filter(|m| dist(s.me.at, m.feet) <= REACH * REACH)
+    }
+    pub(super) fn visible(self, w: &mut World, me: Mob) -> bool {
+        visible(w, me, self.eye)
+    }
+    pub(super) fn acquire_player(w: &mut World, s: &Senses) -> Option<Self> {
+        nearest(s, REACH, |p| p.vulnerable && visible(w, s.me, p.eye)).map(Self::player)
+    }
+}
+
+impl Brain {
+    // Keep the original constant speed for an in-progress boost from a
+    // save that contains only its end time. New boosts ease in and out.
+    pub(super) fn ridden_pace(&self, now: u64) -> f32 {
+        const WALK: f32 = 2.42 / 20.;
+        if now >= self.boost_until {
+            return WALK;
+        }
+        let Some(start) = self.boost_start.filter(|&t| t <= now) else {
+            return 0.24;
+        };
+        let progress = (now - start) as f32 / (self.boost_until - start) as f32;
+        WALK * (1. + 1.15 * (std::f32::consts::PI * progress).sin())
+    }
+
+    pub(super) fn steer(&mut self, s: &Senses, p: Observer) {
+        let a = self.attention.get_or_insert_with(Default::default);
+        a.tempt(s, false);
+        a.idle = None;
+        a.watch = None;
+        let [dx, dy, dz] = p.gaze;
+        a.look = Some((dx.atan2(-dz), dy.atan2(dx.hypot(dz)) * 0.5));
+        a.updated = s.now;
+    }
+
+    // An explicit ignition runs even without a target. A natural charge
+    // belongs to the original target, including the very last tick. A
+    // second observer cannot inherit lethal progress on a disconnect.
+    pub(super) fn prime(&mut self, w: &mut World, s: &Senses, fuse: &mut u8) -> bool {
+        let legacy = self.attention.is_none() && *fuse > 0;
+        let mut a = self.attention.take().unwrap_or_default();
+        let me = s.me;
+        let now = s.now;
+        if legacy && !self.ignited {
+            // Old saves had a timer and a plan, but no dedicated fuse target.
+            // A named player must match the old plan. Position-only worlds
+            // can resume an anonymous charge inside the start radius.
+            a.pursuit = self.plan.focus.or_else(|| {
+                s.players
+                    .iter()
+                    .find(|p| p.position_only && dist(p.feet, me.at) < 9.)
+                    .map(|p| Focus::Player(p.owner))
+            });
+            a.swelling = a.pursuit.is_some();
+            if !a.swelling {
+                *fuse = 0;
+            }
+        } else if !self.ignited && a.updated.checked_add(1) != Some(now) {
+            // An unloaded natural charge cannot finish on the first frame
+            // after the area becomes active again.
+            *fuse = 0;
+            a.swelling = false;
+            a.resume = 0;
+            a.pursuit = None;
+            self.last_seen = None;
+        }
+        let current = a
+            .pursuit
+            .filter(|_| legacy || self.last_seen.is_some_and(|(_, until)| until >= now))
+            .and_then(|id| Mark::find(s, id));
+        let target = current
+            .filter(|p| matches!(p.focus, Focus::Player(_)))
+            .or_else(|| Mark::acquire_player(w, s))
+            .or(current)
+            .or_else(|| {
+                self.defend
+                    .filter(|&(_, until)| until >= now)
+                    .and_then(|(id, _)| Mark::find(s, Focus::Creature(id)))
+                    .filter(|t| visible(w, me, t.eye))
+            });
+        let watching = target.filter(|t| visible(w, me, t.eye));
+        let same = a.pursuit == target.map(|t| t.focus);
+        let primed = a.swelling;
+        let can_start = same || *fuse == 0;
+        let near = watching.is_some_and(|t| {
+            let d = dist(me.at, t.feet);
+            if primed && same { d <= 49. } else { d < 9. }
+        });
+        a.swelling = self.ignited || (can_start && near);
+        // Growth reflects the previous tick's decision. Stop short of
+        // a lethal release whenever the target loses eligibility.
+        if primed && !a.swelling {
+            a.resume = now + 2;
+        }
+        if self.ignited || (primed && same && (a.swelling || *fuse < 29)) {
+            *fuse = fuse.saturating_add(1);
+        } else {
+            *fuse = fuse.saturating_sub(1);
+        }
+        if *fuse >= 30 {
+            *fuse = 0;
+            return true;
+        }
+        if !same && *fuse == 0 {
+            self.last_seen = None;
+        }
+        if let Some(t) = watching {
+            self.last_seen = Some((t.feet, now + 60));
+        }
+        if *fuse == 0 || same || a.pursuit.is_none() {
+            a.pursuit = target.map(|t| t.focus);
+        }
+        let mut plan = if a.swelling || now < a.resume {
+            Plan::wait(Goal::Rest, me.at).until(now + 1)
+        } else if let Some(t) = watching {
+            a.pace = (a.pace * 0.65 + 0.0483).min(0.138);
+            Plan::go(Goal::Pursue, t.feet, a.pace).within(2.45)
+        } else if let Some((point, until)) = self.last_seen
+            && until >= now
+        {
+            Plan::go(Goal::Investigate, point, 0.11)
+                .within(3.)
+                .until(until)
+        } else {
+            if *fuse == 0 {
+                a.pursuit = None;
+            }
+            self.roam(w, s, 0.048, 15.)
+        };
+        if a.swelling || watching.is_none() {
+            a.pace = 0.;
+        }
+        let gaze = if let Some(t) = watching {
+            plan.focus = Some(t.focus);
+            a.watch = None;
+            a.idle = None;
+            Some(t.eye)
+        } else if let Some((feet, until)) = self.last_seen
+            && until >= now
+        {
+            Some(above(feet, 1.62))
+        } else {
+            a.watch(w, s, 8., plan.speed == 0. || plan.reached(me.at))
+        };
+        a.face(s, gaze, false);
+        self.attention = Some(a);
+        if self.plan.goal != plan.goal || dist(self.plan.destination, plan.destination) > 9. {
+            self.navigation.clear_route();
+        }
+        self.plan = plan;
+        false
+    }
+}

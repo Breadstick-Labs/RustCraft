@@ -4,6 +4,12 @@ use super::*;
 use farming::TAMED_WOLF_HEALTH;
 use std::collections::BTreeMap;
 
+// The regional coat follows one parent. Voice is chosen separately.
+pub(super) fn piglet(left: u8, right: u8, roll: u64) -> u8 {
+    let coat = if roll & 1 == 0 { left } else { right };
+    (coat & 15) | ((((roll >> 1) % 3) as u8) << 5)
+}
+
 const COURTSHIP_TICKS: u8 = 50;
 const RECOVERY_TICKS: u64 = 6_000;
 
@@ -377,6 +383,9 @@ impl Life {
                     continue;
                 }
                 villagers::child(w, at, a, b, self.time)
+            } else if kind == Creature::Pig {
+                let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
+                piglet(a.fleece, b.fleece, roll)
             } else if kind == Creature::Sheep {
                 let parent = if mix(id ^ other ^ self.time) & 1 == 0 {
                     a

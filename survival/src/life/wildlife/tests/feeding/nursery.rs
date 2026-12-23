@@ -68,7 +68,7 @@ fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
         (Sheep, 124),
         (Cow, 296),
         (Mooshroom, 296),
-        (Pig, 296),
+        (Pig, crate::alchemy::CARROT),
     ] {
         let (mut life, mut w) = arena();
         let (mut farmer, mut p) = player(123, 0);

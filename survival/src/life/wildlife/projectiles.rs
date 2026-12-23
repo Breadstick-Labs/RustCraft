@@ -347,7 +347,7 @@ impl Life {
             if let Some((source, _)) = flight.source {
                 if me.kind == Creature::Bee {
                     self.alarmed_by_mob(point, source);
-                } else if me.archer() {
+                } else if me.archer() || me.kind == Creature::Creeper {
                     let brain = self
                         .brains
                         .entry(id)

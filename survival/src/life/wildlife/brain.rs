@@ -105,6 +105,8 @@ pub(in crate::life) struct Brain {
     pub(super) next_attack: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bow: Option<Box<hostile::Bow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) attention: Option<Box<attention::Attention>>,
     // A released shaft and its brief follow-through outlive the target.
     // Starting a new pursuit or fleeing cannot cancel that visible event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,6 +120,8 @@ pub(in crate::life) struct Brain {
     pub(super) bell_refuge: Option<(Cell, u64)>,
     #[serde(default)]
     pub(in crate::life) boost_until: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::life) boost_start: Option<u64>,
     #[serde(default)]
     pub(in crate::life) ignited: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -206,6 +210,7 @@ impl Brain {
             next_refuge: 0,
             bell_refuge: None,
             boost_until: 0,
+            boost_start: None,
             ignited: false,
             wake_at: None,
             charging: false,
@@ -215,6 +220,7 @@ impl Brain {
             strike: None,
             release: None,
             bow: None,
+            attention: None,
             next_attack: if me.archer() {
                 now
             } else {
@@ -259,13 +265,17 @@ impl Brain {
             self.next_thought = s.now;
         }
         if s.me.archer()
+            || (self.kind == Pig && self.gaze(s.now).is_none())
             || s.mate.is_some()
             || self.plan.goal == Goal::Court
             || s.now >= self.next_thought
             || s.now >= self.plan.until
         {
             let plan = match self.kind {
-                Sheep | Cow | Mooshroom | Pig | Chicken | Horse => self.farm_animal(w, s),
+                Sheep | Cow | Mooshroom | Chicken | Horse => self.farm_animal(w, s),
+                Pig => self.pig(w, s),
+                // The fuse check already chose this tick's target and movement.
+                Creeper => self.plan,
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
                 Frog if s.me.young => self.squid(w, s),
@@ -297,8 +307,8 @@ impl Brain {
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
                 Skeleton | Stray | Bogged => self.archery(w, s, difficulty, actions),
-                Zombie | Husk | Breeze | Spider | CaveSpider | Creeper | Silverfish | Slime
-                | Enderman | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
+                Zombie | Husk | Breeze | Spider | CaveSpider | Silverfish | Slime | Enderman
+                | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();

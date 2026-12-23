@@ -4,7 +4,7 @@ use super::*;
 
 const DRAW: u8 = crate::life::signals::BOW_DRAW_TICKS;
 const MEMORY: u64 = 60;
-const REACH: f32 = 16.;
+use attention::{Mark, REACH};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Bow {
@@ -73,77 +73,18 @@ impl Bow {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Mark {
-    focus: Focus,
-    feet: Point,
-    eye: Point,
-    height: f32,
-}
-
-impl Mark {
-    fn player(p: Observer) -> Self {
-        Self {
-            focus: Focus::Player(p.owner),
-            feet: p.feet,
-            eye: p.eye,
-            height: 1.8,
-        }
-    }
-    fn creature(m: Mob) -> Self {
-        Self {
-            focus: Focus::Creature(m.id),
-            feet: m.at,
-            eye: above(m.at, m.eye_height()),
-            height: m.height(),
-        }
-    }
-    fn find(s: &Senses, focus: Focus) -> Option<Self> {
-        match focus {
-            Focus::Player(owner) => s.player(owner).filter(|p| p.vulnerable).map(Self::player),
-            Focus::Creature(id) => s.neighbors().find(|m| m.id == id).map(Self::creature),
-        }
-        .filter(|m| dist(s.me.at, m.feet) <= REACH * REACH)
-    }
-    fn visible(self, w: &mut World, me: Mob) -> bool {
-        terrain::archer_sight(w, above(me.at, me.eye_height()), self.eye)
-    }
-}
-
 impl Brain {
     fn acquire(&self, w: &mut World, s: &Senses) -> Option<Mark> {
         let me = s.me;
-        let players = s.players.iter().copied().filter(|p| {
-            let disguise = if me.kind.head_item() == Some(p.helmet) {
-                0.5
-            } else {
-                1.
-            };
-            p.active
-                && p.vulnerable
-                && dist(me.at, p.feet) <= (REACH * disguise * p.archer_visibility).max(2.).powi(2)
-        });
-        players
-            .map(Mark::player)
-            .filter(|m| m.visible(w, me))
-            .min_by(|a, b| {
-                let id = |m: &Mark| match m.focus {
-                    Focus::Player(id) => id,
-                    _ => u64::MAX,
-                };
-                dist(me.at, a.feet)
-                    .total_cmp(&dist(me.at, b.feet))
-                    .then(id(a).cmp(&id(b)))
+        Mark::acquire_player(w, s).or_else(|| {
+            s.closest(REACH, |m| {
+                m.kind == Creature::Turtle
+                    && m.young
+                    && !water(at(w, cell(m.at)))
+                    && Mark::creature(*m).visible(w, me)
             })
-            .or_else(|| {
-                s.closest(REACH, |m| {
-                    m.kind == Creature::Turtle
-                        && m.young
-                        && !water(at(w, cell(m.at)))
-                        && Mark::creature(*m).visible(w, me)
-                })
-                .map(Mark::creature)
-            })
+            .map(Mark::creature)
+        })
     }
 
     pub(in crate::life::wildlife) fn archery(

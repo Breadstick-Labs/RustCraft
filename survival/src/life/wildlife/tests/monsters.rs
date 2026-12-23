@@ -250,7 +250,7 @@ fn creative_dead_and_absent_players_are_never_targets() {
     let (mut life, mut w) = arena();
     let (mut creative, creative_p) = player(5, 0);
     let (mut fallen, fallen_p) = player(9, 2);
-    let (survivor, survivor_p) = player(11, 8);
+    let (survivor, survivor_p) = player(11, 11);
     creative.mode = crate::progress::Mode::Creative;
     fallen.vitals.health = 0;
     let id = add(&mut life, Creeper, 1, 0);
@@ -333,14 +333,19 @@ fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
             assert_eq!(mob(l, id).mob_signal(), MobSignal::Rest);
             peer.mob_signal()
         };
+        ticks(&mut life, &mut w, point(0, 0), 1);
+        assert_eq!(signal(&life), MobSignal::Fuse(0));
         ticks(&mut life, &mut w, point(0, 0), 12);
         assert_eq!(signal(&life), MobSignal::Fuse(12));
         life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
         assert_eq!(signal(&life), MobSignal::Fuse(12));
         ticks(&mut life, &mut w, point(10, 0), 5);
-        assert_eq!(signal(&life), MobSignal::Fuse(7));
-        ticks(&mut life, &mut w, point(10, 0), 7);
+        // One last growth step at the turn, then four steps of deflation.
+        assert_eq!(signal(&life), MobSignal::Fuse(9));
+        ticks(&mut life, &mut w, point(10, 0), 9);
         assert_eq!(signal(&life), MobSignal::Rest);
+        ticks(&mut life, &mut w, point(0, 0), 1);
+        assert_eq!(signal(&life), MobSignal::Fuse(0));
         ticks(&mut life, &mut w, point(0, 0), 1);
         assert_eq!(signal(&life), MobSignal::Fuse(1));
     }
@@ -464,7 +469,7 @@ fn every_mounted_head_drops_the_portable_item_after_a_blast() {
 #[test]
 fn wearing_the_matching_head_halves_initial_detection_range() {
     for (kind, head) in [(Creeper, 4320), (Skeleton, 4324), (Zombie, 4326)] {
-        let half = if kind == Skeleton { 8 } else { 9 };
+        let half = if kind == Zombie { 9 } else { 8 };
         for (worn, range, detected) in [
             (head, half, true),
             (head, half + 1, false),

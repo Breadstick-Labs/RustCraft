@@ -407,8 +407,8 @@ fn archer_detection_includes_the_boundary_but_not_the_next_step_or_a_hidden_play
                     amplifier: 0,
                     splash: false,
                 });
-                for piece in 0..armor {
-                    a.gear.armor[piece] = Some(Stack::one(306 + piece as u16));
+                for (piece, slot) in a.gear.armor.iter_mut().enumerate().take(armor) {
+                    *slot = Some(Stack::one(306 + piece as u16));
                 }
             }
             if wall {

@@ -124,6 +124,9 @@ impl Life {
         {
             let fleece = if kind == Villager || infected {
                 villagers::Outfit::from_code(parent.fleece, true).code()
+            } else if kind == Pig {
+                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+                family::piglet(parent.fleece, parent.fleece, roll)
             } else {
                 parent.fleece & 15
             };
@@ -133,7 +136,7 @@ impl Life {
             } else {
                 self.entity(feet, Body::Young(kind), kind.max_hp());
             }
-            if infected || matches!(kind, Sheep | Villager) {
+            if infected || matches!(kind, Sheep | Pig | Villager) {
                 self.entities.last_mut().unwrap().fleece = fleece;
             }
             if infected {

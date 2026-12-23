@@ -8,6 +8,7 @@ use rustcraft_voxel::Generator;
 use rustcraft_voxel::player::Player;
 use std::collections::BTreeSet;
 
+mod attention;
 pub(super) mod bees;
 mod brain;
 mod family;
@@ -59,7 +60,7 @@ pub(super) struct Observer {
     pub(super) vulnerable: bool,
     pub(super) position_only: bool,
     visibility: f32,
-    archer_visibility: f32,
+    target_visibility: f32,
 }
 
 impl Observer {
@@ -76,7 +77,7 @@ impl Observer {
             vulnerable: true,
             position_only: true,
             visibility: 1.,
-            archer_visibility: 1.,
+            target_visibility: 1.,
         }
     }
 
@@ -95,7 +96,7 @@ impl Observer {
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             position_only: false,
             visibility: actor.gear.visibility(player.sneaking),
-            archer_visibility: actor.gear.visibility(false)
+            target_visibility: actor.gear.visibility(false)
                 * if player.sneaking { 0.8 } else { 1. },
         }
     }
@@ -466,7 +467,7 @@ impl Life {
             }
             if me.kind == Creature::Creeper {
                 let fuse = self.creeper_fuses.entry(me.id).or_default();
-                if brain.prime(w, e, &senses, fuse) {
+                if brain.prime(w, &senses, fuse) {
                     let power = if self.charged_creepers.contains(&me.id) {
                         6
                     } else {
@@ -475,9 +476,6 @@ impl Life {
                     actions.push(Action::Blast(e.id, cell(e.at), power));
                     e.health = 0;
                     continue;
-                }
-                if *fuse > 0 {
-                    speed = 0.;
                 }
             }
             if senses.ridden {
@@ -525,10 +523,11 @@ impl Life {
             {
                 // Only the seated rider controls the pig. Keep ordinary terrain,
                 // collision and lead handling, and reconsider heading every tick.
+                brain.steer(&senses, p);
                 let [dx, _, dz] = p.gaze;
                 let len = dx.hypot(dz).max(0.001);
                 let [x, y, z] = me.at;
-                let pace = if now < brain.boost_until { 0.24 } else { 0.125 };
+                let pace = brain.ridden_pace(now);
                 brain.plan = Plan::go(
                     Goal::Follow,
                     [x + 4. * dx / len, y, z + 4. * dz / len],
@@ -546,8 +545,15 @@ impl Life {
                 &mut actions,
                 &mut searches,
             );
-            if me.kind == Creature::Horse && senses.ridden && !horses::room_for_rider(w, e.at) {
-                e.at = me.at;
+            if senses.ridden {
+                let clear = match me.kind {
+                    Creature::Horse => horses::room_for_rider(w, e.at),
+                    Creature::Pig => horses::room_for_passenger(w, above(e.at, 1.)),
+                    _ => true,
+                };
+                if !clear {
+                    e.at = me.at;
+                }
             }
             if me.kind != Creature::Turtle {
                 self.environment

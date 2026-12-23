@@ -60,10 +60,8 @@ impl Brain {
                 && until > s.now
                 && dist(point, me.at) > 1.
             {
-                // A creeper already in priming range waits for sight to return.
-                let stop = if me.kind == Creeper { 3. } else { 0.5 };
                 return Plan::go(Goal::Investigate, point, 0.075)
-                    .within(stop)
+                    .within(0.5)
                     .until(until);
             }
             if let Some(alarm) = self.alarm {
@@ -93,7 +91,6 @@ impl Brain {
                     Silverfish => (0.109, 0.6),
                     Slime => (0.121, 0.7),
                     MagmaCube => (0.142, 0.8),
-                    Creeper => (0.078, 2.4),
                     _ => (0.076, 0.9),
                 };
                 // Nearby pursuers fan out around their quarry instead of all
@@ -275,21 +272,6 @@ impl Brain {
             }
         }
         None
-    }
-
-    pub(super) fn prime(&self, w: &mut World, e: &Entity, s: &Senses, fuse: &mut u8) -> bool {
-        let range = if *fuse == 0 { 3. } else { 7. };
-        let visible = s.players.iter().any(|p| {
-            p.vulnerable
-                && dist(e.at, p.feet) < range * range
-                && clear_line(w, above(e.at, 1.), above(p.feet, 1.))
-        });
-        if visible || self.ignited {
-            *fuse = fuse.saturating_add(1);
-        } else {
-            *fuse = fuse.saturating_sub(1);
-        }
-        *fuse >= 30
     }
 }
 

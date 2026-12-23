@@ -63,11 +63,12 @@ impl Brain {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
         if !s.ridden
+            && me.kind != Pig
             && let Some(player) = s.visible_player(w, 9., |p| {
                 if me.kind == Horse {
                     matches!(p.held, 322 | crate::alchemy::GOLDEN_CARROT)
                 } else {
-                    me.kind.accepts_food(p.held) || me.kind == Pig && p.held == 643
+                    me.kind.accepts_food(p.held)
                 }
             })
         {

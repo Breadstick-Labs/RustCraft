@@ -78,7 +78,7 @@ impl Creature {
             ),
             Pig => matches!(
                 id,
-                296 | crate::alchemy::CARROT | crate::orchard::POTATO | crate::orchard::BEETROOT
+                crate::alchemy::CARROT | crate::orchard::POTATO | crate::orchard::BEETROOT
             ),
             Cow | Mooshroom => id == 296,
             Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
@@ -682,6 +682,25 @@ impl Life {
         a.interaction.tell(note, self.time);
     }
 
+    // Try the saddle only after feeding and other animal interactions.
+    // A blocked mount still consumes the press, never a nearby block.
+    pub(super) fn mount_pig(&mut self, w: &mut World, a: &mut Explorer, i: usize) -> bool {
+        let e = &self.entities[i];
+        if !matches!(e.body, Body::Creature(Creature::Pig)) {
+            return false;
+        }
+        let Some(seat) = self.saddles.get_mut(&e.id) else {
+            return false;
+        };
+        if seat.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
+            && horses::room_for_passenger(w, [e.at[0], e.at[1] + 1., e.at[2]])
+        {
+            *seat = Some((a.owner, self.time));
+            a.mount = Some(Ride::Pig(e.id));
+        }
+        true
+    }
+
     pub(super) fn pet_use(&mut self, a: &mut Explorer, slot: usize, i: usize, held: u16) -> bool {
         let e = &self.entities[i];
         let (kind, young) = match e.body {
@@ -769,15 +788,6 @@ impl Life {
                 self.saddles.insert(id, None);
                 a.journal.use_item(held);
                 consume(&mut a.pack.items.belt[slot]);
-                true
-            }
-            (Creature::Pig, _) if self.saddles.contains_key(&id) && !kind.accepts_food(held) => {
-                if let Some(occupant) = self.saddles.get_mut(&id)
-                    && occupant.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
-                {
-                    *occupant = Some((a.owner, self.time));
-                    a.mount = Some(Ride::Pig(id));
-                }
                 true
             }
             (Creature::Wolf, 352) => {

@@ -2191,7 +2191,8 @@ impl Life {
             && (self.egg_on_mob(w, a, aim.slot, index)
                 || self.try_cure(w, a, aim, index, player)
                 || self.villager_use(w, a, aim, index, player)
-                || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id)))
+                || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id))
+                || self.mount_pig(w, a, index))
         {
             if (original != a.pack.items.belt[aim.slot] || a.mount.is_some())
                 && let Some(e) = self.entities.get(index)
