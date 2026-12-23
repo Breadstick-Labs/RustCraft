@@ -41,6 +41,9 @@ pub(super) fn draw(
             if actor.journey.dimension != Dimension::Overworld {
                 ui.label(format!("{:?}", actor.journey.dimension));
             }
+            if !interactive {
+                super::beacon::status(ui, actor);
+            }
             if actor.mode != Mode::Creative {
                 crate::vital_hud::draw(ui, actor);
             }

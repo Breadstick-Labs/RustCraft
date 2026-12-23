@@ -1,5 +1,6 @@
 use crate::game_app::pad_ui;
 use crate::{game_app::tooltip, item_art::paint_slot};
+mod beacon;
 mod belt;
 mod catalog;
 mod guide;

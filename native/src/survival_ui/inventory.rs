@@ -190,6 +190,7 @@ fn equipment(
 pub(super) struct Panel {
     pub shulker: bool,
     pub touch: bool,
+    pub beacon: beacon::Selection,
     pub tack: Option<rustcraft_survival::life::horses::Tack>,
     pub cutter: stonecutter::Selection,
     pub stations: stations::Selection,
@@ -233,6 +234,7 @@ pub(super) fn panel(
         Station::Pack => "Inventory",
         Station::Horse(_) => "Horse gear",
         Station::Table(_) => "Crafting table",
+        Station::Beacon(_) => "Beacon",
         Station::Loom(_) => "Loom",
         Station::Cartography(..) => "Cartography Table",
         Station::Stonecutter(_) => "Stonecutter",
@@ -309,7 +311,12 @@ pub(super) fn panel(
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let done = ui.add_sized([68., 30.], egui::Button::new("Done"));
+                        let close = if matches!(actor.station, Station::Beacon(_)) {
+                            "Cancel"
+                        } else {
+                            "Done"
+                        };
+                        let done = ui.add_sized([68., 30.], egui::Button::new(close));
                         crate::game_app::control_edges(&done, ui);
                         if done.clicked() {
                             actions.cmd = Some(Command::Close);
@@ -325,7 +332,11 @@ pub(super) fn panel(
                     ui.horizontal(|ui| mode.controls(ui, actor.pack.cursor.is_some()));
                 }
                 let mut station_contents = |ui: &mut egui::Ui| {
-                    if let Station::Horse(id) = actor.station {
+                    if let Station::Beacon(at) = actor.station {
+                        panel
+                            .beacon
+                            .show(ui, at, actor.pack.grid.slots[0], &mut actions);
+                    } else if let Station::Horse(id) = actor.station {
                         station::horse(ui, id, panel.tack, &mut actions.cmd);
                     } else if matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) {
                         panel.stations.show(ui, actor, &mut actions);
@@ -554,7 +565,10 @@ pub(super) fn panel(
         || panel.press.is_some()
         || matches!(
             actor.station,
-            Station::Loom(_) | Station::Cartography(..) | Station::Workshop(..)
+            Station::Loom(_)
+                | Station::Cartography(..)
+                | Station::Workshop(..)
+                | Station::Beacon(_)
         )
     {
         actions.check_press(ctx, actor, &mut panel.press);

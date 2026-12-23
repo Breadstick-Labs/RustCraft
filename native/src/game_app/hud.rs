@@ -282,6 +282,7 @@ impl Desktop {
     }
 
     fn inventory_hud(&mut self, ctx: &egui::Context) {
+        self.palette.beacon(&self.explorer, &self.world);
         self.palette
             .horse(if let Station::Horse(id) = self.explorer.station {
                 if self.online.playing {

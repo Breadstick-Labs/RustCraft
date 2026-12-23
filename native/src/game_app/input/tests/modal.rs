@@ -81,6 +81,7 @@ fn station_or_overlay_owns_actions_until_release_on_both_routes() {
             Station::Furnace(p),
             Station::Brew(p),
             Station::Enchant(p),
+            Station::Beacon(p),
             Station::Sign(p),
             Station::Closed,
         ] {

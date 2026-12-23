@@ -56,6 +56,8 @@ fn tone(effect: Effect) -> [u8; 3] {
         WindCharged => Kind::WindCharging,
         Freezing => Kind::Freezing,
         Glowing => return [148, 160, 97],
+        Haste => return [217, 192, 67],
+        ConduitPower => return [29, 194, 209],
     })
 }
 
@@ -210,6 +212,8 @@ fn bounded_motes_follow_the_authoritative_radius_and_expiry() {
     assert_eq!(trail(Stack::one(SPECTRAL)), [255; 3]);
     assert_eq!(color(Stack::one(SPECTRAL)), [148, 160, 97]);
     assert_eq!(tone(Effect::Resistance), [143, 69, 237]);
+    assert_eq!(tone(Effect::Haste), [217, 192, 67]);
+    assert_eq!(tone(Effect::ConduitPower), [29, 194, 209]);
     for f in Formula::all() {
         assert_eq!(color(f.stack(Delivery::Lingering)), solution(f));
     }
