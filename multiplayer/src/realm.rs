@@ -1,9 +1,12 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use rustcraft_survival::life::{Aim, Command, Explorer, FieldAction, Life, Station};
+use rustcraft_survival::life::{Aim, Command, Entity, Explorer, FieldAction, Life, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::OnceLock,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod agent;
@@ -111,6 +114,32 @@ struct Location {
     feet: [f32; 3],
 }
 
+// Only exact viewpoints in the same dimension share the entity ordering.
+// A selected cart can change that ordering, so menu views always use Life
+// directly. Keep the cache small even if every pair stands somewhere new.
+type Viewpoint = (Dimension, [u32; 3]);
+struct Population {
+    locations: Vec<Location>,
+    views: BTreeMap<Viewpoint, OnceLock<Vec<Entity>>>,
+}
+
+impl Population {
+    fn new(locations: Vec<Location>) -> Self {
+        let mut seen = BTreeSet::new();
+        let mut views = BTreeMap::new();
+        for player in &locations {
+            let key = (player.dim, player.feet.map(f32::to_bits));
+            if !seen.insert(key) {
+                views.entry(key).or_default();
+                if views.len() == 32 {
+                    break;
+                }
+            }
+        }
+        Self { locations, views }
+    }
+}
+
 struct Connected {
     epoch: u64,
     skin: Option<([u8; 32], Vec<u8>)>,
@@ -200,7 +229,7 @@ pub struct Simulation<S = ()> {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     storage: S,
     online: BTreeMap<Id, Connected>,
-    locations: std::sync::OnceLock<Vec<Location>>,
+    locations: OnceLock<Population>,
     offline: BTreeMap<Id, Player>,
     #[cfg(test)]
     trial: Option<stress::Trial>,
@@ -290,11 +319,13 @@ impl<S> Simulation<S> {
         Ok(())
     }
     pub fn configure(&mut self, patch: session::RuleOptions) {
+        self.locations.take();
         for layer in self.layers.values_mut() {
             patch.apply(&mut layer.life.rules);
         }
     }
     pub fn set_time(&mut self, time: u64) {
+        self.locations.take();
         for layer in self.layers.values_mut() {
             layer.life.set_world_time(time);
         }
@@ -455,17 +486,22 @@ impl<S> Simulation<S> {
                 .filter(|(actor, _)| actor.journey.dimension == dim)
                 .collect();
         }
-        let locations = self.locations.get_or_init(|| {
-            self.online
-                .iter()
-                .map(|(&id, v)| Location {
-                    id,
-                    dim: self.explorers[&id].journey.dimension,
-                    chunk: center(&v.player),
-                    feet: v.player.feet,
-                })
-                .collect()
-        });
+        let locations = &self
+            .locations
+            .get_or_init(|| {
+                Population::new(
+                    self.online
+                        .iter()
+                        .map(|(&id, v)| Location {
+                            id,
+                            dim: self.explorers[&id].journey.dimension,
+                            chunk: center(&v.player),
+                            feet: v.player.feet,
+                        })
+                        .collect(),
+                )
+            })
+            .locations;
         // Score each candidate once, without walking the full explorer
         // tree for every observer. Locations follow the online BTreeMap's
         // ID order, so their indices break ties and restore stable slots.
@@ -524,7 +560,15 @@ impl<S> Simulation<S> {
         } else {
             None
         };
-        let entities = layer.life.visible_for(p.player.feet, &explorer.station);
+        let feet = p.player.feet;
+        let shared = self
+            .locations
+            .get()
+            .and_then(|population| population.views.get(&(dim, feet.map(f32::to_bits))));
+        let entities = match (&explorer.station, shared) {
+            (Station::Closed, Some(slot)) => slot.get_or_init(|| layer.life.visible(feet)).clone(),
+            _ => layer.life.visible_for(feet, &explorer.station),
+        };
         let mut elixirs =
             layer
                 .life

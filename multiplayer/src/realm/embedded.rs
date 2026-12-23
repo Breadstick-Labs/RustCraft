@@ -59,6 +59,7 @@ impl SlotState<'_> {
     }
 
     fn exchange(&mut self, sim: &mut Simulation, active: Dimension) {
+        sim.locations.take();
         swap(self.player, &mut sim.online.get_mut(&OWNER).unwrap().player);
         swap(self.explorer, sim.explorers.get_mut(&OWNER).unwrap());
         let layer = sim.layers.get_mut(&active).unwrap();
