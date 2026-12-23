@@ -61,7 +61,8 @@ fn resistance(block: Block) -> f32 {
         4172 => return 2.8,
         4178 | 4335 | 4336 => return 0.25,
         4233 | 4281 | 4373 | 4374 | 4379 => return 0.,
-        4375 | 4376 => return 0.5,
+        4375 | 4376 | 4385 | 4386 | 4388 => return 0.5,
+        4387 => return 1.5,
         4380 | 4381 => return 3.,
         4278 => return 0.2,
         4275 => return 5.,
@@ -731,6 +732,8 @@ fn frost_profiles_preserve_resistance_until_waterlogged() {
             4154..=4158 | 4171 | 4230 | 4231 => 0.5,
             4159..=4162 | 4232 => 0.6,
             4172 => 2.8,
+            4385 | 4386 | 4388 => 0.5,
+            4387 => 1.5,
             4178 => 0.25,
             _ => continue,
         };

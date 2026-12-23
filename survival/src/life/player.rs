@@ -214,8 +214,11 @@ impl Life {
             let distance = (peak - y) * if springy { 0.5 } else { 1. };
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
-            let impaled = support == Some(rustcraft_voxel::Block::PointedDripstone);
-            let mut damage = if impaled {
+            let icicle = support.is_some_and(|b| b.icicle() == Some((false, 0)));
+            let impaled = icicle || support == Some(rustcraft_voxel::Block::PointedDripstone);
+            let mut damage = if icicle {
+                (distance * 2. - 2. - jump).ceil().max(0.) as u8
+            } else if impaled {
                 (distance * 2. - 1. - jump).floor().max(0.) as u8
             } else {
                 (distance - 3. - jump).floor().max(0.) as u8

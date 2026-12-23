@@ -206,7 +206,7 @@ impl Life {
         let packed = mined_block.is_shulker_box() && self.shulker_filled(position);
         let replacement = if let Some((count @ 2..=4, stage)) = mined_block.turtle_eggs() {
             Block::turtle_egg(count - 1, stage)
-        } else if mined_block == Block::Ice
+        } else if (mined_block == Block::Ice || mined_block.frosted_age().is_some())
             && spells.level(33) == 0
             && !world.generator().is_nether()
             && {

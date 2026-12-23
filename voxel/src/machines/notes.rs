@@ -153,7 +153,7 @@ impl Instrument {
             | 4307 => Self::Drum,
             4097 => Self::Xylophone,
             4099 => Self::Banjo,
-            4154..=4158 | 4171 => Self::Chime,
+            4154..=4158 | 4171 | 4385 | 4387 | 4388 => Self::Chime,
             217 if block.variant() >= 5 => Self::Drum,
             _ => Self::Harp,
         }

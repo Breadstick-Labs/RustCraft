@@ -74,6 +74,13 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
         return offset == FLOOR
             && (base == Block::SoulSand || face.parts().iter().any(|part| part.max[1] >= 16));
     }
+    if part.ice_crystal_facing().is_some() {
+        return !base.is_leaves()
+            && !matches!(base, Block::HoneyBlock)
+            && !matches!(base.launch_id(), 201 | 4301)
+            && !(base.stair().is_some() && offset[1] == 0)
+            && shape::full_face(base, offset);
+    }
     if part.amethyst_facing().is_some()
         && (base.is_leaves() || matches!(base, Block::HoneyBlock) || base.launch_id() == 201)
     {

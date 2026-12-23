@@ -177,6 +177,7 @@ impl HarvestRoll {
                 | 4114
                 | 4171
                 | 4172
+                | 4385
                 | 4329..=4334 => return crate::placement::pick(material),
                 _ => {}
             }

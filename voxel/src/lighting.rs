@@ -42,6 +42,8 @@ pub const fn opacity(b: Block) -> u8 {
         }
         8 | 9 | 79 => 3,
         4380 | 4381 => 0,
+        4385 | 4386 => 1,
+        4387 | 4388 => 0,
         // Cage bars diffuse skylight in every occupied state.
         18 | 30 | 52 | 154 | 193 | 194 | 238 | 4318 | 4319 => 1,
         185 | 188..=192 | 195..=201 | 4178 | 4246 | 4247 | 4273 | 4274 | 4317 => 0,
@@ -185,14 +187,27 @@ pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
         || (b == PROFILE && profiles::directional(new))
 }
 
-/// Test incoming block light at a snow, ice or precipitation site. Only
-/// thresholds 10..=15 are needed, so a reverse flood can stop after five
-/// steps even for a level-15 source. Never generate a neighbor for a tick.
+/// Test incoming block light at a snow, ice or precipitation site.
+/// Never generate a neighbor for a tick. Use the small five-step flood
+/// for common weather thresholds and the larger one for icicles.
 ///
 /// Unlike the rendered light field, Java weather treats water and ice as
 /// ordinary one-step paths. Skylight never contributes.
 pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8) -> bool {
-    assert!((10..=15).contains(&minimum));
+    match minimum {
+        10..=15 => incoming::<11, 129>(world, origin, minimum),
+        5..=9 => incoming::<21, 1159>(world, origin, minimum),
+        _ => panic!("unsupported light threshold"),
+    }
+}
+
+// A radius r search queues through shell r-1, then just inspects shell r.
+// The number of cells through shell n is (4n³ + 6n² + 8n + 3) / 3.
+fn incoming<const WIDTH: usize, const CAP: usize>(
+    world: &crate::World,
+    origin: [i32; 3],
+    minimum: u8,
+) -> bool {
     const DIRS: [[i32; 3]; 6] = [
         [-1, 0, 0],
         [1, 0, 0],
@@ -201,10 +216,10 @@ pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8)
         [0, -1, 0],
         [0, 1, 0],
     ];
-    let mut seen = [[[false; 11]; 11]; 11];
-    seen[5][5][5] = true;
-    // Only the inner four shells and the origin can enter the queue.
-    let mut queue = [([0; 3], 0); 129];
+    let r = WIDTH / 2;
+    let mut seen = [[[false; WIDTH]; WIDTH]; WIDTH];
+    seen[r][r][r] = true;
+    let mut queue = [([0; 3], 0); CAP];
     let (mut start, mut end) = (0, 1);
     for required in minimum + 1..=15 {
         let frontier = end;
@@ -212,7 +227,7 @@ pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8)
             let (offset, mask) = queue[i];
             for (dir, delta) in DIRS.into_iter().enumerate() {
                 let next = std::array::from_fn(|j| offset[j] + delta[j]);
-                let [x, y, z] = next.map(|v| (v + 5) as usize);
+                let [x, y, z] = next.map(|v| (v + r as i32) as usize);
                 if seen[x][y][z] {
                     continue;
                 }

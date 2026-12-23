@@ -1685,3 +1685,6 @@ slot,id,meta,key,variant_name
 1634,4383,0,lodestone,
 1635,4384,0,respawn_anchor,
 ,692,0,lodestone_compass,
+1636,4385,0,brittle_ice,
+1637,4387,0,ice_crystal,
+1638,4388,0,icicle,

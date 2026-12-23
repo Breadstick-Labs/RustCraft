@@ -24,7 +24,10 @@ mod falling_id {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
         if ser.is_human_readable()
-            && matches!(*id, 163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336 | 4379)
+            && matches!(
+                *id,
+                163 | 4249 | 4252 | 4388 | 4296..=4298 | 4335 | 4336 | 4379
+            )
         {
             Stack::one(*id).serialize(ser)
         } else {
@@ -43,7 +46,7 @@ mod falling_id {
         }
         match Stored::deserialize(de)? {
             Stored::Original(id)
-                if !matches!(id, 4249 | 4252 | 4296..=4298 | 4335 | 4336 | 4379)
+                if !matches!(id, 4249 | 4252 | 4388 | 4296..=4298 | 4335 | 4336 | 4379)
                     && !Stack::one(id).is_quarry() =>
             {
                 Ok(id)
@@ -51,7 +54,7 @@ mod falling_id {
             Stored::Material(stack)
                 if matches!(
                     stack.id,
-                    163 | 4249 | 4252 | 4296..=4298 | 4335 | 4336 | 4379
+                    163 | 4249 | 4252 | 4388 | 4296..=4298 | 4335 | 4336 | 4379
                 ) && stack == Stack::one(stack.id) =>
             {
                 Ok(stack.id)
@@ -71,7 +74,7 @@ pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
             || !stack.valid()
             || !match f.spike_length {
                 Some(length) => {
-                    matches!(stack.id, 4249 | 4252)
+                    matches!(stack.id, 4249 | 4252 | 4388)
                         && stack == Stack::one(stack.id)
                         && (1..=384).contains(&length)
                 }

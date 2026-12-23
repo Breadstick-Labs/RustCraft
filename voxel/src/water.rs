@@ -19,6 +19,8 @@ impl Block {
     pub const fn is_waterlogged(self) -> bool {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
+            || (self.launch_id() == 4387 && self.state_id() >= Self::WetIceCrystal.state_id())
+            || (self.launch_id() == 4388 && self.state_id() >= Self::WetIcicle.state_id())
             || (self.launch_id() == 4249 && self.state_id() >= Self::WetSulfurSpike.state_id())
             || (self.launch_id() == 4252 && self.state_id() >= Self::WetPointedDripstone.state_id())
             || (self.launch_id() == 4308 && self.state_id() >= Self::WetResinClump.state_id())

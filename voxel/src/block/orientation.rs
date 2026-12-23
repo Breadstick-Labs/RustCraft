@@ -488,6 +488,9 @@ impl Block {
         if self.is_shulker_box() {
             return Some(self.shulker_pose(offset.map(|v| -v)));
         }
+        if self.launch_id() == 4387 {
+            return Self::ice_crystal_attached(offset, self.is_waterlogged());
+        }
         if self.amethyst_facing().is_some() {
             return self.amethyst_attached(offset);
         }
@@ -561,7 +564,7 @@ impl Block {
         if let Some(coral) = self.coral() {
             return coral.support();
         }
-        if let Some(face) = self.amethyst_facing() {
+        if let Some(face) = self.amethyst_facing().or_else(|| self.ice_crystal_facing()) {
             return Some(face.map(|v| -v));
         }
         if let Some(hanging) = self

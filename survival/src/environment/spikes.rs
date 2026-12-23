@@ -1,4 +1,4 @@
-//! Shared support and collision rules for pointed dripstone and sulfur.
+//! Shared support and collision rules for pointed dripstone, icicles and sulfur.
 //! Neighbors from the other material never extend, join or fall with this run.
 use super::*;
 use Block::{Air, Water};
@@ -37,27 +37,7 @@ impl Environment {
         let back = add(p, anchor);
         let step = [0, -anchor[1], 0];
         if !crate::placement::supports(w, back, b, anchor) {
-            // Release the entire unsupported run together. The opposite
-            // side of a joined column is independently supported.
-            let mut length = 0;
-            while same(get(w, add(p, [0, length * step[1], 0]))).is_some_and(|s| s.0 == down) {
-                length += 1;
-            }
-            let mut q = p;
-            loop {
-                let segment = get(w, q);
-                if same(segment).is_none_or(|s| s.0 != down)
-                    || !self.set(w, t, q, if segment.is_waterlogged() { Water } else { Air })
-                {
-                    break;
-                }
-                if down {
-                    self.falling_spike(q, b.launch_id(), length as u16);
-                } else {
-                    self.detached.push((q, Stack::one(b.launch_id())));
-                }
-                q = add(q, step);
-            }
+            self.release_spikes(w, t, p, b, down);
             return;
         }
         let ahead = add(p, step);
@@ -79,6 +59,35 @@ impl Environment {
             self.set(w, t, p, current);
         }
         self.schedule_fluid(w, t, p, current);
+    }
+
+    pub(super) fn release_spikes(&mut self, w: &mut World, t: u64, p: Cell, b: Block, down: bool) {
+        let step = [0, if down { -1 } else { 1 }, 0];
+        let same = |neighbor: Block| {
+            b.launch_id() == neighbor.launch_id()
+                && neighbor.spike_profile().is_some_and(|s| s.0 == down)
+        };
+        // Release the entire unsupported run together. The opposite
+        // side of a joined column is independently supported.
+        let mut length = 0;
+        while same(get(w, add(p, [0, length * step[1], 0]))) {
+            length += 1;
+        }
+        let mut q = p;
+        loop {
+            let segment = get(w, q);
+            if !same(segment)
+                || !self.set(w, t, q, if segment.is_waterlogged() { Water } else { Air })
+            {
+                break;
+            }
+            if down {
+                self.falling_spike(q, b.launch_id(), length as u16);
+            } else {
+                self.detached.push((q, Stack::one(b.launch_id())));
+            }
+            q = add(q, step);
+        }
     }
 
     pub(crate) fn spike_damage(&self, feet: Point, radius: f32, height: f32) -> Option<u8> {
@@ -105,6 +114,10 @@ mod tests {
         for (low, high) in [
             (SulfurSpike, HangingPointedDripstone),
             (PointedDripstone, HangingSulfurSpike),
+            (PointedDripstone, HangingIcicle),
+            (SulfurSpike, HangingIcicle),
+            (Icicle, HangingPointedDripstone),
+            (Icicle, HangingSulfurSpike),
         ] {
             let mut w = World::new(91);
             let mut env = Environment::default();
@@ -137,8 +150,8 @@ mod tests {
     }
 
     #[test]
-    fn both_materials_require_tagged_lengths_and_keep_distinct_impact_damage() {
-        for (id, expected) in [(4249, 8), (4252, 24)] {
+    fn spikes_require_tagged_lengths_and_keep_their_impact_damage() {
+        for (id, expected) in [(4249, 8), (4252, 24), (4388, 24)] {
             let mut env = Environment::default();
             env.falling_spike([16, 106, -16], id, 1);
             let saved = serde_json::to_value(&env).unwrap();

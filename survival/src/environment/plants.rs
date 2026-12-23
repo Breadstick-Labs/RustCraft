@@ -72,9 +72,10 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                         | Block::Podzol
                         | Block::RootedDirt
                         | Block::CoarseDirt
-                ) && SIDES
-                    .iter()
-                    .any(|&d| get(w, add(soil, d)).water_material().is_water()))
+                ) && SIDES.iter().any(|&d| {
+                    let b = get(w, add(soil, d));
+                    b.water_material().is_water() || b.frosted_age().is_some()
+                }))
         }
         Block::Cactus => {
             matches!(get(w, soil), Block::Sand | Block::RedSand | Block::Cactus)
@@ -462,6 +463,10 @@ impl Environment {
         let b = get(w, p);
         if b.is_eyeblossom() {
             self.tick_blossom(w, t, hour, p, b);
+            return;
+        }
+        if b.icicle().is_some() {
+            self.tick_icicle(w, t, p, b);
             return;
         }
         if b == Block::HangingSulfurSpike {

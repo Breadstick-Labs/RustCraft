@@ -353,7 +353,8 @@ pub const fn is_block_id(id: u16) -> bool {
         | 4367
         | 4368
         | 4371
-        | 4382 => false,
+        | 4382
+        | 4386 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -571,7 +572,7 @@ pub(crate) fn detached(block: Block) -> Option<Stack> {
 pub fn pick(block: Block) -> Option<Stack> {
     let block = block.potted_plant().unwrap_or(block);
     let id = match block.launch_id() {
-        0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 => return None,
+        0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 => return None,
         43 => 44,
         63 | 68 => 323,
         212 | 213 => 600,

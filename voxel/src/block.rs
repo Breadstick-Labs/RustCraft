@@ -3181,6 +3181,24 @@ with_boards! {{
     WetConduit = Conduit => [];
     EndGateway = 4382 => [], Lodestone = 4383 => [], RespawnAnchor = 4384 => [];
     RespawnAnchor1 = RespawnAnchor => [RespawnAnchor2, RespawnAnchor3, RespawnAnchor4];
+    BrittleIce = 4385 => [];
+    BrittleIce1 = BrittleIce => [BrittleIce2, BrittleIce3];
+    FrostedIce = 4386 => [];
+    FrostedIce1 = FrostedIce => [FrostedIce2, FrostedIce3];
+    IceCrystal = 4387 => [];
+    IceCrystalDown = IceCrystal => [
+        IceCrystalNorth, IceCrystalEast, IceCrystalSouth, IceCrystalWest,
+        WetIceCrystal, WetIceCrystalDown, WetIceCrystalNorth, WetIceCrystalEast,
+        WetIceCrystalSouth, WetIceCrystalWest
+    ];
+    Icicle = 4388 => [];
+    IcicleMerge = Icicle => [
+        IcicleFrustum, IcicleMiddle, IcicleBase,
+        HangingIcicle, HangingIcicleMerge, HangingIcicleFrustum, HangingIcicleMiddle, HangingIcicleBase,
+        WetIcicle, WetIcicleMerge, WetIcicleFrustum, WetIcicleMiddle, WetIcicleBase,
+        WetHangingIcicle, WetHangingIcicleMerge, WetHangingIcicleFrustum,
+        WetHangingIcicleMiddle, WetHangingIcicleBase
+    ];
 }
 
 impl Block {
@@ -3202,6 +3220,7 @@ impl Block {
 }
 
 mod automation;
+mod rime;
 pub use automation::Automation;
 mod village;
 pub use village::BellMount;
@@ -3278,6 +3297,7 @@ impl Block {
     pub const fn ice_friction(self) -> Option<f32> {
         match self {
             Self::Ice | Self::PackedIce => Some(0.98),
+            b if matches!(b.launch_id(), 4385 | 4386) => Some(0.98),
             Self::BlueIce => Some(0.989),
             _ => None,
         }
@@ -3906,6 +3926,7 @@ impl Block {
             || self.is_eyeblossom()
             || matches!(self, Self::HangingSulfurSpike)
             || matches!(self.pointed_dripstone(), Some((true, _)))
+            || self.icicle().is_some()
             || self.can_oxidize()
             || self.is_lit_redstone_ore()
             || matches!(self, Self::SnowLayer | Self::Ice | Self::BuddingAmethyst)
@@ -4052,6 +4073,7 @@ impl Block {
         match self {
             Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
             b if matches!(b.launch_id(), 4380 | 4381) => 15,
+            b if b.launch_id() == 4387 => 4,
             b if b.launch_id() == 4235 => 5,
             b if b.launch_id() == 4237 => 4,
             b if b.launch_id() == 4238 => 2,

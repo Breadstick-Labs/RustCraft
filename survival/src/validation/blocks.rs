@@ -121,7 +121,7 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
             pick.is_none(),
             matches!(
                 id,
-                0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382
+                0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386
             ),
             "{b:?}"
         );
@@ -389,7 +389,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(silk, drops, "{b:?} with Silk Touch");
                 }
                 20 | 51 | 52 | 79 | 92 | 95 | 102 | 160 | 253 | 4171 | 4172 | 4178 | 4226
-                | 4233 | 4318 | 4319 => {
+                | 4233 | 4318 | 4319 | 4385 | 4386 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
                 4253 => {
@@ -1118,5 +1118,45 @@ fn amethyst_silk_and_fortune_respect_growth_stage_and_tool() {
             );
         }
         assert_eq!(seen, (1..=level + 1).map(|n| 4 * n).collect());
+    }
+}
+
+#[test]
+fn rime_mining_clears_cracks_and_never_creates_a_frosted_item() {
+    use Block::*;
+    for generator in [
+        rustcraft_voxel::Generator::Uplands,
+        rustcraft_voxel::Generator::Nether,
+    ] {
+        let mut w = World::with_generator(64, generator);
+        for b in [
+            BrittleIce3,
+            FrostedIce2,
+            WetIceCrystalDown,
+            HangingIcicleBase,
+        ] {
+            for silk in [false, true] {
+                let tool = if silk {
+                    enchanted(278, 33, 1)
+                } else {
+                    Stack::one(278)
+                };
+                let (ticks, drops) = break_block(&mut w, b, tool, 5, Stone);
+                let drop =
+                    b == WetIceCrystalDown || b == HangingIcicleBase || (silk && b == BrittleIce3);
+                assert!(ticks.is_some());
+                assert_eq!(
+                    drops,
+                    if drop {
+                        vec![Stack::one(b.launch_id())]
+                    } else {
+                        vec![]
+                    }
+                );
+                let water =
+                    b == WetIceCrystalDown || (b == FrostedIce2 && !silk && !generator.is_nether());
+                assert_eq!(w.get(15, 116, -16), if water { Water } else { Air });
+            }
+        }
     }
 }

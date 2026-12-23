@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod copper;
 mod dripstone;
 mod pale;
+mod rime;
 mod sculk;
 mod spikes;
 mod storm;
@@ -371,6 +372,10 @@ pub struct Environment {
     springs: BTreeMap<Cell, sulfur::Cycle>,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
     blossoms: Updates,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    thaw: Updates,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    brittle_pressure: BTreeMap<Cell, u64>,
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     resin_until: BTreeMap<Cell, u64>,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
@@ -509,7 +514,24 @@ impl Environment {
         } else {
             b
         };
+        let changed = self.replace(w, t, p, old, b);
+        if changed && old.frosted_age().is_some() && b.frosted_age().is_none() {
+            self.thaw_neighbors(w, t, p, false);
+        }
+        changed
+    }
+
+    fn replace(&mut self, w: &mut World, t: u64, p: Cell, old: Block, b: Block) -> bool {
         if w.set(p[0], p[1], p[2], b) {
+            if old.brittle_age().is_some() && b.brittle_age().is_none() {
+                self.brittle_pressure.remove(&p);
+            }
+            if old.frosted_age().is_some() {
+                self.thaw.cancel(p);
+            }
+            if b.frosted_age().is_some() {
+                self.schedule_thaw(w, t, p);
+            }
             if matches!(old.launch_id(), 4373..=4376) || matches!(b.launch_id(), 4373..=4376) {
                 self.incubation_change(p, b);
             }
@@ -619,7 +641,10 @@ impl Environment {
             {
                 self.harvest(w.seed(), t, p, old);
             }
-            if old.water_material().is_water() && !b.water_material().is_water() {
+            if (old.water_material().is_water()
+                || old.frosted_age().is_some() && b.frosted_age().is_none())
+                && !b.water_material().is_water()
+            {
                 self.water_removed(w, t, p);
             } else if b.is_solid() || fluids::blocks_incoming_water(b) {
                 // Reopening this outlet must start a fresh delay.
@@ -852,8 +877,10 @@ impl Environment {
         }
         self.spike_impacts.clear();
         if players.is_empty() {
+            self.brittle_pressure.clear();
             return;
         }
+        self.tick_rime(w, t, hour, players, occupants);
         self.tick_drips(w, t, players);
         self.tick_gravity(w, t, players);
         self.tick_currents(w, t, players);
@@ -1052,6 +1079,17 @@ impl Environment {
 
     fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
         let block = get(w, p);
+        if block.is_water()
+            && SIDES
+                .iter()
+                .any(|&d| w.loaded_block(add(p, d)) == Some(Block::BlueIce))
+        {
+            self.set(w, t, p, Block::BrittleIce);
+            return;
+        }
+        if block.frosted_age().is_some() {
+            self.schedule_thaw(w, t, p);
+        }
         if matches!(block.launch_id(), 4373..=4376) && !self.incubation.contains_key(&p) {
             self.incubation_change(p, block);
         }

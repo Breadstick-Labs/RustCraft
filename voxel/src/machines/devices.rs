@@ -240,7 +240,7 @@ impl Machines {
             || b.is_shulker_box()
             || b.is_straw_bed()
             || b.is_meadow()
-            || matches!(b.launch_id(), 4235..=4239 | 4253..=4255 | 4367..=4371 | 4374 | 4376)
+            || matches!(b.launch_id(), 4235..=4239 | 4253..=4255 | 4367..=4371 | 4374 | 4376 | 4385 | 4387)
             || b.is_aquatic_plant()
             || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
             || b.copper_statue().is_some()

@@ -123,6 +123,9 @@ impl Navigation {
             self.peak = Some(peak);
             return None;
         };
+        if floor.icicle() == Some((false, 0)) {
+            return Some(((peak - feet[1]) * 2. - 2.).ceil().max(0.) as u8);
+        }
         (floor == Block::PointedDripstone)
             .then(|| ((peak - feet[1]) * 2. - 1.).floor().max(0.) as u8)
     }

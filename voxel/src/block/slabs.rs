@@ -161,7 +161,7 @@ impl Block {
         self.is_wall()
             || self.amethyst_facing().is_some()
             || self.is_campfire()
-            || matches!(self.launch_id(), 4328 | 4373 | 4379 | 4381)
+            || matches!(self.launch_id(), 4328 | 4373 | 4379 | 4381 | 4387 | 4388)
             || matches!(self.launch_id(), 4329 | 4332..=4334)
             || self.is_wood_shelf()
             || self.lantern_hanging().is_some()
@@ -230,6 +230,9 @@ impl Block {
         }
         if let Some(coral) = self.coral() {
             return coral.watered(wet);
+        }
+        if let Some(face) = self.ice_crystal_facing() {
+            return Self::ice_crystal_attached(face.map(|v| -v), wet).unwrap();
         }
         if self.amethyst_facing().is_some() {
             return self.amethyst_water(wet);

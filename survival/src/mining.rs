@@ -322,7 +322,10 @@ pub(crate) fn digging_with(
             (hardness, tool, u8::from(needs_pick), drop)
         }
         73 | 74 => (300, Tool::Pick, 3, 331),
-        79 | 4171 => (50, Tool::Pick, 0, 0),
+        79 | 4171 | 4385 => (50, Tool::Pick, 0, 0),
+        4386 => (50, Tool::None, 0, 0),
+        4387 => (150, Tool::Pick, 0, block),
+        4388 => (50, Tool::Pick, 0, block),
         4172 => (280, Tool::Pick, 0, 0),
         4178 => (25, Tool::None, 0, 0),
         4154..=4158 => (50, Tool::Pick, 1, block),

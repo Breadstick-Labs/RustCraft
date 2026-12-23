@@ -502,3 +502,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4383,Lodestone,lodestone,lodestone,64,0,0
 4384,Respawn Anchor,respawn_anchor,respawn_anchor,64,0,0
 692,Lodestone Compass,,lodestone_compass,64,0,0
+4385,Brittle Ice,brittle_ice,brittle_ice,64,0,0
+4387,Ice Crystal,ice_crystal,ice_crystal,64,0,0
+4388,Icicle,icicle,icicle,64,0,0

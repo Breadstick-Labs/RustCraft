@@ -241,11 +241,11 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4148 | 4149 => return Some(Block::MagentaTerracotta),
             4152 => return Some(Block::Obsidian),
             4135..=4138 | 4248 => return Some(Block::YellowTerracotta),
-            4249 | 4252 if items.supports_inscriptions() => {
+            4249 | 4252 | 4388 if items.supports_inscriptions() => {
                 return Some(Block::chain(1, block.is_waterlogged()));
             }
-            4249 | 4252 if block.is_waterlogged() => return Some(Block::Water),
-            4249 | 4252 => return Some(Block::Torch),
+            4249 | 4252 | 4388 if block.is_waterlogged() => return Some(Block::Water),
+            4249 | 4252 | 4388 => return Some(Block::Torch),
             4251 => return Some(Block::Granite),
             4305 => return Some(Block::Flower),
             4306 => return Some(Block::Rose),
@@ -255,7 +255,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             }
             4308 if block.is_waterlogged() => return Some(Block::Water),
             4308 => return Some(Block::Vines),
-            4154 | 4155 | 4171 | 4172 => return Some(Block::Ice),
+            4154 | 4155 | 4171 | 4172 | 4385 | 4386 => return Some(Block::Ice),
             4159 | 4178 => return Some(Block::Snow),
             // A water level would advertise bottle and irrigation actions.
             118 if block.powder_level().is_some() || block == Block::LavaCauldron => {
@@ -306,12 +306,16 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 return Some(Block::Slab.with_waterlogged(wet));
             }
             4234 | 4236 => return Some(Block::PurpleTerracotta),
-            4235 | 4237..=4239 if items.supports_inscriptions() => {
-                let axis = block.amethyst_facing()?.into_iter().position(|d| d != 0)?;
+            4235 | 4237..=4239 | 4387 if items.supports_inscriptions() => {
+                let axis = block
+                    .amethyst_facing()
+                    .or_else(|| block.ice_crystal_facing())?
+                    .into_iter()
+                    .position(|d| d != 0)?;
                 return Some(Block::chain(axis, block.is_waterlogged()));
             }
-            4235 | 4237..=4239 if block.is_waterlogged() => return Some(Block::Water),
-            4235 | 4237..=4239 => return Some(Block::Torch),
+            4235 | 4237..=4239 | 4387 if block.is_waterlogged() => return Some(Block::Water),
+            4235 | 4237..=4239 | 4387 => return Some(Block::Torch),
             4278..=4283 if block.is_waterlogged() => return Some(Block::Water),
             4278 => return Some(Block::Vines),
             4281 => return Some(Block::BrownMushroom),
@@ -1155,7 +1159,7 @@ impl Frame {
                 if let Body::FallingBlock { id, .. } = &mut entity.body {
                     *id = match *id {
                         163 if !items.allows(Stack::one(163)) => 12,
-                        4296..=4298 | 4335 | 4379 => 12,
+                        4296..=4298 | 4335 | 4379 | 4388 => 12,
                         4336 => 13,
                         _ => continue,
                     };
@@ -2497,7 +2501,7 @@ fn archaeology_poses_are_read_only_hosts_to_older_visitors() {
 }
 
 #[test]
-fn incubation_and_scaffolding_poses_are_interactive_only_on_current_clients() {
+fn incubation_scaffolding_and_rime_poses_are_interactive_only_on_current_clients() {
     let mut w = World::new(43);
     let l = Life::default();
     let mut a = Explorer::default();
@@ -2511,7 +2515,7 @@ fn incubation_and_scaffolding_poses_are_interactive_only_on_current_clients() {
     let mut checked = 0;
     for &b in Block::ALL
         .iter()
-        .filter(|b| matches!(b.launch_id(), 4373..=4376 | 4379))
+        .filter(|b| matches!(b.launch_id(), 4373..=4376 | 4379 | 4385..=4388))
     {
         w.set(0, 116, 0, b);
         assert_eq!(proxy(b, ItemSet::Current), None);
@@ -2531,7 +2535,7 @@ fn incubation_and_scaffolding_poses_are_interactive_only_on_current_clients() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 48 + 32);
+    assert_eq!(checked, 48 + 32 + 40);
 }
 
 #[test]
@@ -2568,7 +2572,8 @@ fn incubation_creatures_do_not_escape_into_older_frames() -> Result<()> {
 }
 
 #[test]
-fn falling_scaffolding_keeps_current_identity_and_projects_on_historical_clients() -> Result<()> {
+fn falling_scaffolding_and_rime_keep_current_identity_and_project_on_historical_clients()
+-> Result<()> {
     use rustcraft_survival::life::Body;
     let root = tempfile::tempdir()?;
     let mut realm = Realm::open(root.path(), "49", None)?;
@@ -2576,31 +2581,27 @@ fn falling_scaffolding_keeps_current_identity_and_projects_on_historical_clients
     realm.join(id, "Player".into(), 2)?;
     let mut frame = realm.frame(&id, &mut Baseline::default())?;
     let mut l = Life::default();
-    l.entity(
-        [0.; 3],
-        Body::FallingBlock {
-            id: 4379,
-            descent: 81,
-        },
-        1,
-    );
+    for id in [4379, 4388] {
+        l.entity([0.; 3], Body::FallingBlock { id, descent: 81 }, 1);
+    }
     frame.entities = l.entities;
     frame.legacy_view(ItemSet::Current, &mut false);
-    assert!(matches!(
-        frame.entities[0].body,
-        Body::FallingBlock {
-            id: 4379,
-            descent: 81
-        }
-    ));
+    for (i, id) in [4379, 4388].into_iter().enumerate() {
+        assert!(
+            matches!(frame.entities[i].body, Body::FallingBlock { id: material, descent: 81 } if material == id)
+        );
+    }
     frame.legacy_view(ItemSet::Chest, &mut false);
-    assert!(matches!(
-        frame.entities[0].body,
-        Body::FallingBlock {
-            id: 12,
-            descent: 81
-        }
-    ));
+    assert_eq!(frame.entities.len(), 2);
+    for e in frame.entities {
+        assert!(matches!(
+            e.body,
+            Body::FallingBlock {
+                id: 12,
+                descent: 81
+            }
+        ));
+    }
     Ok(())
 }
 
