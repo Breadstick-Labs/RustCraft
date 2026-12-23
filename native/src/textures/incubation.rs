@@ -210,7 +210,13 @@ fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
             0x23714c, 0x31995f, 0x58b76e, 0xf78b61,
         ]
     };
-    let (u, v) = if face == 2 { (15 - y, x) } else { (x, y) };
+    // The crown has its own moss pattern and a sunlit centre. Keep
+    // fractures in block coordinates, independent of the shell painting.
+    let (u, v) = match face {
+        1 => (y, 15 - x),
+        2 => (15 - y, x),
+        _ => (x, y),
+    };
     let island = [
         (3, 3, 3, 2),
         (12, 5, 3, 3),
@@ -223,7 +229,10 @@ fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
     .any(|(cx, cy, rx, ry)| {
         u.abs_diff(cx) * ry + v.abs_diff(cy) * rx <= rx * ry + usize::from(story)
     });
-    let depth = usize::from(FLECKS[v][u] - b'0');
+    let mut depth = usize::from(FLECKS[v][u] - b'0');
+    if face == 1 && x.abs_diff(7) + y.abs_diff(7) <= 6 {
+        depth = (depth + 1).min(5);
+    }
     let shade = if island { 5 + depth } else { depth };
     let crack = match face {
         0 => [7, 7, 8, 8, 9, 8, 7, 7, 6, 5, 6, 6, 7, 7, 6, 6][y],
@@ -231,7 +240,12 @@ fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
         _ => [6, 6, 6, 7, 8, 8, 9, 9, 8, 7, 6, 6, 5, 6, 6, 6][y],
     };
     let primary = stage > 0 && (face == 1 || face == 0 && y < 5 || stage == 2);
-    let branch = stage == 2 && y == [9, 9, 8, 7, 7, 6, 6, 7, 7, 8, 8, 9, 8, 8, 7, 7][x];
+    // The top spans x=1..14 and z=2..13. Its four fissures meet
+    // the same column on each wall, even on the first cracked shell.
+    let branch = match face {
+        1 => stage > 0 && y == [7, 7, 8, 7, 7, 6, 6, 7, 7, 8, 8, 9, 8, 8, 7, 7][x],
+        _ => stage == 2 && y == [9, 9, 8, 7, 7, 6, 6, 7, 7, 8, 8, 9, 8, 8, 7, 7][x],
+    };
     let tone = if branch || primary && (x == crack || stage == 2 && x + 1 == crack && y % 5 < 3) {
         0
     } else if primary && x == crack + 1 {
@@ -408,6 +422,13 @@ mod tests {
                 let egg = Block::sniffer_egg(i);
                 assert!(all.insert(crop(egg, 0, 1, 0, 14, 16)));
                 assert!(all.insert(crop(egg, 1, 1, 2, 14, 12)));
+                assert_ne!(crop(egg, 0, 1, 2, 14, 12), crop(egg, 1, 1, 2, 14, 12));
+                if i > 0 {
+                    let side = crop(egg, 0, 7, 0, 1, 1);
+                    for (x, z) in [(1, 7), (14, 7), (7, 2), (7, 13)] {
+                        assert_eq!(crop(egg, 1, x, z, 1, 1), side);
+                    }
+                }
             }
             for count in 1..=4 {
                 let mut sides = HashSet::new();

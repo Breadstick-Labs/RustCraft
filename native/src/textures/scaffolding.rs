@@ -67,20 +67,20 @@ fn pattern(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
             rim(x, v, story)
         });
     }
-    // Six woven bands in each direction. Reverse the over-and-under
-    // sequence on the back and keep the perforations registered.
-    let (a, b) = (x - 2, y - 2);
-    if a % 3 == 1 && b % 3 == 1 {
+    // Paired cane strips cross between two-pixel openings. Switch which
+    // strip passes over at each joint, and reverse it on the underside.
+    let gap = |t: u32| matches!(t % 4, 0 | 3);
+    if gap(x) && gap(y) {
         return None;
     }
-    let across = (a / 2 + b / 2).is_multiple_of(2) ^ (slot == 2);
-    let (warp, weft) = if across { (a, b) } else { (b, a) };
-    Some(match (warp % 2, weft % 2) {
-        (0, 0) if story => 11,
-        (0, 0) => 10,
-        (0, _) if !story => 8,
-        (1, 0) if !story => 11,
-        (1, 0) => 10,
+    let across = gap(x) || (!gap(y) && ((x / 4 + y / 4).is_multiple_of(2) ^ (slot == 2)));
+    let (along, across) = if across { (x, y) } else { (y, x) };
+    Some(match (across % 4, along % 4) {
+        (1, 1 | 2) if story => 11,
+        (1, 1 | 2) => 10,
+        (1, 3) if !story => 11,
+        (1, _) => 10,
+        (2, 0) => 8,
         _ => 9,
     })
 }
@@ -138,7 +138,7 @@ mod tests {
             let art = sheet(&pack);
             for y in 0..16 {
                 for x in 0..16 {
-                    let hole = |t| matches!(t, 3 | 6 | 9 | 12);
+                    let hole = |t| matches!(t, 3 | 4 | 7 | 8 | 11 | 12);
                     for slot in [1, 2] {
                         assert_eq!(art[(16 * slot + x, y)][3] == 0, hole(x) && hole(y));
                     }
