@@ -114,7 +114,7 @@ impl DeviceSound {
                 hatch: b.launch_id() == 229,
                 open,
             },
-            (71, _) => Self::IronDoor(open),
+            (71 | 4275, _) => Self::IronDoor(open),
             (64, Sound::Wood) => Self::WoodDoor(open),
             (96, Sound::Wood) => Self::Hatch(open),
             (107, Sound::Wood) => Self::Gate(open),

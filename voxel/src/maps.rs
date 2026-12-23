@@ -143,6 +143,7 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         228 => [160, 160, 255],
         229 => [255, 255, 255],
         230 => [127, 167, 150],
+        231 => [255, 0, 0],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 | 121 => [217, 199, 140],
@@ -209,7 +210,7 @@ impl MapSheet {
                     .find_map(|b| match b {
                         Block::Air => None,
                         _ if b.circuit_id() == 77
-                            || matches!(b.launch_id(), 223 | 247..=249 | 4176 | 4177) =>
+                            || matches!(b.launch_id(), 75 | 76 | 223 | 247..=249 | 4176 | 4177) =>
                         {
                             None
                         }
@@ -251,6 +252,9 @@ impl MapSheet {
                     17 | 151..=153 => wood_ink(b),
                     154 | 155 | 4246 | 4247 => WOOD_START + 1,
                     156 => 144 + 9,
+                    4275 => 117,            // Metal
+                    4276 => 231,            // Fire
+                    4277 => 145,            // Orange terracotta
                     4256 | 4274 => 128 + 1, // Orange
                     4273 => 128 + 5,        // Lime
                     4187 => 128 + 6,        // Pink
@@ -584,6 +588,8 @@ fn a_map_distinguishes_end_grain_bark_and_exposed_cherry_wood() {
             }
         }
     }
+    assert_eq!(ink(230), Some([127, 167, 150]));
+    assert_eq!(ink(231), Some([255, 0, 0]));
     // Old survey pixels remain readable even after adding distinct wood colors.
     assert_eq!(ink(17), Some([49, 96, 53]));
     assert_eq!(ink(162), Some([0, 217, 58]));
@@ -604,6 +610,8 @@ fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink(
         assert_eq!(sheet.pixels[i], expected, "{block:?}");
         assert_eq!(sheet.pixels[i + 8], 117);
     };
+    survey(Block::VerdantFroglight, 230);
+    survey(Block::RedstoneBlock, 231);
     for axis in 0..3 {
         survey(Block::chain(axis, false), 1);
         survey(Block::chain(axis, true), Block::Water.launch_id() as u8);

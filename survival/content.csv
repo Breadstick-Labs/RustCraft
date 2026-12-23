@@ -371,3 +371,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4270,Green Banner,green_banner,green_banner,16,0,300
 4271,Red Banner,red_banner,red_banner,16,0,300
 4272,Black Banner,black_banner,black_banner,16,0,300
+4275,Iron Trapdoor,iron_trapdoor,iron_trapdoor,64,0,0
+4276,Block of Redstone,redstone_block,redstone_block,64,0,0
+4277,Redstone Lamp,redstone_lamp,redstone_lamp,64,0,0

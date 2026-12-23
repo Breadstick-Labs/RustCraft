@@ -28,7 +28,7 @@ pub(super) fn hinged(
             .into_iter()
             .filter(|&b| {
                 b.is_solid()
-                    && !matches!(b.launch_id(), 64 | 71 | 96 | 228 | 229)
+                    && !matches!(b.launch_id(), 64 | 71 | 96 | 228 | 229 | 4275)
                     && shape::full_face(b, face)
             })
             .count();

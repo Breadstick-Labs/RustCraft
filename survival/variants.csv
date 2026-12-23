@@ -1530,3 +1530,6 @@ slot,id,meta,key,variant_name
 1503,4270,0,green_banner,
 1504,4271,0,red_banner,
 1505,4272,0,black_banner,
+1506,4275,0,iron_trapdoor,
+1507,4276,0,redstone_block,
+1508,4277,0,redstone_lamp,

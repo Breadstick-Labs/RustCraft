@@ -42,7 +42,7 @@ pub(crate) fn admits_lava(b: Block) -> bool {
         || b.is_straw_bed()
         || b.is_meadow()
         || matches!(b.launch_id(), 4253..=4255)
-        || matches!(b.circuit_id(), 77 | 247 | 248)
+        || matches!(b.circuit_id(), 75..=77 | 247 | 248)
         || matches!(b.launch_id(), 223 | 249 | 250 | 4176 | 4177)
 }
 

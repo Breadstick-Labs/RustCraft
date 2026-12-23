@@ -68,9 +68,16 @@ impl Machines {
                 }
                 return;
             }
-            76 => toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch),
+            76 => {
+                let torch = toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch);
+                read(w, p)
+                    .support()
+                    .and_then(|face| torch.attached(face))
+                    .unwrap_or(torch)
+            }
+            4277 => toggle(Block::LitRedstoneLamp, Block::RedstoneLamp),
             93 => toggle(Block::PoweredRepeater, Block::Repeater),
-            64 | 71 | 96 | 107 | 228 | 229 => {
+            64 | 71 | 96 | 107 | 228 | 229 | 4275 => {
                 self.door(w, p, on, true, time);
                 return;
             }
@@ -136,7 +143,17 @@ impl Machines {
         if base.is_upper_door() || pair.is_some_and(|(top, expected)| read(w, top) != expected) {
             return;
         }
-        let swung = base.door_state(false, open);
+        let swung = if base.launch_id() == 4275 {
+            Block::iron_hatch(
+                base.rotation(),
+                base.is_upper_hatch(),
+                open,
+                open,
+                base.is_waterlogged(),
+            )
+        } else {
+            base.door_state(false, open)
+        };
         // A player or wind may swing a powered leaf shut. A power-only
         // transition still updates both cells, without another hinge sound.
         let next = if from_signal && let Some(mut pose) = swung.copper_fixture() {
@@ -145,7 +162,7 @@ impl Machines {
         } else {
             swung
         };
-        if swung != base {
+        if swung != base && (base.launch_id() != 4275 || base.is_open_trapdoor() != open) {
             let sound = DeviceSound::fixture(base, open);
             self.emit(time, p, sound);
         }

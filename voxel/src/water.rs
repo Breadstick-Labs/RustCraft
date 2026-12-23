@@ -55,7 +55,7 @@ impl Block {
         if self.is_lower_slab()
             || self.is_lower_stair()
             || matches!(self.launch_id(), 154 | 227)
-            || (matches!(self.launch_id(), 96 | 229)
+            || (matches!(self.launch_id(), 96 | 229 | 4275)
                 && !self.is_upper_hatch()
                 && !self.is_open_trapdoor())
         {
@@ -251,7 +251,7 @@ impl World {
     fn sample_medium(&mut self, [x, y, z]: [f32; 3]) -> (Block, Option<f32>) {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
-        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229 | 254))
+        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229 | 4275 | 254))
             && block.is_waterlogged()
         {
             let solid =

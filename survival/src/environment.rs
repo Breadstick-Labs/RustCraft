@@ -446,7 +446,7 @@ impl Environment {
         // stroke. Discard the old occupant's deadline before checking the arrival.
         self.drying.cancel(p);
         // A stair can still be present with a new corner and new openings.
-        if block.is_solid() && block.stair().is_none() {
+        if block.is_solid() && block.stair().is_none() && block.hatch_side().is_none() {
             return;
         }
         // A head may have blocked an empty outlet before its incoming
@@ -531,7 +531,7 @@ impl Environment {
             // An intact but narrower replacement can lose the mounting face.
             // A lava wave can destroy a torch or tripwire without queuing
             // an item. Include these cells in host-side cleanup too.
-            if matches!(old.launch_id(), 247 | 248) && old.launch_id() != b.launch_id()
+            if matches!(old.launch_id(), 75 | 76 | 247 | 248) && old.launch_id() != b.launch_id()
                 || matches!(old.launch_id(), 223 | 4176) && b.circuit_id() != 50
                 || (old.is_solid() || old.is_sign() || old.is_open_trapdoor() || old.is_open_door())
                     && (!b.is_solid() || old.mining_state() != b.mining_state())

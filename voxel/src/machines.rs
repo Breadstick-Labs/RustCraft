@@ -37,7 +37,7 @@ pub(super) fn read(w: &mut World, p: Cell) -> Block {
 fn tag(b: Block) -> u16 {
     match b {
         Block::PoweredRepeater => 93,
-        Block::UnlitRedstoneTorch => 76,
+        _ if b.launch_id() == 75 => 76,
         _ => b.circuit_id(),
     }
 }
@@ -58,7 +58,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -156,7 +156,10 @@ impl Node {
             id: tag(b),
             facing: b.device_front().unwrap_or([0, 0, 1]),
             attachment: [0, -1, 0],
-            signal: if b.copper_fixture().is_some_and(|p| p.powered)
+            signal: if matches!(b, Block::RedstoneBlock | Block::LitRedstoneLamp)
+                || (b.launch_id() == 76 && b.support().is_some())
+                || b.iron_hatch_powered()
+                || b.copper_fixture().is_some_and(|p| p.powered)
                 || b.copper_bulb().is_some_and(|p| p.powered)
             {
                 15
@@ -532,7 +535,7 @@ impl Machines {
             if NEIGHBORS.contains(&support) {
                 node.attachment = support
             }
-            if node.id == 247 {
+            if node.id == 247 || (node.id == 76 && b.support().is_some()) {
                 node.attachment = b.support().unwrap();
             }
             self.nodes.insert(p, node);
@@ -547,7 +550,7 @@ impl Machines {
                 self.write(w, top, b.door_state(true, b.is_open_door()));
             }
         }
-        if tag(b) == 239
+        if matches!(tag(b), 239 | 4276)
             || self
                 .nodes
                 .get(&p)
@@ -756,7 +759,7 @@ impl Machines {
             let side = offset(wire, across, sign);
             if let Some(n) = self.nodes.get(&side) {
                 match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 => return false,
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 => return false,
                     93 if n.facing == across || n.facing == across.map(|v| -v) => return false,
                     _ => (),
                 }
@@ -779,7 +782,7 @@ impl Machines {
     fn wake_wire_loads(&mut self, p: Cell, mut world: Option<&mut World>) {
         for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
             let q = offset(p, d, 1);
-            if self.nodes.contains_key(&q) {
+            if self.nodes.get(&q).is_some_and(|n| n.id != 4277) {
                 continue;
             }
             for e in NEIGHBORS {
@@ -811,10 +814,10 @@ impl Machines {
         }
         if let Some(node) = self.nodes.get(&q) {
             match node.id {
-                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 => return node.signal,
+                55 | 69 | 70 | 72 | 77 | 28 | 221 | 247 | 4276 => return node.signal,
                 76 if p != offset(q, node.attachment, 1) => return node.signal,
                 93 if p == offset(q, node.facing, 1) => return node.signal,
-                23 | 25 => (),
+                23 | 25 | 4277 => (),
                 _ => return 0,
             }
         }
@@ -838,7 +841,13 @@ impl Machines {
             }
         };
         let repeater_only = matches!(tag(support), 23 | 25);
-        if (is_device(tag(support)) && !repeater_only) || !crate::shape::conducts_redstone(support)
+        if support == Block::RedstoneBlock {
+            return 15;
+        }
+        // A lamp conducts like stone. Its light and delayed turn-off
+        // never count as an electrical source.
+        if (is_device(tag(support)) && !repeater_only && support.launch_id() != 4277)
+            || !crate::shape::conducts_redstone(support)
         {
             return 0;
         }
@@ -861,15 +870,18 @@ impl Machines {
     }
     /// Strongest incoming signal, including directional and indirect power.
     pub fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
-        let bulb = self.nodes.get(&p).is_some_and(|n| n.id == 4163);
+        let directional = self
+            .nodes
+            .get(&p)
+            .is_some_and(|n| matches!(n.id, 4163 | 4275 | 4277));
         NEIGHBORS
             .into_iter()
             .map(|d| {
                 let q = offset(p, d, 1);
                 let level = self.power(w, q, p);
-                // Dust can sit on a bulb or point into it. Dust underneath
-                // or passing alongside it must not clock the latch.
-                if bulb
+                // Dust can sit on a load or point into it. Dust underneath
+                // or passing alongside it does not drive it.
+                if directional
                     && level > 0
                     && self.nodes.get(&q).is_some_and(|n| n.id == 55)
                     && (d[1] < 0 || (d[1] == 0 && !self.wire_end(w, q, d)))
@@ -906,7 +918,8 @@ impl Machines {
     }
     fn write(&mut self, w: &mut World, p: Cell, b: Block) {
         let old = read(w, p);
-        let lost_support = !b.is_solid() && old.is_solid();
+        // An open hatch exposes a vertical face that can carry a wall torch.
+        let lost_support = (!b.is_solid() && old.is_solid()) || old.is_open_trapdoor();
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             if lost_support {

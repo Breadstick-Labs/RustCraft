@@ -223,7 +223,7 @@ pub fn fixture_water(block: Block, shape: &Shape) -> impl Iterator<Item = Bounds
         free[n] = Bounds { min, max };
         n += 1;
     };
-    if matches!(block.launch_id(), 96 | 229) {
+    if matches!(block.launch_id(), 96 | 229 | 4275) {
         let panel = shape.parts()[0];
         let mut empty = Bounds::FULL;
         for axis in 0..3 {
@@ -410,7 +410,10 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
 pub(crate) fn conducts_redstone(b: Block) -> bool {
     b.is_solid()
         && b.copper_bulb().is_none()
-        && !matches!(b, Block::Glowstone | Block::SeaLantern | Block::TintedGlass)
+        && !matches!(
+            b,
+            Block::Glowstone | Block::SeaLantern | Block::TintedGlass | Block::RedstoneBlock
+        )
         && crate::lighting::opacity(b) == 15
         && at(b, [Block::Air; 4], true).full()
 }
@@ -457,7 +460,7 @@ pub fn wire_faces(
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
-    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229) {
+    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229 | 4275) {
         return shape;
     }
     if block.is_garden() {
@@ -576,9 +579,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add(plate.min, plate.max);
             shape.add(rod.min, rod.max);
         }
-        50 | 223 | 4176
-            if !matches!(block, Block::Torch | Block::CopperTorch | Block::SoulTorch) =>
-        {
+        50 | 75 | 76 | 223 | 4176 if block.support().is_some_and(|face| face[1] == 0) => {
             shape.add([6, 4, 0], [10, 15, 4])
         }
         50 | 75 | 76 | 223 | 4176 => shape.add([6, 0, 6], [10, 11, 10]),
@@ -752,9 +753,9 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
         }
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
-        96 | 229 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
-        96 | 229 if block.is_upper_hatch() => shape.add([0, 13, 0], [16, 16, 16]),
-        96 | 229 => shape.add([0, 0, 0], [16, 3, 16]),
+        96 | 229 | 4275 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
+        96 | 229 | 4275 if block.is_upper_hatch() => shape.add([0, 13, 0], [16, 16, 16]),
+        96 | 229 | 4275 => shape.add([0, 0, 0], [16, 3, 16]),
         107 if collision => shape.add([0, 0, 6], [16, 24, 10]),
         107 => {
             let a = 2 * (block.rotation() % 2);

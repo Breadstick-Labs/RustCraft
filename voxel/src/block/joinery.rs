@@ -136,7 +136,7 @@ impl Block {
     /// Horizontal edge occupied by a closed door or open hatch, or
     /// the direction toward which a gate opens.
     pub fn fixture_side(self) -> Option<[i32; 3]> {
-        matches!(self.launch_id(), 64 | 71 | 96 | 107 | 228 | 229)
+        matches!(self.launch_id(), 64 | 71 | 96 | 107 | 228 | 229 | 4275)
             .then(|| [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][self.rotation()])
     }
     /// Keep a damaged save from erasing a different door or a replacement.
@@ -176,7 +176,26 @@ impl Block {
             Self::ALL[UpperOakTrapdoorNorth as usize + slot - 8]
         }
     }
+    // One iron finish. Low bits store swing, half, two bits of heading,
+    // power and water in the same order as the copper hatch.
+    pub(super) const fn iron_slot(self) -> usize {
+        self as usize - Self::IronTrapdoor as usize
+    }
+    pub const fn iron_hatch_powered(self) -> bool {
+        self.launch_id() == 4275 && self.iron_slot() & 16 != 0
+    }
+    pub fn iron_hatch(turn: usize, upper: bool, open: bool, powered: bool, wet: bool) -> Self {
+        let slot = usize::from(open)
+            + 2 * usize::from(upper)
+            + 4 * (turn % 4)
+            + 16 * usize::from(powered)
+            + 32 * usize::from(wet);
+        Self::ALL[Self::IronTrapdoor as usize + slot]
+    }
     pub const fn is_upper_hatch(self) -> bool {
+        if self.launch_id() == 4275 {
+            return self.iron_slot() & 2 != 0;
+        }
         if let Some(p) = self.copper_fixture() {
             return p.hatch && p.upper;
         }
@@ -192,6 +211,15 @@ impl Block {
             p.upper = upper;
             p.turn = (turn % 4) as u8;
             return p.block().unwrap();
+        }
+        if self.launch_id() == 4275 {
+            return Self::iron_hatch(
+                turn,
+                upper,
+                self.is_open_trapdoor(),
+                self.iron_hatch_powered(),
+                self.wet_fixture(),
+            );
         }
         if self.launch_id() != 96 {
             return self;
@@ -209,11 +237,19 @@ impl Block {
             85 => self.fence_slot() & 1 != 0,
             96 => self.hatch_slot() & 16 != 0,
             229 => self.copper_fixture().unwrap().wet,
+            4275 => self.iron_slot() & 32 != 0,
             _ => false,
         }
     }
     pub(super) fn fixture_water(self, wet: bool) -> Self {
         match self.launch_id() {
+            4275 => Self::iron_hatch(
+                self.rotation(),
+                self.is_upper_hatch(),
+                self.is_open_trapdoor(),
+                self.iron_hatch_powered(),
+                wet,
+            ),
             85 => Self::wood_fence(self.fence_slot() / 2, wet),
             96 if self.wet_fixture() != wet => Self::hatch(
                 self.hatch_slot() / 32,

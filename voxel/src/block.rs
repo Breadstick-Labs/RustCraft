@@ -2508,6 +2508,34 @@ with_boards! {{
     AttachedMelonStemEast = AttachedMelonStem => [AttachedMelonStemSouth, AttachedMelonStemWest],
     AttachedPumpkinStemEast = AttachedPumpkinStem => [AttachedPumpkinStemSouth, AttachedPumpkinStemWest];
 } // Generated banners. Append later groups below.
+    IronTrapdoor = 4275 => [];
+    OpenIronTrapdoor = IronTrapdoor => [
+        UpperIronTrapdoor, UpperOpenIronTrapdoor,
+        IronTrapdoorEast, OpenIronTrapdoorEast, UpperIronTrapdoorEast, UpperOpenIronTrapdoorEast,
+        IronTrapdoorSouth, OpenIronTrapdoorSouth, UpperIronTrapdoorSouth, UpperOpenIronTrapdoorSouth,
+        IronTrapdoorWest, OpenIronTrapdoorWest, UpperIronTrapdoorWest, UpperOpenIronTrapdoorWest,
+        PoweredIronTrapdoor, PoweredOpenIronTrapdoor, PoweredUpperIronTrapdoor, PoweredUpperOpenIronTrapdoor,
+        PoweredIronTrapdoorEast, PoweredOpenIronTrapdoorEast, PoweredUpperIronTrapdoorEast, PoweredUpperOpenIronTrapdoorEast,
+        PoweredIronTrapdoorSouth, PoweredOpenIronTrapdoorSouth, PoweredUpperIronTrapdoorSouth, PoweredUpperOpenIronTrapdoorSouth,
+        PoweredIronTrapdoorWest, PoweredOpenIronTrapdoorWest, PoweredUpperIronTrapdoorWest, PoweredUpperOpenIronTrapdoorWest,
+        WetIronTrapdoor, WetOpenIronTrapdoor, WetUpperIronTrapdoor, WetUpperOpenIronTrapdoor,
+        WetIronTrapdoorEast, WetOpenIronTrapdoorEast, WetUpperIronTrapdoorEast, WetUpperOpenIronTrapdoorEast,
+        WetIronTrapdoorSouth, WetOpenIronTrapdoorSouth, WetUpperIronTrapdoorSouth, WetUpperOpenIronTrapdoorSouth,
+        WetIronTrapdoorWest, WetOpenIronTrapdoorWest, WetUpperIronTrapdoorWest, WetUpperOpenIronTrapdoorWest,
+        WetPoweredIronTrapdoor, WetPoweredOpenIronTrapdoor, WetPoweredUpperIronTrapdoor, WetPoweredUpperOpenIronTrapdoor,
+        WetPoweredIronTrapdoorEast, WetPoweredOpenIronTrapdoorEast, WetPoweredUpperIronTrapdoorEast, WetPoweredUpperOpenIronTrapdoorEast,
+        WetPoweredIronTrapdoorSouth, WetPoweredOpenIronTrapdoorSouth, WetPoweredUpperIronTrapdoorSouth, WetPoweredUpperOpenIronTrapdoorSouth,
+        WetPoweredIronTrapdoorWest, WetPoweredOpenIronTrapdoorWest, WetPoweredUpperIronTrapdoorWest, WetPoweredUpperOpenIronTrapdoorWest
+    ];
+    RedstoneBlock = 4276 => [],
+    RedstoneLamp = 4277 => [];
+    LitRedstoneLamp = RedstoneLamp => [],
+    RedstoneWallTorchNorth = RedstoneTorch => [
+        RedstoneWallTorchEast, RedstoneWallTorchSouth, RedstoneWallTorchWest
+    ],
+    UnlitRedstoneWallTorchNorth = UnlitRedstoneTorch => [
+        UnlitRedstoneWallTorchEast, UnlitRedstoneWallTorchSouth, UnlitRedstoneWallTorchWest
+    ];
 }
 
 mod activator;
@@ -3200,7 +3228,7 @@ impl Block {
             && !self.is_banner()
             && !matches!(
                 self.launch_id(),
-                6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206
+                6 | 50 | 59 | 63 | 65 | 68 | 72 | 75 | 76 | 158 | 178 | 179 | 180 | 206
                     ..=208 | 211 | 212 | 215 | 217 | 223 | 247 | 248 | 250 | 4176 | 4273 | 4274
             )
             && self != Self::BambooShoot
@@ -3237,8 +3265,6 @@ impl Block {
                     | Self::Sunreed
                     | Self::Cobweb
                     | Self::PowderSnow
-                    | Self::RedstoneTorch
-                    | Self::UnlitRedstoneTorch
                     | Self::StonePlate
                     | Self::Repeater
                     | Self::PoweredRepeater
@@ -3317,7 +3343,8 @@ impl Block {
             Self::PoweredRepeater => 9,
             _ if matches!(self.cake_candle(), Some((_, true))) => 3,
             _ if self.is_lit_redstone_ore() => 9,
-            Self::RedstoneTorch => 7,
+            b if b.launch_id() == 76 => 7,
+            Self::LitRedstoneLamp => 15,
             Self::BrownMushroom | Self::EndPortalFrame | Self::DragonEgg => 1,
             b if b.launch_id() == 117 => 1,
             _ => 0,

@@ -180,11 +180,12 @@ impl Block {
         if let Some(p) = self.copper_fixture() {
             return p.hatch && p.open;
         }
-        self.launch_id() == 96 && self.hatch_slot() & 1 != 0
+        (self.launch_id() == 96 && self.hatch_slot() & 1 != 0)
+            || (self.launch_id() == 4275 && self.iron_slot() & 1 != 0)
     }
     /// Direction of the occupied face in the open position.
     pub fn hatch_side(self) -> Option<[i32; 3]> {
-        matches!(self.launch_id(), 96 | 229).then(|| SIDES[self.rotation()])
+        matches!(self.launch_id(), 96 | 229 | 4275).then(|| SIDES[self.rotation()])
     }
 
     fn door(self) -> Option<(usize, usize)> {
@@ -272,7 +273,7 @@ impl Block {
         if self.launch_id() == 107 {
             return Self::gate(self.gate_slot() / 8, turn, self.is_open_gate());
         }
-        if self.launch_id() == 96 {
+        if matches!(self.launch_id(), 96 | 4275) {
             return self.mounted_hatch(turn, self.is_upper_hatch());
         }
         self
@@ -379,11 +380,23 @@ impl Block {
                 _ => None,
             };
         }
-        if self.circuit_id() == 50 && offset == [0, -1, 0] {
+        if matches!(self.circuit_id(), 50 | 75 | 76) && offset == [0, -1, 0] {
             return Self::from_launch_id(self.launch_id());
         }
         let row = match self.launch_id() {
             50 => Self::LIGHTS,
+            75 => [
+                Self::UnlitRedstoneWallTorchNorth,
+                Self::UnlitRedstoneWallTorchEast,
+                Self::UnlitRedstoneWallTorchSouth,
+                Self::UnlitRedstoneWallTorchWest,
+            ],
+            76 => [
+                Self::RedstoneWallTorchNorth,
+                Self::RedstoneWallTorchEast,
+                Self::RedstoneWallTorchSouth,
+                Self::RedstoneWallTorchWest,
+            ],
             223 => Self::COPPER_LIGHTS,
             4176 => Self::SOUL_LIGHTS,
             65 => Self::LADDERS,
@@ -391,7 +404,7 @@ impl Block {
                 let turn = SIDES.iter().position(|&d| d == offset)?;
                 return Some(Self::ALL[self as usize - self.rotation() + turn]);
             }
-            96 | 229 => {
+            96 | 229 | 4275 => {
                 let turn = SIDES
                     .iter()
                     .position(|&d| d == offset)
@@ -440,6 +453,10 @@ impl Block {
                 1 => SIDES[(self.rotation() + 2) % 4],
                 _ => [0, 1, 0],
             }),
+            // Old standing 75/76 may have a wall anchor in their saved circuit.
+            75 | 76 if !matches!(self, Self::RedstoneTorch | Self::UnlitRedstoneTorch) => {
+                Some(SIDES[self.rotation()])
+            }
             50 | 65 | 223 | 247 | 4176 => Some(SIDES[self.rotation()]),
             _ => None,
         }
@@ -452,6 +469,10 @@ impl Block {
                 .unwrap_or(2),
             26 | 4173 => self.bed_offset() % 8 / 2,
             96 => self.hatch_slot() / 2 % 4,
+            4275 => self.iron_slot() / 4 % 4,
+            75 | 76 if !matches!(self, Self::RedstoneTorch | Self::UnlitRedstoneTorch) => {
+                (self as usize - Self::RedstoneWallTorchNorth as usize) % 4
+            }
             228 | 229 => usize::from(self.copper_fixture().unwrap().turn),
             50 => Self::LIGHTS.iter().position(|&b| b == self).unwrap_or(0),
             4176 => Self::SOUL_LIGHTS
@@ -539,6 +560,17 @@ impl Block {
             179 => Self::PolishedBlackstonePressurePlate,
             64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
             74 => Self::RedstoneOre,
+            75 | 76 => Self::RedstoneTorch
+                .attached(self.support().unwrap_or([0, -1, 0]))
+                .unwrap(),
+            4275 => Self::iron_hatch(
+                self.rotation(),
+                self.is_upper_hatch(),
+                false,
+                false,
+                self.wet_fixture(),
+            ),
+            4277 => Self::RedstoneLamp,
             4109 => Self::DeepslateRedstoneOre,
             4248 => Self::PotentSulfur,
             123 => Self::Tideglass,

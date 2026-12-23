@@ -1189,6 +1189,11 @@ impl Life {
                 if self.torches.contains(&p) && at(w, p).circuit_id() != 50 {
                     self.torches.remove(&p);
                 }
+                // Lava destroys mounted torches without a portable drop.
+                // Retire their saved output even if no frame is consumed.
+                if matches!(at(w, p), Block::Lava | Block::FlowingLava) {
+                    self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
+                }
                 self.machines.check_tripwire(p);
                 self.release_signs(w, p, false);
                 for q in self.machines.mounted_controls(w, p) {

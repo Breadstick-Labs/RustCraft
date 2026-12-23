@@ -51,6 +51,9 @@ fn resistance(block: Block) -> f32 {
         4172 => return 2.8,
         4178 => return 0.25,
         4233 => return 0.,
+        4275 => return 5.,
+        4276 => return 6.,
+        4277 => return 0.3,
         _ => {}
     }
     if let Some(source) = block.wall_source()

@@ -90,8 +90,9 @@ impl Machines {
             match phase {
                 Phase::Drive => self.drive(w, p, block, time),
                 Phase::Propagate if matches!(id, 27 | 55 | 211) => self.propagate(w, p, id, block),
-                Phase::Invert if id == 76 => self.invert(w, p, time),
+                Phase::Invert if id == 76 => self.invert(w, p, block, time),
                 Phase::Notify => self.wake_neighbors(p, true),
+                Phase::Sample if id == 4276 => (), // Constant weak source.
                 Phase::Sample if matches!(id, 27 | 55 | 211) => {
                     // Only publish a line's final terrain state. In particular,
                     // avoid invalidating the light cache for a steady handoff.
@@ -100,11 +101,11 @@ impl Machines {
                 Phase::Sample if matches!(id, 76 | 93) => {
                     // A placed torch can be bright even when its mount was
                     // powered before registration and it never turned on.
-                    let lit = matches!(block, Block::RedstoneTorch | Block::PoweredRepeater);
+                    let lit = block.launch_id() == 76 || block == Block::PoweredRepeater;
                     if lit != (n.signal != 0) {
                         self.transition(w, p, id, !lit, time);
                     }
-                    self.sample_timer(w, p, time);
+                    self.sample_timer(w, p, block, time);
                 }
                 Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248) => {
                     self.drive(w, p, block, time)
@@ -125,6 +126,11 @@ impl Machines {
         let due = node.pending.filter(|&(due, _)| due <= time);
         if id == 76 && due.is_some() {
             self.inverters.insert((p[1], p));
+            return;
+        }
+        if id == 4277 {
+            // Recheck the input once all same-tick changes have propagated.
+            self.receivers.insert(p);
             return;
         }
         if due.is_some() {
@@ -171,7 +177,7 @@ impl Machines {
         }
     }
 
-    fn invert(&mut self, w: &mut World, p: Cell, time: u64) {
+    fn invert(&mut self, w: &mut World, p: Cell, block: Block, time: u64) {
         // Unlike a repeater, a torch rechecks its mount on the deadline.
         // An input ending on that tick does not produce an output pulse.
         // Defer wire updates until every simultaneous inverter has sampled.
@@ -186,14 +192,21 @@ impl Machines {
         }
         let node = self.nodes.get_mut(&p).unwrap();
         if level == 0 {
+            let wall = block.support().is_some();
+            let window = if wall { 60 } else { 100 };
             node.torch_switches
-                .retain(|&off| time.saturating_sub(off) <= 100);
+                .retain(|&off| time.saturating_sub(off) <= window);
             node.torch_switches.push(time);
             if node.torch_switches.len() == 8 {
-                self.due
-                    .entry(node.torch_switches[0] + 101)
-                    .or_default()
-                    .insert(p);
+                // A newly mounted torch schedules a recovery check after
+                // eight seconds. Preserve launch torches' older clock.
+                let due = if wall {
+                    node.pending = Some((time + 160, 15));
+                    time + 160
+                } else {
+                    node.torch_switches[0] + 101
+                };
+                self.due.entry(due).or_default().insert(p);
             }
         }
         node.signal = level;
@@ -256,7 +269,7 @@ impl Machines {
         })
     }
 
-    fn sample_timer(&mut self, w: &mut World, p: Cell, time: u64) {
+    fn sample_timer(&mut self, w: &mut World, p: Cell, block: Block, time: u64) {
         let node = self.nodes.get_mut(&p).unwrap();
         let (id, facing, attachment, setting, prev, pending) = (
             node.id,
@@ -267,8 +280,14 @@ impl Machines {
             node.pending,
         );
         let high = if id == 76 {
+            let wall = block.support().is_some();
+            if wall && node.torch_switches.len() == 8 && pending.is_some() {
+                // Don't cancel the burnout check on intervening updates.
+                return;
+            }
+            let window = if wall { 60 } else { 100 };
             node.torch_switches
-                .retain(|&off| time.saturating_sub(off) <= 100);
+                .retain(|&off| time.saturating_sub(off) <= window);
             node.torch_switches.len() < 8 && self.power(w, offset(p, attachment, 1), p) == 0
         } else {
             self.power(w, offset(p, facing, -1), p) != 0
@@ -356,6 +375,22 @@ impl Machines {
                 }
             }
         };
+        if id == 4277 {
+            // Immediate light, four game ticks of afterglow. Re-powering
+            // cancels the old deadline even on the tick it would expire.
+            match pending {
+                Some((due, _)) if next > 0 || due <= time => {
+                    self.nodes.get_mut(&p).unwrap().pending = None;
+                    self.cancel_deadline(p, due);
+                }
+                Some(_) => return,
+                None if next == 0 && prev > 0 => {
+                    self.arm(p, time + 4, 0);
+                    return;
+                }
+                None => {}
+            }
+        }
         if next == prev {
             return;
         }
@@ -364,7 +399,7 @@ impl Machines {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
-        if matches!(id, 23 | 25 | 123 | 210 | 4163) {
+        if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277) {
             // These loads neither supply power nor change shape. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {

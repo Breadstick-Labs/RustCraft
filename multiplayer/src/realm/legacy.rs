@@ -84,6 +84,28 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4256 => return Some(Block::Pumpkin),
             4273 => return Some(Block::MelonStem),
             4274 => return Some(Block::PumpkinStem),
+            75 | 76 if block.support().is_some() => {
+                return Block::from_launch_id(block.launch_id());
+            }
+            4275 => {
+                let oak = if block.is_open_trapdoor() {
+                    Block::OpenTrapdoor
+                } else {
+                    Block::Trapdoor
+                };
+                let panel = oak
+                    .attached(block.hatch_side()?)?
+                    .upper_hatch(block.is_upper_hatch())
+                    .with_waterlogged(block.is_waterlogged());
+                return if items.supports_joinery() {
+                    Some(panel)
+                } else {
+                    panel.old_fixture()
+                };
+            }
+            4276 => return Some(Block::RedstoneOre),
+            4277 if block.emission() > 0 => return Some(Block::Glowstone),
+            4277 => return Some(Block::Stone),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1103,7 +1125,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1505) {
+    for i in (1292..=1321).chain(1430..=1508) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -1474,6 +1496,35 @@ fn garden_projections_preserve_items_and_block_edits_on_older_sessions() {
         }
     }
     assert_eq!(poses, 151);
+}
+
+#[test]
+fn power_views_keep_compatible_half_water_face_and_light() {
+    use Block::*;
+    for &b in Block::ALL.iter().filter(|b| b.launch_id() == 4275) {
+        let oak = proxy(b, ItemSet::Chest).unwrap();
+        assert_eq!(oak.launch_id(), 96);
+        assert_eq!(oak.is_waterlogged(), b.is_waterlogged());
+        assert_eq!(oak.hatch_side(), b.hatch_side());
+        let shape = |block| rustcraft_voxel::shape::at(block, [Air; 4], true);
+        assert_eq!(shape(oak).parts(), shape(b).parts());
+        let plain = proxy(b, ItemSet::Original).unwrap();
+        assert_eq!(plain == Stone, b.is_upper_hatch() && !b.is_open_trapdoor());
+        assert!(proxy(plain, ItemSet::Original).is_none());
+    }
+    for (state, prior) in [
+        (RedstoneBlock, RedstoneOre),
+        (RedstoneLamp, Stone),
+        (LitRedstoneLamp, Glowstone),
+        (RedstoneWallTorchWest, RedstoneTorch),
+        (UnlitRedstoneWallTorchNorth, UnlitRedstoneTorch),
+    ] {
+        for old in [ItemSet::Original, ItemSet::Chest] {
+            assert_eq!(proxy(state, old), Some(prior));
+            assert_eq!(proxy(prior, old), None);
+        }
+        assert_eq!(state.emission(), prior.emission());
+    }
 }
 
 #[test]

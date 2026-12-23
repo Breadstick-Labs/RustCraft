@@ -428,7 +428,7 @@ pub(crate) fn prepare(
         210 => Block::hopper(offset, true),
         211 => rustcraft_voxel::vehicles::RailPath::place_activator(w, at, direction),
         64 | 228 => joinery::hinged(w, b, at, direction, local),
-        96 | 229 => {
+        96 | 229 | 4275 => {
             let hatch = b.facing(direction).attached(offset)?;
             if offset[1] == 0 && local[1] > 0.5 {
                 hatch.upper_hatch(true)

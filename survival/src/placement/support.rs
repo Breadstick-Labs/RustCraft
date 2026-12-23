@@ -11,6 +11,9 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
     if part.launch_id() == 171 {
         return offset == FLOOR && base != Block::Air;
     }
+    if matches!(part.launch_id(), 75 | 76) && base.is_open_trapdoor() {
+        return offset[1] == 0 && shape::full_face(base, offset);
+    }
     if !base.is_solid() {
         return false;
     }

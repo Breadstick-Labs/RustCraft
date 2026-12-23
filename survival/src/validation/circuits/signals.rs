@@ -407,11 +407,18 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                     assert!(matches!(level, 0 | 15));
                     signals.insert(direction, level);
                 }
-                let expected = if high { signals[direction] } else { 0 };
+                // A redstone block supplies its own weak signal even before registration.
+                let expected = if block == RedstoneBlock {
+                    15
+                } else if high {
+                    signals[direction]
+                } else {
+                    0
+                };
                 assert_eq!(level, expected, "{block:?} {direction} tick {tick}");
             }
         }
-        let conducts = signals["east"] == 15;
+        let conducts = signals["east"] == 15 && block != RedstoneBlock;
         assert!(
             signals.values().all(|&level| level == signals["east"]),
             "{block:?}: {signals:?}"
@@ -421,7 +428,9 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 assert!(conducts, "{block:?}")
             }
             _ if block.launch_id() == 23 => assert!(conducts, "{block:?}"),
-            Glass | Air | Slab | Fence | Leaves | Water | Lava => assert!(!conducts, "{block:?}"),
+            Glass | Air | Slab | Fence | Leaves | Water | Lava | RedstoneBlock => {
+                assert!(!conducts, "{block:?}")
+            }
             _ => {}
         }
         record(

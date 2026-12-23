@@ -1036,3 +1036,7 @@ BANNER013,shaped,3,3,4269:0:1,Brown Banner,35:12:1 | 35:12:1 | 35:12:1 / 35:12:1
 BANNER014,shaped,3,3,4270:0:1,Green Banner,35:13:1 | 35:13:1 | 35:13:1 / 35:13:1 | 35:13:1 | 35:13:1 / - | 280:0:1 | -,Green Wool | Green Wool | Green Wool / Green Wool | Green Wool | Green Wool / - | Stick | -
 BANNER015,shaped,3,3,4271:0:1,Red Banner,35:14:1 | 35:14:1 | 35:14:1 / 35:14:1 | 35:14:1 | 35:14:1 / - | 280:0:1 | -,Red Wool | Red Wool | Red Wool / Red Wool | Red Wool | Red Wool / - | Stick | -
 BANNER016,shaped,3,3,4272:0:1,Black Banner,35:15:1 | 35:15:1 | 35:15:1 / 35:15:1 | 35:15:1 | 35:15:1 / - | 280:0:1 | -,Black Wool | Black Wool | Black Wool / Black Wool | Black Wool | Black Wool / - | Stick | -
+POWER001,shaped,2,2,4275:0:1,Iron Trapdoor,265:0:1 | 265:0:1 / 265:0:1 | 265:0:1,Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot
+POWER002,shaped,3,3,4276:0:1,Block of Redstone,331:0:1 | 331:0:1 | 331:0:1 / 331:0:1 | 331:0:1 | 331:0:1 / 331:0:1 | 331:0:1 | 331:0:1,Redstone Dust | Redstone Dust | Redstone Dust / Redstone Dust | Redstone Dust | Redstone Dust / Redstone Dust | Redstone Dust | Redstone Dust
+POWER003,shapeless,,,331:0:9,Redstone Dust,4276:0:1,Block of Redstone
+POWER004,shaped,3,3,4277:0:1,Redstone Lamp,- | 331:0:1 | - / 331:0:1 | 89:0:1 | 331:0:1 / - | 331:0:1 | -,_ | Redstone Dust | _ / Redstone Dust | Glowstone | Redstone Dust / _ | Redstone Dust | _
