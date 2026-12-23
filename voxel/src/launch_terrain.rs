@@ -7,6 +7,7 @@ mod copper;
 mod emeralds;
 mod garden;
 mod reefs;
+pub(crate) mod spring;
 pub(crate) mod woodlands;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
@@ -446,4 +447,10 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     }
     column.compact();
     column
+}
+
+// Trials uses a regional field until the terrain sampler has a sulfur cave biome.
+// Share the boundary between the underground bands and surface spring attempts.
+pub(crate) fn sulfur_cave(seed: u64, x: i64, z: i64) -> bool {
+    field(seed ^ 0x7375_6c66, x, z, 96) > 250
 }

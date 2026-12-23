@@ -432,6 +432,7 @@ impl Generator {
                 }
                 if self == Self::Trials && !reserved {
                     aquatic::place(seed, pos, &mut col);
+                    crate::launch_terrain::spring::place(seed, pos, &mut col);
                 }
                 col
             }
