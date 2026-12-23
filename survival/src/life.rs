@@ -1258,6 +1258,7 @@ impl Life {
             a.falling = false;
             self.alchemy.live_actor(a, feet, self.rules.pvp);
             self.tick_effects(a, feet);
+            self.collect_experience(a, feet);
             self.collect_drops(a, feet);
             return;
         }

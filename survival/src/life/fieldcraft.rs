@@ -65,9 +65,7 @@ impl Life {
         match cmd {
             Command::Toss => {
                 if let Some(mut s) = held.filter(|&s| self.exact_home(s)) {
-                    if !free || s.hive_bees().is_some_and(|n| n > 0) {
-                        consume(&mut a.pack.items.belt[aim.slot]);
-                    }
+                    consume(&mut a.pack.items.belt[aim.slot]);
                     s.count = 1;
                     let [x, y, z] = aim.feet;
                     self.drop_stack([x, y + 1.25, z], s);

@@ -233,6 +233,10 @@ impl Life {
         if actor.vitals.health == 0 {
             return;
         }
+        self.collect_experience(actor, feet);
+    }
+
+    pub(crate) fn collect_experience(&mut self, actor: &mut Explorer, feet: Point) {
         self.encounter.rewards.retain(|reward| {
             if distance(feet, reward.at) < 9. {
                 actor.gear.gain(reward.xp);
@@ -380,6 +384,23 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 2, 7].map(Collected::Experience)
         );
+    }
+
+    #[test]
+    fn creative_collects_experience_once_without_encounter_damage() {
+        let (mut life, mut actor) = (Life::default(), Explorer::default());
+        let mut world = World::new(64);
+        let feet = [0., 110., 0.];
+        actor.mode = Mode::Creative;
+        life.encounter.blasts.push(feet);
+        life.encounter.drop_experience(7, feet, life.time);
+        for _ in 0..2 {
+            life.tick_actor(&mut world, &mut actor, feet, false);
+            assert_eq!(actor.gear.levels, 1);
+            assert_eq!(actor.vitals.health, 20);
+            assert!(life.encounter.rewards.is_empty());
+            assert_eq!(life.collections(&actor, feet).len(), 1);
+        }
     }
 
     fn aim(p: Point, hit: Option<(Cell, Cell)>) -> Aim {

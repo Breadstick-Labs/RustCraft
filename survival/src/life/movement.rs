@@ -46,6 +46,19 @@ impl Life {
 }
 
 impl Explorer {
+    /// The local camera and the authoritative controller use the same eligibility.
+    pub fn sprinting(&self, requested: bool, forward: f32, descend: bool) -> bool {
+        if self.mode == Mode::Creative && self.flying {
+            requested
+                && forward > 0.
+                && self.mount.is_none()
+                && !self.interaction.resting()
+                && self.station == Station::Closed
+        } else {
+            self.running(requested, forward, descend)
+        }
+    }
+
     pub fn move_player(
         &self,
         w: &mut World,
@@ -71,19 +84,24 @@ impl Explorer {
             player.settle(w, DT);
             return Effort::default();
         }
+        let sprint = self.sprinting(run, direction[1], descend);
         if self.mode == Mode::Creative && self.flying {
-            player.fly(
+            player.fly_with_sprint(
                 w,
                 direction.into(),
                 f32::from(jump) - f32::from(descend),
+                sprint,
                 DT,
             );
-            return Effort::default();
+            return Effort {
+                sprint,
+                ..Effort::default()
+            };
         }
-        let sprint = self.running(run, direction[1], descend);
         use crate::alchemy::Effect;
         let control = rustcraft_voxel::player::Motion {
             speed: self.movement_speed(sprint),
+            sprint,
             jump_speed: (8.3 + 2. * f32::from(self.gear.jump_level()))
                 * (1. - f32::from(self.gear.frost()) / 280.),
             slow_falling: self.gear.active(Effect::SlowFalling).is_some(),

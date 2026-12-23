@@ -1167,7 +1167,7 @@ test.describe('touch controls', () => {
     await frames(page, 4)
     // Aim just above the stump. Walk to the trunk without jumping.
     await hold(269, 470, 3650, 46)
-    // At 5.72 blocks/s the original 620 ms stops just outside pickup
+    // At 5.61 blocks/s the original 620 ms stops just outside pickup
     // range at full frame rate. Reach the stump even on a fast renderer.
     await hold(78, 461, 875, 12)
     await frames(page, 16)

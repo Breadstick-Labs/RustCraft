@@ -85,7 +85,7 @@ fn steady_walking_advances_every_draw_at_different_refresh_rates() {
             }
             let z = motion.position(now).unwrap().z;
             if draw > 0 {
-                assert!((last - z - 4.4 / fps as f32).abs() < 0.00001);
+                assert!((last - z - 4.317 / fps as f32).abs() < 0.00001);
             }
             last = z;
         }
@@ -199,7 +199,7 @@ fn a_late_held_step_never_adds_a_burst_or_a_slow_tail_to_a_stop() {
             let shown = motion.position(now).unwrap();
             let step = previous.z - shown.z;
             assert!(
-                (0.0..=4.4 / 120. + 0.00001).contains(&step),
+                (0.0..=4.317 / 120. + 0.00001).contains(&step),
                 "draw {draw} moved {step}"
             );
             if draw >= 6 * (3 + extra) {
@@ -241,7 +241,7 @@ fn a_burst_of_replies_after_a_stall_does_not_double_walking_speed() {
     for frame in 1..=48 {
         let now = resumed + Duration::from_secs_f64(frame as f64 / 120.);
         let shown = motion.position(now).unwrap();
-        assert!(prior.distance(shown) <= 1.05 * 4.4 / 120. + 0.00001);
+        assert!(prior.distance(shown) <= 1.05 * 4.317 / 120. + 0.00001);
         prior = shown;
     }
     assert_eq!(prior.to_array(), host.feet);
@@ -288,7 +288,7 @@ fn a_late_send_cannot_rewrite_the_last_displayed_frame() {
     let before = motion.position(drawn).unwrap();
     motion.sent(start + TICK_DURATION, walk, None, &actor, &mut world);
     let after = motion.position(drawn + Duration::from_millis(2)).unwrap();
-    assert!((before.z - after.z - 4.4 * 0.002).abs() < 0.00001);
+    assert!((before.z - after.z - 4.317 * 0.002).abs() < 0.00001);
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn reversing_during_a_long_gap_cannot_accelerate_the_return_to_the_host() {
         motion.receive(now, 5, host, 1, &actor, &mut world);
         reverse.step_player(&mut world, &mut host, &actor);
         motion.receive(now, 6, host, 0, &actor, &mut world);
-        let speed = if flying { 10.9 } else { 4.4 };
+        let speed = if flying { 10.9 } else { 4.317 };
         for draw in 1..=48 {
             let at = now + Duration::from_secs_f64(draw as f64 / 120.);
             let shown = motion.position(at).unwrap();
@@ -580,7 +580,7 @@ fn hunger_and_held_meals_use_the_same_speed_when_predicting_and_stepping() {
         );
         assert_eq!(player.feet, expected.feet);
         assert!(
-            (start - player.feet[2] - 4.4 * factor / 20.).abs() < 1e-5,
+            (start - player.feet[2] - 4.317 * factor / 20.).abs() < 1e-5,
             "{food}"
         );
     }

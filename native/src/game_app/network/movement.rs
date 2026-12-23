@@ -170,7 +170,7 @@ impl Motion {
         self.tick = tick;
         let mut end = confirmed;
         // Carry ordinary jump state over only at matching elevations. A
-        // confirmed start or end of a slime impulse must replace prediction.
+        // confirmed start or end of a sprint jump or slime impulse must replace prediction.
         if let Some(predicted) = expected
             && confirmed.launch_velocity().is_none()
             && predicted.launch_velocity().is_none()

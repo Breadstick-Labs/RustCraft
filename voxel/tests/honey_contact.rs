@@ -189,7 +189,7 @@ fn honey_slows_walking_and_jumping_through_a_lower_slab_only() {
         p.step(&mut w, glam::Vec2::Y, false, 0.05);
         let speed = (8.5 - p.feet[2]) / 0.05;
         assert!(
-            (speed - if slow { 1.76 } else { 4.4 }).abs() < 0.001,
+            (speed - if slow { 1.7268 } else { 4.317 }).abs() < 0.001,
             "{base:?} {cover:?} {speed}"
         );
         let mut peak = height;

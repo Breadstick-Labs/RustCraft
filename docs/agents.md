@@ -101,8 +101,8 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | Fields or action | Effect |
 | --- | --- |
 | `turn`, `tilt` | Degrees from −180 to 180. Positive turns right or looks up. Look down with a negative tilt. |
-| `forward`, `right` | Each is −1, 0 or 1. Negative moves backward or left. Normal speed is about 4.4 blocks per second. |
-| `jump`, `sneak`, `sprint` | Boolean keys. Jump also swims or ascends in flight. Sneak descends in flight. |
+| `forward`, `right` | Each is −1, 0 or 1. Negative moves backward or left. Normal speed is about 4.32 blocks per second. |
+| `jump`, `sneak`, `sprint` | Boolean keys. Jump also swims or ascends in flight. Sneak descends in flight. Sprint boosts forward flight without changing climb speed. |
 | `slot` | Select 1–9 before acting. Can also select a destination while the Creative palette is open. |
 | `ticks` | 1–200 for play, mine or use. Default 1 except mine. With no movement, play waits, including while a station is open. |
 | `mine`, `attack` | Hold primary while the mining bar is active for up to 200 ticks, or tap primary once. An explicit mine duration keeps holding even after a break. |

@@ -110,6 +110,7 @@ pub struct Desktop {
     previous_feet: Option<[f32; 3]>,
     preview_feet: Option<[f32; 3]>,
     stride: view::Stride,
+    fov: view::FovEffect,
 
     online: crate::online::Online,
     chat: chat::Chat,
@@ -235,6 +236,7 @@ impl Desktop {
             previous_feet: None,
             preview_feet: None,
             stride: Default::default(),
+            fov: Default::default(),
 
             online,
             chat: Default::default(),
@@ -352,6 +354,7 @@ impl eframe::App for Desktop {
             self.save();
         }
 
+        self.fov.sprinting = false;
         if self.benchmark.is_some() {
             if !self.benchmark_frame(ctx, dt) {
                 return;
@@ -360,6 +363,7 @@ impl eframe::App for Desktop {
             self.play(ctx, dt);
         }
 
+        self.fov.advance(self.explorer.flying, dt);
         let target = self.backdrop(ctx);
         let home = self.menu.is_home();
         self.update_audio(home);
