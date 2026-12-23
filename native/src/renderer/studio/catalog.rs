@@ -402,6 +402,7 @@ impl State {
     /// the caption carries direction or water state below the item name.
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a str {
         match self.block.launch_id() {
+            4380 => return "Beacon",
             4382 => return "End Gateway",
             4386 => return "Frosted Ice",
             4367 => return "Beetroots",
@@ -777,6 +778,15 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let heat = if block.is_lit_furnace() { "Lit" } else { "Cold" };
                     caption.push_str(&format!("  {side} {heat}"));
                     search.push_str(&format!(" facing {side} {heat}").to_lowercase());
+                } else if let Some(selection) = rustcraft_survival::channel::Beacon::configuration(block) {
+                    let effect = ["Unset", "Speed", "Haste", "Resistance", "Jump Boost", "Strength"]
+                        [usize::from(selection.primary)];
+                    let extra = ["", " II", " +Regen"][usize::from(selection.secondary)];
+                    caption.push_str(&format!("  {effect}{extra}"));
+                    search.push_str(&format!(" {effect}{extra}").to_lowercase());
+                    if selection.secondary == 2 {
+                        search.push_str(" regeneration");
+                    }
                 } else if let Some(charges) = block.anchor_charges() {
                     caption.push_str(&format!("  Charge {charges}/4"));
                     search.push_str(&format!(" charge {charges}"));
@@ -1351,6 +1361,34 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beacon_selections_show_their_saved_effects_and_share_one_item() {
+        let entries = items();
+        let mut captions = std::collections::HashSet::new();
+        for row in states(&entries)
+            .iter()
+            .filter(|s| s.block.launch_id() == 4380)
+        {
+            assert_eq!(row.list_name(&entries), "Beacon");
+            assert_eq!(entries[row.item.unwrap()].stack, Stack::one(4380));
+            let (_, label) = row.caption.split_once("  ").unwrap();
+            assert!(!label.contains(':'));
+            assert!(captions.insert(label.to_owned()));
+            assert!(row.matches(&label.to_lowercase(), &entries));
+            assert_eq!(
+                row.matches("regeneration", &entries),
+                label.ends_with("+Regen")
+            );
+        }
+        assert_eq!(captions.len(), 16);
+        assert!(captions.contains("Unset"));
+        for primary in ["Speed", "Haste", "Resistance", "Jump Boost", "Strength"] {
+            for secondary in ["", " II", " +Regen"] {
+                assert!(captions.contains(&format!("{primary}{secondary}")));
+            }
+        }
+    }
 
     #[test]
     fn sculk_state_links_preserve_masks_phases_and_wet_previews() {

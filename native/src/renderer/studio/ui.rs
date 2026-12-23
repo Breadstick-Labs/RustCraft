@@ -1137,7 +1137,11 @@ impl Studio {
                     rect.center_bottom() - vec2(0., 7.),
                     Align2::CENTER_BOTTOM,
                     if view == View::Model && item_index.is_none() {
-                        "Empty stage"
+                        if state == Some(Block::EndGateway) {
+                            "Placed"
+                        } else {
+                            "Empty stage"
+                        }
                     } else if view == View::Model && self.controls.grip {
                         "Grip model"
                     } else {

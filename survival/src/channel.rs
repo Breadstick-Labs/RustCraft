@@ -17,6 +17,23 @@ pub fn payment(s: Stack) -> bool {
 }
 
 impl Beacon {
+    /// Decode the saved selection without reading the pyramid or sky.
+    /// A placed beacon can retain its effects while the beam is inactive.
+    pub fn configuration(block: Block) -> Option<Self> {
+        if block.launch_id() != 4380 {
+            return None;
+        }
+        if block == Block::Beacon {
+            return Some(Self::default());
+        }
+        let code = (block.state_id() - Block::BeaconSpeed.state_id()) as u8;
+        Some(Self {
+            tier: 0,
+            primary: code % 5 + 1,
+            secondary: code / 5,
+        })
+    }
+
     pub fn permits(self, primary: u8, secondary: u8) -> bool {
         let required = match primary {
             1 | 2 => 1,
@@ -52,15 +69,9 @@ fn pyramid(world: &World, [x, y, z]: [i32; 3]) -> u8 {
 }
 
 fn scan(world: &World, at @ [x, y, z]: [i32; 3], mut glass: impl FnMut(i32, Block)) -> Beacon {
-    let Some(block) = world.loaded_block(at).filter(|b| b.launch_id() == 4380) else {
+    let Some(mut info) = world.loaded_block(at).and_then(Beacon::configuration) else {
         return Beacon::default();
     };
-    let mut info = Beacon::default();
-    if block != Block::Beacon {
-        let code = (block.state_id() - Block::BeaconSpeed.state_id()) as u8;
-        info.primary = code % 5 + 1;
-        info.secondary = code / 5;
-    }
     info.tier = pyramid(world, at);
     if info.tier > 0 {
         for h in y + 1..world.max_y() {
