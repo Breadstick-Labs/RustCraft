@@ -101,6 +101,19 @@ async fn both_clients_see_stationary_boarding_slow_riding_and_a_faster_push() ->
         assert_eq!(idle.player.feet, [rest[0], rest[1] + 0.45, rest[2]]);
     }
     assert_eq!(cart(&walker.exchange(Input::default()).await?, false), rest);
+    for command in [Command::Use, Command::RepeatUse] {
+        let stale = rider
+            .exchange(Input {
+                yaw: std::f32::consts::FRAC_PI_2,
+                edit: Some(rustcraft_net::Edit::Place([100, 120, 100])),
+                command: Some(command),
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(stale.explorer.station, Station::Closed);
+        assert_eq!(stale.explorer.mount, start.explorer.mount);
+        assert_eq!(stale.player.feet, start.player.feet);
+    }
     // A legacy client can send descend and Use in the same packet.
     // Give priority to the interaction and keep the seat through Close.
     let opened = rider

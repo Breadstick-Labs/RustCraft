@@ -657,3 +657,21 @@ fn levitation_expires_in_queued_and_replayed_inputs_without_aging_the_frame() {
     assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
     assert_eq!(actor.gear.effects[0].ticks, 1);
 }
+
+#[test]
+fn cart_exit_uses_the_platform_immediately_even_one_cell_away() {
+    let (mut world, mut player, _) = runway();
+    let mut actor = Explorer::default();
+    actor.mount = Some(rustcraft_survival::life::Ride::Craft(7));
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.receive(start, 1, player, 0, &actor, &mut world);
+    actor.mount = None;
+    player.feet[0] += 1.;
+    world.set(9, 120, 12, Block::Stone);
+    let now = start + TICK_DURATION;
+    motion.receive(now, 2, player, 0, &actor, &mut world);
+    for when in [now, now + TICK_DURATION / 2] {
+        assert_eq!(motion.position(when), Some(Vec3::from(player.feet)));
+    }
+}

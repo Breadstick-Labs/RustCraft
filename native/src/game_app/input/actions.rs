@@ -37,7 +37,19 @@ impl PlayInput {
         prefs: &Preferences,
     ) -> Actions {
         if lost_focus(input) {
+            // The touch Chat button focuses the text field during the tap
+            // for mobile keyboards. Keep just that explicit activation when
+            // the canvas loses focus. Window blur cancels taps in touch.js.
+            #[cfg(target_arch = "wasm32")]
+            let open_chat = self.touch.contains(&(Binding::Chat, true));
             self.suspend_actions(input);
+            #[cfg(target_arch = "wasm32")]
+            if open_chat {
+                return Actions {
+                    edges: vec![(Binding::Chat, true), (Binding::Chat, false)],
+                    ..Default::default()
+                };
+            }
             return Actions::default();
         }
         let mut frame = Actions {

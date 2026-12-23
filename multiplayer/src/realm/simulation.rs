@@ -234,7 +234,18 @@ impl<S> Simulation<S> {
                     hit,
                     can_place,
                 };
-                let cmd = p.input.command.take().or(place.then_some(Command::Use));
+                // In transit the host ray can cross onto a different block
+                // before the click arrives. A rejected placement hint must
+                // not turn into a Use on the newly targeted block.
+                let stale = matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
+                    && matches!(edit, Some(Edit::Place(_)))
+                    && !place;
+                let cmd = p
+                    .input
+                    .command
+                    .take()
+                    .filter(|c| !stale || !matches!(c, Command::Use | Command::RepeatUse))
+                    .or(place.then_some(Command::Use));
                 let before_blasts = layer.life.blasts().len();
                 let outcome = if p.logic_access {
                     layer
