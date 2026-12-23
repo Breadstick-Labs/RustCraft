@@ -79,6 +79,8 @@ pub struct Column {
     // A single optional pointer per column. Sources are rebuilt by the
     // saved generator, while item stacks live in the simulation save.
     chests: Option<Arc<Vec<(u32, ChestSource)>>>,
+    // Generated tower mounts only. A player replacement is always an edit.
+    outpost_banners: Option<Arc<Vec<u32>>>,
     nests: Option<Arc<honey::Nests>>,
     pollen: Option<Arc<Vec<u32>>>,
     // Track only cage cells. Installing terrain must not scan all 32,768 blocks.
@@ -136,6 +138,7 @@ impl Column {
             plants: [0; SECTIONS],
             sources: Default::default(),
             chests: None,
+            outpost_banners: None,
             nests: None,
             pollen: None,
             cages: None,
@@ -178,6 +181,11 @@ impl Column {
                     .iter()
                     .filter_map(|&(i, c)| Some((translate(i)?, c)))
                     .collect(),
+            ));
+        }
+        if let Some(banners) = &self.outpost_banners {
+            dest.outpost_banners = Some(Arc::new(
+                banners.iter().copied().filter_map(translate).collect(),
             ));
         }
         if let Some(nests) = &self.nests {
@@ -388,6 +396,19 @@ impl Column {
     /// Positions of potential geysers, including generated and dormant springs.
     pub fn potent_sulfur(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
         self.indexed_positions(pos, &self.springs)
+    }
+
+    pub(crate) fn mark_outpost_banner(&mut self, x: usize, y: i32, z: usize) {
+        let key = (((y - self.min_y) as usize * WIDTH + z) * WIDTH + x) as u32;
+        let cells = Arc::make_mut(self.outpost_banners.get_or_insert_with(Arc::default));
+        // The weathered overlay can repeat an intact mount.
+        if !cells.contains(&key) {
+            cells.push(key);
+        }
+    }
+
+    pub fn outpost_banners(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.indexed_positions(pos, &self.outpost_banners)
     }
 
     pub fn creaking_hearts(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {

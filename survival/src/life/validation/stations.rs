@@ -442,3 +442,217 @@ fn loom_enforces_exact_inputs_and_destinations_before_consumption() {
     assert_eq!(a.pack.items.belt[2], Some(Stack { count: 2, ..once }));
     assert_eq!(a.pack.grid.slots, [None; 9]);
 }
+
+#[test]
+fn ominous_layers_name_and_copy_limits_survive_each_wash() {
+    let layers = [
+        (29, 9),
+        (1, 8),
+        (5, 7),
+        (30, 8),
+        (6, 15),
+        (18, 8),
+        (28, 8),
+        (30, 15),
+    ];
+    let mut flag = Stack::ominous_banner();
+    let plain = Stack::one(4257);
+    assert_eq!(flag.id, plain.id);
+    assert_eq!(flag.meta, 7_250_917_969_934_442_969);
+    assert_eq!(flag.fuel_ticks(), 300);
+    assert_eq!(
+        ItemSet::Current.palette(1490),
+        Some(Stack { count: 16, ..plain })
+    );
+    assert!(ItemSet::Current.allows(Stack { count: 16, ..flag }));
+    for bad in [
+        Stack { count: 17, ..flag },
+        Stack { id: 4258, ..flag },
+        Stack {
+            meta: flag.meta ^ 1,
+            ..flag
+        },
+        Stack {
+            meta: flag.meta | (1 << 60),
+            ..flag
+        },
+    ] {
+        assert!(!ItemSet::Current.allows(bad));
+        assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
+    }
+    let mut inventory = Inventory::default();
+    for item in [plain, flag, flag] {
+        assert_eq!(inventory.insert(item), None);
+    }
+    assert_eq!(inventory.belt[0], Some(plain));
+    assert_eq!(inventory.belt[1], Some(Stack { count: 2, ..flag }));
+    for n in (0..=8).rev() {
+        assert!(flag.is_ominous_banner());
+        assert_eq!(flag == Stack::ominous_banner(), n == 8);
+        if n <= 6 {
+            // The original save format has only the six loom slots.
+            let old = Stack {
+                meta: flag.meta & ((1 << 60) - 1),
+                ..plain
+            };
+            assert_eq!(reload(&old), old);
+            assert_eq!(old.banner_layers().collect::<Vec<_>>(), layers[..n]);
+            assert!(!old.is_ominous_banner());
+            assert_ne!(old, flag);
+        }
+        assert!(ItemSet::Current.allows(flag));
+        assert!(!ItemSet::Chest.allows(flag));
+        assert_eq!(crate::labels::name(Some(flag)), "Ominous Banner");
+        assert_eq!(reload(&flag), flag);
+        assert_eq!(flag.banner_layers().collect::<Vec<_>>(), layers[..n]);
+        let dyed = preview([flag, Stack::one(351)], 2);
+        assert_eq!(dyed.is_some(), n < 6);
+        if let Some(dyed) = dyed {
+            assert_eq!(dyed.wash_banner(), Some(flag));
+        }
+        for slot in [0, 1] {
+            let mut grid = CraftGrid::default();
+            let original = Stack { count: 2, ..flag };
+            grid.slots[slot] = Some(original);
+            for wrong in [Stack::one(4258), flag] {
+                grid.slots[1 - slot] = Some(wrong);
+                assert_eq!(grid.result(false), None);
+            }
+            let copy = (1..=6).contains(&n);
+            grid.slots[1 - slot] = Some(Stack { count: 3, ..plain });
+            assert_eq!(
+                grid.collect(false, &mut Inventory::default()),
+                copy.then_some(flag)
+            );
+            assert_eq!(grid.slots[slot], Some(original));
+            assert_eq!(
+                grid.slots[1 - slot],
+                Some(Stack {
+                    count: if copy { 2 } else { 3 },
+                    ..plain
+                })
+            );
+            if copy {
+                assert_eq!(crate::crafting::container_item(original), Some(flag));
+            }
+        }
+        if n > 0 {
+            flag = flag.wash_banner().unwrap();
+        }
+    }
+    assert_ne!(flag, plain);
+    assert!(flag.wash_banner().is_none());
+}
+
+#[test]
+fn ominous_cauldron_splits_one_item_per_water_level() {
+    let mut w = World::new(32);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    let flag = Stack::ominous_banner();
+    a.pack.items.belt[0] = Some(Stack { count: 2, ..flag });
+    w.set(0, 116, -2, CauldronFull);
+    act(&mut l, &mut w, &mut a, Command::Use);
+    let washed = flag.wash_banner().unwrap();
+    assert_eq!(a.pack.items.belt[0], Some(flag));
+    assert_eq!(a.pack.items.belt[1], Some(washed));
+    assert_eq!(at(&mut w, SITE), Block::cauldron(2));
+    a.pack.items.belt.swap(0, 1);
+    act(&mut l, &mut w, &mut a, Command::Use);
+    assert_eq!(a.pack.items.belt[0], washed.wash_banner());
+    assert_eq!(at(&mut w, SITE), Block::cauldron(1));
+}
+
+#[test]
+fn ominous_mounts_keep_one_design_through_restart_pick_and_removal() {
+    let flag = Stack::ominous_banner();
+    for i in 0u8..20 {
+        let mut w = World::new(32);
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(flag);
+        let offset = if i < 16 {
+            [0, -1, 0]
+        } else {
+            [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][usize::from(i - 16)]
+        };
+        let [x, y, z] = std::array::from_fn(|j| SITE[j] + offset[j]);
+        w.set(x, y, z, Stone);
+        let angle = f32::from(i) * std::f32::consts::TAU / 16.;
+        let aim = Aim {
+            hit: Some(([x, y, z], SITE)),
+            direction: [angle.sin(), -0.3, -angle.cos()],
+            ..LOOK
+        };
+        assert_eq!(
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use))
+                .changed,
+            Some(SITE)
+        );
+        assert!(a.pack.items.belt[0].is_none());
+        let mut bytes = vec![];
+        w.snapshot().write_to(&mut bytes).unwrap();
+        w = World::from_bytes(&bytes).unwrap();
+        l = reload(&l);
+        l.check_storage(&w);
+        let pose = at(&mut w, SITE).banner().unwrap();
+        assert_eq!(pose.color, 0);
+        assert_eq!(pose.wall, i >= 16);
+        assert_eq!(pose.rotation, if i < 16 { i } else { (i - 16) * 4 });
+        a.mode = Mode::Creative;
+        act(&mut l, &mut w, &mut a, Command::PickBlock);
+        assert_eq!(a.pack.items.belt[0].take(), Some(flag));
+        a.mode = Mode::Survival;
+        if i % 2 == 0 {
+            for _ in 0..30 {
+                l.act(&mut w, &mut a, LOOK, true, None);
+            }
+        } else {
+            assert!(l.environment.set(&mut w, 5, [x, y, z], Air));
+            for t in 6..=7 {
+                l.environment.tick(&mut w, t, &[aim.feet]);
+            }
+            l.release_detached(&mut w);
+        }
+        assert_eq!(at(&mut w, SITE), Air);
+        assert!(l.furnishings.banners.is_empty());
+        assert_eq!(drops(&l), [flag.id]);
+        assert!(matches!(l.entities[0].body,Body::Drop(s) if s==flag));
+    }
+}
+
+#[test]
+fn ominous_creative_choice_is_current_only_and_preserves_plain_white() {
+    let slot = 1639;
+    let full = Stack {
+        count: 16,
+        ..Stack::ominous_banner()
+    };
+    assert_eq!(creative::key(slot), Some("ominous_banner"));
+    assert_eq!(
+        creative::search("ominous banner").collect::<Vec<_>>(),
+        [(slot as u16, full, "Ominous Banner".into())]
+    );
+    for (items, mode) in [
+        (ItemSet::Current, Mode::Creative),
+        (ItemSet::Current, Mode::Survival),
+        (ItemSet::Chest, Mode::Creative),
+    ] {
+        let mut a = Explorer::default();
+        let mut w = World::new(32);
+        let mut l = Life::default();
+        a.item_set = items;
+        a.mode = mode;
+        for cmd in [
+            Command::Inventory,
+            Command::CreativeSlot(slot as u16),
+            Command::Close,
+        ] {
+            act(&mut l, &mut w, &mut a, cmd);
+        }
+        assert_eq!(
+            a.pack.items.belt[0],
+            (mode == Mode::Creative && items == ItemSet::Current).then_some(full)
+        );
+    }
+}

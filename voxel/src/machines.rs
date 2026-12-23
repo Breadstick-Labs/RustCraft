@@ -243,6 +243,7 @@ pub enum Effect {
     },
     Unmounted {
         at: Cell,
+        outpost: bool,
         block: Block,
     },
     PistonDisplaced {

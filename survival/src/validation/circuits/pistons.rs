@@ -452,7 +452,14 @@ fn moving_a_banner_anchor_drops_the_original_pose_exactly_once() {
         circuits.tick(&mut world, 0);
         assert_eq!(read(&mut world, cell(1)), Block::Stone);
         assert_eq!(read(&mut world, at), Block::Air);
-        assert_eq!(circuits.take_effects(), [Effect::Unmounted { at, block }]);
+        assert_eq!(
+            circuits.take_effects(),
+            [Effect::Unmounted {
+                at,
+                block,
+                outpost: false
+            }]
+        );
         assert!(circuits.interact(&mut world, cell(-2), 1));
         circuits.tick(&mut world, 1);
         assert_eq!(read(&mut world, cell(0)), Block::Stone);

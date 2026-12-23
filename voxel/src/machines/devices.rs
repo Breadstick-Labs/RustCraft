@@ -328,6 +328,7 @@ impl Machines {
                 }
                 let face = block.support().or_else(|| self.control_face(at, block));
                 if face.is_some_and(|face| offset(at, face, 1) == from) {
+                    let outpost = block.launch_id() == 4257 && w.is_outpost_banner(at);
                     self.release_pair(w, at, block);
                     self.write(
                         w,
@@ -339,7 +340,7 @@ impl Machines {
                         },
                     );
                     self.edit(w, at, [0.; 3], [0, -1, 0]);
-                    self.effects.push(Effect::Unmounted { at, block });
+                    self.effects.push(Effect::Unmounted { at, block, outpost });
                 }
             }
             if beside_sign {
@@ -472,7 +473,11 @@ impl Machines {
                     } else if block.launch_id() == 171 && d == [0, 1, 0] {
                         // A downward pull releases the carpet as an item.
                         self.write(w, from, Block::Air);
-                        self.effects.push(Effect::Unmounted { at: from, block });
+                        self.effects.push(Effect::Unmounted {
+                            at: from,
+                            block,
+                            outpost: false,
+                        });
                     } else if push(w, Stroke::pull(head, d)) {
                         self.shift(w, from, head, time);
                     }

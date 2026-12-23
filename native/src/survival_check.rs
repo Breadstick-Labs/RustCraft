@@ -349,20 +349,22 @@ mod tests {
             route.act(Some(Command::CreativeSlot(index as u16)), false);
             route.act(Some(Command::Close), false);
             route.place(id, [x, support, 0], [x, 110, 0]).unwrap();
-            samples.push((x, id, meta));
+            let stack = creative::stack(index).unwrap();
+            samples.push((x, id, stack.meta));
         }
         route.world.save(&path).unwrap();
         route.world = World::load(&path).unwrap();
         for &(x, id, meta) in &samples {
             let b = route.get([x, 110, 0]);
-            assert_eq!((b.launch_id(), u16::from(b.variant())), (id, meta));
+            let variant = if b.is_banner() { 0 } else { meta };
+            assert_eq!((b.launch_id(), u64::from(b.variant())), (id, variant));
             route.waypoint([x, 110, 1]);
             route.hit = Some(([x, 110, 0], [x, 110, 1]));
             route.act(Some(Command::PickBlock), false);
             let picked = route.actor.pack.items.belt[route.selected].unwrap();
             assert_eq!(
                 (picked.id, picked.meta),
-                (if id == 43 { 44 } else { id }, u64::from(meta))
+                (if id == 43 { 44 } else { id }, meta)
             );
         }
         let &(x, _, _) = samples

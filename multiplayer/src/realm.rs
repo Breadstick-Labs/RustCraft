@@ -327,7 +327,9 @@ impl<S> Simulation<S> {
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
         let remaining = actor.pack.items.insert_for(actor.item_set, item);
         let given = item.count - remaining.map_or(0, |s| s.count);
-        let key = if item.id == 383 {
+        let key = if item.is_ominous_banner() {
+            "4257:ominous".to_owned()
+        } else if item.id == 383 {
             format!("383:{}", item.meta)
         } else {
             item.id.to_string()
@@ -700,7 +702,10 @@ impl<S> Simulation<S> {
             weather: layer.life.environment.weather,
             lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),
-            furnishings: layer.life.furnishings.view_for(p.player.feet, &explorer),
+            furnishings: layer
+                .life
+                .furnishings
+                .view_in(&layer.world, p.player.feet, &explorer),
             encounter: layer.life.encounter.view(p.player.feet),
             entities,
             explorer,

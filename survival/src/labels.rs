@@ -65,6 +65,9 @@ fn elixir(s: Stack) -> String {
 }
 
 pub(crate) fn variant_name(s: Stack) -> String {
+    if s.is_ominous_banner() {
+        return "Ominous Banner".into();
+    }
     if matches!(
         s.id,
         373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED

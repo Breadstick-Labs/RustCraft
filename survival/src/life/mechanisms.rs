@@ -357,13 +357,15 @@ impl Life {
                 Effect::Automate { at } => self.automate(w, at),
                 Effect::SignSupportMoved { at } => self.release_signs(w, at, true),
                 Effect::RecheckCoral(at) => self.environment.recheck_coral(self.time, at),
-                Effect::Unmounted { at, block } => {
+                Effect::Unmounted { at, block, outpost } => {
                     self.release_signs(w, at, true);
                     // The machine has already removed the old node. Editing
                     // here again could erase a later part of the same stroke.
                     self.environment.piston_displaced(w, self.time, at, block);
                     self.torches.remove(&at);
-                    let drop = if block.amethyst_facing().is_some() {
+                    let drop = if outpost {
+                        Some(Stack::ominous_banner())
+                    } else if block.amethyst_facing().is_some() {
                         crate::mining::harvest_state(block, 0, false, true).and_then(|h| h.drop)
                     } else {
                         crate::placement::detached(block)
@@ -705,7 +707,15 @@ impl Life {
                 self.release_silverfish(p);
             }
             self.split_chest(w, p, block);
-            if block.is_campfire() {
+            if block.is_banner() {
+                let initial = if blast.outpost_banners.contains(&p) {
+                    Stack::ominous_banner()
+                } else {
+                    Stack::one(block.launch_id())
+                };
+                let stack = self.furnishings.unmount(p, initial);
+                self.drop_stack(center(p), stack);
+            } else if block.is_campfire() {
                 self.release_campfire(p);
             } else if block.launch_id() == 4328 {
                 self.drop_stack(

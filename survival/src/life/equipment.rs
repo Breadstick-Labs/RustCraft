@@ -68,6 +68,9 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
         373 if hand.meta == 0 => ("Cauldron full", None),
         374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
         374 => ("Cauldron empty", None),
+        4257..=4272 if level > 0 && hand.wash_banner().is_some() => {
+            ("wash banner", Some((level - 1, hand.id)))
+        }
         4338..=4353 if level > 0 => ("wash shulker box", Some((level - 1, 4337))),
         512 if hand.valid() && hand.meta != 0 && level > 0 => {
             ("wash horse armor", Some((level - 1, 512)))
@@ -636,7 +639,8 @@ impl Life {
                         a.take_powder(slot);
                         return true;
                     }
-                    if !matches!(hand.id, 327 | 652) && item != 327 {
+                    let washed = hand.wash_banner();
+                    if washed.is_none() && !matches!(hand.id, 327 | 652) && item != 327 {
                         a.interaction.tell(
                             if matches!(item, 326 | 373) {
                                 Feedback::DrewWater
@@ -646,8 +650,8 @@ impl Life {
                             self.time,
                         );
                     }
-                    if a.mode != crate::progress::Mode::Creative {
-                        let result = Stack::one(item);
+                    if washed.is_some() || a.mode != crate::progress::Mode::Creative {
+                        let result = washed.unwrap_or_else(|| Stack::one(item));
                         if hand.count == 1 {
                             a.pack.items.belt[slot] = Some(result);
                         } else {

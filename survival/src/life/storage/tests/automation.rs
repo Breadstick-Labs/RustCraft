@@ -400,3 +400,33 @@ fn empty_or_failed_recipe_pulses_click_once_and_do_not_consume() {
         assert!(l.entities.is_empty());
     }
 }
+
+#[test]
+fn ominous_crafter_only_copies_after_two_washes_and_returns_the_template() {
+    let mut banner = Stack::ominous_banner();
+    for washes in 0..=2 {
+        let (mut l, mut w) = (Life::default(), World::new(91));
+        place(&mut l, &mut w, P, Block::Crafter);
+        place(&mut l, &mut w, Q, Block::Chest);
+        let mut inputs = grid([4257, 4257, 0, 0, 0, 0, 0, 0, 0]);
+        inputs[0] = Some(banner);
+        l.automation.get_mut(&P).unwrap().slots = inputs;
+        place(&mut l, &mut w, POWER, Block::RedstoneBlock);
+        step(&mut l, &mut w, 1);
+        reload(&mut l, &mut w);
+        step(&mut l, &mut w, 4);
+        reload(&mut l, &mut w);
+        assert!(drops(&l, 4257).is_empty());
+        if washes < 2 {
+            assert_eq!(l.automation[&P].slots, inputs);
+            assert!(l.chest(Q).is_none_or(|c| c.iter().all(Option::is_none)));
+        } else {
+            assert_eq!(l.automation[&P].slots, [None; 9]);
+            assert_eq!(
+                &l.chest(Q).unwrap()[..2],
+                &[Some(Stack { count: 2, ..banner }), None]
+            );
+        }
+        banner = banner.wash_banner().unwrap();
+    }
+}

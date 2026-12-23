@@ -100,7 +100,7 @@ impl Life {
                             ..stack
                         })
                     } else {
-                        crate::placement::pick(block).map(|s| self.furnishings.patterned(p, s))
+                        crate::placement::pick(block).map(|s| self.furnishings.mounted(w, p, s))
                     };
                     if let Some(stack) = picked
                         && a.item_set.allows(stack)

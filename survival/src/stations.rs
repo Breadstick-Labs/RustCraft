@@ -55,15 +55,74 @@ fn known(pattern: u8) -> bool {
     pattern > 0 && usize::from(pattern) <= PATTERNS.len()
 }
 
+// The six loom slots retain their original ten-bit packing. The high nibble
+// carries the white banner's item name and a count of extra, fixed layers.
+// Only the complete outpost prefix can have a seventh or eighth layer.
+const NAMED: u64 = 4 << 60;
+const EXTRA: u64 = 1 << 60;
+const LOOM_MASK: u64 = EXTRA - 1;
+const OUTPOST: [(u8, u8); 8] = [
+    (29, 9),  // cyan lozenge
+    (1, 8),   // light gray base
+    (5, 7),   // gray pale
+    (30, 8),  // light gray bordure
+    (6, 15),  // black fess
+    (18, 8),  // light gray per fess
+    (28, 8),  // light gray roundel
+    (30, 15), // black bordure
+];
+const PREFIX: u64 = {
+    let mut bits = 0;
+    let mut i = 0;
+    while i < 6 {
+        let (pattern, color) = OUTPOST[i];
+        bits |= ((pattern as u64) << 4 | color as u64) << (10 * i);
+        i += 1;
+    }
+    bits
+};
+
 impl Stack {
+    pub const fn ominous_banner() -> Self {
+        Self {
+            meta: NAMED | (2 * EXTRA) | PREFIX,
+            ..Self::one(4257)
+        }
+    }
+
+    /// The item name survives even after washing off the last layer.
+    pub fn is_ominous_banner(self) -> bool {
+        self.id == 4257 && self.meta & NAMED != 0 && self.valid_layers()
+    }
+
+    /// Wash one banner, retaining its name and all but the outermost pattern.
+    pub fn wash_banner(self) -> Option<Self> {
+        if !self.is_banner() || !self.valid() {
+            return None;
+        }
+        let meta = match self.banner_layers().count() {
+            0 => return None,
+            n @ 1..=6 => self.meta & !(1023 << ((n - 1) * 10)),
+            _ => self.meta - EXTRA,
+        };
+        Some(Self {
+            count: 1,
+            meta,
+            ..self
+        })
+    }
+
     pub(crate) fn is_banner(self) -> bool {
         matches!(self.id, 4257..=4272)
     }
 
-    // Six ten-bit layers. Zero marks the first unused field, so a gap,
-    // an unknown pattern, or any high bits must reject the entire stack.
     pub(crate) fn valid_layers(self) -> bool {
-        let mut bits = self.meta;
+        let mut bits = self.meta & LOOM_MASK;
+        match (self.id, self.meta >> 60) {
+            (_, 0) | (4257, 4) => {}
+            (4257, 5 | 6) => return bits == PREFIX,
+            _ => return false,
+        }
         for _ in 0..6 {
             if bits == 0 {
                 return true;
@@ -78,11 +137,13 @@ impl Stack {
 
     /// Bottom first. Each pair is a pattern number and a color in wool order.
     pub fn banner_layers(self) -> impl Iterator<Item = (u8, u8)> {
-        let mut bits = if self.is_banner() && self.valid_layers() {
+        let meta = if self.is_banner() && self.valid_layers() {
             self.meta
         } else {
             0
         };
+        let mut bits = meta & LOOM_MASK;
+        let tail = (meta >> 60).saturating_sub(4) as usize;
         std::iter::from_fn(move || {
             if bits == 0 {
                 return None;
@@ -91,6 +152,7 @@ impl Stack {
             bits >>= 10;
             Some(layer)
         })
+        .chain(OUTPOST[6..6 + tail].iter().copied())
     }
 }
 
@@ -105,7 +167,7 @@ pub fn preview([banner, dye]: [Stack; 2], pattern: u8) -> Option<Stack> {
         return None;
     }
     let layers = banner.banner_layers().count();
-    if layers == 6 {
+    if layers >= 6 {
         return None;
     }
     let layer = (u64::from(pattern) << 4) | (15 - dye.meta);

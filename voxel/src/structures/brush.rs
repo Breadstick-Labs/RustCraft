@@ -124,6 +124,12 @@ impl Brush<'_> {
                         );
                     } else {
                         self.col.set_signed(x, y, z, block);
+                        if block.launch_id() == 4257
+                            && self.site.kind == Kind::PillagerOutpost
+                            && self.site.generator == crate::Generator::CopperVeins
+                        {
+                            self.col.mark_outpost_banner(x, y, z);
+                        }
                     }
                 }
             },

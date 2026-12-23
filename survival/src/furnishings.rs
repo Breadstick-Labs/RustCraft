@@ -172,7 +172,15 @@ impl Furnishings {
         Some(())
     }
 
-    pub(crate) fn patterned(&self, p: Cell, plain: crate::Stack) -> crate::Stack {
+    pub(crate) fn mounted(&self, w: &World, p: Cell, plain: crate::Stack) -> crate::Stack {
+        if plain.id == 4257 && w.is_outpost_banner(p) {
+            crate::Stack::ominous_banner()
+        } else {
+            self.patterned(p, plain)
+        }
+    }
+
+    fn patterned(&self, p: Cell, plain: crate::Stack) -> crate::Stack {
         if plain.is_banner()
             && let Some(&stack) = self.banners.get(&p)
             && stack.id == plain.id
@@ -216,6 +224,37 @@ impl Furnishings {
         };
         self.visible(feet, editing)
     }
+    /// Merge nearby natural designs into the view, never into saved furniture.
+    /// Inspect only loaded columns intersecting the same radius as player mounts.
+    pub fn view_in(&self, w: &World, feet: Point, actor: &crate::life::Explorer) -> Self {
+        use rustcraft_voxel::{ChunkPos, Generator};
+        let mut view = self.view_for(feet, actor);
+        if w.generator() != Generator::CopperVeins || actor.item_set != crate::ItemSet::Current {
+            return view;
+        }
+        let [x, y, z] = feet.map(|v| v.floor() as i32);
+        let base = ChunkPos::at(x, z);
+        for cx in base.x - 2..=base.x + 2 {
+            for cz in base.z - 2..=base.z + 2 {
+                let pos = ChunkPos { x: cx, z: cz };
+                let Some(col) = w.loaded(pos) else { continue };
+                for p in col.outpost_banners(pos) {
+                    if p[0].abs_diff(x) <= 32
+                        && p[1].abs_diff(y) <= 32
+                        && p[2].abs_diff(z) <= 32
+                        && w.is_outpost_banner(p)
+                    {
+                        view.banners.insert(p, crate::Stack::ominous_banner());
+                    }
+                }
+            }
+        }
+        if view.banners.len() > NEARBY_LIMIT {
+            view.banners = nearby(&view.banners, feet, None);
+        }
+        view
+    }
+
     fn visible(&self, feet: Point, editing: Option<Cell>) -> Self {
         let signs = self.signs.view(feet, editing);
         let attachments = signs

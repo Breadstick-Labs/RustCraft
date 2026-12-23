@@ -105,6 +105,11 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
         .find(|(_, b)| *b == Block::WhiteBanner)
         .unwrap()
         .0;
+    let ominous = cells
+        .iter()
+        .find(|(_, b)| *b == Block::WhiteWallBannerW)
+        .unwrap()
+        .0;
     let mount = cells.iter().find(|(_, b)| *b == Block::OakShelf).unwrap().0;
     let display = rustcraft_survival::furnishings::Shelf {
         id: 4354,
@@ -141,6 +146,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
                 .furnishings;
             if protocol == CHEST_PROTOCOL {
                 decor.banners.insert(banner, design);
+                decor.banners.insert(ominous, Stack::ominous_banner());
                 decor.shelves.insert(mount, display);
             } else {
                 assert_eq!(decor.banners.get(&banner), Some(&design));
@@ -178,6 +184,14 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
         assert_eq!(current.explorer.item_set, ItemSet::Current);
         let latest = matches!(protocol, BLOCK_PROTOCOL | crate::VEIN_PROTOCOL);
         assert_eq!(current.furnishings.banners.get(&banner), Some(&design));
+        assert_eq!(
+            current.furnishings.banners.get(&ominous),
+            Some(&Stack::ominous_banner())
+        );
+        assert_eq!(
+            browser.furnishings.banners.get(&ominous).copied(),
+            latest.then_some(Stack::ominous_banner())
+        );
         assert_eq!(current.furnishings.shelves.get(&mount), Some(&display));
         assert_eq!(
             browser.furnishings.shelves.get(&mount),
@@ -713,4 +727,45 @@ async fn covered_barrel_is_shared_until_broken_and_read_only_for_older_clients()
     );
     drop((native, guest, old));
     host.shutdown().await
+}
+
+#[tokio::test]
+async fn ominous_creative_selection_requires_current_browser_and_survives_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut import = Some(World::with_generator(32, Generator::EmeraldHighlands));
+    let flag = Stack {
+        count: 16,
+        ..Stack::ominous_banner()
+    };
+    let mut saved = None;
+    for protocol in [crate::HEIGHT_PROTOCOL, BLOCK_PROTOCOL, crate::VEIN_PROTOCOL] {
+        let host = start(dir.path(), import.take(), Mode::Creative).await?;
+        let (mut web, welcome) = join(&host, protocol).await?;
+        assert!(matches!(welcome, Welcome::Ready(_)));
+        for cmd in [
+            Command::Inventory,
+            Command::CreativeSlot(1639),
+            Command::Close,
+        ] {
+            let frame = browser::exchange_version(
+                &mut web,
+                Request {
+                    input: command(cmd),
+                    chat: None,
+                },
+                protocol,
+            )
+            .await?;
+            if matches!(cmd, Command::CreativeSlot(_)) && protocol != crate::HEIGHT_PROTOCOL {
+                saved = Some(flag);
+            }
+            assert_eq!(
+                frame.explorer.pack.items.belt[0], saved,
+                "{protocol} {cmd:?}"
+            );
+        }
+        drop(web);
+        host.shutdown().await?;
+    }
+    Ok(())
 }

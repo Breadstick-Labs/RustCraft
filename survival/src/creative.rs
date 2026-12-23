@@ -6,11 +6,18 @@ pub fn stack(index: usize) -> Option<crate::Stack> {
     if rustcraft_voxel::Block::is_legacy_item(id) || rustcraft_voxel::Block::is_operator_item(id) {
         return None;
     }
-    Some(crate::Stack {
-        id,
-        meta: u64::from(meta),
-        count: crate::item(id)?.limit,
-    })
+    // A menu variant is only sixteen bits. Expand this reserved token
+    // before validation, inventory insertion or transmission as a Stack.
+    let mut stack = if (id, meta) == (4257, 1) {
+        crate::Stack::ominous_banner()
+    } else {
+        crate::Stack {
+            meta: meta.into(),
+            ..crate::Stack::one(id)
+        }
+    };
+    stack.count = crate::item(id)?.limit;
+    Some(stack)
 }
 
 /// Match the display name, key or numeric ID, keeping the original palette index.
@@ -45,10 +52,15 @@ mod tests {
         for row in include_str!("../variants.csv").lines().skip(1) {
             let [slot, id, meta, symbol, label]: [&str; 5] =
                 row.split(',').collect::<Vec<_>>().try_into().unwrap();
-            let one = Stack {
-                id: id.parse().unwrap(),
-                meta: meta.parse().unwrap(),
-                count: 1,
+            let one = if symbol == "ominous_banner" {
+                assert_eq!((id, meta), ("4257", "1"));
+                Stack::ominous_banner()
+            } else {
+                Stack {
+                    id: id.parse().unwrap(),
+                    meta: meta.parse().unwrap(),
+                    count: 1,
+                }
             };
             assert!(one.valid(), "{symbol}");
             if slot.is_empty() {

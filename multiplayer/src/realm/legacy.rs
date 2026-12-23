@@ -889,6 +889,7 @@ impl Frame {
             }
             self.explorer.books = Default::default();
             self.furnishings.shelves.clear();
+            self.furnishings.banners.clear();
             for peer in &mut self.peers {
                 if matches!(peer.armor[0], 4320..=4326) {
                     peer.armor[0] = 0;

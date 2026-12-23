@@ -298,6 +298,9 @@ impl Operators {
 
 fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
     use rustcraft_survival::{Stack, eggs, item};
+    if matches!(token, "4257:ominous" | "white_banner@ominous") {
+        return Ok(Stack::ominous_banner());
+    }
     if let Some(number) = token.strip_prefix("4390:") {
         ensure!(
             number.bytes().all(|b| b.is_ascii_digit()),
@@ -437,6 +440,35 @@ mod tests {
             let mut bag = Inventory::default();
             assert!(bag.insert(Stack { count: 3, ..piece }).is_none());
             assert_eq!(bag.belt.iter().filter(|v| **v == Some(piece)).count(), 3);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_operators_can_grant_the_ominous_banner_variant() -> Result<()> {
+        use rustcraft_survival::Stack;
+        let dir = tempfile::tempdir()?;
+        let mut ops = Operators::open(dir.path(), Default::default())?;
+        let id = [3; 32];
+        ops.joined(id, "Pat".to_owned());
+        assert!(ops.run(Some(id), "/give Pat 4257:ominous", 0).is_err());
+        for token in ["4257:ominous", "white_banner@ominous"] {
+            let (action, _) = ops.run(None, &format!("/give Pat {token} 16"), 0)?;
+            let Action::Give(who, item) = action else {
+                panic!("not a gift")
+            };
+            assert_eq!(who, id);
+            assert_eq!(
+                item,
+                Stack {
+                    count: 16,
+                    ..Stack::ominous_banner()
+                }
+            );
+        }
+        assert_eq!(gift("4257")?, Stack::one(4257));
+        for token in ["4258:ominous", "4257:1", "white_wall_banner@ominous"] {
+            assert!(gift(token).is_err());
         }
         Ok(())
     }

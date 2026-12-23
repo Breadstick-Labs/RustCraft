@@ -805,6 +805,7 @@ fn blast_leaves_one_chest_free_to_rejoin_without_losing_items() {
             broken: [(P, first)].into(),
             site_chests: Default::default(),
             site_pots: Default::default(),
+            outpost_banners: Default::default(),
             wild_nests: Default::default(),
         },
     );

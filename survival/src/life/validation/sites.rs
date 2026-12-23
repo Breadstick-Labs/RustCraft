@@ -452,3 +452,105 @@ fn new_landmark_loot_is_persistent_and_does_not_restock_on_replacement() {
         assert_eq!(life.chest(pos), Some(&[None; 27]));
     }
 }
+
+const TOWER: Cell = [-655, 79, 149];
+
+#[test]
+fn ominous_outpost_view_is_lazy_and_replacement_is_not_an_original() {
+    let mut w = World::with_generator(3905553, Generator::CopperVeins);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    let feet = aim(TOWER).feet;
+    a.mode = Mode::Creative;
+    let flag = Stack::ominous_banner();
+    assert!(l.furnishings.view_in(&w, feet, &a).banners.is_empty());
+    assert_eq!(w.loaded_count(), 0);
+    command(&mut l, &mut w, &mut a, TOWER, Command::PickBlock);
+    assert_eq!(a.pack.items.belt[0].take(), Some(flag));
+    let loaded = w.loaded_count();
+    let view = l.furnishings.view_in(&w, feet, &a);
+    assert_eq!(view.banners.len(), 8);
+    assert!(view.banners.values().all(|&s| s == flag));
+    assert_eq!(w.loaded_count(), loaded);
+    assert!(l.furnishings.banners.is_empty());
+    assert_eq!(w.edited_block(TOWER), None);
+    restart(&mut w, &mut l);
+    a.mode = Mode::Survival;
+    for _ in 0..30 {
+        if l.act(&mut w, &mut a, aim(TOWER), true, None).changed == Some(TOWER) {
+            break;
+        }
+    }
+    assert_eq!(stacks(&l), [flag]);
+    assert_eq!(at(&mut w, TOWER), Block::Air);
+    let plain = Stack::one(4257);
+    a.pack.items.belt[0] = Some(plain);
+    let use_aim = Aim {
+        hit: Some(([-654, 79, 149], TOWER)),
+        can_place: true,
+        ..aim(TOWER)
+    };
+    assert_eq!(
+        l.act(&mut w, &mut a, use_aim, false, Some(Command::Use))
+            .changed,
+        Some(TOWER)
+    );
+    restart(&mut w, &mut l);
+    assert_eq!(at(&mut w, TOWER), Block::WhiteWallBannerW);
+    assert!(!w.is_outpost_banner(TOWER));
+    assert_eq!(l.furnishings.view_in(&w, feet, &a).banners.len(), 7);
+    a.mode = Mode::Creative;
+    command(&mut l, &mut w, &mut a, TOWER, Command::PickBlock);
+    assert_eq!(a.pack.items.belt[0], Some(plain));
+    assert_eq!(stacks(&l), [flag]);
+}
+
+#[test]
+fn ominous_outpost_design_survives_indirect_first_touch() {
+    let flag = Stack::ominous_banner();
+    for route in ["support", "piston", "push support", "blast"] {
+        let mut w = World::with_generator(3905553, Generator::CopperVeins);
+        let mut l = Life::default();
+        match route {
+            "support" => {
+                assert!(l.environment.set(&mut w, 5, [-654, 79, 149], Block::Air));
+                for t in 6..=7 {
+                    l.environment.tick(&mut w, t, &[aim(TOWER).feet]);
+                }
+                l.release_detached(&mut w);
+            }
+            "blast" => {
+                let blast = l.machines.detonate(&mut w, TOWER, 2, 0);
+                assert!(blast.outpost_banners.contains(&TOWER));
+                l.apply_blast(&mut w, blast);
+            }
+            _ => {
+                let x = if route == "piston" { -655 } else { -654 };
+                w.set(x, 79, 150, Block::Air);
+                for (z, b) in [(148, Block::StickyPiston), (147, Block::Lever)] {
+                    w.set(x, 79, z, b);
+                    l.machines
+                        .edit(&mut w, [x, 79, z], [0., 0., 1.], [0, -1, 0]);
+                }
+                assert!(l.machines.interact(&mut w, [x, 79, 147], 0));
+                l.step_machines(&mut w, &[]);
+            }
+        }
+        if route == "piston" {
+            assert!(w.is_outpost_banner(TOWER));
+            assert!(stacks(&l).is_empty());
+            continue;
+        }
+        assert!(!w.is_outpost_banner(TOWER), "{route}");
+        assert!(l.furnishings.banners.is_empty());
+        assert_eq!(
+            stacks(&l)
+                .iter()
+                .filter(|s| s.id == flag.id)
+                .copied()
+                .collect::<Vec<_>>(),
+            [flag],
+            "{route}"
+        );
+    }
+}

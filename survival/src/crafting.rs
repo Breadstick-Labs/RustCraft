@@ -272,6 +272,11 @@ pub(crate) fn container_item(ingredient: Stack) -> Option<Stack> {
     match ingredient.id {
         335 => Some(Stack::one(325)),
         620 => Some(Stack::one(374)),
+        // A crafter ejects the template as well as the new copy.
+        4257..=4272 if ingredient.banner_layers().next().is_some() => Some(Stack {
+            count: 1,
+            ..ingredient
+        }),
         _ => None,
     }
 }
@@ -302,20 +307,29 @@ impl CraftGrid {
                 });
         }
         let mut it = self.slots.iter().flatten();
-        if let (Some(a), Some(b), None) = (it.next(), it.next(), it.next())
+        if let (Some(&a), Some(&b), None) = (it.next(), it.next(), it.next())
             && a.id == b.id
-            && a.count == 1
-            && b.count == 1
-            && let (Some(first), Some(second)) = (a.durability(), b.durability())
-            && first.remaining != 0
-            && second.remaining != 0
         {
-            let remaining = first.remaining + second.remaining + first.total / 20;
-            return Some(Stack {
-                id: a.id,
-                meta: u64::from(first.total.saturating_sub(remaining)),
-                count: 1,
-            });
+            if a.is_banner() && a.valid() && b.valid() {
+                return match (a.banner_layers().count(), b.banner_layers().count()) {
+                    (1..=6, 0) => Some(Stack { count: 1, ..a }),
+                    (0, 1..=6) => Some(Stack { count: 1, ..b }),
+                    _ => None,
+                };
+            }
+            if a.count == 1
+                && b.count == 1
+                && let (Some(first), Some(second)) = (a.durability(), b.durability())
+                && first.remaining != 0
+                && second.remaining != 0
+            {
+                let remaining = first.remaining + second.remaining + first.total / 20;
+                return Some(Stack {
+                    id: a.id,
+                    meta: u64::from(first.total.saturating_sub(remaining)),
+                    count: 1,
+                });
+            }
         }
         RECIPES
             .iter()
@@ -342,6 +356,10 @@ impl CraftGrid {
         let mut slots = self.slots;
         let mut glass = 0;
         for slot in &mut slots {
+            // A banner copy leaves the patterned stack in its own grid cell.
+            if slot.is_some_and(|s| s.is_banner() && s.banner_layers().next().is_some()) {
+                continue;
+            }
             if let Some(empty) = take_one(slot).and_then(container_item) {
                 if slot.is_none() {
                     *slot = Some(empty);

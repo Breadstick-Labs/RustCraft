@@ -189,6 +189,21 @@ impl World {
             .map(|column| column.get_signed(local(x), y, local(z)).effective())
     }
 
+    /// Only an unedited white wall banner stamped by the tower carries its
+    /// design. Query before removal, while the source column is still live.
+    pub fn is_outpost_banner(&self, p @ [x, _, z]: [i32; 3]) -> bool {
+        let pos = ChunkPos::at(x, z);
+        self.generator == crate::Generator::CopperVeins
+            && self.edited_block(p).is_none()
+            && self
+                .loaded_block(p)
+                .and_then(Block::banner)
+                .is_some_and(|b| b.color == 0 && b.wall)
+            && self
+                .loaded(pos)
+                .is_some_and(|c| c.outpost_banners(pos).any(|q| q == p))
+    }
+
     /// An explicit Chest override is a replacement even if the generated
     /// cell was also a chest. A write to another cell never changes its source.
     pub fn chest_source(&mut self, p: [i32; 3]) -> Option<crate::ChestSource> {

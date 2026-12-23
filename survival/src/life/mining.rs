@@ -222,7 +222,9 @@ impl Life {
         } else {
             Block::Air
         };
-        let portable = rate.drop.map(|s| self.furnishings.patterned(position, s));
+        let portable = rate
+            .drop
+            .map(|s| self.furnishings.mounted(world, position, s));
         if !self.remove_block(
             world,
             position,
