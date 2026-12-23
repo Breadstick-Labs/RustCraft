@@ -54,6 +54,7 @@ pub(super) struct Nearby {
     last: Option<(u64, Vec3)>,
     residents: HashMap<u64, Track>,
     rolling: super::freight::Rolling,
+    riding: super::freight::Riding,
     next_motion: u64,
     yaw: f32,
     pan: f32,
@@ -160,6 +161,40 @@ impl Audio {
         self.wildlife.yaw = yaw;
     }
 
+    /// Call after wildlife so the interior layer shares wheel speeds.
+    pub fn ride_sounds(
+        &mut self,
+        entities: &[Entity],
+        now: u64,
+        feet: [f32; 3],
+        eye: Option<Vec3>,
+        volume: f32,
+        world: &rustcraft_voxel::World,
+    ) {
+        let nearby = &mut self.wildlife;
+        if !volume.is_finite() || volume <= 0. {
+            nearby.riding = Default::default();
+            return;
+        }
+        let water = |point: Vec3| {
+            world
+                .loaded_block(point.floor().as_ivec3().to_array())
+                .is_some_and(|b| b.is_water())
+        };
+        if let Some((at, level)) = nearby.riding.stroke(entities, now, feet.into()) {
+            let wet = water(at - Vec3::Y * 0.05) || water(at);
+            self.play(
+                Cue::Paddle(wet),
+                volume.min(1.) * level * if wet { 0.8 } else { 1. },
+            );
+        }
+        if let Some(eye) = eye
+            && let Some(level) = self.wildlife.rolling.inside(now, feet.into())
+        {
+            self.play(Cue::InsideCart(water(eye)), volume.min(1.) * level);
+        }
+    }
+
     pub fn wildlife(
         &mut self,
         entities: &[Entity],
@@ -204,6 +239,7 @@ impl Nearby {
             {
                 self.residents.clear();
                 self.rolling = Default::default();
+                self.riding = Default::default();
             }
         }
         self.last = Some((now, listener));
@@ -217,7 +253,7 @@ impl Nearby {
         // Match the Life::visible limit even for a larger incoming list.
         for e in entities.iter().take(512) {
             let (kind, young) = match e.body {
-                Body::Vehicle(kind, _) if kind.hopper() => {
+                Body::Vehicle(kind, _) if !kind.boat() => {
                     self.rolling.hear(e.id, now, listener, e.at.into());
                     continue;
                 }

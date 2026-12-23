@@ -77,6 +77,127 @@ fn armor(out: &mut Vec<Vertex>, id: u16, a: Vec3, b: Vec3, finish: worn::Finish)
     }
 }
 
+fn limbs(
+    out: &mut Vec<Vertex>,
+    peer: &Peer,
+    layer: u32,
+    waist: Vec3,
+    lean: Quat,
+    legs: [Vec3; 3],
+    grip: Vec3,
+) {
+    let [hip, knee, sole] = legs;
+    for side in [-1., 1.] {
+        let reflect = |v: Vec3| v * Vec3::new(side, 1., 1.);
+        let [hip, knee, sole, hand] = [hip, knee, sole, grip].map(reflect);
+        let right = side > 0.;
+        let (origin, overlay) = if right {
+            ([0, 16], [0, 32])
+        } else {
+            ([16, 48], [0, 48])
+        };
+        let leg = Limb {
+            joint: [hip, knee, sole],
+            origin,
+            overlay,
+        };
+        leg.skin(out, layer);
+        let ankle = knee.lerp(sole, 0.68);
+        armor(out, peer.armor[2], hip, knee, worn::Finish::Leg);
+        armor(out, peer.armor[2], knee, ankle, worn::Finish::Leg);
+        armor(out, peer.armor[3], ankle, sole, worn::Finish::Boot);
+        if free_hand(peer, side) {
+            let shoulder = waist + lean * Vec3::new(10.8 * side, 19.8, 0.);
+            let elbow = elbow(shoulder, hand);
+            let (origin, overlay) = if right {
+                ([40, 16], [40, 32])
+            } else {
+                ([32, 48], [48, 48])
+            };
+            let arm = Limb {
+                joint: [shoulder, elbow, hand],
+                origin,
+                overlay,
+            };
+            arm.skin(out, layer);
+            armor(out, peer.armor[1], shoulder, elbow, worn::Finish::Sleeve);
+        }
+    }
+}
+
+// Rider coordinates: +X right, -Z forward. Keep both limb sections at
+// six skin pixels and solve the knee above the foot instead of shortening
+// a standing player or burying the boots in the keel.
+fn folded(kind: rustcraft_voxel::vehicles::VehicleKind, index: usize) -> [Vec3; 3] {
+    use rustcraft_voxel::vehicles::VehicleKind as Kind;
+    let floor = match kind {
+        Kind::Cart => 0.20,
+        Kind::WoodBoat(641) | Kind::ChestBoat(631) => 0.16,
+        _ => 0.14,
+    };
+    let hip = Vec3::new(2. * UNIT, 0., 0.);
+    let foot = Vec3::new(0.151, floor + 0.043 - kind.seat_hip(index), -0.185) * 32.;
+    let axis = foot - hip;
+    let lift = (LINK * LINK - 0.25 * axis.length_squared()).sqrt();
+    let knee = hip.lerp(foot, 0.5) + Vec3::new(0., -axis.z, axis.y).normalize() * lift;
+    [hip, knee, foot]
+}
+
+pub(crate) fn craft(
+    out: &mut Vec<Vertex>,
+    peer: &Peer,
+    layer: u32,
+    view: rustcraft_voxel::vehicles::VehicleView,
+    index: usize,
+    stroke: f32,
+) -> [std::ops::Range<usize>; 2] {
+    let Some(feet) = view.seat(index) else {
+        return Default::default();
+    };
+    let mut anchor = Vec3::from(feet);
+    anchor.y = view.at[1] + view.kind.seat_hip(index);
+    let turn = view.yaw + std::f32::consts::PI;
+    // The head follows the aim. The torso, active hand, armor and carried
+    // item stay attached to the rider when the boat turns under that aim.
+    let local = Peer {
+        feet: [0.; 3],
+        yaw: peer.yaw + turn,
+        pitch: peer.pitch,
+        sneak: false,
+        name: String::new(),
+        skin: None,
+        gesture: peer.gesture,
+        armor: peer.armor,
+        held: peer.held,
+        weapon_pose: peer.weapon_pose,
+        swing: peer.swing,
+    };
+    let start = out.len();
+    let head = append_explorer(out, &local, layer, 0., 0., true, None);
+    for v in &mut out[start..] {
+        v.pos = (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT)).to_array();
+    }
+    let grip = if index == 0 && view.kind.boat() {
+        crate::machine_art::oar_grip(stroke)
+    } else {
+        Vec3::new(0.29, 0.225, -0.235)
+    };
+    limbs(
+        out,
+        peer,
+        layer,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        folded(view.kind, index),
+        grip * 32.,
+    );
+    let rotation = Quat::from_rotation_y(turn);
+    for v in &mut out[start..] {
+        v.pos = (anchor + rotation * Vec3::from(v.pos) / 32.).to_array();
+    }
+    head
+}
+
 pub(crate) fn append(
     out: &mut Vec<Vertex>,
     peer: &Peer,
@@ -122,42 +243,7 @@ pub(crate) fn append(
     for v in &mut out[start..] {
         v.pos = (waist + lean * (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT))).to_array();
     }
-    for side in [-1., 1.] {
-        let reflect = |v: Vec3| v * Vec3::new(side, 1., 1.);
-        let [hip, knee, sole, hand] = [hip, knee, sole, GRIP].map(reflect);
-        let right = side > 0.;
-        let (origin, overlay) = if right {
-            ([0, 16], [0, 32])
-        } else {
-            ([16, 48], [0, 48])
-        };
-        let leg = Limb {
-            joint: [hip, knee, sole],
-            origin,
-            overlay,
-        };
-        leg.skin(out, layer);
-        let ankle = knee.lerp(sole, 0.68);
-        armor(out, peer.armor[2], hip, knee, worn::Finish::Leg);
-        armor(out, peer.armor[2], knee, ankle, worn::Finish::Leg);
-        armor(out, peer.armor[3], ankle, sole, worn::Finish::Boot);
-        if free_hand(peer, side) {
-            let shoulder = waist + lean * Vec3::new(10.8 * side, 19.8, 0.);
-            let elbow = elbow(shoulder, hand);
-            let (origin, overlay) = if right {
-                ([40, 16], [40, 32])
-            } else {
-                ([32, 48], [48, 48])
-            };
-            let arm = Limb {
-                joint: [shoulder, elbow, hand],
-                origin,
-                overlay,
-            };
-            arm.skin(out, layer);
-            armor(out, peer.armor[1], shoulder, elbow, worn::Finish::Sleeve);
-        }
-    }
+    limbs(out, peer, layer, waist, lean, [hip, knee, sole], GRIP);
     for v in &mut out[start..] {
         v.pos = (anchor + yaw * Vec3::from(v.pos) / 32.).to_array();
     }
@@ -176,5 +262,82 @@ fn both_stirrups_and_reins_are_reachable_with_full_size_limbs() {
                 assert!((a.distance(b) - LINK).abs() < 0.001);
             }
         }
+    }
+}
+
+#[test]
+fn craft_rig_keeps_full_limb_lengths_and_both_grips_in_reach() {
+    use rustcraft_voxel::vehicles::VehicleKind as Kind;
+    for kind in [
+        Kind::Boat,
+        Kind::WoodBoat(641),
+        Kind::ChestBoat(621),
+        Kind::ChestBoat(631),
+        Kind::Cart,
+    ] {
+        for seat in 0..kind.seat_count() {
+            let [hip, knee, foot] = folded(kind, seat);
+            assert!(foot.y < hip.y && foot.z < hip.z && knee.z < foot.z);
+            let floor = match kind {
+                Kind::Cart => 0.20,
+                Kind::WoodBoat(641) | Kind::ChestBoat(631) => 0.16,
+                _ => 0.14,
+            };
+            assert!((kind.seat_hip(seat) + foot.y / 32. - floor - 0.043).abs() < 0.001);
+            for stroke in 0..16 {
+                let shoulder = Vec3::new(10.8, 19.8, 0.);
+                let hand =
+                    crate::machine_art::oar_grip(stroke as f32 * std::f32::consts::TAU / 16.) * 32.;
+                let bend = elbow(shoulder, hand);
+                for (a, b) in [(hip, knee), (knee, foot), (shoulder, bend), (bend, hand)] {
+                    assert!((a.distance(b) - LINK).abs() < 0.001);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
+    use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
+    let pose = |yaw: f32, gaze: f32, seat: usize| {
+        let view = VehicleView {
+            at: [0.; 3],
+            id: 1,
+            kind: VehicleKind::Boat,
+            yaw,
+        };
+        let peer = Peer {
+            gesture: Default::default(),
+            name: String::new(),
+            skin: None,
+            feet: view.seat(seat).unwrap(),
+            swing: 3,
+            sneak: false,
+            pitch: 0.22,
+            yaw: gaze,
+            held: Some(rustcraft_survival::Stack::one(264)),
+            weapon_pose: None,
+            armor: [306, 307, 308, 309],
+        };
+        let mut mesh = vec![];
+        craft(&mut mesh, &peer, 0, view, seat, 1.5);
+        mesh.into_iter()
+            .map(|v| Vec3::from(v.pos))
+            .collect::<Vec<_>>()
+    };
+    for seat in 0..2 {
+        let angle = 1.3;
+        let rotation = Quat::from_rotation_y(angle);
+        let start = pose(0., 0., seat);
+        let end = pose(angle, -angle, seat);
+        assert!(start.len() > 1000);
+        assert_eq!(start.len(), end.len());
+        for (&a, b) in start.iter().zip(end) {
+            assert!((rotation * a).abs_diff_eq(b, 1e-5));
+        }
+        let look = pose(0., 0.85, seat);
+        assert_ne!(start[0], look[0]);
+        assert_eq!(start.last(), look.last());
     }
 }

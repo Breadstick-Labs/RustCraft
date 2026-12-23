@@ -70,6 +70,7 @@ impl Desktop {
 
     pub(super) fn embedded_tick(&mut self, ctx: &egui::Context) {
         let start = self.player.feet;
+        let mount = self.explorer.mount;
         let dim = self.explorer.journey.dimension;
         let before = input::locked(&self.explorer);
         let alive = self.explorer.vitals.health > 0;
@@ -110,7 +111,14 @@ impl Desktop {
                 if !rustcraft_net::Embedded::owner(result.id) {
                     continue;
                 }
-                if result.teleport.is_some() {
+                if result.teleport.is_some()
+                    && !super::living::craft_step(
+                        mount,
+                        self.explorer.mount,
+                        start,
+                        self.player.feet,
+                    )
+                {
                     self.previous_feet = None;
                 }
                 if let Some(action) = result.field_action {

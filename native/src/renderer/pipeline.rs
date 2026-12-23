@@ -11,6 +11,7 @@ pub(super) struct Bindings {
     pub group: wgpu::BindGroup,
     pub uniform: wgpu::Buffer,
     pub offsets: wgpu::Buffer,
+    pub pivots: wgpu::Buffer,
     pub atlas: wgpu::Texture,
     skins: wgpu::Texture,
 }
@@ -47,6 +48,12 @@ impl Bindings {
         );
         let offsets = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Player, item and block motion"),
+            size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let pivots = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Vehicle pivots and turn angles"),
             size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -122,6 +129,16 @@ impl Bindings {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -152,6 +169,10 @@ impl Bindings {
                     binding: 4,
                     resource: offsets.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: pivots.as_entire_binding(),
+                },
             ],
         });
 
@@ -160,6 +181,7 @@ impl Bindings {
                 group,
                 uniform,
                 offsets,
+                pivots,
                 atlas,
                 skins,
             },

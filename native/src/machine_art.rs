@@ -289,13 +289,71 @@ pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
 }
 
 pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind, angle: f32) {
+    moving_vehicle(mesh, p, yaw, kind, angle, false, None);
+}
+
+/// Palm contact in seated player space, measured from the hip.
+pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
+    glam::Vec3::new(
+        0.337,
+        0.302 + 0.055 * stroke.cos(),
+        -0.205 - 0.118 * stroke.sin(),
+    )
+}
+
+fn paddles(
+    mesh: &mut Vec<Vertex>,
+    view: rustcraft_voxel::vehicles::VehicleView,
+    stroke: f32,
+    ornate: bool,
+) {
+    use glam::{Quat, Vec3};
+    let mut waist = Vec3::from(view.seat(0).unwrap());
+    waist.y = view.at[1] + view.kind.seat_hip(0);
+    let turn = Quat::from_rotation_y(view.yaw + std::f32::consts::PI);
+    for side in [-1., 1.] {
+        let grip = oar_grip(stroke) * Vec3::new(side, 1., 1.);
+        let shaft = Vec3::new(
+            side * 0.74,
+            -0.62 - 0.17 * stroke.cos(),
+            0.25 + 0.50 * stroke.sin(),
+        )
+        .normalize();
+        let orient = turn * Quat::from_rotation_arc(Vec3::Z, shaft);
+        let first = mesh.len();
+        let mut piece = |along, half, tint| {
+            cuboid(mesh, [0.; 3], 0., [0., 0., along], half, tint);
+        };
+        piece(0.38, [0.024, 0.025, 0.455], [0.78, 0.5, 0.25]);
+        piece(0.96, [0.092, 0.026, 0.19], [0.95, 0.68, 0.35]);
+        if ornate {
+            piece(0.0, [0.038, 0.038, 0.072], [0.42, 0.25, 0.16]);
+            piece(0.78, [0.06, 0.032, 0.035], [0.40, 0.29, 0.22]);
+            piece(1.13, [0.093, 0.028, 0.018], [0.66, 0.42, 0.24]);
+        }
+        let hand = waist + turn * grip;
+        for v in &mut mesh[first..] {
+            v.pos = (hand + orient * Vec3::from(v.pos)).to_array();
+        }
+    }
+}
+
+pub(crate) fn moving_vehicle(
+    mesh: &mut Vec<Vertex>,
+    p: [f32; 3],
+    yaw: f32,
+    kind: Kind,
+    angle: f32,
+    ornate: bool,
+    stroke: Option<f32>,
+) {
     use std::sync::OnceLock;
     struct Model {
         vertices: Vec<Vertex>,
         lid: Option<(usize, glam::Vec3)>,
     }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Model>; 26] = [const { OnceLock::new() }; 26];
+    static MODELS: [OnceLock<Model>; 52] = [const { OnceLock::new() }; 52];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -305,9 +363,53 @@ pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: 
         Kind::FurnaceCart => 3,
         Kind::HopperCart { .. } => 4,
     };
-    let model = MODELS[index].get_or_init(|| {
+    if kind.boat()
+        && let Some(stroke) = stroke
+    {
+        paddles(
+            mesh,
+            rustcraft_voxel::vehicles::VehicleView {
+                kind,
+                at: p,
+                yaw,
+                id: 0,
+            },
+            stroke,
+            ornate,
+        );
+    }
+    if kind.boat() && stroke.is_none() {
+        // Empty craft carry their oars along the rails. Keep them within
+        // the item preview bounds; the same pair deploys at the helm.
+        let raft = matches!(kind, Kind::WoodBoat(641) | Kind::ChestBoat(631));
+        let (x, y) = if raft { (0.432, 0.201) } else { (0.481, 0.27) };
+        for side in [-1., 1.] {
+            cuboid(
+                mesh,
+                p,
+                -yaw,
+                [x * side, y, 0.105],
+                [0.018, 0.019, 0.46],
+                [0.83, 0.55, 0.29],
+            );
+            let blade = if raft {
+                [0.064, 0.020, 0.155]
+            } else {
+                [0.018, 0.075, 0.155]
+            };
+            cuboid(
+                mesh,
+                p,
+                -yaw,
+                [x * side, y, -0.393],
+                blade,
+                [0.97, 0.71, 0.37],
+            );
+        }
+    }
+    let model = MODELS[index + 26 * usize::from(ornate)].get_or_init(|| {
         let mut vertices = Vec::new();
-        build_vehicle(&mut vertices, kind);
+        build_vehicle(&mut vertices, kind, ornate);
         let lid = if matches!(kind, Kind::ChestBoat(_) | Kind::ChestCart) {
             Some(chest_cargo(&mut vertices, kind))
         } else {
@@ -345,7 +447,7 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     }
 }
 
-fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
+fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
     let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
     if kind.boat() {
         let hull = if let Kind::WoodBoat(id) = kind {
@@ -368,7 +470,13 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             for z in [-0.55, 0.55] {
                 part([0., 0.164, z], [0.5, 0.012, 0.035], keel);
             }
-            load_cargo(mesh, kind);
+            if ornate {
+                for x in [-0.42, 0., 0.42] {
+                    for z in [-0.55, 0.55] {
+                        part([x, 0.116, z], [0.026, 0.070, 0.047], [0.88, 0.70, 0.36]);
+                    }
+                }
+            }
             return;
         }
         let rail = [0.83, 0.57, 0.29];
@@ -386,20 +494,26 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             part([sign * 0.432, 0.277, 0.], [0.05, 0.068, 0.60], hull);
             part([sign * 0.444, 0.372, 0.], [0.056, 0.028, 0.60], rail);
         }
-        part(
-            [0., 0.249, -0.04],
-            [0.393, 0.026, 0.117],
-            [0.69, 0.44, 0.23],
-        );
-        // Stow the paddle diagonally across the bench. Keep its blade
-        // inside the gunwale and below the passenger's feet.
-        let mut paddle = |z, half, color| {
-            cuboid(mesh, [0., 0.307, 0.], 0.53, [0., 0., z], half, color);
+        let view = rustcraft_voxel::vehicles::VehicleView {
+            kind,
+            at: [0.; 3],
+            yaw: 0.,
+            id: 0,
         };
-        paddle(0.066, [0.030, 0.032, 0.395], [0.89, 0.61, 0.29]);
-        paddle(0.467, [0.069, 0.037, 0.038], keel);
-        paddle(-0.302, [0.055, 0.035, 0.036], keel);
-        paddle(-0.417, [0.09, 0.026, 0.121], [0.98, 0.75, 0.43]);
+        for index in 0..kind.seat_count() {
+            let z = view.seat(index).unwrap()[2];
+            part(
+                [0., 0.249, z],
+                [0.393, 0.026, 0.117],
+                hull.map(|c| c * 0.91),
+            );
+            if ornate {
+                for side in [-1., 1.] {
+                    part([side * 0.31, 0.204, z], [0.034, 0.064, 0.090], keel);
+                    part([side * 0.32, 0.276, z], [0.019, 0.003, 0.018], rail);
+                }
+            }
+        }
         return;
     }
 
@@ -417,6 +531,20 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         );
         part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
         part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
+        if ornate {
+            for end in [-1., 1.] {
+                part(
+                    [side * 0.475, 0.285, end * 0.285],
+                    [0.010, 0.024, 0.024],
+                    lip,
+                );
+                part(
+                    [side * 0.465, 0.079, end * 0.288],
+                    [0.008, 0.022, 0.022],
+                    plate,
+                );
+            }
+        }
         for end in [-1., 1.] {
             // The tire spans the runner at ±0.30. Set the hub into its
             // outer face so it remains visible below the chassis.
@@ -528,6 +656,57 @@ mod tests {
                     .count();
                 assert!(hinge >= 2, "the lid must stay attached to the base");
                 assert!(open[split..].iter().any(|v| v.pos[1] > 0.9));
+            }
+        }
+    }
+
+    #[test]
+    fn both_styles_keep_cargo_and_paddles_attached_through_a_turn() {
+        use glam::{Quat, Vec3};
+        for kind in (621..=631)
+            .map(Kind::ChestBoat)
+            .chain((632..=641).map(Kind::WoodBoat))
+            .chain([
+                Kind::Boat,
+                Kind::Cart,
+                Kind::ChestCart,
+                Kind::FurnaceCart,
+                Kind::HopperCart { enabled: true },
+            ])
+        {
+            let mesh = |ornate, yaw, phase| {
+                let mut out = Vec::new();
+                moving_vehicle(&mut out, [0.; 3], yaw, kind, 1., ornate, phase);
+                out
+            };
+            let mut size = 0;
+            for ornate in [false, true] {
+                let start = mesh(ornate, 0., Some(0.));
+                assert!(start.len() > size);
+                size = start.len();
+                let angle = 1.52;
+                for stroke in [None, Some(0.)] {
+                    let start = mesh(ornate, 0., stroke);
+                    let end = mesh(ornate, angle, stroke);
+                    assert_eq!(start.len(), end.len());
+                    for (a, b) in start.iter().zip(&end) {
+                        let v = Quat::from_rotation_y(angle) * Vec3::from(a.pos);
+                        assert!(v.abs_diff_eq(b.pos.into(), 1e-5));
+                        assert_eq!(a.tile, b.tile);
+                    }
+                }
+                let catch = mesh(ornate, 0., Some(std::f32::consts::FRAC_PI_2));
+                let blades = if !kind.boat() {
+                    0
+                } else if ornate {
+                    360
+                } else {
+                    144
+                };
+                assert_eq!(start.len(), catch.len());
+                for (i, (a, b)) in start.iter().zip(catch).enumerate() {
+                    assert_eq!(a.pos != b.pos, i < blades);
+                }
             }
         }
     }

@@ -2,8 +2,18 @@
 use super::{Desktop, Menu, input};
 use crate::{controller::Player, renderer::TerrainGpu};
 use eframe::egui;
-use rustcraft_survival::life::{Aim, Collection, Command, FieldAction};
+use rustcraft_survival::life::{Aim, Collection, Command, FieldAction, Ride};
 use rustcraft_voxel::Block;
+
+// Fleet corrections share the relocation channel with respawns and
+// dismounts. Keep history only within a single continuous ticket.
+pub(super) fn craft_step(from: Option<Ride>, to: Option<Ride>, a: [f32; 3], b: [f32; 3]) -> bool {
+    // Blue ice reaches 40/11 blocks per tick, plus the seat turn.
+    let delta = glam::Vec3::from(a) - glam::Vec3::from(b);
+    matches!((from, to), (Some(Ride::Craft(x)), Some(Ride::Craft(y))) if x == y)
+        && delta.x.hypot(delta.z) <= 4.5
+        && delta.y.abs() <= 1.
+}
 
 // For edit feedback a water source left in a broken scaffold's cell
 // means the cane was removed. The water itself was already there.
@@ -190,7 +200,7 @@ impl Desktop {
         {
             return;
         }
-        let eye = self.player.eye();
+        let eye = self.explorer.aiming_player(&self.player).eye();
         let dir = self.player.forward();
         let Some(d) = rustcraft_voxel::player::surface_distance(
             &mut self.world,
@@ -222,6 +232,7 @@ impl Desktop {
         let p = self.player.feet;
         let before = input::locked(&self.explorer);
         let was_alive = self.explorer.vitals.health > 0;
+        let mount = self.explorer.mount;
         if self
             .benchmark
             .as_ref()
@@ -244,7 +255,7 @@ impl Desktop {
         );
         let hit = rustcraft_survival::placement::target(
             &mut self.world,
-            &self.player,
+            &self.explorer.aiming_player(&self.player),
             self.explorer.pack.items.belt[self.player.slot],
         );
         let aim = Aim {
@@ -256,10 +267,8 @@ impl Desktop {
         };
         let cmd = if self.input.descend
             && self.explorer.station == rustcraft_survival::life::Station::Closed
-            && matches!(
-                self.explorer.mount,
-                Some(rustcraft_survival::life::Ride::Horse(_))
-            ) {
+            && matches!(self.explorer.mount, Some(Ride::Horse(_)))
+        {
             self.input.cancel_use();
             Some(Command::Dismount)
         } else {
@@ -325,7 +334,11 @@ impl Desktop {
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {
-            self.previous_feet = None;
+            if !craft_step(mount, self.explorer.mount, p, q)
+                || matches!(cmd, Some(Command::Respawn))
+            {
+                self.previous_feet = None;
+            }
             if matches!(cmd, Some(Command::Respawn)) {
                 self.player = Player::in_world(&self.world);
             }
@@ -420,5 +433,25 @@ impl Desktop {
         self.wildlife_sounds(&entities);
         self.upload_actors(&peers, &entities);
         self.saves.dirty = true;
+    }
+}
+
+#[test]
+fn only_a_continuous_craft_correction_keeps_the_motion_history() {
+    let ride = Some(Ride::Craft(8));
+    let start = [1., 70., 2.];
+    let stop = [1.4, 70.4, 2.];
+    assert!(craft_step(ride, ride, start, stop));
+    assert!(craft_step(ride, ride, start, [4.64, 70., 2.]));
+    assert!(!craft_step(ride, ride, start, [1., 72., 2.]));
+    assert!(!craft_step(ride, ride, start, [8., 70., 2.]));
+    for other in [
+        None,
+        Some(Ride::Pig(8)),
+        Some(Ride::Horse(8)),
+        Some(Ride::Craft(9)),
+    ] {
+        assert!(!craft_step(ride, other, start, stop));
+        assert!(!craft_step(other, ride, start, stop));
     }
 }

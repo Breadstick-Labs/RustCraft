@@ -140,6 +140,14 @@ impl TerrainGpu {
         self.actors.viewer_feet()
     }
 
+    pub fn craft_sample(&self, feet: [f32; 3], fixed: Option<f32>) -> (glam::Vec3, f32) {
+        self.actors.craft_sample(feet, fixed)
+    }
+
+    pub fn network_motion(&mut self, online: bool) {
+        self.actors.network = online;
+    }
+
     pub fn horse_sample(&self, id: u64, feet: [f32; 3]) -> (glam::Vec3, f32) {
         self.actors.horse_sample(id, feet)
     }

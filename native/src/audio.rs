@@ -63,6 +63,8 @@ enum Cue {
     Wildlife(wildlife::Voice),
     Positioned(wildlife::Voice, f32),
     Freight(f32),
+    Paddle(bool),
+    InsideCart(bool),
     Chest(Block, bool),
 }
 struct Tone {
@@ -125,6 +127,8 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Devices(events) => return devices::render(&events, t.gain, t.variant),
         Cue::Notes(notes) => return crate::chime::render(&notes, t.gain),
         Cue::Positioned(voice, _) | Cue::Wildlife(voice) => return wildlife::render(voice, t.gain),
+        Cue::Paddle(wet) => return freight::paddle(wet, t.gain, t.variant),
+        Cue::InsideCart(wet) => return freight::interior(wet, t.gain, t.variant),
         Cue::Freight(pitch) => return freight::render(pitch, t.gain, t.variant),
         Cue::Music | Cue::Title => unreachable!(),
     };
