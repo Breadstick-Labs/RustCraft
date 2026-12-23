@@ -198,14 +198,17 @@ impl Life {
         actor.reset_mining();
         let age = self.environment.crop_age(position, mined_block);
         let packed = mined_block.is_shulker_box() && self.shulker_filled(position);
-        let replacement = if mined_block == Block::Ice
+        let replacement = if let Some((count @ 2..=4, stage)) = mined_block.turtle_eggs() {
+            Block::turtle_egg(count - 1, stage)
+        } else if mined_block == Block::Ice
             && spells.level(33) == 0
             && !world.generator().is_nether()
             && {
                 let [x, y, z] = position;
                 let below = world.get(x, y - 1, z);
                 below.is_solid() || below.is_fluid()
-            } {
+            }
+        {
             Block::Water
         } else {
             Block::Air

@@ -250,6 +250,24 @@ impl Brain {
                 Sheep | Cow | Mooshroom | Pig | Chicken | Horse => self.farm_animal(w, s),
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
+                Frog if s.me.young => self.squid(w, s),
+                Turtle if terrain::water(at(w, cell(e.at))) && s.mate.is_none() => self.squid(w, s),
+                Frog | Sniffer | Turtle => self.farm_animal(w, s),
+                HappyGhast => {
+                    if self.plan.goal == Goal::Roam && self.plan.until > s.now {
+                        self.plan
+                    } else {
+                        let draw = s.draw(w);
+                        let [x, y, z] = self.home;
+                        let offset = |bits: u64| (bits % 13) as f32 - 6.;
+                        let point = [
+                            x + offset(draw),
+                            y + 1. + ((draw >> 8) % 4) as f32,
+                            z + offset(draw >> 16),
+                        ];
+                        Plan::go(Goal::Roam, point, 0.045).until(s.now + 120)
+                    }
+                }
                 Squid => self.squid(w, s),
                 GlowSquid => self.glow_plan(w, s),
                 // Pollinators use a separate flight controller.
@@ -283,6 +301,9 @@ impl Brain {
         }
         if s.now.is_multiple_of(20) {
             match self.kind {
+                Frog if s.me.young && !terrain::breathable_water(at(w, cell(e.at))) => {
+                    e.health = e.health.saturating_sub(1);
+                }
                 Squid if !terrain::breathable_water(at(w, cell(e.at))) => {
                     e.health = e.health.saturating_sub(1);
                 }

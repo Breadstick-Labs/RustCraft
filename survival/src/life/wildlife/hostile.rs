@@ -13,6 +13,9 @@ impl Brain {
                 return self.retaliate(w, s, if me.kind == Enderman { 0.15 } else { 0.112 });
             }
             Pigman => {
+                if let Some(egg) = s.work {
+                    return Plan::go(Goal::Forage, egg, 0.078).within(0.1);
+                }
                 return self
                     .group(s, 5.)
                     .unwrap_or_else(|| self.roam(w, s, 0.058, 14.));
@@ -68,6 +71,11 @@ impl Brain {
             }
             if let Some(alarm) = self.alarm {
                 return Plan::go(Goal::Investigate, alarm.origin, 0.095).within(1.);
+            }
+            if matches!(me.kind, Zombie | Husk)
+                && let Some(egg) = s.work
+            {
+                return Plan::go(Goal::Forage, egg, 0.078).within(0.1);
             }
             if matches!(me.kind, Silverfish | Zombie)
                 && let Some(group) = self.group(s, 5.)

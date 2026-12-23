@@ -12,6 +12,7 @@ pub(super) struct Sources(Option<Arc<Vec<u32>>>);
 const BLOSSOM: u32 = 1 << 17;
 const BUBBLE: u32 = 2 << 17;
 const HEARTH: u32 = 3 << 17;
+const HYDRATING: u32 = 4 << 17;
 const POSITION: u32 = (1 << 17) - 1;
 const LAYER: usize = WIDTH * WIDTH;
 const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usize);
@@ -19,6 +20,7 @@ const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usiz
 pub(super) fn source(b: Block) -> Option<u32> {
     match b {
         b if b.campfire_lit() => Some(HEARTH),
+        b if matches!(b.dried_ghast_state(), Some((_, _, true))) => Some(HYDRATING),
         Block::SporeBlossom => Some(BLOSSOM),
         Block::BubbleColumn | Block::BubbleColumnDown => Some(BUBBLE),
         Block::PaleHangingMoss | Block::PaleHangingMossPlant | Block::FireflyBush => Some(0),
@@ -122,6 +124,11 @@ impl World {
     /// to the particle list and only loaded sections can emit bubbles.
     pub fn bubble_columns_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
         self.garden_sources(feet, BUBBLE, 16)
+    }
+
+    /// All wet stages share one entry. Drying or hatching removes the source.
+    pub fn hydrating_ghasts_near(&self, feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.garden_sources(feet, HYDRATING, 16)
     }
 
     /// Include a full signal plume below the listener. The same lit source

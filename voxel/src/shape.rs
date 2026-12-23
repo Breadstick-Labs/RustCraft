@@ -537,6 +537,17 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         return shape;
     }
+    match id {
+        4373 => shape.add([3, 0, 3], [13, 10, 13]),
+        4374 => shape.add([0, 0, 0], [16, 1, 16]),
+        4375 => shape.add([1, 0, 2], [15, 16, 14]),
+        4376 if matches!(block.turtle_eggs(), Some((1, _))) => shape.add([3, 0, 3], [12, 7, 12]),
+        4376 => shape.add([1, 0, 1], [15, 7, 15]),
+        _ => {}
+    }
+    if matches!(id, 4373..=4376) {
+        return shape;
+    }
     if let Some(count) = block.pickle_count() {
         let margin = [6, 3, 2, 2][usize::from(count - 1)];
         shape.add(

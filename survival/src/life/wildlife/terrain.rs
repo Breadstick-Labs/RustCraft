@@ -126,6 +126,10 @@ impl Mob {
             }
             Zombie | Skeleton | Husk | Stray | Bogged | SnowGolem | Pigman => 1.8,
             Breeze => 1.77,
+            HappyGhast => return if self.young { 0.95 } else { 4. },
+            Frog => return if self.young { 0.3 } else { 0.5 },
+            Turtle => return if self.young { 0.12 } else { 0.4 },
+            Sniffer => return if self.young { 0.875 } else { 1.75 },
             Ghast => 1.9,
             Creeper | Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
@@ -153,6 +157,34 @@ impl Mob {
                     0.1375
                 } else {
                     0.275
+                }
+            }
+            HappyGhast => {
+                if self.young {
+                    0.475
+                } else {
+                    2.
+                }
+            }
+            Frog => {
+                if self.young {
+                    0.2
+                } else {
+                    0.25
+                }
+            }
+            Turtle => {
+                if self.young {
+                    0.18
+                } else {
+                    0.6
+                }
+            }
+            Sniffer => {
+                if self.young {
+                    0.475
+                } else {
+                    0.95
                 }
             }
             _ if self.young => 0.18,

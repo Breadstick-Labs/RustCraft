@@ -1109,3 +1109,4 @@ CROP007,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 4370:0
 CROP008,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Red Mushroom + Bowl + Torchflower
 CROP009,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Shelf Mushroom + Bowl + Torchflower
 CROP010,shapeless,,,682:5:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Torchflower
+NEST001,shaped,3,3,4373:0:1,Dried Ghast,370:0:1 | 370:0:1 | 370:0:1 / 370:0:1 | 88:0:1 | 370:0:1 / 370:0:1 | 370:0:1 | 370:0:1,Ghast Tear | Ghast Tear | Ghast Tear / Ghast Tear | Soul Sand | Ghast Tear / Ghast Tear | Ghast Tear | Ghast Tear

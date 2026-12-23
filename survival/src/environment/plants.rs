@@ -123,6 +123,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         Block::DeadBush => {
             matches!(get(w, soil), Block::Sand | Block::RedSand) || garden_soil(get(w, soil))
         }
+        Block::Frogspawn => get(w, soil).water_material().is_water_source(),
         Block::LilyPad => get(w, soil).is_water_source() || get(w, soil) == Block::Ice,
         Block::Vines => {
             let ceiling = get(w, add(p, UP));
@@ -241,7 +242,7 @@ fn supported_leaf(w: &mut World, start: Cell) -> bool {
     false
 }
 
-pub(super) fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
+pub(crate) fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
     // Pack the two signed coordinates without sign extension. Otherwise
     // columns mirrored across both axes can receive identical samples.
     let column = (u64::from(x as u32) << 32) | u64::from(z as u32);

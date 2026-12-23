@@ -380,11 +380,17 @@ impl Life {
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
-            let work = self
-                .mill
-                .as_ref()
-                .and_then(|mill| mill.destination(me.id, me.at))
-                .or_else(|| self.workplace(me));
+            let work = if matches!(
+                me.kind,
+                Creature::Zombie | Creature::Husk | Creature::Pigman
+            ) {
+                self.environment.turtle_bait(w, me.at)
+            } else {
+                self.mill
+                    .as_ref()
+                    .and_then(|mill| mill.destination(me.id, me.at))
+                    .or_else(|| self.workplace(me))
+            };
             let senses = Senses {
                 lead: targets.get(&me.id).copied(),
                 me,
@@ -518,6 +524,10 @@ impl Life {
             if me.kind == Creature::Horse && senses.ridden && !horses::room_for_rider(w, e.at) {
                 e.at = me.at;
             }
+            if me.kind != Creature::Turtle {
+                self.environment
+                    .trample(w, now, e.at, e.at[1] < me.at[1], e.id);
+            }
             if let Some(amount) = brain.navigation.impalement(w, me, e.at) {
                 let damage = self.alchemy.fall(e.id, amount);
                 e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
@@ -632,6 +642,7 @@ impl Life {
         let mut natural = None;
         let mut drops = Vec::new();
         let mut regroup = now.is_multiple_of(40);
+        let mut scutes = Vec::new();
         let sun = !night
             && self.environment.weather == crate::environment::Weather::Clear
             && w.generator().is_overworld();
@@ -854,7 +865,7 @@ impl Life {
                 if mob.young
                     && !mob.infected
                     && !matches!(mob.kind, Creature::Slime | Creature::MagmaCube)
-                    && e.age >= DAY as u32
+                    && e.age >= mob.kind.growth_ticks()
                 {
                     // Age continues in distant pens. Check clearance when the
                     // column is available without forcing it back into memory.
@@ -867,6 +878,11 @@ impl Life {
                         && (mob.kind != Creature::Horse || growing.contains(&mob.id))
                         && terrain::fits(w, adult, adult.at)
                     {
+                        if mob.kind == Creature::Turtle {
+                            scutes.push(e.at);
+                        } else if mob.kind == Creature::Frog {
+                            e.health = mob.kind.max_hp();
+                        }
                         e.body = Body::Creature(mob.kind);
                         mob = adult;
                     }
@@ -906,6 +922,9 @@ impl Life {
                         landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));
                 }
             }
+        }
+        for feet in scutes {
+            self.drop_stack(feet, Stack::one(589));
         }
         if regroup && drops.len() > 1 {
             self.pickups.group(&mut self.entities, &drops);

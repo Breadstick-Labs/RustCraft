@@ -35,6 +35,8 @@ impl Brain {
         entity.knockback(w, [x + push[0], y, z + push[1]], terminal);
         // Bees and fish have separate flight and swimming controllers.
         if me.kind.fish()
+            || me.kind == Creature::HappyGhast
+            || me.kind == Creature::Frog && me.young
             || me.kind == Creature::Bee
             || water(at(w, cell(me.at)))
             || floor_here(w, me) != Some(y)
@@ -108,6 +110,7 @@ impl Navigation {
                     | Creature::MagmaCube
                     | Creature::Blaze
                     | Creature::Ghast
+                    | Creature::HappyGhast
                     | Creature::SnowGolem
             )
             || water(at(w, cell(feet)))
@@ -171,6 +174,9 @@ impl Navigation {
         let stride = (plan.speed * speed).min(0.25);
         let current = at(w, cell(e.at));
         if me.kind.fish()
+            || me.kind == Creature::HappyGhast
+            || me.kind == Creature::Frog && me.young
+            || me.kind == Creature::Turtle && plan.goal == Goal::Swim
             || matches!(
                 me.kind,
                 Creature::Blaze | Creature::Ghast | Creature::Squid | Creature::GlowSquid
@@ -491,7 +497,10 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
 }
 
 fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
-    let swimming = matches!(me.kind, Creature::Squid | Creature::GlowSquid) || me.kind.fish();
+    let swimming = matches!(me.kind, Creature::Squid | Creature::GlowSquid)
+        || me.kind.fish()
+        || me.kind == Creature::Frog && me.young
+        || me.kind == Creature::Turtle && plan.goal == Goal::Swim;
     if swimming && !water(at(w, cell(me.at))) {
         if me.kind == Creature::GlowSquid {
             // Its dry-step handler owns the fall and air timer.

@@ -118,34 +118,35 @@ impl Life {
             return result;
         }
         let env = &self.environment;
-        let ready: BTreeMap<_, _> = mobs
-            .iter()
-            .copied()
-            .filter(|&(index, m)| {
-                use Creature::*;
-                !m.young
-                    && env.love.contains_key(&m.id)
-                    && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
-                    && !self.saddles.get(&m.id).is_some_and(|seat| {
-                        seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
-                    })
-                    && match m.kind {
-                        Sheep | Cow | Chicken | Mooshroom | Pig | Bee => true,
-                        Horse => self
-                            .horses
-                            .get(&m.id)
-                            .is_some_and(|h| h.tamer.is_some() && h.rider().is_none()),
-                        Villager => self.may_court(m),
-                        Wolf => {
-                            m.owner.is_some()
-                                && !env.sitting.contains(&m.id)
-                                && self.entities[index].health >= TAMED_WOLF_HEALTH
+        let ready: BTreeMap<_, _> =
+            mobs.iter()
+                .copied()
+                .filter(|&(index, m)| {
+                    use Creature::*;
+                    !m.young
+                        && env.love.contains_key(&m.id)
+                        && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
+                        && !self.saddles.get(&m.id).is_some_and(|seat| {
+                            seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
+                        })
+                        && match m.kind {
+                            Sheep | Cow | Chicken | Mooshroom | Pig | Bee | Frog | Turtle
+                            | Sniffer => true,
+                            Horse => self
+                                .horses
+                                .get(&m.id)
+                                .is_some_and(|h| h.tamer.is_some() && h.rider().is_none()),
+                            Villager => self.may_court(m),
+                            Wolf => {
+                                m.owner.is_some()
+                                    && !env.sitting.contains(&m.id)
+                                    && self.entities[index].health >= TAMED_WOLF_HEALTH
+                            }
+                            _ => false,
                         }
-                        _ => false,
-                    }
-            })
-            .map(|(i, m)| (m.id, (i, m)))
-            .collect();
+                })
+                .map(|(i, m)| (m.id, (i, m)))
+                .collect();
 
         // Keep valid commitments. A closer arrival cannot steal a partner
         // mid-approach, and no animal can be in two pairs.
@@ -308,13 +309,19 @@ impl Life {
             // The parents may have moved or a simulation action may have
             // changed the floor since target selection. Never spawn in a wall.
             let landing = if ticks == COURTSHIP_TICKS
-                && dist(a.at, b.at) <= 1.5 * 1.5
+                && dist(a.at, b.at)
+                    <= if kind == Creature::Sniffer {
+                        2.5 * 2.5
+                    } else {
+                        1.5 * 1.5
+                    }
                 && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
             {
-                if kind == Creature::Bee {
-                    self.bee_baby_site(w, young)
-                } else {
-                    self.newborn_landing(w, young, [a.at, b.at])
+                match kind {
+                    Creature::Bee => self.bee_baby_site(w, young),
+                    Creature::Frog | Creature::Turtle => incubation::nest(w, middle, kind),
+                    Creature::Sniffer => Some(middle),
+                    _ => self.newborn_landing(w, young, [a.at, b.at]),
                 }
             } else {
                 None
@@ -357,6 +364,19 @@ impl Life {
             } else {
                 0
             };
+            // Don't consume the courtship if the nest is occupied or rejected.
+            if matches!(kind, Creature::Frog | Creature::Turtle) {
+                let spawn = if kind == Creature::Frog {
+                    Block::Frogspawn
+                } else {
+                    let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
+                    Block::turtle_egg(1 + (roll % 4) as u8, 0)
+                };
+                if !self.change(w, cell(at), spawn) {
+                    self.families.pairs.insert(id, (other, ticks));
+                    continue;
+                }
+            }
             for parent in [id, other] {
                 self.environment.love.remove(&parent);
                 self.environment
@@ -365,6 +385,15 @@ impl Life {
                 if let Some(owner) = self.families.feeders.remove(&parent) {
                     self.families.births.insert(owner);
                 }
+            }
+            if matches!(kind, Creature::Frog | Creature::Turtle | Creature::Sniffer) {
+                if kind == Creature::Sniffer {
+                    self.drop_stack(at, Stack::one(Block::SnifferEgg.launch_id()));
+                }
+                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
+                self.encounter
+                    .drop_experience(1 + (roll % 7) as u32, at, self.time);
+                continue;
             }
             if let Some((coat, traits)) = foal {
                 self.horse_arrival(at, true, coat, traits);

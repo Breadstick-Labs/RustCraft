@@ -161,7 +161,7 @@ impl Block {
         self.is_wall()
             || self.amethyst_facing().is_some()
             || self.is_campfire()
-            || self.launch_id() == 4328
+            || matches!(self.launch_id(), 4328 | 4373)
             || matches!(self.launch_id(), 4329 | 4332..=4334)
             || self.is_wood_shelf()
             || self.lantern_hanging().is_some()
@@ -182,6 +182,9 @@ impl Block {
     }
 
     pub fn with_waterlogged(self, wet: bool) -> Self {
+        if let Some((turn, stage, _)) = self.dried_ghast_state() {
+            return Self::dried_ghast(turn, stage, wet);
+        }
         if self.launch_id() == 4317 {
             return if wet {
                 Self::WetHeavyCore

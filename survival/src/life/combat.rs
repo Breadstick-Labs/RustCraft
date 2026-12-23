@@ -230,6 +230,15 @@ impl Life {
                             .filter(|&d| d < limit && e.health > 0)
                             .map(|d| (index, d));
                     }
+                    Body::Creature(HappyGhast | Frog | Sniffer | Turtle)
+                    | Body::Young(HappyGhast | Frog | Sniffer | Turtle) => {
+                        let rustcraft_voxel::machines::PressureBody::Creature { radius, height } =
+                            e.pressure_body()
+                        else {
+                            return None;
+                        };
+                        (radius, height)
+                    }
                     Body::Creature(kind) => match kind {
                         kind if kind.fish() => schools::dimensions(kind, e.fleece),
                         Horse => (horses::radius(false), horses::height(false)),

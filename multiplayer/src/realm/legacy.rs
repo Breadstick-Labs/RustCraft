@@ -192,6 +192,11 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4369 => return Some(Block::TallGrass),
             4370 => return Some(Block::Rose),
             4371 => return block.torchflower_age().map(|age| Block::wheat(age * 3)),
+            4373 if block.is_waterlogged() => return Some(Block::Water),
+            4373 => return Some(Block::Snow),
+            4374 => return Some(Block::LilyPad),
+            4375 => return Some(Block::DragonEgg),
+            4376 => return Some(Block::Cake),
             4301 => return Some(Block::PurpleWool),
             4302 => return Some(Block::Fence),
             4303 => return Some(Block::BrownMushroomBlock),
@@ -1082,6 +1087,22 @@ impl Frame {
             self.courting.retain(|&id| self.horses.animal(id).is_none());
         }
         if items != ItemSet::Current {
+            let mut hidden = std::collections::BTreeSet::new();
+            self.entities.retain(|e| {
+                let incubated = matches!(e.body, Body::Young(k) | Body::Creature(k)
+                    if k.incubated());
+                if incubated {
+                    hidden.insert(e.id);
+                }
+                !incubated
+            });
+            if !hidden.is_empty() {
+                self.courting.retain(|id| !hidden.contains(id));
+                self.elixirs
+                    .creatures
+                    .retain(|(id, _)| !hidden.contains(id));
+                affected = true;
+            }
             for entity in &mut self.entities {
                 if let Body::FallingBlock { id, .. } = &mut entity.body {
                     *id = match *id {
@@ -2425,4 +2446,75 @@ fn archaeology_poses_are_read_only_hosts_to_older_visitors() {
             }
         }
     }
+}
+
+#[test]
+fn incubation_poses_are_interactive_only_on_current_clients() {
+    let mut w = World::new(43);
+    let l = Life::default();
+    let mut a = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    let mut checked = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4373..=4376))
+    {
+        w.set(0, 116, 0, b);
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        for items in [ItemSet::Chest, ItemSet::Quarry, ItemSet::Original] {
+            let shown = proxy(b, items).unwrap();
+            assert_eq!(proxy(shown, items), None, "{b:?}");
+            a.item_set = items;
+            for cmd in [
+                Command::Use,
+                Command::RepeatUse,
+                Command::Attack,
+                Command::PickBlock,
+            ] {
+                let (mine, cmd) = action(&l, &a, &w, &aim, true, Some(cmd));
+                assert!(!mine && cmd.is_none(), "{b:?}");
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 48);
+}
+
+#[test]
+fn incubation_creatures_do_not_escape_into_older_frames() -> Result<()> {
+    use rustcraft_survival::life::{Body, Creature};
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let mut frame = realm.frame(&id, &mut Baseline::default())?;
+    let mut l = Life::default();
+    for k in [
+        Creature::HappyGhast,
+        Creature::Frog,
+        Creature::Turtle,
+        Creature::Sniffer,
+    ] {
+        l.entity([0.; 3], Body::Young(k), 6);
+        l.entity([0.; 3], Body::Creature(k), 10);
+    }
+    l.entity([0.; 3], Body::Creature(Creature::Sheep), 8);
+    frame.entities = l.entities;
+    frame.courting = frame.entities.iter().map(|e| e.id).collect();
+    frame.legacy_view(ItemSet::Current, &mut false);
+    assert_eq!(frame.entities.len(), 9);
+    frame.legacy_view(ItemSet::Chest, &mut false);
+    assert_eq!(frame.entities.len(), 1);
+    assert!(matches!(
+        frame.entities[0].body,
+        Body::Creature(Creature::Sheep)
+    ));
+    assert_eq!(frame.courting, [frame.entities[0].id]);
+    Ok(())
 }

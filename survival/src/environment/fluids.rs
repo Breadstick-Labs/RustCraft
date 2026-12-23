@@ -17,8 +17,10 @@ fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
 /// Only fragile blocks can be harvested by a flood. Signs, doors, reeds,
 /// rails, ladders and permanent structures still hold back a stream.
 pub(crate) fn washable(b: Block) -> bool {
-    matches!(b, Block::BambooShoot | Block::PowderSnow | Block::SoulFire)
-        || b.is_straw_bed()
+    matches!(
+        b,
+        Block::BambooShoot | Block::PowderSnow | Block::SoulFire | Block::Frogspawn
+    ) || b.is_straw_bed()
         || b.is_meadow()
         || matches!(b.launch_id(), 4253..=4255 | 4367..=4371)
         || b.is_flower_pot()

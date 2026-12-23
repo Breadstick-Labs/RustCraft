@@ -50,8 +50,8 @@ const SPECIES: &[Creature] = &[
 // World ID, starting health and the bounds for an ordinary adult's drops.
 // Split creatures have a separate outcome before their smaller forms drop anything.
 type DropRange = (u16, u8, u8);
-fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
-    match kind {
+fn expected(kind: Creature) -> (Option<u16>, u8, &'static [DropRange]) {
+    let (id, hp, drops): (u16, u8, &'static [DropRange]) = match kind {
         Zombie => (
             54,
             20,
@@ -90,7 +90,13 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Stray => (129, 20, &[]),
         Bogged => (130, 16, &[]),
         Breeze => (131, 30, &[]),
-    }
+        // Incubated animals have no legacy spawn ID.
+        HappyGhast => return (None, 20, &[]),
+        Frog => return (None, 10, &[]),
+        Sniffer => return (None, 14, &[]),
+        Turtle => return (None, 30, &[]),
+    };
+    (Some(id), hp, drops)
 }
 
 fn reload(life: &Life) -> Life {
@@ -99,7 +105,8 @@ fn reload(life: &Life) -> Life {
 
 #[test]
 fn starting_health_is_consistent_for_every_species() {
-    for (index, &kind) in SPECIES.iter().enumerate() {
+    let hatched = [HappyGhast, Frog, Sniffer, Turtle];
+    for (index, &kind) in SPECIES.iter().chain(&hatched).enumerate() {
         assert_eq!(index, kind as usize, "{kind:?} missing or reordered");
         let (entity, health, _) = expected(kind);
         assert_eq!(kind.max_hp(), health, "{kind:?}");

@@ -47,11 +47,23 @@ impl FarmOccupants<'_> {
 }
 
 impl Creature {
+    pub(super) fn growth_ticks(self) -> u32 {
+        if self == Creature::Sniffer {
+            48000
+        } else {
+            DAY as u32
+        }
+    }
+
     /// The same species rules drive lures and a direct feeding attempt.
     /// Ownership, health and cooldown are checked on the individual.
     pub fn accepts_food(self, id: u16) -> bool {
         use Creature::*;
         match self {
+            Frog => id == 341,
+            Turtle => id == 4282,
+            Sniffer => id == crate::orchard::TORCHFLOWER_SEEDS,
+            HappyGhast => id == 332,
             Horse => horses::food(id),
             Bee => matches!(id, 37 | 38 | 192 | 194 | 196 | 4369 | 4370),
             Sheep => matches!(id, 296 | 124),
@@ -503,9 +515,11 @@ impl Life {
         let held = item.id;
         use Creature::*;
         if !wildlife::bees::food(item)
-            && ![Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse]
-                .into_iter()
-                .any(|k| k.accepts_food(held))
+            && ![
+                Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse, Frog, Turtle, Sniffer, HappyGhast,
+            ]
+            .into_iter()
+            .any(|k| k.accepts_food(held))
         {
             return None;
         }
@@ -517,6 +531,7 @@ impl Life {
             target,
         )?;
         let kind = match self.entities[i].body {
+            Body::Creature(HappyGhast) => return None,
             Body::Young(k) | Body::Creature(k) => k,
             Body::SaddledPig => Creature::Pig,
             _ => return None,
@@ -648,7 +663,7 @@ impl Life {
             e.health = (e.health + healing).min(TAMED_WOLF_HEALTH);
             Feedback::Healed
         } else if matches!(e.body, Body::Young(_)) {
-            let remaining = (DAY as u32).saturating_sub(e.age);
+            let remaining = kind.growth_ticks().saturating_sub(e.age);
             if remaining == 0 || self.flowers.locked(id) {
                 Feedback::Recovering
             } else {
@@ -695,6 +710,9 @@ impl Life {
         // Handled by horse_use, which also needs the rider's head clearance.
         if kind == Creature::Horse {
             return true;
+        }
+        if kind == Creature::HappyGhast && !young {
+            return false;
         }
         let edible = if kind == Creature::Bee {
             a.item_set.supports_apiary()

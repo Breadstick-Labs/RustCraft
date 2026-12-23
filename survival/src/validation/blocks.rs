@@ -229,7 +229,9 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 harvest_state(b, held, false, true).unwrap().ticks,
                 "{b:?}"
             );
-            let removed = if b.is_waterlogged() {
+            let removed = if let Some((count @ 2..=4, stage)) = b.turtle_eggs() {
+                Block::turtle_egg(count - 1, stage)
+            } else if b.is_waterlogged() {
                 Block::Water
             } else {
                 Block::Air
@@ -261,7 +263,15 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 assert_eq!(w.get(15, 116, -16), Block::Water);
             }
             match id {
-                4335 | 4336 => {
+                4376 => {
+                    assert!(drops.is_empty(), "{b:?}");
+                    assert_eq!(
+                        break_block(&mut w, b, silk_pick, 5, Block::Air).1,
+                        [Stack::one(id)]
+                    );
+                    assert_eq!(w.get(15, 116, -16), removed);
+                }
+                4335 | 4336 | 4374 => {
                     assert!(drops.is_empty(), "{b:?}");
                     assert!(
                         break_block(&mut w, b, silk_pick, 5, Block::Air)

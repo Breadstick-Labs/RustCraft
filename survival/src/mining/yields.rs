@@ -82,6 +82,9 @@ impl HarvestRoll {
             // Neither Fortune nor Silk Touch can change the fruit roll.
             return if self.plant & 1 == 0 { base } else { None };
         }
+        if material.turtle_eggs().is_some() {
+            return silk.then(|| Stack::one(block));
+        }
         if silk && material.stem_pores().is_some() {
             return Some(Stack::one(4303));
         }

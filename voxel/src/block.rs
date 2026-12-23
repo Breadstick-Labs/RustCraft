@@ -3137,6 +3137,26 @@ with_boards! {{
     PitcherPlantUpper = PitcherPlant => [],
     TorchflowerCrop1 = TorchflowerCrop => [],
     PottedTorchflower = FlowerPot => [];
+    DriedGhast = 4373 => [],
+    Frogspawn = 4374 => [],
+    SnifferEgg = 4375 => [],
+    TurtleEgg = 4376 => [];
+    DriedGhastEast = DriedGhast => [
+        DriedGhastSouth, DriedGhastWest,
+        DriedGhast1, DriedGhast1East, DriedGhast1South, DriedGhast1West,
+        DriedGhast2, DriedGhast2East, DriedGhast2South, DriedGhast2West,
+        DriedGhast3, DriedGhast3East, DriedGhast3South, DriedGhast3West,
+        WetDriedGhast, WetDriedGhastEast, WetDriedGhastSouth, WetDriedGhastWest,
+        WetDriedGhast1, WetDriedGhast1East, WetDriedGhast1South, WetDriedGhast1West,
+        WetDriedGhast2, WetDriedGhast2East, WetDriedGhast2South, WetDriedGhast2West,
+        WetDriedGhast3, WetDriedGhast3East, WetDriedGhast3South, WetDriedGhast3West
+    ],
+    SnifferEgg1 = SnifferEgg => [SnifferEgg2],
+    TurtleEggPair = TurtleEgg => [
+        TurtleEggTrio, TurtleEggQuartet,
+        TurtleEgg1, TurtleEgg1Pair, TurtleEgg1Trio, TurtleEgg1Quartet,
+        TurtleEgg2, TurtleEgg2Pair, TurtleEgg2Trio, TurtleEgg2Quartet
+    ];
 }
 
 mod village;
@@ -3174,6 +3194,7 @@ pub use garden::{GardenDrop, GardenMaterial, GardenSound, GardenTool, Tilt};
 mod head;
 pub use head::Head;
 mod hopper;
+mod incubation;
 mod joinery;
 mod mangrove;
 mod meadow;
@@ -3359,6 +3380,9 @@ impl Block {
         } else {
             0
         };
+        if let Some((_, stage, wet)) = self.dried_ghast_state() {
+            return Self::dried_ghast((turn as u8 + 2) % 4, stage, wet);
+        }
         if self.is_barrel() {
             let front = if y.abs() > x.abs().max(z.abs()) {
                 if y < 0. { 4 } else { 5 }
@@ -3879,7 +3903,7 @@ impl Block {
         }
         !self.is_fluid()
             && !self.is_meadow()
-            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371)
+            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371 | 4374)
             && !self.is_banner()
             && !matches!(self.launch_id(), 4278..=4280 | 4282 | 4283)
             && self.launch_id() != 4334

@@ -30,6 +30,10 @@ impl Creature {
         match self {
             Self::Enderman => 40,
             Self::Breeze => 30,
+            Self::HappyGhast => 20,
+            Self::Frog => 10,
+            Self::Sniffer => 14,
+            Self::Turtle => 30,
             Self::Bogged => 16,
             Self::Husk | Self::Stray => 20,
             Self::Horse => 30, // The individual birth trait sets the actual cap.

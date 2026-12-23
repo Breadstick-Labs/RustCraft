@@ -41,6 +41,7 @@ mod fieldcraft;
 mod flowers;
 mod food;
 mod hoppers;
+pub(crate) mod incubation;
 mod inscriptions;
 mod interactions;
 mod leads;
@@ -314,6 +315,10 @@ pub enum Creature {
     Stray,
     Bogged,
     Breeze,
+    HappyGhast,
+    Frog,
+    Sniffer,
+    Turtle,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -1159,6 +1164,7 @@ impl Life {
                 user: None,
             },
         );
+        self.advance_incubation(w);
         if !self.environment.anvil_impacts.is_empty() {
             self.strike_anvils();
         }
@@ -1385,6 +1391,18 @@ impl Life {
         if a.mount.is_none() && a.vitals.health > 0 {
             let step = cell([feet[0], feet[1] - 0.01, feet[2]]);
             if let Some(surface) = w.loaded_block(step) {
+                if surface.turtle_eggs().is_some()
+                    && (motion.touchdown.is_some()
+                        || player.as_ref().is_none_or(|p| !p.sneaking && p.grounded()))
+                {
+                    self.environment.trample(
+                        w,
+                        self.time,
+                        feet,
+                        motion.touchdown.is_some(),
+                        a.owner,
+                    );
+                }
                 if surface.launch_id() == 4333 && (feet[1] - step[1] as f32 - 0.5).abs() < 0.02 {
                     self.machines.sculk_step(w, step, self.time);
                 }
@@ -1910,12 +1928,13 @@ impl Life {
             return Outcome::default();
         }
         if targeting
-            && !a.item_set.supports_apiary()
+            && a.item_set != crate::ItemSet::Current
             && let Some(i) = self.animal_target(w, aim, player)
             && matches!(
                 self.entities[i].body,
                 Body::Creature(kind) | Body::Young(kind)
-                    if kind == Creature::Bee
+                    if kind.incubated()
+                     || kind == Creature::Bee && !a.item_set.supports_apiary()
                      || kind == Creature::GlowSquid && !a.item_set.supports_glow_squid()
                      || kind.fish() && !a.item_set.supports_fish()
                      || kind == Creature::Horse && !a.item_set.supports_horses()

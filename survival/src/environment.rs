@@ -100,8 +100,8 @@ mod plants;
 mod reef;
 mod reef_meal;
 pub(crate) use fluids::{admits_lava, washable};
-pub(crate) use plants::plant_supported;
 pub(crate) use plants::{harvest_leaves, leaf_drops};
+pub(crate) use plants::{plant_supported, roll as incubation_roll};
 
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
     w.get(x, y, z)
@@ -420,6 +420,8 @@ pub struct Environment {
     pub(crate) lost_supports: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Updates::is_empty")]
     currents: Updates,
+    #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) incubation: BTreeMap<Cell, crate::life::incubation::Clock>,
 }
 
 // Newly created environments default to false. Old checkpoints lack this field.
@@ -471,6 +473,7 @@ impl Environment {
         // A piston can refill the gap with another live coral in the same
         // stroke. Discard the old occupant's deadline before checking the arrival.
         self.drying.cancel(p);
+        self.incubation_change(p, block);
         // A stair can still be present with a new corner and new openings.
         if block.is_solid() && block.stair().is_none() && block.hatch_side().is_none() {
             if block.stem_pores().is_some() {
@@ -506,6 +509,9 @@ impl Environment {
             b
         };
         if w.set(p[0], p[1], p[2], b) {
+            if matches!(old.launch_id(), 4373..=4376) || matches!(b.launch_id(), 4373..=4376) {
+                self.incubation_change(p, b);
+            }
             if b.heart().is_none() {
                 self.remove_pale_state(p, old);
             }
@@ -1045,6 +1051,9 @@ impl Environment {
 
     fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
         let block = get(w, p);
+        if matches!(block.launch_id(), 4373..=4376) && !self.incubation.contains_key(&p) {
+            self.incubation_change(p, block);
+        }
         if block.stem_pores().is_some() {
             // A moving piston can bring two skin faces together.
             self.join_stems(w, t, p, block);

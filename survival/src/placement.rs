@@ -225,7 +225,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         let (hit, local_y) = player.target_height(w)?;
         height = local_y;
         Some(hit)
-    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 621..=641 | 374)) {
+    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 621..=641 | 374 | 4374)) {
         player.target_surface(w)
     } else if held.is_some_and(|s| s.id == 383) {
         // Target ordinary surfaces first. An open body of water or lava
@@ -240,7 +240,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let [x, y, z] = cell;
     let mut adjacent = ray.previous.to_array();
     let material = w.get(x, y, z);
-    if building == Some(Block::LilyPad) && (material.is_water_source() || material == Block::Ice) {
+    if building == Some(Block::LilyPad) && (material.is_water_source() || material == Block::Ice)
+        || building == Some(Block::Frogspawn) && material.water_material().is_water_source()
+    {
         adjacent = [x, y + 1, z];
     } else if building.is_some() && replaceable(material)
         || building.is_some_and(|b| {
@@ -249,6 +251,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         || !player.sneaking
             && building == Some(Block::SeaPickle)
             && matches!(material.pickle_count(), Some(1..=3))
+        || !player.sneaking
+            && building == Some(Block::TurtleEgg)
+            && matches!(material.turtle_eggs(), Some((1..=3, _)))
         || !player.sneaking && building.and_then(|b| add_candle(material, b)).is_some()
         || building == Some(Block::LeafLitter) && matches!(material.litter_count(), Some(1..=3))
     {
@@ -287,11 +292,14 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     // Project the new cluster for both the builder and nearby visitors.
     // A player can share the cell without intersecting the cluster.
     let cluster = building
-        .filter(|b| b.candle().is_some() || *b == Block::SeaPickle)
+        .filter(|b| b.candle().is_some() || matches!(b, Block::SeaPickle | Block::TurtleEgg))
         .map(|item| {
             let [x, y, z] = destination;
             let old = w.get(x, y, z);
-            if item == Block::SeaPickle {
+            if item == Block::TurtleEgg {
+                let (count, stage) = old.turtle_eggs().unwrap_or_default();
+                Block::turtle_egg((count + 1).min(4), stage)
+            } else if item == Block::SeaPickle {
                 Block::sea_pickle(old.pickle_count().unwrap_or(0) + 1, old.is_waterlogged())
             } else {
                 add_candle(old, item).unwrap_or(item)
@@ -426,6 +434,13 @@ pub(crate) fn prepare(
             59 | 104 | 105 | 115 | 180 | 4255 | 4367 | 4368 | 4371
         )
         || (b == Block::SnowLayer && w.get(at[0], at[1] - 1, at[2]) == Block::PowderSnow)
+        || (b == Block::Frogspawn
+            && (at != [hit[0], hit[1] + 1, hit[2]]
+                || !w
+                    .get(hit[0], hit[1], hit[2])
+                    .water_material()
+                    .is_water_source()
+                || w.get(at[0], at[1], at[2]) != Block::Air))
         || (b == Block::LilyPad
             && (at != [hit[0], hit[1] + 1, hit[2]] || w.get(at[0], at[1], at[2]) != Block::Air))
     {

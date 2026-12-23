@@ -92,6 +92,9 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
                 world.set(0, 109, 0, Block::EndStone);
             }
             Block::Wheat0
+            | Block::Beetroots
+            | Block::PitcherCrop
+            | Block::TorchflowerCrop
             | Block::Carrots
             | Block::Potatoes
             | Block::MelonStem
@@ -110,7 +113,7 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             Block::SugarCane => {
                 world.set(1, 109, 0, Block::Water);
             }
-            Block::LilyPad => {
+            Block::LilyPad | Block::Frogspawn => {
                 world.set(0, 109, 0, Block::Water);
             }
             Block::BrownMushroom | Block::RedMushroom => {
