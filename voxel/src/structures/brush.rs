@@ -29,7 +29,7 @@ fn ruin_picks(piece: crate::templates::Template, variant: u64, source: &str) -> 
 
 impl Brush<'_> {
     pub(super) fn trials(&self) -> bool {
-        self.site.generator == crate::Generator::Trials
+        self.site.generator.has_trials()
     }
 
     pub(super) fn configured_cages(&self) -> bool {
@@ -167,7 +167,9 @@ impl Brush<'_> {
                         if matches!(
                             (self.site.generator, self.site.kind, block.launch_id()),
                             (
-                                crate::Generator::CopperVeins | crate::Generator::Trials,
+                                crate::Generator::CopperVeins
+                                    | crate::Generator::Trials
+                                    | crate::Generator::Watersheds,
                                 Kind::PillagerOutpost,
                                 4257
                             ) | (crate::Generator::FurnishedEnd, Kind::EndCity, 4259)

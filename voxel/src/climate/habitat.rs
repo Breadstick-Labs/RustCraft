@@ -157,9 +157,18 @@ impl World {
     /// consulting edits. Open sky inherits the local surface, including
     /// above water. Empty space in the End is never the special void preset.
     pub fn habitat(&self, x: i32, y: i32, z: i32) -> Habitat {
+        self.generator().habitat(self.seed(), x, y, z)
+    }
+}
+
+impl Generator {
+    /// Versioned climate sample for map, lighting and atmosphere queries.
+    pub fn habitat(self, seed: u64, x: i32, y: i32, z: i32) -> Habitat {
         use Habitat::*;
-        let g = self.generator();
-        let seed = self.seed();
+        let g = self;
+        if g == Generator::Void {
+            return TheVoid;
+        }
         let (wx, wz) = (i64::from(x), i64::from(z));
         if g.is_nether() {
             if g != Generator::Nether
@@ -191,7 +200,15 @@ impl World {
             };
         }
 
-        let s = self.surface(x, z);
+        if g.has_watersheds() {
+            return super::watershed(seed, wx, wz).at(y);
+        }
+        let base = g.base_surface(seed, wx, wz);
+        let s = if g.has_millwater() {
+            crate::millwater::surface(seed, x, z, base)
+        } else {
+            base
+        };
         let surface = legacy(s);
         // Released palettes have no beach key. Locate the sand line against
         // actual ocean neighbors rather than treating every lowland as coast.

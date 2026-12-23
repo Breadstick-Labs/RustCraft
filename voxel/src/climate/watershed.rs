@@ -1,0 +1,273 @@
+//! Regional terrain. A watershed has one landform and one surface habitat.
+//! Wind, moisture and drainage select vegetation without introducing steps
+//! at their borders. Sample in signed world coordinates, without a cache.
+use super::{Biome, Habitat, SEA_LEVEL, Surface, field};
+use Habitat::*;
+
+pub(crate) struct Watershed {
+    pub surface: Surface,
+    pub habitat: Habitat,
+    heat: i32,
+    rain: i32,
+    inland: i32,
+    erosion: i32,
+    aspect: i32,
+}
+
+impl Watershed {
+    /// Caves can cross surface boundaries. Drift their edges with depth, but
+    /// leave enough cover that a shallow river bed cannot turn into a cavern.
+    pub(crate) fn at(&self, y: i32) -> Habitat {
+        if !(-64..=62).contains(&y) || self.surface.height - y < 8 {
+            return self.habitat;
+        }
+        let deep = (self.surface.height - y - 8).min(96);
+        let fringe = (48 - deep).max(0) * 9;
+        if y < 2 + self.inland / 40 && self.erosion < -350 - fringe && self.inland > 0 {
+            DeepDark
+        } else if self.rain > 445 + fringe + (y + 5).abs() {
+            LushCaves
+        } else if self.heat < -166 && self.aspect > 255 + self.inland / 3 + fringe + (y + 17).abs()
+        {
+            IceCaves
+        } else if self.heat > 0 && self.aspect < -370 - fringe - (y + 4).abs() {
+            SulfurCaves
+        } else if self.inland > 390 + fringe + y.abs() {
+            DripstoneCaves
+        } else {
+            self.habitat
+        }
+    }
+}
+
+// Keep historic palette consumers (ore bands, trees, structures) working.
+// Use the specific habitat when a distinction affects ground or vegetation.
+fn palette(habitat: Habitat) -> Biome {
+    match habitat {
+        WarmOcean => Biome::WarmOcean,
+        Ocean | DeepOcean | LukewarmOcean | DeepLukewarmOcean | ColdOcean | DeepColdOcean
+        | FrozenOcean | DeepFrozenOcean => Biome::Ocean,
+        Beach | SnowyBeach | StonyShore => Biome::Plains,
+        MushroomFields => Biome::MushroomIsland,
+        River => Biome::River,
+        FrozenRiver => Biome::FrozenRiver,
+        Swamp => Biome::Swamp,
+        MangroveSwamp => Biome::MangroveSwamp,
+        Plains | SunflowerPlains | Meadow => Biome::Plains,
+        Taiga | SnowyTaiga | OldGrowthPineTaiga | OldGrowthSpruceTaiga | Grove => Biome::Taiga,
+        SnowyPlains | IceSpikes | SnowySlopes => Biome::IcePlains,
+        Forest | FlowerForest | WindsweptForest => Biome::Forest,
+        BirchForest | OldGrowthBirchForest => Biome::BirchGrove,
+        DarkForest => Biome::DarkForest,
+        PaleGarden => Biome::PaleGarden,
+        CherryGrove => Biome::CherryGrove,
+        DappledForest => Biome::DappledForest,
+        Jungle | SparseJungle | BambooJungle => Biome::Jungle,
+        Desert => Biome::Desert,
+        Badlands | WoodedBadlands | ErodedBadlands => Biome::SandstoneBluffs,
+        Savanna | SavannaPlateau | WindsweptSavanna => Biome::Savanna,
+        WindsweptHills | WindsweptGravellyHills => Biome::ExtremeHills,
+        StonyPeaks | JaggedPeaks | FrozenPeaks => Biome::HighPeaks,
+        _ => unreachable!("underground and realm habitats do not form surface palettes"),
+    }
+}
+
+fn ocean(heat: i32, deep: bool) -> Habitat {
+    match (heat, deep) {
+        (..=-435, true) => DeepFrozenOcean,
+        (..=-435, false) => FrozenOcean,
+        (..=-170, true) => DeepColdOcean,
+        (..=-170, false) => ColdOcean,
+        (..=205, true) => DeepOcean,
+        (..=205, false) => Ocean,
+        (_, true) => DeepLukewarmOcean,
+        (..=485, false) => LukewarmOcean,
+        _ => WarmOcean,
+    }
+}
+
+fn vegetation(y: i32, heat: i32, rain: i32, erosion: i32, aspect: i32) -> Habitat {
+    if heat > 500 {
+        return if erosion >= -165 || y < 80 {
+            Desert
+        } else if rain > 180 {
+            WoodedBadlands
+        } else if aspect > 365 && rain < -215 {
+            ErodedBadlands
+        } else {
+            Badlands
+        };
+    }
+    if y >= 123 && erosion < -225 {
+        return if heat > 160 {
+            StonyPeaks
+        } else if aspect < 0 {
+            JaggedPeaks
+        } else {
+            FrozenPeaks
+        };
+    }
+    if y >= 98 && heat < 60 && erosion < -150 {
+        return if rain > 20 { Grove } else { SnowySlopes };
+    }
+    if heat < -435 {
+        return if rain > 80 {
+            SnowyTaiga
+        } else if rain < -480 && aspect > 230 {
+            IceSpikes
+        } else {
+            SnowyPlains
+        };
+    }
+    if y >= 86 && erosion > 160 && aspect < -120 {
+        return if heat > 210 {
+            WindsweptSavanna
+        } else if rain > 190 {
+            WindsweptForest
+        } else if aspect < -510 {
+            WindsweptGravellyHills
+        } else {
+            WindsweptHills
+        };
+    }
+    if heat > 210 {
+        return if rain > 500 && aspect > 95 {
+            BambooJungle
+        } else if rain > 315 {
+            Jungle
+        } else if rain > 175 {
+            SparseJungle
+        } else if y >= 86 {
+            SavannaPlateau
+        } else {
+            Savanna
+        };
+    }
+    if y >= 88 && rain < 120 && heat > -315 {
+        return if aspect > 295 && rain < -120 {
+            CherryGrove
+        } else {
+            Meadow
+        };
+    }
+    if heat < -155 {
+        return if rain < -270 && aspect > 0 {
+            DappledForest
+        } else if rain < -135 {
+            Plains
+        } else if rain < 385 {
+            Taiga
+        } else if aspect > 0 {
+            OldGrowthPineTaiga
+        } else {
+            OldGrowthSpruceTaiga
+        };
+    }
+    if rain > 435 {
+        if aspect > 395 && y > 76 {
+            PaleGarden
+        } else {
+            DarkForest
+        }
+    } else if rain > 215 {
+        if aspect > 330 {
+            OldGrowthBirchForest
+        } else {
+            BirchForest
+        }
+    } else if rain > -95 {
+        Forest
+    } else if rain < -380 && aspect < -220 {
+        FlowerForest
+    } else if rain < -380 && aspect > 320 {
+        SunflowerPlains
+    } else {
+        Plains
+    }
+}
+
+fn ramp(value: i32, start: i32, span: i32) -> i32 {
+    (value - start).clamp(0, span) * 1024 / span
+}
+
+fn blend(low: i32, high: i32, weight: i32) -> i32 {
+    low + ((high - low) * weight + 512).div_euclid(1024)
+}
+
+pub(crate) fn watershed(seed: u64, x: i64, z: i64) -> Watershed {
+    let local = |salt, period| field(seed ^ salt, x, z, period);
+    // Warp the long wavelengths together to keep coastlines, tributaries
+    // and foothills aligned. Small outcrops still vary independently.
+    let u = x + i64::from(local(0x205a, 128) / 24);
+    let v = z + i64::from(local(0x94d3, 135) / 24);
+    let regional = |salt, period| field(seed ^ salt, u, v, period);
+    let inland = (4 * regional(0x23fb, 460) + local(0x974c, 142)) / 5;
+    let heat = (5 * regional(0x335e, 504) + local(0x9b74, 168)) / 6;
+    let rain = (4 * regional(0x612e, 354) + local(0x30b5, 133)) / 5;
+    let erosion = regional(0xda41, 251);
+    let aspect = regional(0xf619, 196);
+    let detail = local(0xa853, 24);
+    let ridges = 1024 - regional(0x980f, 109).abs();
+    let coast = ramp(inland, -220, 355);
+    let rugged = ramp(-erosion, -140, 920);
+    let spine = ridges * ridges / 13500;
+    let rolling = local(0x2ba5, 72);
+    let rise = (23 + spine) * rugged / 1024 + rolling / 120;
+    let ground = 70 + inland / 20 + detail / 320;
+    let hills = ground + coast * rise / 1024;
+    // Flatten dry plateaus into benches, preserving a short eroded lip.
+    let bench = 3 * hills.div_euclid(3);
+    let dry = ramp(heat, 390, 210) * ramp(-erosion, 0, 420) / 1024;
+    let mut height = blend(hills, bench, dry);
+    let drainage = (regional(0x6a23, 221) + local(0x5817, 65) / 7).abs();
+    let valley = SEA_LEVEL - 4 + drainage / 18 + drainage * drainage / 6600;
+    height = height.min(valley);
+    // Low erosion favors cliffs. High erosion deposits silt in sheltered
+    // estuaries. Isolated oceanic rises are rare even on the abyssal plain.
+    let wet = ramp(erosion, 335, 420) * ramp(rain, 0, 310) / 1024;
+    if heat > -320 && inland > -240 {
+        let shoal = ramp(11 - (height - SEA_LEVEL).abs(), 0, 8);
+        height = blend(height, SEA_LEVEL + detail / 385, wet * shoal / 1024);
+    }
+    let island = ramp(-inland, 550, 195) * ramp(aspect, 450, 300) / 1024;
+    height = blend(height, 73 + rolling / 180 + detail / 355, island);
+    // One small, flat entry point. Grade both wet and high starting
+    // regions without stamping a chunk-shaped patch into the first view.
+    let distance = (x.abs().max(z.abs()) + x.abs().min(z.abs()) * 3 / 8).min(128) as i32;
+    height = blend(65, height, ramp(distance, 6, 88)).clamp(18, 244);
+    let habitat = if distance <= 6 {
+        Plains
+    } else if island > 0 && height > SEA_LEVEL {
+        MushroomFields
+    } else if height < SEA_LEVEL && inland < -205 {
+        ocean(heat, height <= 42)
+    } else if height < SEA_LEVEL && drainage <= 90 {
+        if heat < -435 { FrozenRiver } else { River }
+    } else if wet > 460 && heat > -320 && inland > -240 && (60..=65).contains(&height) {
+        if heat > 210 { MangroveSwamp } else { Swamp }
+    } else if height < SEA_LEVEL {
+        ocean(heat, height <= 42)
+    } else if inland < -105 && height <= 66 {
+        if erosion < -310 {
+            StonyShore
+        } else if heat < -435 {
+            SnowyBeach
+        } else {
+            Beach
+        }
+    } else {
+        vegetation(height, heat, rain, erosion, aspect)
+    };
+    Watershed {
+        surface: Surface {
+            height,
+            biome: palette(habitat),
+        },
+        habitat,
+        heat,
+        rain,
+        inland,
+        erosion,
+        aspect,
+    }
+}

@@ -1,7 +1,7 @@
 //! Trials' sulfur and cinnabar line existing lower cavities. Ore and rock
 //! deposits take precedence, and landmarks still carve through the result.
 use super::{Block, Column, Generator, WIDTH, field, galleries, hash, lower_tunnel, sulfur_cave};
-use crate::climate::Surface;
+use crate::climate::{Habitat, Surface, watershed};
 use Block::{Cinnabar, Deepslate, Stone, Sulfur};
 
 // A signed 3-D gradient lattice in world space. Sample block centers so
@@ -51,14 +51,19 @@ fn rock(n: f64) -> Option<Block> {
 // One bit per open height, leaving room for both floor and ceiling. Replay
 // the ground rules even across a seam. Out-of-column reads would return air.
 const BOTTOM: i32 = -54;
-fn air(seed: u64, x: i64, z: i64) -> u128 {
+fn air(g: Generator, seed: u64, x: i64, z: i64) -> u128 {
     let cave = field(seed ^ 110, x, z, 39).abs();
     let tunnel = 19 + field(seed ^ 113, x, z, 71) / 49;
     let deep = galleries(seed, x, z, cave, tunnel);
+    let basin = g
+        .has_watersheds()
+        .then(|| super::regional::Basin::new(seed, x, z));
     let mut open = 0;
     // Y <= -54 is lava. Lower tunnels top out at 19 + 1023 / 49 + 3.
     for y in BOTTOM + 1..=42 {
-        if deep(y) || y > 4 && lower_tunnel(cave, tunnel, y) {
+        let carved = deep(y) || y > 4 && lower_tunnel(cave, tunnel, y);
+        let fluid = basin.as_ref().and_then(|b| b.fill(y));
+        if fluid.map_or(carved, |b| b == Block::Air) {
             open |= 1_u128 << (y - BOTTOM);
         }
     }
@@ -66,6 +71,7 @@ fn air(seed: u64, x: i64, z: i64) -> u128 {
 }
 
 pub(super) fn place(
+    g: Generator,
     seed: u64,
     [x0, z0]: [i64; 2],
     column: &mut Column,
@@ -75,9 +81,10 @@ pub(super) fn place(
     let selected: [[bool; WIDTH]; WIDTH] = from_fn(|z| {
         from_fn(|x| {
             let (wx, wz) = (x0 + x as i64, z0 + z as i64);
-            wx.abs().max(wz.abs()) > Generator::Trials.spawn_reserve()
-                && !crate::millwater::reshapes(wx, wz)
-                && sulfur_cave(seed, wx, wz)
+            g.has_watersheds()
+                || wx.abs().max(wz.abs()) > Generator::Trials.spawn_reserve()
+                    && !crate::millwater::reshapes(wx, wz)
+                    && sulfur_cave(seed, wx, wz)
         })
     });
     if !selected.iter().flatten().any(|&yes| yes) {
@@ -85,26 +92,45 @@ pub(super) fn place(
     }
 
     let openings: [[u128; WIDTH + 2]; WIDTH + 2] =
-        from_fn(|z| from_fn(|x| air(seed, x0 + x as i64 - 1, z0 + z as i64 - 1)));
+        from_fn(|z| from_fn(|x| air(g, seed, x0 + x as i64 - 1, z0 + z as i64 - 1)));
     for (z, row) in selected.iter().enumerate() {
         for (x, &eligible) in row.iter().enumerate() {
             if !eligible {
                 continue;
             }
+            let (wx, wz) = (x0 + x as i64, z0 + z as i64);
             let here = openings[z + 1][x + 1];
             let sides = openings[z][x + 1]
                 | openings[z + 2][x + 1]
                 | openings[z + 1][x]
                 | openings[z + 1][x + 2];
             let mut faces = (sides | (here << 1) | (here >> 1)) & !here;
+            let region = (g.has_watersheds() && faces != 0).then(|| watershed(seed, wx, wz));
             while faces != 0 {
                 let y = BOTTOM + faces.trailing_zeros() as i32;
                 faces &= faces - 1;
                 if y + 4 <= surfaces[z][x].height
                     && matches!(column.get_signed(x, y, z), Stone | Deepslate)
-                    && let Some(material) = rock(gradient(seed, x0 + x as i64, y, z0 + z as i64))
                 {
-                    column.set_signed(x, y, z, material);
+                    let material = match region.as_ref().map(|r| r.at(y)) {
+                        None | Some(Habitat::SulfurCaves) => rock(gradient(seed, wx, y, wz)),
+                        Some(Habitat::LushCaves) => Some(Block::MossBlock),
+                        Some(Habitat::DripstoneCaves) => Some(Block::DripstoneBlock),
+                        Some(Habitat::IceCaves) => {
+                            Some(if y < -25 && gradient(seed, wx, y, wz) > 0.25 {
+                                Block::BlueIce
+                            } else {
+                                Block::PackedIce
+                            })
+                        }
+                        Some(Habitat::DeepDark) if gradient(seed, wx, y, wz) > -0.12 => {
+                            Some(Block::Sculk)
+                        }
+                        _ => None,
+                    };
+                    if let Some(material) = material {
+                        column.set_signed(x, y, z, material);
+                    }
                 }
             }
         }

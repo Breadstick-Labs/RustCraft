@@ -1,4 +1,4 @@
-//! Trials only, after landmark reservations and bubble currents, before edits.
+//! After landmark reservations and bubble currents, before edits.
 use crate::{
     Block::{self, *},
     ChunkPos, Column, Generator, WIDTH,
@@ -7,11 +7,12 @@ use crate::{
 
 const SIDE: i64 = WIDTH as i64;
 
-fn protected(x: i64, z: i64) -> bool {
-    x.abs().max(z.abs()) <= Generator::Trials.spawn_reserve() || crate::millwater::reshapes(x, z)
+fn protected(g: Generator, x: i64, z: i64) -> bool {
+    x.abs().max(z.abs()) <= g.spawn_reserve()
+        || !g.has_watersheds() && crate::millwater::reshapes(x, z)
 }
 
-pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
     let (x0, z0) = (cx * SIDE, cz * SIDE);
     // A stand can spill across an edge or corner. Replay nearby centers but
@@ -24,7 +25,7 @@ pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
             }
             let mx = ax * SIDE + ((patch >> 16) % 16) as i64;
             let mz = az * SIDE + ((patch >> 32) % 16) as i64;
-            stand(seed, col, [x0, z0], [mx, mz]);
+            stand(g, seed, col, [x0, z0], [mx, mz]);
         }
     }
 
@@ -35,17 +36,17 @@ pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
         let x = bits as usize % WIDTH;
         let z = (bits >> 8) as usize % WIDTH;
         let y = ((bits >> 16) % 110) as i32 - 53;
-        lichen(seed, col, [x0 + x as i64, z0 + z as i64], y, bits);
+        lichen(g, seed, col, [x0 + x as i64, z0 + z as i64], y, bits);
     }
 }
 
-fn stand(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]: [i64; 2]) {
+fn stand(g: Generator, seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]: [i64; 2]) {
     for wz in z0.max(mz - 3)..=(z0 + SIDE - 1).min(mz + 3) {
         for wx in x0.max(mx - 3)..=(x0 + SIDE - 1).min(mx + 3) {
             let draw = hash(seed ^ 0x73ea, wx, 0, wz);
             if (wx - mx).pow(2) + (wz - mz).pow(2) > 10
                 || !draw.is_multiple_of(3)
-                || protected(wx, wz)
+                || protected(g, wx, wz)
             {
                 continue;
             }
@@ -54,7 +55,7 @@ fn stand(seed: u64, col: &mut Column, [x0, z0]: [i64; 2], [mx, mz]: [i64; 2]) {
             if col.get_signed(x, SEA_LEVEL, z) != Water {
                 continue;
             }
-            let bed = Generator::Trials.base_surface(seed, wx, wz);
+            let bed = g.base_surface(seed, wx, wz);
             if bed.biome == Biome::Ocean && col.get_signed(x, bed.height, z) == Sand {
                 kelp(col, x, z, bed.height, draw);
             }
@@ -76,10 +77,10 @@ fn kelp(col: &mut Column, x: usize, z: usize, bed: i32, draw: u64) {
     col.set_signed(x, bed + height, z, Block::kelp(age));
 }
 
-fn lichen(seed: u64, col: &mut Column, [wx, wz]: [i64; 2], y: i32, bits: u64) {
+fn lichen(g: Generator, seed: u64, col: &mut Column, [wx, wz]: [i64; 2], y: i32, bits: u64) {
     let (x, z) = (wx.rem_euclid(SIDE) as usize, wz.rem_euclid(SIDE) as usize);
     let old = col.get_signed(x, y, z);
-    if !matches!(old, Air | Water) || protected(wx, wz) {
+    if !matches!(old, Air | Water) || protected(g, wx, wz) {
         return;
     }
     // The first mask bit attaches to the floor. Natural patches hang from
@@ -92,7 +93,7 @@ fn lichen(seed: u64, col: &mut Column, [wx, wz]: [i64; 2], y: i32, bits: u64) {
             base,
             Stone | Deepslate | Tuff | Granite | Diorite | Andesite | Calcite | DripstoneBlock
         ) {
-            if y + 4 < Generator::Trials.base_surface(seed, wx, wz).height {
+            if y + 4 < g.base_surface(seed, wx, wz).height {
                 col.set_signed(x, y, z, Block::lichen(1 << face, old == Water));
             }
             break;
@@ -111,7 +112,7 @@ mod tests {
         let mut col = Generator::Trials.column(64, pos);
         assert_eq!(col.get(7, 25, 3), Air);
         // The geode reservation is what prevents this exact draw.
-        place(64, pos, &mut col);
+        place(Generator::Trials, 64, pos, &mut col);
         assert_eq!(col.get(7, 25, 3), GlowLichen4);
     }
 
@@ -129,7 +130,7 @@ mod tests {
         for mid in [BubbleColumn, WaterFlow7, WetSeaPickle, Stone] {
             let mut col = original.clone();
             col.set(15, 60, 11, mid);
-            place(64, pos, &mut col);
+            place(Generator::Trials, 64, pos, &mut col);
             assert_eq!(col.get(15, 59, 11), Water);
             assert_eq!(col.get(15, 60, 11), mid);
             assert_eq!(col.get(15, 61, 11), Water);

@@ -32,7 +32,7 @@ pub(super) fn place(
                     column.set(x, y + 1, z, bloom);
                 }
             }
-            if !lush(seed, wx, wz, ground.biome) {
+            if !generator.has_watersheds() && !lush(seed, wx, wz, ground.biome) {
                 continue;
             }
             // Skip solid strata without scanning every vertical cell.
@@ -44,6 +44,12 @@ pub(super) fn place(
             } else {
                 continue;
             };
+            if generator.has_watersheds()
+                && crate::climate::watershed(seed, wx, wz).at(middle)
+                    != crate::climate::Habitat::LushCaves
+            {
+                continue;
+            }
             if middle >= 14 && middle + 5 < ground.height {
                 let pool = field(seed ^ 0xcd81, wx, wz, 6) > 380;
                 cave_plants(column, location, middle as usize, pool, bits, generator);
@@ -186,7 +192,7 @@ fn cave_plants(
         1..=6 => {
             // Older saves keep their original target-width draw. Trials
             // terrain uses the same vine length on desktop and wasm32.
-            let n = 1 + if generator == Generator::Trials {
+            let n = 1 + if generator.has_trials() || generator.has_watersheds() {
                 (bits % 5) as usize
             } else {
                 bits as usize % 5

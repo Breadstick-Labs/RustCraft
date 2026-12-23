@@ -7,7 +7,7 @@ use crate::{
 
 const SIDE: i64 = WIDTH as i64;
 
-pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(super) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
     let (x0, z0) = (cx * SIDE, cz * SIDE);
     // Replay the same sparse centers on both sides of a seam. Only the
@@ -26,7 +26,7 @@ pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
             // Approximate a dry inland cave region with the existing land
             // and rainfall fields. Probe the gallery level, never carve one.
             let rain = field(seed ^ 535, mx, mz, 181);
-            if field(seed ^ 271, mx, mz, 240) < 180 + rain.max(0) / 3 {
+            if !g.has_watersheds() && field(seed ^ 271, mx, mz, 240) < 180 + rain.max(0) / 3 {
                 continue;
             }
             let y = -28 + field(seed ^ 0xb210, mx, mz, 76) / 39;
@@ -36,9 +36,14 @@ pub(super) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
                     let draw = hash(seed ^ 0xd71c, wx, y.into(), wz);
                     if r2 > 9
                         || draw % 12 < r2 as u64
-                        || wx.abs().max(wz.abs()) <= Generator::Trials.spawn_reserve()
-                        || crate::millwater::reshapes(wx, wz)
-                        || crate::launch_terrain::sulfur_cave(seed, wx, wz)
+                        || wx.abs().max(wz.abs()) <= g.spawn_reserve()
+                        || !g.has_watersheds() && crate::millwater::reshapes(wx, wz)
+                        || if g.has_watersheds() {
+                            crate::climate::watershed(seed, wx, wz).at(y)
+                                != crate::climate::Habitat::DripstoneCaves
+                        } else {
+                            crate::launch_terrain::sulfur_cave(seed, wx, wz)
+                        }
                     {
                         continue;
                     }
@@ -61,7 +66,11 @@ fn pair(col: &mut Column, x: usize, y: i32, z: usize, limit: i32, draw: u64) {
         let level = (1..=12)
             .map(|i| y + i * step)
             .find(|&i| col.get_signed(x, i, z) != Air)?;
-        matches!(col.get_signed(x, level, z), Stone | Deepslate | Tuff).then_some(level)
+        matches!(
+            col.get_signed(x, level, z),
+            Stone | Deepslate | Tuff | DripstoneBlock
+        )
+        .then_some(level)
     };
     let (Some(floor), Some(ceiling)) = (rock(-1), rock(1)) else {
         return;

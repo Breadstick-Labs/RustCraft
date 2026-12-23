@@ -81,7 +81,11 @@ pub(super) fn stand(
     // corner of its canopy is visible in this column.
     if wide {
         for (x, z) in [(ax + 1, az), (ax, az + 1), (ax + 1, az + 1)] {
-            let other = relief(seed, x, z, column.min_y() < 0);
+            let other = if generator.has_watersheds() {
+                generator.base_surface(seed, x, z)
+            } else {
+                relief(seed, x, z, column.min_y() < 0)
+            };
             if (other.height - y).abs() > 1 || other.height <= SEA_LEVEL || ravine(x, z) {
                 return true;
             }

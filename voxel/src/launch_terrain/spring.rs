@@ -72,18 +72,23 @@ fn spread(bits: u64, radius: i64) -> i64 {
     i64::from(bits as u8) % (radius + 1) - i64::from((bits >> 8) as u8) % (radius + 1)
 }
 
-fn draws(seed: u64, cx: i64, cz: i64) -> impl Iterator<Item = Spring> {
+fn draws(g: Generator, seed: u64, cx: i64, cz: i64) -> impl Iterator<Item = Spring> {
     let stream = hash(seed ^ 0x706f_6e64, cx, 0, cz);
     (0..=(stream & 1)).filter_map(move |i| {
         let bits = hash(stream, cx, i as i64, cz);
-        let y = Generator::Trials.min_y() + ((bits >> 8) % 321) as i32;
+        let y = g.min_y() + ((bits >> 8) % 321) as i32;
         // Neither deep galleries nor lower tunnels open outside this band.
         if !(-53..=42).contains(&y) {
             return None;
         }
         let x = cx * SIDE + (bits & 15) as i64;
         let z = cz * SIDE + ((bits >> 4) & 15) as i64;
-        if !sulfur_cave(seed, x, z) {
+        let sulfur = if g.has_watersheds() {
+            crate::climate::watershed(seed, x, z).at(y) == crate::climate::Habitat::SulfurCaves
+        } else {
+            sulfur_cave(seed, x, z)
+        };
+        if !sulfur {
             return None;
         }
         let cave = field(seed ^ 110, x, z, 39).abs();
@@ -118,7 +123,7 @@ impl Spring {
         templates::get(choices[(self.bits >> 40) as u16 as usize % choices.len()]).unwrap()
     }
 
-    fn anchor(self, seed: u64) -> Option<i32> {
+    fn anchor(self, g: Generator, seed: u64) -> Option<i32> {
         let Self {
             x,
             z,
@@ -127,14 +132,14 @@ impl Spring {
         } = self;
         // Protect the clearing and Millwater, including the widest apron.
         if x.abs().max(z.abs()) > i64::from(i32::MAX) - 2048
-            || x.abs().max(z.abs()) <= Generator::Trials.spawn_reserve() + REACH
-            || ((1 - REACH..96 + REACH).contains(&x) && z.abs() < 34 + REACH)
+            || x.abs().max(z.abs()) <= g.spawn_reserve() + REACH
+            || !g.has_watersheds() && ((1 - REACH..96 + REACH).contains(&x) && z.abs() < 34 + REACH)
         {
             return None;
         }
-        let surface = |a, b| Generator::Trials.base_surface(seed, a, b).height;
+        let surface = |a, b| g.base_surface(seed, a, b).height;
         let y = surface(x, z) + 1;
-        if y < SEA_LEVEL || y - ceiling > 184 || y + 10 >= Generator::Trials.max_y() {
+        if y < SEA_LEVEL || y - ceiling > 184 || y + 10 >= g.max_y() {
             return None;
         }
         for dx in [-8, 0, 8] {
@@ -151,14 +156,14 @@ impl Spring {
         }
         // Reject an entire spring if even one touched column is reserved.
         let pos = ChunkPos::at(x as i32, z as i32);
-        if !structures::sites_near(Generator::Trials, seed, pos, WIDTH as i32).is_empty() {
+        if !structures::sites_near(g, seed, pos, WIDTH as i32).is_empty() {
             return None;
         }
         // Overlapping attempts resolve before clipping, without recursion.
         let near = |v: i64| (v - 2 * REACH).div_euclid(SIDE)..=(v + 2 * REACH).div_euclid(SIDE);
         for cx in near(x) {
             for cz in near(z) {
-                if draws(seed, cx, cz).any(|s| {
+                if draws(g, seed, cx, cz).any(|s| {
                     (s.bits, s.x, s.z) < (bits, x, z)
                         && (s.x - x).abs().max((s.z - z).abs()) <= 2 * REACH
                 }) {
@@ -166,18 +171,17 @@ impl Spring {
                 }
             }
         }
-        self.clearing(seed, y).then_some(y)
+        self.clearing(g, seed, y).then_some(y)
     }
 
     // Replay just the stands over a rare accepted start. Probing a loaded
     // chunk would let a border tree split the decision between two chunks.
-    fn clearing(self, seed: u64, y: i32) -> bool {
+    fn clearing(self, g: Generator, seed: u64, y: i32) -> bool {
         let [w, _, d] = self.piece().size();
         let [a, b] = self.rotate(-w / 2, -d / 2);
         let [c, e] = self.rotate((w - 1) / 2, (d - 1) / 2);
         let x0 = self.x + i64::from(a.min(c));
         let z0 = self.z + i64::from(b.min(e));
-        let g = Generator::Trials;
         let mut trees = Column::empty_for(g);
         let mut colonies = super::apiary::Colonies::new(g, seed, [x0, z0]);
         super::forest(g, seed, &mut trees, x0, z0, &mut colonies);
@@ -266,18 +270,18 @@ impl Spring {
     }
 }
 
-pub(crate) fn place(seed: u64, pos: ChunkPos, col: &mut Column) {
+pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     let (cx, cz) = (i64::from(pos.x), i64::from(pos.z));
     let (x0, z0) = (cx * SIDE, cz * SIDE);
     for ax in cx - 1..=cx + 1 {
         for az in cz - 1..=cz + 1 {
-            for spring in draws(seed, ax, az) {
+            for spring in draws(g, seed, ax, az) {
                 if !(-REACH..SIDE + REACH).contains(&(spring.x - x0))
                     || !(-REACH..SIDE + REACH).contains(&(spring.z - z0))
                 {
                     continue;
                 }
-                if let Some(y) = spring.anchor(seed) {
+                if let Some(y) = spring.anchor(g, seed) {
                     spring.roots(col, [x0, z0], y);
                     spring.stamp(col, [x0, z0], y);
                     col.prune_generated_nests();

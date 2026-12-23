@@ -1,6 +1,8 @@
 //! Seeded, integer-only climate and terrain sampling for the launch generator.
 mod habitat;
+mod watershed;
 pub use habitat::Habitat;
+pub(crate) use watershed::watershed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Biome {

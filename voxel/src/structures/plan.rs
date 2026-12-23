@@ -1,8 +1,9 @@
 //! Authoritative site queries. A candidate is accepted or rejected as a
 //! whole, even if only its furthest wall touches the requested column.
 use super::{ChunkPos, Generator, Kind, Kind::*, catalog};
+use crate::climate::Habitat;
 use crate::climate::{Biome, SEA_LEVEL, field, hash};
-use crate::{realms, strongholds};
+use crate::realms;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Site {
@@ -104,7 +105,10 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
     let layout = g.landmark_layout();
     match layout {
         Generator::Landmarks | Generator::Natural => {
-            for [a, b] in strongholds(seed) {
+            for [a, b] in g.nearby_strongholds(
+                seed,
+                Some(([x, z], margin + Stronghold.profile_for(g).radius)),
+            ) {
                 fixed(Stronghold, a, 24, b);
             }
         }
@@ -225,11 +229,62 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
         return None;
     }
     let sample = |dx: i32, dz: i32| g.base_surface(seed, a + i64::from(dx), b + i64::from(dz));
-    let s = sample(0, 0);
+    let region = g
+        .has_watersheds()
+        .then(|| crate::climate::watershed(seed, a, b));
+    let key = region.as_ref().map(|r| r.habitat);
+    if let Some(h) = key {
+        use Habitat as H;
+        let eligible = match k {
+            Village => matches!(
+                h,
+                H::Plains | H::Meadow | H::Savanna | H::Taiga | H::SnowyPlains | H::Desert
+            ),
+            Igloo => matches!(h, H::SnowyTaiga | H::SnowyPlains | H::SnowySlopes),
+            TrailRuins => matches!(
+                h,
+                H::Taiga
+                    | H::SnowyTaiga
+                    | H::OldGrowthPineTaiga
+                    | H::OldGrowthSpruceTaiga
+                    | H::OldGrowthBirchForest
+                    | H::Jungle
+            ),
+            JunglePyramid => matches!(h, H::Jungle | H::BambooJungle),
+            OceanMonument => matches!(
+                h,
+                H::DeepOcean | H::DeepColdOcean | H::DeepFrozenOcean | H::DeepLukewarmOcean
+            ),
+            BuriedTreasure => h.is_beach(),
+            PillagerOutpost => matches!(
+                h,
+                H::Desert
+                    | H::Plains
+                    | H::Savanna
+                    | H::SnowyPlains
+                    | H::Taiga
+                    | H::Grove
+                    | H::Meadow
+                    | H::FrozenPeaks
+                    | H::JaggedPeaks
+                    | H::StonyPeaks
+                    | H::SnowySlopes
+                    | H::CherryGrove
+            ),
+            _ => true,
+        };
+        if !eligible {
+            return None;
+        }
+    }
+    let s = region.as_ref().map_or_else(|| sample(0, 0), |r| r.surface);
     let y = s.height;
     use Biome::*;
     let ocean = matches!(s.biome, Ocean | WarmOcean);
-    let deep = field(seed ^ 0xdee9, a, b, 112) > 320;
+    let deep = region.as_ref().map_or_else(
+        || field(seed ^ 0xdee9, a, b, 112) > 320,
+        |r| r.at(-27) == Habitat::DeepDark,
+    );
     match k {
         AncientCity => {
             return if deep && y > 48 {
@@ -306,14 +361,25 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
             return make(k, y);
         }
         Iceberg
-            if s.biome == Ocean && field(seed ^ 0x1ce, a, b, 184) < -390 && y <= SEA_LEVEL - 6 =>
+            if s.biome == Ocean
+                && key.map_or_else(
+                    || field(seed ^ 0x1ce, a, b, 184) < -390,
+                    |h| matches!(h, Habitat::FrozenOcean | Habitat::DeepFrozenOcean),
+                )
+                && y <= SEA_LEVEL - 6 =>
         {
             return make(k, SEA_LEVEL);
         }
         Shipwreck if ocean && y <= SEA_LEVEL - 4 => return make(k, SEA_LEVEL),
         OceanMonument | WarmOceanRuins if ocean => {
             let r = k.profile_for(g).radius;
-            if k == WarmOceanRuins && s.biome == Ocean {
+            if k == WarmOceanRuins
+                && s.biome == Ocean
+                && !matches!(
+                    key,
+                    Some(Habitat::LukewarmOcean | Habitat::DeepLukewarmOcean)
+                )
+            {
                 k = ColdOceanRuins;
             }
             // The larger reservations allow tall ruins in deeper water.
