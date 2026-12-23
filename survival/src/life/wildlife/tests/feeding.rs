@@ -52,6 +52,15 @@ fn feeding_targets_the_visible_animal_and_not_a_nearer_neighbor_or_the_gate_behi
     assert_eq!(p.target(&mut w).unwrap().cell.to_array(), [0, Y, -3]);
     point_use(&mut life, &mut w, &mut farmer, &p);
     assert!(life.environment.love.contains_key(&center));
+    let scene = life.visible(p.feet);
+    assert_eq!(
+        scene.iter().find(|e| e.id == center).unwrap().mob_signal(),
+        MobSignal::Affection
+    );
+    assert_eq!(
+        scene.iter().find(|e| e.id == side).unwrap().mob_signal(),
+        MobSignal::Rest
+    );
     assert!(!life.environment.love.contains_key(&side));
     assert_eq!(w.get(0, Y, -3), Block::FenceGate);
     assert!(farmer.pack.items.belt[0].is_none());

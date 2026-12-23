@@ -30,6 +30,7 @@ impl Brain {
                         && clear_line(w, above(me.at, 0.65), above(other.at, 0.65))
                     {
                         actions.push(Action::Strike(id, me));
+                        self.strike = Some((s.now, other.at));
                         self.next_attack = s.now + 20;
                     }
                     return;
@@ -65,8 +66,10 @@ impl Brain {
             let mut velocity = direction.map(|d| d * speed);
             velocity[1] += 0.004 * (len / speed - 1.).max(0.);
             actions.push(Action::Missile(start, velocity, arrow, me.id));
+            self.strike = Some((s.now, point));
             self.next_attack = s.now + if arrow { 50 } else { 35 };
         } else if len > 1.5 {
+            self.strike = Some((s.now, point));
             let origin = std::array::from_fn(|axis| start[axis] + direction[axis] * 1.3);
             if me.kind == Ghast {
                 actions.push(Action::NetherShot(origin, direction, 51));

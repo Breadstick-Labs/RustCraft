@@ -167,8 +167,16 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         let id = add(&mut life, kind, 0, 0);
         let target = point(4, 0);
         let mut shots = Vec::new();
+        let mut drew = false;
         for t in 0..65 {
             life.tick(&mut w, &[target]);
+            let pose = life
+                .visible(target)
+                .into_iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .mob_signal();
+            drew |= matches!(pose, MobSignal::Draw(_));
             if life.entities.iter().any(|e| {
                 e.age == 0
                     && matches!(
@@ -176,6 +184,11 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
                         Body::Missile { arrow: true, .. } | Body::Thrown { item: 51 | 377, .. }
                     )
             }) {
+                if kind == Skeleton {
+                    assert!(drew);
+                    assert_eq!(pose, MobSignal::Strike(0));
+                    drew = false;
+                }
                 shots.push(t);
             }
         }
@@ -291,4 +304,65 @@ fn player_projectiles_alert_the_nearby_group_as_well_as_the_individual() {
         life.brains[&pack].plan.focus,
         Some(Focus::Player(51))
     ));
+}
+
+#[test]
+fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
+    for charged in [false, true] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, Creeper, 1, 0);
+        if charged {
+            life.charged_creepers.insert(id);
+        }
+        let signal = |l: &Life| {
+            let view = l
+                .visible(point(0, 0))
+                .into_iter()
+                .find(|e| e.id == id)
+                .unwrap();
+            assert_eq!(matches!(view.body, Body::ChargedCreeper), charged);
+            let peer: Entity = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+            assert_eq!(mob(l, id).mob_signal(), MobSignal::Rest);
+            peer.mob_signal()
+        };
+        ticks(&mut life, &mut w, point(0, 0), 12);
+        assert_eq!(signal(&life), MobSignal::Fuse(12));
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert_eq!(signal(&life), MobSignal::Fuse(12));
+        ticks(&mut life, &mut w, point(10, 0), 5);
+        assert_eq!(signal(&life), MobSignal::Fuse(7));
+        ticks(&mut life, &mut w, point(10, 0), 7);
+        assert_eq!(signal(&life), MobSignal::Rest);
+        ticks(&mut life, &mut w, point(0, 0), 1);
+        assert_eq!(signal(&life), MobSignal::Fuse(1));
+    }
+}
+
+#[test]
+fn contact_impulse_and_visible_strike_are_not_replayed_during_recovery() {
+    let (mut life, mut w) = arena();
+    let (mut actor, mut p) = player(33, 0);
+    let id = add(&mut life, Zombie, 1, 0);
+    life.tick_players(&mut w, [(&actor, &p)]);
+    life.brains.get_mut(&id).unwrap().next_attack = 0;
+    let start = p.feet;
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert!(p.feet[0] < start[0]);
+    assert!(actor.vitals.hurt_phase() > 0.);
+    assert_eq!(
+        life.visible(start)
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .mob_signal(),
+        MobSignal::Strike(0)
+    );
+    let after = p.feet;
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert_eq!(after, p.feet);
+    actor.vitals = Default::default();
+    actor.vitals.health = 1;
+    life.brains.get_mut(&id).unwrap().next_attack = 0;
+    life.tick_avatar(&mut w, &mut actor, &mut p, false);
+    assert_eq!(actor.vitals.death_message(), "Slain by a zombie");
 }

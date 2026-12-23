@@ -103,6 +103,8 @@ pub(in crate::life) struct Brain {
     pub(super) alarm: Option<Alarm>,
     pub(super) last_seen: Option<(Point, u64)>,
     pub(super) next_attack: u64,
+    #[serde(skip)]
+    pub(super) strike: Option<(u64, Point)>,
     pub(super) next_blink: u64,
     pub(super) volley: u8,
     pub(super) next_thought: u64,
@@ -116,6 +118,29 @@ pub(in crate::life) struct Brain {
 }
 
 impl Brain {
+    pub(in crate::life) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
+        if let Some((tick, target)) = self.strike
+            && let Some(age @ 0..=7) = now.checked_sub(tick)
+        {
+            return Some((MobSignal::Strike(age as u8), target));
+        }
+        let to_go = self.next_attack.saturating_sub(now);
+        let action = match self.plan.goal {
+            Goal::Follow => MobSignal::Follow,
+            Goal::Flee => MobSignal::Flee,
+            _ if self.kind == Creature::Skeleton && self.plan.focus.is_some() && to_go <= 16 => {
+                MobSignal::Draw(16 - to_go as u8)
+            }
+            _ => return None,
+        };
+        let target = if matches!(action, MobSignal::Draw(_)) {
+            self.last_seen.filter(|(_, until)| *until >= now)?.0
+        } else {
+            self.plan.destination
+        };
+        Some((action, target))
+    }
+
     pub(in crate::life) fn heading(&self, from: Point) -> Point {
         std::array::from_fn(|i| self.plan.destination[i] - from[i])
     }
@@ -126,6 +151,7 @@ impl Brain {
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,
             last_seen: None,
+            strike: None,
             next_attack: now + 5 + mix(me.id) % 12,
             next_blink: now,
             volley: 0,
@@ -302,6 +328,7 @@ impl Brain {
             _ => return,
         };
         actor.hurt(combat.1.attack(combat.0, e.id, damage), 0, true);
+        self.strike = Some((now, feet));
         self.next_attack = now + 20;
     }
 }

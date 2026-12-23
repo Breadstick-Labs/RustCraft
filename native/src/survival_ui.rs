@@ -545,7 +545,7 @@ pub fn hud(
     }
     if actor.vitals.health == 0 {
         let mut cmd = None;
-        crate::game_app::dialog(ctx, "You died", 284., |ui| {
+        crate::game_app::dialog(ctx, actor.vitals.death_message(), 340., |ui| {
             if actor.mode != rustcraft_survival::progress::Mode::Hardcore
                 && crate::game_app::primary(ui, "Respawn")
             {

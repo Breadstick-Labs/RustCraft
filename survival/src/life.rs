@@ -24,6 +24,8 @@ pub use activity::{
 };
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
+mod signals;
+pub use signals::MobSignal;
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
@@ -402,6 +404,8 @@ pub struct Life {
     arrivals: std::collections::BTreeMap<u64, Point>,
     #[serde(skip)]
     pub impacts: Vec<Impact>,
+    #[serde(skip)]
+    affection: std::collections::BTreeMap<u64, u64>,
     #[serde(skip)]
     blasts: Vec<rustcraft_voxel::machines::Blast>,
     // The simulation resolves damage once. Keep a short window of locations
@@ -812,10 +816,11 @@ impl Life {
             .entities
             .iter()
             .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
-            .chain(self.defeated.iter().map(|(_, e)| e))
-            .filter(move |e| dist(e.at, feet) < 96. * 96.)
-            .cloned()
-            .map(move |mut e| {
+            .map(|e| (None, e))
+            .chain(self.defeated.iter().map(|(until, e)| (Some(*until), e)))
+            .filter(move |(_, e)| dist(e.at, feet) < 96. * 96.)
+            .map(move |(until, resident)| {
+                let mut e = resident.clone();
                 if matches!(e.body, Body::Creature(Creature::Pig))
                     && self.saddles.contains_key(&e.id)
                 {
@@ -829,6 +834,7 @@ impl Life {
                 } else if self.charged_creepers.contains(&e.id) {
                     e.body = Body::ChargedCreeper;
                 }
+                self.signal_view(&mut e, until);
                 e
             })
             .chain(
@@ -997,6 +1003,7 @@ impl Life {
         self.blasts.clear();
         self.recent_blasts
             .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
+        self.affection.retain(|_, until| *until > self.time);
         self.defeated.retain(|(until, _)| *until > self.time);
         self.defeated_patterns
             .retain(|_, (until, _)| *until > self.time);
@@ -1188,13 +1195,14 @@ impl Life {
         // before drops can land a fresh rod in the empty slot this tick.
         self.reel_in_if_not_holding_rod(a, player.slot);
         self.ice_damage(w, a, player.feet, Some(player));
-        self.tick_motion(w, a, player.feet, moving, player.take_descent());
+        let descent = player.take_descent();
+        self.tick_motion(w, a, player.feet, moving, descent, Some(player));
     }
 
     /// Position-only callers have no intermediate motion to report.
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         self.ice_damage(w, a, feet, None);
-        self.tick_motion(w, a, feet, moving, Descent::default());
+        self.tick_motion(w, a, feet, moving, Descent::default(), None);
     }
 
     fn tick_motion(
@@ -1204,6 +1212,7 @@ impl Life {
         feet: Point,
         moving: bool,
         motion: Descent,
+        player: Option<&mut Player>,
     ) {
         self.alchemy.avatar(a, feet, false);
         self.validate_station(w, a, feet);
@@ -1250,7 +1259,7 @@ impl Life {
             a.hurt(pending, 2, false);
         }
         if a.vitals.health > 0 {
-            self.tick_contacts(w, a, feet, descending, motion);
+            self.tick_contacts(w, a, feet, descending, motion, player);
         }
         if a.vitals.health == 0 {
             self.drop_on_death(a, feet);
@@ -1266,11 +1275,14 @@ impl Life {
         feet: Point,
         descending: bool,
         motion: Descent,
+        mut player: Option<&mut Player>,
     ) {
+        use crate::vitals::FatalHit;
         if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
             && damage > 0
         {
             a.hurt(damage, 3, true);
+            a.vitals.fatal(FatalHit::Blast);
         }
         if a.vitals.health == 0 {
             return;
@@ -1315,9 +1327,11 @@ impl Life {
                     _ => 4,
                 };
                 a.arrow_hit(damage, self.alchemy.payloads.remove(&e.id));
+                a.vitals.fatal(FatalHit::Arrow);
                 self.apiary.shooters.remove(&e.id);
                 e.health = 0;
             }
+            let before = a.vitals.health;
             if e.bee() {
                 if let Some(f) = self.apiary.flight.get_mut(&e.id) {
                     f.touch(w, e, a, feet, self.rules.difficulty, &self.alchemy);
@@ -1329,6 +1343,22 @@ impl Life {
                 && let Some(brain) = self.brains.get_mut(&e.id)
             {
                 brain.contact(w, e, a, feet, self.time, (&self.alchemy, &self.recovery));
+                if a.vitals.health < before
+                    && a.vitals.health > 0
+                    && a.mount.is_none()
+                    && let Some(body) = player.as_deref_mut()
+                {
+                    let dx = feet[0] - e.at[0];
+                    let dz = feet[2] - e.at[2];
+                    let scale = 0.35 / dx.hypot(dz).max(0.001);
+                    body.knockback(w, [dx * scale, 0., dz * scale].into());
+                }
+            }
+            if before > 0
+                && a.vitals.health == 0
+                && let Body::Creature(kind) | Body::Young(kind) = e.body
+            {
+                a.vitals.fatal(FatalHit::Mob(kind));
             }
         }
         // Exposed spines still sting an explorer during the short death
@@ -1336,6 +1366,7 @@ impl Life {
         for (_, e) in &self.defeated {
             if a.vitals.health != 0 && matches!(e.body, Body::Creature(Creature::Pufferfish)) {
                 schools::touch(w, e, a, feet, self.rules.difficulty);
+                a.vitals.fatal(FatalHit::Mob(Creature::Pufferfish));
             }
         }
     }

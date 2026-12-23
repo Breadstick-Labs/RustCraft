@@ -422,7 +422,11 @@ impl Life {
                 let roll = senses.draw(w);
                 h.regenerate(&mut e.health, roll);
                 let rider = h.rider();
+                let wild = h.tamer.is_none();
                 let step = h.drive(w, &mut e.at, now, roll, speed);
+                if wild && h.tamer.is_some() {
+                    self.affection.insert(me.id, now + 24);
+                }
                 if let Some(owner) = rider
                     && !matches!(step, horses::RideStep::Autonomous)
                 {

@@ -20,7 +20,7 @@ fn arc(w: &mut World, a: Explorer, start: f32, jump: bool) -> (f32, usize, u8) {
         if i % 3 == 2 || p.grounded() {
             let motion = p.take_descent();
             l.time += 1;
-            l.tick_motion(w, &mut actor, p.feet, false, motion);
+            l.tick_motion(w, &mut actor, p.feet, false, motion, None);
         }
         if p.grounded() {
             return (peak, i + 1, actor.vitals.health);
@@ -131,7 +131,7 @@ fn slime_absorbs_a_landing_and_only_bounces_the_unsneaking_player() {
             a.move_player(&mut w, &mut p, [0., 0.], false, sneak, false);
             if i % 3 == 2 {
                 l.time += 1;
-                l.tick_motion(&mut w, &mut a, p.feet, false, p.take_descent());
+                l.tick_motion(&mut w, &mut a, p.feet, false, p.take_descent(), None);
             }
             if p.launch_velocity().is_some() && !bounced {
                 let velocity = p.launch_velocity();
@@ -188,6 +188,13 @@ fn honey_touchdown_survives_a_save_and_immediate_jump_before_damage() {
     assert!(!saved.grounded());
     let mut actor = Explorer::default();
     let mut life = Life::default();
-    life.tick_motion(&mut w, &mut actor, saved.feet, false, saved.take_descent());
+    life.tick_motion(
+        &mut w,
+        &mut actor,
+        saved.feet,
+        false,
+        saved.take_descent(),
+        None,
+    );
     assert_eq!(actor.vitals.health, 18);
 }

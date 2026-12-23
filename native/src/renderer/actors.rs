@@ -116,6 +116,71 @@ fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f3
     }
 }
 
+fn reaction_details(v: &mut Vec<Vertex>, e: &Entity, tick: u64) {
+    use rustcraft_survival::life::MobSignal::*;
+    match e.mob_signal() {
+        Defeat(n) => {
+            let t = (f32::from(n) + 1.) / 4.;
+            for i in 0..8 {
+                let angle = i as f32 * 2.4 + (e.id % 32) as f32;
+                let d = 0.46 * t;
+                let size = 0.055 - 0.028 * t;
+                avatars::cuboid(
+                    v,
+                    e.at,
+                    angle,
+                    [d, 0.22 + t * (0.5 + 0.07 * i as f32), 0.],
+                    [size; 3],
+                    [0.96, 0.94, 0.88],
+                );
+            }
+        }
+        Flee if tick % 4 < 2 => {
+            avatars::cuboid(v, e.at, 0., [0.12, 0.08, 0.], [0.05; 3], [0.79, 0.66, 0.45]);
+        }
+        Draw(_) | Strike(_) if matches!(e.body, Body::Creature(Creature::Skeleton)) => {
+            let Some(yaw) = e.aim_yaw() else { return };
+            let draw = match e.mob_signal() {
+                Draw(n) => f32::from(n) / 16.,
+                _ => 0.,
+            };
+            let mut part =
+                |y, z, half, color| avatars::cuboid(v, e.at, yaw, [-0.28, y, z], half, color);
+            let wood = [0.47, 0.25, 0.10];
+            part(1.22, -0.65, [0.03, 0.17, 0.03], wood);
+            for side in [-1., 1.] {
+                for i in 0..4 {
+                    let step = i as f32;
+                    part(
+                        1.22 + side * (0.20 + step * 0.07),
+                        -0.62 + step * 0.04,
+                        [0.028, 0.04, 0.033],
+                        wood,
+                    );
+                }
+                for i in 0..12 {
+                    let t = (i as f32 + 0.5) / 12.;
+                    part(
+                        1.22 + side * 0.42 * t,
+                        -0.50 + draw * 0.34 * (1. - t),
+                        [0.009, 0.019, 0.016],
+                        [0.94, 0.92, 0.8],
+                    );
+                }
+            }
+            if draw > 0. {
+                part(
+                    1.22,
+                    -0.88 + draw * 0.34,
+                    [0.016, 0.016, 0.38],
+                    [0.88, 0.70, 0.42],
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
 /// A small, solid enamel heart tracks the same motion as the animal. It
 /// turns with the camera, bobs on the simulation clock and stays occluded
 /// by terrain. No extra instances are needed while a pen is idle.
@@ -123,6 +188,7 @@ fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw:
     let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
     let height = match entity.body {
         Body::Creature(Creature::Chicken) => 1.13,
+        Body::Creature(Creature::Horse) => 2.2,
         Body::Creature(Creature::Sheep) => 1.60,
         Body::Creature(Creature::Cow | Creature::Mooshroom) => 1.70,
         _ => 1.55,
@@ -590,10 +656,25 @@ impl Actors {
         if let Some(key) = CreatureModel::of(entity) {
             let previous = self.instance_creature(device, columns, frame, entity, key);
             let start = vertices.len();
+            if !frame
+                .elixirs
+                .is_some_and(|v| v.creature(entity.id).invisible)
+            {
+                reaction_details(vertices, entity, frame.tick);
+                if vertices.len() > start {
+                    columns.illuminate(&mut vertices[start..], entity.at);
+                }
+            }
             if entity.glow_squid() {
                 // Crystals and ink remain visible through Invisibility.
                 glow::particles(vertices, entity, frame.tick, frame.listener);
-            } else if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
+            } else if (frame.courting.binary_search(&entity.id).is_ok()
+                || entity.mob_signal() == rustcraft_survival::life::MobSignal::Affection)
+                && entity.health > 0
+                && !frame
+                    .elixirs
+                    .is_some_and(|v| v.creature(entity.id).invisible)
+            {
                 courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
                 columns.illuminate(&mut vertices[start..], entity.at);
             }
@@ -701,6 +782,7 @@ impl Actors {
             light,
         );
 
+        instance.react(entity);
         if matches!(
             key,
             CreatureModel::Adult(Creature::Horse, _) | CreatureModel::Young(Creature::Horse, _)

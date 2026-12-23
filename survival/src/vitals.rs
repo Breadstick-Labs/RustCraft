@@ -41,7 +41,74 @@ impl Default for Vitals {
     }
 }
 
+// The recovery counter is idle while dead. Reserve values above its
+// 0..=20 live range for terminal causes so existing peers and saves keep
+// the same layout. Respawn replaces the entire Vitals record.
+#[derive(Clone, Copy)]
+pub(crate) enum FatalHit {
+    Mob(crate::life::Creature),
+    Arrow,
+    Blast,
+}
+
 impl Vitals {
+    pub fn hurt_phase(&self) -> f32 {
+        if self.health == 0 {
+            return 0.;
+        }
+        f32::from(self.hurt_ticks.min(20).saturating_sub(10)) / 10.
+    }
+
+    pub(crate) fn fatal(&mut self, source: FatalHit) {
+        if self.health != 0 {
+            return;
+        }
+        use crate::life::Creature::*;
+        self.hurt_ticks = match source {
+            FatalHit::Arrow => 21,
+            FatalHit::Blast => 22,
+            FatalHit::Mob(kind) => match kind {
+                Zombie => 23,
+                Spider => 24,
+                CaveSpider => 25,
+                Wolf => 26,
+                Slime => 27,
+                MagmaCube => 28,
+                Silverfish => 29,
+                Enderman => 30,
+                Blaze => 31,
+                Pigman => 32,
+                Bee => 33,
+                Pufferfish => 34,
+                _ => 35,
+            },
+        };
+    }
+
+    pub fn death_message(&self) -> &'static str {
+        match self.hurt_ticks {
+            21 => "Struck by an arrow",
+            22 => "Caught in an explosion",
+            23 => "Slain by a zombie",
+            24 => "Slain by a spider",
+            25 => "Bitten by a cave spider",
+            26 => "Mauled by a wolf",
+            27 => "Slain by a slime",
+            28 => "Slain by a magma cube",
+            29 => "Slain by a silverfish",
+            30 => "Slain by an enderman",
+            31 => "Slain by a blaze",
+            32 => "Slain by a zombified piglin",
+            33 => "Stung by a bee",
+            34 => "Stung by a pufferfish",
+            35 => "Slain by a creature",
+            _ if self.air <= 0 => "Ran out of air",
+            _ if self.fire_ticks > 0 => "Died while burning",
+            _ if self.food == 0 => "Died while starving",
+            _ => "You died",
+        }
+    }
+
     pub fn sprint_allowed(&self) -> bool {
         self.food > 6 && self.health > 0
     }

@@ -148,6 +148,9 @@ fn creature_surface(
     let mantle = joint >= 44u && joint <= 47u;
     let tentacle = joint == 45u || joint == 47u;
     let size = select(1., 0.58, (lighting & 1024u) != 0u);
+    let pose = select((lighting >> 14u) & 7u, 0u, (lighting & 4096u) != 0u);
+    let progress = f32((lighting >> 17u) & 31u);
+    let strike = sin((progress + 1.) * 0.392699);
     var local = pos;
     var center = mix(previous, at, camera.range_data.y);
     if (lighting & 2048u) != 0u {
@@ -294,10 +297,38 @@ fn creature_surface(
             }
             pivot = vec2(height / 32., 0.);
         }
+        let arms = (joint >= 6u && joint <= 11u) || (joint >= 16u && joint <= 19u);
+        if arms && pose == 2u {
+            swing += 0.75 * strike;
+        } else if arms && (pose == 3u || pose == 5u) {
+            let classic = joint >= 16u;
+            swing = select(select(1.30, 0.96, classic), 1.07, (joint & 1u) != 0u);
+        }
         pivot *= size;
         let limb = pos.yz - pivot;
         local.y = pivot.x + limb.x * cos(swing) - limb.y * sin(swing);
         local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
+        if arms && (joint & 1u) == 0u && (pose == 3u || pose == 5u) {
+            // Bring the string hand across the chest, then let it recoil.
+            let shoulder = select(10., 9., joint >= 16u) / 32.;
+            let angle = select(0.82 + progress * 0.032, 1.33 - progress * 0.17, pose == 5u);
+            let x = local.x - shoulder;
+            local.x = shoulder + x * cos(angle) + local.z * sin(angle);
+            local.z = local.z * cos(angle) - x * sin(angle);
+        }
+    }
+    var warning = false;
+    if pose == 1u {
+        let t = progress / 30.;
+        let swell = t * t * (0.25 + 0.04 * sin(progress * 1.6));
+        local *= vec3(1. + swell, 1. + 0.55 * swell, 1. + swell);
+        warning = cos(progress * (0.54 + 0.006 * progress)) > 0.;
+    } else if pose == 2u {
+        local.z -= 0.16 * size * strike;
+    } else if pose == 4u {
+        let angle = min(1., (progress + camera.range_data.y) / 4.) * 1.57;
+        local = vec3(local.x * cos(angle) + local.y * sin(angle),
+                     local.y * cos(angle) + (0.3 * size - local.x) * sin(angle), local.z);
     }
     let rotated = vec3(
         local.x * facing.y - local.z * facing.x,
@@ -312,7 +343,7 @@ fn creature_surface(
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     let self_lit = joint == 254u || (mantle && (lighting & (2048u | 8192u)) != 0u);
-    out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
+    out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);
@@ -973,11 +1004,14 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
     let grain = strength * (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
     color *= (1. + grain) * s.ambient;
     if (s.tile & 512u) != 0u {
-        color = vec3(0.93, color.gb * 0.33);
+        color = mix(color, vec3(1., 0.025, 0.01), 0.63);
+    }
+    if (s.tile & 8u) != 0u && (s.tile & 512u) == 0u {
+        color = mix(color, vec3(1.), 0.82);
     }
     var lit = s;
-    if (s.tile & 2u) != 0u {
-        // Raise only the painted ember itself, preserving mist and water.
+    if (s.tile & (2u | 8u | 512u)) != 0u {
+        // Keep combat cues readable in caves, preserving mist and water.
         lit.light = 512u;
     }
     return illuminate(lit, color, view, dist);

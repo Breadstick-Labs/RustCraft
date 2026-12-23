@@ -255,3 +255,33 @@ fn one_overflow_stew_survives_a_restart_and_goes_to_the_other_player() -> Result
     }
     Ok(())
 }
+
+#[test]
+fn two_viewers_receive_the_same_fuse_and_see_it_cool_after_both_retreat() -> Result<()> {
+    use rustcraft_survival::life::MobSignal;
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "77", None)?;
+    game.mode = Mode::Survival;
+    let mut views = join(&mut game)?;
+    let mob = pen(&mut game, Creature::Creeper, Block::Stone);
+    for (positions, expected) in [
+        (vec![[0.5, 116., 0.5]], MobSignal::Fuse(6)),
+        (
+            vec![[0.5, 116., 0.5], [0.5, 116., 8.5]],
+            MobSignal::Fuse(12),
+        ),
+        (vec![[0.5, 116., 8.5]], MobSignal::Fuse(6)),
+        (vec![[0.5, 116., 8.5]], MobSignal::Rest),
+    ] {
+        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+        for _ in 0..6 {
+            layer.life.tick(&mut layer.world, &positions);
+        }
+        for (id, view) in &mut views {
+            let f = frame(&game, id, view)?;
+            let e = f.entities.iter().find(|e| e.id == mob).unwrap();
+            assert_eq!(e.mob_signal(), expected);
+        }
+    }
+    Ok(())
+}
