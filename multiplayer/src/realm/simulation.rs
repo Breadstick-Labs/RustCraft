@@ -155,8 +155,13 @@ impl<S> Simulation<S> {
                 }
                 // Accept Sneak from older clients too. A command or edit
                 // already queued for this tick must never be overwritten.
-                if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
-                    && p.input.descend
+                if matches!(
+                    actor.mount,
+                    Some(
+                        rustcraft_survival::life::Ride::Craft(_)
+                            | rustcraft_survival::life::Ride::Pig(_)
+                    )
+                ) && p.input.descend
                     && p.input.command.is_none()
                     && p.input.edit.is_none()
                     && actor.station == Station::Closed

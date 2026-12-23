@@ -1434,20 +1434,10 @@ impl Life {
             // A rider can still swing, fire, and use a held item.
             return false;
         }
-        if let Some(id @ Ride::Pig(_)) = a.mount {
-            if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {
-                self.release_ride(id, a.owner);
-                a.mount = None;
-                out.teleport = Some([aim.feet[0], aim.feet[1] + 0.7, aim.feet[2]]);
-                return true;
-            }
-            out.teleport = self.follow_ride(id, a);
-            if out.teleport.is_none() {
-                a.mount = None;
-            }
-            if out.teleport.is_some() {
-                return true;
-            }
+        if matches!(a.mount, Some(Ride::Pig(_))) {
+            // Use and Attack continue through the normal action handlers.
+            // The common follow step renews the saddle after any early return.
+            return false;
         }
         if !matches!(cmd, Some(Command::Use | Command::Attack)) {
             return false;

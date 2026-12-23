@@ -1975,7 +1975,7 @@ impl Life {
         if result.teleport.is_none()
             && result.travel.is_none()
             && a.vitals.health > 0
-            && let Some(ride @ (Ride::Horse(_) | Ride::Craft(_))) = a.mount
+            && let Some(ride) = a.mount
         {
             result.teleport = self.follow_ride(ride, a);
             if result.teleport.is_none() {
@@ -2121,6 +2121,27 @@ impl Life {
                 teleport: a.take_wake_position(),
                 ..Default::default()
             };
+        }
+        if active
+            && matches!(cmd, Some(Command::Dismount))
+            && let Some(ride @ Ride::Pig(_)) = a.mount
+            && a.station == Station::Closed
+        {
+            if let Some(mut at) = self.follow_ride(ride, a) {
+                at[1] -= 1.;
+                let yaw = aim.direction[0].atan2(-aim.direction[2]);
+                if let Some(exit) = horses::exit(w, at, yaw) {
+                    self.release_ride(ride, a.owner);
+                    a.mount = None;
+                    a.pig_peak = None;
+                    a.reset_fall();
+                    return Outcome {
+                        teleport: Some(exit),
+                        ..Default::default()
+                    };
+                }
+            }
+            return Outcome::default();
         }
         if active
             && matches!(cmd, Some(Command::Dismount))

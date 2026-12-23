@@ -248,7 +248,7 @@ impl PlayInput {
             self.pad.sneak || actions.held(Binding::Sneak) || actions.pressed(Binding::Sneak);
         if matches!(
             explorer.mount,
-            Some(rustcraft_survival::life::Ride::Craft(_))
+            Some(rustcraft_survival::life::Ride::Craft(_) | rustcraft_survival::life::Ride::Pig(_))
         ) {
             // A quick tap can end before the next simulation step. Preserve
             // earlier use edges and never send a second command for a hold.

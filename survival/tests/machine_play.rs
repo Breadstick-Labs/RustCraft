@@ -239,6 +239,15 @@ fn saddle_equips_a_pig_and_its_rider_follows_the_animals_own_route() {
         life.act(&mut w, &mut rider, aim, false, None).teleport,
         Some([pig[0], pig[1] + 1., pig[2]])
     );
+    let seated = Aim {
+        feet: [pig[0], pig[1] + 1., pig[2]],
+        ..aim
+    };
+    life.act(&mut w, &mut rider, seated, false, Some(Command::Use));
+    assert!(rider.mount.is_some());
+    let exit = life.act(&mut w, &mut rider, seated, false, Some(Command::Dismount));
+    assert!(rider.mount.is_none());
+    assert_eq!(exit.teleport.unwrap()[1], 119.);
 }
 
 #[test]
