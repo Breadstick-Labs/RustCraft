@@ -410,22 +410,18 @@ impl<S> Simulation<S> {
         }
     }
     fn peer_views<'a>(
-        &self,
-        observers: impl Iterator<Item = (&'a Id, &'a Connected)>,
+        observers: impl Iterator<Item = (&'a Explorer, &'a Connected)>,
         time: u64,
         skins: &mut [Option<[u8; 32]>; crate::MAX_PEERS],
     ) -> Vec<Peer> {
         observers
             .enumerate()
-            .map(|(i, (key, v))| Peer {
-                gesture: self.explorers[key].interaction.gesture(time),
-                armor: self.explorers[key]
-                    .gear
-                    .armor
-                    .map(|piece| piece.map_or(0, |s| s.id)),
-                held: self.explorers[key].pack.items.belt[v.player.slot],
-                swing: self.explorers[key].swing,
-                weapon_pose: self.explorers[key].weapon_pose,
+            .map(|(i, (actor, v))| Peer {
+                gesture: actor.interaction.gesture(time),
+                armor: actor.gear.armor.map(|piece| piece.map_or(0, |s| s.id)),
+                held: actor.pack.items.belt[v.player.slot],
+                swing: actor.swing,
+                weapon_pose: actor.weapon_pose,
                 sneak: v.player.sneaking,
                 pitch: v.player.pitch,
                 skin: v.skin.as_ref().map(|(hash, data)| {
@@ -444,7 +440,9 @@ impl<S> Simulation<S> {
 
     // Choose by distance only when crowded. Preserve key order for stable
     // skin slots, mounts, effects and lids, including ties at spawn.
-    fn visible_peers(&self, id: &Id) -> Vec<(&Id, &Connected)> {
+    // Resolve each visible explorer once for gear, effects, lids and mounts.
+    // The references cannot outlive this view of the current simulation.
+    fn visible_peers(&self, id: &Id) -> Vec<(&Explorer, &Connected)> {
         let feet = self.online[id].player.feet;
         let c = center(&self.online[id].player);
         let dim = self.explorers[id].journey.dimension;
@@ -452,11 +450,9 @@ impl<S> Simulation<S> {
             return self
                 .online
                 .iter()
-                .filter(|(k, v)| {
-                    *k != id
-                        && nearby(center(&v.player), c)
-                        && self.explorers[*k].journey.dimension == dim
-                })
+                .filter(|(k, v)| *k != id && nearby(center(&v.player), c))
+                .map(|(k, v)| (&self.explorers[k], v))
+                .filter(|(actor, _)| actor.journey.dimension == dim)
                 .collect();
         }
         let locations = self.locations.get_or_init(|| {
@@ -471,33 +467,37 @@ impl<S> Simulation<S> {
                 .collect()
         });
         // Score each candidate once, without walking the full explorer
-        // tree for every observer. Ties and final slot order use stable IDs.
+        // tree for every observer. Locations follow the online BTreeMap's
+        // ID order, so their indices break ties and restore stable slots.
         let mut nearest = Vec::with_capacity(locations.len());
-        for other in locations {
+        for (index, other) in locations.iter().enumerate() {
             if other.dim == dim && other.id != *id && nearby(other.chunk, c) {
                 let [x, y, z] = other.feet;
                 let distance =
                     (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2);
-                nearest.push((distance, &other.id));
+                nearest.push((distance, index));
             }
         }
         if nearest.len() > crate::MAX_PEERS {
             nearest.select_nth_unstable_by(crate::MAX_PEERS, |a, b| {
-                a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1))
+                a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1))
             });
             nearest.truncate(crate::MAX_PEERS);
-            nearest.sort_unstable_by_key(|&(_, key)| key);
+            nearest.sort_unstable_by_key(|&(_, index)| index);
         }
         nearest
             .into_iter()
-            .map(|(_, key)| (key, &self.online[key]))
+            .map(|(_, index)| {
+                let key = &locations[index].id;
+                (&self.explorers[key], &self.online[key])
+            })
             .collect()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn local_peers(&self, id: &Id, baseline: &mut Baseline) -> Vec<Peer> {
         let dim = self.explorers[id].journey.dimension;
-        self.peer_views(
+        Self::peer_views(
             self.visible_peers(id).into_iter(),
             self.layers[&dim].life.time,
             &mut baseline.skins,
@@ -512,8 +512,8 @@ impl<S> Simulation<S> {
         let patches = baseline.patches(layer, dim, c);
         let skins = &mut baseline.skins;
         let visible = self.visible_peers(id);
-        let observers = visible.iter().copied();
-        let peers = self.peer_views(observers.clone(), layer.life.time, skins);
+        let peers = Self::peer_views(visible.iter().copied(), layer.life.time, skins);
+        let observers = visible.iter().map(|&(actor, _)| actor);
         let explorer = self
             .explorers
             .get(id)
@@ -525,16 +525,14 @@ impl<S> Simulation<S> {
             None
         };
         let entities = layer.life.visible_for(p.player.feet, &explorer.station);
-        let mut elixirs = layer.life.elixir_view(
-            p.player.feet,
-            &entities,
-            &explorer,
-            observers.clone().map(|(key, _)| &self.explorers[key]),
-        );
+        let mut elixirs =
+            layer
+                .life
+                .elixir_view(p.player.feet, &entities, &explorer, observers.clone());
         elixirs.launch = p.player.launch_velocity();
         let mut open_chests = Vec::new();
         for chest in std::iter::once(&explorer)
-            .chain(observers.clone().map(|(key, _)| &self.explorers[key]))
+            .chain(observers.clone())
             .filter_map(|actor| layer.life.open_chest(actor))
         {
             if !open_chests.contains(&chest) {
@@ -547,12 +545,9 @@ impl<S> Simulation<S> {
             elixirs,
             brewing: layer.life.brewing_view(&explorer, p.player.feet),
             fish: layer.life.fish_view(p.player.feet, &entities),
-            horses: layer.life.horse_view(
-                p.player.feet,
-                &entities,
-                &explorer,
-                observers.map(|(key, _)| &self.explorers[key]),
-            ),
+            horses: layer
+                .life
+                .horse_view(p.player.feet, &entities, &explorer, observers),
             collections: layer.life.collections(&explorer, p.player.feet),
             village: layer
                 .life

@@ -256,4 +256,6 @@ Use `--help` for additional settings. Type `stop` in the server console to save.
 
 Developers can run `./scripts/check-server-container.sh` from a source checkout with Rust and Docker to exercise a disposable, isolated world. The check uses two real game clients, tests authorization and shared chat, then recreates the container and verifies the saved player state, identity and invite.
 
+The desktop QUIC listener shares one UDP receive queue across players. To absorb bursts of input, RustCraft requests 8 KiB per configured player, up to 8 MiB at 1,024 players. It keeps larger defaults. If the operating system limits the request, hosting still works. When tuning succeeds, the server logs the requested and effective sizes in bytes. These can differ because of operating system limits and accounting.
+
 For repeatable TNT, redstone, farm and full-capacity multiplayer tests, see the [simulation stress guide](v1/simulation-stress.md). The suite uses temporary worlds and includes a dedicated server restart during a TNT chain reaction.

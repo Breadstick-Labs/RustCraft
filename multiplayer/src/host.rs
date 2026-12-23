@@ -204,7 +204,7 @@ impl RunningHost {
             .as_deref()
             .map(|url| rustcraft_discovery::registration_secret(&keys.secret, url, &cfg.code));
         let fingerprint = Sha256::digest(&keys.cert).into();
-        let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key)?;
+        let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key, cfg.capacity)?;
         let address = endpoint.local_addr()?;
         let (stop, mut stopping) = watch::channel(false);
         let state = Arc::new(RwLock::new(GameHost {
@@ -401,7 +401,12 @@ async fn register(cfg: Config, cert: Vec<u8>, secret: [u8; 32], occupancy: Arc<A
     }
 }
 
-fn endpoint(bind: SocketAddr, cert: Vec<u8>, key: Vec<u8>) -> Result<quinn::Endpoint> {
+fn endpoint(
+    bind: SocketAddr,
+    cert: Vec<u8>,
+    key: Vec<u8>,
+    capacity: u32,
+) -> Result<quinn::Endpoint> {
     let mut server = quinn::ServerConfig::with_single_cert(
         vec![CertificateDer::from(cert)],
         PrivatePkcs8KeyDer::from(key).into(),
@@ -416,5 +421,77 @@ fn endpoint(bind: SocketAddr, cert: Vec<u8>, key: Vec<u8>) -> Result<quinn::Endp
         .datagram_receive_buffer_size(None)
         .max_idle_timeout(Some(Duration::from_secs(12).try_into()?));
     server.transport_config(Arc::new(transport));
-    Ok(quinn::Endpoint::server(server, bind)?)
+    let socket = std::net::UdpSocket::bind(bind)?;
+    tune_listener(&socket, capacity);
+    let runtime =
+        quinn::default_runtime().ok_or_else(|| std::io::Error::other("no async runtime found"))?;
+    Ok(quinn::Endpoint::new(
+        Default::default(),
+        Some(server),
+        socket,
+        runtime,
+    )?)
+}
+
+// All connections share this queue. Allow for a tick's burst of inputs,
+// acknowledgements and kernel packet overhead. This is one socket limit,
+// independent of each stream's flow control or the visible peer count.
+fn receive_budget(capacity: u32) -> usize {
+    capacity.min(crate::MAX_PLAYERS) as usize * 8192
+}
+
+fn tune_listener(socket: &std::net::UdpSocket, capacity: u32) {
+    let handle = socket2::SockRef::from(socket);
+    let Ok(current) = handle.recv_buffer_size() else {
+        return;
+    };
+    let mut requested = receive_budget(capacity);
+    // Some systems clamp large requests, others reject them. Keep the
+    // original socket usable even when tuning is unavailable.
+    while requested > current {
+        if handle.set_recv_buffer_size(requested).is_ok() {
+            if let Ok(actual) = handle.recv_buffer_size() {
+                eprintln!("QUIC receive buffer: {actual} bytes (requested {requested})");
+            }
+            break;
+        }
+        requested /= 2;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receive_budget_scales_with_admission_not_visibility() {
+        assert_eq!(receive_budget(256), 2 * 1024 * 1024);
+        assert_eq!(receive_budget(1024), 8 * 1024 * 1024);
+        assert_eq!(receive_budget(u32::MAX), receive_budget(crate::MAX_PLAYERS));
+    }
+
+    #[test]
+    fn tuning_keeps_the_selected_address_and_a_larger_default() -> Result<()> {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let address = socket.local_addr()?;
+        let handle = socket2::SockRef::from(&socket);
+        let initial = handle.recv_buffer_size()?;
+        tune_listener(&socket, 1);
+        if initial >= receive_budget(1) {
+            assert_eq!(handle.recv_buffer_size()?, initial);
+        }
+        // Check against what this OS actually grants, including clamping.
+        let reference = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let other = socket2::SockRef::from(&reference);
+        let budget = receive_budget(crate::MAX_PLAYERS);
+        tune_listener(&socket, crate::MAX_PLAYERS);
+        assert_eq!(socket.local_addr()?, address);
+        let bytes = handle.recv_buffer_size()?;
+        if budget > initial && other.set_recv_buffer_size(budget).is_ok() {
+            assert_eq!(bytes, other.recv_buffer_size()?);
+        }
+        tune_listener(&socket, 1);
+        assert_eq!(handle.recv_buffer_size()?, bytes);
+        Ok(())
+    }
 }
