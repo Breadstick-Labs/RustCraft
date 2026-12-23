@@ -45,6 +45,7 @@ pub(crate) mod pots;
 pub(crate) mod prism;
 pub(crate) mod purpur;
 pub(crate) mod reef;
+pub(crate) mod relic;
 pub(crate) mod resources;
 pub(crate) mod sensors;
 pub(crate) mod staves;

@@ -17,7 +17,9 @@ enum Shape {
 
 // Decode the visibility rules once. Draw jobs can then read a whole
 // interior row with one section lookup, including byte-packed sections.
-const SHAPES: [Shape; Block::ALL.len()] = {
+// Defer the full palette walk to the first mesh so every binary avoids
+// evaluating the same rules for thousands of poses at compile time.
+static SHAPES: std::sync::LazyLock<[Shape; Block::ALL.len()]> = std::sync::LazyLock::new(|| {
     let mut table = [Shape::Air; Block::ALL.len()];
     let mut i = 0;
     while i < table.len() {
@@ -42,7 +44,7 @@ const SHAPES: [Shape; Block::ALL.len()] = {
         i += 1;
     }
     table
-};
+});
 
 pub(super) fn solid(block: Block) -> bool {
     matches!(SHAPES[block as usize], Shape::Solid)
@@ -102,6 +104,7 @@ pub(super) struct Faces {
 
 impl Faces {
     pub fn new(size: [usize; 3], column: &Column, read: &impl Fn([i32; 3]) -> Block) -> Self {
+        let shapes = &*SHAPES;
         let height = size[1];
         let volume = WIDTH * WIDTH * height;
         let mut bits = vec![0; 6 * volume / 64];
@@ -120,7 +123,7 @@ impl Faces {
                 let world_y = column.min_y() + y as i32 - 1;
                 for z in 0..STRIDE {
                     let row = &mut rows[y * STRIDE + z];
-                    let border = |x| SHAPES[read([x, world_y, z as i32 - 1]) as usize];
+                    let border = |x| shapes[read([x, world_y, z as i32 - 1]) as usize];
                     if z == 0 || z == STRIDE - 1 {
                         for x in 1..=WIDTH {
                             row.insert(x, border(x as i32 - 1));
@@ -131,10 +134,8 @@ impl Faces {
                             row.cubes |= INTERIOR;
                             row.opaque |= INTERIOR;
                         } else {
-                            for (x, shape) in column
-                                .map_row(y - 1, z - 1, &SHAPES)
-                                .into_iter()
-                                .enumerate()
+                            for (x, shape) in
+                                column.map_row(y - 1, z - 1, shapes).into_iter().enumerate()
                             {
                                 row.insert(x + 1, shape);
                             }

@@ -125,6 +125,17 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some((face, _, _)) = block.vault_state() {
+        if axis == 1 {
+            return if positive { 1 } else { 3 };
+        }
+        let front = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][face as usize];
+        return if front[axis] == if positive { 1 } else { -1 } {
+            0
+        } else {
+            2
+        };
+    }
     if let Some(statue) = block.copper_statue() {
         return crate::textures::effigy::face(statue, axis, positive);
     }
@@ -305,6 +316,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4317..=4319) {
+        return pack_tile(crate::textures::relic::selector(block, face));
+    }
     if let Some(statue) = block.copper_statue() {
         return pack_tile(crate::textures::effigy::selector(statue, face));
     }
@@ -477,6 +491,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4317..=4319) {
+        return crate::textures::relic::source(block.launch_id());
+    }
     if matches!(block.launch_id(), 4291..=4293) {
         return crate::textures::crafts::source(block, face);
     }
@@ -733,6 +750,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             200 | 201 => [0.49, 0.64, 0.19],
             _ => [0.31, 0.43, 0.15],
         },
+        b if matches!(b.launch_id(), 4317..=4319) => {
+            crate::textures::relic::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
         b if matches!(b.launch_id(), 4291..=4293) => {
             crate::textures::crafts::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
@@ -1143,6 +1163,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
             26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 34
                 | 50
                 | 52
+                | 4317..=4319
                 | 54 | 239..=241
                 | 64
                 | 65
@@ -1199,7 +1220,7 @@ pub(crate) use models::{bed_halves, part_material};
 
 // Lookup per solid face in the plane just outside it. On a straight edge
 // both neighboring faces see the same samples, even across a column border.
-const OCCLUDES: [bool; Block::ALL.len()] = {
+static OCCLUDES: std::sync::LazyLock<[bool; Block::ALL.len()]> = std::sync::LazyLock::new(|| {
     let mut table = [false; Block::ALL.len()];
     let mut i = 0;
     while i < table.len() {
@@ -1208,13 +1229,14 @@ const OCCLUDES: [bool; Block::ALL.len()] = {
         i += 1;
     }
     table
-};
+});
 fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Block) -> u8 {
+    let occludes = &*OCCLUDES;
     let blocked = |du, dv| {
         let mut at = p;
         at[u] += du;
         at[v] += dv;
-        u8::from(OCCLUDES[read(at) as usize])
+        u8::from(occludes[read(at) as usize])
     };
     let (left, right) = (blocked(-1, 0), blocked(1, 0));
     let (bottom, top) = (blocked(0, -1), blocked(0, 1));

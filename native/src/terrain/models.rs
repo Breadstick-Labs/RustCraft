@@ -276,8 +276,17 @@ pub(super) fn append(
                                     && matches!(neighbor.launch_id(), 101 | 226)
                                 || !matches!(
                                     neighbor.launch_id(),
-                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160 | 226
-                                        ..=229 | 4275
+                                    52 | 4318
+                                        | 4319
+                                        | 64
+                                        | 65
+                                        | 71
+                                        | 96
+                                        | 101
+                                        | 102
+                                        | 111
+                                        | 160
+                                        | 226..=229 | 4275
                                 ))
                             && covered(
                                 part,
@@ -1265,4 +1274,34 @@ fn effigy_eyes_track_the_nose_and_never_face_backward_even_underwater() {
         assert_eq!((eyes, water, seen), (1, s.wet, [true; 4]), "{b:?}");
     }
     assert_eq!(count, 256);
+}
+
+#[test]
+fn relic_world_mesh_keeps_the_half_cube_and_inward_cage_faces() {
+    use rustcraft_voxel::{Generator, World};
+    let mut w = World::with_generator(64, Generator::End);
+    let pos = ChunkPos::at(8, 8);
+    for b in [
+        Block::HeavyCore,
+        Block::HeavyCore.with_waterlogged(true),
+        Block::TrialBreezeSpawner.trial_pose(false, 2),
+        Block::vault(2, true, 1),
+    ] {
+        w.set(8, 122, 8, b);
+        let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+        let mut count = 0;
+        for v in mesh {
+            let tile = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
+            if crate::textures::relic::index(tile).is_none() {
+                continue;
+            }
+            count += 1;
+            if b.launch_id() == 4317 {
+                let [x, y, z] = v.position();
+                assert!([8.25, 8.75].contains(&x) && [8.25, 8.75].contains(&z));
+                assert!([122., 122.5].contains(&y));
+            }
+        }
+        assert_eq!(count, if b.launch_id() == 4317 { 24 } else { 48 }, "{b:?}");
+    }
 }

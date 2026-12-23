@@ -693,17 +693,21 @@ fn copper(tile: u32) -> bool {
     return tile >= 1480u && tile < 1576u;
 }
 
+fn relic(tile: u32) -> bool {
+    return tile >= 3145u && tile < 3205u;
+}
+
 fn ocean(tile: u32) -> bool {
     return tile >= 2633u && tile < 2697u;
 }
 
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
+    return tile < 400u || relic(tile) || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
         || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3145u);
+        || (tile >= 1929u && tile < 3209u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -875,7 +879,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3145u {
+    } else if tile >= 1929u && tile < 3209u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -930,7 +934,7 @@ fn block_color(
     let iron_cutout = tile >= 2601u && tile < 2613u;
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (relic(tile) || ocean(tile) || reef(tile) || iron_cutout || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -1314,6 +1318,17 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     // its neighbors or the portrait carried by an explorer.
     if (tile == 3018u || tile == 3020u) && (s.tile & MINIATURE) == 0u && base.r - base.b > 0.3 {
         surface_light.light = 512u;
+    }
+    // Only the lit lamps glow in darkness. Preserve fog and ambient
+    // occlusion on the lattice and on the moving miniature behind it.
+    if relic(tile) && tile >= 3149u {
+        let slot = tile - 3149u;
+        let phase = select((slot % 12u) / 2u, ((slot + 8u) % 16u) / 4u, slot >= 24u);
+        let burning = select(phase >= 2u && phase <= 4u, phase > 0u, slot >= 24u);
+        if burning && max(base.r, base.g) > 0.66 && (abs(base.r - base.g) > 0.14 || abs(base.r - base.b) > 0.22) {
+            surface_light.light = 512u;
+            base *= 1.15 + 0.16 * sin(camera.realm.y * 24000. * 0.314159);
+        }
     }
     let lit = illuminate(surface_light, base * s.ambient, view, dist);
     if block_id == 8u || block_id == 9u {

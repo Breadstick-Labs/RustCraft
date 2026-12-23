@@ -261,6 +261,8 @@ impl Surface {
             | 237
             | 247
             | 4291..=4293 => Self::Wood,
+            4317 => Self::Netherite,
+            4318 | 4319 => Self::Metal,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
             4176
@@ -1234,6 +1236,23 @@ mod tests {
             assert!(heart.iter().all(|v| v.is_finite()) && heart.iter().any(|v| v.abs() > 0.01));
             assert_eq!(sound(OpenEyeblossom), sound(ClosedEyeblossom));
             assert_eq!(sound(ResinClump), sound(WetResinClump63));
+        }
+    }
+}
+
+#[test]
+fn relic_contacts_keep_alloy_and_cage_profiles_across_all_phases() {
+    for hit in [Impact::Step, Impact::Tap, Impact::Place, Impact::Break] {
+        let play = |b| render(hit, b, 1., 17);
+        let core = play(Block::HeavyCore);
+        let cage = play(Block::Spawner);
+        assert!(core != cage && core != play(Block::Stone));
+        for &block in Block::ALL {
+            match block.launch_id() {
+                4317 => assert!(play(block) == core),
+                4318 | 4319 => assert!(play(block) == cage),
+                _ => {}
+            }
         }
     }
 }

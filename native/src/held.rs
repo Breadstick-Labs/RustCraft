@@ -42,7 +42,7 @@ fn grip(stack: Option<Stack>) -> Grip {
         None => Grip::Arm,
         Some(s) if s.id == 261 => Grip::Bow,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 352 | 369 | 581 | 582) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 678 | 352 | 369 | 581 | 582) => {
             Grip::Tool
         }
         Some(s) => match crate::item_art::model_block(s) {

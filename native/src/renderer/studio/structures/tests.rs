@@ -428,3 +428,19 @@ fn check_game_cage(
     assert!(changed > 100);
     Ok(())
 }
+
+#[test]
+fn relic_cutaways_retain_the_configured_variant_until_the_wave_ends() {
+    for phase in 0..6 {
+        let cage = Block::TrialBabyZombieSpawner;
+        let b = cage.trial_pose(true, phase);
+        let site = cage_site(b);
+        if matches!(phase, 1 | 2) {
+            assert_eq!(site.cages[0].1.spawner, cage);
+            assert_eq!(displayed_egg(b).unwrap().spawner, cage);
+        } else {
+            assert_eq!(site.cages.len(), 1);
+            assert!(displayed_egg(b).is_none());
+        }
+    }
+}

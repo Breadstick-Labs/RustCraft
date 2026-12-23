@@ -379,6 +379,7 @@ impl Neighbors {
             Self::Wall if block.is_wall() => true,
             Self::Floor if block.is_campfire() => true,
             Self::Floor | Self::Wall if block.compost_level().is_some() => true,
+            Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319) => true,
             Self::Wall | Self::Floor => {
                 block.is_solid()
                     && !terrain::partial_block(block)
@@ -393,7 +394,9 @@ impl Neighbors {
             }
             _ if block.stair().is_some() => false,
             _ if block.launch_id() == 248 || rustcraft_voxel::shape::connected(block) => true,
-            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66 | 211),
+            Self::RowX | Self::RowZ => {
+                matches!(block.launch_id(), 27 | 28 | 52 | 66 | 211 | 4318 | 4319)
+            }
             Self::Corner => block.launch_id() == 66,
             Self::Cross => false,
         }
@@ -935,6 +938,7 @@ impl Stage {
             placed
                 && (b.configured_spawner()
                     || b.is_sign()
+                    || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
                     || b.campfire_lit()
                     || b.bell_state().is_some())

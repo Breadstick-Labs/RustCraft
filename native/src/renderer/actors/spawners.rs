@@ -18,6 +18,11 @@ pub(super) fn nearby(
             if d >= 16. * 16. {
                 return None;
             }
+            let block = match block.trial_state() {
+                Some((cage, _, 1 | 2)) => cage,
+                Some(_) => return None,
+                None => block,
+            };
             let mut kind = rustcraft_survival::eggs::configured(block)?.kind;
             if kind == Creature::Cow
                 && frame
@@ -155,6 +160,123 @@ fn every_configured_model_spins_inside_the_cage_in_both_looks() {
                     tick % 80 == 0
                 );
             }
+        }
+    }
+}
+
+// A display has no entity, collision, pickup shadow or motion history. Use
+// the shared preview stream only while a vault is offering an opening.
+pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
+    use rustcraft_survival::life::Life;
+    let mut dust = super::motes::Dust::new(vertices, frame);
+    let eye = Vec3::from(frame.listener);
+    // A wall of dormant vaults must not exhaust the active effect budget.
+    let active = frame
+        .world
+        .spawners_near(frame.listener)
+        .filter_map(|(p, block)| {
+            let (omen, vent) = match (block.trial_state(), block.vault_state()) {
+                (Some((_, omen, phase @ 2..=4)), _) => (omen, phase == 4),
+                (_, Some((_, omen, phase @ 1..=3))) => (omen, phase == 3),
+                _ => return None,
+            };
+            let center = Vec3::from(p.map(|v| v as f32 + 0.5));
+            (center.distance_squared(eye) < 16. * 16.).then_some((p, block, center, omen, vent))
+        });
+    for (p, block, center, omen, vent) in active.take(LIMIT) {
+        if let Some(stack) = Life::vault_preview(p, block, frame.tick) {
+            let yaw = (frame.tick % 60) as f32 * std::f32::consts::TAU / 60.;
+            let start = dust.vertices.len();
+            crate::avatars::miniature(dust.vertices, center.into(), yaw, stack);
+            let size = if stack.id == 4317 { 3. } else { 1.5 };
+            for v in &mut dust.vertices[start..] {
+                v.pos = (center + (Vec3::from(v.pos) - center) * size).into();
+            }
+        }
+        let hue = if omen { [73, 247, 234] } else { [255, 154, 38] };
+        for i in 0..if vent { 9 } else { 5 } {
+            let t = ((frame.tick % 31 + i * 7 + (p[0] ^ p[2]) as u64 % 31) % 31) as f32 / 31.;
+            let theta = i as f32 * 2.4 + t * 2.;
+            let radius = if vent { t * 0.36 } else { 0.34 };
+            let rise = if vent {
+                0.42 + t * 0.64
+            } else {
+                t * 0.76 - 0.38
+            };
+            let at = center + Vec3::new(theta.cos() * radius, rise, theta.sin() * radius);
+            dust.mote(at, 0.035 * (1. - t * t), hue, 0.8);
+        }
+    }
+}
+
+#[test]
+fn relic_display_preserves_young_and_retires_at_reward() {
+    use rustcraft_voxel::{Block, World};
+    let mut world = World::new(7);
+    let cell = [8, 116, 8];
+    for i in 0..LIMIT as i32 {
+        world.set(i % 8, 115, i / 8, Block::Vault);
+    }
+    for b in [
+        Block::TrialBabyZombieSpawner,
+        Block::TrialBabyZombieSpawner.trial_pose(true, 2),
+        Block::TrialBabyZombieSpawner.trial_pose(false, 3),
+        Block::vault(1, false, 1),
+        Block::vault(1, false, 2),
+    ] {
+        world.set(8, 116, 8, b);
+        let frame = ActorFrame {
+            peers: &[],
+            entities: &[],
+            courting: &[],
+            leads: &[],
+            village: None,
+            horses: None,
+            fish: None,
+            elixirs: None,
+            notes: &[],
+            campfires: &[],
+            listener: [8.5, 116.5, 8.5],
+            view_yaw: 0.,
+            encounter: &Default::default(),
+            furnishings: &Default::default(),
+            daylight: 1.,
+            tick: 300,
+            world: &world,
+        };
+        let render = nearby(&frame).next();
+        if b.launch_id() == 52 || b.trial_state().is_some_and(|(_, _, phase)| phase == 2) {
+            assert!(matches!(
+                render,
+                Some((_, CreatureModel::Young(Creature::Zombie, 0)))
+            ));
+        } else {
+            assert!(render.is_none());
+        }
+        let mut out = Vec::new();
+        relics(&mut out, &frame);
+        let reward = rustcraft_survival::life::Life::vault_preview(cell, b, frame.tick);
+        let preview: Vec<_> = out
+            .iter()
+            .filter(|v| crate::terrain::tile_index(v.tile) != 510)
+            .collect();
+        assert_eq!(!preview.is_empty(), reward.is_some());
+        if let Some(stack) = reward {
+            let mut reference = vec![];
+            crate::avatars::miniature(&mut reference, frame.listener, 0., stack);
+            assert_eq!(preview.len(), reference.len());
+            assert!(
+                preview
+                    .iter()
+                    .zip(reference)
+                    .all(|(a, b)| a.tile == b.tile && a.color == b.color)
+            );
+            assert!(preview.iter().all(|v| {
+                (Vec3::from(v.pos) - Vec3::from(frame.listener))
+                    .abs()
+                    .max_element()
+                    < 0.5
+            }));
         }
     }
 }

@@ -262,7 +262,7 @@ pub(crate) fn mesh_parts(block: Block, parts: &[Bounds]) -> impl Iterator<Item =
     parts
         .iter()
         .map(|part| (part, false))
-        .chain(matches!(block.launch_id(), 52 | 227).then_some((&LINING, true)))
+        .chain(matches!(block.launch_id(), 52 | 227 | 4318 | 4319).then_some((&LINING, true)))
 }
 
 // Rounded stair steps at the shoulders and crown. Draw disjoint strips

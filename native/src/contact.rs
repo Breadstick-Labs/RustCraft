@@ -239,3 +239,17 @@ fn shadows_reach_the_lowest_and_highest_buildable_cells() {
         assert_eq!(patches[0].previous_and_top[2], at[1]);
     }
 }
+
+#[test]
+fn relic_core_casts_contacts_on_the_raised_half_cube_even_when_wet() {
+    let mut world = World::new(3);
+    for wet in [false, true] {
+        world.set(8, 116, 8, Block::HeavyCore.with_waterlogged(wet));
+        let mut out = Vec::new();
+        let at = [8.5, 116.5, 8.5];
+        project(&mut out, &world, at, at, 0.35, false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].clip, [8.25, 8.25, 8.75, 8.75]);
+        assert_eq!(out[0].previous_and_top[2], 116.5);
+    }
+}

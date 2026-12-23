@@ -175,6 +175,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
         4278..=4283 => crate::textures::ocean::pigment(id),
+        4317..=4319 => crate::textures::relic::pigment(id),
         4173 => crate::textures::straw::pigment(),
         4291..=4293 => crate::textures::crafts::pigment(id),
         4294 | 4295 => crate::textures::kilns::pigment(id),
@@ -780,6 +781,7 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
     } else if block.bee_home()
+        || block.vault_state().is_some()
         || block.copper_statue().is_some()
         || block.launch_id() == 4256
         || block.loom_turn().is_some()
@@ -2458,6 +2460,39 @@ fn effigy_icon_planes_match_every_portable_pose_and_turned_miniature() {
                                 sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
                             );
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn relic_inventory_preserves_every_visible_face_and_cutout_across_pack_changes() {
+    use crate::textures::{Look, relic};
+    use rustcraft_voxel::Block;
+    for pack in [
+        Look::Classic.terrain(),
+        Look::Storybook.terrain(),
+        image::RgbaImage::from_pixel(256, 384, image::Rgba([90, 140, 230, 255])),
+    ] {
+        let (pages, visible) = icon_pixels(&pack);
+        let sheet = relic::sheet(&pack);
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4317..=4319))
+        {
+            assert!(visible[b as usize], "{b:?}");
+            for face in 0..3 {
+                let slot = relic::selector(b, face) - relic::FIRST;
+                let address = icon_tile(b, face as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&pages, address, x, y),
+                            sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{b:?} {face} {x} {y}"
+                        );
                     }
                 }
             }

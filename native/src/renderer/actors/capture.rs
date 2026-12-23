@@ -221,6 +221,7 @@ impl Actors {
         self.fireflies.update(&frame, columns);
         self.fireflies
             .draw(&mut motes::Dust::new(&mut vertices, &frame));
+        spawners::relics(&mut vertices, &frame);
         for (center, kind) in cages {
             self.preview(device, columns, kind, center, frame.tick);
         }

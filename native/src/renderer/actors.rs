@@ -590,6 +590,7 @@ impl Actors {
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
         self.fireflies.update(&frame, columns);
+        spawners::relics(&mut vertices, &frame);
         motes::append(&mut vertices, &frame, &self.fireflies);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);

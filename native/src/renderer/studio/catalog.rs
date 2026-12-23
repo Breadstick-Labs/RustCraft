@@ -115,6 +115,7 @@ impl Tiles {
                         || b.is_banner()
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
+                        || matches!(b.launch_id(), 4317..=4319)
                         || b.is_quarry()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308)
                         || crate::textures::earth::selector(b).is_some()
@@ -163,6 +164,7 @@ impl Tiles {
                     b if b.launch_id() == 210 => "textures::hopper",
                     b if b.coral().is_some() => "textures::reef",
                     b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
+                    b if matches!(b.launch_id(), 4317..=4319) => "textures::relic",
                     b if b.is_quarry() => "textures::quarry",
                     b if crate::textures::earth::selector(b).is_some() => "textures::earth",
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
@@ -195,6 +197,9 @@ impl Tiles {
                 4288 => Some(["Bell", "Stone", "Yoke"]),
                 4289 => Some(["Slats", "Rim", "Fill"]),
                 4290 => Some(["Shelf", "Desk", "Base"]),
+                4317 => Some(["Side", "Crown", "Socket"]),
+                4318 => Some(["Bars", "Hatch", "Base"]),
+                4319 => Some(["Lock", "Hatch", "Bars"]),
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
@@ -384,7 +389,7 @@ impl State {
             || self.block.copper_statue().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -555,7 +560,31 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if let Some((axis, phase, natural)) = block.heart() {
+                if let Some((turn, ominous, phase)) = block.vault_state() {
+                    let face = ["North", "East", "South", "West"][turn as usize];
+                    let kind = if ominous { "Ominous " } else { "" };
+                    let state = ["Inactive", "Active", "Unlocking", "Ejecting"][phase as usize];
+                    let label = format!("  {kind}{face} {state}");
+                    caption.push_str(&label);
+                    search.push_str(&label.to_lowercase());
+                } else if let Some((cage, ominous, phase)) = block.trial_state() {
+                    let kind = if ominous { "Ominous " } else { "" };
+                    let state = [
+                        "Inactive", "Waiting", "Active", "Reward", "Ejecting", "Cooldown"
+                    ][phase as usize];
+                    let species = match cage {
+                        Block::TrialSpawner => "",
+                        Block::EmptySpawner => "Custom",
+                        Block::TrialSlowSkeletonSpawner => "Slow Skeleton",
+                        Block::TrialSlowStraySpawner => "Slow Stray",
+                        Block::TrialSlowBoggedSpawner => "Slow Bogged",
+                        _ => rustcraft_survival::eggs::configured(cage).unwrap().name,
+                    };
+                    let short = if ominous { "Om. " } else { "" };
+                    let short_species = if cage == Block::TrialSlowSkeletonSpawner { "Slow Skel." } else { species };
+                    caption.push_str(&format!(" {short}{short_species} {state}"));
+                    search.push_str(&format!(" {kind}{species} {state}").to_lowercase());
+                } else if let Some((axis, phase, natural)) = block.heart() {
                     let axis = ["X", "Y", "Z"][axis];
                     let phase = ["Uprooted", "Dormant", "Awake"][phase as usize];
                     let origin = if natural { " Wild" } else { "" };
@@ -695,7 +724,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else if block.launch_id() != 4275 {
+                } else if !matches!(block.launch_id(), 4275 | 4318 | 4319) {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }
@@ -1449,6 +1478,9 @@ mod tests {
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
+            if block.vault_state().is_some() {
+                assert_eq!(item_pose(block).vault_state().unwrap().0, 2);
+            }
             if block.copper_statue().is_some() {
                 assert_eq!(item_pose(block).copper_statue().unwrap().turn, 2);
             }
@@ -1775,6 +1807,12 @@ mod tests {
                     crate::machine_art::portable(block)
                         .iter()
                         .all(|v| v.tile == u32::MAX)
+                );
+            } else if matches!(block.launch_id(), 4317..=4319) {
+                assert_eq!(tiles.procedural, Some("textures::relic"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some([crate::textures::relic::source(block.launch_id()); 3])
                 );
             } else if block.is_copper_addition() {
                 // Pack indices supply the grain, distinct from the runtime selector.
@@ -2669,4 +2707,42 @@ mod tests {
         }
         assert_eq!(count, 164);
     }
+}
+
+#[test]
+fn relic_catalog_links_all_phases_and_four_unique_equipment_sprites() {
+    let items = items();
+    for id in 675..=678 {
+        let entry = items.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+        assert_eq!(entry.tiles.sprite, Some(985 + u32::from(id - 675)));
+        assert!(!entry.matches("sprite:255"));
+    }
+    let mut count = 0;
+    for row in states(&items)
+        .iter()
+        .filter(|row| matches!(row.block.launch_id(), 4317..=4319))
+    {
+        count += 1;
+        assert_eq!(
+            items[row.item.unwrap()].stack,
+            Stack::one(row.block.launch_id())
+        );
+        assert_eq!(row.tiles.procedural, Some("textures::relic"));
+        if let Some((_, omen, phase)) = row.block.vault_state() {
+            assert_eq!(row.matches("ominous", &items), omen);
+            assert!(
+                row.caption
+                    .contains(["Inactive", "Active", "Unlocking", "Ejecting"][phase as usize])
+            );
+        }
+        if let Some((_, omen, phase)) = row.block.trial_state() {
+            assert_eq!(row.matches("ominous", &items), omen);
+            assert!(row.caption.contains(
+                [
+                    "Inactive", "Waiting", "Active", "Reward", "Ejecting", "Cooldown"
+                ][phase as usize]
+            ));
+        }
+    }
+    assert_eq!(count, 186);
 }

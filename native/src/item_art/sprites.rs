@@ -22,6 +22,7 @@ mod materials;
 mod ocean;
 mod powders;
 mod prism;
+mod relic;
 mod resources;
 mod scrap;
 
@@ -53,6 +54,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         560 => 288,
         602 => 736,
         621..=643 => 918 + u32::from(s.id - 621),
+        675..=678 => 985 + u32::from(s.id - 675),
         249 => 955,
         4279 => 964,
         4278 => 965,
@@ -442,6 +444,7 @@ fn draw(c: &mut Sprite, s: Stack) {
     }
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
+        675..=678 => relic::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),

@@ -2,8 +2,8 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, crafts, currents, effigy, fixtures, forge, frost, geodes,
-    hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism, purpur, sensors,
-    staves, straw, sulfur, village, volcanic, wild_growth,
+    hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism, purpur, relic,
+    sensors, staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -40,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(relic::TOP == effigy::TOP + effigy::HEIGHT);
+    assert!(relic::FIRST == effigy::FIRST + effigy::HEIGHT);
     assert!(effigy::TOP == pale::TOP + pale::HEIGHT);
     assert!(effigy::FIRST == pale::FIRST + pale::HEIGHT);
     assert!(pale::TOP == wild_growth::TOP + wild_growth::HEIGHT);
@@ -62,9 +64,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = effigy::TOP + effigy::HEIGHT;
+pub(crate) const END: u32 = relic::TOP + relic::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 27] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 28] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -93,6 +95,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 27] {
         (wild_growth::TOP, wild_growth::sheet(pack)),
         (pale::TOP, pale::sheet(pack)),
         (effigy::TOP, effigy::sheet(pack)),
+        (relic::TOP, relic::sheet(pack)),
     ]
 }
 
@@ -125,6 +128,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| wild_growth::index(tile).map(|slot| (24, slot)))
         .or_else(|| pale::index(tile).map(|slot| (25, slot)))
         .or_else(|| effigy::index(tile).map(|slot| (26, slot)))
+        .or_else(|| relic::index(tile).map(|slot| (27, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

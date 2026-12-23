@@ -325,6 +325,14 @@ struct Model {
     cages: Vec<(Vec3, Egg)>,
 }
 
+fn displayed_egg(block: Block) -> Option<Egg> {
+    match block.trial_state() {
+        Some((cage, _, 1 | 2)) => configured(cage),
+        None if block.configured_spawner() => configured(block),
+        _ => None,
+    }
+}
+
 impl Model {
     fn build(state: &RenderState, site: &Site, section: Section) -> Self {
         let sample = &site.sample;
@@ -338,7 +346,7 @@ impl Model {
             .iter()
             .filter_map(|&([x, y, z], egg)| {
                 let cell = [x, sample.origin[1] + y, z];
-                (world.loaded_block(cell) == Some(egg.spawner))
+                (displayed_egg(world.loaded_block(cell)?)?.spawner == egg.spawner)
                     .then(|| (Vec3::from(cell.map(|n| n as f32 + 0.5)), egg))
             })
             .collect();
@@ -428,9 +436,7 @@ impl Site {
         // prefer the one closest to the generator's original landmark.
         let mut occupants = std::collections::BTreeMap::new();
         for &(pos, block) in &sample.blocks {
-            if block.configured_spawner()
-                && let Some(egg) = configured(block)
-            {
+            if let Some(egg) = displayed_egg(block) {
                 occupants.insert(pos, egg);
             } else {
                 occupants.remove(&pos);
