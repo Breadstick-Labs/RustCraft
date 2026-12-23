@@ -328,7 +328,9 @@ impl Life {
             && (!soil.is_garden() || garden)
             && (!soil.is_joinery() || a.item_set.supports_joinery())
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15 && s.valid())
-            && (self.environment.feed_near(w, self.time, h, occupants)
+            && (self
+                .environment
+                .feed_near_for(w, self.time, h, occupants, a.item_set)
                 || self.environment.grow_tree(w, self.time, h, soil, occupants)
                 || (a.item_set.supports_corals()
                     && self.environment.feed_water(w, self.time, p, Some(h))))

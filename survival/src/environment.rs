@@ -530,6 +530,17 @@ impl Environment {
         p: Cell,
         occupants: FarmOccupants<'_>,
     ) -> bool {
+        self.feed_near_for(w, t, p, occupants, crate::ItemSet::Current)
+    }
+
+    pub(crate) fn feed_near_for(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+        items: crate::ItemSet,
+    ) -> bool {
         let b = get(w, p);
         if b == Block::Grass {
             return self.feed_grass(w, t, p);
@@ -538,7 +549,7 @@ impl Environment {
             return self.feed_bamboo(w, t, p, occupants);
         }
         if matches!(b, Block::MossBlock | Block::PaleMossBlock) {
-            return self.spread_moss(w, t, p, b, occupants);
+            return self.spread_moss(w, t, p, b, occupants, items);
         }
         if !plant_supported(w, p, b) {
             return false;

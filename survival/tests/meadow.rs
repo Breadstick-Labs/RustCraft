@@ -81,7 +81,7 @@ fn meadow_inventory_recipes_selection_and_legacy_stacks() {
     assert_eq!((TallGrass.state_id(), GrassTuft.state_id()), (31, 160));
     for (i, (key, b, upper, dye)) in PLANTS.into_iter().enumerate() {
         let s = Stack::one(4187 + i as u16);
-        assert_eq!(creative::key(1416 + i), Some(key));
+        assert_eq!(creative::key(1417 + i), Some(key));
         assert_eq!(placement::block(s), Some(b));
         assert_eq!(s.fuel_ticks(), if b.dry_grass() { 100 } else { 0 });
         assert_eq!(b.meadow_partner(P), upper.map(|x| (TOP, x)));
@@ -460,5 +460,32 @@ fn meadow_lava_spares_only_the_documented_drops() {
         l.change(&mut w, P, Lava);
         let expected = (b != RedShrub).then_some(Stack::one(b.launch_id()));
         assert!(drops(&l).into_iter().eq(expected), "{b:?}");
+    }
+}
+
+#[test]
+fn meadow_moss_respects_the_grass_available_to_the_placing_peer() {
+    use rustcraft_survival::ItemSet;
+    // At tick zero, both moss tables select tall grass at this site.
+    for moss in [MossBlock, PaleMossBlock] {
+        for (items, low, high) in [
+            (ItemSet::Current, DoubleTallGrass, DoubleTallGrassUpper),
+            (ItemSet::Chest, TallGrass, Air),
+        ] {
+            let mut w = World::new(442);
+            let mut l = Life::default();
+            let mut a = Explorer::default();
+            a.item_set = items;
+            a.pack.items.belt[3] = Some(Stack {
+                meta: 15,
+                ..Stack::one(351)
+            });
+            w.set(15, 115, 0, moss);
+            let out = l.act(&mut w, &mut a, aim(FLOOR, P), false, Some(Command::Use));
+            assert_eq!(out.changed, Some(FLOOR));
+            assert_eq!(a.pack.items.belt[3], None);
+            assert_eq!(w.get(15, 116, 0), low, "{moss:?} {items:?}");
+            assert_eq!(w.get(15, 117, 0), high);
+        }
     }
 }
