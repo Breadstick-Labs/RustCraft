@@ -382,6 +382,7 @@ impl eframe::App for Desktop {
         self.update_audio(home);
         let screen_before = self.screen();
         self.brief_messages(ctx);
+        tooltip::set_advanced(ctx, self.prefs.advanced_tooltips);
         self.controls(ctx, target);
         self.controller_hud(ctx);
         // A second layout pass must not repeat a slot change or a tap.

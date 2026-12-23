@@ -146,7 +146,15 @@ export function movement(axis) {
   return value
 }
 let unsavedCheckpoint = false
+// Consume one frame of item details. Moving to a blank slot restores the
+// activity and a stationary pointer only announces real stack changes.
+let inspection = ''
+export function inspect_item(text) { inspection = text }
 export function screen(name, activity, unsaved, resting) {
+  if (inspection) {
+    activity = inspection
+    inspection = ''
+  }
   if (canvas.hasAttribute('data-resting') !== resting) canvas.toggleAttribute('data-resting', resting)
   unsavedCheckpoint = unsaved
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
