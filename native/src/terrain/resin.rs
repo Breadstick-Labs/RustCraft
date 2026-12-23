@@ -38,7 +38,7 @@ fn pale_resin_keeps_every_mask_and_water_state_on_the_selected_faces() {
             let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
             let mut seen = [0; 6];
             let mut water = 0;
-            for panel in mesh.chunks_exact(4) {
+            for panel in mesh.as_chunks::<4>().0 {
                 if panel.iter().any(|v| v.position()[1] < 110.) {
                     continue;
                 }

@@ -125,6 +125,11 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (585, 3),
         (620, 6),
         (656, 1),
+        (657, 2),
+        (659, 1),
+        (660, 5),
+        (661, 2),
+        (677, 0),
         (682, 6),
     ];
     let registered: Vec<_> = ITEMS
@@ -138,7 +143,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
             let mut s = Session::with_stack(id, 1);
             let edge = |s: &mut Session, pressed| match action {
                 "touch" => {
-                    let label = if matches!(id, 335 | 620) {
+                    let label = if matches!(id, 335 | 620 | 677) {
                         "Drink"
                     } else {
                         "Eat"
@@ -193,7 +198,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
             }
             let feedback = match id {
                 335 => Feedback::Drank,
-                620 => Feedback::FinishedBottle,
+                620 | 677 => Feedback::FinishedBottle,
                 _ => Feedback::Ate(id, points),
             };
             assert_eq!(s.explorer.interaction.message(s.life.time), Some(feedback));

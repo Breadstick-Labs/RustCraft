@@ -227,11 +227,11 @@ fn notice_text(note: Feedback) -> &'static str {
 }
 
 pub(super) fn is_drink(id: u16) -> bool {
-    matches!(id, 335 | 373 | 620)
+    matches!(id, 335 | 373 | 620 | 677)
 }
 
 fn too_full(id: u16, food: u8) -> bool {
-    food >= 20 && id != 322 && !is_drink(id)
+    food >= 20 && !matches!(id, 322 | 682) && !is_drink(id)
 }
 
 fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
@@ -935,6 +935,16 @@ mod tests {
             meal_prompt(366, false, false),
             "Aim away · Hold right-click to eat"
         );
+    }
+
+    #[test]
+    fn ominous_bottles_and_suspicious_stew_stay_available_at_full_hunger() {
+        for (id, prompt) in [(677, "Hold Drink"), (682, "Hold Eat")] {
+            let held = Some(Stack::one(id));
+            assert!(current_notice(Feedback::Hold, held, 20));
+            assert!(!current_notice(Feedback::Full, held, 20));
+            assert_eq!(meal_prompt(id, true, false), prompt);
+        }
     }
 
     #[test]

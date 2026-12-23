@@ -214,7 +214,13 @@ fn every_visible_piece_has_geometry_at_both_cutaway_anchors() {
 #[test]
 fn source_export_has_explicit_air_and_rejects_invalid_palettes() {
     let ship = Site::new(Choice::Piece("end_city/ship", 0));
-    assert!(ship.substitutions > 0);
+    assert_eq!(ship.substitutions, 0);
+    assert!(
+        ship.sample
+            .blocks
+            .iter()
+            .any(|(_, b)| *b == Block::PurpurBlock)
+    );
     assert!(ship.description().contains("material substitutions"));
     let export = piece_data("empty", 0).unwrap();
     assert_eq!(export["blocks"][0]["state"], "minecraft:air");

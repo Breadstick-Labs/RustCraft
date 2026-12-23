@@ -491,7 +491,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         let contact = elbow - lower * Vec3::Y * 4.3;
         wrist = contact
             + (-lower * Vec3::Z * offset).lerp(Vec3::new(-2.65, 0.90 - 0.16 * bite, -1.58), weight);
-        let face = if matches!(stack.id, 335 | 373 | 620) {
+        let face = if matches!(stack.id, 335 | 373 | 620 | 677) {
             Quat::from_rotation_y(0.28)
                 * Quat::from_rotation_x(0.37 + 0.22 * bite)
                 * Quat::from_rotation_z(0.18)
@@ -1171,14 +1171,16 @@ mod tests {
         }
     }
 
-    const MEALS: [u16; 29] = [
-        260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 373, 375,
-        515, 516, 517, 518, 584, 585, 620, 657, 659, 660, 661,
-    ];
+    fn meals() -> impl Iterator<Item = u16> {
+        rustcraft_survival::ITEMS
+            .iter()
+            .map(|item| item.id)
+            .filter(|&id| id == 373 || rustcraft_survival::life::consumable(id))
+    }
 
     #[test]
     fn a_bite_stays_connected_to_the_view_and_leaves_the_sight_clear() {
-        for id in MEALS {
+        for id in meals() {
             for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
                 let held = Some(Stack::one(id));
                 let mut equip = Equip::default();
@@ -1204,7 +1206,7 @@ mod tests {
 
     #[test]
     fn peers_raise_a_visible_serving_to_the_mouth_below_the_eyes() {
-        for id in MEALS {
+        for id in meals() {
             for pitch in [-0.7, 0., 0.7] {
                 for tick in [8, 12, 16, 20, 24] {
                     let peer = rustcraft_net::Peer {

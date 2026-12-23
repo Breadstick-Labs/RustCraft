@@ -372,7 +372,7 @@ mod tests {
                     let parts = visual_parts(b, &shape);
                     assert_eq!(parts.len(), 7);
                     assert_eq!(parts[0], shape.parts()[0]);
-                    for (i, pair) in parts[1..].chunks_exact(2).enumerate() {
+                    for (i, pair) in parts[1..].as_chunks::<2>().0.iter().enumerate() {
                         let front = i == 2;
                         let head = pair[1];
                         let center = i32::from(head.min[axis]) + 2;

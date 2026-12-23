@@ -1367,7 +1367,7 @@ fn effigy_eyes_track_the_nose_and_never_face_backward_even_underwater() {
             let index = effigy::index(tile).expect("unexpected fallback material");
             assert_eq!(index / 4, u32::from(s.finish % 4 * 4 + s.pose));
             seen[(index % 4) as usize] = true;
-            if index % 4 == 0 {
+            if index.is_multiple_of(4) {
                 let plane = quad[0].position()[axis];
                 assert!(quad.iter().all(|v| v.position()[axis] == plane));
                 if plane == origin + if positive { 11. / 16. } else { 5. / 16. } {

@@ -332,8 +332,9 @@ fn slab_surface(block: Block) -> Block {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
-    if block.is_head() {
-        return pack_tile(crate::textures::heads::selector(block.launch_id(), face));
+    // Heads include a fifth face for the neck.
+    if face >= 4 {
+        return select_tile(block, face);
     }
     // Selectors depend only on the material state and face. Packs and looks
     // replace pixels in those slots. Rotated beams and glaze use slot three.
@@ -344,6 +345,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_head() {
+        return pack_tile(crate::textures::heads::selector(block.launch_id(), face));
+    }
     if let Some(tile) = crate::textures::sediment::selector(block, face) {
         return pack_tile(tile);
     }
@@ -2402,7 +2406,7 @@ mod tests {
             foliage(&mut vertices, ChunkPos { x: 0, z: 0 }, [1, -55, 3], b, 12);
             assert_eq!(vertices.len(), 16);
             let root = [1., -55., 3.][axis] + f32::from(normal[axis] < 0);
-            for sheet in vertices.chunks_exact(8) {
+            for sheet in vertices.as_chunks::<8>().0 {
                 for (v, reach) in sheet.iter().zip([0., 0., 1., 1., 1., 1., 0., 0.]) {
                     assert_eq!(
                         v.position()[axis],

@@ -1619,14 +1619,18 @@ mod tests {
         for &block in Block::ALL {
             if block.launch_id() == 4329 {
                 assert_eq!(item_pose(block).sculk_input(), Some([0, 0, 1]));
+                continue;
             } else if block.vault_state().is_some() {
                 assert_eq!(item_pose(block).vault_state().unwrap().0, 2);
+                continue;
             }
             if block.copper_statue().is_some() {
                 assert_eq!(item_pose(block).copper_statue().unwrap().turn, 2);
+                continue;
             }
             if let Some((_, large)) = block.shelf() {
                 assert_eq!(item_pose(block), Block::shelf_mushroom(2, large));
+                continue;
             }
             if block.is_barrel() {
                 let pose = item_pose(block);

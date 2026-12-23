@@ -160,7 +160,7 @@ mod tests {
             }
             if let Some(mask) = b.lichen_faces() {
                 let mut sides = 0;
-                for pair in mesh.chunks_exact(8) {
+                for pair in mesh.as_chunks::<8>().0 {
                     let side = Block::LICHEN_FACES
                         .iter()
                         .position(|n| {

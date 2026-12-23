@@ -157,10 +157,10 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert!(seen.contains(&199));
     assert!(seen.contains(&620));
     assert!(seen.contains(&656));
-    for id in [657, 659, 660, 661] {
+    for id in [657, 659, 660, 661, 677, 682] {
         assert!(seen.contains(&id));
     }
-    assert_eq!(seen.len(), 85);
+    assert_eq!(seen.len(), 87);
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
         ["explorer", "at", "#1"],
         ["16:9", "at", "#0"],
         ["16:9", "at", "1:0"],
-        ["16:9", "at", "#9999"],
+        ["16:9", "at", "#65535"],
     ] {
         assert!(at(&args).is_err());
     }
