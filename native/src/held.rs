@@ -189,9 +189,10 @@ impl Pose {
             (Grip::Shield, pose) => {
                 let lift = rustcraft_survival::life::combat::guard_lift(pose);
                 Self::new(
-                    [17. - 10. * lift, -13. + 6. * lift, -25.],
+                    // Leave the center lane clear while tracking a strafing archer.
+                    [17. - 5.8 * lift, -13. + 4.25 * lift, -25.],
                     [-0.18 + 0.21 * lift, -0.83 + 0.54 * lift, -0.06],
-                    1.16,
+                    1.16 - 0.08 * lift,
                 )
             }
             (Grip::Bow, None) => Self::new([17., -13., -24.], [0.22, -0.38, 0.], 1.18),
@@ -1057,6 +1058,26 @@ mod tests {
             high = high.max(screen);
         }
         (low, high)
+    }
+
+    #[test]
+    fn raising_a_shield_leaves_the_approaching_attacker_in_view() {
+        let stack = Stack::one(rustcraft_survival::life::combat::SHIELD);
+        for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+            let mut top = 1.;
+            for pose in [22, 23, 24, 25, 26, 0] {
+                let mut mesh = Vec::new();
+                Equip::default()
+                    .view(Some(stack), Some(pose), 0., Vec2::ZERO, aspect, None)
+                    .vertices(&mut mesh);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.x < 0.92 && lo.y <= top && hi.y > 0.9,
+                    "{pose} at {aspect}: {lo:?}..{hi:?}, previous top {top}"
+                );
+                top = lo.y;
+            }
+        }
     }
 
     #[test]

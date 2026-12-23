@@ -1043,9 +1043,28 @@ impl Life {
                 0
             }
             Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
-            Body::Drop(_) => 3,
+            Body::Missile { velocity, .. }
+            | Body::Thrown { velocity, .. }
+            | Body::ShulkerBullet { velocity }
+                if velocity != [0.; 3] =>
+            {
+                2
+            }
+            Body::Drop(_) => 4,
             _ if d <= 6. * 6. && e.health > 0 => 2,
-            _ => 3,
+            _ if matches!(
+                e.mob_signal(),
+                MobSignal::Strike(_) | MobSignal::Draw(_) | MobSignal::Fuse(_)
+            ) =>
+            {
+                2
+            }
+            Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
+                if e.health > 0 =>
+            {
+                3
+            }
+            _ => 4,
         };
         (
             class,
@@ -1061,9 +1080,9 @@ impl Life {
 
     pub fn visible_for(&self, feet: Point, station: &Station) -> Vec<Entity> {
         // Keep the ordinary frame in insertion order. On overflow, protect
-        // moving blocks and bodies within reach (including their far face),
-        // then spend the remaining slots nearest the viewer. Vehicle and
-        // resident IDs come from separate counters.
+        // moving blocks, attacks in progress and bodies within reach.
+        // Prefer living actors to excess loot even outside interaction
+        // range. Vehicle and resident IDs come from separate counters.
         const LIMIT: usize = Life::VIEW_LIMIT;
         // A selected cart is part of the inventory view. A crowd of other
         // vehicles must not evict it before an inspecting peer can verify it.
@@ -1409,6 +1428,16 @@ impl Life {
         // A selection that no longer holds the rod ends its cast here,
         // before drops can land a fresh rod in the empty slot this tick.
         self.reel_in_if_not_holding_rod(a, player.slot);
+        // The host resolves impacts before processing the next action. A
+        // guard from the previous slot must not survive that first contact.
+        if a.weapon.is_some_and(|held| {
+            held.item == combat::SHIELD
+                && (held.slot != player.slot
+                    || a.pack.items.belt[held.slot].is_none_or(|s| s.id != held.item))
+        }) {
+            a.weapon = None;
+            a.weapon_pose = None;
+        }
         self.ice_damage(w, a, player.feet, Some(player));
         let descent = player.take_descent();
         self.tick_motion(w, a, player.feet, moving, descent, Some(player));

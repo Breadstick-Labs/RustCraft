@@ -177,6 +177,41 @@ mod tests {
     use std::f32::consts::{FRAC_PI_2, TAU};
 
     #[test]
+    fn piles_of_loot_cannot_hide_archers_or_incoming_shots() {
+        for drops in [510, 511, 512, Life::VIEW_LIMIT * 3] {
+            let mut life = Life::default();
+            for _ in 0..drops {
+                life.entity([2., 0., 0.], Body::Drop(Stack::one(1)), 1);
+            }
+            let velocity = [-1.6, 0.03, 0.];
+            let bodies = [
+                Body::Creature(Creature::Skeleton),
+                Body::Missile {
+                    velocity,
+                    arrow: true,
+                },
+                Body::Thrown {
+                    velocity,
+                    item: 262,
+                },
+                Body::ShulkerBullet { velocity },
+            ];
+            for body in bodies {
+                life.entity([14., 1., 0.], body, 1);
+            }
+            let view = life.visible([0.; 3]);
+            assert_eq!(view.len(), Life::VIEW_LIMIT);
+            for body in bodies {
+                assert!(
+                    view.iter()
+                        .any(|e| std::mem::discriminant(&e.body) == std::mem::discriminant(&body)),
+                    "{drops} drops hid {body:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn poses_round_trip_without_stealing_fire_timer_or_velocity_bits() {
         let mut l = Life::default();
         l.entity([0.; 3], Body::Creature(Creature::Skeleton), 20);

@@ -114,3 +114,28 @@ fn last_guard_absorbs_the_hit_then_breaks_and_invalid_hands_never_defend() {
     assert!(!a.guard_hit(131, front, 4));
     assert_eq!(a.weapon_progress(131), None);
 }
+
+#[test]
+fn selection_changes_end_a_ready_guard_before_the_action_phase() {
+    for switched in [true, false] {
+        let (mut life, mut actor, aim) = raise();
+        let mut player = Player::new(64);
+        player.feet = aim.feet;
+        player.yaw = 0.;
+        life.time += u64::from(GUARD_DELAY);
+        let mut world = World::new(64);
+        life.tick_avatar(&mut world, &mut actor, &mut player, false);
+        assert_eq!(actor.weapon_pose, Some(0));
+        life.time += 1;
+        if switched {
+            player.slot = 1;
+            actor.pack.items.belt[1] = Some(Stack::one(SHIELD));
+        } else {
+            actor.pack.items.belt[0] = None;
+        }
+        life.tick_avatar(&mut world, &mut actor, &mut player, false);
+        assert!(!actor.guard_hit(life.time, [0., 0., 1.], 5));
+        assert_eq!(actor.weapon_pose, None);
+        assert!(actor.weapon.is_none());
+    }
+}
