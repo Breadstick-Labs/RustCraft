@@ -3,6 +3,8 @@
 use super::{Brush, Kind, Kind::*};
 use crate::Block::{self, *};
 
+mod geode;
+
 pub(super) fn build(b: &mut Brush, k: Kind) {
     match k {
         k if k.village() => village(b, k),
@@ -27,6 +29,7 @@ pub(super) fn build(b: &mut Brush, k: Kind) {
             b.interior(0, 0, 1);
             b.focus(0, 2, 0);
         }
+        Geode if b.trials() => geode::build(b),
         Geode => {
             for x in -6..=6 {
                 for y in -6..=6 {

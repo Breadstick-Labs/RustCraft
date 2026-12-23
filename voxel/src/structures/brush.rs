@@ -40,7 +40,7 @@ impl Brush<'_> {
         self.site.variant.rotate_right(2)
     }
 
-    fn rotate(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
+    pub(super) fn rotate(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
         Self::turn_point([x, y, z], self.turn)
     }
 
