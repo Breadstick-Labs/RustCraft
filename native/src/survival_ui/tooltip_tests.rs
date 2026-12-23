@@ -9,6 +9,7 @@ struct Cell {
     rect: Rect,
     clip: Rect,
     value: Option<Stack>,
+    slot: Slot,
 }
 
 impl Cell {
@@ -20,6 +21,7 @@ impl Cell {
             rect: Rect::from_center_size(pos, Vec2::splat(38.)),
             clip: screen,
             value: Some(Stack::one(1)),
+            slot: Slot::Grid(0),
         }
     }
 
@@ -40,7 +42,7 @@ impl Cell {
                 let id = Id::new("cell");
                 let response = ui.interact(self.rect, id, slot_sense());
                 response.request_focus();
-                interact(response, self.value, Slot::Grid(0), &mut None);
+                interact(response, self.value, self.slot, &mut None);
                 let layer =
                     egui::LayerId::new(egui::Order::Tooltip, egui::popup::tooltip_id(id, 0));
                 result = ctx.graphics(|graphics| {
@@ -256,4 +258,34 @@ fn ominous_banner_hides_motifs_without_hiding_regular_weaves() {
     let (text, rows) = cell.hover(pos).unwrap();
     assert_eq!(rows, 2);
     assert!(text.contains("White Banner") && text.contains("Chevron"));
+}
+
+#[test]
+fn patterned_pot_tooltips_show_even_the_faces_hidden_by_the_icon() {
+    let pos = pos2(450., 310.);
+    let mut cell = Cell::new(vec2(480., 340.), pos);
+    let grid = rustcraft_survival::CraftGrid {
+        slots: [0, 680, 0, 681, 0, 336, 0, 336, 0].map(|id| (id != 0).then_some(Stack::one(id))),
+    };
+    let pot = grid.result(true).unwrap();
+    assert_eq!(name(Some(pot)), "Decorated Pot");
+    for slot in [
+        Slot::CraftResult,
+        Slot::Belt(0),
+        Slot::Bag(0),
+        Slot::Chest(0),
+    ] {
+        cell.slot = slot;
+        cell.value = Some(Stack::one(4328));
+        assert_eq!(cell.hover(pos), Some(("Decorated Pot".into(), 1)));
+        cell.value = Some(pot);
+        let (text, rows) = cell.frame(vec![]).unwrap();
+        assert_eq!(rows, 5);
+        assert_eq!(
+            text,
+            "Decorated Pot\nFront · Brick\nLeft · Brewer Pottery Sherd\nRight · Brick\nBack · Arms Up Pottery Sherd"
+        );
+        cell.value = Some(Stack::one(4328));
+        assert_eq!(cell.frame(vec![]), Some(("Decorated Pot".into(), 1)));
+    }
 }

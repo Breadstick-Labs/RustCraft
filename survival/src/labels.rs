@@ -137,6 +137,24 @@ pub fn name(stack: Option<Stack>) -> String {
     })
 }
 
+/// Inventory details only. The HUD and recipe index keep the short item name.
+pub fn append_pot_materials(label: &mut String, stack: Stack) {
+    use std::fmt::Write;
+    if stack.meta != 0
+        && let Some([back, left, right, front]) = stack.pot_sides()
+    {
+        for (face, id) in [
+            ("Front", front),
+            ("Left", left),
+            ("Right", right),
+            ("Back", back),
+        ] {
+            let material = item(id).expect("registered pot material").name;
+            write!(label, "\n{face} · {material}").unwrap();
+        }
+    }
+}
+
 #[test]
 fn grass_variants_have_distinct_inventory_and_search_labels() {
     for (meta, label) in [(0, "Tall grass"), (1, "Grass tuft"), (2, "Fern")] {

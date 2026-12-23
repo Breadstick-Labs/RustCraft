@@ -58,6 +58,7 @@ fn earthen_pot_view_exposes_only_valid_nearby_patterns() {
 #[test]
 fn earthen_every_recipe_preserves_exact_sides() {
     let mut tags = std::collections::BTreeSet::new();
+    let mut tooltips = std::collections::BTreeSet::new();
     for mut n in 0..6usize.pow(4) {
         let sides = std::array::from_fn(|_| {
             let id = [336, 680, 681, 693, 694, 695][n % 6];
@@ -67,6 +68,10 @@ fn earthen_every_recipe_preserves_exact_sides() {
         let recipe = grid(sides);
         let pot = recipe.result(true).unwrap();
         assert!(tags.insert(pot.meta));
+        let mut label = crate::labels::name(Some(pot));
+        assert_eq!(label, "Decorated Pot");
+        crate::labels::append_pot_materials(&mut label, pot);
+        assert!(tooltips.insert(label));
         assert_eq!(pot.pot_sides(), Some(sides));
         assert_eq!(pot.meta == 0, sides == [336; 4]);
         assert_eq!(placement::block(pot), Some(Block::DecoratedPot));
@@ -300,6 +305,125 @@ fn earthen_shattering_and_displacement_release_one_shell_and_contents() {
                 Some(Stack::one(4328))
             );
             assert!(life.empty_earthen(&mut w, P, None, |_| true).is_none());
+        }
+    }
+}
+
+#[test]
+fn earthen_pot_placement_checks_the_inset_shape_across_a_column_edge() {
+    let shell = grid([680, 681, 693, 694]).result(true).unwrap();
+    let aim = Aim {
+        hit: Some(([15, 114, 0], P)),
+        ..AIM
+    };
+    // A pig's radius is 0.29. Only the first overlaps the pot's east edge at 15 + 15/16.
+    for (x, blocked) in [(16.20, true), (16.25, false)] {
+        let (mut life, mut w, mut a) = (Life::default(), World::new(77), Explorer::default());
+        w.set(15, 114, 0, Block::Stone);
+        w.set(15, 115, 0, Block::Water);
+        life.spawn_creature([x, 115., 0.5], Creature::Pig);
+        a.pack.items.belt[0] = Some(shell);
+        assert!(life.animal_target(&mut w, aim, None).is_none());
+        let out = life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert_eq!(out.changed, (!blocked).then_some(P));
+        assert_eq!(a.pack.items.belt[0], blocked.then_some(shell));
+        assert_eq!(
+            life.patterned_pots().next(),
+            (!blocked).then_some((P, shell))
+        );
+        assert_eq!(
+            at(&mut w, P),
+            if blocked {
+                Block::Water
+            } else {
+                Block::decorated_pot(0, true, false)
+            }
+        );
+    }
+}
+
+#[test]
+fn earthen_direct_pot_use_signals_even_when_nothing_fits() {
+    let sensor = [16, 115, 0];
+    for (initial, held, in_reach, accepted) in [
+        (264, Some(Stack::one(264)), true, true),
+        (264, Some(Stack::one(263)), true, false),
+        (278, Some(Stack::one(278)), true, false),
+        (264, None, true, false),
+        (264, Some(Stack::one(264)), false, false),
+    ] {
+        let (mut life, mut w, mut a) = (Life::default(), World::new(77), Explorer::default());
+        assert!(life.change(&mut w, P, Block::DecoratedPot));
+        w.set(16, 115, 0, Block::SculkSensor);
+        assert!(life.fill_earthen(&mut w, P, Stack::one(initial), None));
+        life.tick(&mut w, &[]);
+        assert_eq!(life.machines.sculk_frequency(sensor), 0);
+        let aim = if in_reach {
+            AIM
+        } else {
+            Aim {
+                feet: [15.5, 114., 20.],
+                ..AIM
+            }
+        };
+        a.pack.items.belt[0] = held;
+        let out = life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert_eq!(out.changed, accepted.then_some(P));
+        assert_eq!(a.pack.items.belt[0], if accepted { None } else { held });
+        life.tick(&mut w, &[]);
+        assert_eq!(
+            life.machines.sculk_frequency(sensor),
+            if in_reach { 11 } else { 0 }
+        );
+        let mut stored = Stack::one(initial);
+        stored.count += u8::from(accepted);
+        assert_eq!(life.earthen.stacks().next(), Some(stored));
+    }
+}
+
+#[test]
+fn earthen_dragon_fireball_shatters_a_wet_pot_but_a_splash_bottle_does_not() {
+    use crate::alchemy::{BREATH, Delivery, Formula, Grade, Kind};
+    let shell = grid([680, 681, 693, 694]).result(true).unwrap();
+    let splash = Formula::find(Kind::Healing, Grade::Base)
+        .unwrap()
+        .stack(Delivery::Splash);
+    for dragon in [false, true] {
+        let (mut life, mut w) = (Life::default(), World::new(77));
+        let pot = Block::decorated_pot(2, true, false);
+        w.set(15, 115, 1, Block::Air);
+        assert!(life.change(&mut w, P, pot));
+        life.place_pattern(P, shell);
+        assert!(life.fill_earthen(&mut w, P, Stack::one(264), None));
+        let start = [15.5, 115.5, 1.25];
+        if dragon {
+            life.cast_dragon_fireball(start, center(P));
+        } else {
+            life.cast_bottle(start, AIM.direction, splash, None, [0.; 3]);
+        }
+        let actor = Explorer::default();
+        life.tick(&mut w, &[AIM.feet]);
+        let view = life.elixir_view(AIM.feet, &[], &actor, []);
+        assert_eq!(view.splashes.len(), 1);
+        assert_eq!(
+            view.splashes[0].2,
+            if dragon { Stack::one(BREATH) } else { splash }
+        );
+        if dragon {
+            assert_eq!(at(&mut w, P), Block::Water);
+            assert_eq!(drops(&life), [264, 680, 681, 693, 694].map(Stack::one));
+            assert!(life.patterned_pots().next().is_none());
+            for _ in 0..20 {
+                life.tick(&mut w, &[AIM.feet]);
+            }
+            let view = life.elixir_view(AIM.feet, &[], &actor, []);
+            assert_eq!(view.clouds.len(), 1);
+            assert_eq!(view.clouds[0].source, Stack::one(BREATH));
+        } else {
+            assert_eq!(at(&mut w, P), pot);
+            assert_eq!(life.pot_item(P, pot), Some(shell));
+            assert_eq!(life.earthen.stacks().next(), Some(Stack::one(264)));
+            assert!(drops(&life).is_empty());
         }
     }
 }

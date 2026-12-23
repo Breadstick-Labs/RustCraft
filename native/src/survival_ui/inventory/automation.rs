@@ -50,8 +50,10 @@ pub(super) fn show(
         craft_arrow(ui, center - egui::vec2(1.25 * pitch, 0.), side * 1.25);
         let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
         let preview = ui.interact(rect, ui.id().with("preview"), egui::Sense::hover());
-        let label = if result.is_some() {
-            format!("{} • Requires a redstone pulse", name(result))
+        let label = if let Some(stack) = result {
+            let mut label = format!("{} • Requires a redstone pulse", name(result));
+            append_pot_materials(&mut label, stack);
+            label
         } else {
             "No recipe".to_owned()
         };

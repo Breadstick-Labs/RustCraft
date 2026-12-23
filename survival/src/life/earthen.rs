@@ -433,6 +433,8 @@ impl Life {
             }
             Some(i)
         } else {
+            // A direct use rattles the pot even with an empty hand or a refused item.
+            self.machines.vibrate(w, p, self.time, 11, true);
             None
         };
         if let Some(s) = held

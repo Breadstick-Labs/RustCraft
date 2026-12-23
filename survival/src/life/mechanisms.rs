@@ -983,6 +983,8 @@ impl Life {
             // Untyped shots can cross a leaf or a target between endpoints.
             // Ghast and blaze shots must also strike the candle or campfire hull.
             let burning = matches!(item, 51 | 377);
+            let shatters_pot = matches!(item, 51 | 262 | 332 | 344 | 377)
+                || bottle.is_some_and(|s| s.id == crate::alchemy::BREATH);
             let surface = if item != 262 && !ice && bottle.is_none() {
                 arrows::contact(w, start, velocity).filter(|h| {
                     w.loaded_block(h.support).is_some_and(|b| {
@@ -993,7 +995,7 @@ impl Life {
                                 && (b.candle().is_some()
                                     || b.cake_candle().is_some()
                                     || b.is_campfire())
-                            || (matches!(item, 51 | 332 | 344 | 377) && b.launch_id() == 4328)
+                            || (shatters_pot && b.launch_id() == 4328)
                     })
                 })
             } else {
@@ -1036,8 +1038,7 @@ impl Life {
                 village::projectile(&mut self.notes, self.time, w, p, dest, velocity);
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
                     self.machines.hit_target(w, p, dest, item == 262, self.time);
-                } else if matches!(item, 51 | 262 | 332 | 344 | 377) && at(w, p).launch_id() == 4328
-                {
+                } else if shatters_pot && at(w, p).launch_id() == 4328 {
                     shattered.push(p);
                     wall = None;
                 } else {

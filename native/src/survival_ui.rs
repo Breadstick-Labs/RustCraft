@@ -17,7 +17,7 @@ mod workshop;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, ItemSet, Slot, Stack, creative,
-    labels::{durability, name},
+    labels::{append_pot_materials, durability, name},
     life::{Command, Explorer, Station},
 };
 use rustcraft_voxel::Block;
@@ -192,9 +192,12 @@ fn interact_named(
     value: Option<Stack>,
     index: Slot,
     cmd: &mut Option<Command>,
-    label: String,
+    mut label: String,
     enabled: bool,
 ) {
+    if let Some(stack) = value {
+        append_pot_materials(&mut label, stack);
+    }
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
