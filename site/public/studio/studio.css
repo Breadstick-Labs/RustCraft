@@ -72,6 +72,8 @@ input, progress { accent-color: var(--color-copper) }
 .site-angles button[aria-pressed=true]:not(.button) {
   background: #28394b; box-shadow: inset 0 -3px var(--color-copper); color: var(--color-parchment)
 }
+/* Match the renderer's unorm clear color across the full orbit surface. */
+#structures .screen { background: #1f262e }
 #structures .details { font: .85rem/1.7 var(--font-mono); overflow-wrap: anywhere; user-select: all }
 .catalog-grid { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(0, 2.3fr); gap: 1rem; margin-top: 1rem }
 .library { display: flex; flex-direction: column; align-self: start }
