@@ -592,15 +592,15 @@ mod seating {
         let mut boats = [(id, at)];
         w.set(0, 116, -2, Block::Stone);
         let dest = [at[0], at[1], at[2] - 1.];
-        assert!(!v.move_boat(&mut w, &mut boats, dest, &mut |_| {}));
+        assert!(!v.move_boat(&mut w, &mut boats, dest, &mut |_, _| {}));
         assert_eq!(v.view.at, at);
         w.set(-1, 116, 0, Block::Stone);
         v.turn = std::f32::consts::FRAC_PI_2 / 0.9;
-        v.sail(&mut w, &mut boats, false, |_| {});
+        v.sail(&mut w, &mut boats, false, |_, _| {});
         assert_eq!(v.view.yaw, 0.);
         assert_eq!(v.turn, 0.);
         fleet.dismount(rear);
-        assert!(fleet.crafts[0].move_boat(&mut w, &mut boats, dest, &mut |_| {}));
+        assert!(fleet.crafts[0].move_boat(&mut w, &mut boats, dest, &mut |_, _| {}));
     }
 
     #[test]

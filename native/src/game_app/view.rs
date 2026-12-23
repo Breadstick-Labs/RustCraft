@@ -604,7 +604,18 @@ impl Desktop {
                 settle,
             );
         }
-        standing::pose(&mut self.world, eye, forward, self.view_mode)
+        // A downward boarding aim would swing the front camera below
+        // the deck or underwater. Only constrain the external camera arm.
+        // Neither the player's gaze nor their interaction ray changes.
+        if self.view_mode == ViewMode::Facing
+            && matches!(
+                self.explorer.mount,
+                Some(rustcraft_survival::life::Ride::Craft(_))
+            )
+        {
+            view.pitch = seated_front_pitch(view.pitch);
+        }
+        standing::pose(&mut self.world, eye, view.forward(), self.view_mode)
     }
 
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
@@ -960,6 +971,29 @@ fn private_vehicle_clock_tracks_render_time_across_substeps_and_catch_up() {
                     "{hz} Hz embedded={embedded} frame={frame}"
                 );
             }
+        }
+    }
+}
+
+fn seated_front_pitch(pitch: f32) -> f32 {
+    // At full extension (3.68) allow at most 0.66 below the seated eye.
+    // Ease into the limit so small movements around level are one-to-one.
+    const LIMIT: f32 = 0.18;
+    if pitch < 0. {
+        LIMIT * (pitch / LIMIT).tanh()
+    } else {
+        pitch
+    }
+}
+
+#[test]
+fn seated_front_camera_stays_above_the_deck_without_reversing_look() {
+    for pitch in [-1.54, -0.62, -0.53, -0.1, 0., 0.45, 1.54] {
+        let arm = seated_front_pitch(pitch);
+        assert!(0.835 + arm.sin() * 3.68 > 0.17);
+        assert!(arm >= seated_front_pitch(pitch - 0.01));
+        if pitch >= 0. {
+            assert_eq!(arm, pitch);
         }
     }
 }
