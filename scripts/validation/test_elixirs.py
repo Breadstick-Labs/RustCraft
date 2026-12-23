@@ -137,7 +137,7 @@ class Elixirs(unittest.TestCase):
         with patch.object(elixirs, "coverage", capture), patch.object(elixirs, "expect", save):
             elixirs.validate_delivery(cases)
         self.assertEqual(len(cases["elixir_use"]), 147)
-        self.assertEqual(len(cases["elixir_creature_shot"]), 102)
+        self.assertEqual(len(cases["elixir_creature_shot"]), 153)
         elixirs.validate_delivery(cases)
         for group, case, diff in [
             ("elixir_use", "580/42", dict(delay=0)),
@@ -150,7 +150,9 @@ class Elixirs(unittest.TestCase):
             ("elixir_pickup", "581/20", dict(tick600=elixirs.stack(581, 20))),
             ("elixir_pickup", "582/0", dict(tick600=elixirs.stack(262))),
             ("elixir_creature_shot", "581/47/Pigman", dict(health=13)),
-            ("elixir_creature_shot", "581/47/Enderman", dict(effects=[])),
+            ("elixir_creature_shot", "581/47/Creeper", dict(effects=[])),
+            ("elixir_creature_shot", "581/47/Enderman", dict(damage=8)),
+            ("elixir_creature_shot", "582/0/Enderman", dict(effects=[dict(effect="Glowing")])),
         ]:
             rows = cases[group]
             bad = cases | {group: rows | {case: rows[case] | diff}}

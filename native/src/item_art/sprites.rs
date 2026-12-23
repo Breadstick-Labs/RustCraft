@@ -43,7 +43,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         515..=522 => 256 + u32::from(s.id - 515),
         560 => 288,
         602 => 736,
-        621..=642 => 918 + u32::from(s.id - 621),
+        621..=643 => 918 + u32::from(s.id - 621),
         620 => 917, // The honey bottle follows the bee egg.
         603..=606 => 784 + u32::from(s.id - 603),
         228 if s.meta < 8 => 788 + s.meta as u32 % 4,
@@ -547,6 +547,21 @@ fn draw(c: &mut Sprite, s: Stack) {
         340 => keepsakes::book(c),
         344 => materials::egg(c),
         345 => keepsakes::compass(c),
+        643 => {
+            c.line([2., 14.], [11., 2.], 1.8, WOOD);
+            c.line([11., 2.], [13., 8.], 1., WHITE);
+            c.stamp(
+                [10, 6],
+                &[b".0.0.", b"..1..", b".2332", b".224.", b".32..", b"2...."],
+                &[
+                    [86, 160, 53],
+                    [49, 95, 33],
+                    [212, 79, 11],
+                    [251, 143, 25],
+                    [255, 195, 64],
+                ],
+            );
+        }
         346 => {
             c.line([2., 14.], [12., 2.], 1.8, WOOD);
             c.circle([6., 12.], 1.8, STEEL);

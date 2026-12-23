@@ -106,6 +106,20 @@ pub(in crate::life) struct Brain {
     #[serde(skip)]
     pub(super) strike: Option<(u64, Point)>,
     pub(super) next_blink: u64,
+    #[serde(skip)]
+    pub(super) next_refuge: u64,
+    #[serde(default)]
+    pub(in crate::life) boost_until: u64,
+    #[serde(default)]
+    pub(in crate::life) ignited: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) wake_at: Option<u64>,
+    #[serde(skip)]
+    pub(super) charging: bool,
+    #[serde(skip)]
+    pub(super) evade: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) defend: Option<(u64, u64)>,
     pub(super) volley: u8,
     pub(super) next_thought: u64,
     pub(super) navigation: Navigation,
@@ -128,7 +142,13 @@ impl Brain {
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Flee => MobSignal::Flee,
-            _ if self.kind == Creature::Skeleton && self.plan.focus.is_some() && to_go <= 16 => {
+            _ if (matches!(
+                self.kind,
+                Creature::Skeleton | Creature::Stray | Creature::Bogged
+            ) || self.charging)
+                && self.plan.focus.is_some()
+                && to_go <= 16 =>
+            {
                 MobSignal::Draw(16 - to_go as u8)
             }
             _ => return None,
@@ -141,6 +161,28 @@ impl Brain {
         Some((action, target))
     }
 
+    pub(in crate::life) fn dodge(
+        brains: &mut std::collections::BTreeMap<u64, Self>,
+        entity: &Entity,
+        now: u64,
+    ) {
+        // A projectile can reach a new arrival before its first decision.
+        let Some(mut me) = entity.collision_body() else {
+            return;
+        };
+        me.id = entity.id;
+        let brain = brains.entry(me.id).or_insert_with(|| Self::new(me, now));
+        brain.evade = true;
+        brain.next_blink = now;
+    }
+
+    pub(in crate::life) fn squid_ink(&self, now: u64) -> u8 {
+        self.alarm
+            .and_then(|a| now.checked_sub(a.until.saturating_sub(40)))
+            .filter(|&age| age < 20)
+            .map_or(0, |n| n as u8 + 1)
+    }
+
     pub(in crate::life) fn heading(&self, from: Point) -> Point {
         std::array::from_fn(|i| self.plan.destination[i] - from[i])
     }
@@ -150,6 +192,13 @@ impl Brain {
             home: me.at,
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,
+            next_refuge: 0,
+            boost_until: 0,
+            ignited: false,
+            wake_at: None,
+            charging: false,
+            evade: false,
+            defend: None,
             last_seen: None,
             strike: None,
             next_attack: now + 5 + mix(me.id) % 12,
@@ -216,19 +265,26 @@ impl Brain {
             self.next_thought = s.now + 4 + (s.draw(w) % 4);
         }
 
+        if self.kind == Silverfish {
+            if self.wake_at.is_some_and(|t| s.now >= t) {
+                self.wake_at = None;
+                actions.push(Action::Wake(cell(e.at)));
+            } else if self.alarm.is_none()
+                && self.plan.focus.is_none()
+                && matches!(self.plan.goal, Goal::Rest | Goal::Roam)
+                && s.draw(w).is_multiple_of(100)
+            {
+                actions.push(Action::Burrow(e.id, cell(e.at)));
+            }
+        }
         if s.now.is_multiple_of(20) {
             match self.kind {
-                Zombie | Skeleton | Stray | Bogged
-                    if s.sunny
-                        && !terrain::water(at(w, cell(e.at)))
-                        && terrain::exposed(w, e.at) =>
-                {
-                    e.health = e.health.saturating_sub(1);
-                }
                 Squid if !terrain::water(at(w, cell(e.at))) => {
                     e.health = e.health.saturating_sub(1);
                 }
-                SnowGolem => actions.push(Action::Snow(cell(e.at))),
+                SnowGolem if !hot(w, e.at) && !terrain::water(at(w, cell(e.at))) => {
+                    actions.push(Action::Snow(cell(e.at)))
+                }
                 _ => {}
             }
         }
@@ -303,7 +359,7 @@ impl Brain {
         actor: &mut Explorer,
         feet: Point,
         now: u64,
-        combat: (&splash::Alchemy, &recovery::Recovery),
+        combat: (&splash::Alchemy, &recovery::Recovery, Difficulty),
     ) {
         if now < self.next_attack
             || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
@@ -314,10 +370,7 @@ impl Brain {
         let damage = match self.kind {
             Creature::Slime if matches!(e.body, Body::Young(_)) => return,
             Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
-            Creature::CaveSpider => {
-                actor.poison = 140;
-                2
-            }
+            Creature::CaveSpider => 2,
             Creature::Zombie
             | Creature::Spider
             | Creature::Pigman
@@ -329,13 +382,45 @@ impl Brain {
             Creature::Enderman => 5,
             _ => return,
         };
+        let health = actor.vitals.health;
         actor.hurt(combat.1.attack(combat.0, e.id, damage), 0, true);
+        if self.kind == Creature::CaveSpider && actor.vitals.health < health {
+            actor.poison = actor.poison.max(match combat.2 {
+                Difficulty::Hard => 300,
+                Difficulty::Normal => 140,
+                _ => 0,
+            });
+        }
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
     }
 }
 
 impl Life {
+    pub(in crate::life) fn alert_wolves(&mut self, owner: u64, target: u64, at: Point) {
+        if self.environment.owner.is_empty() {
+            return;
+        }
+        for e in &self.entities {
+            if e.health == 0
+                || !matches!(e.body, Body::Creature(Creature::Wolf))
+                || e.id == target
+                || self.environment.owner.get(&e.id) != Some(&owner)
+                || self.environment.sitting.contains(&e.id)
+                || dist(at, e.at) > 16. * 16.
+            {
+                continue;
+            }
+            if let Some(me) = Mob::snapshot(e, &self.environment, self.night(), self.time) {
+                let brain = self
+                    .brains
+                    .entry(e.id)
+                    .or_insert_with(|| Brain::new(me, self.time));
+                brain.defend = Some((target, self.time + 200));
+                brain.next_thought = self.time;
+            }
+        }
+    }
     /// The struck individual and nearby members of its own group remember the
     /// instigator. A distant pack or a second player does not inherit the fight.
     pub(in crate::life) fn alarm(&mut self, id: u64, owner: u64, origin: Point) {
@@ -349,6 +434,7 @@ impl Life {
         else {
             return;
         };
+        self.alert_wolves(owner, id, origin);
         if struck.kind == Creature::Bee {
             if self.entities.iter().any(|e| e.id == id && e.health > 0) {
                 self.bee_alarm(struck.at, owner);
@@ -360,8 +446,8 @@ impl Life {
             Creature::Wolf if struck.owner.is_none() => (12., 400),
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
-            Creature::Spider => (0., 300),
-            Creature::GlowSquid => (0., 40),
+            Creature::Spider | Creature::CaveSpider | Creature::Zombie => (0., 300),
+            Creature::Squid | Creature::GlowSquid => (0., 40),
             Creature::Pig
             | Creature::Sheep
             | Creature::Cow
@@ -385,6 +471,9 @@ impl Life {
                 .brains
                 .entry(e.id)
                 .or_insert_with(|| Brain::new(me, now));
+            if me.kind == Creature::Silverfish && e.id == id {
+                brain.wake_at.get_or_insert(now + 20);
+            }
             brain.alarm = Some(Alarm {
                 owner,
                 origin,

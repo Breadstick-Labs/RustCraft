@@ -86,6 +86,30 @@ impl Life {
                     }
                 }
             }
+            Command::Use if id == 643 => {
+                if let Some(Ride::Pig(pig)) = a.mount
+                    && self
+                        .saddles
+                        .get(&pig)
+                        .is_some_and(|s| s.is_some_and(|(owner, _)| owner == a.owner))
+                    && let Some(brain) = self.brains.get_mut(&pig)
+                    && self.time >= brain.boost_until
+                    && (free
+                        || held
+                            .and_then(|s| s.durability())
+                            .is_some_and(|d| d.remaining >= 7))
+                {
+                    brain.boost_until =
+                        self.time + 140 + crate::environment::mix(pig ^ self.time) % 841;
+                    if !free {
+                        let slot = &mut a.pack.items.belt[aim.slot];
+                        wear_tool(slot, 7);
+                        if slot.is_none() {
+                            *slot = Some(Stack::one(346));
+                        }
+                    }
+                }
+            }
             Command::Use if id == 346 => {
                 if let Some(line) = self.furnishings.lines.remove(&a.owner) {
                     if line.biting(self.time)

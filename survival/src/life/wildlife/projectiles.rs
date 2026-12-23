@@ -4,6 +4,8 @@ use brain::Focus;
 
 pub(super) enum Action {
     Snow(Cell),
+    Wake(Cell),
+    Burrow(u64, Cell),
     Egg(Point),
     Blast(u64, Cell, u8),
     Strike(u64, Mob),
@@ -15,11 +17,27 @@ pub(super) enum Action {
 
 impl Brain {
     pub(super) fn attack(&mut self, w: &mut World, s: &Senses, actions: &mut Vec<Action>) {
+        use Creature::*;
+        let me = s.me;
+        if matches!(me.kind, Blaze | Ghast) {
+            let sight = match self.plan.focus {
+                Some(Focus::Player(owner)) => s.player(owner).is_some_and(|p| {
+                    p.vulnerable
+                        && dist(me.at, p.feet) < 32. * 32.
+                        && clear_line(w, above(me.at, me.eye_height()), above(p.feet, 0.9))
+                }),
+                _ => false,
+            };
+            self.charging = sight;
+            if !sight {
+                self.volley = 0;
+                self.next_attack = self.next_attack.max(s.now + 20);
+                return;
+            }
+        }
         if s.now < self.next_attack {
             return;
         }
-        use Creature::*;
-        let me = s.me;
         let point = match self.plan.focus {
             Some(Focus::Creature(id)) => {
                 let Some(other) = s.neighbors().find(|m| m.id == id) else {
@@ -157,7 +175,7 @@ impl Life {
                     && dist(above(m.at, 0.8), e.at) < 0.65
                     && clear_line(w, e.at, above(m.at, 0.8))
             }) {
-                hits.push((target.id, arrow, None));
+                hits.push((target.id, arrow, None, velocity));
                 e.health = 0;
             } else if arrow && !bees.is_empty()
                 && let Some(&shooter)=self.apiary.shooters.get(&e.id)
@@ -169,20 +187,27 @@ impl Life {
                     (fraction<=1.).then_some((fraction,m.id))
                 }).min_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
             {
-                hits.push((id, true, Some(shooter)));
+                hits.push((id, true, Some(shooter), velocity));
                 e.health = 0;
             }
         }
         for post in knots {
             self.cut_knot(post);
         }
-        for (id, arrow, shooter) in hits {
+        for (id, arrow, shooter, velocity) in hits {
             if let Some(e) = self
                 .entities
                 .iter_mut()
                 .find(|e| e.id == id && e.health > 0)
             {
-                let damage = self.alchemy.damage(e, if arrow { 4 } else { 2 });
+                if !arrow {
+                    let [x, y, z] = e.at;
+                    e.displace(w, [x + velocity[0] * 0.7, y, z + velocity[2] * 0.7], false);
+                    if !matches!(e.body, Body::Creature(Creature::Blaze)) {
+                        continue;
+                    }
+                }
+                let damage = self.alchemy.damage(e, if arrow { 4 } else { 3 });
                 e.health = e.health.saturating_sub(damage);
                 if let Some(shooter) = shooter {
                     if e.health > 0 && damage > 0 {
@@ -203,6 +228,50 @@ impl Life {
             match action {
                 Action::Sting(target, source) => self.sting(target, source),
                 Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),
+                Action::Wake([x, y, z]) => {
+                    // Search loaded stone only. A group alarm must not trigger
+                    // one terrain search per ally or recursively wake a cave.
+                    for radius in 0_i32..=10 {
+                        let mut woke = false;
+                        for dx in -radius..=radius {
+                            for dz in -radius..=radius {
+                                if dx.abs().max(dz.abs()) != radius {
+                                    continue;
+                                }
+                                for dy in -5..=5 {
+                                    let p = [x + dx, y + dy, z + dz];
+                                    if w.loaded_block(p) == Some(Block::InfestedStone)
+                                        && self.change(w, p, Block::Air)
+                                    {
+                                        self.spawn_creature(center(p), Creature::Silverfish);
+                                        woke = true;
+                                    }
+                                }
+                            }
+                        }
+                        if woke {
+                            break;
+                        }
+                    }
+                }
+                Action::Burrow(id, [x, y, z]) => {
+                    if self.entities.iter().any(|e| e.id == id && e.health > 0) {
+                        for p in [
+                            [x + 1, y, z],
+                            [x - 1, y, z],
+                            [x, y, z + 1],
+                            [x, y, z - 1],
+                            [x, y - 1, z],
+                        ] {
+                            if w.loaded_block(p) == Some(Block::Stone)
+                                && self.change(w, p, Block::InfestedStone)
+                            {
+                                self.entities.retain(|e| e.id != id);
+                                break;
+                            }
+                        }
+                    }
+                }
                 Action::Snow([x, y, z]) => {
                     if w.get(x, y, z) == Block::Air && w.get(x, y - 1, z).is_solid() {
                         self.change(w, [x, y, z], Block::SnowLayer);

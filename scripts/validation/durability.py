@@ -18,7 +18,7 @@ def budgets():
     for material, factor in enumerate((5, 15, 15, 33, 7)):
         for slot, base in enumerate((11, 16, 15, 13)):
             result[str(298 + 4 * material + slot)] = base * factor
-    result.update({"259": 64, "261": 384, "346": 64, "359": 238, "588": 275})
+    result.update({"259": 64, "261": 384, "346": 64, "359": 238, "588": 275, "643": 25})
     return result
 
 

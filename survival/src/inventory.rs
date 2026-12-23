@@ -368,7 +368,7 @@ impl ItemSet {
         match self {
             Self::Current => true,
             // Chest variants, boats and tripwire hooks were added after Copper.
-            _ if stack.apiary_item() || matches!(stack.id, 95 | 239..=241 | 621..=642) => false,
+            _ if stack.apiary_item() || matches!(stack.id, 95 | 239..=241 | 621..=643) => false,
             Self::Copper => true,
             _ if stack.copper_item() => false,
             Self::Coral => true,
@@ -412,7 +412,7 @@ impl Stack {
     pub(crate) fn restore_wear(id: u16, meta: u64, count: u8) -> u64 {
         if count == 1
             && meta != 0
-            && matches!(id, 256..=259 | 261 | 267..=279 | 283..=286 | 290..=294 | 298..=317 | 346 | 359)
+            && matches!(id, 256..=259 | 261 | 267..=279 | 283..=286 | 290..=294 | 298..=317 | 346 | 359 | 643)
             && let Some(def) = item(id)
             && def.wear > 0
             && (Stack { id, meta, count }).damage() == def.wear

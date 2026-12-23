@@ -12,7 +12,9 @@ pub(super) fn water(block: Block) -> bool {
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
-    crate::environment::upper_blocks(w, [x, y.saturating_add(2), z]).all(|(_, b)| !b.is_solid())
+    // A solid glass roof stops movement but transmits sunlight.
+    crate::environment::upper_blocks(w, [x, y.saturating_add(2), z])
+        .all(|(_, block)| rustcraft_voxel::lighting::opacity(block) == 0 || block == Block::Ice)
 }
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
@@ -250,6 +252,17 @@ impl Entity {
             appearance: self.fleece,
             ..Mob::unowned(kind, self.at, young)
         })
+    }
+
+    /// Bounds of visible flames, including young and variant bodies.
+    pub fn flame_bounds(&self) -> Option<(f32, f32)> {
+        if !self.on_fire() {
+            return None;
+        }
+        if matches!(self.body, Body::SaddledPig) {
+            return Some((0.32, 1.3));
+        }
+        self.collision_body().map(|m| (m.radius(), m.height()))
     }
 
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {

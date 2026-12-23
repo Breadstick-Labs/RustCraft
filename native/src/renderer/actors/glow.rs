@@ -4,7 +4,19 @@ use super::{Body, Entity, Vertex};
 use glam::Vec3;
 use std::f32::consts::TAU;
 
-fn crystal(out: &mut Vec<Vertex>, center: Vec3, radius: f32, tall: f32, tint: Vec3) {
+fn crystal(
+    out: &mut Vec<Vertex>,
+    center: Vec3,
+    radius: f32,
+    tall: f32,
+    tint: Vec3,
+    luminous: bool,
+) {
+    let tip = if luminous {
+        tint.lerp(Vec3::ONE, 0.53)
+    } else {
+        tint
+    };
     let high = center + Vec3::Y * (radius * tall);
     let low = center - Vec3::Y * (radius * tall);
     let around = [Vec3::X, Vec3::Z, -Vec3::X, -Vec3::Z].map(|axis| center + axis * radius);
@@ -12,7 +24,7 @@ fn crystal(out: &mut Vec<Vertex>, center: Vec3, radius: f32, tall: f32, tint: Ve
         let next = around[(i + 1) % 4];
         let here = around[i];
         for (at, color) in [
-            (high, tint.lerp(Vec3::ONE, 0.53)),
+            (high, tip),
             (next, tint),
             (here, tint),
             (low, tint * 0.55),
@@ -39,13 +51,13 @@ pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32;
         0.8
     };
     let seed = e.id.wrapping_mul(37) % 80;
-    for n in 0..3 {
+    for n in 0..if e.glow_squid() { 3 } else { 0 } {
         let t = ((tick % 40 + 13 * n + seed) % 40) as f32 / 40.;
         let angle = TAU * ((seed + n * 29) % 80) as f32 / 80. + 0.5 * t;
         let (s, c) = angle.sin_cos();
         let p = at + Vec3::new(c * 0.73, t * 1.12 - 0.12, s * 0.73) * unit;
         let size = unit * (0.008 + 0.035 * (4. * t * (1. - t)));
-        crystal(out, p, size, 1.8, Vec3::new(0.54, 0.99, 0.79));
+        crystal(out, p, size, 1.8, Vec3::new(0.54, 0.99, 0.79), true);
     }
     if let Some(age) = e.ink_age() {
         let t = f32::from(age) / 20.;
@@ -58,12 +70,21 @@ pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32;
             let height = ((n * 7) % 17) as f32 / 17. - 0.5;
             let y = -0.08 + t * (t - 0.64) + height * (0.22 + 0.91 * t);
             let p = at + Vec3::new(c * spread, y, s * spread) * unit;
-            let tint = if n % 3 == 0 {
+            let tint = if !e.glow_squid() {
+                Vec3::new(0.04, 0.045, 0.11)
+            } else if n % 3 == 0 {
                 Vec3::new(0.25, 0.93, 0.76)
             } else {
                 Vec3::new(0.04, 0.68, 0.65)
             };
-            crystal(out, p, unit * (0.086 * (1. - t) + 0.008), 1.18, tint);
+            crystal(
+                out,
+                p,
+                unit * (0.086 * (1. - t) + 0.008),
+                1.18,
+                tint,
+                e.glow_squid(),
+            );
         }
     }
 }
@@ -83,6 +104,14 @@ fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
         );
         out.into_iter().map(|v| v.pos).collect::<Vec<_>>()
     };
+    let mut squid = e.clone();
+    squid.body = Body::Creature(rustcraft_survival::life::Creature::Squid);
+    assert!(render(&squid, 0).is_empty());
+    squid.fleece = 2;
+    let mut ink = Vec::new();
+    particles(&mut ink, &squid, 0, [0., 0., 4.]);
+    assert_eq!(ink.len(), 16 * 24);
+    assert!(ink.iter().all(|v| v.color.iter().all(|c| *c < 0.15)));
     let idle = render(&e, 0);
     assert_eq!(idle.len(), 3 * 24);
     assert_eq!(render(&e, 40), idle);

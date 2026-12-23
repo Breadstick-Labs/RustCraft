@@ -261,6 +261,10 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
     use crate::progress::Mode;
     for (kind, unsafe_here) in [
         (Skeleton, true),
+        (Stray, true),
+        (Bogged, true),
+        (Husk, true),
+        (Breeze, true),
         (Zombie, true),
         (Spider, true),
         (CaveSpider, true),

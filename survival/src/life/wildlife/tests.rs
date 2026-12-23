@@ -81,6 +81,7 @@ fn only_the_wolfs_owner_can_change_its_sitting_state() {
 mod animals;
 mod body_motion;
 mod cubes;
+mod decisions;
 mod ecology;
 mod feeding;
 mod losses;

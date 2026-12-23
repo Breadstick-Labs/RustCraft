@@ -229,7 +229,11 @@ fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
         }
         let daylight = targets(&day);
         let lost = before - mob(&day, id).health;
-        assert_eq!(daylight, hunter && kind != Spider, "{kind:?} in sun");
+        assert_eq!(
+            daylight,
+            hunter && !matches!(kind, Spider | CaveSpider),
+            "{kind:?} in sun"
+        );
         assert_eq!(
             lost,
             u8::from(matches!(kind, Zombie | Skeleton | Squid | Bogged | Stray)),

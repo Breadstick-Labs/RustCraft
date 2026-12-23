@@ -19,7 +19,21 @@ pub enum MobSignal {
 pub const DEATH_TICKS: u8 = 20;
 const TAG: u32 = 0xc700_0000;
 
+// The high bit of the view-only pose byte is independent of the pose.
+// Keep the tag, yaw and countdown intact even for a burning archer.
+const ON_FIRE: u32 = 1 << 15;
+
 impl Entity {
+    pub fn on_fire(&self) -> bool {
+        self.age >> 24 == TAG >> 24
+            && self.age & ON_FIRE != 0
+            && self.health > 0
+            && matches!(
+                self.body,
+                Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
+            )
+    }
+
     pub fn mob_signal(&self) -> MobSignal {
         if self.age >> 24 != TAG >> 24
             || !matches!(
@@ -30,7 +44,7 @@ impl Entity {
             return MobSignal::Rest;
         }
         let n = self.age as u8;
-        match (self.age >> 8) as u8 {
+        match (self.age >> 8) as u8 & 0x7f {
             1 if n <= 30 => MobSignal::Fuse(n),
             2 if n < 8 => MobSignal::Strike(n),
             3 if n <= 16 => MobSignal::Draw(n),
@@ -59,6 +73,16 @@ impl Life {
         ) {
             return;
         }
+        if matches!(
+            e.body,
+            Body::Creature(Creature::Squid) | Body::Young(Creature::Squid)
+        ) {
+            e.fleece = self
+                .brains
+                .get(&e.id)
+                .map_or(0, |brain| brain.squid_ink(self.time));
+        }
+        let burning = e.health > 0 && self.burning.get(&e.id).is_some_and(|&end| end > self.time);
         let (signal, target) = if e.health == 0 {
             let Some(until) = defeated_until else {
                 return;
@@ -75,6 +99,8 @@ impl Life {
             (MobSignal::Affection, e.at)
         } else if let Some(action) = self.brains.get(&e.id).and_then(|b| b.signal(self.time)) {
             action
+        } else if burning {
+            (MobSignal::Rest, e.at)
         } else {
             return;
         };
@@ -86,10 +112,11 @@ impl Life {
             MobSignal::Flee => 0x500,
             MobSignal::Defeat(n) => 0x600 + u16::from(n),
             MobSignal::Affection => 0x700,
-            MobSignal::Rest => return,
+            MobSignal::Rest => 0,
         };
         let yaw = (target[0] - e.at[0]).atan2(e.at[2] - target[2]);
         let angle = (yaw * 256. / std::f32::consts::TAU).round() as i32 as u8;
-        e.age = TAG | u32::from(angle) << 16 | u32::from(code);
+        e.age =
+            TAG | (if burning { ON_FIRE } else { 0 }) | u32::from(angle) << 16 | u32::from(code);
     }
 }

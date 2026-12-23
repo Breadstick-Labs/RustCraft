@@ -1317,6 +1317,7 @@ impl Life {
             }
         }
         self.tick_survival(w, a, feet, motion, descending);
+        let mut attacker = None;
         for e in &mut self.entities {
             if a.vitals.health == 0 {
                 break;
@@ -1352,7 +1353,14 @@ impl Life {
                 && dist(feet, e.at) <= 2.3
                 && let Some(brain) = self.brains.get_mut(&e.id)
             {
-                brain.contact(w, e, a, feet, self.time, (&self.alchemy, &self.recovery));
+                brain.contact(
+                    w,
+                    e,
+                    a,
+                    feet,
+                    self.time,
+                    (&self.alchemy, &self.recovery, self.rules.difficulty),
+                );
                 if a.vitals.health < before
                     && a.vitals.health > 0
                     && a.mount.is_none()
@@ -1364,12 +1372,18 @@ impl Life {
                     body.knockback(w, [dx * scale, 0., dz * scale].into());
                 }
             }
+            if a.vitals.health < before {
+                attacker = Some(e.id);
+            }
             if before > 0
                 && a.vitals.health == 0
                 && let Body::Creature(kind) | Body::Young(kind) = e.body
             {
                 a.vitals.fatal(FatalHit::Mob(kind));
             }
+        }
+        if let Some(id) = attacker {
+            self.alert_wolves(a.owner, id, feet);
         }
         // Spines sting for the first four ticks only, even though the
         // fallen body remains visible for the rest of the animation.

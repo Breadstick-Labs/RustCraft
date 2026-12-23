@@ -200,3 +200,29 @@ fn defeated_pufferfish_sting_explorers_only_while_the_spines_are_visible() {
         assert!(later.gear.effects.is_empty());
     }
 }
+
+#[test]
+fn crowded_schools_form_a_second_group_and_promote_after_capture() {
+    for (fish, limit) in [(Fish::Cod, 9), (Fish::Salmon(Size::Large), 7), (reef(), 7)] {
+        let (mut life, mut world) = tank(true);
+        for i in 0..limit + 2 {
+            let mut p = AT;
+            p[0] = if i < limit { -1.5 } else { 1.5 };
+            p[1] += 0.5;
+            life.fish_arrival(p, fish, 3, true);
+        }
+        let follower = life.entities.last().unwrap().id;
+        let oldest = life.entities[0].id;
+        life.tick(&mut world, &[FEET]);
+        let plan = life.brains[&follower].plan;
+        assert_eq!(plan.until, life.time + 8);
+        assert!(plan.destination[0] > 1.5);
+        life.entities.remove(0);
+        life.swimmers.remove(&oldest);
+        life.brains.clear();
+        life.tick(&mut world, &[FEET]);
+        // The former follower now leads the overflow group.
+        assert_ne!(life.brains[&follower].plan.until, life.time + 8);
+        assert!(life.valid_fish());
+    }
+}
