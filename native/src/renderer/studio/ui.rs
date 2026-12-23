@@ -120,6 +120,7 @@ pub(super) struct Studio {
     wardrobe: skin::Wardrobe,
     targets: [(Target, egui::TextureId); 4],
     atlas: egui::TextureHandle,
+    finishes: Vec<egui::TextureHandle>,
     variants: egui::TextureHandle,
     sprites: egui::TextureHandle,
     pack: Option<PathBuf>,
@@ -176,6 +177,7 @@ impl Studio {
             targets,
             sprites: item_art::sprite_texture(ctx),
             atlas: source(ctx, "Terrain source", pixels),
+            finishes: finish_sources(ctx, pixels),
             variants: source(ctx, "Variant art", &textures::variants::row(pixels)),
             pack,
             pack_message: None,
@@ -330,6 +332,7 @@ impl Studio {
                 self.stage.gpu.apply_art(&self.stage.state.queue, &self.art);
                 item_art::install(ctx, &self.art.terrain);
                 self.atlas = source(ctx, "Terrain source", &self.art.terrain);
+                self.finishes = finish_sources(ctx, &self.art.terrain);
                 self.variants = source(
                     ctx,
                     "Variant art",
@@ -673,12 +676,35 @@ impl Studio {
                     "Cart cargo"
                 });
             }
-            if let Some(model) = sources.procedural {
+            let faces = ["Side", "Top", "Base"];
+            let labels = sources.roles.unwrap_or(faces);
+            let material = finish_faces(b);
+            if material.iter().any(Option::is_some) {
+                ui.small("Finished faces");
+                ui.horizontal(|ui| {
+                    for (plane, label) in material.into_iter().zip(labels) {
+                        let Some((sheet, slot)) = plane else { continue };
+                        ui.vertical(|ui| {
+                            let atlas = &self.finishes[sheet];
+                            let (response, uv) = tile_sample(ui, atlas, slot, 56., Sense::hover());
+                            response.on_hover_ui(|ui| {
+                                ui.add(
+                                    egui::Image::new((atlas.id(), egui::Vec2::splat(240.))).uv(uv),
+                                );
+                                if let Some(model) = sources.procedural {
+                                    ui.monospace(model);
+                                }
+                            });
+                            ui.small(label);
+                        });
+                    }
+                });
+                ui.small("Base terrain · click to find uses");
+            } else if let Some(model) = sources.procedural {
                 ui.small("Placed colors come from");
                 ui.monospace(model);
                 ui.small("Terrain assignments only");
             }
-            let faces = ["Side", "Top", "Base"];
             let mut show_faces = |ui: &mut Ui, tiles: [u32; 3], labels: [&str; 3]| {
                 ui.horizontal(|ui| {
                     for (tile, label) in tiles.into_iter().zip(labels) {
@@ -692,7 +718,7 @@ impl Studio {
                     }
                 });
             };
-            show_faces(ui, tiles, sources.roles.unwrap_or(faces));
+            show_faces(ui, tiles, labels);
             for (&name, &tiles) in &sources.parts {
                 ui.small(name);
                 show_faces(ui, tiles, faces);
@@ -963,7 +989,7 @@ impl Studio {
             let name = if self.filter == Filter::States
                 && let Some(b) = state
             {
-                &self.states[b as usize].name
+                self.states[b as usize].list_name(&self.items)
             } else {
                 &entry.name
             };
@@ -982,6 +1008,11 @@ impl Studio {
             }
             if let Some(b) = state {
                 key(ui, &format!("#{}", b.state_id()), "Copy serialized state");
+                if self.filter == Filter::States
+                    && let Some((_, pose)) = self.states[b as usize].caption.split_once(' ')
+                {
+                    ui.label(pose.trim());
+                }
             }
         });
         ui.horizontal(|ui| {
@@ -1357,15 +1388,43 @@ pub(super) fn heading(ui: &mut Ui, text: &str) {
     );
 }
 
-fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, kind: &str) -> bool {
+// Keep the terrain search keyed to the raw pack. A rendered face may
+// occupy a different sheet or a different slot for each placed state.
+fn finish_faces(block: Block) -> [Option<(usize, u32)>; 3] {
+    let block = block.infested_host().unwrap_or(block);
+    [0, 1, 2].map(|face| {
+        let tile = terrain::tile_index(terrain::face_tile(block, face));
+        textures::finishes::index(tile)
+    })
+}
+
+fn finish_sources(ctx: &egui::Context, pack: &image::RgbaImage) -> Vec<egui::TextureHandle> {
+    textures::finishes::sheets(pack)
+        .into_iter()
+        .map(|(top, pixels)| source(ctx, &format!("Finished faces {top}"), &pixels))
+        .collect()
+}
+
+fn tile_sample(
+    ui: &mut Ui,
+    atlas: &egui::TextureHandle,
+    tile: u32,
+    width: f32,
+    sense: Sense,
+) -> (egui::Response, Rect) {
     let [w, h] = atlas.size().map(|n| n as f32);
     let uv = Rect::from_min_size(
         pos2((tile % 16 * 16) as f32 / w, (tile / 16 * 16) as f32 / h),
         vec2(16. / w, 16. / h),
     );
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(width), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(width), sense);
     ui.painter().rect_filled(rect, 2., INK);
     ui.painter().image(atlas.id(), rect, uv, Color32::WHITE);
+    (response, uv)
+}
+
+fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, kind: &str) -> bool {
+    let (response, uv) = tile_sample(ui, atlas, tile, width, Sense::click());
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_ui(|ui| {
@@ -1378,6 +1437,54 @@ fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, k
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finished_faces_use_the_selected_pose_and_active_pack() {
+        use image::GenericImageView;
+        let effigy = Block::ALL
+            .iter()
+            .copied()
+            .find(|b| b.copper_statue().is_some())
+            .unwrap();
+        let shelf = |mask| {
+            Block::ALL
+                .iter()
+                .copied()
+                .find(|b| b.shelf_mask() == Some(mask))
+                .unwrap()
+        };
+        let empty = finish_faces(shelf(0));
+        let full = finish_faces(shelf(63));
+        assert_ne!(empty[0], full[0]);
+        assert_eq!(empty[1..], full[1..]);
+        assert_eq!(finish_faces(Block::Air), [None; 3]);
+        let mut looks = Vec::new();
+        for look in [Look::Classic, Look::Storybook] {
+            let pack = look.terrain();
+            let sheets = textures::finishes::sheets(&pack);
+            let statue = textures::effigy::sheet(&pack);
+            let pixels = |image: &image::RgbaImage, index: u32| {
+                image
+                    .view(index % 16 * 16, index / 16 * 16, 16, 16)
+                    .to_image()
+            };
+            for (face, sample) in finish_faces(effigy).into_iter().enumerate() {
+                let (sheet, slot) = sample.unwrap();
+                let index =
+                    textures::effigy::selector(effigy.copper_statue().unwrap(), face as u32)
+                        - textures::effigy::FIRST;
+                assert_eq!(pixels(&sheets[sheet].1, slot), pixels(&statue, index));
+            }
+            for &b in Block::ALL {
+                for (sheet, slot) in finish_faces(b).into_iter().flatten() {
+                    assert_eq!(sheets[sheet].1.width(), 256);
+                    assert!((slot / 16 + 1) * 16 <= sheets[sheet].1.height(), "{b:?}");
+                }
+            }
+            looks.push(statue);
+        }
+        assert_ne!(looks[0], looks[1]);
+    }
 
     #[test]
     fn durability_shows_total_points_and_preserves_sample_damage() {
@@ -1689,12 +1796,15 @@ mod tests {
         assert_eq!(studio.controls.state, None);
         assert!(studio.filter == Filter::All);
         let atlas = studio.atlas.id();
+        let finish = studio.finishes[0].id();
         press(&mut studio, Key::F5, egui::Modifiers::NONE);
         assert_eq!(studio.atlas.id(), atlas);
+        assert_eq!(studio.finishes[0].id(), finish);
         assert!(matches!(studio.pack_message, Some(Err(_))));
         pixels.save(&path).unwrap();
         press(&mut studio, Key::F5, egui::Modifiers::NONE);
         assert_ne!(studio.atlas.id(), atlas);
+        assert_ne!(studio.finishes[0].id(), finish);
         assert!(matches!(studio.pack_message, Some(Ok(_))));
         let alternate = path.with_file_name("alternate.png");
         let mut wood = pixels.clone();
