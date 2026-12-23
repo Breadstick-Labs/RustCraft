@@ -11,7 +11,27 @@ const held = new Set()
 const continuous = new Set(['sneak', 'jump', 'mine', 'use', 'consume'])
 let events = []
 let enabled = matchMedia('(pointer: coarse)').matches
+let overlay = 0
+let controller = false
+let manual = false
 let sprint = false
+
+export function manualInput() {
+  const value = manual
+  manual = false
+  return value
+}
+
+export function setController(active, mode) {
+  if (controller === active && overlay === mode) return false
+  controller = active
+  overlay = mode
+  return true
+}
+
+export function mouseMode() { return !enabled && !controller && overlay !== 1 }
+export function mobileLayout() { return enabled || overlay === 1 }
+
 let lastJump, jumpPair
 let cancelledUse = false
 
@@ -21,7 +41,7 @@ export function touch_cancel_use() {
   return cancelled
 }
 
-export function touch_mode() { return enabled }
+export function touch_mode() { return !controller && mobileLayout() }
 export function toolbar_visible() { return !pad.hidden }
 export function touch_event() { return events.shift() }
 export function touch_sneak() { return held.has('sneak') }
@@ -111,8 +131,8 @@ function reset() {
 
 export function showTouch(playing) {
   reset()
-  pad.hidden = !enabled || !playing
-  dismiss.hidden = !enabled || playing
+  pad.hidden = !playing || (overlay !== 1 && (!enabled || controller || overlay === 2))
+  dismiss.hidden = !touch_mode() || playing
 }
 
 function consume(event) {
@@ -143,9 +163,18 @@ export function installTouch(canvas, delta, onPointer) {
     const target = event.target
     if (target !== canvas && target !== dismiss && !pad.contains(target)) return
     const touch = event.pointerType === 'touch' || event.pointerType === 'pen'
-    const changed = enabled !== touch
-    if (changed) enabled = touch
-    onPointer(event, changed)
+    // Consume the tap that wakes a hidden overlay. It must not reach
+    // either egui or a touch action under the newly visible button.
+    const wake = controller && touch && pad.hidden
+    const changed = enabled !== touch || controller
+    manual = true
+    controller = false
+    enabled = touch
+    const playing = onPointer(event, changed)
+    if (touch && playing && (wake || pad.hidden)) {
+      consume(event)
+      return
+    }
     if (!touch || (pad.hidden && target !== dismiss)) return
     consume(event)
     if (target === dismiss) {
@@ -211,7 +240,7 @@ export function installTouch(canvas, delta, onPointer) {
   let canvasGesture = false
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu']) {
     document.addEventListener(type, event => {
-      if (type === 'touchstart' && event.target === canvas) canvasGesture = !pad.hidden
+      if (type === 'touchstart' && event.target === canvas) canvasGesture = !pad.hidden || (overlay === 2 && ['solo', 'online'].includes(canvas.dataset.screen))
       if (pad.contains(event.target) || event.target === dismiss || (event.target === canvas && canvasGesture)) {
         consume(event)
       }

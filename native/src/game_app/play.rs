@@ -81,7 +81,7 @@ impl Desktop {
         {
             self.play_shortcuts(ctx);
         }
-        let frame = ctx.input(|input| {
+        let mut frame = ctx.input(|input| {
             self.input.sample(
                 input,
                 &self.prefs,
@@ -95,7 +95,18 @@ impl Desktop {
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
         }
-        self.look_around(frame.look);
+        if self.input.pad.look != Vec2::ZERO
+            && !input::locked(&self.explorer)
+            && !self.explorer.interaction.resting()
+            && !self.input.opening_inventory()
+        {
+            let pad = &self.prefs.controller;
+            let v = self.input.pad.look * (dt.min(0.1) * 3.6 * pad.sensitivity);
+            frame.look = egui::vec2(v.x, v.y * if pad.invert_y { -1. } else { 1. });
+            self.turn(frame.look);
+        } else {
+            self.look_around(frame.look);
+        }
         if let Some(slot) = frame.slot {
             self.player.slot = slot;
         }
@@ -127,7 +138,7 @@ impl Desktop {
             return;
         }
         let escape = open && ctx.input(|i| input::just_pressed(i, Key::Escape));
-        if escape && self.palette.close_guide() {
+        if escape && self.palette.back(ctx) {
             return;
         }
         if ctx.input(|i| {
@@ -165,6 +176,7 @@ impl Desktop {
         self.previous_feet = None;
         self.preview_feet = None;
         self.palette.cancel_drag();
+        self.palette.crafting_requested = false;
         self.input.cancel_use();
         self.capture(ctx, false);
     }
@@ -176,14 +188,16 @@ impl Desktop {
     }
 
     fn look_around(&mut self, look: egui::Vec2) {
-        self.player.yaw = (self.player.yaw + look.x * 0.0021 * self.prefs.sensitivity)
-            .rem_euclid(std::f32::consts::TAU);
-        self.player.pitch = (self.player.pitch
-            - look.y
-                * 0.0021
-                * self.prefs.sensitivity
-                * if self.prefs.invert_y { -1. } else { 1. })
-        .clamp(-1.54, 1.54);
+        let v = look * (0.0021 * self.prefs.sensitivity);
+        self.turn(egui::vec2(
+            v.x,
+            v.y * if self.prefs.invert_y { -1. } else { 1. },
+        ));
+    }
+
+    fn turn(&mut self, radians: egui::Vec2) {
+        self.player.yaw = (self.player.yaw + radians.x).rem_euclid(std::f32::consts::TAU);
+        self.player.pitch = (self.player.pitch - radians.y).clamp(-1.54, 1.54);
     }
 
     pub(super) fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {

@@ -38,6 +38,7 @@ futures-channel = { version = "0.3", optional = true }
 pollster = { version = "0.4", optional = true }
 rodio = { version = "0.21.1", default-features = false, features = ["playback"] }
 memory-stats = "1.2"
+gilrs = "0.11"
 rustcraft-discovery = { path = "../discovery" }
 tokio = {version = "1", features = ["rt-multi-thread","sync","time"]}
 directories = "6"

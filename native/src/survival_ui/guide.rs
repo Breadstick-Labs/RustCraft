@@ -61,6 +61,14 @@ impl Guide {
         });
     }
 
+    pub fn depth(&self) -> usize {
+        self.history.len()
+    }
+
+    pub fn back(&mut self) -> bool {
+        self.history.pop().is_some()
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, actor: &Explorer) -> bool {
         let screen = ctx.screen_rect();
         let width = (screen.width() - 48.).clamp(212., 470.);
@@ -88,7 +96,7 @@ impl Guide {
                             if !self.history.is_empty()
                                 && ui.add_sized([56., 34.], Button::new("Back")).clicked()
                             {
-                                self.history.pop();
+                                self.back();
                             }
                             let title = if width < 340. {
                                 "Recipes"
@@ -176,6 +184,11 @@ impl Guide {
                     selected = Some(i);
                 }
             }
+            pad_ui::scroll(ui);
+            let page = pad_ui::navigation(ui.ctx()).page;
+            if page != 0 {
+                ui.scroll_with_delta(vec2(0., -147. * f32::from(page)));
+            }
         });
         if let Some(index) = selected {
             self.open(index);
@@ -234,6 +247,11 @@ fn detail(
     actor: &Explorer,
 ) -> Option<Stack> {
     let mut link = None;
+    let nav = pad_ui::navigation(ui.ctx());
+    if nav.section != 0 && !entry.recipes.is_empty() && !entry.uses.is_empty() {
+        page.uses = !page.uses;
+        page.index = 0;
+    }
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(32.), Sense::hover());
         crate::item_art::icon(ui.painter(), r, entry.stack);
@@ -265,6 +283,8 @@ fn detail(
         return None;
     }
     if options.len() > 1 {
+        page.index =
+            (page.index as isize + nav.page as isize).rem_euclid(options.len() as isize) as usize;
         ui.horizontal(|ui| {
             if ui.add_sized([52., 32.], Button::new("Prev")).clicked() {
                 page.index = (page.index + options.len() - 1) % options.len();
@@ -333,6 +353,7 @@ fn detail(
                     link = Some(ingredient.stack);
                 }
             }
+            pad_ui::scroll(ui);
         });
     link
 }

@@ -297,7 +297,7 @@ pub(super) fn panel(
                 if !pack && let Some(mode) = tap.as_deref_mut() {
                     ui.horizontal(|ui| mode.controls(ui, actor.pack.cursor.is_some()));
                 }
-                let station_contents = |ui: &mut egui::Ui| {
+                let mut station_contents = |ui: &mut egui::Ui| {
                     if let Station::Horse(id) = actor.station {
                         station::horse(ui, id, panel.tack, &mut actions.cmd);
                     } else if matches!(actor.station, Station::Stonecutter(_)) {
@@ -447,7 +447,10 @@ pub(super) fn panel(
                         .id_salt(std::mem::discriminant(&actor.station))
                         .max_height(space.max(48.))
                         .auto_shrink([false, true])
-                        .show(ui, station_contents);
+                        .show(ui, |ui| {
+                            station_contents(ui);
+                            pad_ui::scroll(ui);
+                        });
                 }
                 if table && size.y >= 520. {
                     ui.label(egui::RichText::new("Inventory").strong());
@@ -488,6 +491,8 @@ pub(super) fn panel(
                                 Tap::Quick => "Transfer stacks • Take all results",
                             },
                         );
+                    } else if pad_ui::navigation(ctx).active {
+                        ui.label("LB / RB  Switch section");
                     } else {
                         let help = if ui.available_width() < 355. {
                             "Right-drag to spread • Shift-click to move"
@@ -502,6 +507,7 @@ pub(super) fn panel(
                 }
             });
         });
+    actions.switch_section(ctx);
     let preview = actions.update(ctx, actor, &mut panel.drag);
     if !panel.touch {
         actions.check_press(ctx, actor, &mut panel.press);
@@ -519,7 +525,11 @@ pub(super) fn panel(
 pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
     if let Some(stack) =
         cursor.or_else(|| egui::DragAndDrop::payload::<super::DragStack>(ctx).map(|v| v.stack))
-        && let Some(pos) = ctx.pointer_hover_pos()
+        && let Some(pos) = (if pad_ui::navigation(ctx).active {
+            pad_ui::target(ctx).map(|r| r.rect.right_top())
+        } else {
+            ctx.pointer_hover_pos()
+        })
     {
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,

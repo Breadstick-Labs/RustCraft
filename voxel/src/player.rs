@@ -269,7 +269,7 @@ impl Player {
         let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
         let traction = honey_factor(world, self.feet);
-        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
+        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.)
             * control.speed
             * if web {
                 if control.weaving { 2.2 } else { 1.1 }
@@ -443,7 +443,7 @@ impl Player {
         self.resolve_overlap(world);
         self.launch = None;
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero();
+        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).clamp_length_max(1.);
         self.velocity = 0.;
         let start = self.feet.into();
         self.move_by(
@@ -885,6 +885,22 @@ fn shape_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn analog_motion_is_proportional_and_diagonals_are_capped() {
+        let mut world = World::new(32);
+        let mut distance = |input| {
+            let mut player = Player::new(world.seed());
+            player.relocate([4.5, 120., 4.5]);
+            let start = Vec3::from(player.feet);
+            player.fly(&mut world, input, 0., 0.05);
+            (Vec3::from(player.feet) - start).length()
+        };
+        let full = distance(Vec2::X);
+        assert!(full > 0.);
+        assert!((distance(Vec2::X * 0.5) - full * 0.5).abs() < 1e-5);
+        assert!((distance(Vec2::ONE) - full).abs() < 1e-5);
+    }
+
     #[test]
     fn standing_space_checks_both_body_height_and_fractional_support() {
         let mut w = World::new(32);

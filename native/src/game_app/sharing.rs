@@ -243,6 +243,7 @@ impl Desktop {
                         }
                     });
                 }
+                super::pad_ui::scroll(ui);
             });
         if let Some((key, ban)) = remove {
             driver.remove_guest(key, ban);

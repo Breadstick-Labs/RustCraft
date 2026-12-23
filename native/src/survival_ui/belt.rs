@@ -21,7 +21,7 @@ pub(super) fn draw(
     // Give short, wide touch displays finger-sized slots. The palette has
     // separate height constraints, so retain its existing layout.
     #[cfg(target_arch = "wasm32")]
-    let side = if crate::web::touch_mode() && matches!(actor.station, Station::Closed) {
+    let side = if crate::web::mobile_layout() && matches!(actor.station, Station::Closed) {
         side.max(42. / ctx.zoom_factor())
             .min((ctx.screen_rect().width() - 12.) / 9.)
             .floor()
@@ -47,7 +47,7 @@ pub(super) fn draw(
             ui.add_space(2. * rim);
             let bar = ui.allocate_space(egui::vec2(width, side)).1;
             #[cfg(target_arch = "wasm32")]
-            if !interactive && crate::web::touch_mode() {
+            if !interactive && crate::web::mobile_layout() {
                 let zoom = ctx.zoom_factor();
                 crate::web::touch_belt(
                     width * zoom,

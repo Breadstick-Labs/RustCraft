@@ -2,6 +2,7 @@
 //! Local simulation and network play consume the same action queue.
 use web_time::{Duration, Instant};
 
+use super::gamepad;
 use crate::preferences::{Binding, Preferences};
 use eframe::egui::{self, Key};
 use glam::Vec2;
@@ -41,6 +42,7 @@ pub(super) struct FrameInput {
 
 #[derive(Default)]
 pub(super) struct PlayInput {
+    pub pad: gamepad::Frame,
     pub command: Option<Command>,
     // Leave egui's original held state intact for Shift-click, text and drag.
     modal_keys: HashSet<Key>,
@@ -99,6 +101,14 @@ impl PlayInput {
             Some(Command::Attack | Command::PickBlock | Command::Toss | Command::ToggleFlight)
         ) {
             self.command = None;
+        }
+    }
+
+    pub fn handoff(&mut self, input: &egui::InputState) {
+        let cancel = self.weapon_pressed || self.meal_buttons != 0;
+        self.suspend(input);
+        if cancel {
+            self.command = Some(Command::CancelWeapon);
         }
     }
 
@@ -218,13 +228,15 @@ impl PlayInput {
             .retain(|key| input.key_down(*key) && !input.key_released(*key));
         self.modal_shift &= input.modifiers.shift;
         self.modal_ctrl &= input.modifiers.ctrl;
-        self.descend = input.modifiers.shift && !self.modal_shift;
+        self.descend = self.pad.sneak || input.modifiers.shift && !self.modal_shift;
         self.update_sprint(input, prefs.key(Binding::Forward));
+        self.sprint |= self.pad.sprint;
         let down = |binding| i32::from(self.key_down(input, prefs.key(binding)));
-        let walk = Vec2::new(
-            (down(Binding::Right) - down(Binding::Left)) as f32,
-            (down(Binding::Forward) - down(Binding::Back)) as f32,
-        );
+        let walk = self.pad.walk
+            + Vec2::new(
+                (down(Binding::Right) - down(Binding::Left)) as f32,
+                (down(Binding::Forward) - down(Binding::Back)) as f32,
+            );
         #[cfg(target_arch = "wasm32")]
         let look = crate::web::mouse_motion(input.unstable_dt, |key| self.key_down(input, key));
         #[cfg(not(target_arch = "wasm32"))]
@@ -244,9 +256,11 @@ impl PlayInput {
             if end_meal {
                 self.use_edges.push_back(Command::EndMeal);
             }
-            if input.pointer.secondary_pressed() {
+            if self.pad.hit(gamepad::LT) || input.pointer.secondary_pressed() {
                 self.command.get_or_insert(Command::Use);
-            } else if input.pointer.primary_pressed()
+            } else if self.pad.hit(gamepad::A | gamepad::RT)
+                || self.pad.walk != Vec2::ZERO
+                || input.pointer.primary_pressed()
                 || [
                     Binding::Forward,
                     Binding::Back,
@@ -297,8 +311,8 @@ impl PlayInput {
         let edit = self.pointer_edit(input, explorer, selected, prefs, cancelled);
         FrameInput {
             walk,
-            jump: self.key_down(input, jump_key),
-            jump_press: Some(just_pressed(input, jump_key)),
+            jump: self.pad.held(gamepad::A) || self.key_down(input, jump_key),
+            jump_press: Some(self.pad.hit(gamepad::A) || just_pressed(input, jump_key)),
             look,
             slot: selection,
             edit,
@@ -326,7 +340,7 @@ impl PlayInput {
         explorer: &mut Explorer,
         online: bool,
     ) {
-        if just_pressed(input, jump) {
+        if self.pad.hit(gamepad::A) || just_pressed(input, jump) {
             if !online {
                 self.jump_pending = true;
             }
@@ -339,13 +353,14 @@ impl PlayInput {
                 self.command = Some(Command::ToggleFlight);
             }
         }
-        if just_pressed(input, Key::Q) {
+        if self.pad.hit(gamepad::B) || just_pressed(input, Key::Q) {
             self.command = Some(Command::Toss);
         }
-        if input.pointer.button_pressed(egui::PointerButton::Middle) {
+        if self.pad.hit(gamepad::LEFT) || input.pointer.button_pressed(egui::PointerButton::Middle)
+        {
             self.command = Some(Command::PickBlock);
         }
-        if input.pointer.primary_pressed() {
+        if self.pad.hit(gamepad::RT) || input.pointer.primary_pressed() {
             self.command = Some(Command::Attack);
         }
     }
@@ -367,7 +382,7 @@ impl PlayInput {
             self.wheel_remainder = 0.;
             return number;
         }
-        let mut selected = slot;
+        let mut selected = (slot as i8 + self.pad.slot_delta()).rem_euclid(9) as usize;
         for event in &input.events {
             if let egui::Event::MouseWheel {
                 unit,
@@ -433,6 +448,17 @@ impl PlayInput {
         }
     }
 
+    fn weapon_edge(&mut self, pressed: bool) {
+        if self.weapon_pressed != pressed {
+            self.weapon_pressed = pressed;
+            self.use_edges.push_back(if pressed {
+                Command::Use
+            } else {
+                Command::ReleaseWeapon
+            });
+        }
+    }
+
     fn pointer_edit(
         &mut self,
         input: &egui::InputState,
@@ -461,6 +487,12 @@ impl PlayInput {
             }
         }
         if meal {
+            if self.pad.hit(gamepad::LT) {
+                self.meal_edge(true, 8, Command::Use);
+            }
+            if self.pad.released & gamepad::LT != 0 {
+                self.meal_edge(false, 8, Command::Use);
+            }
             // A click that begins and ends between ticks must still release.
             // F can eat directly while the crosshair is over a station or pet.
             // Holding two physical controls describes one use. Repeating a
@@ -499,34 +531,39 @@ impl PlayInput {
                     ..
                 } = event
                 {
-                    if !pressed && !self.weapon_pressed {
-                        continue;
-                    }
-                    self.weapon_pressed = *pressed;
-                    self.use_edges.push_back(if *pressed {
-                        Command::Use
-                    } else {
-                        Command::ReleaseWeapon
-                    });
+                    self.weapon_edge(*pressed);
                 }
+            }
+            if self.pad.hit(gamepad::LT) {
+                self.weapon_edge(true);
+            }
+            if self.pad.released & gamepad::LT != 0 {
+                self.weapon_edge(false);
             }
         }
 
         let now = Instant::now();
         let pointer = &input.pointer;
         // A press inside a menu cannot arm mining when the menu closes.
-        self.mine_held = pointer.primary_pressed() || self.mine_held && pointer.primary_down();
-        let pressed = !self.mine_held && !holdable && !meal && pointer.secondary_pressed();
+        let mine = self.pad.hit(gamepad::RT) || pointer.primary_pressed();
+        self.mine_held =
+            mine || self.mine_held && (self.pad.held(gamepad::RT) || pointer.primary_down());
+        let pressed = !self.mine_held
+            && !holdable
+            && !meal
+            && (self.pad.hit(gamepad::LT) || pointer.secondary_pressed());
         let repeatable =
             !explorer.interaction.resting() && held.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
             now,
             slot,
             pressed,
-            repeatable && !self.mine_held && pointer.secondary_down(),
+            repeatable
+                && !self.mine_held
+                && (self.pad.held(gamepad::LT) || pointer.secondary_down()),
         );
         let using = pressed || repeat;
-        if using || pointer.primary_pressed() && self.swing_progress() >= 0.5 {
+        if using || mine && self.swing_progress() >= 0.5 {
             self.swing = Some(now);
         }
         self.use_pressed |= pressed;

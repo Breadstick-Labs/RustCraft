@@ -31,6 +31,9 @@ impl Desktop {
 
     pub(super) fn journal_window(&mut self, ctx: &egui::Context) {
         super::dialog(ctx, "Player journal", 470., |ui| {
+            if super::pad_ui::navigation(ctx).section != 0 {
+                self.journal.stats_page = !self.journal.stats_page;
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.journal.stats_page, false, "Achievements");
                 ui.selectable_value(&mut self.journal.stats_page, true, "Statistics");

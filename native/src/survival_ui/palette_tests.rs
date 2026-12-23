@@ -288,3 +288,64 @@ fn changing_hosts_updates_even_a_nonempty_search_and_its_recipe_history() {
         }
     }
 }
+
+#[test]
+fn gamepad_moves_between_sections_and_only_operates_on_focused_slot() {
+    let ctx = egui::Context::default();
+    let run = |section, split, quick, confirm| {
+        let mut raw = egui::RawInput::default();
+        if confirm {
+            raw.events.push(Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                pad_ui::id(),
+                pad_ui::Navigation {
+                    active: true,
+                    section,
+                    split,
+                    quick,
+                    ..Default::default()
+                },
+            )
+        });
+        let mut grid = sweep::Grid::default();
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for slot in [Slot::CraftResult, Slot::Bag(0), Slot::Belt(0)] {
+                    let (_, r) = ui.allocate_exact_size(Vec2::splat(28.), slot_sense());
+                    grid.focus_cell(&r, slot);
+                    interact(r, None, slot, &mut grid.cmd);
+                }
+                grid.switch_section(ctx);
+            });
+        });
+        grid.cmd
+    };
+    assert!(run(1, false, false, false).is_none());
+    assert!(matches!(
+        run(0, true, false, false),
+        Some(Command::TakeOutput(Slot::CraftResult))
+    ));
+    run(1, false, false, false);
+    assert!(matches!(
+        run(0, true, false, false),
+        Some(Command::Click(Slot::Bag(0), true))
+    ));
+    run(1, false, false, false);
+    assert!(matches!(
+        run(0, false, true, false),
+        Some(Command::QuickMove(Slot::Belt(0)))
+    ));
+    run(-1, false, false, false);
+    assert!(matches!(
+        run(0, false, false, true),
+        Some(Command::Click(Slot::Bag(0), false))
+    ));
+}
