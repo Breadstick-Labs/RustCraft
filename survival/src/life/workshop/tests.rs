@@ -106,6 +106,57 @@ fn anvil_requires_payment_and_a_destination_and_guards_the_result() {
 }
 
 #[test]
+fn each_anvil_repairs_maces_with_only_the_needed_breeze_rods() {
+    let rod = Stack::one(crate::alchemy::BREEZE_ROD);
+    let mace = Stack {
+        meta: 126,
+        ..Stack::one(678)
+    };
+    let (_, _, a) = open(Block::Anvil, &[mace, Stack::one(280)]);
+    assert!(a.workshop().is_none());
+    let (_, _, a) = open(Block::Anvil, &[mace, rod]);
+    let partial = a.workshop().unwrap();
+    assert_eq!((partial.levels, partial.result.damage()), (1, 1));
+    let rods = Stack { count: 3, ..rod };
+    let (mut life, mut world, mut actor) = open(Block::Anvil, &[mace, rods]);
+    actor.gear.levels = 1;
+    let denied = actor.workshop().unwrap();
+    assert!(!denied.affordable);
+    life.act(
+        &mut world,
+        &mut actor,
+        AIM,
+        false,
+        Some(denied.command(Target::Cursor)),
+    );
+    assert!(actor.pack.cursor.is_none());
+    assert_eq!(actor.workshop(), Some(denied));
+    actor.gear.levels = 2;
+    let take = actor.workshop().unwrap().command(Target::Cursor);
+    actor.item_set = ItemSet::Chest;
+    assert!(actor.workshop().is_none());
+    actor.item_set = ItemSet::Current;
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Close));
+    life.act(&mut world, &mut actor, AIM, false, Some(take));
+    assert_eq!(actor.gear.levels, 2);
+    assert!(actor.pack.cursor.is_none());
+    assert_eq!(&actor.pack.items.belt[..2], &[Some(mace), Some(rods)]);
+    for block in [Block::Anvil, Block::ChippedAnvil, Block::DamagedAnvil] {
+        let (mut life, mut world, mut actor) = open(block, &[mace, rods]);
+        actor.gear.levels = 2;
+        let offer = actor.workshop().unwrap();
+        assert_eq!((offer.levels, offer.result.damage()), (2, 0));
+        let take = offer.command(Target::Cursor);
+        for _ in 0..2 {
+            life.act(&mut world, &mut actor, AIM, false, Some(take));
+        }
+        assert_eq!(actor.gear.levels, 0);
+        assert_eq!(actor.pack.cursor, Some(offer.result));
+        assert_eq!(&actor.pack.grid.slots[..2], &[None, Some(rod)]);
+    }
+}
+
+#[test]
 fn anvil_merges_equal_levels_and_rejects_conflicts() {
     let a = blade(1500, 2);
     let b = blade(1500, 2);

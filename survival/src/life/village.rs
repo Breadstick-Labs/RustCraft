@@ -66,6 +66,7 @@ fn chance(s: Stack) -> Option<u64> {
             | crate::orchard::BEETROOT_SEEDS
             | crate::orchard::PITCHER_POD
             | crate::orchard::TORCHFLOWER_SEEDS
+            | crate::orchard::SWEET_BERRIES
             | 656
             | 4187
             | 4188
@@ -73,10 +74,12 @@ fn chance(s: Stack) -> Option<u64> {
             | 4193
             | 4195
             | 4197
-            | 4199,
+            | 4199
+            | 4279
+            | 4282,
             0,
         ) => 30,
-        (81 | 106 | 194 | 338 | 360 | 4098 | 4198, 0) | (158, 4..=6) => 50,
+        (81 | 106 | 194 | 338 | 360 | 4098 | 4198 | 4278, 0) | (158, 4..=6) => 50,
         (31, 2)
         | (
             37..=40
@@ -93,16 +96,23 @@ fn chance(s: Stack) -> Option<u64> {
             | 372
             | 585
             | crate::orchard::BEETROOT
+            | crate::orchard::COCOA_BEANS
+            | crate::orchard::POTATO
             | 4173
             | 4189..=4191
             | 4194
-            | 4196,
+            | 4196
+            | 4256
+            | 4281
+            | 4303
+            | 4304,
             0,
         )
         | (157, 4)
         | (158, 0..=3)
-        | (250, 0..=12) => 65,
-        (99 | 100 | 192 | 297 | 357 | 4099 | 4369 | 4370, 0) | (157, 2 | 3) => 85,
+        // Golden dandelions (variant 4) cannot be composted.
+        | (250, 0..=3 | 5..=12) => 65,
+        (99 | 100 | 192 | 297 | 357 | crate::orchard::BAKED_POTATO | 4099 | 4369 | 4370, 0) | (157, 2 | 3) => 85,
         (354, 0) => 100,
         _ => return None,
     })

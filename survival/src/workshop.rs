@@ -75,6 +75,7 @@ fn repairs(id: u16, material: Stack) -> bool {
         298..=301 => material == Stack::one(334),
         crate::alchemy::SHELL => material == Stack::one(crate::alchemy::SCUTE),
         663..=671 => material == Stack::one(644),
+        678 => material == Stack::one(crate::alchemy::BREEZE_ROD),
         _ => false,
     }
 }

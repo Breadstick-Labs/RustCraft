@@ -190,6 +190,60 @@ fn wall_pair_downgrades_then_drops_on_support_loss() {
 }
 
 #[test]
+fn compost_rejects_golden_dandelions_without_spending_items_or_rolling() {
+    let (mut life, mut world, mut actor) = setup(Block::Composter);
+    let flower = Stack {
+        id: 250,
+        meta: 4,
+        count: 2,
+    };
+    for (set, stack) in [
+        (ItemSet::Chest, Stack::one(295)),
+        (ItemSet::Current, flower),
+    ] {
+        actor.item_set = set;
+        actor.pack.items.belt[0] = Some(stack);
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], Some(stack));
+        assert_eq!(at(&mut world, P), Block::Composter);
+        assert_eq!(life.compost_roll, 0);
+    }
+    assert!(!life.fill_compost(&mut world, P, flower));
+}
+
+#[test]
+fn compost_uses_the_plant_variant_and_spends_only_accepted_stacks() {
+    for (id, meta, expected) in [
+        (657, 0, Some(30)),  // sweet berries
+        (4279, 0, Some(30)), // kelp
+        (4282, 0, Some(30)), // seagrass
+        (4278, 0, Some(50)), // glow lichen
+        (658, 0, Some(65)),  // cocoa beans
+        (659, 0, Some(65)),  // potato
+        (4256, 0, Some(65)), // carved pumpkin
+        (4281, 0, Some(65)), // sea pickle
+        (4303, 0, Some(65)), // mushroom stem
+        (4304, 0, Some(65)), // shelf mushroom
+        (660, 0, Some(85)),  // baked potato
+        (661, 0, None),      // poisonous potato
+        (250, 3, Some(65)),  // cornflower
+        (250, 5, Some(65)),  // lily of the valley
+    ] {
+        let item = Stack { id, meta, count: 1 };
+        assert!(item.valid());
+        assert_eq!(chance(item), expected, "{item:?}");
+        let (mut life, mut world, mut actor) = setup(Block::Composter);
+        actor.pack.items.belt[0] = Some(item);
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], expected.is_none().then_some(item));
+        assert_eq!(
+            at(&mut world, P),
+            Block::composter(u8::from(expected.is_some()))
+        );
+    }
+}
+
+#[test]
 fn compost_waits_a_second_consumes_failures_and_yields_once() {
     let (mut l, mut w, mut a) = setup(Block::Composter);
     for (id, rate) in [
