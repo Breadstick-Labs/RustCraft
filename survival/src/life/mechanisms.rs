@@ -1531,17 +1531,27 @@ impl Life {
             return false;
         };
         let held = hand.map_or(0, |s| s.id);
-        if matches!(held, 333 | 621..=641) {
+        // A passenger can aim past their own hull. A second vehicle in
+        // hand must not swallow Use on a workstation or launch on the
+        // track beside it. Only a directly targeted surface can launch.
+        let launch = VehicleKind::from_item(held).filter(|kind| {
+            ticket.is_none()
+                || if kind.boat() {
+                    rustcraft_voxel::vehicles::boat_surface(at(w, h))
+                } else {
+                    rustcraft_voxel::vehicles::rail(at(w, h))
+                }
+        });
+        if let Some(kind) = launch
+            && kind.boat()
+        {
             // Only launch on the surface seen by the player, never the
             // neighboring cell behind a hit or under another passenger.
             if aim.can_place
                 && hand.is_some_and(|s| s.meta == 0 && s.valid())
                 && rustcraft_voxel::vehicles::boat_surface(at(w, h))
                 && rustcraft_voxel::player::surface_distance(w, h, eye, aim.direction).is_some()
-                && self
-                    .fleet
-                    .launch(w, VehicleKind::from_item(held).unwrap(), h, aim.direction)
-                    .is_some()
+                && self.fleet.launch(w, kind, h, aim.direction).is_some()
             {
                 self.machines.vibrate(w, h, self.time, 14, true);
                 a.journal.use_item(held);
@@ -1549,11 +1559,17 @@ impl Life {
             }
             return true;
         }
-        if let Some(kind) = VehicleKind::from_item(held) {
+        if let Some(kind) = launch {
             if self
                 .fleet
                 .launch(w, kind, h, aim.direction)
-                .or_else(|| self.fleet.launch(w, kind, p, aim.direction))
+                .or_else(|| {
+                    if ticket.is_none() {
+                        self.fleet.launch(w, kind, p, aim.direction)
+                    } else {
+                        None
+                    }
+                })
                 .is_some()
             {
                 self.machines.vibrate(w, h, self.time, 14, true);

@@ -429,3 +429,21 @@ fn rowing_blocks_use_only_for_the_active_driver() {
     assert_eq!(a.pack.items.belt[0], None);
     assert!(a.mount.is_some() && b.mount.is_some());
 }
+
+#[test]
+fn a_second_vehicle_in_hand_does_not_claim_a_mounted_workstation_press() {
+    let (mut w, mut l, _, mut p) = setup(VehicleKind::Cart, Block::CraftingTable);
+    let mut a = Explorer::default();
+    let board = press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    p.relocate(board.teleport.unwrap());
+    p.pitch = -0.8;
+    for held in [Some(Stack::one(328)), Some(Stack::one(333)), None] {
+        a.pack.items.belt[0] = held;
+        press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+        assert_eq!(a.station, Station::Table(BACK));
+        assert_eq!(a.pack.items.belt[0], held);
+        assert_eq!(l.fleet.views().count(), 1);
+        assert!(a.mount.is_some());
+        press(&mut w, &mut l, &mut a, &p, Command::Close, Some(BACK));
+    }
+}
