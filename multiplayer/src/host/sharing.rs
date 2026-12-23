@@ -310,8 +310,7 @@ async fn connect(
     let (tx, rx) = timeout(TIMEOUT, conn.accept_bi()).await??;
     let proof = identity::binding(&conn)?;
     let mut link = Link::Native(conn.clone(), tx, rx);
-    let hello = timeout(TIMEOUT, link.hello()).await??;
-    let protocol = hello.protocol;
+    let (hello, protocol) = timeout(TIMEOUT, link.hello()).await??;
     let id = hello.key;
     let (token, mut kicked) = watch::channel(());
     let admission = async {

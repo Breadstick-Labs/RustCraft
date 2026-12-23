@@ -3,6 +3,7 @@
 mod agent;
 
 use super::{BrowserConfig, Config, GameHost, link::Link};
+use crate::wire::compact::FrameProtocol;
 use crate::{
     identity,
     operators::Id,
@@ -224,11 +225,10 @@ async fn play(
     occ: Arc<AtomicU32>,
     mut tick: watch::Receiver<u64>,
 ) -> Result<()> {
-    let h = time::timeout(Duration::from_secs(5), link.hello()).await??;
+    let (h, protocol) = time::timeout(Duration::from_secs(5), link.hello()).await??;
     let (session, mut kicked) = watch::channel(());
     let id = h.key;
     let text_only = h.protocol == wire::AGENT_PROTOCOL;
-    let protocol = h.protocol;
     let admit = match verify_identity(proof, &h, matches!(link, Link::Native(..))) {
         Err(error) => Err(error),
         Ok(()) => {
@@ -281,26 +281,28 @@ async fn play(
 pub(super) async fn send_frame(
     link: &mut Link,
     mut frame: wire::Frame,
-    protocol: u32,
+    frames: FrameProtocol,
     warned: &mut bool,
 ) -> Result<()> {
+    let protocol = frames.version;
     let items = wire::item_set(protocol);
     if items != rustcraft_survival::ItemSet::Current {
         frame.legacy_view(items, warned);
     }
     if protocol == wire::CHEST_PROTOCOL {
-        send_snapshot(link, frame.chest_frame(), protocol, items).await
+        send_snapshot(link, frame.chest_frame(), frames, items).await
     } else {
-        send_snapshot(link, frame, protocol, items).await
+        send_snapshot(link, frame, frames, items).await
     }
 }
 
 async fn send_snapshot<P: serde::Serialize + Sync>(
     link: &mut Link,
     frame: wire::ProtocolFrame<P>,
-    protocol: u32,
+    frames: FrameProtocol,
     items: rustcraft_survival::ItemSet,
 ) -> Result<()> {
+    let protocol = frames.version;
     if wire::supports_emeralds(protocol) {
         let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
         let terrain = (snapshot, frame.explorer.journey.home_emeralds);
@@ -317,8 +319,11 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                         let glow = frame.furnishings.signs.glowing_faces();
                         let scene = (boards, glow);
                         if protocol == wire::CHEST_PROTOCOL {
-                            time::timeout(WRITE_TIMEOUT, link.send(&(scene, &frame.open_chests)))
-                                .await??;
+                            time::timeout(
+                                WRITE_TIMEOUT,
+                                link.send_scene(frames.compact, &(scene, &frame.open_chests)),
+                            )
+                            .await??;
                         } else {
                             time::timeout(WRITE_TIMEOUT, link.send(&scene)).await??;
                         }

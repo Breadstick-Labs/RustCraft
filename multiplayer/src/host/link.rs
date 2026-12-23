@@ -158,6 +158,13 @@ impl Link {
         Ok(Self::Web(Box::new(socket)))
     }
 
+    pub(super) async fn send_scene(&mut self, compact: bool, value: &impl Serialize) -> Result<()> {
+        if compact && let Self::Native(_, tx, _) = self {
+            return wire::send_packet(tx, value, true).await;
+        }
+        self.send(value).await
+    }
+
     pub(super) async fn send(&mut self, value: &impl Serialize) -> Result<()> {
         match self {
             Self::Native(_, tx, _) => wire::send(tx, value).await,
@@ -169,8 +176,12 @@ impl Link {
             }
         }
     }
-    pub(super) async fn hello(&mut self) -> Result<wire::Hello> {
-        self.read(MAX_HELLO).await
+    pub(super) async fn hello(&mut self) -> Result<(wire::Hello, wire::compact::FrameProtocol)> {
+        let mut hello: wire::Hello = self.read(MAX_HELLO).await?;
+        let frames =
+            wire::compact::FrameProtocol::new(hello.protocol, matches!(self, Self::Native(..)));
+        hello.protocol = frames.version;
+        Ok((hello, frames))
     }
 
     pub(super) async fn read<T: DeserializeOwned>(&mut self, limit: usize) -> Result<T> {

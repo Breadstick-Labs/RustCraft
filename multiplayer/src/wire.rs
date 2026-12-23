@@ -89,6 +89,11 @@ pub const APIARY_PROTOCOL: u32 = COPPER_PROTOCOL | (1 << 9);
 /// Public lid positions follow the existing scene, never private slots.
 pub const CHEST_PROTOCOL: u32 = APIARY_PROTOCOL | (1 << 8);
 
+// Native transport option only. The scene is still the chest snapshot.
+// An older server rejects this hello before consuming the admission ticket.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const COMPACT_PROTOCOL: u32 = CHEST_PROTOCOL | (1 << 7);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
@@ -209,6 +214,8 @@ pub fn supports_emeralds(protocol: u32) -> bool {
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        #[cfg(not(target_arch = "wasm32"))]
+        COMPACT_PROTOCOL => Some(CHEST_PROTOCOL),
         CHEST_PROTOCOL => Some(APIARY_PROTOCOL),
         APIARY_PROTOCOL => Some(COPPER_PROTOCOL),
         COPPER_PROTOCOL => Some(CORAL_PROTOCOL),
@@ -752,22 +759,49 @@ impl<P> ProtocolFrame<P> {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
-    let data = postcard::to_allocvec(v)?;
-    ensure!(data.len() <= MAX_FRAME, "Frame too large");
-    s.write_all(&(data.len() as u32).to_be_bytes()).await?;
-    s.write_all(&data).await?;
+    send_packet(s, v, false).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn send_packet<T: Serialize>(
+    s: &mut SendStream,
+    v: &T,
+    compact: bool,
+) -> Result<()> {
+    let bytes = postcard::to_allocvec(v)?;
+    ensure!(bytes.len() <= MAX_FRAME, "Frame too large");
+    let packed = if compact { compact::pack(&bytes) } else { None };
+    let flag = if packed.is_some() { compact::FLAG } else { 0 };
+    let data = packed.as_deref().unwrap_or(&bytes);
+    s.write_all(&(flag | data.len() as u32).to_be_bytes())
+        .await?;
+    s.write_all(data).await?;
     Ok(())
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn receive<T: DeserializeOwned>(r: &mut RecvStream, limit: usize) -> Result<T> {
-    let len = r.read_u32().await? as usize;
-    ensure!(len <= limit, "Frame too large");
+    read_packet(r, limit, false).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn read_packet<T: DeserializeOwned>(
+    r: &mut RecvStream,
+    limit: usize,
+    compact: bool,
+) -> Result<T> {
+    let (len, packed) = compact::header(r.read_u32().await?, limit, compact)?;
     let mut data = vec![0; len];
     r.read_exact(&mut data).await?;
+    if packed {
+        data = compact::expand(&data, limit)?;
+    }
     let (value, rest) = postcard::take_from_bytes(&data)?;
     ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
     Ok(value)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod compact;
 
 /// Use a separate signing domain from the QUIC session exporter. Never sign
 /// arbitrary bytes supplied by a server as a native player proof.
