@@ -126,6 +126,16 @@ impl Chat {
     }
 
     fn history(&mut self, delta: i32) {
+        // Opening chat is always a fresh entry. A discarded draft can be
+        // recovered explicitly without inserting it into sent history.
+        if delta > 0
+            && self.recall.is_none()
+            && self.draft.is_empty()
+            && let Some(draft) = self.unsent.take()
+        {
+            self.draft = draft;
+            return;
+        }
         let len = self.sent.len();
         let current = self.recall.as_ref().map_or(len, |(i, _)| *i);
         let next = current.saturating_add_signed(delta as isize).min(len);
@@ -223,7 +233,9 @@ impl Chat {
                 } else if let Some(error) = hints.error {
                     ui.colored_label(Color32::LIGHT_RED, error);
                 } else {
-                    let hint = if hints.usage.is_empty() {
+                    let hint = if self.draft.is_empty() && self.unsent.is_some() {
+                        "Down to recover unsent draft".to_string()
+                    } else if hints.usage.is_empty() {
                         format!("{bytes}/{limit} bytes")
                     } else {
                         hints.usage
@@ -287,9 +299,10 @@ impl Chat {
             }
             self.sent.push_back(std::mem::take(&mut self.draft));
         }
-        if !cancel {
-            self.draft.clear();
+        if cancel && !self.draft.trim().is_empty() && self.draft != "/" {
+            self.unsent = Some(std::mem::take(&mut self.draft));
         }
+        self.draft.clear();
         self.recall = None;
         self.queue_full = false;
         self.invalid = false;

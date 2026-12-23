@@ -25,9 +25,11 @@ fn chat_preserves_overflow_cancel_and_a_full_queue_until_retry() {
     assert!(chat.open);
     assert_eq!(chat.draft, text);
     chat.finish(true, |_| unreachable!());
-    assert!(!chat.open);
-    assert_eq!(chat.draft, text);
+    assert!(!chat.open && chat.draft.is_empty());
+    assert!(chat.sent.is_empty());
     chat.open = true;
+    chat.history(1);
+    assert_eq!(chat.draft, text);
     chat.draft.pop();
     chat.draft.push('!');
     let expected = chat.draft.clone();
@@ -118,9 +120,16 @@ fn first_frame_focus_recall_draft_and_completion_without_submission() {
         &mut chat,
         vec![key(Key::Slash), Event::Text("/".into())],
     );
+    assert_eq!(chat.draft, "/");
+    chat.cancel(&ctx);
+    frame(&ctx, &mut chat, vec![key(Key::T), Event::Text("t".into())]);
+    assert!(chat.draft.is_empty());
+    frame(&ctx, &mut chat, vec![key(Key::ArrowDown)]);
     assert_eq!(chat.draft, "t");
     chat.cancel(&ctx);
     chat.clear();
+    chat.history(1);
+    assert!(chat.draft.is_empty());
     frame(
         &ctx,
         &mut chat,

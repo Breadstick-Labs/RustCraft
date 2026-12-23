@@ -178,3 +178,19 @@ fn trailing_and_incomplete_input_cannot_request_an_action() {
     assert_eq!(time("9999").unwrap(), 9999);
     assert!(parse("logic inspect", Role::Console).is_err());
 }
+
+#[test]
+fn stale_suggestions_cannot_grant_authority_or_block_new_permissions() {
+    for role in [Role::Guest, Role::Agent, Role::SharedOwner] {
+        for text in ["/give Scout 264", "/time set night", "/help time", "/? op"] {
+            assert!(correction(text, role).is_none());
+            assert!(parse(&text[1..], role).is_err());
+            assert!(parse(&text[1..], Role::Operator).is_ok());
+        }
+        for query in ["help tell", "help msg", "? w"] {
+            assert!(
+                matches!(parse(query, role), Ok(Parsed::Help(s)) if s.contains("Also /msg, /w"))
+            );
+        }
+    }
+}

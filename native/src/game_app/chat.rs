@@ -24,6 +24,7 @@ struct Line {
 pub(super) struct Chat {
     lines: VecDeque<Line>,
     draft: String,
+    unsent: Option<String>,
     sent: VecDeque<String>,
     recall: Option<(usize, String)>,
     selected: usize,

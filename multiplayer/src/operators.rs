@@ -46,7 +46,7 @@ struct Session {
     name: String,
     messages: VecDeque<String>,
     last_sent: VecDeque<u64>,
-    agent: bool,
+    role: Role,
     role_notice: Option<&'static str>,
 }
 
@@ -67,7 +67,7 @@ impl Operators {
             startup: Default::default(),
             sessions: BTreeMap::new(),
         };
-        chat.joined(owner, "Owner".into());
+        chat.join_as(owner, "Owner".into(), Role::SharedOwner);
         chat
     }
     pub fn open(folder: &Path, startup: StartupPermissions) -> Result<Self> {
@@ -108,13 +108,16 @@ impl Operators {
         self.sessions.values().map(|s| s.name.clone()).collect()
     }
     pub fn joined(&mut self, id: Id, name: String) {
+        self.join_as(id, name, Role::Guest);
+    }
+    fn join_as(&mut self, id: Id, name: String, role: Role) {
         self.sessions.insert(
             id,
             Session {
                 name: name.clone(),
                 messages: VecDeque::new(),
                 last_sent: VecDeque::new(),
-                agent: false,
+                role,
                 role_notice: self.is_operator(&id).then_some(commands::GRANTED),
             },
         );
@@ -122,7 +125,7 @@ impl Operators {
     }
     pub fn restrict_agent(&mut self, id: &Id) {
         if let Some(s) = self.sessions.get_mut(id) {
-            s.agent = true;
+            s.role = Role::Agent;
             s.role_notice = None;
         }
     }
@@ -221,9 +224,10 @@ impl Operators {
         };
         let role = match source {
             None => Role::Console,
-            Some(id) if self.sessions[&id].agent => Role::Agent,
-            Some(id) if self.is_operator(&id) => Role::Operator,
-            Some(_) => Role::Guest,
+            Some(id) if self.sessions[&id].role == Role::Guest && self.is_operator(&id) => {
+                Role::Operator
+            }
+            Some(id) => self.sessions[&id].role,
         };
         let line = |s: String| Ok((Action::None, s));
         let (verb, rest) = match commands::parse(command, role)? {
@@ -312,7 +316,7 @@ impl Operators {
                 }
                 if matches!(verb, "op" | "deop")
                     && let Some(target) = self.sessions.get_mut(&id)
-                    && !target.agent
+                    && target.role == Role::Guest
                 {
                     target.role_notice = Some(if verb == "op" {
                         commands::GRANTED

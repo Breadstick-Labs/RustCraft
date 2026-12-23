@@ -97,11 +97,14 @@ impl Spec {
     }
 }
 
-fn lookup(name: &str, role: Role) -> Result<&'static Spec> {
-    let spec = COMMANDS
+fn definition(name: &str) -> Option<&'static Spec> {
+    COMMANDS
         .iter()
         .find(|c| c.names().any(|n| n.eq_ignore_ascii_case(name)))
-        .context("Unknown command. Use /help")?;
+}
+
+fn lookup(name: &str, role: Role) -> Result<&'static Spec> {
+    let spec = definition(name).context("Unknown command. Use /help")?;
     if !spec.available(role) {
         match spec.access {
             Access::Multiplayer => {
@@ -309,8 +312,13 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
 /// still goes to the authority, which checks current permissions on receipt.
 pub fn correction(text: &str, role: Role) -> Option<String> {
     let command = text.trim().strip_prefix('/')?;
-    let verb = split(command).0;
-    if lookup(verb, role).is_err() && lookup(verb, Role::Operator).is_ok() {
+    let (verb, rest) = split(command);
+    if let Some(spec) = definition(verb)
+        && (!spec.available(role)
+            || spec.name == "help"
+                && definition(rest.trim_start_matches('/'))
+                    .is_some_and(|query| !query.available(role)))
+    {
         return None;
     }
     let mut token = "";
