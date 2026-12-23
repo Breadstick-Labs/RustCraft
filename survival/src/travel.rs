@@ -13,7 +13,7 @@ impl Dimension {
     pub fn of(w: &World) -> Self {
         match w.generator() {
             g if g.is_nether() => Self::Nether,
-            Generator::End => Self::End,
+            g if g.is_end() => Self::End,
             _ => Self::Overworld,
         }
     }
@@ -28,7 +28,7 @@ impl Dimension {
         match self {
             Self::Overworld => home,
             Self::Nether => home.nether(),
-            Self::End => Generator::End,
+            Self::End => home.end(),
         }
     }
     pub fn file_prefix(self) -> &'static str {

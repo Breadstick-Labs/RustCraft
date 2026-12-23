@@ -1,0 +1,380 @@
+//! Authoritative site queries. A candidate is accepted or rejected as a
+//! whole, even if only its furthest wall touches the requested column.
+use super::{ChunkPos, Generator, Kind, Kind::*, catalog};
+use crate::climate::{Biome, SEA_LEVEL, field, hash};
+use crate::{millwater, realms, strongholds};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Site {
+    pub kind: Kind,
+    pub origin: [i32; 3],
+    pub(super) variant: u64,
+}
+
+impl Site {
+    fn new(kind: Kind, origin: [i32; 3], variant: u64) -> Self {
+        Self {
+            kind,
+            origin,
+            variant,
+        }
+    }
+    pub fn radius(self) -> i32 {
+        self.kind.profile().radius
+    }
+    // Blend surface foundations into the surrounding slope, staying
+    // within the three blocks reserved between adjacent builds.
+    pub(super) fn terrain_radius(self) -> i32 {
+        let blend = self.kind.generator() == Generator::Landmarks
+            && self.origin[1] >= SEA_LEVEL
+            && !matches!(
+                self.kind,
+                Wharf | Hall | SwampHut | Iceberg | Shipwreck | BuriedTreasure
+            );
+        self.radius() + if blend { 3 } else { 0 }
+    }
+    pub(super) fn accepted(self, seed: u64) -> bool {
+        let [x, y, z] = self.origin;
+        let p = self.kind.profile();
+        // A fixed priority and a coordinate tie-break make this decision
+        // independent of who asks first. A rejected site's reservation may
+        // leave a gap, but cannot start an unbounded chain of chunk reads.
+        let margin = if self.kind == PillagerOutpost {
+            160
+        } else {
+            p.radius + 3
+        };
+        let mut ok = true;
+        candidates(p.generator, seed, [x, z], margin, |other| {
+            let [ox, oy, oz] = other.origin;
+            if (other.kind, other.origin) >= (self.kind, self.origin) {
+                return;
+            }
+            let d = (x - ox).abs().max((z - oz).abs());
+            if self.kind == PillagerOutpost && other.kind.village() && d <= 160 {
+                ok = false;
+            }
+            let q = other.kind.profile();
+            if d <= p.radius + q.radius + 3
+                && y + p.top + 2 >= oy + q.bottom
+                && oy + q.top + 2 >= y + p.bottom
+            {
+                ok = false;
+            }
+        });
+        ok
+    }
+}
+
+/// Return every reserved footprint touching a column, including cross-border
+/// starts. Old save versions deliberately never enter the new planning pass.
+pub fn sites_in(g: Generator, seed: u64, pos: ChunkPos) -> Vec<Site> {
+    let mut result = Vec::new();
+    let (x, z) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
+    if x.abs().max(z.abs()) > i64::from(i32::MAX) - 1024 {
+        return result;
+    }
+    let (x, z) = (x as i32, z as i32);
+    candidates(g, seed, [x + 7, z + 7], 11, |s| {
+        let [a, _, b] = s.origin;
+        let r = s.terrain_radius();
+        if a + r >= x && a - r <= x + 15 && b + r >= z && b - r <= z + 15 && s.accepted(seed) {
+            result.push(s);
+        }
+    });
+    result
+}
+
+fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit: impl FnMut(Site)) {
+    let nearby = |kind: Kind, ax: i32, az: i32| {
+        x.abs_diff(ax).max(z.abs_diff(az)) <= (margin + kind.profile().radius) as u32
+    };
+    let mut fixed = |kind, ax, y, az| {
+        if nearby(kind, ax, az) {
+            visit(Site::new(kind, [ax, y, az], 0))
+        }
+    };
+    match g {
+        Generator::Landmarks => {
+            if x.abs().max(z.abs()) < 128 + margin {
+                let y = millwater::deck(seed);
+                fixed(Wharf, 26, y, -2);
+                fixed(Hall, 72, y, 0);
+            }
+            for [a, b] in strongholds(seed) {
+                fixed(Stronghold, a, 24, b);
+            }
+        }
+        Generator::EndIslands => {
+            fixed(EndPlatform, 100, 49, 0);
+            for [a, _, b, _] in realms::pillars(seed) {
+                fixed(EndSpike, a, 55, b);
+            }
+            for [a, y, b] in super::terrain::GATES {
+                fixed(EndGateway, a, y, b);
+            }
+        }
+        Generator::NetherLandmarks => {}
+        _ => return,
+    }
+    for &k in catalog() {
+        if k.generator() != g {
+            continue;
+        }
+        let Some((spacing, _, _)) = grid(k) else {
+            continue;
+        };
+        let reach = margin + k.profile().radius;
+        for j in (z - reach).div_euclid(spacing)..=(z + reach).div_euclid(spacing) {
+            for i in (x - reach).div_euclid(spacing)..=(x + reach).div_euclid(spacing) {
+                let (a, b, h) = anchor(seed, k, i, j);
+                if nearby(k, a, b)
+                    && let Some(s) = viable(seed, k, a, b, h)
+                {
+                    visit(s)
+                }
+            }
+        }
+    }
+}
+
+// The original underworld and gallery coordinates are part of existing
+// gameplay routes. The other rows express spacing in chunks in the catalog.
+fn grid(k: Kind) -> Option<(i32, i32, u64)> {
+    match k {
+        MonsterRoom => Some((96, 0, 41)),
+        Mineshaft => Some((224, 0, 56)),
+        NetherFortress => Some((240, 0, 890)),
+        _ => k
+            .profile()
+            .grid
+            .map(|(step, sep, salt)| (step * 16, sep * 16, salt)),
+    }
+}
+
+fn anchor(seed: u64, k: Kind, i: i32, j: i32) -> (i32, i32, u64) {
+    let (step, sep, salt) = grid(k).unwrap();
+    let h = hash(seed ^ salt, i.into(), 0, j.into());
+    let (x, z) = (
+        i64::from(i) * i64::from(step),
+        i64::from(j) * i64::from(step),
+    );
+    let (dx, dz) = match k {
+        NetherFortress => (80 + (h % 61) as i32, 80 + ((h >> 8) % 61) as i32),
+        MonsterRoom | Mineshaft => (
+            (h as u32 % step as u32) as i32,
+            ((h >> 32) % step as u64) as i32,
+        ),
+        _ => {
+            let range = ((step - sep) / 16) as u32;
+            let offset = |r: u32| {
+                let chunk = if matches!(k, WoodlandMansion | OceanMonument | EndCity) {
+                    ((r & 65535) % range + (r >> 16) % range) / 2
+                } else {
+                    r % range
+                };
+                chunk as i32 * 16 + if k == BuriedTreasure { 9 } else { 8 }
+            };
+            (offset(h as u32), offset((h >> 32) as u32))
+        }
+    };
+    ((x + i64::from(dx)) as i32, (z + i64::from(dz)) as i32, h)
+}
+
+fn viable(seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Option<Site> {
+    let (a, b) = (i64::from(x), i64::from(z));
+    let variant = hash(seed ^ 0x4c41_594f_5554, a, 1, b);
+    let make = |kind, y| Some(Site::new(kind, [x, y, z], variant));
+    match k {
+        MonsterRoom => return make(k, 9 + (h % 32) as i32),
+        Mineshaft => return make(k, 16 + (h % 24) as i32),
+        NetherFortress => return make(k, 62),
+        BastionRemnant | NetherFossil | NetherRuinedPortal => {
+            let floor = realms::nether_floor(seed, a, b);
+            if k == NetherFossil && (floor < 33 || field(seed ^ 154, a, b, 23) <= 372) {
+                return None;
+            }
+            return make(k, floor.max(34));
+        }
+        EndCity => {
+            return (a.abs().max(b.abs()) > 1060 && field(seed ^ 32003, a, b, 96) > 0)
+                .then_some(Site::new(k, [x, 64, z], variant));
+        }
+        _ => {}
+    }
+    // Protect both the authored route and the spawn clearing.
+    if a.abs().max(b.abs()) < 104 + i64::from(k.profile().radius) {
+        return None;
+    }
+    let sample = |dx: i32, dz: i32| {
+        Generator::Landmarks.base_surface(seed, a + i64::from(dx), b + i64::from(dz))
+    };
+    let s = sample(0, 0);
+    let y = s.height;
+    use Biome::*;
+    let ocean = matches!(s.biome, Ocean | WarmOcean);
+    let deep = field(seed ^ 0xdee9, a, b, 112) > 320;
+    match k {
+        AncientCity => return if deep && y > 48 { make(k, 9) } else { None },
+        TrialChambers => {
+            return if !deep && y > 45 {
+                make(k, 15 + (h % 11) as i32)
+            } else {
+                None
+            };
+        }
+        Fossil => {
+            return if matches!(s.biome, Swamp | MangroveSwamp | Desert) {
+                make(k, 12 + (h % 24) as i32)
+            } else {
+                None
+            };
+        }
+        Geode => return make(k, 12 + (h % 16) as i32),
+        Village => {
+            k = match s.biome {
+                Plains => Village,
+                Desert => DesertVillage,
+                Savanna => SavannaVillage,
+                Taiga => TaigaVillage,
+                IcePlains => SnowyVillage,
+                _ => return None,
+            };
+            if variant.is_multiple_of(50) {
+                k = AbandonedVillage;
+            }
+        }
+        PillagerOutpost
+            if matches!(
+                s.biome,
+                Plains | Savanna | Desert | IcePlains | Taiga | CherryGrove | HighPeaks
+            ) && (h >> 24).is_multiple_of(5) => {}
+        DesertPyramid | DesertWell if s.biome == Desert => {}
+        JunglePyramid if s.biome == Jungle => {}
+        SwampHut if s.biome == Swamp => return make(k, y.max(SEA_LEVEL)),
+        Igloo if matches!(s.biome, IcePlains | Taiga) => {}
+        WoodlandMansion if matches!(s.biome, DarkForest | PaleGarden) => {}
+        TrailRuins if matches!(s.biome, Taiga | BirchGrove | Jungle) => {}
+        AbandonedCamp
+            if matches!(
+                s.biome,
+                Taiga
+                    | BirchGrove
+                    | Jungle
+                    | Forest
+                    | DarkForest
+                    | CherryGrove
+                    | PaleGarden
+                    | DappledForest
+                    | Savanna
+            ) => {}
+        BuriedTreasure
+            if (SEA_LEVEL - 1..=SEA_LEVEL + 2).contains(&y)
+                && [(6, 0), (-6, 0), (0, 6), (0, -6)]
+                    .iter()
+                    .any(|&(dx, dz)| matches!(sample(dx, dz).biome, Ocean | WarmOcean)) =>
+        {
+            return make(k, y);
+        }
+        Iceberg
+            if s.biome == Ocean && field(seed ^ 0x1ce, a, b, 184) < -390 && y <= SEA_LEVEL - 6 =>
+        {
+            return make(k, SEA_LEVEL);
+        }
+        Shipwreck if ocean && y <= SEA_LEVEL - 4 => return make(k, SEA_LEVEL),
+        OceanMonument | WarmOceanRuins if ocean => {
+            let r = k.profile().radius;
+            if k == WarmOceanRuins && s.biome == Ocean {
+                k = ColdOceanRuins;
+            }
+            let depth = k.profile().top + 1;
+            if y > SEA_LEVEL - depth {
+                return None;
+            }
+            for dx in [-r, 0, r] {
+                for dz in [-r, 0, r] {
+                    let edge = sample(dx, dz);
+                    if !matches!(edge.biome, Ocean | WarmOcean)
+                        || edge.height > SEA_LEVEL - 3
+                        || (edge.height - y).abs() > 6
+                    {
+                        return None;
+                    }
+                }
+            }
+            return make(k, y);
+        }
+        RuinedPortal if !ocean => {
+            if variant & 2 != 0 {
+                return make(k, 18 + (h % 13) as i32);
+            }
+        }
+        _ => return None,
+    }
+    let p = k.profile();
+    if y < SEA_LEVEL || y + p.top >= 127 {
+        return None;
+    }
+    let r = p.radius;
+    for dx in [-r, 0, r] {
+        for dz in [-r, 0, r] {
+            let edge = sample(dx, dz);
+            if edge.height < SEA_LEVEL || (edge.height - y).abs() > 5 {
+                return None;
+            }
+        }
+    }
+    make(k, y)
+}
+
+/// One accepted start for each kind on the public Studio seed. Pin the
+/// coordinates so a planning regression cannot silently change a QA scene.
+/// The gameplay planner still supplies height, orientation and variant.
+pub(super) fn example(k: Kind) -> Site {
+    let [x, z] = match k {
+        Wharf => [26, -2],
+        Hall => [72, 0],
+        Stronghold => [0, 877],
+        AncientCity => [568, -136],
+        TrialChambers => [104, 200],
+        MonsterRoom => [0, 95],
+        Mineshaft => [-182, -24],
+        WoodlandMansion => [12232, -11016],
+        Village => [1224, 888],
+        DesertVillage => [2008, -1608],
+        SavannaVillage => [-488, 1320],
+        TaigaVillage => [-1576, -424],
+        SnowyVillage => [1384, -152],
+        AbandonedVillage => [12312, -10696],
+        PillagerOutpost => [-648, 152],
+        DesertPyramid => [72, 568],
+        JunglePyramid => [1672, 1240],
+        Igloo => [-328, -1016],
+        SwampHut => [-776, 1736],
+        TrailRuins => [1160, -856],
+        AbandonedCamp => [-440, 1352],
+        RuinedPortal => [376, 296],
+        OceanMonument => [712, -2360],
+        Shipwreck => [-456, 856],
+        WarmOceanRuins => [1000, 1624],
+        ColdOceanRuins => [-904, 1368],
+        BuriedTreasure => [-55, 345],
+        DesertWell => [808, -696],
+        Fossil => [-232, 8],
+        Geode => [-120, 184],
+        Iceberg => [1128, 648],
+        NetherFortress => [133, 123],
+        BastionRemnant => [-72, -200],
+        NetherRuinedPortal => [-424, -488],
+        NetherFossil => [-88, -56],
+        EndPlatform => [100, 0],
+        EndSpike => [41, 2],
+        EndGateway => [60, 0],
+        EndCity => [-936, -1192],
+        EndFountain => return Site::new(k, realms::EXIT, 0),
+    };
+    sites_in(k.generator(), super::view::SEED, ChunkPos::at(x, z))
+        .into_iter()
+        .find(|s| s.kind == k && s.origin[0] == x && s.origin[2] == z)
+        .expect("Studio fixture must be reachable through the world planner")
+}

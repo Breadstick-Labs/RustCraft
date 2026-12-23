@@ -136,9 +136,9 @@ impl Machines {
             for ix in (x - r).floor() as i32..=(x + r).floor() as i32 {
                 for iz in (z - r).floor() as i32..=(z + r).floor() as i32 {
                     let p = [ix, iy, iz];
-                    // Sensors are placed blocks. Read their saved states
-                    // without generating terrain for a distant parked cart.
-                    let Some(block) = w.edited_block(p) else {
+                    // A pressure plate can also be part of a landmark. Never
+                    // generate a column for a distant parked cart.
+                    let Some(block) = w.loaded_block(p).or_else(|| w.edited_block(p)) else {
                         continue;
                     };
                     let Some((inset, top)) = body.sensor(block) else {
@@ -159,7 +159,7 @@ impl Machines {
                             )
                         });
                     if y > surface - h && y < surface + top {
-                        self.hold_sensor(p, block, time, path.and_then(RailPath::rise));
+                        self.hold_sensor(w, p, block, time, path.and_then(RailPath::rise));
                     }
                 }
             }
@@ -178,14 +178,24 @@ impl Machines {
         let block = read(w, p);
         if body.sensor(block).is_some() {
             let rise = self.detector_path(w, p, block).and_then(RailPath::rise);
-            self.hold_sensor(p, block, time, rise);
+            self.hold_sensor(w, p, block, time, rise);
         }
     }
 
-    fn hold_sensor(&mut self, p: Cell, block: Block, time: u64, rise: Option<[i32; 2]>) {
+    fn hold_sensor(&mut self, w: &World, p: Cell, block: Block, time: u64, rise: Option<[i32; 2]>) {
         if matches!(block.launch_id(), 207 | 208) {
             self.weigh(p, block, time);
             return;
+        }
+        // Natural explosives have never passed through edit(). Register
+        // the supporting block lazily, before propagating the first edge.
+        if block == Block::StonePlate {
+            let support = offset(p, [0, -1, 0], 1);
+            if w.loaded_block(support) == Some(Block::Tnt) {
+                self.nodes
+                    .entry(support)
+                    .or_insert_with(|| Node::new(Block::Tnt));
+            }
         }
         let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
         let changed = !n.manual;

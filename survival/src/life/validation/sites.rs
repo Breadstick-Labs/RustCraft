@@ -60,6 +60,7 @@ fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
             // Fixed slots from these unedited seeds guard the original
             // pools, quantities and coordinate-dependent roll sequence.
             let baseline: &[(usize, u16, u8)] = match source {
+                ChestSource::Landmark(_) => unreachable!("legacy fixture"),
                 ChestSource::Dungeon => &[(8, 287, 2), (15, 331, 3), (21, 513, 1), (25, 329, 1)],
                 ChestSource::Mine => &[(1, 265, 5), (6, 66, 8), (15, 266, 2), (18, 265, 4)],
                 ChestSource::Stronghold => &[(2, 265, 1), (16, 260, 2), (20, 266, 1), (26, 297, 1)],
@@ -272,6 +273,7 @@ fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents
 
 #[test]
 fn structure_overlap_preserves_the_author_of_each_surviving_chest() {
+    // The pre-landmark generator permits overlaps. Preserve their loot on reload.
     // At one seam a gallery roof replaces the dungeon floor. Elsewhere
     // a gallery writes over the chest or two rooms share a wall.
     for (case, seed, p, source) in [
@@ -281,7 +283,7 @@ fn structure_overlap_preserves_the_author_of_each_surviving_chest() {
         ("north", 17884, [47, 22, 207], Some(ChestSource::Mine)),
         ("south", 17884, [47, 22, 208], Some(ChestSource::Dungeon)),
     ] {
-        let mut w = World::new(seed);
+        let mut w = World::with_generator(seed, Generator::Apiaries);
         let [x, y, z] = p;
         assert_eq!(w.chest_source(p), source);
         if case == "floor" {
@@ -331,7 +333,7 @@ fn ambiguous_legacy_rows_cannot_be_opened_from_an_endpoint() {
 #[test]
 fn removing_one_locked_generated_half_preserves_the_other_unopened() {
     for (first, other) in [(207, 208), (208, 207)] {
-        let mut w = World::new(17884);
+        let mut w = World::with_generator(17884, Generator::Apiaries);
         let mut life = Life::default();
         let p = [47, 22, first];
         let q = [47, 22, other];
@@ -359,7 +361,10 @@ fn nearby_generated_chests_spill_at_their_own_cells_only() {
     let first = [4555, 18, 4925];
     let other = [4555, 18, 4927];
     for replace in [false, true] {
-        let (mut w, mut life) = (World::new(seed), Life::default());
+        let (mut w, mut life) = (
+            World::with_generator(seed, Generator::Apiaries),
+            Life::default(),
+        );
         let first_loot = pristine(&mut w, first);
         let other_loot = pristine(&mut w, other);
         if replace {
@@ -385,5 +390,39 @@ fn nearby_generated_chests_spill_at_their_own_cells_only() {
                 .collect();
             assert_eq!(actual, contents.into_iter().flatten().collect::<Vec<_>>());
         }
+    }
+}
+
+#[test]
+fn new_landmark_loot_is_persistent_and_does_not_restock_on_replacement() {
+    use rustcraft_voxel::structures::{Kind, preview};
+    for kind in [
+        Kind::Village,
+        Kind::Shipwreck,
+        Kind::AncientCity,
+        Kind::BastionRemnant,
+        Kind::EndCity,
+    ] {
+        let view = preview(kind);
+        let mut w = World::with_generator(view.seed, kind.generator());
+        let mut life = Life::default();
+        let [a, b, c] = view.origin;
+        let ([x, y, z], _) = view
+            .blocks
+            .into_iter()
+            .find(|(_, m)| *m == Block::Chest)
+            .unwrap();
+        let pos = [a + x, b + y, c + z];
+        assert!(life.open_storage(&mut w, pos), "{kind:?} {pos:?}");
+        let items = pristine(&mut w, pos);
+        assert!(items.iter().any(Option::is_some));
+        restart(&mut w, &mut life);
+        assert_eq!(life.chest(pos), Some(&items));
+        assert!(life.change(&mut w, pos, Block::Air));
+        assert!(life.change(&mut w, pos, Block::Chest));
+        restart(&mut w, &mut life);
+        assert_eq!(w.chest_source(pos), None);
+        assert!(life.open_storage(&mut w, pos));
+        assert_eq!(life.chest(pos), Some(&[None; 27]));
     }
 }

@@ -30,22 +30,40 @@ pub enum Generator {
     ReefsWilderness = 25,
     Apiaries = 26,
     ApiariesWilderness = 27,
+    Landmarks = 28,
+    NetherLandmarks = 29,
+    EndIslands = 30,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::Apiaries;
+    pub const CURRENT: Self = Self::Landmarks;
     pub const WILDERNESS: Self = Self::ApiariesWilderness;
     pub const fn is_nether(self) -> bool {
-        matches!(self, Self::Nether | Self::NetherGroves | Self::NetherQuarry)
+        matches!(
+            self,
+            Self::Nether | Self::NetherGroves | Self::NetherQuarry | Self::NetherLandmarks
+        )
     }
     pub const fn is_overworld(self) -> bool {
-        !self.is_nether() && !matches!(self, Self::End)
+        !self.is_nether() && !self.is_end()
+    }
+    pub const fn is_end(self) -> bool {
+        matches!(self, Self::End | Self::EndIslands)
+    }
+    pub const fn end(self) -> Self {
+        if matches!(self, Self::Landmarks) {
+            Self::EndIslands
+        } else {
+            Self::End
+        }
     }
     /// New realms follow the saved home terrain, even on a first visit
     /// made many versions after the overworld was created.
     pub const fn nether(self) -> Self {
-        if self.has_quarry() {
+        if matches!(self, Self::Landmarks) {
+            Self::NetherLandmarks
+        } else if self.has_quarry() {
             Self::NetherQuarry
         } else if self.has_woodlands() {
             Self::NetherGroves
@@ -54,7 +72,10 @@ impl Generator {
         }
     }
     pub const fn has_apiaries(self) -> bool {
-        matches!(self, Self::Apiaries | Self::ApiariesWilderness)
+        matches!(
+            self,
+            Self::Apiaries | Self::ApiariesWilderness | Self::Landmarks
+        )
     }
     pub const fn has_reefs(self) -> bool {
         self.has_apiaries() || matches!(self, Self::Reefs | Self::ReefsWilderness)
@@ -79,6 +100,7 @@ impl Generator {
                 | Self::Reefs
                 | Self::ReefsWilderness
                 | Self::Apiaries
+                | Self::Landmarks
                 | Self::ApiariesWilderness
         )
     }
@@ -94,8 +116,10 @@ impl Generator {
                 | Self::Reefs
                 | Self::ReefsWilderness
                 | Self::Apiaries
+                | Self::Landmarks
                 | Self::ApiariesWilderness
                 | Self::NetherQuarry
+                | Self::NetherLandmarks
         )
     }
     pub const fn has_mason_houses(self) -> bool {
@@ -108,6 +132,7 @@ impl Generator {
                 | Self::LushCaves
                 | Self::Reefs
                 | Self::Apiaries
+                | Self::Landmarks
         )
     }
     pub const fn has_emeralds(self) -> bool {
@@ -127,6 +152,7 @@ impl Generator {
                 | Self::Reefs
                 | Self::ReefsWilderness
                 | Self::Apiaries
+                | Self::Landmarks
                 | Self::ApiariesWilderness
         )
     }
@@ -144,6 +170,7 @@ impl Generator {
                 | Self::LushCaves
                 | Self::Reefs
                 | Self::Apiaries
+                | Self::Landmarks
         )
     }
     pub(crate) const fn uplands(self) -> bool {
@@ -205,11 +232,23 @@ impl Generator {
             25 => Some(Self::ReefsWilderness),
             26 => Some(Self::Apiaries),
             27 => Some(Self::ApiariesWilderness),
+            28 => Some(Self::Landmarks),
+            29 => Some(Self::NetherLandmarks),
+            30 => Some(Self::EndIslands),
             _ => None,
         }
     }
     pub fn column(self, seed: u64, pos: ChunkPos) -> Column {
         match self {
+            Self::Landmarks | Self::NetherLandmarks | Self::EndIslands => {
+                let mut col = match self {
+                    Self::Landmarks => riverbanks(seed, pos, self),
+                    Self::NetherLandmarks => Self::NetherQuarry.column(seed, pos),
+                    _ => crate::realms::end_column(seed, pos),
+                };
+                crate::structures::place(self, seed, pos, &mut col);
+                col
+            }
             Self::Preview => Column::preview(seed, pos),
             Self::Launch => launch_column(seed, pos),
             Self::Millwater => crate::millwater::column(seed, pos, self),
@@ -245,11 +284,11 @@ impl Generator {
     }
     pub fn spawn(self, seed: u64) -> [i32; 3] {
         match self {
-            Self::Nether | Self::NetherGroves | Self::NetherQuarry => {
+            Self::Nether | Self::NetherGroves | Self::NetherQuarry | Self::NetherLandmarks => {
                 let h = climate::hash(seed ^ 890, 0, 0, 0);
                 [80 + (h % 61) as i32, 63, 80 + ((h >> 8) % 61) as i32]
             }
-            Self::End => crate::realms::END_ARRIVAL,
+            Self::End | Self::EndIslands => crate::realms::END_ARRIVAL,
             Self::Preview => generation::preview_spawn(seed),
             Self::Launch
             | Self::LaunchWilderness
@@ -272,7 +311,8 @@ impl Generator {
             | Self::Reefs
             | Self::ReefsWilderness
             | Self::Apiaries
-            | Self::ApiariesWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
+            | Self::ApiariesWilderness
+            | Self::Landmarks => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }
 }

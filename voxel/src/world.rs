@@ -126,10 +126,14 @@ impl World {
     /// cell was also a chest. A write to another cell never changes its source.
     pub fn chest_source(&mut self, p: [i32; 3]) -> Option<crate::ChestSource> {
         let [x, y, z] = p;
-        if !self.generator.structures()
-            || !(0..HEIGHT as i32).contains(&y)
-            || self.edited_block(p).is_some()
-        {
+        // structures() controls overworld navigation. New destination
+        // generators also own natural chests without enabling stronghold eyes.
+        let loot = self.generator.structures()
+            || matches!(
+                self.generator,
+                crate::Generator::NetherLandmarks | crate::Generator::EndIslands
+            );
+        if !loot || !(0..HEIGHT as i32).contains(&y) || self.edited_block(p).is_some() {
             return None;
         }
         self.column(ChunkPos::at(x, z))

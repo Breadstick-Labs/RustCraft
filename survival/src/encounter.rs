@@ -5,7 +5,7 @@ use crate::{
     eyes::{FlyingEye, InsertResult, PortalEyes},
     life::{Aim, Body, Cell, Collected, Command, Creature, Explorer, Life, Point},
 };
-use rustcraft_voxel::{Block, Generator, World};
+use rustcraft_voxel::{Block, World};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,7 +111,7 @@ impl Life {
         } else if w.generator().structures() {
             self.encounter.portal = Some(PortalEyes::for_world(w));
         }
-        if w.generator() == Generator::End {
+        if w.generator().is_end() {
             if self.rules.allows_monsters()
                 && self.time.is_multiple_of(100)
                 && self.entities.len() < 128
@@ -352,6 +352,7 @@ impl Life {
 mod tests {
     use super::*;
     use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
+    use rustcraft_voxel::Generator;
     use rustcraft_voxel::{portals, strongholds};
 
     #[test]

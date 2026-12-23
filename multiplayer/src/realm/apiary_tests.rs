@@ -26,7 +26,7 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
     assert_eq!(postcard::to_allocvec(&Creature::GlowSquid)?, [26]);
     assert_eq!(postcard::to_allocvec(&Creature::Bee)?, [27]);
     for (structures, expected) in [
-        (true, Generator::Apiaries),
+        (true, Generator::Landmarks),
         (false, Generator::ApiariesWilderness),
     ] {
         let root = tempfile::tempdir()?;
@@ -35,6 +35,9 @@ fn apiary_fresh_terrain_negotiates_without_changing_the_historical_prefix() -> R
         let id = [82; 32];
         let (arrival, _) = r.join(id, "Keeper".into(), 2)?;
         assert_eq!(arrival.generator, expected);
+        r.check_terrain(crate::LANDMARK_PROTOCOL)?;
+        assert_eq!(r.check_terrain(crate::CHEST_PROTOCOL).is_err(), structures);
+        assert_eq!(r.check_terrain(APIARY_PROTOCOL).is_err(), structures);
         assert!(
             r.check_legacy(&id, ItemSet::Copper)
                 .unwrap_err()

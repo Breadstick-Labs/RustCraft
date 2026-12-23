@@ -86,7 +86,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::ReefsWilderness as u16, 25);
     assert_eq!(Generator::Apiaries as u16, 26);
     assert_eq!(Generator::ApiariesWilderness as u16, 27);
-    assert_eq!(Generator::CURRENT, Generator::Apiaries);
+    assert_eq!(Generator::CURRENT, Generator::Landmarks);
     assert_eq!(Generator::WILDERNESS, Generator::ApiariesWilderness);
     for g in [
         Generator::Quarry,
@@ -103,7 +103,10 @@ fn new_worlds_have_reproducible_woodland_versions() {
         assert!(g.has_woodlands() && g.has_quarry());
         assert_eq!(
             g.has_apiaries(),
-            matches!(g, Generator::Apiaries | Generator::ApiariesWilderness)
+            matches!(
+                g,
+                Generator::Apiaries | Generator::ApiariesWilderness | Generator::Landmarks
+            )
         );
         assert_eq!(
             g.has_reefs(),
@@ -113,6 +116,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::ReefsWilderness
                     | Generator::Apiaries
                     | Generator::ApiariesWilderness
+                    | Generator::Landmarks
             )
         );
         assert_eq!(
@@ -125,6 +129,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::ReefsWilderness
                     | Generator::Apiaries
                     | Generator::ApiariesWilderness
+                    | Generator::Landmarks
             )
         );
         assert_eq!(
@@ -139,6 +144,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::ReefsWilderness
                     | Generator::Apiaries
                     | Generator::ApiariesWilderness
+                    | Generator::Landmarks
             )
         );
         assert_eq!(Generator::from_version(g as u16), Some(g));

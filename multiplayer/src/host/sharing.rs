@@ -226,6 +226,7 @@ impl Sharing {
                             generation == self.generation.load(Ordering::Acquire),
                             "Invitation expired"
                         );
+                        sim.check_terrain(hello.protocol)?;
                         self.admissions.authorize(addr, &hello)?;
                         let key = hello.key;
                         ensure!(!banned.contains(&key), "You are banned from this world");

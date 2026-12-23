@@ -609,15 +609,15 @@ mod tests {
 
     #[test]
     fn the_village_saw_is_an_exclusive_mason_post_that_restocks_after_reload() {
-        let mut w = World::new(15);
-        let site = [130, 72, 92];
-        let visitor = [131.5, 72., 90.5];
-        assert_eq!(w.get(130, 72, 92), Block::Stonecutter);
+        let mut w = World::new(3905553);
+        let site = [1235, 71, 877];
+        let visitor = [1234.5, 71., 879.5];
+        assert_eq!(w.get(1235, 71, 877), Block::Stonecutter);
         let mut l = Life::default();
         l.rules.spawn_animals = false;
         l.rules.spawn_monsters = false;
         l.set_world_time(2500);
-        for feet in [[131.5, 72., 92.5], [130.5, 72., 91.5]] {
+        for feet in [[1234.5, 71., 877.5], [1235.5, 71., 878.5]] {
             l.entity(feet, Body::Creature(Creature::Villager), 20);
         }
         l.tick(&mut w, &[visitor]);
@@ -647,7 +647,7 @@ mod tests {
         }
         l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
         assert!(l.entities[0].sold_out());
-        w.set(130, 72, 92, Block::Air);
+        w.set(1235, 71, 877, Block::Air);
         l.set_world_time(5600);
         for _ in 0..21 {
             l.tick(&mut w, &[visitor]);
@@ -666,9 +666,9 @@ mod tests {
         while (l.time + 1) % 20 != id % 20 {
             l.tick(&mut w, &[visitor]);
         }
-        l.entities[0].at = [131.5, 72., 92.5];
-        l.entities[1].at = [140.5, 72., 92.5];
-        w.set(130, 72, 92, Block::StonecutterWest);
+        l.entities[0].at = [1234.5, 71., 877.5];
+        l.entities[1].at = [1225.5, 71., 877.5];
+        w.set(1235, 71, 877, Block::StonecutterWest);
         for _ in 0..21 {
             l.tick(&mut w, &[visitor]);
         }

@@ -270,7 +270,10 @@ fn two_generated_halves_share_one_loot_view_across_restarts() -> Result<()> {
     // A mine and a dungeon meet on a column boundary. Approach from +X
     // so each peer targets a different lid using the server's block picker.
     let dir = tempfile::tempdir()?;
-    let mut game = Realm::open(dir.path(), "17884", None)?;
+    // Only older saves allow the two structures to overlap.
+    let map = dir.path().join("overlap.rcworld");
+    World::with_generator(17884, rustcraft_voxel::Generator::Apiaries).save(&map)?;
+    let mut game = Realm::open(dir.path(), "17884", Some(&map))?;
     let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
     layer.life.rules.spawn_animals = false;
     layer.life.rules.spawn_monsters = false;

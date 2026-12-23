@@ -38,10 +38,7 @@ impl Simulation {
         home: rustcraft_voxel::Generator,
         mode: rustcraft_survival::progress::Mode,
     ) -> Result<Self> {
-        ensure!(
-            !home.is_nether() && home != rustcraft_voxel::Generator::End,
-            "Expected an overworld generator"
-        );
+        ensure!(home.is_overworld(), "Expected an overworld generator");
         let layers = [Dimension::Overworld, Dimension::Nether, Dimension::End]
             .into_iter()
             .map(|dim| {

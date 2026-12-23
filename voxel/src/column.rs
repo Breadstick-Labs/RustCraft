@@ -77,7 +77,8 @@ fn ticks(block: Block) -> u16 {
 }
 
 impl Column {
-    pub(crate) fn empty() -> Self {
+    /// Construct an empty column for terrain generation or isolated Studio scenes.
+    pub fn empty() -> Self {
         Self {
             sections: std::array::from_fn(|_| Section::Uniform(Block::Air)),
             plants: [0; HEIGHT / WIDTH],
@@ -185,6 +186,19 @@ impl Column {
                     pos.z * WIDTH as i32 + (index / WIDTH % WIDTH) as i32,
                 ]
             })
+    }
+
+    // Final landmark pass can clear a tree after the forest has tagged it.
+    // Preserve the old generator and the separate runtime edit semantics.
+    pub(crate) fn prune_generated_nests(&mut self) {
+        if let Some(mut nests) = self.nests.take() {
+            Arc::make_mut(&mut nests).wild.retain(|&index| {
+                let i = usize::from(index);
+                self.get(i % WIDTH, i / (WIDTH * WIDTH), i / WIDTH % WIDTH)
+                    .bee_home()
+            });
+            self.nests = Some(nests);
+        }
     }
 
     pub(crate) fn place_chest(&mut self, x: usize, y: usize, z: usize, source: ChestSource) {

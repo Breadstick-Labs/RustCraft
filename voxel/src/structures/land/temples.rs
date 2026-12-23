@@ -63,6 +63,7 @@ pub(super) fn desert(b: &mut Brush) {
     b.fill([-3, -9, -1], [3, -8, 5], Sandstone);
     b.fill([-2, -8, 0], [2, -7, 4], Air);
     b.fill([-1, -8, 1], [1, -8, 3], Tnt);
+    b.set(0, -7, 2, StonePlate);
     b.set(0, -8, 0, ChiseledSandstone);
     for x in [-4, 4] {
         for z in [-2, 6] {

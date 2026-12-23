@@ -2,8 +2,8 @@
 use crate::{
     APIARY_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame,
     GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL,
-    JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL,
-    Welcome, web_proof,
+    JOINERY_PROTOCOL, LANDMARK_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL,
+    TIMBER_PROTOCOL, Welcome, web_proof,
 };
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
@@ -39,7 +39,7 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     name: &str,
     code: &str,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
-    authenticate_version(socket, key, name, code, APIARY_PROTOCOL).await
+    authenticate_version(socket, key, name, code, LANDMARK_PROTOCOL).await
 }
 
 pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -81,7 +81,7 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web: &mut WebSocketStream<S>,
     req: Request,
 ) -> Result<Frame> {
-    exchange_version(web, req, APIARY_PROTOCOL).await
+    exchange_version(web, req, LANDMARK_PROTOCOL).await
 }
 
 pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -93,7 +93,10 @@ pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
         .await?;
     let msg = web.next().await.context("missing frame")??;
     let data = msg.into_data();
-    let (frame, rest) = if matches!(
+    let (frame, rest) = if protocol == LANDMARK_PROTOCOL {
+        let (scene, rest) = postcard::take_from_bytes(&data)?;
+        (Frame::with_chests(scene), rest)
+    } else if matches!(
         protocol,
         GLOW_SQUID_PROTOCOL | CORAL_PROTOCOL | COPPER_PROTOCOL | APIARY_PROTOCOL
     ) {

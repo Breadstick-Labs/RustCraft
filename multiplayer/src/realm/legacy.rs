@@ -220,6 +220,18 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl<S> Simulation<S> {
+    pub(crate) fn check_terrain(&self, protocol: u32) -> Result<()> {
+        ensure!(
+            matches!(
+                protocol,
+                crate::wire::LANDMARK_PROTOCOL | crate::wire::AGENT_PROTOCOL
+            ) || self.layers[&Dimension::Overworld].world.generator()
+                != rustcraft_voxel::Generator::Landmarks,
+            "Update RustCraft to join. This world requires landmark terrain support."
+        );
+        Ok(())
+    }
+
     pub(crate) fn check_legacy(&self, id: &Id, items: ItemSet) -> Result<()> {
         ensure!(
             items != ItemSet::Original

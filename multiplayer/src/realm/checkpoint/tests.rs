@@ -180,3 +180,16 @@ fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn a_destination_snapshot_cannot_be_imported_as_the_home_world() -> Result<()> {
+    use rustcraft_voxel::{Generator, World};
+    for g in [Generator::NetherLandmarks, Generator::EndIslands] {
+        let root = tempfile::tempdir()?;
+        let map = root.path().join("destination.rcworld");
+        World::with_generator(42, g).save(&map)?;
+        let err = Realm::open(root.path(), "42", Some(&map)).err().unwrap();
+        assert!(err.to_string().contains("overworld generator"));
+    }
+    Ok(())
+}

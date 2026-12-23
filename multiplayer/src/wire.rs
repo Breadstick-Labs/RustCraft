@@ -94,12 +94,17 @@ pub const CHEST_PROTOCOL: u32 = APIARY_PROTOCOL | (1 << 8);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = CHEST_PROTOCOL | (1 << 7);
 
+/// Same scene as chest clients. Acknowledges generator IDs 28 through 30.
+pub const LANDMARK_PROTOCOL: u32 = CHEST_PROTOCOL | (1 << 6);
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const LANDMARK_COMPACT_PROTOCOL: u32 = COMPACT_PROTOCOL | (1 << 6);
+
 pub(crate) fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
     use rustcraft_survival::ItemSet;
     match protocol {
         #[cfg(not(target_arch = "wasm32"))]
         AGENT_PROTOCOL => ItemSet::Current,
-        CHEST_PROTOCOL | APIARY_PROTOCOL => ItemSet::Current,
+        LANDMARK_PROTOCOL | CHEST_PROTOCOL | APIARY_PROTOCOL => ItemSet::Current,
         COPPER_PROTOCOL => ItemSet::Copper,
         CORAL_PROTOCOL => ItemSet::Coral,
         GLOW_SQUID_PROTOCOL => ItemSet::GlowSquid,
@@ -135,6 +140,7 @@ pub fn supports_inscriptions(protocol: u32) -> bool {
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
             | CHEST_PROTOCOL
+            | LANDMARK_PROTOCOL
     )
 }
 
@@ -151,6 +157,7 @@ pub fn supports_stands(protocol: u32) -> bool {
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
             | CHEST_PROTOCOL
+            | LANDMARK_PROTOCOL
     )
 }
 
@@ -183,6 +190,7 @@ pub fn supports_horses(protocol: u32) -> bool {
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
             | CHEST_PROTOCOL
+            | LANDMARK_PROTOCOL
     )
 }
 
@@ -209,13 +217,17 @@ pub fn supports_emeralds(protocol: u32) -> bool {
             | COPPER_PROTOCOL
             | APIARY_PROTOCOL
             | CHEST_PROTOCOL
+            | LANDMARK_PROTOCOL
     )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
         #[cfg(not(target_arch = "wasm32"))]
+        LANDMARK_COMPACT_PROTOCOL => Some(COMPACT_PROTOCOL),
+        #[cfg(not(target_arch = "wasm32"))]
         COMPACT_PROTOCOL => Some(CHEST_PROTOCOL),
+        LANDMARK_PROTOCOL => Some(CHEST_PROTOCOL),
         CHEST_PROTOCOL => Some(APIARY_PROTOCOL),
         APIARY_PROTOCOL => Some(COPPER_PROTOCOL),
         COPPER_PROTOCOL => Some(CORAL_PROTOCOL),

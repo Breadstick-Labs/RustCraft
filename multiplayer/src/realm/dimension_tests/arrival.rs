@@ -47,8 +47,8 @@ fn delayed_arrival_repairs_the_pad_for_both_peers_after_a_restart() -> Result<()
     let (info, mut left) = realm.join(a, "Builder".into(), 2)?;
     let (_, mut right) = realm.join(b, "Visitor".into(), 2)?;
     let mut worlds = [
-        World::with_generator(info.seed, Generator::End),
-        World::with_generator(info.seed, Generator::End),
+        World::with_generator(info.seed, Generator::CURRENT.end()),
+        World::with_generator(info.seed, Generator::CURRENT.end()),
     ];
     let apply = |world: &mut World, patch: crate::wire::Patch| {
         let edits = patch
@@ -78,7 +78,7 @@ fn delayed_arrival_repairs_the_pad_for_both_peers_after_a_restart() -> Result<()
     realm.step();
     for (i, (id, cursor)) in [(a, &mut left), (b, &mut right)].into_iter().enumerate() {
         let frame = realm.frame(&id, cursor)?;
-        assert_eq!(frame.generator, Generator::End);
+        assert_eq!(frame.generator, Generator::CURRENT.end());
         assert_eq!(frame.peers.len(), 1);
         for patch in frame.patches {
             apply(&mut worlds[i], patch);

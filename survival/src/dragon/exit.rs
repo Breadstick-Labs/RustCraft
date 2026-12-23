@@ -4,14 +4,7 @@ use rustcraft_voxel::{Block, HEIGHT, World, realms::EXIT};
 
 type Cell = [i32; 3];
 
-fn disk([x, _, z]: Cell) -> impl Iterator<Item = (i32, i32, i32)> {
-    (-3..=3).flat_map(move |i| {
-        (-3..=3).filter_map(move |j| {
-            let d = i * i + j * j;
-            (d <= 12).then_some((x + i, z + j, d))
-        })
-    })
-}
+use rustcraft_voxel::realms::fountain_disk as disk;
 
 fn fits(world: &mut World, center: Cell) -> bool {
     let y = center[1];
@@ -62,29 +55,12 @@ pub(super) fn build(
         })
     })?;
     let [x, y, z] = center;
-    let mut set = |x, y, z, block| {
+    let set = |x, y, z, block| {
         if world.set(x, y, z, block) {
             changed.push([x, y, z]);
         }
     };
-    for (i, j, d) in disk(center) {
-        set(i, y - 1, j, Block::Bedrock);
-        let field = (1..7).contains(&d);
-        set(
-            i,
-            y,
-            j,
-            if field {
-                Block::EndPortal
-            } else {
-                Block::Bedrock
-            },
-        );
-    }
-    for h in 1..4 {
-        set(x, y + h, z, Block::Bedrock);
-    }
-    set(x, y + 4, z, Block::DragonEgg);
+    rustcraft_voxel::realms::fountain(center, set);
     Some([x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5])
 }
 

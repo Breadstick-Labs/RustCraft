@@ -1008,9 +1008,7 @@ impl Life {
         self.defeated_patterns
             .retain(|_, (until, _)| *until > self.time);
         let targets;
-        let vulnerable = if w.generator() == rustcraft_voxel::Generator::End
-            && observers.iter().any(|o| !o.vulnerable)
-        {
+        let vulnerable = if w.generator().is_end() && observers.iter().any(|o| !o.vulnerable) {
             targets = observers
                 .iter()
                 .filter(|o| o.vulnerable)
@@ -1599,6 +1597,14 @@ impl Life {
             && let Some(Ride::Horse(id)) = a.mount
         {
             result.teleport = self.follow_horse(id, a.owner);
+        }
+        if result.teleport.is_none()
+            && a.mount.is_none()
+            && a.vitals.health > 0
+            && let Some(exit) = rustcraft_voxel::structures::gateway_destination(w, aim.feet)
+        {
+            a.reset_fall();
+            result.teleport = Some(exit);
         }
         result
     }

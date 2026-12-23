@@ -1,0 +1,204 @@
+use super::*;
+use crate::World;
+
+#[test]
+fn studio_matches_real_starts_in_every_touched_chunk() {
+    let mut total = 0;
+    for &k in catalog() {
+        let view = preview(k);
+        let [a, b, c] = view.origin;
+        assert!(!view.blocks.is_empty(), "{k:?}");
+        for (point, width, depth) in [(view.interior, 7, 3), (view.focus, 3, 2)] {
+            assert!(
+                view.blocks
+                    .iter()
+                    .any(|([x, y, z], _)| (x - point[0]).abs() <= width
+                        && (-depth..=0).contains(&(y - point[1]))
+                        && (-1..=width).contains(&(z - point[2]))),
+                "{k:?} empty cut at {point:?}"
+            );
+        }
+        if k == Kind::EndFountain {
+            assert!(view.blocks.contains(&([0, 4, 0], Block::DragonEgg)));
+            assert!(view.blocks.iter().any(|(_, b)| *b == Block::EndPortal));
+            continue;
+        }
+        let s = plan::example(k);
+        let mut world = World::with_generator(view.seed, k.generator());
+        let mut chests = 0;
+        let mut chunks = std::collections::HashSet::new();
+        // Ask for columns in the opposite order from the Studio pass.
+        for &([x, y, z], mat) in view.blocks.iter().rev() {
+            let cell = [x + a, y + b, z + c];
+            let [u, v, w] = cell;
+            let pos = ChunkPos::at(u, w);
+            if chunks.insert(pos) {
+                assert!(
+                    sites_in(k.generator(), view.seed, pos).contains(&s),
+                    "{k:?} missing start at {pos:?}"
+                );
+            }
+            assert_eq!(world.get(u, v, w), mat, "{k:?} at {cell:?}");
+            if mat == Block::Chest {
+                chests += 1;
+                let expected = match k {
+                    Kind::Mineshaft => ChestSource::Mine,
+                    Kind::Stronghold => ChestSource::Stronghold,
+                    Kind::MonsterRoom => ChestSource::Dungeon,
+                    _ => ChestSource::Landmark(k),
+                };
+                assert_eq!(
+                    world.chest_source(cell),
+                    Some(expected),
+                    "{k:?} at {cell:?}"
+                );
+            }
+        }
+        total += view.blocks.len();
+        println!(
+            "{k:?} {:?} {} columns {} blocks {chests} chests",
+            view.origin,
+            chunks.len(),
+            view.blocks.len()
+        );
+    }
+    println!("{total} preview cells verified");
+}
+
+#[test]
+fn mines_cannot_erase_dungeon_cages_on_new_saves() {
+    for (seed, x, y, z) in [
+        (9686313552516895981u64, 2037, 31, -2054),
+        (11429614278822022938, 1966, 24, 2021),
+    ] {
+        let mut old = World::with_generator(seed, Generator::Apiaries);
+        assert_eq!(old.get(x, y, z), Block::Air);
+        let mut world = World::new(seed);
+        assert_eq!(world.get(x, y, z), Block::Spawner);
+        assert_eq!(
+            world.chest_source([x + 3, y, z]),
+            Some(ChestSource::Dungeon)
+        );
+    }
+}
+
+#[test]
+fn versions_preserve_destinations_and_wilderness() {
+    for g in [
+        Generator::Landmarks,
+        Generator::NetherLandmarks,
+        Generator::EndIslands,
+    ] {
+        assert_eq!(Some(g), Generator::from_version(g as u16));
+    }
+    for g in [Generator::Apiaries, Generator::WILDERNESS] {
+        assert_eq!(g.end(), Generator::End);
+        assert_eq!(g.nether(), Generator::NetherQuarry);
+        assert!(sites_in(g, 42, ChunkPos::at(26, -2)).is_empty());
+    }
+    assert_eq!(Generator::CURRENT.end(), Generator::EndIslands);
+    assert_eq!(Generator::CURRENT.nether(), Generator::NetherLandmarks);
+    for x in [i32::MIN, i32::MAX] {
+        assert!(sites_in(Generator::CURRENT, 42, ChunkPos::at(x, 0)).is_empty());
+    }
+}
+
+#[test]
+fn gateway_arrivals_are_safe_and_never_bounce() {
+    let mut w = World::with_generator(123, Generator::EndIslands);
+    for i in 0..2 {
+        let [x, y, z] = terrain::GATES[i];
+        let p = [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5];
+        let q = gateway_destination(&mut w, p).unwrap();
+        assert_eq!(gateway_destination(&mut w, q), None);
+        let [a, b, c] = q.map(|u| u.floor() as i32);
+        assert_eq!(a, terrain::GATES[1 - i][0] + 1);
+        w.set(a, b + 1, c, Block::Stone);
+        assert_eq!(gateway_destination(&mut w, p), None);
+        w.set(a, b + 1, c, Block::Air);
+    }
+}
+
+#[test]
+fn natural_pyramid_plate_arms_live_explosives() {
+    use crate::machines::{Machines, PressureBody};
+    let view = preview(Kind::DesertPyramid);
+    let &(relative, _) = view
+        .blocks
+        .iter()
+        .find(|(_, b)| *b == Block::StonePlate)
+        .unwrap();
+    let [x, y, z] = std::array::from_fn(|i| relative[i] + view.origin[i]);
+    let mut w = World::new(view.seed);
+    let mut m = Machines::default();
+    assert_eq!(w.get(x, y - 1, z), Block::Tnt);
+    m.press(
+        &w,
+        [x as f32 + 0.5, y as f32, z as f32 + 0.5],
+        PressureBody::Player,
+        1,
+    );
+    for tick in 1..=5 {
+        m.tick(&mut w, tick);
+    }
+    assert_eq!(w.get(x, y - 1, z), Block::Air);
+}
+
+#[test]
+fn village_doors_turn_and_open_as_pairs() {
+    for &kind in catalog().iter().filter(|k| k.village()) {
+        let view = preview(kind);
+        let mut w = World::new(view.seed);
+        let mut machines = crate::machines::Machines::default();
+        let mut doors = 0;
+        for &(offset, block) in &view.blocks {
+            if block.launch_id() != 64 || block.is_upper_door() {
+                continue;
+            }
+            let [x, y, z] = std::array::from_fn(|i| view.origin[i] + offset[i]);
+            assert_eq!(w.get(x, y + 1, z), block.door_state(true, false));
+            assert!(machines.interact(&mut w, [x, y + 1, z], 1));
+            assert_eq!(w.get(x, y, z), block.door_state(false, true));
+            assert_eq!(w.get(x, y + 1, z), block.door_state(true, true));
+            doors += 1;
+        }
+        if kind == Kind::AbandonedVillage {
+            assert_eq!(doors, 0);
+            assert!(view.blocks.iter().all(|(_, b)| *b != Block::Gravel));
+        } else {
+            assert!((4..=6).contains(&doors), "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn landmarks_keep_their_own_water_and_supports() {
+    for kind in [Kind::DesertWell, Kind::Village, Kind::AncientCity] {
+        assert!(preview(kind).blocks.iter().any(|b| b.1 == Block::Water));
+    }
+    let berg = preview(Kind::Iceberg);
+    assert!(!berg.blocks.iter().any(|b| b.0 == [0, 4, 0]));
+    assert!(
+        berg.blocks
+            .iter()
+            .any(|b| b.0[0] == 0 && b.0[2] == 0 && b.0[1] >= 5)
+    );
+    let bones = preview(Kind::NetherFossil);
+    let [x, y, z] = bones.origin;
+    let mut w = World::with_generator(bones.seed, Kind::NetherFossil.generator());
+    assert_eq!(w.get(x + 7, y, z + 7), Block::SoulSand);
+    for turn in 0..4 {
+        let site = Site {
+            kind: Kind::Fossil,
+            origin: [8, 18, 8],
+            variant: turn,
+        };
+        let mut column = Column::empty();
+        brush::draw(1, site, ChunkPos::at(8, 8), &mut column);
+        if turn % 2 == 0 {
+            assert_eq!(column.get(9, 20, 8), Block::CalcitePillarX);
+        } else {
+            assert_eq!(column.get(8, 20, 9), Block::CalcitePillarZ);
+        }
+    }
+}

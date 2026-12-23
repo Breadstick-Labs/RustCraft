@@ -533,7 +533,7 @@ impl Player {
             self.velocity = 0.;
         }
         self.feet = p.to_array();
-        if world.generator() == crate::Generator::End {
+        if world.generator().is_end() {
             self.feet[1] = self.feet[1].max(-70.);
         } else if p.y < -20. {
             *self = Self::new(world.seed());
