@@ -137,6 +137,17 @@ impl Machines {
             return;
         }
         let node = self.nodes.get_mut(&p).unwrap();
+        if node.crafting_until.is_some_and(|due| due <= time) {
+            node.crafting_until = None;
+            if let Some(pose) = block.automation() {
+                self.write(
+                    w,
+                    p,
+                    block.automation_pose(pose.front, pose.top, pose.triggered, false),
+                );
+            }
+        }
+        let node = self.nodes.get_mut(&p).unwrap();
         let due = node.pending.filter(|&(due, _)| due <= time);
         if id == 76 && due.is_some() {
             self.inverters.insert((p[1], p));
@@ -169,6 +180,11 @@ impl Machines {
                 // input (including any side lock) only after lines settle.
                 self.receivers.insert(p);
                 level
+            }
+            4377 | 4378 if due.is_some() => {
+                self.effects.push(Effect::Automate { at: p });
+                self.receivers.insert(p);
+                return;
             }
             23 if due.is_some() => {
                 // A committed action survives a short input. A separate rise
@@ -406,7 +422,7 @@ impl Machines {
         }
         let next = match id {
             123 => self.adjacent(w, p),
-            23 | 64 | 71 | 228 => {
+            23 | 4377 | 64 | 71 | 228 => {
                 if self.adjacent(w, p) > 0 || self.upper_powered(w, p) {
                     15
                 } else {
@@ -455,7 +471,10 @@ impl Machines {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;
-        if matches!(id, 23 | 25 | 123 | 210 | 4163 | 4277 | 4288 | 4320..=4326) {
+        if matches!(
+            id,
+            23 | 25 | 123 | 210 | 4163 | 4277 | 4288 | 4320..=4326 | 4377 | 4378
+        ) {
             // These loads can change observable properties without supplying power. An adjacent
             // piston can still retry on any direct neighbour notification.
             for d in NEIGHBORS {
@@ -471,7 +490,17 @@ impl Machines {
         } else {
             self.wake_neighbors(p, false);
         }
-        if id == 23 {
+        if matches!(id, 23 | 4377 | 4378) {
+            if id != 23 {
+                let b = read(w, p);
+                if let Some(pose) = b.automation() {
+                    self.write(
+                        w,
+                        p,
+                        b.automation_pose(pose.front, pose.top, next > 0, pose.crafting),
+                    );
+                }
+            }
             if pending.is_none() && next > 0 {
                 self.arm(p, time + 4, next);
             }

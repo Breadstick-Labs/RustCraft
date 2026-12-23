@@ -9,6 +9,7 @@ pub(super) enum Port {
     Covered,
     Chest([Option<Cell>; 2]),
     Dispenser(Cell),
+    Automation(Cell),
     Earthen(Cell),
     Furnace(Cell),
     Hopper(Cell),
@@ -36,6 +37,10 @@ impl Life {
             4289 => Port::Composter(p),
             4327 | 4328 | 4354..=4366 => Port::Earthen(p),
             23 => Port::Dispenser(p),
+            4377 | 4378 => {
+                self.register_automation(p, b);
+                Port::Automation(p)
+            }
             54 | 239 | 241 | 4250 | 4337..=4353 => {
                 self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest)
             }
@@ -87,6 +92,10 @@ impl Life {
                 }
                 moved
             }
+            Port::Automation(p) => self
+                .automation
+                .get_mut(&p)
+                .is_some_and(|d| d.insert(s, capacity)),
             Port::Dispenser(p) => self.machines.load_dispenser(w, p, s.id, s.meta, capacity),
             Port::Cart(id) => self.fleet.store(id, s.id, s.meta, capacity),
             Port::Furnace(p) => {
@@ -171,6 +180,10 @@ impl Life {
                 .cells
                 .get_mut(&p)
                 .is_some_and(|source| source.slots.iter_mut().any(|s| transfer(s, slots))),
+            Port::Automation(p) => self
+                .automation
+                .get_mut(&p)
+                .is_some_and(|d| d.slots.iter_mut().any(|s| transfer(s, slots))),
             Port::Dispenser(_) | Port::Cart(_) => {
                 let fits = |id, meta| room(slots, Stack { id, meta, count: 1 });
                 let item = match from {

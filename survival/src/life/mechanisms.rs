@@ -17,7 +17,7 @@ fn nozzle(at: Cell, direction: Cell) -> Point {
 // A downward outlet can start a stack inside the supporting floor.
 // Keep ordinary drops on the machine side of that floor. As with a failed
 // bucket, prefer the top. Never move an existing drop.
-fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
+pub(super) fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
     if direction != [0, -1, 0] || (target[1] >= w.min_y() && !at(w, target).is_solid()) {
         return center(target);
     }
@@ -351,6 +351,7 @@ impl Life {
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
             match event {
+                Effect::Automate { at } => self.automate(w, at),
                 Effect::SignSupportMoved { at } => self.release_signs(w, at, true),
                 Effect::RecheckCoral(at) => self.environment.recheck_coral(self.time, at),
                 Effect::Unmounted { at, block } => {

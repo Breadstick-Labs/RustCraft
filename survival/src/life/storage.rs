@@ -361,6 +361,16 @@ impl Life {
         }
     }
 
+    pub(super) fn open_automation(&mut self, actor: &mut Explorer, p: Cell, b: Block) {
+        self.register_automation(p, b);
+        actor.station = if b.launch_id() == 4378 {
+            Station::Crafter(p, self.automation[&p].disabled)
+        } else {
+            Station::Dropper(p)
+        };
+        actor.window = Some(self.windows.identify([Some(p), None]));
+    }
+
     pub(super) fn open_hopper(&mut self, actor: &mut Explorer, p: Cell) {
         self.hoppers.register(p);
         actor.station = Station::Hopper(p);
@@ -429,6 +439,18 @@ impl Life {
                                 || !board.is_inscription_addition())
                     }
                     && actor.window == Some(self.windows.identify([Some(p), None]))
+            }
+            Station::Crafter(p, _) | Station::Dropper(p) => {
+                let crafter = matches!(actor.station, Station::Crafter(..));
+                actor.item_set == crate::ItemSet::Current
+                    && near(p)
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
+                    && self.automation.get(&p).is_some_and(|device| {
+                        if let Station::Crafter(_, ref mut mask) = actor.station {
+                            *mask = device.disabled;
+                        }
+                        device.crafter == crafter && device.matches(at(w, p))
+                    })
             }
             Station::Hopper(p) => {
                 actor.item_set.supports_hoppers()
@@ -518,6 +540,9 @@ impl Life {
     pub fn storage_view(&self, window: &Station) -> Option<Vec<Option<Stack>>> {
         match *window {
             Station::Chest(p) => self.chest_view(p),
+            Station::Crafter(p, _) | Station::Dropper(p) => {
+                self.automation.get(&p).map(|d| d.slots.to_vec())
+            }
             Station::Hopper(p) => self.hopper(p).map(|slots| slots.to_vec()),
             Station::HopperCart(id) => self.freight_view(id),
             _ => None,

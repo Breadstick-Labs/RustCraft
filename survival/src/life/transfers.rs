@@ -291,7 +291,7 @@ impl Life {
         true
     }
 
-    /// The three station kinds use the same physical addresses. Cart
+    /// Shared inventories use the same physical addresses. Cart
     /// slots are converted only while this synchronous edit is in flight.
     pub(super) fn shared_slot<R>(
         &mut self,
@@ -305,6 +305,9 @@ impl Life {
             Station::Chest(_) if personal => ender.get_mut(i as usize).map(edit),
             Station::Chest(p) => self.storage_slot(p, i).map(edit),
             Station::Hopper(p) => self.hoppers.slot(p, i).map(edit),
+            Station::Crafter(p, _) | Station::Dropper(p) => {
+                self.automation.get_mut(&p)?.slot(i).map(edit)
+            }
             Station::HopperCart(id) => self.edit_cart_slot(id, i, edit),
             _ => None,
         }
@@ -536,6 +539,9 @@ impl Life {
                 ),
                 Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
                     targets.push(crate::stonecutting::INPUT)
+                }
+                Station::Crafter(..) | Station::Dropper(_) => {
+                    targets.extend((0..9).map(Slot::Chest))
                 }
                 Station::Chest(_) => targets.extend((0..54).map(Slot::Chest)),
                 Station::HopperCart(id) if self.fleet.chest_boat_slots(id).is_some() => {

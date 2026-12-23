@@ -36,12 +36,14 @@ pub use signals::{DEATH_TICKS, MobSignal};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
+mod automation;
 mod earthen;
 mod fieldcraft;
 mod flowers;
 mod food;
 mod hoppers;
 pub(crate) mod incubation;
+pub use automation::crafter_result;
 mod inscriptions;
 mod interactions;
 mod leads;
@@ -108,6 +110,9 @@ pub enum Station {
     /// Live sheet level and lock state for the private preview.
     Cartography(Cell, Option<(u8, bool)>),
     Workshop(Cell, crate::workshop::Kind),
+    Dropper(Cell),
+    /// Live disabled-slot mask, bit zero at the upper left.
+    Crafter(Cell, u16),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -499,6 +504,13 @@ pub struct Life {
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
     #[serde(default, skip_serializing_if = "hoppers::Network::is_empty")]
     hoppers: hoppers::Network,
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        serialize_with = "crate::environment::entries::serialize",
+        deserialize_with = "automation::restore"
+    )]
+    automation: std::collections::BTreeMap<Cell, automation::Device>,
     #[serde(default, skip_serializing_if = "earthen::Stores::is_empty")]
     earthen: earthen::Stores,
     #[serde(skip)]
@@ -756,6 +768,8 @@ impl Life {
         }
         if b.launch_id() == 210 {
             self.hoppers.register(p);
+        } else if b.automation().is_some() {
+            self.register_automation(p, b);
         }
         if let Some((other, expected)) = old.bed_partner(p)
             && at(w, other) == expected
@@ -2130,11 +2144,13 @@ impl Life {
             && let Some((target, _)) = aim.hit
             && !self.arrivals.contains_key(&a.owner)
         {
-            let on_hopper = at(w, target).launch_id() == 210;
+            let block = at(w, target);
+            let on_hopper = block.launch_id() == 210;
+            let on_device = block.automation().is_some() && a.item_set == crate::ItemSet::Current;
             // Sneak to aim the outlet at an inventory, or place a receiver
             // against a hopper, without opening either window.
             if let Some(stack) = original
-                && (stack.id == 210 || on_hopper)
+                && (matches!(stack.id, 210 | 4377 | 4378) || on_hopper || on_device)
                 && player.is_some_and(|p| p.sneaking)
                 && crate::placement::block(stack).is_some()
             {
@@ -2144,6 +2160,11 @@ impl Life {
                     a.pack.items.belt[aim.slot] = original;
                 }
                 return out;
+            }
+            if on_device && matches!(cmd, Some(Command::Use)) {
+                self.open_automation(a, target, block);
+                self.validate_station(w, a, aim.feet);
+                return Outcome::default();
             }
             if on_hopper && matches!(cmd, Some(Command::Use)) {
                 self.open_hopper(a, target);

@@ -40,6 +40,14 @@ impl Life {
             .into_iter()
             .map(|(q, b)| {
                 let level = match b.launch_id() {
+                    4377 | 4378 => self.automation.get(&q).map_or(0, |device| {
+                        let contents = device.slots.iter().flatten();
+                        if device.crafter {
+                            (device.disabled.count_ones() as u8) + contents.count() as u8
+                        } else {
+                            fullness(9, contents.copied())
+                        }
+                    }),
                     23 => fullness(9, self.machines.dispenser_stacks(q).map(cargo)),
                     28 => self.fleet.cart_contents(q).map_or(0, |(slots, contents)| {
                         fullness(slots, contents.iter().copied().map(cargo))

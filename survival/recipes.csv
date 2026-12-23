@@ -1110,3 +1110,5 @@ CROP008,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4370:0:1
 CROP009,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Shelf Mushroom + Bowl + Torchflower
 CROP010,shapeless,,,682:5:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Torchflower
 NEST001,shaped,3,3,4373:0:1,Dried Ghast,370:0:1 | 370:0:1 | 370:0:1 / 370:0:1 | 88:0:1 | 370:0:1 / 370:0:1 | 370:0:1 | 370:0:1,Ghast Tear | Ghast Tear | Ghast Tear / Ghast Tear | Soul Sand | Ghast Tear / Ghast Tear | Ghast Tear | Ghast Tear
+AUTO001,shaped,3,3,4377:0:1,Dropper,4:0:1 | 4:0:1 | 4:0:1 / 4:0:1 | - | 4:0:1 / 4:0:1 | 331:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | - | Cobblestone / Cobblestone | Redstone Dust | Cobblestone
+AUTO002,shaped,3,3,4378:0:1,Crafter,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 58:0:1 | 265:0:1 / 331:0:1 | 4377:0:1 | 331:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Crafting Table | Iron Ingot / Redstone Dust | Dropper | Redstone Dust

@@ -782,6 +782,25 @@ impl<P> ProtocolFrame<P> {
         {
             return None;
         }
+        use rustcraft_survival::life::Station;
+        if matches!(
+            frame.explorer.station,
+            Station::Dropper(_) | Station::Crafter(..)
+        ) && !valid_slots(9)
+        {
+            return None;
+        }
+        if let Station::Crafter(_, mask) = frame.explorer.station
+            && (mask > 511
+                || frame
+                    .chest
+                    .as_ref()?
+                    .iter()
+                    .enumerate()
+                    .any(|(i, s)| s.is_some() && mask & (1 << i) != 0))
+        {
+            return None;
+        }
         if let rustcraft_survival::life::Station::HopperCart(id) = frame.explorer.station {
             use rustcraft_survival::life::Body;
             // Vehicle ids and creature ids are separate namespaces.

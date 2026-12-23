@@ -23,7 +23,7 @@ pub(super) struct Contact {
 impl Contact {
     pub(super) const PICKUP_RADIUS: f32 = CART_HALF_WIDTH + 0.25 + 0.125;
 
-    pub(super) fn index(life: &mut Life, gathering: &[(u64, Point)]) -> Self {
+    pub(super) fn storage(life: &Life) -> Self {
         let mut contact = Self::default();
         for v in life.fleet.views() {
             if !v.kind.has_storage() || !v.at.into_iter().all(f32::is_finite) {
@@ -38,6 +38,11 @@ impl Contact {
                 }
             }
         }
+        contact
+    }
+
+    pub(super) fn index(life: &mut Life, gathering: &[(u64, Point)]) -> Self {
+        let mut contact = Self::storage(life);
         let drops = life.entities.iter().enumerate().filter(|(_, e)| {
             e.health != 0 && matches!(e.body, Body::Drop(_)) && e.at.into_iter().all(f32::is_finite)
         });

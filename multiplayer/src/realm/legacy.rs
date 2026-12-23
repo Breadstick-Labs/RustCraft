@@ -114,7 +114,8 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                 });
             }
             4285 => return Some(Block::Slab),
-            4286 => return Some(Block::Dispenser),
+            4286 | 4377 => return Some(Block::Dispenser),
+            4378 => return Some(Block::CraftingTable),
             4287 => return Some(Block::Wool),
             4288 => return Some(Block::GoldBlock),
             4289 => return Some(Block::Cauldron),
@@ -674,7 +675,13 @@ impl<S> Simulation<S> {
         ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
                 || (items != ItemSet::Current
-                    && matches!(a.station, Station::Cartography(..) | Station::Loom(_)))
+                    && matches!(
+                        a.station,
+                        Station::Cartography(..)
+                            | Station::Loom(_)
+                            | Station::Crafter(..)
+                            | Station::Dropper(_)
+                    ))
                 || (matches!(a.station, Station::Workshop(..)) && items != ItemSet::Current)
                 || (matches!(a.station, Station::Stonecutter(_))
                     && !items.allows(Stack::one(149)))),
@@ -702,6 +709,8 @@ impl<S> Simulation<S> {
             && matches!(actor.station, Station::Furnace(p) if self.layers[&actor.journey.dimension].world.edited_block(p)
                 .is_some_and(|b| proxy(b, items).is_some()));
         if projected_furnace
+            || (items != ItemSet::Current
+                && matches!(actor.station, Station::Dropper(_) | Station::Crafter(..)))
             || (!items.supports_stands() && matches!(actor.station, Station::Brew(_)))
             || (!items.supports_hoppers()
                 && matches!(actor.station, Station::Hopper(_) | Station::HopperCart(_)))
@@ -808,6 +817,7 @@ pub(super) fn action(
         | CatalogSlot { index: Some(i), .. } => items.palette(usize::from(i)).is_some(),
         Click(..) | QuickMove(_) | MoveStack(..) | SwapBelt(..) | TakeOutput(_) | Spread(_) => {
             match a.station {
+                Station::Dropper(_) | Station::Crafter(..) => items == ItemSet::Current,
                 Station::Brew(p) => items.supports_stands() && !locked_stand(life, p, items),
                 Station::Chest(_) => life.viewer_storage(a).into_iter().flatten().flatten().all(|s| items.allows(s)),
                 Station::Hopper(_) | Station::HopperCart(_) => life.hopper_accessible(&a.station,items),

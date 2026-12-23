@@ -545,3 +545,87 @@ fn shulker_break_closes_both_peers_and_rejects_payload_replay() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn automation_windows_share_locks_and_items_across_frames_and_host_restart() -> Result<()> {
+    use rustcraft_survival::ItemSet;
+
+    for b in [Block::Crafter, Block::Dropper] {
+        let dir = tempfile::tempdir()?;
+        let mut game = Realm::open(dir.path(), "33", None)?;
+        game.mode = Mode::Survival;
+        let mut view = station(&mut game, b)?;
+        let send = |game: &mut Realm, id, command| -> Result<()> {
+            game.input(
+                &id,
+                Input {
+                    command: Some(command),
+                    ..Default::default()
+                },
+            )?;
+            game.step();
+            Ok(())
+        };
+        game.set_item_set(READER, ItemSet::Chest);
+        send(&mut game, READER, Command::Use)?;
+        assert_eq!(game.explorers[&READER].station, Station::Closed);
+        game.set_item_set(READER, ItemSet::Current);
+        game.online
+            .get_mut(&BUILDER)
+            .unwrap()
+            .player
+            .relocate([15.85, 110., 18.5]);
+        for id in [READER, BUILDER] {
+            send(&mut game, id, Command::Use)?;
+        }
+        let crafter = b == Block::Crafter;
+        let expected = if crafter {
+            Station::Crafter(SITE, 1)
+        } else {
+            Station::Dropper(SITE)
+        };
+        send(&mut game, BUILDER, Command::Click(Slot::Chest(0), false))?;
+        // The observer has sent nothing since the builder toggled the mask.
+        assert_eq!(game.frame(&READER, &mut view)?.explorer.station, expected);
+        let gift = Stack::one(17);
+        game.explorers.get_mut(&READER).unwrap().pack.items.belt[0] = Some(gift);
+        if crafter {
+            send(&mut game, READER, Command::SwapBelt(Slot::Chest(0), 0))?;
+            assert_eq!(game.explorers[&READER].pack.items.belt[0], Some(gift));
+        }
+        send(&mut game, READER, Command::QuickMove(Slot::Belt(0)))?;
+        assert!(game.explorers[&READER].pack.items.belt[0].is_none());
+        let mut slots = vec![None; 9];
+        slots[usize::from(crafter)] = Some(gift);
+        for id in [READER, BUILDER] {
+            let mut frame = game.frame(&id, &mut view)?;
+            let decoded = hopper_tests::decode(&frame)?.unwrap();
+            assert_eq!(decoded.explorer.station, expected);
+            assert_eq!(decoded.chest.as_ref(), Some(&slots));
+            if crafter {
+                frame.explorer.station = Station::Crafter(SITE, 3);
+                assert!(hopper_tests::decode(&frame)?.is_none());
+                frame.explorer.station = expected.clone();
+            }
+            frame.chest.as_mut().unwrap().pop();
+            assert!(hopper_tests::decode(&frame)?.is_none());
+        }
+        game.checkpoint().write()?;
+        drop(game);
+        let mut game = Realm::open(dir.path(), "ignored", None)?;
+        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+        assert_eq!(layer.life.storage_view(&expected), Some(slots));
+        layer.life.change(&mut layer.world, SITE, Block::Air);
+        layer.life.reconcile_cell(&mut layer.world, SITE);
+        assert_eq!(
+            layer
+                .life
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s==gift))
+                .count(),
+            1
+        );
+    }
+    Ok(())
+}

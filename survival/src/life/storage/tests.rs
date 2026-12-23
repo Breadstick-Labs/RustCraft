@@ -909,4 +909,5 @@ fn covered_barrels_stay_separate_after_reload_and_spill_once_during_use() {
     assert_eq!(l.open_chest(&a), None);
     assert_eq!(l.chest_view(P).unwrap(), vec![None; 27]);
 }
+mod automation;
 mod shulkers;

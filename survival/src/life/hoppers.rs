@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
+mod automation;
 mod contact;
 mod freight;
 mod ports;

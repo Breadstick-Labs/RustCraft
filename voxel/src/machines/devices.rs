@@ -3,6 +3,40 @@ use super::*;
 mod slime;
 
 impl Machines {
+    /// The survival layer confirms that a recipe actually matched. Keep the
+    /// six-tick display separate from the four-tick redstone deadline.
+    pub fn automation_feedback(&mut self, w: &mut World, p: Cell, time: u64, success: bool) {
+        let b = read(w, p);
+        let Some(pose) = b.automation() else { return };
+        self.emit(
+            time,
+            p,
+            if success {
+                DeviceSound::Dispense
+            } else {
+                DeviceSound::Empty
+            },
+        );
+        if b.launch_id() == 4378
+            && success
+            && let Some(node) = self.nodes.get_mut(&p)
+        {
+            let due = time.saturating_add(6);
+            let pending = node.pending;
+            if let Some(old) = node.crafting_until.replace(due)
+                && pending.is_none_or(|(d, _)| d != old)
+            {
+                self.cancel_deadline(p, old);
+            }
+            self.due.entry(due).or_default().insert(p);
+            self.write(
+                w,
+                p,
+                b.automation_pose(pose.front, pose.top, pose.triggered, true),
+            );
+        }
+    }
+
     /// A new perpendicular connection makes a previously single-ended
     /// activator favor east-west. Two existing through links keep their axis.
     pub(super) fn align_activators(&mut self, w: &mut World, p: Cell) {
@@ -237,7 +271,7 @@ impl Machines {
             && !b.is_banner()
             && !matches!(
                 b.launch_id(),
-                23 | 26 | 34 | 52 | 61
+                23 | 4377 | 4378 | 26 | 34 | 52 | 61
                     ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366
             )
             && !matches!(

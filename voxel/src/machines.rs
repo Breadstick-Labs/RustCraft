@@ -60,7 +60,7 @@ pub(crate) fn take_cargo(
 }
 
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287|4288|4290|4320..=4326|4354..=4366)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123|210|211|221|228|229|247|248|4163|4275..=4277|4284..=4287|4288|4290|4320..=4326|4354..=4366|4377|4378)
 }
 fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
@@ -85,6 +85,16 @@ impl Block {
 
     pub(crate) fn aimed_device(self, look: [f32; 3]) -> Option<Self> {
         match self.launch_id() {
+            4377 | 4378 => {
+                let front = NEIGHBORS[aim_index(look)];
+                let horizontal = NEIGHBORS[aim_index([look[0], 0., look[2]])];
+                let top = if front[1] == 1 {
+                    horizontal.map(|x| -x)
+                } else {
+                    horizontal
+                };
+                Some(self.automation_pose(front, top, false, false))
+            }
             4284 => Some(Self::comparator(
                 NEIGHBORS[aim_index([look[0], 0., look[2]])],
                 self.comparator_subtracts(),
@@ -123,6 +133,9 @@ impl Block {
 
     /// Replicate the same direction that drives the circuit to observers.
     pub fn device_front(self) -> Option<Cell> {
+        if let Some(pose) = self.automation() {
+            return Some(pose.front);
+        }
         let index = (self as usize).checked_sub(self.device_base()? as usize)?;
         NEIGHBORS.get(index).copied()
     }
@@ -142,6 +155,9 @@ struct Node {
     /// Simulation deadline and its payload. A weighted plate holds the
     /// number of bodies sampled together, an inverter or repeater its target.
     pending: Option<(u64, u8)>,
+    // A new pulse can arrive before the previous craft closes its mouth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    crafting_until: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vibration: Option<Box<sculk::Vibration>>,
     magazine: Vec<(u16, u64, u8)>,
@@ -197,6 +213,7 @@ impl Node {
             manual: false,
             detector_rise: None,
             pending: None,
+            crafting_until: None,
             vibration: None,
             magazine: Vec::new(),
             torch_switches: Vec::new(),
@@ -208,6 +225,10 @@ impl Node {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    /// Sample the live inventory on delivery, even after a short pulse.
+    Automate {
+        at: Cell,
+    },
     Ring {
         at: Cell,
     },
@@ -435,7 +456,7 @@ impl Machines {
         if self
             .nodes
             .get(&p)
-            .is_some_and(|n| matches!(n.id, 23 | 25 | 210) && n.id != tag(block))
+            .is_some_and(|n| matches!(n.id, 23 | 25 | 210 | 4377 | 4378) && n.id != tag(block))
         {
             self.remove_node(p);
             self.wake(p);
@@ -458,7 +479,7 @@ impl Machines {
             .nodes
             .iter()
             .filter_map(|(&p, node)| {
-                (matches!(node.id, 23 | 25)
+                (matches!(node.id, 23 | 25 | 4377 | 4378)
                     && world.edited_block(p).is_some_and(|b| tag(b) != node.id))
                 .then_some(p)
             })
@@ -486,6 +507,9 @@ impl Machines {
             self.comparators.remove(&p);
         }
         if let Some((due, _)) = old.pending {
+            self.cancel_deadline(p, due);
+        }
+        if let Some(due) = old.crafting_until {
             self.cancel_deadline(p, due);
         }
         self.dirty.remove(&p);
@@ -911,7 +935,7 @@ impl Machines {
                 93 | 4284 | 4286 if p == offset(q, node.facing, 1) => return node.signal,
                 4285 => return node.signal,
                 4287 => best = node.signal,
-                23 | 25 | 4277 | 4331 => (),
+                23 | 25 | 4277 | 4331 | 4377 | 4378 => (),
                 _ => return 0,
             }
         }
@@ -939,7 +963,9 @@ impl Machines {
         }
         // A lamp conducts like stone. Its light and delayed turn-off
         // never count as an electrical source.
-        if (is_device(tag(support)) && !repeater_only && !matches!(tag(support), 4277 | 4287))
+        if (is_device(tag(support))
+            && !repeater_only
+            && !matches!(tag(support), 4277 | 4287 | 4377 | 4378))
             || !crate::shape::conducts_redstone(support)
         {
             return 0;
@@ -968,7 +994,7 @@ impl Machines {
         let directional = self
             .nodes
             .get(&p)
-            .is_some_and(|n| matches!(n.id, 4163 | 4275 | 4277));
+            .is_some_and(|n| matches!(n.id, 4163 | 4275 | 4277 | 4377 | 4378));
         NEIGHBORS
             .into_iter()
             .map(|d| {

@@ -19,9 +19,9 @@ mod save;
 mod world;
 
 pub use block::{
-    Banner, BellMount, Block, CopperBulb, CopperFixture, CopperMaterial, CopperSound, CopperStatue,
-    Coral, CoralForm, GardenDrop, GardenMaterial, GardenSound, GardenTool, Head, Patina, Tilt,
-    signs, wood,
+    Automation, Banner, BellMount, Block, CopperBulb, CopperFixture, CopperMaterial, CopperSound,
+    CopperStatue, Coral, CoralForm, GardenDrop, GardenMaterial, GardenSound, GardenTool, Head,
+    Patina, Tilt, signs, wood,
 };
 pub use column::{ChunkPos, Column, HEIGHT, WIDTH};
 pub use generation::seed_from_text;

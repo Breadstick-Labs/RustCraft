@@ -196,6 +196,11 @@ impl Life {
             .copied()
             .chain(self.shulkers.packed.values().flatten().flatten().copied())
             .chain(self.hoppers.stacks())
+            .chain(
+                self.automation
+                    .values()
+                    .flat_map(|d| d.slots.iter().flatten().copied()),
+            )
             .chain(self.earthen.stacks())
             .chain(
                 self.furnishings

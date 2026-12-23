@@ -141,8 +141,14 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             rustcraft_survival::stonecutting::INPUT,
             pack.grid.slots[0],
         )),
-        Station::Chest(_) | Station::Hopper(_) | Station::HopperCart(_) => {
-            let name = if matches!(actor.station, Station::Chest(_)) {
+        Station::Chest(_)
+        | Station::Hopper(_)
+        | Station::HopperCart(_)
+        | Station::Crafter(..)
+        | Station::Dropper(_) => {
+            let name = if matches!(actor.station, Station::Crafter(..) | Station::Dropper(_)) {
+                "slot"
+            } else if matches!(actor.station, Station::Chest(_)) {
                 "chest"
             } else {
                 "hopper"
@@ -275,6 +281,19 @@ pub(super) fn panel(
             "stonecutter"
         }
         Station::Chest(_) => "chest",
+        Station::Dropper(_) => "dropper",
+        Station::Crafter(_, mask) => {
+            result["disabled_slots"] = json!(
+                (1..=9)
+                    .filter(|i| mask & (1 << (i - 1)) != 0)
+                    .collect::<Vec<_>>()
+            );
+            let preview = life
+                .viewer_storage(actor)
+                .and_then(|s| rustcraft_survival::life::crafter_result(&s));
+            result["result"] = json!(label(preview));
+            "crafter"
+        }
         Station::HopperCart(id) => {
             result["vehicle_id"] = json!(id);
             "hopper_minecart"

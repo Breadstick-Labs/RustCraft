@@ -3157,8 +3157,14 @@ with_boards! {{
         TurtleEgg1, TurtleEgg1Pair, TurtleEgg1Trio, TurtleEgg1Quartet,
         TurtleEgg2, TurtleEgg2Pair, TurtleEgg2Trio, TurtleEgg2Quartet
     ];
+    Dropper = 4377 => [];
+    DropperPose1 = Dropper => [DropperPose2, DropperPose3, DropperPose4, DropperPose5, DropperPose6, DropperPose7, DropperPose8, DropperPose9, DropperPose10, DropperPose11];
+    Crafter = 4378 => [];
+    CrafterPose1 = Crafter => [CrafterPose2, CrafterPose3, CrafterPose4, CrafterPose5, CrafterPose6, CrafterPose7, CrafterPose8, CrafterPose9, CrafterPose10, CrafterPose11, CrafterPose12, CrafterPose13, CrafterPose14, CrafterPose15, CrafterPose16, CrafterPose17, CrafterPose18, CrafterPose19, CrafterPose20, CrafterPose21, CrafterPose22, CrafterPose23, CrafterPose24, CrafterPose25, CrafterPose26, CrafterPose27, CrafterPose28, CrafterPose29, CrafterPose30, CrafterPose31, CrafterPose32, CrafterPose33, CrafterPose34, CrafterPose35, CrafterPose36, CrafterPose37, CrafterPose38, CrafterPose39, CrafterPose40, CrafterPose41, CrafterPose42, CrafterPose43, CrafterPose44, CrafterPose45, CrafterPose46, CrafterPose47];
 }
 
+mod automation;
+pub use automation::Automation;
 mod village;
 pub use village::BellMount;
 mod activator;

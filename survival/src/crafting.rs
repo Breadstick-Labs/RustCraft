@@ -268,6 +268,14 @@ pub struct CraftGrid {
     pub slots: [Option<Stack>; 9],
 }
 
+pub(crate) fn container_item(ingredient: Stack) -> Option<Stack> {
+    match ingredient.id {
+        335 => Some(Stack::one(325)),
+        620 => Some(Stack::one(374)),
+        _ => None,
+    }
+}
+
 impl CraftGrid {
     pub fn result(&self, table: bool) -> Option<Stack> {
         if !table && [2, 5, 6, 7, 8].iter().any(|&i| self.slots[i].is_some()) {
@@ -334,12 +342,12 @@ impl CraftGrid {
         let mut slots = self.slots;
         let mut glass = 0;
         for slot in &mut slots {
-            if let Some(ingredient) = take_one(slot) {
-                match ingredient.id {
-                    335 => *slot = Some(Stack::one(325)),
-                    620 if slot.is_none() => *slot = Some(Stack::one(374)),
-                    620 => glass += 1,
-                    _ => {}
+            if let Some(empty) = take_one(slot).and_then(container_item) {
+                if slot.is_none() {
+                    *slot = Some(empty);
+                } else {
+                    // Milk buckets are unstackable.
+                    glass += 1;
                 }
             }
         }
