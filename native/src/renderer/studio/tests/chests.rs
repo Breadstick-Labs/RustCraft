@@ -95,3 +95,168 @@ fn chest_size_preserves_facing_finish_and_ender_restriction() {
         assert_eq!(Controls::default().chest_size(b), b);
     }
 }
+
+#[test]
+fn shulker_catalog_has_six_distinct_poses_per_dye() {
+    let items = catalog::items();
+    let states = catalog::states(&items);
+    for id in 4337..=4353 {
+        let entries: Vec<_> = items.iter().filter(|e| e.stack.id == id).collect();
+        assert_eq!(entries.len(), 1);
+        let entry = entries[0];
+        let b = entry.placed().unwrap();
+        assert_eq!(b.shulker_face(), [0, 1, 0]);
+        assert_eq!(preview_chest(Some(b), None), Some(b));
+        for label in ["up", "down", "north", "east", "south", "west"] {
+            let rows = states
+                .iter()
+                .filter(|s| {
+                    s.block.launch_id() == id && s.matches(&format!("facing {label}"), &items)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(rows.len(), 1);
+            let state = rows[0];
+            assert_eq!(items[state.item.unwrap()].stack, Stack::one(id));
+            assert_eq!(state.tiles.procedural, Some("textures::shulker"));
+            assert_eq!(state.list_name(&items), &entry.name);
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn shulker_world_lid_motion_and_portable_views() -> anyhow::Result<()> {
+    use rustcraft_survival::Slot;
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state.clone(), &Art::default());
+    let images = export::Readback::new(&state, [256, 256]);
+    let slots = export::Readback::new(&state, [48, 48]);
+    let items = catalog::items();
+    for look in Look::ALL {
+        let art = Art::builtin(look);
+        stage.gpu.apply_art(&stage.state.queue, &art);
+        item_art::install(&ctx, &art.terrain);
+        let mut seen = Vec::new();
+        for id in (4337..=4353).chain([683, 54]) {
+            let entry = items.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+            let save = |label: &str, image: &image::RgbaImage| -> anyhow::Result<()> {
+                if let Some(dir) = std::env::var_os("RUSTCRAFT_SHULKER_SCREENSHOTS") {
+                    image.save(Path::new(&dir).join(format!("{look:?}-{id}-{label}.png")))?;
+                }
+                Ok(())
+            };
+            let icon = |s| {
+                slots.paint(&ctx, &state, |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    item_art::paint_slot(&painter, ctx.screen_rect(), Slot::Belt(0), s);
+                })
+            };
+            let slot = icon(Some(entry.stack))?;
+            assert!(
+                slot != icon(None)? && !seen.contains(&slot),
+                "{look:?} {id}"
+            );
+            if entry.stack.is_shulker_box() {
+                assert!(
+                    slot == icon(Some(Stack {
+                        meta: 6,
+                        ..entry.stack
+                    }))?
+                );
+            }
+            save("Icon", &slot)?;
+            seen.push(slot);
+            let mut draw = |e: Option<&Entry>, view, c| {
+                images.scene(&state, |target| stage.render(target, e, view, c))
+            };
+            for view in VIEWS {
+                let image = draw(Some(entry), view, Controls::default())?;
+                assert!(image != draw(None, view, Controls::default())?);
+                save(&format!("{view:?}"), &image)?;
+                if entry.stack.is_shulker_box() && view == View::Drop {
+                    let mut packed = entry.clone();
+                    packed.stack.meta = 6;
+                    assert!(image == draw(Some(&packed), view, Controls::default())?);
+                }
+            }
+            if !entry.stack.is_shulker_box() {
+                continue;
+            }
+            for (label, zoom) in [("Near", 0.), ("Walk", -0.8)] {
+                let picture = draw(
+                    Some(entry),
+                    View::Hand,
+                    Controls {
+                        pin: entry.placed(),
+                        zoom,
+                        yaw: 0.48,
+                        ..Default::default()
+                    },
+                )?;
+                save(label, &picture)?;
+            }
+            let socket = draw(
+                Some(entry),
+                View::Model,
+                Controls {
+                    underside: true,
+                    ..Default::default()
+                },
+            )?;
+            save("Socket", &socket)?;
+            for &b in Block::ALL.iter().filter(|b| b.launch_id() == id) {
+                let [x, y, z] = b.shulker_face();
+                let yaw = (x as f32).atan2(z as f32);
+                let mut previous = None;
+                let mut closed = None;
+                for (label, lid) in [
+                    ("closed", 0.),
+                    ("turn", 135.),
+                    ("open", 270.),
+                    ("reset", 0.),
+                ] {
+                    let picture = draw(
+                        None,
+                        View::Model,
+                        Controls {
+                            state: Some(b),
+                            lid,
+                            yaw,
+                            underside: y < 0,
+                            pitch: if y < 0 { 0.58 } else { -0.08 },
+                            ..Default::default()
+                        },
+                    )?;
+                    save(&format!("{b:?}-{label}"), &picture)?;
+                    if let Some(last) = previous.replace(picture.clone()) {
+                        let changed = last
+                            .pixels()
+                            .zip(picture.pixels())
+                            .filter(|(a, b)| a != b)
+                            .count();
+                        assert!(changed > 250, "{look:?} {b:?} {label} {changed}");
+                    }
+                    if label == "closed" {
+                        closed = Some(picture);
+                    } else if label == "reset" {
+                        assert!(closed == Some(picture));
+                    }
+                }
+            }
+            for neighbors in [Neighbors::Floor, Neighbors::Wall] {
+                let picture = draw(
+                    Some(entry),
+                    View::Model,
+                    Controls {
+                        neighbors,
+                        night: neighbors == Neighbors::Wall,
+                        ..Default::default()
+                    },
+                )?;
+                save(&format!("{neighbors:?}"), &picture)?;
+            }
+        }
+    }
+    Ok(())
+}

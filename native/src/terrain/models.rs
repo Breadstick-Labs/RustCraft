@@ -163,6 +163,10 @@ pub(super) fn append(
         super::pots::append(mesh, base, block, field.sample(p));
         return;
     }
+    if block.is_shulker_box() {
+        super::shulker::append(mesh, base, p, block, field);
+        return;
+    }
     if block.is_chest() {
         super::chests::append(mesh, base, block, field.sample(p));
         return;

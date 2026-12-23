@@ -64,6 +64,7 @@ mod plants;
 pub(crate) mod powder;
 pub(crate) mod power;
 pub(crate) mod quarry;
+pub(crate) mod shulker;
 mod storybook;
 pub(crate) mod straw;
 mod surfaces;

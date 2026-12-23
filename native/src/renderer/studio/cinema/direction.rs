@@ -151,7 +151,7 @@ impl Scene {
         let mut block = self
             .world
             .loaded_block(cell)
-            .filter(|b| b.is_chest())
+            .filter(|b| b.is_chest() || b.is_shulker_box())
             .with_context(|| format!("lid needs a chest at {local:?}"))?;
         if let Some((mate, other)) = block.chest_partner(cell) {
             ensure!(
@@ -185,7 +185,7 @@ impl Scene {
             *slot = chest::transform(
                 lid.block,
                 chest::center(lid.cell, lid.block),
-                chest::angle(lid.phase),
+                chest::angle(lid.block, lid.phase),
             );
         }
         data
@@ -252,7 +252,7 @@ impl Scene {
                     .world
                     .loaded_block(p.to_array())
                     .context("unloaded interaction")?;
-                if b.is_chest() {
+                if b.is_chest() || b.is_shulker_box() {
                     return self.direct_lid(local, None);
                 }
                 if self.live && matches!(b.launch_id(), 69 | 77 | 93 | 94) {
@@ -322,8 +322,8 @@ impl Scene {
             frame.tick
         };
         // Advance the previous interval before applying this frame's direction changes.
-        let step = 1. / (film.fps as f32 * chest::DURATION);
         self.lids.retain_mut(|lid| {
+            let step = 1. / (film.fps as f32 * chest::duration(lid.block));
             lid.phase = (lid.phase + if lid.opening { step } else { -step }).clamp(0., 1.);
             lid.opening || lid.phase > 0.
         });

@@ -49,6 +49,34 @@ at 9 break 0 0 0 {left:?}
 }
 
 #[test]
+fn scripted_shulker_lids_lift_on_the_placed_axis_and_reset() -> Result<()> {
+    let b = Block::ShulkerBox;
+    let source = format!(
+        "{BASIC}place 0 0 0 {b:?}
+at 1 use 0 0 0
+at 3 lid 0 0 0 close
+at 6 lid 0 0 0 open
+at 9 break 0 0 0 {b:?}
+"
+    );
+    let film = Script::parse(&source)?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    let mut frames = Vec::new();
+    for f in 0..shot.length {
+        scene.advance(&film, shot, f, &mut || Ok(()))?;
+        frames.push(scene.lid_transforms()[0]);
+    }
+    assert_eq!(frames[1][0][3], -1.);
+    assert_eq!(frames[2][1], [0., 1., 0., 2. / film.fps as f32]);
+    assert!(frames[3][1][3] > frames[4][1][3]);
+    assert_eq!(frames[5][0][3], 0.);
+    assert!(frames[8][1][3] > 0.);
+    assert_eq!(frames[9][0][3], 0.);
+    Ok(())
+}
+
+#[test]
 fn hero_cuts_keep_the_two_sides_of_the_loop_adjacent() -> Result<()> {
     let film = Script::parse(HERO)?;
     assert_eq!(

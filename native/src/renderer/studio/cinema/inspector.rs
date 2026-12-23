@@ -69,8 +69,8 @@ impl Catalog {
         });
         if let Some(b) = preview_chest(placed, entry.map(|e| e.stack)) {
             result["chest"] = json!({
-                "pair": placed.is_some() && b.launch_id() != 240,
-                "large": b.chest_side() != 0, "duration": chest::DURATION,
+                "pair": placed.is_some() && b.is_chest() && b.launch_id() != 240,
+                "large": b.chest_side() != 0, "duration": chest::duration(b),
             });
         }
         if let Some(e) = entry {
@@ -242,7 +242,13 @@ impl Bench {
                 });
             let controls = Controls {
                 state,
-                lid: o.lid,
+                // The browser slider is a quarter turn with cubic easing.
+                // Recover its time fraction for the linear shell stroke.
+                lid: if block.is_some_and(|b| b.is_shulker_box()) {
+                    270. * (1. - (1. - o.lid / 90.).cbrt())
+                } else {
+                    o.lid
+                },
                 large: o.large,
                 neighbors,
                 tick,

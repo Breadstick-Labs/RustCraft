@@ -460,6 +460,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch = block.is_head()
+        || block.is_shulker_box()
         || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327..=4336)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
@@ -1144,6 +1145,18 @@ mod tests {
             assert_eq!(chain, render(hit, Block::WetIronChainX, 1., 7));
         }
     }
+    #[test]
+    fn shulker_contacts_use_the_same_stone_voice_in_all_dyes_and_directions() {
+        for hit in [Impact::Tap, Impact::Step, Impact::Place, Impact::Break] {
+            let reference = render(hit, Block::ShulkerBox, 1., 27);
+            assert!(reference.iter().any(|s| s.abs() > 0.01));
+            for &b in Block::ALL.iter().filter(|b| b.is_shulker_box()) {
+                assert!(Surface::of(b) == Surface::Stone, "{b:?}");
+                assert_eq!(render(hit, b, 1., 27), reference, "{b:?}");
+            }
+        }
+    }
+
     #[test]
     fn bundles_and_flowers_rustle_while_resource_columns_keep_their_voice_when_turned() {
         for &b in Block::ALL {

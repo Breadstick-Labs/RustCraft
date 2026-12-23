@@ -24,7 +24,7 @@ struct Track {
 
 impl Track {
     fn angle(&self) -> f32 {
-        chest::angle(self.phase)
+        chest::angle(self.block, self.phase)
     }
 }
 
@@ -60,7 +60,7 @@ impl Lids {
                 cue(block, center, open);
                 track.open = open;
             }
-            let step = elapsed / chest::DURATION;
+            let step = elapsed / chest::duration(block);
             track.phase = (track.phase + if open { step } else { -step }).clamp(0., 1.);
             open || track.phase > 0.
         });
@@ -106,7 +106,7 @@ impl Desktop {
                 let block = self
                     .world
                     .loaded_block(p)
-                    .filter(|b| b.is_chest() || b.is_barrel())?;
+                    .filter(|b| b.is_chest() || b.is_barrel() || b.is_shulker_box())?;
                 Some((block, center(p, block)))
             }
             OpenChest::Vehicle(id) => {
@@ -207,5 +207,37 @@ mod tests {
             assert!(lids.tracks.is_empty());
             assert_eq!(sounds, [true, false]);
         }
+    }
+}
+
+#[test]
+fn shulker_viewers_share_one_lift_through_reversal_and_removal() {
+    use rustcraft_survival::life::OpenChest;
+    let p = [-16, -50, 15];
+    let key = OpenChest::Block(p);
+    for &b in Block::ALL.iter().filter(|b| b.is_shulker_box()) {
+        let mut lids = Lids::default();
+        let mut sounds = Vec::new();
+        let mut tick = |keys: &[OpenChest], dt| {
+            lids.advance(
+                keys,
+                dt,
+                |_| Some((b, center(p, b))),
+                |_, _, open| sounds.push(open),
+            );
+            lids.blocks()[0]
+        };
+        let [base, motion] = tick(&[key, key], 0.25);
+        assert_eq!(base, [-15.5, -49.5, 15.5, -1.]);
+        assert_eq!(motion[..3], b.shulker_face().map(|n| n as f32));
+        assert_eq!(motion[3], 0.5);
+        assert_eq!(tick(&[key], 0.25)[1][3], 1.);
+        assert_eq!(tick(&[], 0.125)[1][3], 0.75);
+        assert_eq!(tick(&[key], 0.125)[1][3], 1.);
+        assert_eq!(tick(&[], 0.5)[0][3], 0.);
+        assert_eq!(sounds, [true, false, true, false]);
+        lids.advance(&[key], 0.25, |_| Some((b, center(p, b))), |_, _, _| {});
+        lids.advance(&[key], 0.25, |_| None, |_, _, _| panic!("removed box"));
+        assert!(lids.tracks.is_empty());
     }
 }

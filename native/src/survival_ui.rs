@@ -367,6 +367,9 @@ impl Palette {
         valid
     }
 
+    pub fn shulker(&mut self, open: bool) {
+        self.panel.shulker = open;
+    }
     pub fn horse(&mut self, tack: Option<rustcraft_survival::life::horses::Tack>) {
         self.panel.tack = tack;
     }

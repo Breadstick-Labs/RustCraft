@@ -3,7 +3,8 @@
 use super::{
     RgbaImage, amber, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge, frost,
     geodes, heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism,
-    purpur, relic, sculk, sediment, sensors, staves, straw, sulfur, village, volcanic, wild_growth,
+    purpur, relic, sculk, sediment, sensors, shulker, staves, straw, sulfur, village, volcanic,
+    wild_growth,
 };
 
 const _: () = {
@@ -40,6 +41,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(shulker::TOP == sediment::TOP + sediment::HEIGHT);
+    assert!(shulker::FIRST == sediment::FIRST + sediment::HEIGHT);
     assert!(sediment::TOP == sculk::TOP + sculk::HEIGHT);
     assert!(sediment::FIRST == sculk::FIRST + sculk::HEIGHT);
     assert!(sculk::TOP == earthen::TOP + earthen::HEIGHT);
@@ -72,9 +75,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = sediment::TOP + sediment::HEIGHT;
+pub(crate) const END: u32 = shulker::TOP + shulker::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 32] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 33] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -108,6 +111,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 32] {
         (earthen::TOP, earthen::sheet(pack)),
         (sculk::TOP, sculk::sheet(pack)),
         (sediment::TOP, sediment::sheet(pack)),
+        (shulker::TOP, shulker::sheet(pack)),
     ]
 }
 
@@ -145,6 +149,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| earthen::index(tile).map(|slot| (29, slot)))
         .or_else(|| sculk::index(tile).map(|slot| (30, slot)))
         .or_else(|| sediment::index(tile).map(|slot| (31, slot)))
+        .or_else(|| shulker::index(tile).map(|slot| (32, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

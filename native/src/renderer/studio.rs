@@ -382,6 +382,7 @@ impl Neighbors {
             Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319) => true,
             // Pots stack flush at the shoulder and retain the exposed lip.
             Self::Wall | Self::Floor if block.launch_id() == 4328 => true,
+            Self::Wall | Self::Floor if block.is_shulker_box() => true,
             Self::Wall | Self::Floor => {
                 block.is_solid()
                     && !terrain::partial_block(block)
@@ -489,7 +490,7 @@ struct Controls {
 // A vehicle carries a single wooden chest regardless of the hull material.
 fn preview_chest(block: Option<Block>, stack: Option<Stack>) -> Option<Block> {
     if let Some(b) = block {
-        return b.is_chest().then_some(b);
+        return (b.is_chest() || b.is_shulker_box()).then_some(b);
     }
     match VehicleKind::from_item(stack?.id)? {
         VehicleKind::ChestBoat(_) | VehicleKind::ChestCart => Some(Block::Chest),
@@ -513,9 +514,10 @@ impl Controls {
 
     fn stage_y(self) -> i32 {
         if self.underside
-            || self
-                .state
-                .is_some_and(|b| b.is_upper_stair() && self.neighbors.companion(b).is_some())
+            || self.state.is_some_and(|b| {
+                (b.is_upper_stair() && self.neighbors.companion(b).is_some())
+                    || (b.is_shulker_box() && b.shulker_face() == [0, -1, 0])
+            })
         {
             Y + 8
         } else {
@@ -856,7 +858,12 @@ impl Stage {
         let y = if hand { Y } else { controls.stage_y() } + lift;
         gpu.lids = Default::default();
         let angle = controls.lid.clamp(0., 90.).to_radians();
-        if showcase && let Some(b) = block.filter(|b| b.is_chest()) {
+        if showcase && let Some(b) = block.filter(|b| b.is_chest() || b.is_shulker_box()) {
+            let angle = if b.is_shulker_box() {
+                controls.lid.clamp(0., 270.).to_radians()
+            } else {
+                angle
+            };
             gpu.lids[0] = chest::transform(b, chest::center([8, y, 8], b), angle);
         }
         let mut exhibit = None;
@@ -1153,6 +1160,11 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         && let Some(b) = block
     {
         focus.y += (controls.stage_y() - Y) as f32;
+        if b.is_shulker_box() {
+            let axis = Vec3::from(b.shulker_face().map(|n| n as f32));
+            focus = chest::center([8, controls.stage_y(), 8], b) + axis * 0.25;
+            distance = 3.5;
+        }
         if b.is_chest() {
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };

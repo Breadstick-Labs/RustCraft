@@ -345,6 +345,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if block.is_shulker_box() {
+        return pack_tile(crate::textures::shulker::tile(block.launch_id(), face));
+    }
     if block.is_head() {
         return pack_tile(crate::textures::heads::selector(block.launch_id(), face));
     }
@@ -532,6 +535,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_shulker_box() {
+        return 54 * 3 + face.min(2);
+    }
     if let Some(host) = block.brush_host() {
         return u32::from(host.launch_id()) * 3 + face.min(2);
     }
@@ -788,6 +794,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.is_shulker_box() => {
+            crate::textures::shulker::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
         b if matches!(b.launch_id(), 4329..=4334) => {
             if b.sculk_active() {
                 [0.08, 0.47, 0.52]
@@ -1220,7 +1229,8 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 pub(crate) const fn partial_block(b: Block) -> bool {
-    b.is_head()
+    b.is_shulker_box()
+        || b.is_head()
         || b.is_aquatic_plant()
         || b.is_upper_slab()
         || b.stair().is_some()
@@ -1280,6 +1290,7 @@ pub(crate) mod pennants;
 mod pots;
 mod reef;
 mod resin;
+mod shulker;
 mod stairs;
 pub(crate) mod stonecutter;
 mod tripwire;

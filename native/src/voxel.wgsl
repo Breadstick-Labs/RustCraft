@@ -408,6 +408,17 @@ fn rectangle(
     return terrain_corner(vertex, select(diagonal.xy, diagonal.zw, use_c), rgba, packed, corners);
 }
 
+// Shell faces store their two signed cardinal tangents in six corner bits.
+fn shell_axis(code: u32) -> vec3<f32> {
+    let axis = code >> 1u;
+    let dir = vec3<f32>(f32(axis == 0u), f32(axis == 1u), f32(axis == 2u));
+    return select(dir, -dir, (code & 1u) != 0u);
+}
+
+fn shell_tile(tile: u32) -> bool {
+    return tile >= 3433u && tile <= 3484u;
+}
+
 fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>, corners: u32) -> Surface {
     let material = packed.x;
     // A and C store their 17th fixed-point bits in corner bits 30 and 17.
@@ -432,6 +443,36 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     let tile = (material & 511u) | ((material & 512u) << 9u)
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
+    let index = out.tile & TILE_MASK;
+    if shell_tile(index) {
+        let lid = (material & 0x8000u) != 0u;
+        let side = index < 3484u && (index - 3433u) % 3u == 0u;
+        let uv = vec2<f32>(f32(vertex == 1u || vertex == 2u), f32(vertex >= 2u));
+        out.face_uv = vec2(uv.x, select(uv.y, (uv.y + f32(lid)) * 0.5, side));
+        out.ambient = select(1., 0.7, index == 3484u);
+        if lid {
+            let u = shell_axis((corners >> 22u) & 7u);
+            let v = shell_axis((corners >> 25u) & 7u);
+            // Step inside the panel before flooring. A touching box owns a
+            // different copy of the same vertex, including at negative Y.
+            let inside = pos + u * (0.25 - uv.x * 0.5) + v * (0.25 - uv.y * 0.5) - cross(u,v) * 0.25;
+            let owner = floor(inside) + vec3(0.5);
+            for (var i = 0u; i < 64u; i += 2u) {
+                let center = camera.lids[i];
+                if center.w == 0. { break; }
+                if center.w < 0. && all(center.xyz == owner) {
+                    let lift = camera.lids[i + 1u];
+                    let rel = pos - owner;
+                    let radial = rel - lift.xyz * dot(lift.xyz, rel);
+                    let turn = lift.w * 4.71238898;
+                    let delta = radial * (cos(turn) - 1.) + cross(lift.xyz, radial) * sin(turn);
+                    out.clip = project_world(pos + delta + lift.xyz * (lift.w * 0.5));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
     // Preserve local axes for texture projection. A carving's unposed
     // mesh fits strictly inside the XZ cell, even at the tips of the ears.
     let carving = out.tile & TILE_MASK;
@@ -638,7 +679,7 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     } else if abs(normal.x) > 0.5 {
         uv = vec2(s.pos.z, -s.pos.y);
     }
-    if (s.tile & MINIATURE) != 0u || banner_cloth(s.tile & TILE_MASK) {
+    if (s.tile & MINIATURE) != 0u || shell_tile(s.tile & TILE_MASK) || banner_cloth(s.tile & TILE_MASK) {
         uv = clamp(vec2(s.face_uv.x, 1. - s.face_uv.y), vec2(0.001), vec2(0.999));
     }
 
@@ -736,7 +777,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3433u);
+        || (tile >= 1929u && tile < 3497u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -922,7 +963,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3433u {
+    } else if tile >= 1929u && tile < 3497u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

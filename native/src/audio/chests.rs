@@ -16,6 +16,9 @@ fn mode(hz: f32, decay_ms: f32, level: f32) -> impl FnMut(f32) -> f32 {
 }
 
 pub(super) fn render(block: Block, opening: bool, gain: f32, variant: u32) -> Vec<f32> {
+    if block.is_shulker_box() {
+        return shulker(opening, gain, variant);
+    }
     let pitch = 0.95 + (variant % 11) as f32 * 0.01;
     let mut seed = variant;
     let noise = || {
@@ -134,6 +137,40 @@ fn finish(mut samples: Vec<f32>, gain: f32) -> Vec<f32> {
     samples
 }
 
+// A hollow ceramic click, then air passing over a widening aperture.
+// Reverse the pitch bend and let the seal strike last when closing.
+fn shulker(opening: bool, gain: f32, variant: u32) -> Vec<f32> {
+    let duration = crate::chest::SHELL_DURATION;
+    let pitch = 0.9 + (variant % 11) as f32 * 0.01;
+    let mut chamber = mode(195. * pitch, 34., 1.3);
+    let mut lip = mode(748. * pitch, 13., 0.64);
+    let mut seed = variant;
+    let (mut phase, mut air) = (0., 0.);
+    let mut samples = vec![0.; (RATE * (duration + 0.2)) as usize];
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let t = i as f32 / RATE;
+        let travel = (t / duration).min(1.);
+        let gap = if opening { travel } else { 1. - travel };
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let noise = seed as i32 as f32 / i32::MAX as f32;
+        air += (noise - air) * 0.14;
+        let pulse = |at| if t < at { 0. } else { ((at - t) * 210.).exp() };
+        let knock = if opening {
+            pulse(0.) + 0.45 * pulse(0.042)
+        } else {
+            0.42 * pulse(duration - 0.03) + pulse(duration)
+        };
+        phase += TAU * (118. + 214. * gap * gap) * pitch / RATE;
+        let breath = 4. * gap * (1. - gap) * (phase.sin() + air * 2.4);
+        *sample = chamber(knock * noise) + lip(knock * noise) + 1.8 * breath;
+    }
+    let peak = samples.iter().map(|x| x.abs()).fold(0., f32::max);
+    for (i, sample) in samples.iter_mut().rev().enumerate() {
+        *sample *= 0.31 * gain / peak * (i as f32 / (RATE * 0.015)).min(1.);
+    }
+    samples
+}
+
 fn contacts(samples: &mut [f32], opening: bool, mut noise: impl FnMut() -> f32) {
     // The latch lifts first. On closing the heavy impact lands when the lid seats.
     let hits = if opening {
@@ -207,5 +244,25 @@ fn chest_cues_have_distinct_attacks_and_respect_volume() {
             assert!(cue.iter().any(|v| v.abs() > 0.1));
         }
         assert!(render(block, true, 0., 4).iter().all(|&v| v == 0.));
+    }
+}
+
+#[test]
+fn shulker_seal_strikes_on_release_and_on_closing() {
+    let energy = |samples: &[f32]| samples.iter().map(|x| x * x).sum::<f32>();
+    for variant in 0..11 {
+        let make = |open, gain| render(Block::ShulkerBox, open, gain, variant);
+        let a = make(true, 1.);
+        let b = make(false, 1.);
+        let attack = (RATE * 0.06) as usize;
+        let seat = (RATE * crate::chest::SHELL_DURATION) as usize;
+        assert!(energy(&a[..attack]) > energy(&b[..attack]));
+        assert!(energy(&b[seat..]) > energy(&a[seat..]));
+        for cue in [a, b] {
+            assert!(cue.iter().all(|s| s.abs() < 0.32));
+            assert!(energy(&cue[attack..seat - attack]) > 0.1);
+            assert_eq!(cue.last(), Some(&0.));
+        }
+        assert_eq!(energy(&make(false, 0.)), 0.);
     }
 }

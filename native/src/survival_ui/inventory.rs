@@ -187,6 +187,7 @@ fn equipment(
 
 #[derive(Default)]
 pub(super) struct Panel {
+    pub shulker: bool,
     pub touch: bool,
     pub tack: Option<rustcraft_survival::life::horses::Tack>,
     pub cutter: stonecutter::Selection,
@@ -210,6 +211,7 @@ pub(super) fn panel(
     let mut tap = panel.touch.then_some(&mut panel.tap);
     let mut actions = sweep::Grid::default();
     let title = match actor.station {
+        Station::Chest(_) if panel.shulker => "Shulker Box",
         Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",
         Station::Brew(_) => "Brewing Stand",
         Station::Enchant(_) => "Enchanting table",

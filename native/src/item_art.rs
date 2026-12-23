@@ -27,7 +27,12 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         4233 => return Stack::one(51),
         _ => {}
     }
-    if block.bee_home() || block.is_head() || block.is_banner() || block.loom_turn().is_some() {
+    if block.bee_home()
+        || block.is_shulker_box()
+        || block.is_head()
+        || block.is_banner()
+        || block.loom_turn().is_some()
+    {
         return Stack::one(id);
     }
     if (rustcraft_survival::item(id).is_none()
@@ -179,6 +184,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4278..=4283 => crate::textures::ocean::pigment(id),
         4317..=4319 => crate::textures::relic::pigment(id),
         4327 | 4328 => crate::textures::earthen::pigment(id),
+        4337..=4353 => crate::textures::shulker::pigment(id),
         4173 => crate::textures::straw::pigment(),
         4291..=4293 => crate::textures::crafts::pigment(id),
         4294 | 4295 => crate::textures::kilns::pigment(id),
@@ -2290,6 +2296,57 @@ fn chest_inventory_and_held_models_cover_both_packs() {
                 let mut model = Vec::new();
                 crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
                 assert!(!model.is_empty(), "{stack:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shulker_inventory_and_miniatures_ignore_payload_and_pose() {
+    use crate::textures::{Look, shulker};
+    use rustcraft_voxel::Block;
+    assert_eq!(sprite_origin(Stack::one(683)), [32, 992]);
+    let mut seen = std::collections::HashSet::new();
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (pages, visible) = icon_pixels(&pack);
+        let sheet = shulker::sheet(&pack);
+        for id in 4337..=4353 {
+            let item = Stack::one(id);
+            let tiles = [0, 1, 2].map(|face| shulker::tile(id, face));
+            for &b in Block::ALL.iter().filter(|b| b.launch_id() == id) {
+                assert_eq!(material_stack(b), item);
+                assert!(visible[b as usize]);
+                assert!(!b.can_waterlog());
+                for (face, tile) in tiles.into_iter().enumerate() {
+                    let slot = shulker::index(tile).unwrap();
+                    let icon = icon_tile(b, face) as u32;
+                    for n in 0..256 {
+                        let (x, y) = (n % 16, n / 16);
+                        assert_eq!(
+                            icon_pixel(&pages, icon, x, y),
+                            sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
+                        );
+                    }
+                }
+            }
+            let block = Block::from_item(id, 0).unwrap();
+            let side = icon_tile(block, 0) as u32;
+            assert!(
+                seen.insert(
+                    (0..256)
+                        .map(|n| icon_pixel(&pages, side, n % 16, n / 16).0)
+                        .collect::<Vec<_>>()
+                )
+            );
+            for meta in [0, 4, (1 << 53) - 2] {
+                let mut model = Vec::new();
+                crate::avatars::miniature(&mut model, [0.; 3], 0.54, Stack { meta, ..item });
+                assert_eq!(model.len(), 36);
+                for (i, v) in model.iter().step_by(6).enumerate() {
+                    let face = [0, 0, 2, 1, 0, 0][i];
+                    assert_eq!(crate::terrain::tile_index(v.tile), tiles[face]);
+                }
             }
         }
     }

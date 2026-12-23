@@ -118,6 +118,7 @@ impl Tiles {
                         || matches!(b.launch_id(), 4317..=4319)
                         || b.brush_host().is_some()
                         || b.is_quarry()
+                        || b.is_shulker_box()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
@@ -136,6 +137,7 @@ impl Tiles {
                 .map(|b| match b {
                     b if matches!(b.launch_id(), 247 | 248) => "terrain::tripwire",
                     b if matches!(b.launch_id(), 4327 | 4328) => "textures::earthen",
+                    b if b.is_shulker_box() => "textures::shulker",
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
                     b if matches!(b.launch_id(), 4305..=4308) => "textures::pale",
@@ -207,6 +209,7 @@ impl Tiles {
                 4318 => Some(["Bars", "Hatch", "Base"]),
                 4319 => Some(["Lock", "Hatch", "Bars"]),
                 4320..=4326 => Some(["Face", "Crown", "Temple"]),
+                4337..=4353 => Some(["Seam", "Lid", "Base"]),
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
@@ -390,6 +393,7 @@ impl State {
             || self.block.workshop_pose().is_some()
             || self.block.is_waterlogged()
             || self.block.slab().is_some()
+            || self.block.is_shulker_box()
             || self.block.is_wall()
             || self.block.is_head()
             || self.block.is_sign()
@@ -571,7 +575,18 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if let Some(stage) = block.dusted() {
+                if block.is_shulker_box() {
+                    let facing = match block.shulker_face() {
+                        [0,1,0] => "Up",
+                        [0,-1,0] => "Down",
+                        [0,0,-1] => "North",
+                        [1,0,0] => "East",
+                        [0,0,1] => "South",
+                        _ => "West",
+                    };
+                    caption.push_str(&format!("  {facing}"));
+                    search.push_str(&format!(" facing {}", facing.to_lowercase()));
+                } else if let Some(stage) = block.dusted() {
                     let source = if block.is_well_sand() { "Well" } else { "Empty" };
                     let face = match block.brush_face() {
                         Some([0, 1, 0]) => " Up",

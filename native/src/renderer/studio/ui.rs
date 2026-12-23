@@ -63,18 +63,30 @@ impl LidPreview {
         self.motion = None;
     }
 
-    fn start(&mut self, opening: bool, degrees: f32) {
-        let phase = 1. - (1. - degrees / 90.).cbrt();
+    fn start(&mut self, opening: bool, degrees: f32, block: Block) {
+        let phase = if block.is_shulker_box() {
+            degrees / 270.
+        } else {
+            1. - (1. - degrees / 90.).cbrt()
+        };
         self.motion = Some((opening, phase, web_time::Instant::now()));
     }
 
-    fn show(&mut self, ui: &mut Ui, controls: &mut Controls) -> bool {
-        heading(ui, "CHEST");
+    fn show(&mut self, ui: &mut Ui, controls: &mut Controls, block: Block) -> bool {
+        let limit = if block.is_shulker_box() { 270. } else { 90. };
+        heading(
+            ui,
+            if block.is_shulker_box() {
+                "SHULKER BOX"
+            } else {
+                "CHEST"
+            },
+        );
         let mut focus = false;
         if let Some((opening, phase, start)) = self.motion {
-            let delta = start.elapsed().as_secs_f32() / chest::DURATION;
+            let delta = start.elapsed().as_secs_f32() / chest::duration(block);
             let t = (phase + if opening { delta } else { -delta }).clamp(0., 1.);
-            controls.lid = chest::angle(t).to_degrees();
+            controls.lid = chest::angle(block, t).to_degrees();
             if t == if opening { 1. } else { 0. } {
                 self.motion = None;
             }
@@ -82,7 +94,7 @@ impl LidPreview {
         }
         if ui
             .add(
-                egui::Slider::new(&mut controls.lid, 0.0..=90.0)
+                egui::Slider::new(&mut controls.lid, 0.0..=limit)
                     .suffix("°")
                     .text("Lid"),
             )
@@ -94,12 +106,12 @@ impl LidPreview {
         ui.horizontal(|ui| {
             for (label, opening) in [("Open", true), ("Close", false)] {
                 let enabled = if opening {
-                    controls.lid < 90.
+                    controls.lid < limit
                 } else {
                     controls.lid > 0.
                 };
                 if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                    self.start(opening, controls.lid);
+                    self.start(opening, controls.lid, block);
                     focus = true;
                     ui.ctx().request_repaint();
                 }
@@ -858,8 +870,8 @@ impl Studio {
         if !self.controls.grip
             && let Some(b) = preview_chest(block, Some(stack))
         {
-            let mut focus = self.lid.show(ui, &mut self.controls);
-            if block.is_some() && b.launch_id() != 240 {
+            let mut focus = self.lid.show(ui, &mut self.controls, b);
+            if block.is_some() && b.is_chest() && b.launch_id() != 240 {
                 let mut large = self.controls.large.unwrap_or(b.chest_side() != 0);
                 if ui.checkbox(&mut large, "Large chest").changed() {
                     self.controls.large = Some(large);
