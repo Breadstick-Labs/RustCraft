@@ -1,5 +1,7 @@
 //! One set of compatibility checks for CLI options, exported catalog
 //! rows and posed residents. Resolve age and motion before default gear.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) mod controls;
 use super::*;
 use crate::avatars::CreatureModel;
 use rustcraft_survival::life::{ArmorMaterial, MobKit, MobSignal, ShotKind, Weapon};
@@ -126,7 +128,7 @@ fn supported(k: Creature, w: Weapon) -> bool {
     }
 }
 
-fn soldier(actor: Actor) -> Option<Creature> {
+pub(super) fn soldier(actor: Actor) -> Option<Creature> {
     match actor {
         Actor::Mob(Mob::Creature { kind, .. }) if CreatureModel::soldier(kind) => Some(kind),
         _ => None,

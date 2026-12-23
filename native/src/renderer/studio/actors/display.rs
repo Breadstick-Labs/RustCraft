@@ -71,6 +71,7 @@ impl Exercise {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
                 self == Self::Watch
             }
+            _ if actions::soldier(actor).is_some() => self == Self::Watch,
             _ => false,
         }
     }
@@ -309,6 +310,21 @@ impl Display {
             !young || display.gear == Default::default(),
             "Foals cannot wear a saddle or armor"
         );
+        ensure!(
+            [
+                display.shoot,
+                display.walk,
+                display.swim,
+                display.hover,
+                display.exercise.is_some(),
+                display.attack.is_some()
+            ]
+            .into_iter()
+            .filter(|&enabled| enabled)
+            .count()
+                <= 1,
+            "Select one motion"
+        );
         display.resolve_attack()?;
         ensure!(
             display.frame < display.frames(),
@@ -415,9 +431,24 @@ impl Display {
     pub(super) fn approach(self, n: u32, young: bool) -> f32 {
         let scale = match (young, self.actor.name()) {
             (true, "Pig") => 0.5,
+            (true, _) if actions::soldier(self.actor).is_some() => 0.5,
             (true, _) => 0.58,
             _ => 1.,
         };
+        if self.walk
+            && let Some(kind) = actions::soldier(self.actor)
+        {
+            // Motion::sample uses six radians per block for bow carriers.
+            // Motion::soldier instead scales a full leg cycle with the body.
+            let distance = if crate::avatars::CreatureModel::archer(kind)
+                && self.kit.weapon(kind) == rustcraft_survival::life::Weapon::Bow
+            {
+                TAU / 6.
+            } else {
+                1.75 * scale
+            };
+            return n as f32 * distance / 20.;
+        }
         let step = 0.064 * scale;
         let steps = match self.exercise {
             Some(Exercise::Watch) => 0,
@@ -629,10 +660,10 @@ impl Display {
         let burst = self.blast_age();
         let steps = if burst.is_some() {
             0
+        } else if horse_walk || self.walk && actions::soldier(self.actor).is_some() {
+            20 + self.frame % 20
         } else if rehearsal {
             10 + self.frame % 10
-        } else if horse_walk {
-            20 + self.frame % 20
         } else if self.walk {
             self.frame % 20
         } else {

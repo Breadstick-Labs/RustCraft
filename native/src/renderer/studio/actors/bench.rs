@@ -139,12 +139,10 @@ impl Workbench {
             [self.display.yaw, self.display.pitch] = angles(actor)[0].1;
         }
         self.display.actor = actor;
+        self.display.kit = Default::default();
+        self.display.attack = None;
         self.display.gear = Default::default();
-        self.display.walk &= actor.walks();
-        self.display.shoot &= actor.archer();
-        self.display.exercise = self.display.exercise.filter(|e| e.supports(actor));
-        self.display.swim &= actor.swims();
-        self.display.hover &= actor.hovers();
+        actions::controls::refresh(&mut self.display);
         self.display.curing &= actor.infected();
         self.notice = None;
     }
@@ -400,59 +398,12 @@ impl Workbench {
             ui.selectable_value(&mut self.display.night, false, "Day");
             ui.selectable_value(&mut self.display.night, true, "Night");
         });
-        // A frog changes from a swimmer to a walker on maturity.
-        self.display.swim &= self.display.actor.swims();
-        self.display.walk &= self.display.actor.walks();
-        self.display.exercise = self
-            .display
-            .exercise
-            .filter(|e| e.supports(self.display.actor));
-        if self.display.actor.hovers() {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.display.hover, false, "Turntable");
-                ui.selectable_value(&mut self.display.hover, true, "Hover");
-            });
-        } else if self.display.actor.swims() {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.display.swim, false, "Turntable");
-                ui.selectable_value(&mut self.display.swim, true, "Swim");
-            });
-        } else if self.display.actor.archer() {
-            ui.horizontal(|ui| {
-                for (label, walk, shoot) in [
-                    ("Turntable", false, false),
-                    ("Walk", true, false),
-                    ("Shoot", false, true),
-                ] {
-                    let selected = (self.display.walk, self.display.shoot) == (walk, shoot);
-                    if ui.selectable_label(selected, label).clicked() {
-                        self.display.walk = walk;
-                        self.display.shoot = shoot;
-                    }
-                }
-            });
-        } else if display::Exercise::Watch.supports(self.display.actor) {
-            ui.horizontal_wrapped(|ui| {
-                let mut mode = (self.display.walk, self.display.exercise);
-                ui.selectable_value(&mut mode, (false, None), "Turntable");
-                ui.selectable_value(&mut mode, (true, None), "Walk");
-                for exercise in display::Exercise::ALL {
-                    if exercise.supports(self.display.actor) {
-                        let mut name = exercise.key().to_owned();
-                        name[..1].make_ascii_uppercase();
-                        ui.selectable_value(&mut mode, (false, Some(exercise)), name);
-                    }
-                }
-                (self.display.walk, self.display.exercise) = mode;
-            });
-        } else if self.display.actor.walks() {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.display.walk, false, "Turntable");
-                ui.selectable_value(&mut self.display.walk, true, "Walk");
-            });
-        }
+        actions::controls::show(ui, &mut self.display);
         ui::heading(ui, "OUTPUT");
         let actor = self.display.actor;
+        if self.display.attack.is_some() || self.display.kit != Default::default() {
+            ui.small("Scripts use the base actor. Save PNG keeps this gear and pose.");
+        }
         let open = ui
             .add_sized(
                 [ui.available_width(), 28.],
@@ -523,6 +474,8 @@ impl Workbench {
                 || d.field != self.display.field
                 || d.walk != self.display.walk
                 || d.shoot != self.display.shoot
+                || d.kit != self.display.kit
+                || d.attack != self.display.attack
                 || d.exercise != self.display.exercise
                 || d.swim != self.display.swim
                 || d.hover != self.display.hover

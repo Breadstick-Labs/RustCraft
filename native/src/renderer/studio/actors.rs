@@ -491,6 +491,9 @@ impl Actor {
 
     fn walks(self) -> bool {
         use rustcraft_survival::life::species::Movement;
+        if actions::soldier(self).is_some() {
+            return true;
+        }
         if let Self::Mob(Mob::Creature { kind, .. }) = self
             && kind as usize > Creature::Shulker as usize
         {
