@@ -1,4 +1,4 @@
-use crate::{CraftGrid, Furnace, Inventory, ItemSet, Stack, item};
+use crate::{CraftGrid, Furnace, Inventory, Stack, item};
 use serde::{Deserialize, Serialize};
 
 /// The host applies one click against the player's live inventory and the open station.
@@ -16,16 +16,6 @@ pub enum Slot {
     Armor(u8),
 }
 
-impl Slot {
-    /// An older visitor can own a known item whose smelting result is new.
-    /// Check deposits against the recipe, but always allow taking it back.
-    pub(crate) fn visible_product(self, items: ItemSet, stack: Stack) -> bool {
-        self != Self::SmeltInput
-            || items == ItemSet::Current
-            || Furnace::result_for(stack).is_none_or(|out| items.allows(out))
-    }
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Pack {
     pub items: Inventory,
@@ -36,35 +26,28 @@ pub struct Pack {
 impl Pack {
     pub(crate) fn craft_click(
         &mut self,
-        items: ItemSet,
         slot: Slot,
         right: bool,
         table: bool,
         journal: &mut crate::progress::Progress,
     ) {
         if matches!(slot, Slot::CraftResult) {
-            if self.grid.result(table).is_some_and(|s| !items.allows(s)) {
+            if self
+                .grid
+                .result(table)
+                .is_some_and(|s| !s.valid_for_transfer())
+            {
                 return;
             }
             if let Some(output) = self.grid.collect(table, &mut self.items) {
                 journal.crafted(output.id, output.count);
             }
         } else {
-            self.click_for(items, slot, right, table, None);
+            self.click(slot, right, table, None);
         }
     }
     pub fn click(
         &mut self,
-        slot: Slot,
-        secondary: bool,
-        table: bool,
-        furnace: Option<&mut Furnace>,
-    ) -> bool {
-        self.click_for(ItemSet::Current, slot, secondary, table, furnace)
-    }
-    pub(crate) fn click_for(
-        &mut self,
-        items: ItemSet,
         slot: Slot,
         secondary: bool,
         table: bool,
@@ -80,38 +63,28 @@ impl Pack {
             Slot::Fuel => furnace.map(|f| &mut f.fuel),
             Slot::SmeltInput => {
                 let Some(f) = furnace else { return false };
-                if self
-                    .cursor
-                    .is_some_and(|hand| !slot.visible_product(items, hand))
-                {
-                    return false;
-                }
                 let previous = f.input;
-                let moved = Self::transfer_for(items, &mut self.cursor, &mut f.input, secondary);
+                let moved = Self::transfer(&mut self.cursor, &mut f.input, secondary);
                 f.input_changed(previous);
                 return moved;
             }
             Slot::SmeltResult => {
                 let Some(f) = furnace else { return false };
                 let Some(out) = f.output else { return false };
-                f.output = self.items.insert_for(items, out);
+                f.output = self.items.insert(out);
                 return f.output != Some(out);
             }
             _ => None,
         };
         let Some(dest) = dest else { return false };
-        Self::transfer_for(items, &mut self.cursor, dest, secondary)
+        Self::transfer(&mut self.cursor, dest, secondary)
     }
     pub fn transfer(cursor: &mut Option<Stack>, dest: &mut Option<Stack>, secondary: bool) -> bool {
-        Self::transfer_for(ItemSet::Current, cursor, dest, secondary)
-    }
-    pub(crate) fn transfer_for(
-        items: ItemSet,
-        cursor: &mut Option<Stack>,
-        dest: &mut Option<Stack>,
-        secondary: bool,
-    ) -> bool {
-        if cursor.iter().chain(dest.iter()).any(|&s| !items.allows(s)) {
+        if cursor
+            .iter()
+            .chain(dest.iter())
+            .any(|&s| !s.valid_for_transfer())
+        {
             return false;
         }
         if let Some(mut hand) = *cursor {
@@ -130,10 +103,10 @@ impl Pack {
                 return false;
             };
             let target_count = dest.map_or(0, |s| s.count);
-            let transfer = items
-                .limit(def)
-                .saturating_sub(target_count)
-                .min(if secondary { 1 } else { hand.count });
+            let transfer =
+                def.limit
+                    .saturating_sub(target_count)
+                    .min(if secondary { 1 } else { hand.count });
             if transfer == 0 {
                 return false;
             }
@@ -163,15 +136,12 @@ impl Pack {
 
     /// Return carried crafting ingredients on close. Any overflow becomes a world drop.
     pub fn close(&mut self) -> Vec<Stack> {
-        self.close_for(ItemSet::Current)
-    }
-    pub(crate) fn close_for(&mut self, items: ItemSet) -> Vec<Stack> {
         self.grid
             .slots
             .iter_mut()
             .chain(std::iter::once(&mut self.cursor))
             .filter_map(Option::take)
-            .filter_map(|s| self.items.insert_for(items, s))
+            .filter_map(|s| self.items.insert(s))
             .collect()
     }
 

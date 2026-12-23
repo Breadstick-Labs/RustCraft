@@ -127,9 +127,7 @@ impl Life {
     }
 
     pub(in crate::life) fn bottle_dragon_breath(&mut self, a: &mut Explorer, aim: Aim) -> bool {
-        if !a.item_set.supports_elixirs()
-            || !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == 374 && s.valid())
-        {
+        if !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == 374 && s.valid()) {
             return false;
         }
         if !self.alchemy.clouds.iter_mut().any(|c| c.harvest(aim.feet)) {

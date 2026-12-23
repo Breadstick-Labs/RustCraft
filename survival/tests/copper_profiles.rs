@@ -1,6 +1,6 @@
 //! A copper finish belongs to the material. A slab or stair keeps its physical state.
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative,
+    CraftGrid, Inventory, Stack, creative,
     life::{Aim, Command, Explorer, Life, Station},
     placement,
     stonecutting::{Cut, Target, choices},
@@ -37,8 +37,7 @@ fn all_physical_forms_keep_their_portable_finish_during_age_changes_and_saves() 
     for (id, count) in [(224, 5), (225, 16)] {
         for m in 0..8 {
             let held = stack(id, m, 1);
-            assert!(held.valid() && ItemSet::Current.allows(held));
-            assert!(!ItemSet::GlowSquid.allows(held));
+            assert!(held.valid());
             assert_eq!(
                 creative::PALETTE
                     .iter()
@@ -359,11 +358,6 @@ fn finishing_an_installed_shape_preserves_the_layer_direction_source_and_stack()
                     assert_eq!(user.pack.items.belt[0], Some(stack(603, 0, remaining)));
                 }
                 user.pack.items.belt[0] = Some(Stack::one(271));
-                user.item_set = ItemSet::GlowSquid;
-                let old = life.act(&mut w, &mut user, HIT, false, Some(Command::Use));
-                assert!(old.changed.is_none() && old.field_action.is_none());
-                assert_eq!(w.get(x, y, z), sealed);
-                user.item_set = ItemSet::Current;
                 for (step, m) in [3, 2, 1, 0, 0].into_iter().enumerate() {
                     let result = life.act(&mut w, &mut user, HIT, false, Some(Command::Use));
                     assert_eq!(result.changed, (step < 4).then_some(SITE));

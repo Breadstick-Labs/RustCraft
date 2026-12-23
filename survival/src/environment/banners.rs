@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CraftGrid, Inventory, ItemSet, creative,
+    CraftGrid, Inventory, creative,
     life::{Aim, Command, Explorer, Life},
     mining::harvest_state,
     placement,
@@ -36,8 +36,7 @@ fn each_color_uses_six_matching_wool_and_one_stick() {
         let index = 1490 + i;
         assert_eq!(creative::key(index).unwrap(), format!("{color}_banner"));
         assert_eq!(creative::search(&format!("{color}_wall_banner")).count(), 0);
-        assert_eq!(ItemSet::Current.palette(index), Some(full));
-        assert_eq!(ItemSet::Chest.palette(index), None);
+        assert_eq!(creative::stack(index), Some(full));
         assert_eq!(item.fuel_ticks(), 300);
         // A blank banner has no pattern to wash off.
         for level in 0..=3 {
@@ -52,7 +51,7 @@ fn each_color_uses_six_matching_wool_and_one_stick() {
         );
         for wrong in [Stack { count: 17, ..item }, Stack { meta: 1, ..item }] {
             assert!(placement::block(wrong).is_none());
-            assert!(!ItemSet::Current.allows(wrong));
+            assert!(!wrong.valid_for_transfer());
             assert!(serde_json::from_value::<Stack>(serde_json::to_value(wrong).unwrap()).is_err());
         }
         let wool = Stack {

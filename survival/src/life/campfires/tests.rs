@@ -380,12 +380,8 @@ fn campfire_damages_cows_but_spares_fireproof_mobs_and_drops() {
 }
 
 #[test]
-fn campfire_only_current_players_can_fill_racks_and_creative_keeps_hand() {
+fn campfire_creative_fills_rack_without_spending_held_item() {
     let (mut w, mut l, mut a) = setup(Block::Campfire);
-    a.item_set = crate::ItemSet::Chest;
-    assert_eq!(interact(&mut w, &mut l, &mut a, 319), Some(Stack::one(319)));
-    assert_eq!(l.campfires().count(), 0);
-    a.item_set = crate::ItemSet::Current;
     a.mode = crate::progress::Mode::Creative;
     assert_eq!(interact(&mut w, &mut l, &mut a, 319), Some(Stack::one(319)));
     assert_eq!(

@@ -462,7 +462,7 @@ impl Life {
             }
             return true;
         }
-        if a.mode == Mode::Creative || !a.item_set.allows(hand) {
+        if a.mode == Mode::Creative {
             return true;
         }
         let Some(career) = self.careers.get_mut(&id) else {

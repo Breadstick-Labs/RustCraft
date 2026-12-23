@@ -1,5 +1,5 @@
 //! Read-only views of the shared crafting and furnace registries.
-use rustcraft_survival::{Ingredient, ItemSet, RECIPES, Recipe, SMELTING, Stack, creative, labels};
+use rustcraft_survival::{Ingredient, RECIPES, Recipe, SMELTING, Stack, creative, labels};
 
 pub(super) struct Plan {
     pub output: Stack,
@@ -81,19 +81,11 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
-    pub fn new(supported: ItemSet) -> Self {
+    pub fn new() -> Self {
         let plans: Vec<_> = RECIPES
             .iter()
             .map(Plan::craft)
             .chain(SMELTING.iter().map(Plan::smelt))
-            .filter(|plan| {
-                supported.allows(plan.output)
-                    && plan
-                        .cells
-                        .iter()
-                        .flatten()
-                        .all(|cell| supported.allows(cell.stack))
-            })
             .collect();
         let mut stacks: Vec<_> = (0..creative::PALETTE.len())
             .filter_map(creative::stack)
@@ -113,7 +105,7 @@ impl Catalog {
         let mut items = Vec::with_capacity(stacks.len());
         for (id, meta) in stacks {
             let stack = Stack { id, meta, count: 1 };
-            if rustcraft_voxel::Block::is_legacy_item(id) || !supported.allows(stack) {
+            if rustcraft_voxel::Block::is_legacy_item(id) {
                 continue;
             }
             let mut entry = Entry {
@@ -155,7 +147,7 @@ mod tests {
 
     #[test]
     fn guide_keeps_the_outpost_banner_distinct_from_every_plain_dye() {
-        let guide = Catalog::new(ItemSet::Current);
+        let guide = Catalog::new();
         let banners = guide
             .items
             .iter()
@@ -173,52 +165,41 @@ mod tests {
     }
 
     #[test]
-    fn recipe_pages_and_ingredient_links_respect_the_session() {
-        for items in [
-            ItemSet::Original,
-            ItemSet::Emeralds,
-            ItemSet::Shapes,
-            ItemSet::Horses,
-            ItemSet::Cutters,
-            ItemSet::Walls,
-            ItemSet::Joinery,
-            ItemSet::Stillroom,
-            ItemSet::Switches,
-            ItemSet::Garden,
-            ItemSet::Hoppers,
-            ItemSet::Current,
+    fn recipe_pages_include_sign_variants_and_link_to_matching_items() {
+        let book = Catalog::new();
+        assert!(book.items.iter().any(|e| e.stack.id == 601));
+        assert_eq!(book.items.iter().filter(|e| e.stack.id == 323).count(), 13);
+        for entry in &book.items {
+            for &index in &entry.recipes {
+                let output = book.plans[index].output;
+                assert_eq!(Stack { count: 1, ..output }, entry.stack);
+            }
+            for &index in &entry.uses {
+                assert!(
+                    book.plans[index]
+                        .cells
+                        .iter()
+                        .flatten()
+                        .any(|c| c.accepts(entry.stack))
+                );
+            }
+        }
+        for id in [
+            145, 149, 150, 161, 162, 164, 165, 166, 167, 169, 170, 173, 174, 175, 176, 177, 178,
+            179, 206, 207, 208, 214, 452, 560, 600,
         ] {
-            let book = Catalog::new(items);
-            assert_eq!(
-                book.items.iter().any(|e| e.stack.id == 601),
-                items.supports_inscriptions()
+            assert!(
+                book.items
+                    .iter()
+                    .any(|e| e.stack.id == id && !e.recipes.is_empty()),
+                "{id}"
             );
-            assert_eq!(
-                book.items.iter().filter(|e| e.stack.id == 323).count(),
-                if items.supports_inscriptions() { 13 } else { 1 }
-            );
-            for entry in &book.items {
-                assert!(items.allows(entry.stack));
-                for &index in entry.recipes.iter().chain(&entry.uses) {
-                    let plan = &book.plans[index];
-                    assert!(items.allows(plan.output));
-                    assert!(plan.cells.iter().flatten().all(|c| items.allows(c.stack)));
-                }
-            }
-            for id in [
-                145, 149, 150, 161, 162, 164, 165, 166, 167, 169, 170, 173, 174, 175, 176, 177,
-                178, 179, 206, 207, 208, 214, 452, 560, 600,
-            ] {
-                let expected = items.allows(Stack::one(id));
-                assert_eq!(book.items.iter().any(|e| e.stack.id == id), expected);
-                assert_eq!(book.plans.iter().any(|p| p.output.id == id), expected);
-            }
         }
     }
 
     #[test]
     fn every_displayed_layout_produces_its_advertised_stack() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         assert_eq!(book.plans.len(), RECIPES.len() + SMELTING.len());
         for plan in book.plans {
             if plan.side == 1 {
@@ -245,7 +226,7 @@ mod tests {
 
     #[test]
     fn mixed_boards_share_one_tally_and_reserve_a_second_species() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let boards = |meta, count| Stack { id: 5, meta, count };
         for (id, meta, need) in [(44, 2, 3), (53, 0, 6)] {
             let plan = book
@@ -287,7 +268,7 @@ mod tests {
 
     #[test]
     fn wildcard_ingredients_alternatives_and_uses_are_navigable() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let entry = |id, meta| {
             book.items
                 .iter()
@@ -391,7 +372,7 @@ mod tests {
 
     #[test]
     fn boards_link_to_the_matching_timber_and_a_shared_chain_recipe() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let entry = |id, meta| {
             book.items
                 .iter()
@@ -455,7 +436,7 @@ mod tests {
 
     #[test]
     fn guide_distinguishes_exact_inputs_from_examples() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let input = |output, id| {
             book.plans
                 .iter()
@@ -507,7 +488,7 @@ mod tests {
 
     #[test]
     fn bed_guide_distinguishes_weaving_from_dyeing_and_lists_only_valid_uses() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let beds: Vec<_> = book.items.iter().filter(|e| e.stack.id == 355).collect();
         assert_eq!(beds.len(), 16);
         for bed in &beds {
@@ -540,7 +521,7 @@ mod tests {
 
     #[test]
     fn guide_keeps_both_emerald_ores_and_the_portable_reverse_recipe() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let entry = |id| {
             book.items
                 .iter()
@@ -573,7 +554,7 @@ mod tests {
 
     #[test]
     fn guide_separates_loose_bricks_from_blocks_and_lists_the_exact_fence() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let entry = |id| {
             book.items
                 .iter()
@@ -608,7 +589,7 @@ mod tests {
 
     #[test]
     fn carpet_guide_matches_portable_weaving_and_each_valid_dye_input() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         let carpets: Vec<_> = book.items.iter().filter(|e| e.stack.id == 171).collect();
         assert_eq!(carpets.len(), 16);
         for rug in &carpets {
@@ -649,7 +630,7 @@ mod tests {
 
     #[test]
     fn wool_shape_guides_use_the_matching_material_and_exclude_the_current_color() {
-        let book = Catalog::new(ItemSet::Current);
+        let book = Catalog::new();
         for id in [147, 148] {
             let shapes: Vec<_> = book.items.iter().filter(|e| e.stack.id == id).collect();
             assert_eq!(shapes.len(), 16);
@@ -687,7 +668,7 @@ mod tests {
 
     #[test]
     fn fire_recipes_have_creative_armor_and_no_mined_ingredient() {
-        let mut ids: Vec<_> = Catalog::new(ItemSet::Current)
+        let mut ids: Vec<_> = Catalog::new()
             .plans
             .iter()
             .filter(|p| p.requires_fire())

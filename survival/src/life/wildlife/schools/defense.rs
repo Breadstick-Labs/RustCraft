@@ -74,8 +74,7 @@ pub(in crate::life) fn touch(
     feet: Point,
     difficulty: Difficulty,
 ) {
-    if !actor.item_set.supports_fish()
-        || !matches!(e.fleece, 1 | 2)
+    if !matches!(e.fleece, 1 | 2)
         || difficulty == Difficulty::Peaceful
         || actor.mode == crate::progress::Mode::Creative
     {

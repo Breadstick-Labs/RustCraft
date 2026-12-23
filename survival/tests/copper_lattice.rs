@@ -17,7 +17,7 @@ fn put(id: u16, m: u64) -> Block {
 }
 
 #[test]
-fn material_rows_keep_every_slot_independent_of_the_older_palette_addresses() {
+fn copper_lattice_finishes_have_unique_slots_and_preserve_existing_palette_indices() {
     assert_eq!(creative::PALETTE[226], (369, 0));
     assert_eq!(creative::PALETTE[227], (370, 0));
     let mut states = std::collections::BTreeSet::new();
@@ -146,7 +146,7 @@ fn grates_are_full_shells_with_water_and_no_emission() {
     }
 }
 
-use rustcraft_survival::{CraftGrid, Inventory, ItemSet, stonecutting::choices};
+use rustcraft_survival::{CraftGrid, Inventory, stonecutting::choices};
 use rustcraft_voxel::{World, lighting, maps::Atlas};
 
 #[test]
@@ -162,12 +162,7 @@ fn lattice_saves_leave_connection_masks_local_and_keep_every_source() {
         }
         for m in 0..8 {
             let stack = held(id, m);
-            assert!(
-                stack.valid()
-                    && ItemSet::Current.allows(stack)
-                    && !ItemSet::GlowSquid.allows(stack)
-                    && !ItemSet::Coral.allows(stack)
-            );
+            assert!(stack.valid());
             assert!(choices(stack).next().is_none());
             for wet in [false, true] {
                 let b = put(id, m).with_waterlogged(wet);

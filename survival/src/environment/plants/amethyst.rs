@@ -37,7 +37,7 @@ impl Environment {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CraftGrid, Inventory, ItemSet, creative, item, placement};
+    use crate::{CraftGrid, Inventory, creative, item, placement};
     use rustcraft_voxel::{lighting, machines::Instrument, shape};
 
     const P: Cell = [15, -47, 9];
@@ -76,8 +76,7 @@ mod tests {
                     ..Stack::one(id)
                 }
             );
-            assert_eq!(ItemSet::Current.palette(index as usize), Some(full));
-            assert!(!ItemSet::Chest.allows(full));
+            assert_eq!(creative::stack(index as usize), Some(full));
             assert_eq!(placement::block(full), Some(b));
             assert_eq!(placement::block(Stack { meta: 1, ..full }), None);
             let poses = Block::ALL.iter().copied().filter(|p| p.launch_id() == id);

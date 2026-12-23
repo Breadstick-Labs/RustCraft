@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative,
+    CraftGrid, Inventory, Stack, creative,
     environment::Weather,
     harvest, item,
     life::{Aim, Body, Command, Explorer, Feedback, Life, REST_TICKS},
@@ -53,7 +53,7 @@ fn drops(life: &Life) -> Vec<Stack> {
 }
 
 #[test]
-fn straw_bed_recipe_stack_and_old_palette() {
+fn straw_bed_recipe_stack_and_creative_slot() {
     let stack = Stack {
         count: 16,
         ..Stack::one(ID)
@@ -70,9 +70,7 @@ fn straw_bed_recipe_stack_and_old_palette() {
     assert_eq!(name, "Straw Bed");
     assert_eq!(actual, stack);
     assert!(entries.next().is_none());
-    assert_eq!(ItemSet::Chest.palette(slot as usize), None);
-    assert!(!ItemSet::Chest.allows(stack));
-    assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
+    assert_eq!(creative::stack(slot as usize), Some(stack));
     for bad in [Stack { count: 17, ..stack }, Stack { meta: 1, ..stack }] {
         assert!(!bad.valid());
         assert_eq!(placement::block(bad), None);
@@ -161,19 +159,6 @@ fn straw_bed_placement_checks_both_cells_and_stays_after_support_loss_and_reload
         direction: player.forward().into(),
         ..AIM
     };
-    w.set(0, 116, -3, Air);
-    a.item_set = ItemSet::Chest;
-    let denied = l.act_from(
-        &mut w,
-        &mut a,
-        aim,
-        false,
-        Some(Command::Use),
-        Some(&player),
-    );
-    assert_eq!(denied.changed, None);
-    assert_eq!(a.pack.items.belt[0], held);
-    a.item_set = ItemSet::Current;
     for blocked in [true, false] {
         w.set(0, 116, -3, if blocked { Stone } else { Air });
         let out = l.act_from(

@@ -314,12 +314,9 @@ impl<S> Simulation<S> {
             !item.has_payload() && item.hive_bees().is_none_or(|_| item.valid()),
             "Cannot create an occupied home by id"
         );
-        ensure!(
-            self.explorers[&id].item_set.allows(item),
-            "Invalid item stack"
-        );
+        ensure!(item.valid_for_transfer(), "Invalid item stack");
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
-        let remaining = actor.pack.items.insert_for(actor.item_set, item);
+        let remaining = actor.pack.items.insert(item);
         let given = item.count - remaining.map_or(0, |s| s.count);
         let key = if item.is_ominous_banner() {
             "4257:ominous".to_owned()

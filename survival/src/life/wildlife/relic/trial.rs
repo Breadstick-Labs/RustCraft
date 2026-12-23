@@ -54,7 +54,7 @@ impl Life {
             return;
         }
         if matches!(phase, 1 | 2 | 5) && self.rules.allows_monsters() {
-            for o in observers.iter().filter(|o| o.current && o.vulnerable) {
+            for o in observers.iter().filter(|o| o.vulnerable) {
                 let from = above(o.feet, 0.9);
                 if dist(from, middle(p)) >= 196. || !terrain::sees_device(w, from, middle(p)) {
                     continue;

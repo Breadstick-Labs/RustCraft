@@ -1,7 +1,7 @@
 //! Exercise the player and save paths together, including dimensions that
 //! can retain a saved wet pose but will evaporate newly poured water.
 use rustcraft_survival::{
-    ItemSet, Stack,
+    Stack,
     life::{Aim, Body, Command, Explorer, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, Column, Generator, World};
@@ -71,27 +71,16 @@ fn replacing_supports_after_reload_detaches_each_mount_once_but_leaves_rods() {
             let stack = Stack::one(block.launch_id());
             let mut actor = Explorer::default();
             actor.pack.items.belt[0] = Some(stack);
-            for set in [ItemSet::Chest, ItemSet::Current] {
-                actor.item_set = set;
-                let placed = set == ItemSet::Current;
-                let out = life.act(
-                    &mut world,
-                    &mut actor,
-                    aim(anchor, site),
-                    false,
-                    Some(Command::Use),
-                );
-                assert_eq!(
-                    out.changed,
-                    placed.then_some(site),
-                    "{generator:?} {block:?}"
-                );
-                assert_eq!(actor.pack.items.belt[0], (!placed).then_some(stack));
-                assert_eq!(
-                    world.loaded_block(site),
-                    Some(if placed { block } else { medium })
-                );
-            }
+            let out = life.act(
+                &mut world,
+                &mut actor,
+                aim(anchor, site),
+                false,
+                Some(Command::Use),
+            );
+            assert_eq!(out.changed, Some(site), "{generator:?} {block:?}");
+            assert_eq!(actor.pack.items.belt[0], None);
+            assert_eq!(world.loaded_block(site), Some(block));
             sites.push((site, anchor, block));
         }
         assert_eq!(sites.len(), 51);

@@ -4,7 +4,7 @@ use crate::{
     client::{Client, Target},
     host::{Config, RunningHost},
 };
-use rustcraft_survival::{ItemSet, alchemy::BrewingStand, life::Spread};
+use rustcraft_survival::{alchemy::BrewingStand, life::Spread};
 
 #[test]
 fn brewing_and_furnace_slots_have_distinct_sweep_positions() -> Result<()> {
@@ -133,7 +133,6 @@ async fn quic_and_web_share_a_paid_batch_and_withdraw_the_powder_once() -> Resul
     })
     .await;
     let empty = brewer.exchange(action(Some(Command::Use))).await?;
-    assert_eq!(empty.explorer.item_set, ItemSet::Current);
     assert!(matches!(empty.explorer.station, Station::Brew(SITE)));
     for i in 1..=3 {
         brewer

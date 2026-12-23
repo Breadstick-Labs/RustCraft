@@ -32,8 +32,6 @@ fn dripstone_registry_drops_crafting_and_saved_states() {
     for (i, &b) in blocks.iter().enumerate() {
         let stack = Stack::one(b.launch_id());
         assert!(stack.valid());
-        assert!(!crate::ItemSet::Chest.allows(stack));
-        assert!(crate::ItemSet::Current.allows(stack));
         assert!(!Stack { meta: 1, ..stack }.valid());
         assert_eq!(placement::pick(b), Some(stack));
         assert_eq!(

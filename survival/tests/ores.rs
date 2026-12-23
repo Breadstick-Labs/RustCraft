@@ -1,35 +1,9 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, Stack, creative, harvest, item,
+    CraftGrid, Furnace, Inventory, Stack, creative, harvest, item,
     life::{Aim, Body, Command, Creature, Explorer, Life, villagers::Profession},
     placement,
 };
 use rustcraft_voxel::{Block, World, lighting, machines::Instrument, maps::Atlas};
-
-const LEGACY: [ItemSet; 20] = {
-    use ItemSet::*;
-    [
-        Original,
-        Emeralds,
-        Shapes,
-        Horses,
-        Cutters,
-        Walls,
-        Fish,
-        Timber,
-        Quarry,
-        Elixirs,
-        Joinery,
-        Stillroom,
-        Switches,
-        Garden,
-        Hoppers,
-        Inscriptions,
-        GlowSquid,
-        Coral,
-        Copper,
-        Chest,
-    ]
-};
 
 #[test]
 fn ore_furnace_routes_accept_silk_and_legacy_inputs() {
@@ -112,7 +86,7 @@ const AIM: Aim = Aim {
 };
 
 #[test]
-fn ore_items_are_current_only_and_light_is_never_portable() {
+fn ore_items_have_unique_creative_slots_and_light_is_never_portable() {
     for (id, key) in [
         (4103, "ancient_debris"),
         (4104, "deepslate_coal_ore"),
@@ -138,11 +112,7 @@ fn ore_items_are_current_only_and_light_is_never_portable() {
         let (slot, stack, label) = matches.into_iter().next().unwrap();
         assert_eq!((s, def.name), (stack, label.as_str()));
         assert_eq!(placement::block(s), Block::from_launch_id(id));
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(s));
-        for old in LEGACY {
-            assert_eq!(old.palette(slot as usize), None);
-            assert_eq!(Inventory::default().insert_for(old, s), Some(s));
-        }
+        assert_eq!(creative::stack(slot as usize), Some(s));
         assert_eq!(
             serde_json::from_value::<Stack>(serde_json::to_value(s).unwrap()).unwrap(),
             s
@@ -230,51 +200,7 @@ fn redstone_contact_changes_light_without_resetting_dig_progress() {
 }
 
 #[test]
-fn legacy_miners_keep_single_smeltable_stone_ores_and_cannot_edit_new_ores() {
-    let mut w = World::new(7);
-    for (effect, rank) in [(0, 0), (33, 1), (35, 3)] {
-        let mut pick = Stack::one(278);
-        if effect != 0 {
-            let spells = (0..4096)
-                .filter_map(|s| rustcraft_survival::enchant::roll(278, 40, s))
-                .find(|s| s.level(effect) == rank)
-                .unwrap();
-            pick.enchant(spells);
-        }
-        for items in LEGACY {
-            for &b in Block::ALL
-                .iter()
-                .filter(|b| matches!(b.launch_id(), 14 | 15 | 4103..=4110))
-            {
-                let mut l = Life::default();
-                let mut a = Explorer::default();
-                a.item_set = items;
-                a.pack.items.belt[0] = Some(pick);
-                w.set(4, 114, 4, b);
-                for _ in 0..32 {
-                    if l.act(&mut w, &mut a, AIM, true, None).changed.is_some() {
-                        break;
-                    }
-                }
-                if b.launch_id() < 4103 {
-                    assert_eq!(w.get(4, 114, 4), Block::Air);
-                    assert_eq!(l.entities.len(), 1);
-                    assert!(
-                        matches!(l.entities[0].body,Body::Drop(s) if s==Stack::one(b.launch_id()))
-                    );
-                } else {
-                    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
-                    assert_eq!(w.get(4, 114, 4), b);
-                    assert!(l.entities.is_empty());
-                    assert_eq!(a.pack.items.belt[0], Some(pick));
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn only_current_players_can_partially_pick_up_new_ore_products() {
+fn ore_products_partially_fill_the_last_matching_stack() {
     let mut w = World::new(7);
     w.set(4, 113, 4, Block::Stone);
     let feet = [4.5, 114., 4.5];
@@ -295,20 +221,6 @@ fn only_current_players_can_partially_pick_up_new_ore_products() {
             l.tick(&mut w, &[feet]);
         }
         let mut a = Explorer::default();
-        for items in LEGACY {
-            a.item_set = items;
-            l.tick_actor(&mut w, &mut a, feet, false);
-            assert!(
-                a.pack
-                    .items
-                    .belt
-                    .iter()
-                    .chain(&a.pack.items.bag)
-                    .all(Option::is_none)
-            );
-            assert!(matches!(l.entities[0].body,Body::Drop(s) if s.count==3));
-        }
-        a.item_set = ItemSet::Current;
         let full = Some(Stack {
             id: 4,
             meta: 0,
@@ -343,7 +255,7 @@ fn ancient_debris_can_be_pushed_despite_its_blast_resistance() {
 }
 
 #[test]
-fn villager_quotes_never_expose_new_materials_to_old_visitors() {
+fn villagers_reject_ore_products_as_payment() {
     for &job in Profession::ALL {
         for id in (644..=647).chain(4103..=4110) {
             let held = Stack {
@@ -353,9 +265,9 @@ fn villager_quotes_never_expose_new_materials_to_old_visitors() {
             let Some(offer) = job.offer_for(Some(held)) else {
                 continue;
             };
-            for items in LEGACY {
-                assert!(items.allows(offer.sells));
-                assert_eq!(offer.exchange(held, items != ItemSet::Original), None);
+            assert!(offer.sells.valid());
+            for emeralds in [false, true] {
+                assert_eq!(offer.exchange(held, emeralds), None);
             }
         }
     }

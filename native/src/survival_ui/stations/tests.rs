@@ -44,9 +44,6 @@ fn loom_and_map_results_guard_every_gesture_and_cancel_on_close() {
         );
     }
     let take = Command::TakeOutput(out);
-    a.item_set = ItemSet::Chest;
-    assert!(selection.command(&a, take).is_none());
-    a.item_set = ItemSet::Current;
     a.station = Station::Loom([0; 3]);
     assert!(selection.command(&a, take).is_none());
     a = actor();

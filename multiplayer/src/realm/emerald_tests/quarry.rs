@@ -1,6 +1,5 @@
 //! Quarry materials, villager orders and cart contents on matching peers.
 use super::*;
-use rustcraft_survival::ItemSet;
 
 #[tokio::test]
 async fn quarry_edits_and_creative_items_are_preserved_on_older_terrain() -> Result<()> {
@@ -44,7 +43,6 @@ async fn quarry_edits_and_creative_items_are_preserved_on_older_terrain() -> Res
     })
     .await;
     let check = |frame: &Frame| {
-        assert_eq!(frame.explorer.item_set, ItemSet::Current);
         for (i, b) in cells.into_iter().enumerate() {
             assert_eq!(patch(frame, pos(i)), Some(b.state_id()), "{b:?}");
         }

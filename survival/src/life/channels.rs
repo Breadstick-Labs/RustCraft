@@ -55,10 +55,7 @@ fn grant(a: &mut Explorer, effect: Effect, ticks: u16, amplifier: u8) {
 
 impl Life {
     pub(super) fn channel_effects(&self, w: &mut World, a: &mut Explorer, feet: Point) {
-        if !self.time.is_multiple_of(20)
-            || a.item_set != crate::ItemSet::Current
-            || a.vitals.health == 0
-        {
+        if !self.time.is_multiple_of(20) || a.vitals.health == 0 {
             return;
         }
         let [x, y, z] = cell(feet);

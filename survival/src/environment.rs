@@ -734,20 +734,9 @@ impl Environment {
         p: Cell,
         occupants: FarmOccupants<'_>,
     ) -> bool {
-        self.feed_near_for(w, t, p, occupants, crate::ItemSet::Current)
-    }
-
-    pub(crate) fn feed_near_for(
-        &mut self,
-        w: &mut World,
-        t: u64,
-        p: Cell,
-        occupants: FarmOccupants<'_>,
-        items: crate::ItemSet,
-    ) -> bool {
         let b = get(w, p);
         if b.is_aquatic_plant() {
-            return items == crate::ItemSet::Current && self.feed_aquatic(w, t, p, b);
+            return self.feed_aquatic(w, t, p, b);
         }
         if b == Block::Grass {
             return self.feed_grass(w, t, p);
@@ -756,22 +745,20 @@ impl Environment {
             return self.feed_bamboo(w, t, p, occupants);
         }
         if matches!(b, Block::MossBlock | Block::PaleMossBlock) {
-            return self.spread_moss(w, t, p, b, occupants, items);
+            return self.spread_moss(w, t, p, b, occupants);
         }
         if !plant_supported(w, p, b) {
             return false;
         }
-        if items == crate::ItemSet::Current {
-            if let Some((turn, false)) = b.shelf() {
-                let large = Block::shelf_mushroom(turn, true);
-                let offset = b.support().unwrap();
-                return crate::placement::supports(w, add(p, offset), b, offset)
-                    && !occupants.blocks(p, large)
-                    && self.set(w, t, p, large);
-            }
-            if matches!(b, Block::RedMushroom | Block::BrownMushroom) {
-                return self.grow_mushroom(w, t, p, b, occupants);
-            }
+        if let Some((turn, false)) = b.shelf() {
+            let large = Block::shelf_mushroom(turn, true);
+            let offset = b.support().unwrap();
+            return crate::placement::supports(w, add(p, offset), b, offset)
+                && !occupants.blocks(p, large)
+                && self.set(w, t, p, large);
+        }
+        if matches!(b, Block::RedMushroom | Block::BrownMushroom) {
+            return self.grow_mushroom(w, t, p, b, occupants);
         }
         if b.is_meadow() || matches!(b, Block::GrassTuft | Block::Fern) {
             return self.feed_meadow(w, t, p, b);
@@ -797,9 +784,6 @@ impl Environment {
             return !occupants.blocks(p, next) && self.set(w, t, p, next);
         }
         if matches!(b.launch_id(), 4367 | 4368 | 4371) {
-            if items != crate::ItemSet::Current {
-                return false;
-            }
             // A failed roll on a growing beetroot still consumes the meal.
             if matches!(b.beetroot_age(), Some(0..=2))
                 && plants::roll(w.seed(), t, p).is_multiple_of(4)

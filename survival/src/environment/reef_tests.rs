@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    ItemSet,
     enchant::Enchantments,
     mining::{HarvestRoll, digging_state},
     placement,
@@ -52,8 +51,7 @@ fn reef_all_poses_round_trip_their_source_mount_and_ordinary_stack() {
         let canonical = placement::block(stack).unwrap();
         assert!(stack.guarded_item());
         assert!(stack.guarded_cart_item());
-        assert!(!ItemSet::GlowSquid.allows(stack));
-        assert!(ItemSet::Current.allows(stack));
+        assert!(stack.valid());
         let json = serde_json::to_value(stack).unwrap();
         assert_eq!(json["meta"]["material"], meta);
         assert_eq!(serde_json::from_value::<Stack>(json).unwrap(), stack);
@@ -65,7 +63,6 @@ fn reef_all_poses_round_trip_their_source_mount_and_ordinary_stack() {
         assert_eq!(placed, b);
         put(&mut w, base, Block::Air);
     }
-    assert!(ItemSet::GlowSquid.allows(Stack::one(602)));
 }
 
 #[test]

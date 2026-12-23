@@ -130,10 +130,6 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
         };
         customer.pack.items.belt[0] = Some(excess);
         assert_eq!(transact(&mut l, &mut w, &mut customer), Some(excess));
-        customer.pack.items.belt[0] = Some(hand);
-        customer.item_set = crate::ItemSet::Walls;
-        assert_eq!(transact(&mut l, &mut w, &mut customer), Some(hand));
-        customer.item_set = crate::ItemSet::Current;
         assert_eq!(l.careers[&id].filled[i], 0);
         for j in 0..limit {
             customer.pack.items.belt[0] = Some(hand);

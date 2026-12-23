@@ -33,11 +33,6 @@ fn each_species_uses_the_same_fan_item_on_the_floor_and_every_wall() {
                 ..Default::default()
             };
             pack.items.belt[4] = Some(Stack { count: 63, ..stack });
-            assert_eq!(
-                pack.items
-                    .insert_for(rustcraft_survival::ItemSet::GlowSquid, stack),
-                Some(stack)
-            );
             assert!(pack.items.insert(stack).is_none());
             let reloaded: rustcraft_survival::Pack =
                 serde_json::from_slice(&serde_json::to_vec(&pack).unwrap()).unwrap();

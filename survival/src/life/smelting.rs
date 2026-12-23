@@ -35,10 +35,7 @@ impl Life {
     pub(super) fn collect_smelted(&mut self, actor: &mut Explorer, p: Cell) {
         let f = self.forge(p);
         let Some(product) = f.output else { return };
-        if actor
-            .pack
-            .click_for(actor.item_set, Slot::SmeltResult, false, false, Some(f))
-        {
+        if actor.pack.click(Slot::SmeltResult, false, false, Some(f)) {
             let left = f.output;
             self.claim_smelted(actor, p, product, left);
         }

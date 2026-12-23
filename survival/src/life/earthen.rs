@@ -159,7 +159,7 @@ impl Life {
         actor: &Explorer,
     ) -> crate::furnishings::Furnishings {
         let mut view = self.furnishings.view_in(w, feet, actor);
-        if actor.item_set == crate::ItemSet::Current && !self.earthen.cells.is_empty() {
+        if !self.earthen.cells.is_empty() {
             let pots = crate::furnishings::near(&self.earthen.cells, feet)
                 .filter_map(|(cell, store)| {
                     let Store::PatternedPot { pot, .. } = store else {
@@ -416,12 +416,10 @@ impl Life {
         } else if let Some(mask) = b.shelf_mask() {
             let i = slot_at(b, p, adjacent, eye, aim.direction)?;
             if mask & (1 << i) != 0 {
-                if let Some(book) =
-                    self.empty_earthen(w, p, Some(i), |book| a.item_set.allows(book))
-                {
+                if let Some(book) = self.empty_earthen(w, p, Some(i), Stack::valid_for_transfer) {
                     if held.is_none() {
                         a.pack.items.belt[aim.slot] = Some(book);
-                    } else if let Some(left) = a.pack.items.insert_for(a.item_set, book) {
+                    } else if let Some(left) = a.pack.items.insert(book) {
                         self.drop_stack(aim.feet, left);
                     }
                     out.changed = Some(p);
@@ -438,7 +436,6 @@ impl Life {
             None
         };
         if let Some(s) = held
-            && a.item_set.allows(s)
             && self.fill_earthen(w, p, s, slot)
         {
             // Pots must transfer finite grants just like dispensers and carts.

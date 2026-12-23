@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, RECIPES, Stack, creative, item, labels,
+    CraftGrid, Furnace, Inventory, RECIPES, Stack, creative, item, labels,
     life::{Aim, Command, Explorer, Life},
     placement,
 };
@@ -115,16 +115,6 @@ fn active_poses_share_one_portable_form_and_guard_new_stack_data() {
         let data = serde_json::to_string(&s).unwrap();
         assert_eq!(data.contains("material"), s.is_switch_addition());
         assert_eq!(serde_json::from_str::<Stack>(&data).unwrap(), s);
-        assert!(ItemSet::Current.allows(s));
-        for items in [
-            ItemSet::Joinery,
-            ItemSet::Stillroom,
-            ItemSet::Elixirs,
-            ItemSet::Quarry,
-            ItemSet::Original,
-        ] {
-            assert_eq!(items.allows(s), s == Stack::one(72));
-        }
         if picks.insert((s.id, s.meta)) {
             let results: Vec<_> = creative::search(&labels::name(Some(s)))
                 .filter(|(_, choice, _)| choice.id == s.id && choice.meta == s.meta)
@@ -132,9 +122,7 @@ fn active_poses_share_one_portable_form_and_guard_new_stack_data() {
             assert_eq!(results.len(), 1, "{s:?}");
             let (index, creative_stack, _) = results[0];
             assert_eq!(creative_stack.count, 64);
-            for set in [ItemSet::Joinery, ItemSet::Stillroom] {
-                assert_eq!(set.palette(index.into()).is_some(), s == Stack::one(72));
-            }
+            assert_eq!(creative::stack(index.into()), Some(creative_stack));
         }
     }
     assert_eq!(picks.len(), 28);

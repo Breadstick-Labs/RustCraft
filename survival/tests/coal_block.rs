@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, Stack, creative, harvest, item, placement,
+    CraftGrid, Furnace, Inventory, Stack, creative, harvest, item, placement,
 };
 use rustcraft_voxel::{Block, World, lighting, machines::Instrument, maps::Atlas};
 
@@ -75,7 +75,7 @@ fn block_id_dispatch_matches_every_registered_stack_and_no_unassigned_id() {
 }
 
 #[test]
-fn coal_block_saves_guard_stacks_and_legacy_clients_keep_the_old_palette() {
+fn coal_block_stacks_round_trip_and_reject_invalid_counts_and_metadata() {
     let stack = pile(COAL_BLOCK, 64);
     let def = item(COAL_BLOCK).unwrap();
     assert_eq!(
@@ -97,14 +97,7 @@ fn coal_block_saves_guard_stacks_and_legacy_clients_keep_the_old_palette() {
     assert_eq!(result, stack);
     assert_eq!(label, "Block of Coal");
     let mut inventory = Inventory::default();
-    for version in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
-        assert!(!version.allows(stack));
-        assert_eq!(version.palette(slot as usize), None);
-        assert_eq!(inventory.insert_for(version, stack), Some(stack));
-        assert!(version.allows(Stack::one(COAL)));
-    }
-    assert!(ItemSet::Chest.allows(Stack::one(642)));
-    assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
+    assert_eq!(creative::stack(slot as usize), Some(stack));
     assert_eq!(inventory.insert(stack), None);
     assert_eq!(inventory.belt[0], Some(stack));
     let data = serde_json::to_value(&inventory).unwrap();
@@ -125,7 +118,7 @@ fn coal_block_saves_guard_stacks_and_legacy_clients_keep_the_old_palette() {
         Stack::one(u16::MAX),
     ] {
         assert!(!bad.valid());
-        assert!(!ItemSet::Current.allows(bad));
+        assert!(!bad.valid_for_transfer());
         assert_eq!(inventory.insert(bad), Some(bad));
         assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
         assert_eq!(placement::block(bad), None);
@@ -134,7 +127,7 @@ fn coal_block_saves_guard_stacks_and_legacy_clients_keep_the_old_palette() {
 }
 
 #[test]
-fn craft_output_commands_obey_the_recipient_palette() {
+fn taking_the_coal_block_output_consumes_all_nine_ingredients() {
     use rustcraft_survival::{
         Slot::CraftResult,
         life::{Aim, Command, Explorer, Life, Station},
@@ -152,23 +145,7 @@ fn craft_output_commands_obey_the_recipient_palette() {
     let mut life = Life::default();
     life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
     assert!(matches!(actor.station, Station::Table(_)));
-    let ingredients = [Some(Stack::one(COAL)); 9];
-    actor.pack.grid.slots = ingredients;
-    for version in [ItemSet::Original, ItemSet::Chest] {
-        actor.item_set = version;
-        for command in [
-            Command::Click(CraftResult, false),
-            Command::QuickMove(CraftResult),
-            Command::SwapBelt(CraftResult, 0),
-            Command::TakeOutput(CraftResult),
-        ] {
-            life.act(&mut world, &mut actor, aim, false, Some(command));
-            assert_eq!(actor.pack.grid.slots, ingredients);
-            assert_eq!(actor.pack.cursor, None);
-            assert_eq!(actor.pack.items, Inventory::default());
-        }
-    }
-    actor.item_set = ItemSet::Current;
+    actor.pack.grid.slots = [Some(Stack::one(COAL)); 9];
     life.act(
         &mut world,
         &mut actor,
@@ -232,7 +209,7 @@ fn solid_black_coal_block_yields_one_block_only_to_pickaxes() {
 }
 
 #[test]
-fn world_and_catalog_picks_respect_the_same_palette() {
+fn creative_assignment_gives_a_full_coal_block_stack_and_world_pick_gives_one() {
     use rustcraft_survival::{
         life::{Aim, Command, Explorer, Life},
         progress::Mode,
@@ -249,29 +226,24 @@ fn world_and_catalog_picks_respect_the_same_palette() {
     let slot = creative::search("coal_block").next().unwrap().0;
     let mut actor = Explorer::default();
     actor.mode = Mode::Creative;
-    actor.item_set = ItemSet::Chest;
-    let original = Some(Stack::one(COAL));
-    actor.pack.items.belt[0] = original;
+    actor.pack.items.belt[0] = Some(Stack::one(COAL));
     let mut life = Life::default();
-    for cmd in [
-        Command::Inventory,
-        Command::CreativeSlot(slot),
-        Command::CreativeAssign(slot, 0),
-        Command::CreativePick(slot, false),
-        Command::Close,
-        Command::PickBlock,
-    ] {
-        life.act(&mut world, &mut actor, aim, false, Some(cmd));
-        assert_eq!(actor.pack.items.belt[0], original, "{cmd:?}");
-        assert_eq!(actor.pack.cursor, None);
-    }
-    actor.item_set = ItemSet::Current;
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Inventory));
+    life.act(
+        &mut world,
+        &mut actor,
+        aim,
+        false,
+        Some(Command::CreativeAssign(slot, 0)),
+    );
+    assert_eq!(actor.pack.items.belt[0], Some(pile(COAL_BLOCK, 64)));
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Close));
     life.act(&mut world, &mut actor, aim, false, Some(Command::PickBlock));
     assert_eq!(actor.pack.items.belt[0], Some(Stack::one(COAL_BLOCK)));
 }
 
 #[test]
-fn fuel_added_after_a_legacy_viewer_opens_a_furnace_cannot_be_swapped_out() {
+fn a_second_player_can_swap_newly_added_furnace_fuel() {
     use rustcraft_survival::{
         Slot::{Belt, Fuel},
         life::{Aim, Command, Explorer, Life, Station},
@@ -288,7 +260,6 @@ fn fuel_added_after_a_legacy_viewer_opens_a_furnace_cannot_be_swapped_out() {
     };
     let mut life = Life::default();
     let mut viewer = Explorer::default();
-    viewer.item_set = ItemSet::Chest;
     let mut owner = Explorer::default();
     for actor in [&mut viewer, &mut owner] {
         life.act(&mut world, actor, aim, false, Some(Command::Use));
@@ -307,23 +278,13 @@ fn fuel_added_after_a_legacy_viewer_opens_a_furnace_cannot_be_swapped_out() {
     assert_eq!(life.furnace_at(pos).unwrap().fuel, fuel);
     let previous = Some(Stack::one(COAL));
     viewer.pack.items.belt[0] = previous;
-    for cmd in [
-        Command::Click(Fuel, false),
-        Command::QuickMove(Fuel),
-        Command::SwapBelt(Fuel, 0),
-    ] {
-        life.act(&mut world, &mut viewer, aim, false, Some(cmd));
-        assert_eq!(viewer.pack.cursor, None);
-        assert_eq!(viewer.pack.items.belt[0], previous, "{cmd:?}");
-        assert_eq!(life.furnace_at(pos).unwrap().fuel, fuel);
-    }
     life.act(
         &mut world,
-        &mut owner,
+        &mut viewer,
         aim,
         false,
         Some(Command::SwapBelt(Fuel, 0)),
     );
-    assert_eq!(owner.pack.items.belt[0], fuel);
-    assert_eq!(life.furnace_at(pos).unwrap().fuel, None);
+    assert_eq!(viewer.pack.items.belt[0], fuel);
+    assert_eq!(life.furnace_at(pos).unwrap().fuel, previous);
 }

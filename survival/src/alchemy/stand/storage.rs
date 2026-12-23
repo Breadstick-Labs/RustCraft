@@ -1,5 +1,5 @@
-//! Binary snapshots end after the original four fields. New clients
-//! receive the selected stand's fuel through a negotiated envelope.
+//! Binary snapshots contain four fields. The selected stand's fuel
+//! travels separately.
 //! A guarded save prevents an older build silently discarding that fuel.
 use super::*;
 use serde::{Deserializer, Serializer, de::Error};

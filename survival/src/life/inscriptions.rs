@@ -106,7 +106,6 @@ impl Life {
         };
         if !aim.can_place
             || !held.valid()
-            || !a.item_set.allows(held)
             || !w.contains_y(p[1])
             || dist(aim.feet, center(h)) > 36.
             || dist(aim.feet, center(p)) > 36.
@@ -135,20 +134,9 @@ impl Life {
             rotation,
             wet: site.is_water_source(),
         };
-        let Some(mut block) = board.block() else {
+        let Some(block) = board.block() else {
             return out;
         };
-        if !a.item_set.supports_inscriptions() {
-            // Historical oak placement carries only an attachment.
-            if site != Block::Air || !at(w, h).is_solid() {
-                return out;
-            }
-            block = match mount {
-                Mount::Wall => Block::WallSign,
-                Mount::Post => Block::StandingSign,
-                _ => return out,
-            };
-        }
         let occupants = FarmOccupants {
             players: &self.growth_players,
             entities: &self.entities,

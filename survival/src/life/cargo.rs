@@ -576,7 +576,7 @@ mod tests {
 #[cfg(test)]
 mod acceptance {
     use crate::{
-        ItemSet, Stack,
+        Stack,
         life::{Aim, Explorer, Life},
     };
     use rustcraft_voxel::{Block, World, machines::Machines};
@@ -584,7 +584,7 @@ mod acceptance {
     const AT: [i32; 3] = [3, 114, -2];
 
     #[test]
-    fn unsupported_or_invalid_cutters_stay_in_the_hand() {
+    fn invalid_cutters_stay_in_the_hand() {
         let mut w = World::new(222);
         w.set(AT[0], AT[1], AT[2], Block::Dispenser);
         let mut life = Life::default();
@@ -596,17 +596,14 @@ mod acceptance {
             slot: 0,
             can_place: false,
         };
-        for (items, meta) in [(ItemSet::Horses, 0), (ItemSet::Current, 1)] {
-            let held = Some(Stack {
-                id: 149,
-                meta,
-                count: 4,
-            });
-            actor.item_set = items;
-            actor.pack.items.belt[0] = held;
-            assert!(life.load_device(&mut w, &mut actor, aim));
-            assert_eq!(actor.pack.items.belt[0], held);
-        }
+        let held = Some(Stack {
+            id: 149,
+            meta: 1,
+            count: 4,
+        });
+        actor.pack.items.belt[0] = held;
+        assert!(life.load_device(&mut w, &mut actor, aim));
+        assert_eq!(actor.pack.items.belt[0], held);
         life.machines.reconcile_storage(AT, Block::Air);
         assert!(life.machines.take_spills().is_empty());
     }

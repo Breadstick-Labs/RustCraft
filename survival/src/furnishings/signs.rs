@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 pub type Lines = [String; 4];
-/// Negotiated scene tail. The ordinary furnishing bytes remain unchanged.
+/// Back text, active editing side and both dye colors for visible signs.
 pub type InscriptionView = (Vec<(Cell, Lines)>, bool, Vec<(Cell, [u8; 2])>);
 
 // Dye metadata is ordered black to white. Plain black is always implicit.

@@ -223,10 +223,7 @@ fn a_browser_touch_echo_preserves_the_original_catalog_press() {
 }
 
 #[test]
-fn changing_hosts_updates_even_a_nonempty_search_and_its_recipe_history() {
-    let ctx = egui::Context::default();
-    crate::item_art::install(&ctx, &crate::textures::original());
-    let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+fn creative_search_keeps_the_cutter_and_all_wall_variants() {
     for (query, item, total) in [("stonecutter", 149, 1), ("wall", 150, 9)] {
         let mut palette = Palette {
             query: query.into(),
@@ -241,50 +238,8 @@ fn changing_hosts_updates_even_a_nonempty_search_and_its_recipe_history() {
                 .count(),
             total
         );
-        palette.panel.guide = Some(guide::Guide::new(ItemSet::Current));
-        let mut active = 0;
-        let mut actor = Explorer::default();
-        actor.mode = rustcraft_survival::progress::Mode::Creative;
-        actor.station = Station::Pack;
-        for set in [
-            ItemSet::Shapes,
-            ItemSet::Current,
-            ItemSet::Horses,
-            ItemSet::Cutters,
-        ] {
-            actor.item_set = set;
-            let _ = ctx.run(Default::default(), |ctx| {
-                assert!(
-                    hud(
-                        ctx,
-                        &actor,
-                        &mut active,
-                        &mut palette,
-                        &wardrobe,
-                        None,
-                        None
-                    )
-                    .is_none()
-                );
-            });
-            assert!(palette.panel.guide.is_none());
-            assert_eq!(palette.query, query);
-            assert_eq!(
-                palette
-                    .entries
-                    .iter()
-                    .filter(|(_, s, _)| s.id == item)
-                    .count(),
-                if set.allows(Stack::one(item)) {
-                    total
-                } else {
-                    0
-                }
-            );
-            for (i, stack, _) in &palette.entries {
-                assert!(set.allows(*stack));
-                assert_eq!(creative::stack(usize::from(*i)), Some(*stack));
-            }
+        for (i, stack, _) in &palette.entries {
+            assert_eq!(creative::stack(usize::from(*i)), Some(*stack));
         }
     }
 }

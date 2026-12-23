@@ -119,10 +119,6 @@ fn spines_respect_difficulty_visibility_and_hit_recovery() {
             touch(&mut world, e, &mut a, AT, difficulty);
             assert_eq!(a.vitals.health, 20);
             a.mode = Mode::Survival;
-            a.item_set = ItemSet::Horses;
-            touch(&mut world, e, &mut a, AT, difficulty);
-            assert_eq!(a.vitals.health, 20);
-            a.item_set = ItemSet::Current;
             for _ in 0..2 {
                 touch(&mut world, e, &mut a, AT, difficulty);
             }

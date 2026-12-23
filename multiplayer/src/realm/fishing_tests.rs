@@ -198,14 +198,11 @@ fn check(r: &Realm, caught: bool, ground_at: Option<u64>, counts: [u16; 2]) -> R
 
 #[test]
 fn luck_changes_the_catch_and_the_reward_survives_restart() -> Result<()> {
-    use rustcraft_survival::{
-        ItemSet,
-        alchemy::{Delivery, Effect, Formula, Grade, Kind},
-    };
+    use rustcraft_survival::alchemy::{Delivery, Effect, Formula, Grade, Kind};
 
     for (lucky, id, count) in [(false, 518, 1), (true, 601, 10)] {
         let reward = Stack { id, meta: 0, count };
-        assert!(reward.valid() && ItemSet::Current.allows(reward));
+        assert!(reward.valid());
         let dir = tempfile::tempdir()?;
         let terrain = dir.path().join("dock.rcvox");
         World::with_generator(10445, rustcraft_voxel::Generator::LushCaves).save(&terrain)?;
@@ -213,7 +210,6 @@ fn luck_changes_the_catch_and_the_reward_survives_restart() -> Result<()> {
             let mut r = Realm::open(dir.path(), "10445", import)?;
             for (id, name) in [(ANGLER, "Angler"), (VIEWER, "Viewer")] {
                 r.join(id, name.into(), 2)?;
-                assert_eq!(r.explorers[&id].item_set, ItemSet::Current);
             }
             Ok(r)
         };

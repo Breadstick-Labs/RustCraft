@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative, item,
+    CraftGrid, Inventory, Stack, creative, item,
     life::{Aim, Body, Explorer, Life},
     placement,
     stonecutting::choices,
@@ -47,9 +47,7 @@ fn prismarine_inventory_preserves_each_identity_and_rejects_pose_metadata() {
         let (slot, actual, _) = entries.next().unwrap();
         assert_eq!(actual, stack);
         assert!(entries.next().is_none());
-        assert_eq!(ItemSet::Chest.palette(slot as usize), None);
-        assert!(!ItemSet::Chest.allows(stack));
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
+        assert_eq!(creative::stack(slot as usize), Some(stack));
         let data = serde_json::to_value(stack).unwrap();
         assert_eq!(data["meta"]["material"], 0);
         assert_eq!(serde_json::from_value::<Stack>(data).unwrap(), stack);
@@ -196,47 +194,6 @@ fn mining_all_prismarine_poses_preserves_the_material_and_water() {
         }
     }
     assert_eq!(counts, [1, 1, 1, 1, 5, 5, 5, 16, 16, 16, 2]);
-}
-
-#[test]
-fn old_clients_cannot_mine_projected_masonry_or_place_stale_stacks() {
-    use rustcraft_survival::life::Command;
-    let mut w = World::new(9);
-    let aim = Aim {
-        feet: [4.5, 116., 6.5],
-        direction: [0., 0., -1.],
-        slot: 0,
-        hit: Some(([4, 116, 4], [4, 116, 5])),
-        can_place: true,
-    };
-    for set in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
-        for &b in Block::ALL
-            .iter()
-            .filter(|b| matches!(b.launch_id(), 4111..=4121))
-        {
-            let mut life = Life::default();
-            let mut actor = Explorer::default();
-            actor.item_set = set;
-            actor.pack.items.belt[0] = Some(Stack::one(278));
-            w.set(4, 116, 4, b);
-            for _ in 0..16 {
-                assert_eq!(life.act(&mut w, &mut actor, aim, true, None).changed, None);
-            }
-            assert_eq!(w.get(4, 116, 4), b);
-            assert!(life.entities.is_empty());
-            let stack = Stack::one(b.launch_id());
-            actor.pack.items.belt[0] = Some(stack);
-            w.set(4, 116, 4, Block::Stone);
-            w.set(4, 116, 5, Block::Air);
-            assert_eq!(
-                life.act(&mut w, &mut actor, aim, false, Some(Command::Use))
-                    .changed,
-                None
-            );
-            assert_eq!(w.get(4, 116, 5), Block::Air);
-            assert_eq!(actor.pack.items.belt[0], Some(stack));
-        }
-    }
 }
 
 #[test]

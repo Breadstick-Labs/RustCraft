@@ -1,5 +1,4 @@
 use super::*;
-use crate::ItemSet;
 
 mod capacity;
 mod generated;
@@ -85,17 +84,14 @@ fn relic_vault_serializes_use_and_keeps_claims_across_rejoin() {
         let b = observer(20);
         let key = Stack::one(if ominous { 676 } else { 675 });
         assert!(l.change(&mut w, P, idle));
-        assert_eq!(
-            step(
-                &mut l,
-                &mut w,
-                &[Observer {
-                    current: false,
-                    ..a
-                }]
-            ),
-            idle
-        );
+        // Keep the vault ticking while only the inactive player is in reach.
+        let inactive = Observer {
+            active: false,
+            vulnerable: false,
+            ..a
+        };
+        let distant = Observer::at([8.5, 116., 14.5]);
+        assert_eq!(step(&mut l, &mut w, &[inactive, distant]), idle);
         l.take_changes();
         assert_eq!(step(&mut l, &mut w, &[a, b]), active);
         assert_eq!(l.take_changes(), [P]);
@@ -293,7 +289,6 @@ fn relic_reward_provenance_and_equipment() {
     assert_eq!(grid.result(false), None);
     for id in [4317, 4318, 4319, 675, 676, 677, 678] {
         assert!(crate::creative::search("").any(|(_, s, _)| s.id == id && s.valid()));
-        assert!(!ItemSet::Chest.allows(Stack::one(id)));
         if id != 678 {
             let invalid = Stack {
                 meta: 1,

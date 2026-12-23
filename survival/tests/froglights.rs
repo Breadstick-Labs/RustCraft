@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative, item,
+    CraftGrid, Inventory, Stack, creative, item,
     life::{Aim, Command, Explorer, Life},
     placement,
 };
@@ -36,8 +36,7 @@ fn froglight_and_dark_stone_stacks_have_distinct_keys_and_no_pose_metadata() {
         let (slot, found, _) = slots.next().unwrap();
         assert_eq!(found, stack);
         assert!(slots.next().is_none());
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
-        assert_eq!(ItemSet::Chest.palette(slot as usize), None);
+        assert_eq!(creative::stack(slot as usize), Some(stack));
         let data = serde_json::to_value(stack).unwrap();
         assert_eq!(data["meta"]["material"], 0);
         assert_eq!(serde_json::from_value::<Stack>(data).unwrap(), stack);

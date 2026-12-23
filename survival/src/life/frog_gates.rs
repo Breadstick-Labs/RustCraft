@@ -28,7 +28,6 @@ impl Life {
         use Dimension::{Nether, Overworld};
         if travel.return_home
             || actor.vitals.health == 0
-            || actor.item_set != crate::ItemSet::Current
             || actor.journey.dimension != travel.dest
             || !matches!(
                 (Dimension::of(w), travel.dest),
@@ -104,11 +103,10 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ItemSet;
     use rustcraft_voxel::portals;
 
     #[test]
-    fn frog_gates_require_live_current_travelers_and_an_intact_source() {
+    fn frog_gates_require_live_travelers_and_an_intact_source() {
         let mut world = World::new(17);
         let from = portals::build_gate(&mut world, [1, 99, 2]);
         let mut source = Life::default();
@@ -120,20 +118,18 @@ mod tests {
             return_home: false,
         };
         assert!(source.take_gate_frogs(&mut world, &actor, trip).is_none());
-        for (dest, home, health, items) in [
-            (Dimension::Nether, true, 20, ItemSet::Current),
-            (Dimension::End, false, 20, ItemSet::Current),
-            (Dimension::Nether, false, 0, ItemSet::Current),
-            (Dimension::Nether, false, 20, ItemSet::Chest),
+        for (dest, home, health) in [
+            (Dimension::Nether, true, 20),
+            (Dimension::End, false, 20),
+            (Dimension::Nether, false, 0),
         ] {
             actor.journey.dimension = dest;
             trip.dest = dest;
             trip.return_home = home;
             actor.vitals.health = health;
-            actor.item_set = items;
             assert!(source.take_gate_frogs(&mut world, &actor, trip).is_none());
         }
-        actor.item_set = ItemSet::Current;
+        actor.vitals.health = 20;
         world.set(1, 98, 2, Block::Air);
         assert!(source.take_gate_frogs(&mut world, &actor, trip).is_none());
         assert_eq!(source.entities.len(), 1);

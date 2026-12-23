@@ -1,6 +1,6 @@
 //! Access and behavior of deliberately hidden cells and granted building tools.
 use rustcraft_survival::{
-    ItemSet, Slot, Stack, creative, harvest, labels,
+    Slot, Stack, creative, harvest, labels,
     life::{Aim, Command, Explorer, Life, Spread, Station},
     placement,
     progress::Mode,
@@ -46,11 +46,7 @@ fn ordinary_inventory_never_mints_a_grant_and_bad_gifts_are_rejected() {
         let s = Stack::one(id);
         let grant = id <= 4391;
         assert_eq!(s.valid(), grant);
-        assert_eq!(ItemSet::Current.allows(s), grant);
         assert_eq!(placement::block(s).is_some(), grant);
-        for tier in [ItemSet::Chest, ItemSet::Original] {
-            assert!(!tier.allows(s));
-        }
         for count in [0, 65, u8::MAX] {
             let malformed = Stack { count, ..s };
             assert!(!malformed.valid());

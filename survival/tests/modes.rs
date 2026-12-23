@@ -71,7 +71,71 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     world.set(0, 91, 0, Block::Lava);
     life.tick_actor(&mut world, &mut explorer, aim().feet, false);
     assert_eq!(explorer.vitals.health, 20);
-    // Invalid palette indices cannot create arbitrary item IDs.
+}
+
+#[test]
+fn invalid_creative_slots_preserve_inventory_and_cursor() {
+    let mut world = World::new(9);
+    let mut life = Life::default();
+    let mut explorer = Explorer::default();
+    explorer.mode = Mode::Creative;
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::Inventory),
+    );
+    explorer.pack.items.belt[0] = Some(Stack::one(1));
+    explorer.pack.cursor = Some(Stack::one(4));
+    let before = explorer.pack.clone();
+    for index in [u16::try_from(creative::PALETTE.len()).unwrap(), u16::MAX] {
+        for command in [
+            Command::CreativeSlot(index),
+            Command::CreativeAssign(index, 0),
+            Command::CreativePick(index, false),
+            Command::CreativePick(index, true),
+            Command::CatalogSlot {
+                slot: 0,
+                expected: before.items.belt[0],
+                index: Some(index),
+            },
+        ] {
+            life.act(&mut world, &mut explorer, aim(), false, Some(command));
+            assert_eq!(explorer.pack.items, before.items);
+            assert_eq!(explorer.pack.cursor, before.cursor);
+        }
+    }
+    for slot in [before.items.belt.len(), usize::MAX] {
+        life.act(
+            &mut world,
+            &mut explorer,
+            Aim { slot, ..aim() },
+            false,
+            Some(Command::CreativeSlot(0)),
+        );
+        assert_eq!(explorer.pack.items, before.items);
+        assert_eq!(explorer.pack.cursor, before.cursor);
+    }
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::CreativeSlot(0)),
+    );
+    assert_eq!(
+        explorer.pack.items.belt[0],
+        Some(Stack {
+            count: 64,
+            ..Stack::one(4)
+        })
+    );
+    assert_eq!(explorer.pack.cursor, before.cursor);
+}
+
+#[test]
+fn creative_palette_keeps_material_ids_and_variant_order() {
     assert!(creative::stack(creative::PALETTE.len()).is_none());
     let chests = [(239, 0), (240, 0)]
         .into_iter()
@@ -82,11 +146,6 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     for index in 1258..1292 {
         let stack = creative::stack(index).unwrap();
         assert!(stack.valid());
-        assert_eq!(
-            rustcraft_survival::ItemSet::Current.palette(index),
-            Some(stack)
-        );
-        assert_eq!(rustcraft_survival::ItemSet::Copper.palette(index), None);
     }
     assert_eq!(
         &creative::PALETTE[1253..1258],
@@ -95,23 +154,12 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     for i in 1253..1258 {
         let stack = creative::stack(i).unwrap();
         assert!(stack.valid() && stack.apiary_item());
-        assert_eq!(rustcraft_survival::ItemSet::Current.palette(i), Some(stack));
-        assert_eq!(rustcraft_survival::ItemSet::Copper.palette(i), None);
     }
     for (slot, &(id, meta)) in creative::PALETTE[1134..1164].iter().enumerate() {
         assert_eq!((id, meta), (215 + slot as u16 / 10, slot as u16 % 10));
         let index = 1134 + slot;
         let stack = creative::stack(index).unwrap();
         assert!(stack.valid() && stack.is_coral());
-        assert_eq!(
-            rustcraft_survival::ItemSet::Current.palette(index),
-            Some(stack)
-        );
-        assert_eq!(rustcraft_survival::ItemSet::GlowSquid.palette(index), None);
-        assert_eq!(
-            rustcraft_survival::ItemSet::Coral.palette(index),
-            Some(stack)
-        );
     }
     assert_eq!(creative::PALETTE[1164], (218, 0));
     assert_eq!(creative::PALETTE[1177], (606, 0));
@@ -134,7 +182,6 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     for i in 1164..1253 {
         let stack = creative::stack(i).unwrap();
         assert!(stack.valid() && stack.copper_item());
-        assert_eq!(rustcraft_survival::ItemSet::Coral.palette(i), None);
     }
     for id in [210, 211, 408] {
         let index = creative::PALETTE
@@ -143,31 +190,17 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
             .unwrap();
         let stack = creative::stack(index).unwrap();
         assert!(stack.valid() && stack.is_hopper_item());
-        assert_eq!(
-            rustcraft_survival::ItemSet::Current.palette(index),
-            Some(stack)
-        );
-        assert_eq!(rustcraft_survival::ItemSet::Garden.palette(index), None);
     }
     assert_eq!(&creative::PALETTE[1132..1134], &[(602, 0), (383, 125)]);
     for index in 1132..1134 {
         let stack = creative::stack(index).unwrap();
         assert!(stack.valid() && stack.glow_squid_item());
-        assert!(
-            rustcraft_survival::ItemSet::Inscriptions
-                .palette(index)
-                .is_none()
-        );
     }
     assert_eq!(creative::PALETTE[790], (580, 0));
     assert_eq!(creative::PALETTE[996], (181, 0));
     for index in 790..997 {
         let stack = creative::stack(index).unwrap();
         assert!(stack.valid(), "slot {index}: {stack:?}");
-        assert_eq!(
-            rustcraft_survival::ItemSet::Quarry.allows(stack),
-            !stack.elixir_item()
-        );
     }
     assert_eq!(creative::PALETTE[997], (203, 0));
     assert_eq!(creative::PALETTE[1053], (96, 12));
@@ -186,7 +219,6 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
             stack.is_switch_addition() && stack.valid(),
             "slot {index}: {stack:?}"
         );
-        assert_eq!(rustcraft_survival::ItemSet::Joinery.palette(index), None);
     }
     for index in 1081..1101 {
         let stack = creative::stack(index).unwrap();
@@ -195,7 +227,6 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
             stack.is_garden() && stack.valid(),
             "slot {index}: {stack:?}"
         );
-        assert_eq!(rustcraft_survival::ItemSet::Switches.palette(index), None);
     }
     assert_eq!(creative::PALETTE[1103], (408, 0));
     assert_eq!(creative::key(180), Some("sign"));
@@ -213,7 +244,6 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
             stack.is_inscription_addition() && stack.valid(),
             "slot {index}: {stack:?}"
         );
-        assert_eq!(rustcraft_survival::ItemSet::Hoppers.palette(index), None);
     }
     assert_eq!(creative::PALETTE[679], (141, 11));
     assert_eq!(creative::PALETTE[680], (161, 0));
@@ -239,7 +269,7 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
 }
 
 #[test]
-fn plank_search_keeps_the_legacy_palette_and_saved_state_ids() {
+fn plank_search_keeps_palette_slots_and_saved_state_ids() {
     for (index, meta, species, state) in [
         (41, 0, "Oak", 12),
         (270, 1, "Spruce", 315),

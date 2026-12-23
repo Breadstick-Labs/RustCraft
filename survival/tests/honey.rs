@@ -1,6 +1,6 @@
 //! Java bottle accounting through the real grid, hand and world actions.
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack,
+    CraftGrid, Inventory, Stack,
     alchemy::{Dose, Effect},
     creative, item,
     life::{Aim, Body, Command, Explorer, Life},
@@ -36,7 +36,7 @@ fn carried(bag: &Inventory, id: u16) -> usize {
 }
 
 #[test]
-fn honey_registration_is_bounded_and_opaque_until_the_apiary_tier() {
+fn honey_blocks_and_bottles_keep_their_stack_limits_and_guarded_metadata() {
     for (id, name, limit) in [(238, "Honey Block", 64), (620, "Honey Bottle", 16)] {
         let record = item(id).unwrap_or_else(|| panic!("missing {name}"));
         assert_eq!((record.name, record.limit, record.fuel), (name, limit, 0));
@@ -57,8 +57,6 @@ fn honey_registration_is_bounded_and_opaque_until_the_apiary_tier() {
         );
         let valid = stack(id, limit);
         assert!(valid.valid());
-        assert!(!ItemSet::Copper.allows(valid));
-        assert!(ItemSet::Current.allows(valid));
         let text = serde_json::to_string(&valid).unwrap();
         assert_eq!(serde_json::from_str::<Stack>(&text).unwrap(), valid);
         assert!(text.contains("\"material\":0"));

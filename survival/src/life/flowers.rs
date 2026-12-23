@@ -102,11 +102,7 @@ impl Life {
         let Some(Some(item)) = a.pack.items.belt.get(slot) else {
             return false;
         };
-        if a.item_set != crate::ItemSet::Current
-            || item.id != 250
-            || item.meta != 4
-            || !item.valid()
-        {
+        if item.id != 250 || item.meta != 4 || !item.valid() {
             return false;
         }
         let e = &mut self.entities[index];

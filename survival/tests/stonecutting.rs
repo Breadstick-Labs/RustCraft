@@ -452,30 +452,6 @@ fn only_the_input_accepts_a_sweep_or_a_number_key_and_cutting_respects_the_endin
 }
 
 #[test]
-fn older_item_sets_cannot_open_a_cutter_or_reuse_a_saved_window() {
-    use rustcraft_survival::ItemSet;
-    for level in [ItemSet::Original, ItemSet::Emeralds] {
-        let (mut w, mut l, mut a) = open();
-        let stone = Stack::one(1);
-        a.pack.grid.slots[0] = Some(stone);
-        a.item_set = level;
-        l.act(
-            &mut w,
-            &mut a,
-            HIT,
-            false,
-            Some(take(stone, Stack::one(4), Target::Cursor)),
-        );
-        assert_eq!(a.station, Station::Closed);
-        assert_eq!(a.pack.items.belt[0], Some(stone));
-        assert!(a.pack.cursor.is_none());
-        l.act(&mut w, &mut a, HIT, false, Some(Command::Use));
-        assert_eq!(a.station, Station::Closed);
-        assert_eq!(a.pack.items.belt[0], Some(stone));
-    }
-}
-
-#[test]
 fn a_piston_replacing_a_bench_in_one_stroke_releases_each_private_input_once() {
     for (block, station) in [
         (Block::CraftingTable, Station::Table(SITE)),

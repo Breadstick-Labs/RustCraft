@@ -77,14 +77,6 @@ pub(super) fn craft_arrow(ui: &egui::Ui, center: egui::Pos2, side: f32) {
     }
 }
 
-fn craft_preview(actor: &Explorer, table: bool) -> Option<Stack> {
-    actor
-        .pack
-        .grid
-        .result(table)
-        .filter(|&stack| actor.item_set.allows(stack))
-}
-
 fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     let table = matches!(actor.station, Station::Table(_));
     let n = if table { 3 } else { 2 };
@@ -120,7 +112,7 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
         craft_arrow(ui, arrow.center(), if table { 1.45 * side } else { side });
         grid_button(
             ui,
-            craft_preview(actor, table),
+            actor.pack.grid.result(table),
             Slot::CraftResult,
             false,
             actions,
@@ -174,7 +166,7 @@ fn equipment(
             if touch {
                 ui.add_space((side * 0.46 - 6.).max(0.));
                 if recipes(ui) {
-                    *guide = Some(guide::Guide::new(actor.item_set));
+                    *guide = Some(guide::Guide::new());
                 }
             } else {
                 ui.add_space(side * 0.46);
@@ -322,7 +314,7 @@ pub(super) fn panel(
                             actions.cmd = Some(Command::Close);
                         }
                         if (table || pack && !panel.touch) && recipes(ui) {
-                            panel.guide = Some(guide::Guide::new(actor.item_set));
+                            panel.guide = Some(guide::Guide::new());
                         }
                     });
                 });
@@ -346,7 +338,6 @@ pub(super) fn panel(
                         workshop::show(ui, actor, kind, &mut actions, &mut panel.workshop);
                     } else if matches!(actor.station, Station::Brew(_)) {
                         if let Some(b) = &actor.gear.stand {
-                            let uses_fuel = actor.item_set.supports_stands();
                             // Reserve all three wells even on a short landscape
                             // screen. Headings share the slot row's fixed width.
                             let narrow = ui.available_width() < 260.;
@@ -355,20 +346,18 @@ pub(super) fn panel(
                             };
                             let gap = if narrow { 7. } else { 14. };
                             ui.horizontal(|ui| {
-                                if uses_fuel {
-                                    ui.vertical(|ui| {
-                                        ui.label(heading(format!("Fuel {}/20", b.fuel.charges)))
-                                            .on_hover_text("Each blaze powder powers 20 batches");
-                                        grid_button(
-                                            ui,
-                                            b.fuel.powder,
-                                            Slot::Brew(4),
-                                            false,
-                                            &mut actions,
-                                        );
-                                    });
-                                    ui.add_space(gap);
-                                }
+                                ui.vertical(|ui| {
+                                    ui.label(heading(format!("Fuel {}/20", b.fuel.charges)))
+                                        .on_hover_text("Each blaze powder powers 20 batches");
+                                    grid_button(
+                                        ui,
+                                        b.fuel.powder,
+                                        Slot::Brew(4),
+                                        false,
+                                        &mut actions,
+                                    );
+                                });
+                                ui.add_space(gap);
                                 ui.vertical(|ui| {
                                     ui.label(heading("Ingredient".to_owned()));
                                     grid_button(
@@ -395,7 +384,7 @@ pub(super) fn panel(
                                     });
                                 });
                             });
-                            station::brewing(ui, b, uses_fuel);
+                            station::brewing(ui, b);
                         }
                     } else if matches!(actor.station, Station::Enchant(_)) {
                         ui.label("Pick up equipment, then choose an enchantment cost.");
@@ -763,28 +752,29 @@ mod tests {
 mod gestures;
 
 #[test]
-fn a_worktable_never_previews_an_unavailable_wall_or_cutter() {
+fn a_worktable_previews_a_stonecutter_and_six_walls() {
+    let ctx = egui::Context::default();
+    crate::item_art::install(&ctx, &crate::textures::original());
+    let preview = |actor: &Explorer| {
+        let mut actions = sweep::Grid::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| crafting(ui, actor, &mut actions));
+        });
+        actions
+            .slots
+            .iter()
+            .find(|s| s.0 == Slot::CraftResult)
+            .unwrap()
+            .2
+    };
     let mut actor = Explorer::default();
-    let grid = &mut actor.pack.grid.slots;
-    grid[1] = Some(Stack::one(265));
-    grid[3..6].fill(Some(Stack::one(1)));
-    for (set, supported) in [
-        (ItemSet::Horses, false),
-        (ItemSet::Cutters, true),
-        (ItemSet::Current, true),
-    ] {
-        actor.item_set = set;
-        assert_eq!(
-            craft_preview(&actor, true),
-            supported.then_some(Stack::one(149))
-        );
-    }
+    actor.station = Station::Table([0; 3]);
+    actor.pack.grid.slots[1] = Some(Stack::one(265));
+    actor.pack.grid.slots[3..6].fill(Some(Stack::one(1)));
+    assert_eq!(preview(&actor), Some(Stack::one(149)));
     actor.pack.grid.slots[..6].fill(Some(Stack::one(45)));
-    actor.item_set = ItemSet::Cutters;
-    assert_eq!(craft_preview(&actor, true), None);
-    actor.item_set = ItemSet::Current;
     assert_eq!(
-        craft_preview(&actor, true),
+        preview(&actor),
         Some(Stack {
             count: 6,
             ..Stack::one(150)

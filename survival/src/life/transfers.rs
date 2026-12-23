@@ -9,8 +9,7 @@ use crate::{item, progress::Mode};
 pub struct Spread(u128);
 
 impl Spread {
-    // Protocol 24 uses bits 0..=108 for slots. Keep those positions and
-    // the original zero-flag finite sweep, including on older clients.
+    // The high two bits select Creative gestures. Zero means a finite sweep.
     const STYLE: u128 = 3 << 126;
     pub const CREATIVE_ONE: Self = Self(1 << 126);
     pub const CREATIVE_EVEN: Self = Self(2 << 126);
@@ -99,7 +98,6 @@ fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
 /// Stackable equipment and glass bottles supply one unit per slot.
 /// An occupied slot cannot be topped up or swapped for the entire stack.
 pub(super) fn deposit(
-    items: crate::ItemSet,
     slot: Slot,
     source: &mut Option<Stack>,
     target: &mut Option<Stack>,
@@ -112,10 +110,10 @@ pub(super) fn deposit(
             return false;
         }
         if hand.count > 1 {
-            return Pack::transfer_for(items, source, target, true);
+            return Pack::transfer(source, target, true);
         }
     }
-    Pack::transfer_for(items, source, target, secondary)
+    Pack::transfer(source, target, secondary)
 }
 
 fn station_accepts(station: &Station, slot: Slot, s: Stack) -> bool {
@@ -220,7 +218,7 @@ impl Life {
             Command::CreativeAssign(index, slot)
                 if actor.mode == Mode::Creative && matches!(actor.station, Station::Pack) =>
             {
-                if let Some(stack) = actor.item_set.palette(index as usize)
+                if let Some(stack) = crate::creative::stack(index as usize)
                     && let Some(place) = actor.pack.items.belt.get_mut(usize::from(slot))
                     && let Some(old) = place.replace(stack)
                 {
@@ -230,7 +228,7 @@ impl Life {
             Command::CreativePick(index, secondary)
                 if actor.mode == Mode::Creative && matches!(actor.station, Station::Pack) =>
             {
-                if let Some(stack) = actor.item_set.palette(index as usize) {
+                if let Some(stack) = crate::creative::stack(index as usize) {
                     let cursor = &mut actor.pack.cursor;
                     *cursor = match *cursor {
                         None => Some(Stack { count: 1, ..stack }),
@@ -253,7 +251,6 @@ impl Life {
             Command::Spread(targets) => {
                 // Recheck live contents. Another player may have filled or
                 // replaced a destination since the gesture began.
-                let items = actor.item_set;
                 let mut cursor = actor.pack.cursor;
                 for (bit, slot) in Spread::addresses() {
                     let Some(held) = cursor else { break };
@@ -262,8 +259,7 @@ impl Life {
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
                         && station_accepts(&actor.station, slot, next)
-                        && items.allows(next)
-                        && slot.visible_product(items, next)
+                        && next.valid_for_transfer()
                     {
                         self.set_slot(actor, slot, Some(next));
                         if !targets.is_creative() {
@@ -376,18 +372,13 @@ impl Life {
         let Some(mut source) = self.slot_value(actor, from) else {
             return;
         };
-        let items = actor.item_set;
         let Some(mut target) = self.slot_value(actor, to) else {
             return;
         };
         if source.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, to)
             || target.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, from)
-            || source.is_some_and(|s| {
-                !station_accepts(&actor.station, to, s) || !to.visible_product(items, s)
-            })
-            || target.is_some_and(|s| {
-                !station_accepts(&actor.station, from, s) || !from.visible_product(items, s)
-            })
+            || source.is_some_and(|s| !station_accepts(&actor.station, to, s))
+            || target.is_some_and(|s| !station_accepts(&actor.station, from, s))
         {
             return;
         }
@@ -402,18 +393,17 @@ impl Life {
         }
         let original = (source, target);
         if swap {
-            // Number keys bypass deposit(). A shared slot can change
-            // after an older viewer opens the window.
+            // Number keys bypass deposit(), so validate both live stacks here.
             if source
                 .iter()
                 .chain(target.iter())
-                .any(|&s| !items.allows(s))
+                .any(|s| !s.valid_for_transfer())
             {
                 return;
             }
             std::mem::swap(&mut source, &mut target);
         } else if source.is_some() {
-            deposit(items, to, &mut source, &mut target, false);
+            deposit(to, &mut source, &mut target, false);
         }
         self.set_slot(actor, to, target);
         // Either direction can withdraw during a swap. Moving between
@@ -435,14 +425,6 @@ impl Life {
         match (slot, &actor.station) {
             (Slot::CraftResult, Station::Pack | Station::Table(_)) => {
                 let table = matches!(actor.station, Station::Table(_));
-                if actor.item_set != crate::ItemSet::Current
-                    && pack
-                        .grid
-                        .result(table)
-                        .is_some_and(|s| !actor.item_set.allows(s))
-                {
-                    return;
-                }
                 let slot = match destination {
                     Output::Cursor => None,
                     Output::Slot(slot) => Some(slot),
@@ -465,7 +447,7 @@ impl Life {
                 let furnace = self.forge(*p);
                 let Some(stack) = furnace.output else { return };
                 if dest.is_none_or(|s| s.matches(stack))
-                    && Pack::transfer_for(actor.item_set, &mut furnace.output, dest, false)
+                    && Pack::transfer(&mut furnace.output, dest, false)
                 {
                     let left = furnace.output;
                     self.claim_smelted(actor, *p, stack, left);
@@ -484,7 +466,7 @@ impl Life {
                 let Some(first) = pack.grid.result(table) else {
                     return;
                 };
-                if !actor.item_set.allows(first) {
+                if !first.valid_for_transfer() {
                     return;
                 }
                 for _ in 0..64 {
@@ -523,10 +505,9 @@ impl Life {
         let Some(Some(stack)) = self.slot_value(actor, from) else {
             return;
         };
-        let items = actor.item_set;
         let mut carried = Some(stack);
         if !matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
-            carried = actor.pack.items.insert_for(items, stack);
+            carried = actor.pack.items.insert(stack);
             if shared(from) {
                 actor.journal.withdrawn(Some(stack), carried);
             }
@@ -587,10 +568,9 @@ impl Life {
                     if let Some(mut target) = self.slot_value(actor, to)
                         && !(stack.is_shulker_box() && self.shulker_slot(actor, to))
                         && target.is_none() == empty
-                        && to.visible_product(items, stack)
                         && target.is_none_or(|s| s.matches(stack))
                     {
-                        deposit(items, to, &mut carried, &mut target, false);
+                        deposit(to, &mut carried, &mut target, false);
                         self.set_slot(actor, to, target);
                     }
                 }

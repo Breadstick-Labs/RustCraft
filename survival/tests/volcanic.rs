@@ -1,6 +1,6 @@
 //! Cinnabar and ordinary sulfur share shape rules but never ingredients.
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative, item,
+    CraftGrid, Inventory, Stack, creative, item,
     life::{Aim, Body, Explorer, Life},
     placement,
     stonecutting::choices,
@@ -53,12 +53,7 @@ fn volcanic_blocks_and_items_have_distinct_keys_and_no_portable_pose_bits() {
         let (slot, actual, label) = entries.next().unwrap();
         assert!(entries.next().is_none());
         assert_eq!((actual, label.as_str()), (stack, def.name));
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
-        for old in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
-            assert!(!old.allows(stack));
-            assert_eq!(old.palette(slot as usize), None);
-            assert_eq!(Inventory::default().insert_for(old, stack), Some(stack));
-        }
+        assert_eq!(creative::stack(slot as usize), Some(stack));
         let data = serde_json::to_value(stack).unwrap();
         assert_eq!(data["meta"], serde_json::json!({"material":0}));
         assert_eq!(serde_json::from_value::<Stack>(data).unwrap(), stack);

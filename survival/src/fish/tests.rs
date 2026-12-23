@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Furnace, ItemSet, alchemy, creative, labels};
+use crate::{Furnace, alchemy, creative, labels};
 use std::collections::BTreeSet;
 
 fn round_trip(fish: Fish, health: u8) -> Stack {
@@ -7,8 +7,6 @@ fn round_trip(fish: Fish, health: u8) -> Stack {
     assert!(bucket.valid());
     assert_eq!(bucket.spells().0, 0);
     assert_eq!(bucket.damage(), 0);
-    assert!(ItemSet::Current.allows(bucket));
-    assert!(!ItemSet::Horses.allows(bucket));
     let json = serde_json::to_string(&bucket).unwrap();
     assert!(json.contains("aquatic_item"));
     assert_eq!(serde_json::from_str::<Stack>(&json).unwrap(), bucket);
@@ -109,7 +107,7 @@ fn named_schools_sizes_and_all_catalog_variants_are_selectable() {
 }
 
 #[test]
-fn forged_buckets_and_mislabeled_legacy_items_cannot_be_used() {
+fn forged_buckets_and_mislabeled_items_cannot_be_used() {
     for (id, meta) in [
         (REEF_BUCKET, 3073),
         (REEF_BUCKET, 4096),
@@ -184,7 +182,7 @@ fn pufferfish_brewing_has_four_forms_and_the_same_duration_in_both_orders() {
             meta: meta.into(),
             ..Stack::one(373)
         };
-        assert!(potion.valid() && !ItemSet::Horses.allows(potion));
+        assert!(potion.valid());
         assert!(labels::name(Some(potion)).contains("Water Breathing"));
     }
     assert_eq!(seen, BTreeSet::from([8205, 8269, 16397, 16461]));

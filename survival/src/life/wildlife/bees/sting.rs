@@ -42,8 +42,7 @@ impl Forager {
         difficulty: Difficulty,
         alchemy: &splash::Alchemy,
     ) {
-        if !a.item_set.supports_apiary()
-            || difficulty == Difficulty::Peaceful
+        if difficulty == Difficulty::Peaceful
             || e.health == 0
             || !matches!(self.pursuit,Some((Target::Player(owner),_)) if owner==a.owner)
             || a.blocking()

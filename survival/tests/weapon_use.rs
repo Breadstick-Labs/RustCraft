@@ -247,26 +247,18 @@ fn returning_a_fireball_kills_its_ghast_and_leaves_a_collectible_reward() {
 
 #[test]
 fn a_bow_requires_a_usable_arrow_on_press_and_release() {
-    use rustcraft_survival::{
-        ItemSet,
-        alchemy::{SPECTRAL, TIPPED},
-    };
-    for (items, unusable) in [
-        (ItemSet::Current, None),
-        (
-            ItemSet::Current,
-            Some(Stack {
-                id: TIPPED,
-                meta: u64::MAX,
-                count: 1,
-            }),
-        ),
-        (ItemSet::Original, Some(Stack::one(SPECTRAL))),
+    use rustcraft_survival::alchemy::TIPPED;
+    for unusable in [
+        None,
+        Some(Stack {
+            id: TIPPED,
+            meta: u64::MAX,
+            count: 1,
+        }),
     ] {
         let mut life = Life::default();
         let mut world = World::new(771);
         let mut archer = Explorer::default();
-        archer.item_set = items;
         archer.pack.items.belt[0] = Some(Stack::one(261));
         archer.pack.items.bag[0] = unusable;
         let speed = archer.movement_speed(false);

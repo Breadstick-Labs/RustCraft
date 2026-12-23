@@ -196,11 +196,10 @@ impl Life {
             && let Some(held) = *slot
             && held.valid()
             && self.exact_home(held)
-            && actor.item_set.allows(held)
             && let Some(item) = crate::item(held.id)
             && self
                 .machines
-                .load_dispenser(w, p, held.id, held.meta, actor.item_set.limit(item))
+                .load_dispenser(w, p, held.id, held.meta, item.limit)
             && (actor.mode != crate::progress::Mode::Creative || !held.creative_copyable())
         {
             consume(slot);
@@ -426,32 +425,26 @@ impl Life {
         p: Cell,
         kind: crate::workshop::Kind,
     ) {
-        if actor.item_set == crate::ItemSet::Current {
-            actor.station = Station::Workshop(p, kind);
-            actor.window = Some(self.windows.identify([Some(p), None]));
-        }
+        actor.station = Station::Workshop(p, kind);
+        actor.window = Some(self.windows.identify([Some(p), None]));
     }
 
     /// A reloaded player can recover the cursor and input but never a
     /// stale cutting request, even if a new saw occupies the same cell.
     pub(super) fn open_cutter(&mut self, actor: &mut Explorer, p: Cell) {
-        if actor.item_set.allows(Stack::one(149)) {
-            actor.station = Station::Stonecutter(p);
-            actor.window = Some(self.windows.identify([Some(p), None]));
-        }
+        actor.station = Station::Stonecutter(p);
+        actor.window = Some(self.windows.identify([Some(p), None]));
     }
 
     pub(super) fn open_post(&mut self, actor: &mut Explorer, p: Cell, id: u16) {
-        if actor.item_set == crate::ItemSet::Current {
-            actor.station = if id == 4380 {
-                Station::Beacon(p)
-            } else if id == 4291 {
-                Station::Cartography(p, None)
-            } else {
-                Station::Loom(p)
-            };
-            actor.window = Some(self.windows.identify([Some(p), None]));
-        }
+        actor.station = if id == 4380 {
+            Station::Beacon(p)
+        } else if id == 4291 {
+            Station::Cartography(p, None)
+        } else {
+            Station::Loom(p)
+        };
+        actor.window = Some(self.windows.identify([Some(p), None]));
     }
 
     pub(super) fn open_automation(&mut self, actor: &mut Explorer, p: Cell, b: Block) {
@@ -481,8 +474,7 @@ impl Life {
             // The ticket is local to the current layer. A saved or disconnected
             // actor has no live window, even when a cart reuses the same id.
             Station::HopperCart(id) => {
-                actor.item_set.supports_hoppers()
-                    && actor.window == Some([id, 0])
+                actor.window == Some([id, 0])
                     && self
                         .fleet
                         .views()
@@ -494,26 +486,22 @@ impl Life {
                 } else {
                     4291
                 };
-                actor.item_set == crate::ItemSet::Current
-                    && near(p)
+                near(p)
                     && at(w, p).launch_id() == expected
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Beacon(p) => {
-                actor.item_set == crate::ItemSet::Current
-                    && near(p)
+                near(p)
                     && at(w, p).launch_id() == 4380
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Workshop(p, kind) => {
-                actor.item_set == crate::ItemSet::Current
-                    && near(p)
+                near(p)
                     && crate::workshop::Kind::from_id(at(w, p).launch_id()) == Some(kind)
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Stonecutter(p) => {
-                actor.item_set.allows(Stack::one(149))
-                    && near(p)
+                near(p)
                     && at(w, p).launch_id() == 149
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
@@ -532,18 +520,12 @@ impl Life {
             Station::Sign(p) => {
                 near(p)
                     && !self.furnishings.signs.waxed(&p)
-                    && {
-                        let board = at(w, p);
-                        board.is_sign()
-                            && (actor.item_set.supports_inscriptions()
-                                || !board.is_inscription_addition())
-                    }
+                    && at(w, p).is_sign()
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Crafter(p, _) | Station::Dropper(p) => {
                 let crafter = matches!(actor.station, Station::Crafter(..));
-                actor.item_set == crate::ItemSet::Current
-                    && near(p)
+                near(p)
                     && actor.window == Some(self.windows.identify([Some(p), None]))
                     && self.automation.get(&p).is_some_and(|device| {
                         if let Station::Crafter(_, ref mut mask) = actor.station {
@@ -553,8 +535,7 @@ impl Life {
                     })
             }
             Station::Hopper(p) => {
-                actor.item_set.supports_hoppers()
-                    && near(p)
+                near(p)
                     && at(w, p).launch_id() == 210
                     && self.hopper(p).is_some()
                     && actor.window == Some(self.windows.identify([Some(p), None]))
@@ -567,9 +548,7 @@ impl Life {
             }
             Station::Chest(p) => {
                 near(p)
-                    && (!at(w, p).is_barrel() || actor.item_set.allows(Stack::one(4250)))
                     && at(w, p).launch_id() != 240
-                    && (!at(w, p).is_shulker_box() || actor.item_set == crate::ItemSet::Current)
                     && self.accessible_halves(w, p).is_some_and(|cells| {
                         self.chest(p).is_some()
                             && self.halves(p) == cells
@@ -591,11 +570,7 @@ impl Life {
             }
             Station::Furnace(p) => {
                 near(p)
-                    && match at(w, p).launch_id() {
-                        61 | 62 => true,
-                        id @ (4294 | 4295) => actor.item_set.allows(Stack::one(id)),
-                        _ => false,
-                    }
+                    && at(w, p).is_furnace()
                     && self.furnace_at(p).is_some()
                     && self.valid_window(actor, [Some(p), None])
             }
@@ -625,25 +600,6 @@ impl Life {
     fn valid_window(&mut self, actor: &mut Explorer, cells: [Option<Cell>; 2]) -> bool {
         let ids = self.windows.identify(cells);
         *actor.window.get_or_insert(ids) == ids
-    }
-
-    pub(super) fn cart_accessible(&self, id: u64, items: crate::ItemSet) -> bool {
-        self.fleet.cargo_matches(id, |id, meta, count| {
-            items.allows(Stack { id, meta, count })
-        })
-    }
-
-    /// A collector can pull a newer stack after a visitor opened its window.
-    /// Check the actual holder before any transfer, including slot swaps.
-    pub fn hopper_accessible(&self, window: &Station, items: crate::ItemSet) -> bool {
-        items.supports_hoppers()
-            && match *window {
-                Station::Hopper(p) => self
-                    .hopper(p)
-                    .is_none_or(|slots| slots.iter().flatten().all(|&s| items.allows(s))),
-                Station::HopperCart(id) => self.cart_accessible(id, items),
-                _ => false,
-            }
     }
 
     pub fn viewer_storage(&self, actor: &Explorer) -> Option<Vec<Option<Stack>>> {

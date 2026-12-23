@@ -261,7 +261,5 @@ mod tests {
         actor.mode = Mode::Creative;
         assert!(check(&actor).0.contains("No cost"));
         assert!(feedback.command(&actor, take).is_some());
-        actor.item_set = ItemSet::Chest;
-        assert!(feedback.command(&actor, take).is_none());
     }
 }

@@ -208,7 +208,6 @@ impl Logic {
 
 fn can_edit(actor: &Explorer) -> bool {
     actor.mode == crate::progress::Mode::Creative
-        && actor.item_set == crate::ItemSet::Current
         && actor.vitals.health > 0
         && actor.station == Station::Closed
         && actor.mount.is_none()
@@ -253,7 +252,7 @@ impl Life {
                         .ok_or(USAGE)?;
                     Stack::one(id)
                 };
-                if !item.valid() || actor.pack.items.insert_for(actor.item_set, item).is_some() {
+                if !item.valid() || actor.pack.items.insert(item).is_some() {
                     return Err("Make room in your inventory");
                 }
                 Ok(format!("Gave 1 of item {token}"))
@@ -336,7 +335,7 @@ impl Life {
         edit: Edit,
     ) -> Result<String, &'static str> {
         if !can_edit(actor) {
-            return Err("Use a current Creative client with hands free of menus");
+            return Err("Use Creative mode while alive, dismounted and out of menus");
         }
         let p = player
             .target(w)

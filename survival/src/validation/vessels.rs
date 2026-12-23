@@ -441,7 +441,7 @@ fn only_fire_inside_the_waterline_spends_a_measure() {
 }
 
 #[test]
-fn lava_cauldron_exchanges_are_atomic_and_legacy_actors_cannot_create_it() {
+fn lava_cauldron_exchanges_are_atomic() {
     use Block::*;
     let (mut w, p) = scene(Generator::Tall);
     for mode in MODES {
@@ -474,12 +474,4 @@ fn lava_cauldron_exchanges_are_atomic_and_legacy_actors_cannot_create_it() {
             assert!(life.entities.is_empty());
         }
     }
-    let mut life = Life::default();
-    let mut a = Explorer::default();
-    a.item_set = crate::ItemSet::Chest;
-    a.pack.items.belt[p.slot] = Some(Stack::one(327));
-    w.set(0, 116, -2, Cauldron);
-    assert_eq!(press(&mut w, &mut life, &p, &mut a), None);
-    assert_eq!(w.get(0, 116, -2), Cauldron);
-    assert_eq!(a.pack.items.belt[p.slot], Some(Stack::one(327)));
 }

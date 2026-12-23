@@ -1,6 +1,6 @@
 //! Real use, movement and save boundaries for loose and contained snow.
 use rustcraft_survival::{
-    ItemSet, Stack, creative, harvest, item,
+    Stack, creative, harvest, item,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
     progress::Mode,
@@ -51,8 +51,6 @@ fn only_buckets_travel_and_old_vessels_stay_water() {
     let hand = Stack::one(652);
     assert!(hand.valid());
     assert_eq!(placement::block(hand), None);
-    assert!(!ItemSet::Chest.allows(hand));
-    assert!(ItemSet::Current.allows(hand));
     assert_eq!(item(652).unwrap().item_key, Some("powder_snow_bucket"));
     assert!(creative::search("powder_snow_bucket").any(|(_, s, _)| s == hand));
     for bad in [Stack { meta: 1, ..hand }, Stack { count: 2, ..hand }] {
@@ -102,33 +100,20 @@ fn buckets_cycle_in_both_dimensions_and_reject_illegal_transfers() {
         }
     }
     let (mut w, mut life, mut a) = scene(Generator::CURRENT);
-    for (target, hand, items) in [
-        (Stone, Stack::one(652), ItemSet::Current),
+    for (target, hand) in [
+        (Stone, Stack::one(652)),
         (
             Air,
             Stack {
                 meta: 1,
                 ..Stack::one(652)
             },
-            ItemSet::Current,
         ),
-        (Air, Stack::one(652), ItemSet::Chest),
-        (PowderSnow, Stack::one(325), ItemSet::Chest),
-        (PowderCauldronFull, Stack::one(325), ItemSet::Chest),
     ] {
         w.set(0, 110, -1, Stone);
         w.set(0, 110, 0, target);
-        a.item_set = items;
         a.pack.items.belt[0] = Some(hand);
-        assert_eq!(
-            press(
-                &mut w,
-                &mut life,
-                &mut a,
-                if hand.id == 325 { 0 } else { -1 }
-            ),
-            None
-        );
+        assert_eq!(press(&mut w, &mut life, &mut a, -1), None);
         assert_eq!(w.get(0, 110, 0), target);
         assert_eq!(a.pack.items.belt[0], Some(hand));
     }

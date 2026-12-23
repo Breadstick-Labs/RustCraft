@@ -506,14 +506,11 @@ fn fractions_survive_an_empty_slot_but_do_not_pass_to_a_replacement_station() {
 }
 
 #[test]
-fn copper_armor_never_starts_an_unknown_recipe_for_a_previous_visitor() {
-    use crate::ItemSet;
+fn copper_armor_smelts_to_a_nugget_with_each_input_gesture() {
     use Command::*;
     use Slot::*;
     let armor = Stack::one(513);
     let nugget = Stack::one(606);
-    let old = ItemSet::GlowSquid;
-    assert!(old.allows(armor) && !old.allows(nugget));
     assert_eq!(Furnace::result_for(armor), Some(nugget));
     let mut sweep = crate::life::Spread::default();
     assert!(sweep.visit(SmeltInput, armor, None));
@@ -526,9 +523,7 @@ fn copper_armor_never_starts_an_unknown_recipe_for_a_previous_visitor() {
         MoveStack(Bag(0), SmeltInput),
         Spread(sweep),
     ] {
-        let (mut l, mut w, mut a, mut b) = start(armor, Stack::one(263));
-        a.item_set = old;
-        // Taking back a supported input always remains possible.
+        let (mut l, mut w, mut a, _) = start(armor, Stack::one(263));
         click(&mut l, &mut w, &mut a, Click(SmeltInput, false));
         assert_eq!(a.pack.cursor.take(), Some(armor));
         let slot = match cmd {
@@ -537,56 +532,26 @@ fn copper_armor_never_starts_an_unknown_recipe_for_a_previous_visitor() {
             _ => &mut a.pack.cursor,
         };
         *slot = Some(armor);
-        let before = serde_json::to_vec(&a.pack).unwrap();
         click(&mut l, &mut w, &mut a, cmd);
-        assert_eq!(l.forge(SITE).input, None, "{cmd:?}");
-        assert_eq!(serde_json::to_vec(&a.pack).unwrap(), before, "{cmd:?}");
-        std::mem::swap(&mut a.pack, &mut b.pack);
-        click(&mut l, &mut w, &mut b, cmd);
         assert_eq!(l.forge(SITE).input, Some(armor), "{cmd:?}");
         advance(&mut l, &mut w, 200);
         assert_eq!(l.forge(SITE).output, Some(nugget));
-        click(&mut l, &mut w, &mut b, TakeOutput(SmeltResult));
-        assert_eq!(b.pack.cursor, Some(nugget));
+        click(&mut l, &mut w, &mut a, TakeOutput(SmeltResult));
+        assert_eq!(a.pack.cursor, Some(nugget));
     }
 }
 
 #[test]
-fn legacy_viewers_cannot_claim_scrap_or_its_experience() {
-    use crate::ItemSet;
+fn only_the_first_collector_gets_the_scrap_and_its_experience() {
     let (mut l, mut w, mut a, mut b) = start(Stack::one(4103), Stack::one(263));
     advance(&mut l, &mut w, 200);
-    for items in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
-        a.item_set = items;
-        for cmd in [
-            Command::Click(Slot::SmeltResult, false),
-            Command::Click(Slot::SmeltResult, true),
-            Command::TakeOutput(Slot::SmeltResult),
-            Command::SwapBelt(Slot::SmeltResult, 0),
-            Command::QuickMove(Slot::SmeltResult),
-        ] {
-            click(&mut l, &mut w, &mut a, cmd);
-            assert_eq!(a.pack.cursor, None);
-            assert!(
-                a.pack
-                    .items
-                    .belt
-                    .iter()
-                    .chain(&a.pack.items.bag)
-                    .all(Option::is_none)
-            );
-            assert_eq!(xp(&a), 0);
-            assert_eq!(l.forge(SITE).output, Some(Stack::one(647)));
-        }
+    for actor in [&mut a, &mut b] {
+        click(&mut l, &mut w, actor, Command::QuickMove(Slot::SmeltResult));
     }
-    click(
-        &mut l,
-        &mut w,
-        &mut b,
-        Command::QuickMove(Slot::SmeltResult),
-    );
-    assert_eq!(b.pack.items.belt[0], Some(Stack::one(647)));
-    assert_eq!(xp(&b), 2);
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(647)));
+    assert_eq!(xp(&a), 2);
+    assert_eq!(b.pack.items.belt[0], None);
+    assert_eq!(xp(&b), 0);
 }
 
 #[test]
@@ -778,7 +743,7 @@ fn specialized_output_pressure_and_interruption() {
 
 #[test]
 fn specialized_items_are_craftable_directional_and_drop_only_cold_with_a_pick() {
-    use crate::{CraftGrid, ItemSet, creative, placement};
+    use crate::{CraftGrid, creative, placement};
     for (block, id, key, recipe) in [
         (
             Block::BlastFurnace,
@@ -813,8 +778,7 @@ fn specialized_items_are_craftable_directional_and_drop_only_cold_with_a_pick() 
         grid.slots[1] = Some(Stack::one(5));
         assert_eq!(grid.result(true), None);
         assert!(creative::search(key).any(|(_, s, _)| s == stack(id, 64)));
-        assert!(ItemSet::Current.allows(item));
-        assert!(!ItemSet::Chest.allows(item));
+        assert!(item.valid());
         assert!(!Stack { meta: 1, ..item }.valid());
         assert_eq!(placement::block(item), Some(block));
         for front in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]] {

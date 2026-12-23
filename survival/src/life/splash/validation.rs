@@ -417,13 +417,11 @@ fn tipped_shaft_ages_on_the_wall_without_duplicating_or_losing_ammo() {
         }
         let mut before = reload(&l);
         let mut a = Explorer::default();
-        if ammo.id != 262 {
-            a.item_set = crate::ItemSet::Quarry;
-            before.collect_arrows(&mut a, target);
-            assert!(a.pack.items.belt[0].is_none());
-            assert_eq!(before.lodged_arrows.len(), 1);
-            a.item_set = crate::ItemSet::Current;
-        }
+        a.pack.items.belt.fill(Some(Stack::one(1)));
+        a.pack.items.bag.fill(Some(Stack::one(1)));
+        before.collect_arrows(&mut a, target);
+        assert_eq!(before.lodged_arrows.len(), 1);
+        a.pack.items.belt[0] = None;
         before.collect_arrows(&mut a, target);
         before.collect_arrows(&mut a, target);
         assert_eq!(a.pack.items.belt[0], Some(ammo));

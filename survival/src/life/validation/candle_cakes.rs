@@ -286,7 +286,7 @@ fn candle_cakes_accept_each_color_only_once_on_a_whole_supported_cake() {
 }
 
 #[test]
-fn candle_cakes_reject_invalid_stacks_missing_support_and_legacy_edits() {
+fn candle_cakes_reject_invalid_stacks_and_missing_support() {
     let mut w = World::new(63);
     let mut a = Explorer::default();
     let mut life = Life::default();
@@ -313,22 +313,6 @@ fn candle_cakes_reject_invalid_stacks_missing_support_and_legacy_edits() {
         );
         assert_eq!(at(&mut w, SITE), Block::Cake);
         assert_eq!(a.pack.items.belt[0], Some(hand));
-    }
-    a.item_set = crate::ItemSet::Chest;
-    a.vitals.food = 10;
-    for cake in [Block::RedCandleCake, Block::CakeSix] {
-        put(&mut w, cake);
-        for hand in [None, Some(Stack::one(259))] {
-            a.pack.items.belt[0] = hand;
-            assert_eq!(
-                life.act(&mut w, &mut a, SIDE, false, Some(Command::Use))
-                    .changed,
-                None
-            );
-            assert_eq!(at(&mut w, SITE), cake);
-            assert_eq!(a.vitals.food, 10);
-            assert_eq!(a.pack.items.belt[0], hand);
-        }
     }
 }
 

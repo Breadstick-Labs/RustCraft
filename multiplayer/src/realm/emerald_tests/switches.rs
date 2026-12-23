@@ -1,6 +1,5 @@
 //! Check native and browser clients against the same edits after a cold reopen.
 use super::*;
-use rustcraft_survival::ItemSet;
 
 #[tokio::test]
 async fn switch_edits_and_creative_choices_persist_on_both_transports() -> Result<()> {
@@ -29,7 +28,6 @@ async fn switch_edits_and_creative_choices_persist_on_both_transports() -> Resul
         world.set(x, y, z, b);
     }
     let check = |frame: &Frame| {
-        assert_eq!(frame.explorer.item_set, ItemSet::Current);
         for (i, b) in cells.into_iter().enumerate() {
             assert_eq!(patch(frame, pos(i)), Some(b.state_id()), "{b:?}");
         }

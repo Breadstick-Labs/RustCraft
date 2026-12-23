@@ -88,9 +88,6 @@ impl Life {
     }
 
     pub(in crate::life) fn drink_omen(&mut self, actor: &mut Explorer, aim: Aim) {
-        if actor.item_set != crate::ItemSet::Current {
-            return;
-        }
         self.relics.omens.insert(
             actor.owner,
             Omen {
@@ -121,10 +118,7 @@ impl Life {
         ) {
             return false;
         }
-        if actor.item_set != crate::ItemSet::Current
-            || !stack.valid()
-            || dist(middle(p), above(aim.feet, 0.9)) > 16.
-        {
+        if !stack.valid() || dist(middle(p), above(aim.feet, 0.9)) > 16. {
             return true;
         }
         if let Some((facing, ominous, state)) = block.vault_state() {
@@ -228,7 +222,6 @@ impl Life {
             let limit = if state == 0 { 9. } else { 16. };
             let nearby = observers.iter().any(|o| {
                 o.active
-                    && o.current
                     && dist(above(o.feet, 0.9), middle(p)) <= limit
                     && !self.relics.claimed(p, o.owner)
             });

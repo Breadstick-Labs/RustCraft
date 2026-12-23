@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ItemSet, mining::harvest_state, placement};
+use crate::{mining::harvest_state, placement};
 
 const P: Cell = [15, 110, -16];
 const FEET: Point = [15.5, 111., -15.5];
@@ -20,8 +20,7 @@ fn every_pose_has_only_its_intended_item_and_tool_speed() {
         let stack = Stack::one(id);
         let obtainable = id != 4386;
         assert_eq!(stack.valid(), obtainable);
-        assert_eq!(ItemSet::Current.allows(stack), obtainable);
-        assert!(!ItemSet::Chest.allows(stack));
+        assert_eq!(stack.valid_for_transfer(), obtainable);
         assert!(!Stack { meta: 1, ..stack }.valid());
         assert_eq!(placement::pick(b), obtainable.then_some(stack));
         if obtainable {

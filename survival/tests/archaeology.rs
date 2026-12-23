@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, ItemSet, Stack, creative, harvest,
+    CraftGrid, Stack, creative, harvest,
     life::{Aim, Body, Command, Explorer, Life, brush_loot},
     placement,
     progress::Mode,
@@ -93,7 +93,6 @@ fn brush_recipe_and_portability() {
     ] {
         let stack = Stack::one(id);
         assert!(stack.valid());
-        assert!(!ItemSet::Chest.allows(stack));
         assert_eq!(
             creative::search("")
                 .filter(|(i, s, _)| s.id == id && creative::key(usize::from(*i)) == Some(key))
@@ -152,10 +151,7 @@ fn ocean_ruin_sherds_append_guarded_stacks_to_creative() {
             ..Stack::one(id)
         };
         assert_eq!(creative::key(slot), Some(key));
-        assert_eq!(ItemSet::Current.palette(slot), Some(stack));
-        assert_eq!(ItemSet::Chest.palette(slot), None);
-        assert!(!ItemSet::Chest.allows(stack));
-        assert!(stack.requires_block_palette());
+        assert_eq!(creative::stack(slot), Some(stack));
         assert!(placement::block(stack).is_none());
         let mut data = serde_json::to_value(stack).unwrap();
         assert_eq!(data["meta"]["material"], 0);

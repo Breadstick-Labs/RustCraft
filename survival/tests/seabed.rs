@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    Furnace, ItemSet, Stack, creative,
+    Furnace, Stack, creative,
     environment::Environment,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
@@ -75,8 +75,7 @@ fn seabed_world_only_forms_pick_the_base_and_never_allocate_slots() {
         assert_eq!(slots.len(), 1);
         let index = slots[0].0 as usize;
         assert_eq!(creative::key(index), Some(key));
-        assert!(ItemSet::Chest.palette(index).is_none());
-        assert!(ItemSet::Current.palette(index).is_some());
+        assert_eq!(creative::stack(index), Some(slots[0].1));
         assert!(
             !Stack {
                 meta: 1,
@@ -382,30 +381,12 @@ fn seabed_a_cut_away_plant_restores_the_bubble_column() {
 }
 
 #[test]
-fn seabed_older_palette_cannot_place_or_fertilize_a_new_plant() {
+fn bone_meal_grows_seagrass_on_submerged_stone() {
     let mut w = World::new(43);
     let mut life = Life::default();
-    let mut actor = Explorer::default();
-    actor.item_set = ItemSet::Chest;
     w.set(15, 109, 0, Stone);
     w.set(15, 110, 0, Water);
     w.set(15, 111, 0, Water);
-    for stack in [
-        Stack::one(4278),
-        Stack::one(4279),
-        Stack::one(4281),
-        Stack::one(4282),
-        meal(),
-    ] {
-        actor.pack.items.belt[0] = Some(stack);
-        assert!(
-            life.act(&mut w, &mut actor, aim(FLOOR, P), false, Some(Command::Use))
-                .changed
-                .is_none()
-        );
-        assert_eq!(actor.pack.items.belt[0], Some(stack));
-        assert_eq!(w.get(15, 110, 0), Water);
-    }
     assert!(use_one(&mut life, &mut w, aim(FLOOR, P), meal()));
     assert_eq!(w.get(15, 110, 0), Seagrass);
 }

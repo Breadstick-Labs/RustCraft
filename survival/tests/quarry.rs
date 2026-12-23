@@ -1,7 +1,5 @@
 //! Exercise portable stacks separately from the 601 placed poses.
-use rustcraft_survival::{
-    CraftGrid, Furnace, ItemSet, Stack, creative, labels, placement, stonecutting,
-};
+use rustcraft_survival::{CraftGrid, Furnace, Stack, creative, labels, placement, stonecutting};
 use rustcraft_voxel::{Block, World, lighting, shape};
 use std::collections::HashSet;
 
@@ -28,10 +26,6 @@ fn quarry_stacks_keep_all_poses_and_reject_technical_metadata() {
     let mut counts = [0; 5];
     for s in all() {
         assert!(s.valid());
-        assert!(ItemSet::Current.allows(s));
-        assert!(!ItemSet::Walls.allows(s));
-        assert!(!ItemSet::Fish.allows(s));
-        assert!(!ItemSet::Timber.allows(s));
         assert!(names.insert(labels::name(Some(s))));
         assert!(stacks.insert((s.id, s.meta)));
         let stored = serde_json::to_value(s).unwrap();

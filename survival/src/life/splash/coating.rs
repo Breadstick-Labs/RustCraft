@@ -19,18 +19,14 @@ pub(in crate::life) fn doses(item: Stack) -> impl Iterator<Item = Dose> {
 }
 
 impl Explorer {
-    // Use the same slot order, validation and negotiated items on both edges.
+    // Check the same slots in the same order when drawing and firing.
     pub(in crate::life) fn arrow_slot(&mut self) -> Option<&mut Option<Stack>> {
         self.pack
             .items
             .belt
             .iter_mut()
             .chain(&mut self.pack.items.bag)
-            .find(|slot| {
-                slot.is_some_and(|s| {
-                    matches!(s.id, 262 | TIPPED | SPECTRAL) && s.valid() && self.item_set.allows(s)
-                })
-            })
+            .find(|slot| slot.is_some_and(|s| matches!(s.id, 262 | TIPPED | SPECTRAL) && s.valid()))
     }
 
     pub(in crate::life) fn ammunition(&mut self) -> Option<Stack> {

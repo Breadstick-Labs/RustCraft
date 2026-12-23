@@ -111,7 +111,6 @@ impl Life {
                 Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse | GlowSquid | Bee
             ))
             && held.valid()
-            && actor.item_set.allows(held)
             && from_meta(held.meta)
                 .is_some_and(|egg| egg.kind == kind && infected == egg.infected())
             && self.may_spawn(kind)

@@ -280,9 +280,6 @@ impl Library {
 impl Life {
     pub fn book_view(&self, a: &Explorer, player: &Player) -> BookView {
         let mut view = BookView::default();
-        if a.item_set != crate::ItemSet::Current {
-            return view;
-        }
         if let Some(&Some(s)) = a.pack.items.belt.get(player.slot)
             && s.id == 386
             && s.valid()
@@ -375,9 +372,6 @@ impl Life {
         p: Cell,
         player: Option<&Player>,
     ) -> Option<Outcome> {
-        if a.item_set != crate::ItemSet::Current {
-            return None;
-        }
         let b = at(w, p);
         let mut out = Outcome::default();
         let held = a.pack.items.belt[aim.slot];
@@ -457,9 +451,6 @@ impl Life {
         aim: Aim,
         cmd: Command,
     ) -> Option<Cell> {
-        if a.item_set != crate::ItemSet::Current {
-            return None;
-        }
         let (p, expected) = match cmd {
             Command::WriteBook {
                 slot,
@@ -540,7 +531,7 @@ impl Life {
             }
             self.library.stands.remove(&p);
             self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
-            if let Some(left) = a.pack.items.insert_for(a.item_set, book(s.book)) {
+            if let Some(left) = a.pack.items.insert(book(s.book)) {
                 self.drop_stack(aim.feet, left);
             }
         }

@@ -1,8 +1,7 @@
 //! Selectable stacks in the Creative inventory, in display order.
 pub fn stack(index: usize) -> Option<crate::Stack> {
     let &(id, meta) = PALETTE.get(index)?;
-    // Reserve old wire indices. Removing rows would turn earlier clients'
-    // subsequent selections into different items.
+    // Reserved menu positions have no selectable stack.
     if rustcraft_voxel::Block::is_legacy_item(id) || rustcraft_voxel::Block::is_operator_item(id) {
         return None;
     }
@@ -69,7 +68,6 @@ mod tests {
                 if rustcraft_voxel::Block::is_legacy_item(one.id) {
                     assert_eq!(slot.parse::<usize>().unwrap(), index);
                     assert!(stack(index).is_none() && key(index).is_none());
-                    assert!(crate::ItemSet::Current.palette(index).is_none());
                     index += 1;
                     continue;
                 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, Inventory, ItemSet, creative, item, mining::harvest_state, placement};
+use crate::{CraftGrid, Inventory, creative, item, mining::harvest_state, placement};
 use rustcraft_voxel::{lighting, shape};
 
 const SITE: Cell = [0, 116, -2];
@@ -54,8 +54,7 @@ fn candles_have_one_portable_stack_and_twelve_world_poses_per_color() {
             .collect::<Vec<_>>();
         assert_eq!(slots.len(), 1);
         assert_eq!(slots[0].1, full);
-        assert_eq!(ItemSet::Current.palette(slots[0].0 as usize), Some(full));
-        assert!(!ItemSet::Chest.allows(one));
+        assert_eq!(creative::stack(slots[0].0 as usize), Some(full));
         let base = placement::block(one).unwrap();
         assert_eq!(base.candle(), Some((1, false)));
         assert_eq!(placement::block(Stack { meta: 1, ..one }), None);
@@ -285,14 +284,6 @@ fn candles_target_the_hit_cluster_except_when_sneaking_and_reject_blocked_growth
         assert_eq!(a.pack.items.belt[0], hand);
         life.growth_players.clear();
     }
-    assert_eq!(at(&mut w, SITE), Block::TwoCandle);
-    a.item_set = ItemSet::Chest;
-    a.pack.items.belt[0] = Some(Stack::one(259));
-    assert_eq!(
-        life.act(&mut w, &mut a, CLICK, false, Some(Command::Use))
-            .changed,
-        None
-    );
     assert_eq!(at(&mut w, SITE), Block::TwoCandle);
 }
 

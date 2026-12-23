@@ -205,7 +205,7 @@ impl Life {
                 .get(&e.id)
                 .copied()
                 .unwrap_or_else(|| Stack::one(262));
-            if !a.item_set.allows(stack) || a.pack.items.insert(stack).is_some() {
+            if a.pack.items.insert(stack).is_some() {
                 return true;
             }
             self.alchemy.payloads.remove(&e.id);

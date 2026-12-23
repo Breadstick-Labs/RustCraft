@@ -1,6 +1,5 @@
 //! Both transports agree on woodland materials, including on older terrain.
 use super::*;
-use rustcraft_survival::ItemSet;
 
 #[tokio::test]
 async fn woodlands_require_a_matching_generator_before_either_transport_joins() -> Result<()> {
@@ -26,7 +25,6 @@ async fn woodlands_require_a_matching_generator_before_either_transport_joins() 
             native.exchange(Input::default()).await?,
         ] {
             assert_eq!(frame.generator, generator);
-            assert!(frame.explorer.item_set.supports_timber());
         }
         drop((native, web));
         host.shutdown().await?;
@@ -54,7 +52,6 @@ async fn timber_and_original_oak_are_available_on_a_mason_world() -> Result<()> 
     let (i, ..) = creative::search("").find(|(_, s, _)| s.id == 153).unwrap();
     let f = native.exchange(command(Command::Inventory)).await?;
     assert_eq!(f.explorer.station, Station::Pack);
-    assert_eq!(f.explorer.item_set, ItemSet::Current);
     let after = native.exchange(command(Command::CreativeSlot(i))).await?;
     assert_eq!(after.explorer.pack.items.belt[0], creative::stack(i.into()));
     let (oak, original, _) = creative::search("")

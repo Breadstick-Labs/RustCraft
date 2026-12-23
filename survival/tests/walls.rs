@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative, labels,
+    CraftGrid, Inventory, Stack, creative, labels,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
     progress::Mode,
@@ -65,16 +65,6 @@ fn nine_wall_items_and_their_wet_forms_keep_material_identity_across_reloads() {
         );
         assert_eq!(s.fuel_ticks(), 0);
         assert!(s.valid());
-        assert!(ItemSet::Current.allows(s));
-        for client in [
-            ItemSet::Original,
-            ItemSet::Emeralds,
-            ItemSet::Shapes,
-            ItemSet::Horses,
-            ItemSet::Cutters,
-        ] {
-            assert!(!client.allows(s));
-        }
         let json = serde_json::to_value(s).unwrap();
         assert_eq!(json["meta"]["material"], s.meta);
         assert_eq!(serde_json::from_value::<Stack>(json).unwrap(), s);

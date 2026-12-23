@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    ItemSet,
     alchemy::{self, Effect},
     fish::{PRESETS, Tropical},
     progress::Mode,

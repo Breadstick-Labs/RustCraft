@@ -105,7 +105,7 @@ impl Life {
                         crate::placement::pick(block).map(|s| self.furnishings.mounted(w, p, s))
                     };
                     if let Some(stack) = picked
-                        && a.item_set.allows(stack)
+                        && stack.valid_for_transfer()
                         && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
                     {
                         self.discard_home(old);
@@ -166,12 +166,8 @@ impl Life {
                         self.time,
                         self.environment.weather,
                     ) {
-                        if a.item_set == crate::ItemSet::Current
-                            || a.gear.active(crate::alchemy::Effect::Luck).is_some()
-                        {
-                            self.alchemy
-                                .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
-                        }
+                        self.alchemy
+                            .observe_line(w, a.owner, self.furnishings.lines[&a.owner]);
                         a.journal.use_item(id);
                     }
                 }
@@ -197,13 +193,13 @@ impl Life {
                         return None;
                     }
                 } else if let Some(s) = at(w, h).sign()
-                    && (!matches!(id, 325..=327 | 652) || !a.item_set.supports_inscriptions())
+                    && !matches!(id, 325..=327 | 652)
                     && !(id == 600
                         && s.mount.hanging()
                         && (delta[1] == -1
                             || delta[1] == 0 && s.mount == rustcraft_voxel::signs::Mount::Bracket))
                 {
-                    if id == 603 && a.item_set.supports_copper() {
+                    if id == 603 {
                         if self.furnishings.signs.wax(h) {
                             if !free {
                                 consume(&mut a.pack.items.belt[aim.slot]);
@@ -217,8 +213,7 @@ impl Life {
                         return Some(out);
                     }
                     let back = s.back_from(h, aim.feet);
-                    if a.item_set.supports_glow_squid()
-                        && let Some(ink) = held.filter(|s| matches!(s.id, 601 | 602) && s.valid())
+                    if let Some(ink) = held.filter(|s| matches!(s.id, 601 | 602) && s.valid())
                         && self.furnishings.signs.apply_ink(h, back, ink.id == 602)
                     {
                         if !free {
@@ -228,8 +223,7 @@ impl Life {
                         let glow = ink.id == 602;
                         a.interaction.tell(Feedback::SignGlow(glow), self.time);
                         out.field_action = Some(FieldAction::Ink { glow });
-                    } else if a.item_set.supports_inscriptions()
-                        && let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
+                    } else if let Some(dye) = held.filter(|s| s.id == 351 && s.valid())
                         && self.furnishings.signs.apply_dye(h, back, dye.meta)
                     {
                         if !free {
@@ -237,7 +231,7 @@ impl Life {
                         }
                         a.journal.use_item(id);
                         a.interaction.tell(Feedback::Dyed, self.time);
-                    } else if !back || a.item_set.supports_inscriptions() {
+                    } else {
                         self.open_sign(a, h, back);
                     }
                 } else if let Some(remaining) = at(w, h).cake_slices() {
@@ -257,7 +251,7 @@ impl Life {
                             entities: &self.entities,
                             user: Some(player.map_or(aim.feet, |p| p.feet)),
                         };
-                        if held.is_some_and(|s| a.item_set.allows(s))
+                        if held.is_some_and(Stack::valid_for_transfer)
                             && w.get(h[0], h[1] - 1, h[2]).is_solid()
                             && !self.placement_blocked(
                                 occupants,

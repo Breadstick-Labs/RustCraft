@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, ItemSet, Slot, Stack, creative, harvest,
+    CraftGrid, Slot, Stack, creative, harvest,
     life::{Aim, Body, Command, Explorer, Life, Station},
     placement,
     progress::Mode,
@@ -38,7 +38,6 @@ fn gourds_distinguish_state_direction_from_portable_stacks() {
     let carved = Stack::one(4256);
     assert!(carved.valid());
     assert_eq!(placement::block(carved), Some(CarvedPumpkin));
-    assert!(!ItemSet::Chest.allows(carved));
     assert!(!Stack { meta: 1, ..carved }.valid());
     assert_eq!(placement::block(Stack::one(86)), Some(Pumpkin));
     assert!(
@@ -74,10 +73,6 @@ fn gourds_shearing_detaches_once_faces_the_cut_and_drops_four_seeds() {
         assert_eq!(w.get(14, 116, 0), AttachedPumpkinStemEast);
         a.pack.items.belt[0] = Some(Stack::one(359));
         let action = aim(P, face);
-        a.item_set = ItemSet::Chest;
-        l.act(&mut w, &mut a, action, false, Some(Command::Use));
-        assert_eq!(w.get(15, 116, 0), Pumpkin);
-        a.item_set = ItemSet::Current;
         let creative = turn == 5;
         if creative {
             a.mode = Mode::Creative;

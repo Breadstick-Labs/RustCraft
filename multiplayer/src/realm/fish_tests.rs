@@ -6,7 +6,7 @@ use crate::{
     host::{Config, RunningHost},
 };
 use rustcraft_survival::{
-    ItemSet, Stack,
+    Stack,
     alchemy::{Dose, Effect},
     fish::{Fish, Pattern, Tropical},
 };
@@ -39,7 +39,10 @@ fn observe(frame: &Frame, fish: Fish) -> u64 {
 #[test]
 fn creative_stacks_keep_their_metadata_on_the_wire() -> Result<()> {
     for (slot, stack, _) in rustcraft_survival::creative::search("") {
-        assert_eq!(ItemSet::Current.palette(slot.into()), Some(stack));
+        assert_eq!(
+            rustcraft_survival::creative::stack(slot.into()),
+            Some(stack)
+        );
         let bytes = postcard::to_allocvec(&stack)?;
         assert_eq!(postcard::from_bytes::<Stack>(&bytes)?, stack, "slot {slot}");
     }
@@ -48,7 +51,7 @@ fn creative_stacks_keep_their_metadata_on_the_wire() -> Result<()> {
             meta,
             ..Stack::one(150)
         };
-        assert!(wall.valid() && ItemSet::Current.allows(wall));
+        assert!(wall.valid());
     }
     Ok(())
 }
@@ -137,7 +140,6 @@ async fn aquatic_quic_and_web_players_share_a_bucket_across_restart() -> Result<
     assert_eq!(frame.explorer.pack.items.belt[0], Some(Stack::one(325)));
     let original = observe(&frame, fish);
     let seen = sample(&mut guest).await?;
-    assert_eq!(seen.explorer.item_set, ItemSet::Current);
     assert_eq!(observe(&seen, fish), original);
     host.console("give Swimmer 518 1").await?;
     let other = sample(&mut swimmer).await?;

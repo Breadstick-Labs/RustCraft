@@ -118,12 +118,6 @@ fn apiary_capacity_refusal_preserves_every_live_attribute_and_consumes_no_dose()
     assert_eq!(l.alchemy.active(ids[3], Effect::Poison).unwrap().ticks, 86);
     assert_eq!(l.environment.cooldown[&ids[3]], 195);
     assert!(l.alchemy.active(ids[0], Effect::Poison).is_none());
-    let a = Explorer {
-        item_set: crate::ItemSet::Copper,
-        ..Default::default()
-    };
-    assert!(!l.remove_home(&mut w, HOME, Block::Beehive, &a, true));
-    assert_eq!(snapshots, serde_json::to_string(&l).unwrap());
 }
 
 #[test]
@@ -442,12 +436,9 @@ fn apiary_sting_needs_a_landed_hit_and_respects_each_difficulty() {
         a.weapon = None;
         a.mode = Mode::Creative;
         f.touch(&mut w, e, &mut a, NEAR, difficulty, &l.alchemy);
-        a.mode = Mode::Survival;
-        a.item_set = crate::ItemSet::Copper;
-        f.touch(&mut w, e, &mut a, NEAR, difficulty, &l.alchemy);
         assert_eq!(a.vitals.health, 20);
         assert_eq!(f.spent, 0);
-        a.item_set = crate::ItemSet::Current;
+        a.mode = Mode::Survival;
         f.touch(&mut w, e, &mut a, NEAR, difficulty, &l.alchemy);
         assert_eq!(a.vitals.health, hp);
         assert_eq!(
@@ -482,7 +473,7 @@ fn apiary_sting_needs_a_landed_hit_and_respects_each_difficulty() {
 }
 
 #[test]
-fn apiary_exact_flower_prompt_legacy_controls_and_aerial_birth() {
+fn apiary_exact_flower_prompt_and_aerial_birth() {
     let mut p = Player::new(21);
     p.feet = NEAR;
     p.yaw = 0.;
@@ -506,11 +497,6 @@ fn apiary_exact_flower_prompt_legacy_controls_and_aerial_birth() {
         None
     );
     a.pack.items.belt[0] = Some(item);
-    a.item_set = crate::ItemSet::Copper;
-    assert!(!Observer::new(&a, &p).bee_lure);
-    assert!(!l.pet_use(&mut a, 0, 0, 6));
-    assert_eq!(a.pack.items.belt[0], Some(item));
-    a.item_set = crate::ItemSet::Current;
     assert!(Observer::new(&a, &p).bee_lure);
     assert!(l.pet_use(&mut a, 0, 0, 6));
     assert_eq!(a.pack.items.belt[0], None);

@@ -1,6 +1,5 @@
 //! Matching native and browser clients share edits on historical terrain.
 use super::*;
-use rustcraft_survival::ItemSet;
 
 #[tokio::test]
 async fn joinery_admission_and_snapshot_agree_across_both_transports() -> Result<()> {
@@ -17,7 +16,6 @@ async fn joinery_admission_and_snapshot_agree_across_both_transports() -> Result
             reply(&mut web, Input::default()).await?,
         ] {
             assert_eq!(frame.generator, g);
-            assert_eq!(frame.explorer.item_set, ItemSet::Current);
         }
         drop((native, web));
         host.shutdown().await?;

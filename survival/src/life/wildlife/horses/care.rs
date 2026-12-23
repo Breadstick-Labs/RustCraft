@@ -73,7 +73,7 @@ impl Life {
         let id = e.id;
         let hand = a.pack.items.belt[aim.slot];
         // Spawn eggs for the same species are handled by egg_on_mob.
-        if !a.item_set.supports_horses() || hand.is_some_and(|s| !s.valid()) {
+        if hand.is_some_and(|s| !s.valid()) {
             return Some(out);
         }
         if hand.is_some_and(|s| s.id == 383) {
@@ -165,7 +165,7 @@ impl Life {
         feet: Point,
         id: u64,
     ) -> bool {
-        if !actor.item_set.supports_horses() || actor.vitals.health == 0 {
+        if actor.vitals.health == 0 {
             return false;
         }
         let Some(horse) = self.horses.get(&id) else {

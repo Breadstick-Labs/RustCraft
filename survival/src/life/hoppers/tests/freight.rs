@@ -360,28 +360,6 @@ fn four_hit_cart_returns_a_single_assembled_carrier_and_exact_contents() {
 }
 
 #[test]
-fn a_prior_visitor_cannot_open_or_attack_even_when_the_ray_misses_the_track() {
-    let (mut l, mut w, id) = cart(Block::Rail);
-    assert!(l.fleet.store(id, 408, 0, 1));
-    let mut a = Explorer {
-        item_set: crate::ItemSet::Stillroom,
-        mode: Mode::Creative,
-        ..Explorer::default()
-    };
-    for cmd in [
-        Command::Use,
-        Command::Attack,
-        Command::QuickMove(Slot::Chest(0)),
-        Command::Attack,
-    ] {
-        gesture(&mut l, &mut w, &mut a, cmd);
-        assert_eq!(a.station, Station::Closed);
-        assert_eq!(l.cart_slots(id).unwrap()[0], stack(408, 1));
-        assert!(a.pack.items.belt.iter().all(Option::is_none));
-    }
-}
-
-#[test]
 fn a_pre_hopper_fleet_keeps_occupied_seats_loose_cargo_and_ids() {
     use serde_json::{from_value, json, to_value};
     // Explicit old schema, so serializing the new type cannot mask drift.

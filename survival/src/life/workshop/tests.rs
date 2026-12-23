@@ -1,5 +1,4 @@
 use super::*;
-use crate::ItemSet;
 
 const SITE: Cell = [8, 116, 8];
 const AIM: Aim = Aim {
@@ -80,7 +79,6 @@ fn anvil_requires_payment_and_a_destination_and_guards_the_result() {
     let result = a.pack.items.bag[0].unwrap();
     assert_eq!(result.damage(), 0);
     assert_eq!(result.spells(), sword.spells());
-    assert!(!ItemSet::Chest.allows(result));
     assert_eq!(
         serde_json::from_str::<Stack>(&serde_json::to_string(&result).unwrap()).unwrap(),
         result
@@ -133,9 +131,6 @@ fn each_anvil_repairs_maces_with_only_the_needed_breeze_rods() {
     assert_eq!(actor.workshop(), Some(denied));
     actor.gear.levels = 2;
     let take = actor.workshop().unwrap().command(Target::Cursor);
-    actor.item_set = ItemSet::Chest;
-    assert!(actor.workshop().is_none());
-    actor.item_set = ItemSet::Current;
     life.act(&mut world, &mut actor, AIM, false, Some(Command::Close));
     life.act(&mut world, &mut actor, AIM, false, Some(take));
     assert_eq!(actor.gear.levels, 2);
@@ -471,7 +466,6 @@ fn frost_walker_books_apply_only_to_boots_and_keep_real_wear() {
             let saved = serde_json::to_value(stack).unwrap();
             assert_eq!(saved["meta"]["material"], stack.meta);
             assert_eq!(serde_json::from_value::<Stack>(saved).unwrap(), stack);
-            assert!(!ItemSet::Chest.allows(stack));
         }
         if id == 313 {
             let (_, _, smith) = open(
@@ -598,10 +592,6 @@ fn frost_walker_uses_the_ground_plane_and_stops_while_riding_or_flying() {
     life.frost_walk(&mut w, &mut actor, feet, None);
     assert_eq!(w.get(11, 115, 8), Block::Water);
     actor.flying = false;
-    actor.item_set = ItemSet::Chest;
-    life.tick_actor(&mut w, &mut actor, feet, false);
-    assert_eq!(w.get(11, 115, 8), Block::Water);
-    actor.item_set = ItemSet::Current;
     life.tick_actor(&mut w, &mut actor, feet, false);
     assert_eq!(w.get(11, 115, 8), Block::FrostedIce);
     assert_eq!(w.get(12, 115, 8), Block::Water);

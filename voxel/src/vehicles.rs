@@ -443,17 +443,6 @@ impl Fleet {
         crate::machines::take_cargo(&mut cart.cargo, accept)
     }
 
-    /// Check only the targeted cart, without unloading it or exposing empty hopper slots.
-    pub fn cargo_matches(&self, id: u64, accept: impl Fn(u16, u64, u8) -> bool) -> bool {
-        self.crafts
-            .iter()
-            .find(|v| v.view.id == id && v.view.kind.has_storage())
-            .is_some_and(|v| {
-                v.cargo.iter().all(|&(item, meta, count)| {
-                    (item, meta, count) == cargo::EMPTY || accept(item, meta, count)
-                })
-            })
-    }
     /// Read-only access for the save layer's item identity checks.
     pub fn stored_stacks(&self) -> impl Iterator<Item = (u16, u64, u8)> + '_ {
         self.crafts.iter().flat_map(|v| {

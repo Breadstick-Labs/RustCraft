@@ -148,7 +148,6 @@ fn qualifying_pick_to_ingot_and_storage_preserves_counts() {
 #[test]
 fn axe_takes_wax_first_then_one_stage_per_use_and_stops_at_fresh() {
     use rustcraft_survival::{
-        ItemSet,
         life::{Command, FieldAction},
         progress::Mode,
     };
@@ -171,11 +170,6 @@ fn axe_takes_wax_first_then_one_stage_per_use_and_stops_at_fresh() {
                     world.set(x, 115, 0, initial);
                     actor.mode = mode;
                     actor.pack.items.belt[0] = Some(Stack::one(axe));
-                    actor.item_set = ItemSet::GlowSquid;
-                    let old = life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
-                    assert!(old.changed.is_none() && old.field_action.is_none());
-                    assert_eq!(world.get(x, 115, 0), initial);
-                    actor.item_set = ItemSet::Current;
                     for (i, meta) in [3, 2, 1, 0, 0].into_iter().enumerate() {
                         let result =
                             life.act(&mut world, &mut actor, aim, false, Some(Command::Use));

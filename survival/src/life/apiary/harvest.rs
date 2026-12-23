@@ -27,7 +27,7 @@ impl Life {
         let Some(level) = block.honey() else {
             return false;
         };
-        if !actor.item_set.supports_apiary() || at(w, p) != block {
+        if at(w, p) != block {
             return false;
         }
         self.register_home(w, p, block);

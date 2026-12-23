@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative,
+    CraftGrid, Inventory, Stack, creative,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
     progress::Mode,
@@ -67,7 +67,6 @@ fn only_empty_pots_are_portable_and_every_pose_has_a_low_solid_body() {
     );
     assert_eq!(placement::block(pot), Some(FlowerPot));
     assert_eq!(placement::pick(FlowerPot), Some(pot));
-    assert!(ItemSet::Copper.palette(1297).is_none());
     for meta in [0, 1, 16, u64::MAX] {
         let stack = Stack { meta, ..pot };
         let value = serde_json::to_value(stack).unwrap();
@@ -410,47 +409,6 @@ fn a_repeated_use_cannot_spend_the_second_plant_or_reach_a_distant_pot() {
 }
 
 #[test]
-fn visitors_without_pots_cannot_take_contents_or_edit_a_proxy() {
-    for (mode, command, pose, held) in [
-        (Mode::Survival, Command::Use, PottedAzaleaBush, None),
-        (
-            Mode::Survival,
-            Command::Use,
-            FlowerPot,
-            Some(Stack::one(37)),
-        ),
-        (
-            Mode::Creative,
-            Command::PickBlock,
-            FlowerPot,
-            Some(Stack::one(1)),
-        ),
-        (Mode::Creative, Command::PickBlock, PottedDandelion, None),
-    ] {
-        let mut world = World::new(43);
-        let mut life = Life::default();
-        let mut actor = Explorer::default();
-        actor.mode = mode;
-        actor.item_set = ItemSet::Original;
-        actor.pack.items.belt[3] = held;
-        life.change(&mut world, CELL, pose);
-        let before = actor.pack.items.clone();
-        let out = life.act(&mut world, &mut actor, AIM, false, Some(command));
-        assert_eq!(actor.pack.items, before);
-        assert_eq!(out.changed, None);
-        assert_eq!(world.get(15, 116, 0), pose);
-        assert_eq!(
-            life.act(&mut world, &mut actor, AIM, true, None).changed,
-            None
-        );
-        assert_eq!(world.get(15, 116, 0), pose);
-        assert!(actor.journal.mined.is_empty());
-        assert!(actor.journal.used.is_empty());
-        assert!(drops(&life).is_empty());
-    }
-}
-
-#[test]
 fn sneaking_prioritizes_held_blocks_but_empty_hands_still_remove_the_plant() {
     let mut world = World::new(43);
     let mut life = Life::default();
@@ -495,16 +453,11 @@ fn sneaking_prioritizes_held_blocks_but_empty_hands_still_remove_the_plant() {
 }
 
 #[test]
-fn malformed_or_unsupported_pot_stacks_cannot_place_even_on_repeat() {
-    for (item_set, count) in [
-        (ItemSet::Current, 0),
-        (ItemSet::Current, 65),
-        (ItemSet::Copper, 1),
-    ] {
+fn malformed_pot_stacks_cannot_place_even_on_repeat() {
+    for count in [0, 65] {
         let mut world = World::new(43);
         let mut life = Life::default();
         let mut actor = Explorer::default();
-        actor.item_set = item_set;
         let pot = Some(Stack {
             count,
             ..Stack::one(249)

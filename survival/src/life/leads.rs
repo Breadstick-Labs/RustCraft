@@ -376,7 +376,7 @@ impl Life {
         }
         let ends: BTreeMap<_, _> = entities
             .iter()
-            .filter(|e| e.health > 0 && (viewer.item_set.supports_apiary() || !e.bee()))
+            .filter(|e| e.health > 0)
             .filter_map(neck)
             .collect();
         let others: BTreeMap<_, _> = others.into_iter().collect();

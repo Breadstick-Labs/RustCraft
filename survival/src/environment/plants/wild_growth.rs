@@ -268,14 +268,13 @@ mod tests {
     }
 
     #[test]
-    fn wild_growth_huge_caps_clearance_and_old_bone_meal_guard() {
+    fn wild_growth_huge_caps_respect_clearance_and_occupants() {
         for (b, cap) in [
             (RedMushroom, RedMushroomBlock),
             (BrownMushroom, BrownMushroomBlock),
         ] {
             let (mut w, mut env) = test_plot(Mycelium);
             env.set(&mut w, 0, BASE, b);
-            assert!(!env.feed_near_for(&mut w, 1, BASE, Default::default(), crate::ItemSet::Chest));
             let t = (1..100).find(|&t| roll(w.seed(), t, BASE) % 5 < 2).unwrap();
             w.set(15, 102, 15, Stone);
             assert!(env.fertilize_at(&mut w, t, BASE));

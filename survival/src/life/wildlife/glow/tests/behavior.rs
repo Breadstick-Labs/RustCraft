@@ -54,30 +54,11 @@ fn adult_and_young_have_different_contacts_and_tentacles_cannot_be_hit() {
 }
 
 #[test]
-fn previous_visitors_cannot_use_a_disguised_squid_and_a_current_hit_scatters_only_the_target() {
+fn a_hit_scatters_only_the_target() {
     let mut w = pool();
     for young in [false, true] {
         let mut l = swimmer(young, 10);
-        let mut a = Explorer {
-            item_set: ItemSet::Stillroom,
-            ..Explorer::default()
-        };
-        let old_egg = Stack { meta: 94, ..egg() };
-        a.pack.items.belt[0] = Some(old_egg);
-        for cmd in [
-            Command::Use,
-            Command::RepeatUse,
-            Command::PickBlock,
-            Command::Attack,
-        ] {
-            l.act(&mut w, &mut a, aim(), false, Some(cmd));
-            assert_eq!(l.entities.len(), 1);
-            assert_eq!(l.entities[0].health, 10);
-            assert_eq!(l.entities[0].dark_ticks(), 0);
-            assert_eq!(a.pack.items.belt[0], Some(old_egg));
-        }
-        a.item_set = ItemSet::Current;
-        a.pack.items.belt[0] = None;
+        let mut a = Explorer::default();
         l.spawn_creature([1.5, 115., 3.5], GlowSquid);
         l.act(&mut w, &mut a, aim(), false, Some(Command::Attack));
         let e = &l.entities[0];

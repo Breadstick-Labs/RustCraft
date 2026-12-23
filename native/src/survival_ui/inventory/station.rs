@@ -2,7 +2,7 @@
 use super::*;
 use rustcraft_survival::alchemy::{BREW_TICKS, BrewingStand, flask};
 
-fn brew_status(b: &BrewingStand, uses_fuel: bool) -> String {
+fn brew_status(b: &BrewingStand) -> String {
     let filled = b.bottles.iter().flatten().count();
     let eligible = b.brewable_bottles();
     if filled == 0 {
@@ -13,7 +13,7 @@ fn brew_status(b: &BrewingStand, uses_fuel: bool) -> String {
         "Add an ingredient".into()
     } else if eligible == 0 {
         "No match • Change ingredient".into()
-    } else if b.remaining == 0 && uses_fuel && !b.fuel.ready() {
+    } else if b.remaining == 0 && !b.fuel.ready() {
         "Add blaze powder to Fuel".into()
     } else {
         let state = if b.remaining > 0 { "Brewing" } else { "Ready" };
@@ -29,7 +29,7 @@ fn brew_status(b: &BrewingStand, uses_fuel: bool) -> String {
     }
 }
 
-pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand, uses_fuel: bool) {
+pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand) {
     // Reserve the same row while idle so that finishing a batch never shifts the bag.
     let progress = if b.remaining == 0 {
         0.
@@ -41,7 +41,7 @@ pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand, uses_fuel: bool) {
     } else {
         15.
     };
-    ui.add(meter(progress).text(egui::RichText::new(brew_status(b, uses_fuel)).size(font)));
+    ui.add(meter(progress).text(egui::RichText::new(brew_status(b)).size(font)));
 }
 
 // egui paints a round cap even at 0%. Keep an idle track empty.
@@ -209,9 +209,9 @@ mod tests {
         assert_eq!(furnace_status(Block::Furnace, &f), "Take result");
 
         let mut b = BrewingStand::default();
-        assert_eq!(brew_status(&b, true), "Add a bottle");
+        assert_eq!(brew_status(&b), "Add a bottle");
         b.bottles[0] = Some(Stack::one(373));
-        assert_eq!(brew_status(&b, true), "Add an ingredient");
+        assert_eq!(brew_status(&b), "Add an ingredient");
         b.bottles[1] = Some(Stack {
             meta: 16,
             ..Stack::one(373)
@@ -220,16 +220,15 @@ mod tests {
             count: 2,
             ..Stack::one(372)
         });
-        assert_eq!(brew_status(&b, true), "Add blaze powder to Fuel");
-        assert_eq!(brew_status(&b, false), "Ready 1 of 2");
+        assert_eq!(brew_status(&b), "Add blaze powder to Fuel");
         b.fuel.powder = Some(Stack::one(377));
-        assert_eq!(brew_status(&b, true), "Ready 1 of 2");
+        assert_eq!(brew_status(&b), "Ready 1 of 2");
         b.tick();
-        assert_eq!(brew_status(&b, true), "Brewing 1 of 2 • 20s");
+        assert_eq!(brew_status(&b), "Brewing 1 of 2 • 20s");
         for _ in 0..400 {
             b.tick();
         }
-        assert_eq!(brew_status(&b, true), "No match • Change ingredient");
+        assert_eq!(brew_status(&b), "No match • Change ingredient");
     }
 
     fn check_frame(
@@ -414,23 +413,20 @@ mod tests {
     }
 
     #[test]
-    fn stand_slots_dispatch_pointer_key_and_touch_commands_across_wire_versions() {
+    fn stand_and_hopper_slots_dispatch_pointer_key_and_touch_commands() {
         use egui::{Event, Modifiers, PointerButton, Pos2, Rect};
-        use rustcraft_survival::ItemSet;
         for (size, touch) in [
             (egui::vec2(810., 304.), false),
             (egui::vec2(320., 568.), true),
             (egui::vec2(480., 340.), true),
             (egui::vec2(960., 720.), false),
         ] {
-            for (items, hopper, cart) in [
-                (ItemSet::Current, true, false),
-                (ItemSet::Current, true, true),
-                (ItemSet::Current, false, false),
-                (ItemSet::Stillroom, false, false),
-                (ItemSet::Joinery, false, false),
-                (ItemSet::Elixirs, false, false),
+            for station in [
+                Station::Hopper([-12, 114, 4]),
+                Station::HopperCart(7),
+                Station::Brew([-12, 114, 4]),
             ] {
+                let hopper = matches!(station, Station::Hopper(_) | Station::HopperCart(_));
                 let ctx = egui::Context::default();
                 crate::item_art::install(&ctx, &crate::textures::original());
                 let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
@@ -443,21 +439,12 @@ mod tests {
                         Slot::Brew(index)
                     }
                 };
-                actor.item_set = items;
-                if hopper {
-                    actor.station = if cart {
-                        Station::HopperCart(7)
-                    } else {
-                        Station::Hopper([-12, 114, 4])
-                    };
-                } else {
-                    actor.station = Station::Brew([-12, 114, 4]);
+                actor.station = station;
+                if !hopper {
                     let b = actor.gear.stand.get_or_insert_default();
                     b.bottles = [Some(Stack::one(373)); 3];
                     b.ingredient = Some(Stack::one(372));
-                    if items.supports_stands() {
-                        b.fuel.powder = Some(Stack::one(377));
-                    }
+                    b.fuel.powder = Some(Stack::one(377));
                 }
                 let mut state = Panel {
                     touch,
@@ -515,12 +502,15 @@ mod tests {
                 }
                 let indices: &[u8] = if hopper {
                     &[0, 1, 2, 3, 4]
-                } else if items.supports_stands() {
-                    &[4, 3, 0, 1, 2]
                 } else {
-                    &[3, 0, 1, 2]
+                    &[4, 3, 0, 1, 2]
                 };
-                assert_eq!(slots.len(), indices.len() + 36, "{items:?} {size:?}");
+                assert_eq!(
+                    slots.len(),
+                    indices.len() + 36,
+                    "{:?} {size:?}",
+                    actor.station
+                );
                 let mut click = |pos, button, modifiers| {
                     let events = |pressed| {
                         let mut events = vec![

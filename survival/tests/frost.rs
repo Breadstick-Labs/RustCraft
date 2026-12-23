@@ -1,6 +1,6 @@
 //! The finish matters. Only raw ice slides and needs Silk Touch.
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative, enchant, item,
+    CraftGrid, Inventory, Stack, creative, enchant, item,
     life::{Aim, Body, Explorer, Life},
     placement,
     stonecutting::choices,
@@ -42,9 +42,7 @@ fn frost_blocks_have_unique_portable_keys_and_no_pose_metadata() {
         let (slot, found, _) = slots.next().unwrap();
         assert_eq!(found, stack);
         assert!(slots.next().is_none());
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
-        assert!(!ItemSet::Chest.allows(stack));
-        assert_eq!(ItemSet::Chest.palette(slot as usize), None);
+        assert_eq!(creative::stack(slot as usize), Some(stack));
         for meta in [1, 16, u64::MAX] {
             let bad = Stack { meta, ..stack };
             assert!(!bad.valid());

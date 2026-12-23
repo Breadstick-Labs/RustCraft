@@ -116,8 +116,7 @@ impl Life {
         if Block::is_logic_item(mined_block.launch_id()) && !actor.logic_access
             || mined_block.is_hall_fixture()
             || mined_block.launch_id() == 4390
-                && !(tool_id == 4390 && held.is_some_and(|s| actor.item_set.allows(s)))
-            || mined_block.is_shulker_box() && actor.item_set != crate::ItemSet::Current
+                && !held.is_some_and(|s| s.id == 4390 && s.valid_for_transfer())
         {
             actor.reset_mining();
             return;
@@ -265,11 +264,7 @@ impl Life {
         }
         out.changed = Some(position);
         if rate.harvestable && !packed && !mined_block.bee_home() {
-            // Pre-material clients can still smelt their original stone ores.
-            // A Fortune roll must never multiply the portable ore itself.
-            if matches!(block, 14 | 15) && actor.item_set != crate::ItemSet::Current {
-                self.drop_stack(center(position), Stack::one(block));
-            } else if let Some(stack) = roll.product(mined_block, age, spells, portable) {
+            if let Some(stack) = roll.product(mined_block, age, spells, portable) {
                 if let Some(pot) = pot {
                     self.drop_pot(position, pot, stack.id == 336);
                 } else {

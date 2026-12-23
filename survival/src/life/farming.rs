@@ -184,8 +184,7 @@ impl Life {
         if soil.bee_home() && id == 374 {
             let survival = a.mode != crate::progress::Mode::Creative;
             let honey = Stack::one(620);
-            if !a.item_set.supports_apiary()
-                || soil.honey() != Some(5)
+            if soil.honey() != Some(5)
                 || !a.pack.items.belt[aim.slot].is_some_and(|s| s.valid() && s.meta == 0)
             {
                 return true;
@@ -221,9 +220,7 @@ impl Life {
             return true;
         }
         if soil == Block::Pumpkin && kind == crate::EquipmentKind::Shears {
-            if a.item_set != crate::ItemSet::Current
-                || !a.pack.items.belt[aim.slot].is_some_and(Stack::valid)
-            {
+            if !a.pack.items.belt[aim.slot].is_some_and(Stack::valid) {
                 return true;
             }
             // A side cut follows the face that was hit. A vertical cut
@@ -256,7 +253,7 @@ impl Life {
         }
         if soil.bee_home() && kind == crate::EquipmentKind::Shears {
             let survival = a.mode != crate::progress::Mode::Creative;
-            if a.item_set.supports_apiary() && self.shear_home(w, h, survival.then_some(a.owner)) {
+            if self.shear_home(w, h, survival.then_some(a.owner)) {
                 if survival {
                     crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
                 }
@@ -266,7 +263,6 @@ impl Life {
             return true;
         }
         if let Some(age @ 2..=3) = soil.sweet_berry_age()
-            && a.item_set == crate::ItemSet::Current
             && (age == 3
                 || !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == 351 && s.meta == 15))
             && self.change(w, h, Block::sweet_berry_bush(1))
@@ -277,21 +273,17 @@ impl Life {
             out.changed = Some(h);
             return true;
         }
-        let garden = a.item_set.supports_gardens();
-        if garden && soil.berries() && self.change(w, h, Block::cave_vine(soil.cave_age(), false)) {
+        if soil.berries() && self.change(w, h, Block::cave_vine(soil.cave_age(), false)) {
             self.drop_stack(center(h), Stack::one(199));
             out.field_action = Some(FieldAction::PickBerries);
             out.changed = Some(h);
             return true;
         }
         if kind == crate::EquipmentKind::Shears
-            && (a.item_set == crate::ItemSet::Current
-                && matches!(soil.kelp_age(), Some(0..=24))
-                && self.change(w, h, Block::kelp(25))
+            && (matches!(soil.kelp_age(), Some(0..=24)) && self.change(w, h, Block::kelp(25))
                 || matches!(soil.vine_age(), Some(0..=24))
                     && self.change(w, h, Block::vine_segment(soil.nether_vine(), Some(25)))
-                || garden
-                    && matches!(soil.cave_age(), Some(0..=24))
+                || matches!(soil.cave_age(), Some(0..=24))
                     && self.change(w, h, Block::cave_vine(Some(25), false)))
         {
             if a.mode != crate::progress::Mode::Creative {
@@ -304,7 +296,7 @@ impl Life {
             out.changed = Some(h);
             return true;
         }
-        if id == 603 && a.item_set.supports_copper() && soil.patina().is_some() {
+        if id == 603 && soil.patina().is_some() {
             if self.wax_copper(w, h, soil) {
                 if a.mode != crate::progress::Mode::Creative {
                     consume(&mut a.pack.items.belt[aim.slot]);
@@ -316,7 +308,6 @@ impl Life {
             return true;
         }
         if kind == crate::EquipmentKind::Axe
-            && a.item_set.supports_copper()
             && let Some(mut finish) = soil.patina()
         {
             let action = if finish.waxed {
@@ -340,9 +331,7 @@ impl Life {
                 return true;
             }
         }
-        if a.item_set.supports_timber()
-            && (!soil.is_joinery() || a.item_set.supports_joinery())
-            && kind == crate::EquipmentKind::Axe
+        if kind == crate::EquipmentKind::Axe
             && let Some(bare) = soil.stripped()
             && self.change(w, h, bare)
         {
@@ -358,16 +347,13 @@ impl Life {
         let exposed =
             |w: &mut World| p[1] >= h[1] && above[1] < w.max_y() && at(w, above) == Block::Air;
         let transform = match (kind, soil) {
-            (crate::EquipmentKind::Hoe, Block::Grass | Block::Dirt) if exposed(w) => {
+            (crate::EquipmentKind::Hoe, Block::Grass | Block::Dirt | Block::DirtPath)
+                if exposed(w) =>
+            {
                 Some(Block::Farmland)
             }
-            (crate::EquipmentKind::Hoe, Block::DirtPath) if garden && exposed(w) => {
-                Some(Block::Farmland)
-            }
-            (crate::EquipmentKind::Hoe, Block::CoarseDirt) if garden && exposed(w) => {
-                Some(Block::Dirt)
-            }
-            (crate::EquipmentKind::Hoe, Block::RootedDirt) if garden => Some(Block::Dirt),
+            (crate::EquipmentKind::Hoe, Block::CoarseDirt) if exposed(w) => Some(Block::Dirt),
+            (crate::EquipmentKind::Hoe, Block::RootedDirt) => Some(Block::Dirt),
             (
                 crate::EquipmentKind::Shovel,
                 Block::Grass
@@ -376,7 +362,7 @@ impl Life {
                 | Block::Mycelium
                 | Block::Podzol
                 | Block::RootedDirt,
-            ) if garden && exposed(w) => Some(Block::DirtPath),
+            ) if exposed(w) => Some(Block::DirtPath),
             _ => None,
         };
         if let Some(soil_after) = transform
@@ -403,20 +389,11 @@ impl Life {
             user: Some(aim.feet),
         };
         if id == 351
-            && (a.item_set == crate::ItemSet::Current
-                || !soil.is_meadow()
-                    && !matches!(soil, Block::Grass | Block::Fern | Block::GrassTuft))
-            && (!soil.is_garden() || garden)
-            && (!soil.is_joinery() || a.item_set.supports_joinery())
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15 && s.valid())
-            && (self
-                .environment
-                .feed_near_for(w, self.time, h, occupants, a.item_set)
+            && (self.environment.feed_near(w, self.time, h, occupants)
                 || self.environment.grow_tree(w, self.time, h, soil, occupants)
-                || (a.item_set.supports_corals()
-                    && self.environment.feed_water(w, self.time, p, Some(h)))
-                || (a.item_set == crate::ItemSet::Current
-                    && p == above
+                || self.environment.feed_water(w, self.time, p, Some(h))
+                || (p == above
                     && !soil.is_aquatic_plant()
                     && self.environment.seed_seagrass(w, self.time, p)))
         {
@@ -429,8 +406,7 @@ impl Life {
         }
         if (crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET).contains(&id) {
             let destination = if soil == Block::Water { h } else { p };
-            if a.item_set.supports_fish()
-                && aim.can_place
+            if aim.can_place
                 && let Some(held) = a.pack.items.belt[aim.slot]
                 && let Some(result) = self.release_fish(w, destination, held)
             {
@@ -444,8 +420,7 @@ impl Life {
             return true;
         }
         if (id == 652 || id == 325 && soil == Block::PowderSnow)
-            && (!a.item_set.allows(Stack::one(652))
-                || a.pack.items.belt[aim.slot] != Some(Stack::one(id)))
+            && a.pack.items.belt[aim.slot] != Some(Stack::one(id))
         {
             return true;
         }
@@ -728,8 +703,7 @@ impl Life {
             return false;
         }
         let edible = if kind == Creature::Bee {
-            a.item_set.supports_apiary()
-                && a.pack.items.belt[slot].is_some_and(wildlife::bees::food)
+            a.pack.items.belt[slot].is_some_and(wildlife::bees::food)
         } else {
             kind.accepts_food(held)
         };

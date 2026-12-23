@@ -6,7 +6,7 @@ use crate::{
     host::{Config, RunningHost},
 };
 use rustcraft_survival::{
-    ItemSet, Stack,
+    Stack,
     alchemy::{Delivery, Dose, Effect, Formula, Grade, Kind},
 };
 use rustcraft_voxel::Block;
@@ -119,10 +119,8 @@ async fn brewed_clouds_reach_both_transports_and_survive_host_restart() -> Resul
         })
         .await?;
     assert!(frame.explorer.pack.items.belt[0].is_none());
-    assert_eq!(frame.explorer.item_set, ItemSet::Current);
     assert!(frame.elixirs.peers.iter().any(|p| p.invisible && p.glowing));
     let first_view = receive(&mut diver).await?;
-    assert_eq!(first_view.explorer.item_set, ItemSet::Current);
     // Both transports saw the same two authoritative edits in their first patch.
     let sample = |f: &Frame, x| {
         f.patches
@@ -154,7 +152,6 @@ async fn brewed_clouds_reach_both_transports_and_survive_host_restart() -> Resul
     assert_eq!(frame.elixirs.clouds[0].source, bottle);
     assert_eq!(frame.explorer.gear.active(Effect::NightVision), Some(0));
     let seen = receive(&mut watcher).await?;
-    assert_eq!(seen.explorer.item_set, ItemSet::Current);
     assert_eq!(seen.elixirs.clouds[0].source, bottle);
     assert_eq!(seen.elixirs.peers.len(), 2);
     let equipped = receive(&mut diver).await?;

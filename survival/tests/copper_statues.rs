@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, ItemSet, Stack, creative,
+    CraftGrid, Stack, creative,
     environment::{Environment, Weather},
     harvest, item,
     life::{Aim, Body, Command, Explorer, Life},
@@ -65,13 +65,12 @@ fn every_finish_has_one_creative_slot_and_four_distinct_portable_poses() {
         assert!(slots.next().is_none());
         assert_eq!(creative::key(slot), Some(key.as_str()));
         assert_eq!(
-            ItemSet::Current.palette(slot),
+            creative::stack(slot),
             Some(Stack {
                 count: 64,
                 ..stack(f, 0)
             })
         );
-        assert_eq!(ItemSet::Chest.palette(slot), None);
         for meta in [4, 16, u64::MAX] {
             let bad = Stack {
                 meta,
@@ -82,7 +81,7 @@ fn every_finish_has_one_creative_slot_and_four_distinct_portable_poses() {
         }
         for pose in 0..4 {
             let s = stack(f, pose);
-            assert!(s.valid() && !ItemSet::Chest.allows(s));
+            assert!(s.valid());
             assert_eq!(
                 serde_json::from_slice::<Stack>(&serde_json::to_vec(&s).unwrap()).unwrap(),
                 s
@@ -187,13 +186,6 @@ fn use_cycles_a_wet_statue_and_breaking_recovers_only_the_last_pose() {
                     .changed,
                 None
             );
-            a.item_set = ItemSet::Chest;
-            assert_eq!(
-                life.act(&mut w, &mut a, AIM, false, Some(Command::Use))
-                    .changed,
-                None
-            );
-            a.item_set = ItemSet::Current;
             for n in 1..=5 {
                 a.pack.items.belt[0] = (n == 2).then_some(Stack::one(1));
                 assert_eq!(

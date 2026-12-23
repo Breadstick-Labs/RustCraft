@@ -74,7 +74,6 @@ impl Environment {
         p: Cell,
         moss: Block,
         occupants: FarmOccupants<'_>,
-        items: crate::ItemSet,
     ) -> bool {
         if p[1] + 1 >= w.max_y() || get(w, add(p, UP)) != Air {
             return false;
@@ -101,11 +100,7 @@ impl Environment {
                 }
                 if mix(bits) % 5 < 3 {
                     let top = add(base, UP);
-                    let foliage = match cover(moss == PaleMossBlock, mix(bits.rotate_left(37))) {
-                        // Older players cannot break the projected two-cell plant.
-                        DoubleTallGrass if items != crate::ItemSet::Current => TallGrass,
-                        other => other,
-                    };
+                    let foliage = cover(moss == PaleMossBlock, mix(bits.rotate_left(37)));
                     if foliage == DoubleTallGrass {
                         self.grow_double(w, t, top, foliage);
                     } else if !foliage.is_solid() || !occupants.blocks(top, foliage) {

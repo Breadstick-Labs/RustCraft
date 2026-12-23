@@ -4,7 +4,6 @@ use super::{
     ActionSound, Aim, Block, Cell, Explorer, Life, Outcome, Stack, World, at, center, dist,
 };
 use crate::{
-    ItemSet,
     environment::{Environment, mix},
     progress::Mode,
 };
@@ -90,8 +89,7 @@ impl Life {
         let Some((p, adjacent)) = aim.hit else {
             return out;
         };
-        if a.item_set != ItemSet::Current
-            || !hand.valid()
+        if !hand.valid()
             || !w.contains_y(p[1])
             || !(0.0..=36.0).contains(&dist(aim.feet, center(p)))
         {

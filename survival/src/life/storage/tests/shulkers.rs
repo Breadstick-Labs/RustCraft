@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, ItemSet, creative, travel::Dimension};
+use crate::{CraftGrid, creative, travel::Dimension};
 
 const FACES: [Cell; 6] = [
     [0, 1, 0],
@@ -58,7 +58,6 @@ fn shulker_all_colors_faces_slots_and_half_block_clearance() {
                 .unwrap()
                 .ends_with("shulker_box")
         );
-        assert_eq!(ItemSet::Chest.palette(slot as usize), None);
         assert!(!Stack { count: 2, ..stack }.valid());
         for face in FACES {
             actor.pack.items.belt[0] = Some(stack);

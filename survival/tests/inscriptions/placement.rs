@@ -54,7 +54,7 @@ fn drops(l: &Life) -> Vec<Stack> {
         .collect()
 }
 
-fn check_legacy_sign_block(held: Stack, tier: ItemSet, mode: Mode) {
+fn check_legacy_sign_block(held: Stack, mode: Mode) {
     let mut w = World::new(902);
     for (support, base, site) in [
         (DOWN, Block::Stone, Block::Air),
@@ -65,7 +65,6 @@ fn check_legacy_sign_block(held: Stack, tier: ItemSet, mode: Mode) {
         let mut l = Life::default();
         let mut a = Explorer::default();
         a.mode = mode;
-        a.item_set = tier;
         a.pack.items.belt[0] = Some(held);
         if held.valid() {
             a.pack.items =
@@ -104,10 +103,8 @@ fn legacy_sign_blocks_cannot_place_unattached_boards() {
         for (meta, count) in [(0, 1), (0, 64), (0, 0), (0, 65), (1, 1)] {
             let held = Stack { id, meta, count };
             assert_eq!(held.valid(), meta == 0 && (1..=64).contains(&count));
-            for tier in [ItemSet::Hoppers, ItemSet::Current] {
-                for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
-                    check_legacy_sign_block(held, tier, mode);
-                }
+            for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
+                check_legacy_sign_block(held, mode);
             }
         }
     }
@@ -425,32 +422,6 @@ fn a_whole_run_releases_once_across_unloaded_borders_after_reopening() {
     assert_eq!(drops(&reload(&l)), items);
 }
 
-#[test]
-fn an_earlier_player_places_only_historical_dry_oak_poses() {
-    for (support, b) in [(DOWN, Block::StandingSign), (NORTH, Block::WallSign)] {
-        for site in [Block::Air, Block::Water] {
-            let mut l = Life::default();
-            let mut w = World::new(10);
-            let mut a = Explorer::default();
-            a.item_set = ItemSet::Switches;
-            a.pack.items.belt[0] = Some(Stack::one(323));
-            set(&mut w, support, Block::Stone);
-            set(&mut w, P, site);
-            let out = press(&mut l, &mut w, &mut a, look(support, P, 7), false);
-            if site == Block::Air {
-                assert_eq!(out, Some(P));
-                assert_eq!(read(&mut w, P), b);
-                assert_eq!(l.furnishings.attachments[&P], support);
-                assert_eq!(a.pack.items.belt[0], None);
-            } else {
-                assert_eq!(out, None);
-                assert_eq!(read(&mut w, P), Block::Water);
-                assert_eq!(a.pack.items.belt[0], Some(Stack::one(323)));
-            }
-        }
-    }
-}
-
 fn recovered_wall(rotation: u8) -> (World, Life, Cell) {
     let anchor = match rotation {
         0 => NORTH,
@@ -460,14 +431,10 @@ fn recovered_wall(rotation: u8) -> (World, Life, Cell) {
     };
     let mut l = Life::default();
     let mut w = World::new(10);
-    let mut a = Explorer::default();
-    a.item_set = ItemSet::Switches;
-    a.pack.items.belt[0] = Some(Stack::one(323));
+    // The saved attachment determines the facing of a raw wall sign.
     set(&mut w, anchor, Block::Stone);
-    assert_eq!(
-        press(&mut l, &mut w, &mut a, look(anchor, P, rotation), false),
-        Some(P)
-    );
+    set(&mut w, P, Block::WallSign);
+    l.furnishings.attachments.insert(P, anchor);
     assert!(l.furnishings.set_sign(&mut w, P, 3, b"Old wall"));
     let mut bytes = vec![];
     w.snapshot().write_to(&mut bytes).unwrap();
@@ -533,7 +500,7 @@ fn recovered_wall_follows_its_saved_support_through_both_bucket_edits() {
 }
 
 #[test]
-fn a_live_oak_editor_closes_on_an_unsupported_wet_pose_without_retiring_the_modern_editor() {
+fn waterlogging_an_oak_sign_preserves_the_live_editor_and_support() {
     for (b, support, adjacent, turn) in [
         (Block::StandingSign, DOWN, [0, 115, 0], 0),
         (Block::WallSign, [0, 115, 0], NORTH, 8),
@@ -544,26 +511,16 @@ fn a_live_oak_editor_closes_on_an_unsupported_wet_pose_without_retiring_the_mode
         set(&mut w, P, b);
         life.furnishings.signs.insert(P, Default::default());
         life.furnishings.attachments.insert(P, support);
-        let mut guest = Explorer::default();
         let mut author = Explorer::default();
         let mut worker = Explorer::default();
-        guest.item_set = ItemSet::Hoppers;
         let aim = look(P, adjacent, turn);
         let water = Some(Stack::one(326));
-        guest.pack.items.belt[0] = water;
-        // Before wet signs existed, using a bucket on either raw sign opened its text.
-        for actor in [&mut guest, &mut author] {
-            assert_eq!(press(&mut life, &mut w, actor, aim, false), None);
-            assert_eq!(actor.station, Station::Sign(P));
-        }
-        assert_eq!(guest.pack.items.belt[0], water);
+        assert_eq!(press(&mut life, &mut w, &mut author, aim, false), None);
+        assert_eq!(author.station, Station::Sign(P));
         worker.pack.items.belt[0] = water;
         assert_eq!(press(&mut life, &mut w, &mut worker, aim, false), Some(P));
         assert_eq!(read(&mut w, P), b.with_waterlogged(true));
         let edit = Some(Command::WriteSign(0, ['a'; 15]));
-        life.act(&mut w, &mut guest, aim, false, edit);
-        assert_eq!(guest.station, Station::Closed);
-        assert!(life.furnishings.signs[&P][0].is_empty());
         life.act(&mut w, &mut author, aim, false, edit);
         assert_eq!(author.station, Station::Sign(P));
         assert_eq!(life.furnishings.signs[&P][0], "a".repeat(15));

@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, ItemSet, Stack, creative, harvest,
+    CraftGrid, Stack, creative, harvest,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
 };
@@ -57,7 +57,6 @@ fn portable_keys_recipes_and_tools_keep_poses_out_of_inventory() {
         assert_eq!(creative::key(slot.into()), Some(key));
         assert_eq!((stack.id, stack.count), (s.id, 64));
         assert_eq!(placement::block(s), Some(b));
-        assert!(!ItemSet::Chest.allows(s));
         assert!(!Stack { meta: 1, ..s }.valid());
         for &pose in Block::ALL.iter().filter(|pose| pose.launch_id() == s.id) {
             assert_eq!(placement::pick(pose), Some(s));
@@ -230,17 +229,14 @@ fn wall_torch_switches_in_two_ticks_with_strong_power_only_through_its_top() {
 }
 
 #[test]
-fn wall_placement_respects_peer_and_anchor_and_drops_one_portable_torch() {
+fn wall_placement_requires_an_anchor_and_drops_one_portable_torch() {
     let mut w = World::new(43);
     let mut l = Life::default();
     let mut a = Explorer::default();
     w.set(16, 116, 0, Stone);
     w.set(15, 117, 0, Stone);
     assert_eq!(place(&mut w, &mut l, &mut a, [15, 117, 0], P, 76), None);
-    a.item_set = ItemSet::Chest;
-    assert_eq!(place(&mut w, &mut l, &mut a, E, P, 76), None);
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(76)));
-    a.item_set = ItemSet::Current;
     assert_eq!(place(&mut w, &mut l, &mut a, E, P, 76), Some(P));
     assert_eq!(w.get(15, 116, 0), RedstoneWallTorchEast);
     assert_eq!(a.pack.items.belt[0], None);

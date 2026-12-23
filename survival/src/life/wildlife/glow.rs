@@ -19,7 +19,7 @@ pub(super) fn size(young: bool) -> f32 {
 
 impl Creature {
     // The typed countdown distinguishes these eggs from the ordinary
-    // squid spawner on disk and in the negotiated cage view.
+    // squid spawner on disk and in the cage view.
     pub(super) fn aquatic_cage(self) -> bool {
         self.fish() || self == GlowSquid
     }

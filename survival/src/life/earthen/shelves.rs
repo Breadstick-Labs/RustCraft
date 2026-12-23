@@ -75,9 +75,6 @@ impl Life {
         b: Block,
     ) -> Option<Cell> {
         let (p, _) = aim.hit?;
-        if a.item_set != crate::ItemSet::Current {
-            return None;
-        }
         let cells = group(w, p, b)?;
         let belt = &mut a.pack.items.belt;
         let (first, slots) = if b.shelf_power() == 0 {

@@ -574,8 +574,7 @@ impl Desktop {
             } else {
                 feed
             }
-        } else if self.explorer.item_set == rustcraft_survival::ItemSet::Current
-            && !(self.player.sneaking && stack.is_some())
+        } else if !(self.player.sneaking && stack.is_some())
             && let Some(kind) = rustcraft_survival::workshop::Kind::from_id(block.launch_id())
         {
             let action = if super::pad_ui::navigation(paint.ctx()).active {

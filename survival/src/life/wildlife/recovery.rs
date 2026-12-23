@@ -1,5 +1,5 @@
 //! An infected resident keeps the same entity, birthplace and career. The
-//! host owns the cure and items. Older peers see the ordinary Zombie body.
+//! host owns the cure and items.
 use super::*;
 use std::collections::BTreeMap;
 use villagers::{Origin, Outfit, Profession};

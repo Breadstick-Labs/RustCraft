@@ -420,7 +420,7 @@ fn rain_does_not_load_a_distant_pen() {
 }
 
 #[test]
-fn turtle_seagrass_survives_reload_and_waits_for_a_compatible_pack() {
+fn turtle_seagrass_can_be_collected_after_reload() {
     let (mut life, mut w) = arena_in(rustcraft_voxel::Generator::Tall);
     let feet = point(0, 0);
     life.time = 6;
@@ -431,17 +431,11 @@ fn turtle_seagrass_survives_reload_and_waits_for_a_compatible_pack() {
     assert_eq!(items(&life, 4282), 2);
     life = reload(&life);
     ticks(&mut life, &mut w, feet, 21);
-    let mut old = Explorer {
-        item_set: crate::ItemSet::Chest,
-        ..Default::default()
-    };
-    life.tick_actor(&mut w, &mut old, feet, false);
-    assert_eq!(items(&life, 4282), 2);
-    let mut current = Explorer::default();
-    life.tick_actor(&mut w, &mut current, feet, false);
+    let mut actor = Explorer::default();
+    life.tick_actor(&mut w, &mut actor, feet, false);
     assert_eq!(items(&life, 4282), 0);
     assert_eq!(
-        current.pack.items.belt[0],
+        actor.pack.items.belt[0],
         Some(Stack {
             count: 2,
             ..Stack::one(4282)

@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, RECIPES, SMELTING, Stack, creative, item,
+    CraftGrid, Furnace, Inventory, RECIPES, SMELTING, Stack, creative, item,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
     stonecutting::choices,
@@ -106,10 +106,6 @@ fn preview_and_petrified_stacks_have_keys_without_creative_slots() {
             serde_json::from_slice::<Stack>(&serde_json::to_vec(&full).unwrap()).unwrap(),
             full
         );
-        for old in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
-            assert!(!old.allows(full));
-            assert_eq!(Inventory::default().insert_for(old, full), Some(full));
-        }
         for invalid in [
             Stack { meta: 1, ..full },
             Stack {
@@ -250,20 +246,14 @@ fn mining_drops_light_map_and_note_match_every_pose() {
 }
 
 #[test]
-fn projected_blocks_are_read_only_and_hidden_stacks_still_place_for_current_players() {
+fn even_hidden_stacks_require_a_clear_destination_and_placement_permission() {
     let mut world = World::new(7);
     for id in 4148..=4153 {
         let stack = Stack::one(id);
         let mut actor = Explorer::default();
         let mut life = Life::default();
         world.set(4, 114, 4, Block::Stone);
-        world.set(4, 114, 5, Block::Air);
         actor.pack.items.belt[0] = Some(stack);
-        actor.item_set = ItemSet::Chest;
-        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
-        assert_eq!(world.get(4, 114, 5), Block::Air);
-        assert_eq!(actor.pack.items.belt[0], Some(stack));
-        actor.item_set = ItemSet::Current;
         for (target, can_place) in [(Block::Stone, true), (Block::Air, false)] {
             world.set(4, 114, 5, target);
             life.act(
@@ -280,13 +270,5 @@ fn projected_blocks_are_read_only_and_hidden_stacks_still_place_for_current_play
         let placed = world.get(4, 114, 5);
         assert_eq!(placed.launch_id(), id);
         assert_eq!(actor.pack.items.belt[0], None);
-        actor.item_set = ItemSet::Chest;
-        actor.pack.items.belt[0] = Some(Stack::one(278));
-        world.set(4, 114, 4, placed);
-        for _ in 0..32 {
-            life.act(&mut world, &mut actor, AIM, true, None);
-        }
-        assert_eq!(world.get(4, 114, 4), placed);
-        assert!(life.entities.is_empty());
     }
 }

@@ -822,8 +822,7 @@ fn barrel_poses_have_one_portable_item_and_a_full_collision_box() {
     let barrel = Stack::one(4250);
     assert_eq!(crate::placement::block(barrel), Some(Block::Barrel));
     assert_eq!(barrel.fuel_ticks(), 300);
-    assert!(!crate::ItemSet::Chest.allows(barrel));
-    let (slot, full, _) = crate::creative::search("barrel")
+    let (_, full, _) = crate::creative::search("barrel")
         .find(|(_, s, _)| s.id == 4250)
         .unwrap();
     assert_eq!(
@@ -833,7 +832,6 @@ fn barrel_poses_have_one_portable_item_and_a_full_collision_box() {
             ..barrel
         }
     );
-    assert!(crate::ItemSet::Chest.palette(slot as usize).is_none());
     assert!(!Stack { meta: 1, ..barrel }.valid());
     let mut grid = crate::CraftGrid::default();
     for (i, id) in [5, 138, 5, 5, 0, 5, 5, 138, 5].into_iter().enumerate() {

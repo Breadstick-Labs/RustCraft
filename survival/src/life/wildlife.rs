@@ -59,7 +59,6 @@ pub(super) struct Observer {
     helmet: u16,
     pub(super) active: bool,
     pub(super) vulnerable: bool,
-    current: bool,
     visibility: f32,
 }
 
@@ -75,7 +74,6 @@ impl Observer {
             helmet: 0,
             active: true,
             vulnerable: true,
-            current: true,
             visibility: 1.,
         }
     }
@@ -90,10 +88,8 @@ impl Observer {
             gaze: player.forward().to_array(),
             held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
             helmet: actor.gear.armor[0].map_or(0, |s| s.id),
-            bee_lure: actor.item_set.supports_apiary()
-                && actor.pack.items.belt[player.slot].is_some_and(bees::food),
+            bee_lure: actor.pack.items.belt[player.slot].is_some_and(bees::food),
             active,
-            current: actor.item_set == crate::ItemSet::Current,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             visibility: actor.gear.visibility(player.sneaking),
         }

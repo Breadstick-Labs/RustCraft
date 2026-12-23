@@ -166,12 +166,6 @@ fn blank_backs_keep_the_original_save_shape_and_bad_sides_are_rejected() {
         serde_json::to_value(&l).unwrap()["furnishings"]["signs"],
         plain
     );
-    let mut old = Explorer::default();
-    old.item_set = ItemSet::Switches;
-    l.act(&mut w, &mut old, aim(-1.), false, Some(Command::Use));
-    assert_eq!(old.station, Station::Closed);
-    l.act(&mut w, &mut old, aim(1.), false, Some(Command::Use));
-    assert_eq!(old.station, Station::Sign(P));
 }
 #[test]
 fn nearby_selection_uses_one_shared_limit_for_both_surfaces() {
@@ -377,27 +371,19 @@ fn erasing_text_keeps_the_pigment_but_replacing_the_sign_releases_it() {
     life.act(&mut world, &mut a, aim(1.), false, Some(edit(1, '\0', 'F')));
     life.act(&mut world, &mut a, aim(1.), false, Some(Command::Close));
     let plain = serde_json::to_value(&life.furnishings.signs).unwrap();
-    for (set, held) in [
-        (ItemSet::Switches, red),
-        (ItemSet::Current, Some(Stack::one(601))),
-        (
-            ItemSet::Current,
-            Some(Stack {
-                count: 0,
-                ..stack(351, 1)
-            }),
-        ),
-        (
-            ItemSet::Current,
-            Some(Stack {
-                count: 65,
-                ..stack(351, 1)
-            }),
-        ),
-        (ItemSet::Current, Some(stack(351, 16))),
-        (ItemSet::Current, Some(stack(351, u64::MAX))),
+    for held in [
+        Some(Stack::one(601)),
+        Some(Stack {
+            count: 0,
+            ..stack(351, 1)
+        }),
+        Some(Stack {
+            count: 65,
+            ..stack(351, 1)
+        }),
+        Some(stack(351, 16)),
+        Some(stack(351, u64::MAX)),
     ] {
-        a.item_set = set;
         a.pack.items.belt[0] = held;
         use_front(&mut life, &mut world, &mut a);
         assert_eq!(a.pack.items.belt[0], held);
@@ -516,12 +502,6 @@ fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye()
             assert!(l.furnishings.signs.glowing(&P, two));
             assert!(l.furnishings.view(aim(side).feet).signs.glowing(&P, two));
             assert!(!l.furnishings.view([118., 115., 4.]).signs.glowing(&P, two));
-            a.item_set = ItemSet::Inscriptions;
-            assert_eq!(use_ink(&mut l, &mut w, &mut a, Stack::one(601)), None);
-            assert_eq!(a.pack.items.belt[0], Some(Stack::one(601)));
-            assert!(l.furnishings.signs.glowing(&P, two));
-            l.act(&mut w, &mut a, aim(side), false, Some(Command::Close));
-            a.item_set = ItemSet::Current;
             assert_eq!(
                 use_ink(&mut l, &mut w, &mut a, Stack::one(601)),
                 Some(FieldAction::Ink { glow: false })

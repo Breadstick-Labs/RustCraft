@@ -464,28 +464,21 @@ fn meadow_lava_spares_only_the_documented_drops() {
 }
 
 #[test]
-fn meadow_moss_respects_the_grass_available_to_the_placing_peer() {
-    use rustcraft_survival::ItemSet;
+fn both_moss_types_grow_both_halves_of_tall_grass() {
     // At tick zero, both moss tables select tall grass at this site.
     for moss in [MossBlock, PaleMossBlock] {
-        for (items, low, high) in [
-            (ItemSet::Current, DoubleTallGrass, DoubleTallGrassUpper),
-            (ItemSet::Chest, TallGrass, Air),
-        ] {
-            let mut w = World::new(442);
-            let mut l = Life::default();
-            let mut a = Explorer::default();
-            a.item_set = items;
-            a.pack.items.belt[3] = Some(Stack {
-                meta: 15,
-                ..Stack::one(351)
-            });
-            w.set(15, 115, 0, moss);
-            let out = l.act(&mut w, &mut a, aim(FLOOR, P), false, Some(Command::Use));
-            assert_eq!(out.changed, Some(FLOOR));
-            assert_eq!(a.pack.items.belt[3], None);
-            assert_eq!(w.get(15, 116, 0), low, "{moss:?} {items:?}");
-            assert_eq!(w.get(15, 117, 0), high);
-        }
+        let mut w = World::new(442);
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[3] = Some(Stack {
+            meta: 15,
+            ..Stack::one(351)
+        });
+        w.set(15, 115, 0, moss);
+        let out = l.act(&mut w, &mut a, aim(FLOOR, P), false, Some(Command::Use));
+        assert_eq!(out.changed, Some(FLOOR));
+        assert_eq!(a.pack.items.belt[3], None);
+        assert_eq!(w.get(15, 116, 0), DoubleTallGrass, "{moss:?}");
+        assert_eq!(w.get(15, 117, 0), DoubleTallGrassUpper, "{moss:?}");
     }
 }

@@ -1,4 +1,4 @@
-use rustcraft_survival::{ItemSet, Stack, creative, placement};
+use rustcraft_survival::{Stack, creative, placement};
 use rustcraft_voxel::{
     Block,
     Block::*,
@@ -137,7 +137,7 @@ fn sculk_inventory_and_all_runtime_poses() {
         ("sculk_vein", SculkVein, 126),
     ] {
         let s = Stack::one(base.launch_id());
-        assert!(ItemSet::Current.allows(s) && !ItemSet::Chest.allows(s));
+        assert!(s.valid());
         let mut choices = creative::search(key).filter(|(_, stack, _)| stack.id == s.id);
         let (slot, stack, _) = choices.next().unwrap();
         assert_eq!(creative::key(usize::from(slot)), Some(key));

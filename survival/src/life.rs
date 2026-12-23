@@ -213,8 +213,8 @@ pub struct Explorer {
     logic_access: bool,
     #[serde(skip)]
     pub books: BookView,
-    // The base protocol predates personal storage. The chest extension
-    // carries these slots separately, in their original position on the wire.
+    // Checkpoints include the slots here. A network frame supplies them
+    // separately and only to the owner.
     #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
     ender: [Option<Stack>; 27],
     #[serde(skip)]
@@ -223,10 +223,6 @@ pub struct Explorer {
     trap: [Option<Cell>; 2],
     #[serde(skip)]
     cart_lid: Option<(u64, u64)>,
-    /// Unsupported pickups remain in the world for a compatible player.
-    /// Recomputed per connection. Never inherited by a save or another client.
-    #[serde(skip)]
-    pub item_set: crate::ItemSet,
     #[serde(skip)]
     pub interaction: Interaction,
     // Capture the specific stack on press. Like the held button, it is
@@ -656,7 +652,7 @@ fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
 impl Explorer {
-    /// Only for the owning connection's negotiated chest snapshot.
+    /// Only for the owning player's snapshot.
     pub fn ender_slots(&self) -> &[Option<Stack>; 27] {
         &self.ender
     }
@@ -1125,7 +1121,7 @@ impl Life {
         actor.placing = None;
         actor.weapon = None;
         actor.weapon_pose = None;
-        for s in actor.pack.close_for(actor.item_set) {
+        for s in actor.pack.close() {
             self.drop_stack(feet, s)
         }
         actor.station = Station::Closed;
@@ -1436,9 +1432,7 @@ impl Life {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
                 self.furnishings.lines.remove(&a.owner);
-            } else if a.item_set == crate::ItemSet::Current
-                || a.gear.active(crate::alchemy::Effect::Luck).is_some()
-            {
+            } else {
                 self.alchemy.observe_line(w, a.owner, *line);
             }
         }
@@ -1687,10 +1681,10 @@ impl Life {
             let Body::Drop(stack) = e.body else {
                 return true;
             };
-            if !a.item_set.allows(stack) || !self.pickups.can_collect(e, feet) {
+            if !self.pickups.can_collect(e, feet) {
                 return true;
             }
-            let left = a.pack.items.insert_for(a.item_set, stack);
+            let left = a.pack.items.insert(stack);
             if left != Some(stack) {
                 a.journal.picked_up(stack.id);
                 self.receipts.record(
@@ -1848,8 +1842,7 @@ impl Life {
                 w.generator(),
                 rustcraft_voxel::Generator::NetherOres
                     | rustcraft_voxel::Generator::NetherOresWilderness
-            ) && actor.item_set == crate::ItemSet::Current
-                && matches!(e.body, Body::Creature(Creature::Blaze))
+            ) && matches!(e.body, Body::Creature(Creature::Blaze))
                 && crate::environment::mix(w.seed() ^ e.id.rotate_left(21) ^ 689).is_multiple_of(16)
             {
                 self.drop_stack(e.at, Stack::one(689));
@@ -2011,45 +2004,6 @@ impl Life {
                 ..Default::default()
             };
         }
-        let targeting = active
-            && (mining
-                || matches!(
-                    cmd,
-                    Some(Command::Use | Command::RepeatUse | Command::PickBlock | Command::Attack)
-                ));
-        // A projected block can respond to a familiar tool or yield
-        // familiar drops. Keep the original read-only for older clients.
-        if targeting
-            && a.item_set != crate::ItemSet::Current
-            && aim.hit.is_some_and(|(p, _)| {
-                let b = at(w, p);
-                b.is_flower_pot()
-                    || b == Block::CakeSix
-                    || b.cake_candle().is_some()
-                    || b.is_copper_chain()
-                    || b.launch_id() >= crate::placement::FIRST_EXTENDED_BLOCK
-            })
-        {
-            a.reset_mining();
-            a.placing = None;
-            return Outcome::default();
-        }
-        if targeting
-            && a.item_set != crate::ItemSet::Current
-            && let Some(i) = self.animal_target(w, aim, player)
-            && matches!(
-                self.entities[i].body,
-                Body::Creature(kind) | Body::Young(kind)
-                    if kind.incubated()
-                     || kind == Creature::Bee && !a.item_set.supports_apiary()
-                     || kind == Creature::GlowSquid && !a.item_set.supports_glow_squid()
-                     || kind.fish() && !a.item_set.supports_fish()
-                     || kind == Creature::Horse && !a.item_set.supports_horses()
-            )
-        {
-            a.reset_mining();
-            return Outcome::default();
-        }
         // Bind before Creative snapshots the hand for Use or Attack.
         if active {
             self.survey_map(w, a, aim.slot, aim.feet);
@@ -2123,7 +2077,7 @@ impl Life {
             && matches!(cmd, Some(Command::PickBlock))
             && a.mode == crate::progress::Mode::Creative
             && let Some(i) = self.animal_target(w, aim, player)
-            && let Some(egg) = self.pick_egg(i).filter(|s| a.item_set.allows(*s))
+            && let Some(egg) = self.pick_egg(i).filter(|s| s.valid_for_transfer())
         {
             if let Some(old) = a.pack.items.belt[aim.slot].replace(egg) {
                 self.discard_home(old);
@@ -2244,13 +2198,12 @@ impl Life {
         if active
             && using
             && a.mount.is_none()
-            && a.item_set.supports_hoppers()
             && let Some((target, _)) = aim.hit
             && !self.arrivals.contains_key(&a.owner)
         {
             let block = at(w, target);
             let on_hopper = block.launch_id() == 210;
-            let on_device = block.automation().is_some() && a.item_set == crate::ItemSet::Current;
+            let on_device = block.automation().is_some();
             // Sneak to aim the outlet at an inventory, or place a receiver
             // against a hopper, without opening either window.
             if let Some(stack) = original
@@ -2317,7 +2270,7 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             match cmd {
                 Some(Command::CreativeSlot(i)) if matches!(a.station, Station::Pack) => {
-                    if let Some(stack) = a.item_set.palette(i as usize)
+                    if let Some(stack) = crate::creative::stack(i as usize)
                         && let Some(slot) = a.pack.items.belt.get_mut(aim.slot)
                         && let Some(old) = slot.replace(stack)
                     {

@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, ItemSet, Stack, creative,
+    CraftGrid, Stack, creative,
     enchant::Enchantments,
     life::{Aim, Body, Command, Explorer, Life},
     placement,
@@ -58,7 +58,7 @@ fn earthen_recipes_pick_and_creative_are_canonical() {
         assert_eq!(entries.len(), 1);
         let (idx, s, _) = entries[0];
         assert_eq!(s, Stack { count: 64, ..item });
-        assert_eq!(ItemSet::Chest.palette(idx.into()), None);
+        assert_eq!(creative::stack(idx.into()), Some(s));
         assert_eq!(placement::block(item), Block::from_launch_id(id));
         assert!(!Stack { meta: 1, ..item }.valid());
         for &b in Block::ALL.iter().filter(|b| b.launch_id() == id) {
@@ -141,10 +141,6 @@ fn frost_walker_book_keeps_its_rank_across_shelf_reload() {
     life.act(&mut w, &mut a, hit, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], None);
     reload(&mut life, &mut w);
-    a.item_set = ItemSet::Chest;
-    life.act(&mut w, &mut a, hit, false, Some(Command::Use));
-    assert_eq!(a.pack.items.belt[0], None);
-    a.item_set = ItemSet::Current;
     life.act(&mut w, &mut a, hit, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], Some(book));
     assert_eq!(w.get(15, 115, 0), b);
@@ -262,7 +258,7 @@ fn wood_shelf_catalog_recipe_and_all_saved_poses() {
         let (index, stack, _) = found[0];
         assert_eq!(creative::key(index.into()), Some(key.as_str()));
         assert_eq!(stack, Stack { count: 64, ..item });
-        assert_eq!(ItemSet::Chest.palette(index.into()), None);
+        assert_eq!(creative::stack(index.into()), Some(stack));
         assert_eq!(item.fuel_ticks(), if kind.burns() { 300 } else { 0 });
         let input = if kind.meta == 12 {
             Stack {

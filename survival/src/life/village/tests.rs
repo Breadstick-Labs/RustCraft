@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, ItemSet, placement, travel::Dimension};
+use crate::{CraftGrid, placement, travel::Dimension};
 use rustcraft_voxel::BellMount::*;
 
 const P: Cell = [15, 116, 0];
@@ -63,8 +63,7 @@ fn all_village_poses_have_one_portable_stack_and_mixed_slab_recipes() {
                 .drop,
             Some(stack)
         );
-        assert!(!ItemSet::Chest.allows(stack));
-        assert!(ItemSet::Current.allows(stack));
+        assert!(stack.valid());
         assert!(!Stack { meta: 1, ..stack }.valid());
         total += 1;
     }
@@ -197,17 +196,11 @@ fn compost_rejects_golden_dandelions_without_spending_items_or_rolling() {
         meta: 4,
         count: 2,
     };
-    for (set, stack) in [
-        (ItemSet::Chest, Stack::one(295)),
-        (ItemSet::Current, flower),
-    ] {
-        actor.item_set = set;
-        actor.pack.items.belt[0] = Some(stack);
-        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
-        assert_eq!(actor.pack.items.belt[0], Some(stack));
-        assert_eq!(at(&mut world, P), Block::Composter);
-        assert_eq!(life.compost_roll, 0);
-    }
+    actor.pack.items.belt[0] = Some(flower);
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Some(flower));
+    assert_eq!(at(&mut world, P), Block::Composter);
+    assert_eq!(life.compost_roll, 0);
     assert!(!life.fill_compost(&mut world, P, flower));
 }
 
@@ -439,7 +432,7 @@ fn shared_reading_guarded_editing_pulse_and_custody() {
 }
 
 #[test]
-fn invalid_books_legacy_actions_and_cross_dimension_ownership() {
+fn invalid_books_and_cross_dimension_ownership() {
     let (mut l, mut w, mut a) = setup(Block::Lectern);
     for s in [Stack::one(340), book(3), book(4)] {
         a.pack.items.belt[0] = Some(s);
@@ -449,15 +442,7 @@ fn invalid_books_legacy_actions_and_cross_dimension_ownership() {
     }
     assert!(!book(3).valid());
     assert!(!book(1 << 53).valid());
-    assert!(!ItemSet::Chest.allows(book(0)));
     a.pack.items.belt[0] = Some(book(0));
-    a.item_set = ItemSet::Chest;
-    for cmd in [write(0, 0, 0, 'X'), Command::Use] {
-        l.act(&mut w, &mut a, AIM, false, Some(cmd));
-        assert_eq!(a.pack.items.belt[0], Some(book(0)));
-        assert_eq!(view(&l, &a), BookView::default());
-    }
-    a.item_set = ItemSet::Current;
     l.act(&mut w, &mut a, AIM, false, Some(write(0, 0, 0, 'X')));
     let mut nether = Life::default();
     nether.bring_homes(l.take_homes(&a));

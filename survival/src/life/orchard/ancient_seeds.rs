@@ -39,8 +39,7 @@ fn portable_inputs_are_distinct_from_saved_stages() {
         assert_eq!(entries.len(), 1, "{key}");
         let s = entries[0].1;
         assert_eq!(s.id, id);
-        assert!(s.valid() && ItemSet::Current.allows(s));
-        assert!(!ItemSet::Chest.allows(s) && !ItemSet::Original.allows(s));
+        assert!(s.valid());
         assert!(!Stack { meta: 1, ..s }.valid());
         assert_eq!(placement::block(s), block);
         let Some(base) = block else { continue };

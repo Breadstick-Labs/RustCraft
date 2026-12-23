@@ -35,7 +35,6 @@ fn a_missed_capture_and_a_blocked_pour_are_atomic() {
     let (mut life, mut world) = tank(false);
     let mut actor = Explorer::default();
     life.fish_arrival(AT, reef(), 3, false);
-    actor.pack.items.belt[0] = Some(Stack::one(326));
     world.set(0, 117, 1, Block::Stone);
     assert_eq!(
         life.animal_target(
@@ -51,9 +50,6 @@ fn a_missed_capture_and_a_blocked_pour_are_atomic() {
         ),
         None
     );
-    actor.item_set = ItemSet::Horses;
-    assert!(!life.capture_fish(&mut actor, 0, 0));
-    actor.item_set = ItemSet::Current;
     actor.pack.items.belt[0] = Some(Stack::one(325));
     assert!(!life.capture_fish(&mut actor, 0, 0));
     assert_eq!(life.entities.len(), 1);
@@ -297,17 +293,4 @@ fn the_live_rod_awards_a_single_fish_and_experience_only_during_a_bite() {
         }
     }
     assert_eq!(catch, BTreeSet::from([349, 515, 516, 518]));
-    actor.item_set = ItemSet::Horses;
-    life.entities.clear();
-    life.furnishings.lines.insert(
-        actor.owner,
-        FishingLine {
-            hand: FEET,
-            float: AT,
-            cast: 0,
-            nibble: life.time,
-        },
-    );
-    use_hand(&mut life, &mut world, &mut actor);
-    assert!(matches!(life.entities[0].body,Body::Drop(s) if s==Stack::one(349)));
 }

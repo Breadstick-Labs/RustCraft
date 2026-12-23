@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ItemSet, eggs::from_meta};
+use crate::eggs::from_meta;
 use serde_json::{from_slice, from_value, json, to_value, to_vec};
 
 mod behavior;
@@ -49,9 +49,6 @@ fn ink_and_egg_keep_identity_without_reassigning_fish_or_ordinary_squid() {
     for item in [sac, egg()] {
         assert!(item.valid());
         assert!(item.guarded_item());
-        assert!(ItemSet::Current.allows(item));
-        assert!(!ItemSet::Stillroom.allows(item));
-        assert!(!ItemSet::Inscriptions.allows(item));
         let value = to_value(item).unwrap();
         assert_eq!(value["meta"], json!({"material":item.meta}));
         assert_eq!(from_value::<Stack>(value).unwrap(), item);
@@ -68,7 +65,7 @@ fn ink_and_egg_keep_identity_without_reassigning_fish_or_ordinary_squid() {
     }
     for meta in [94, 121, 122, 123, 124] {
         let old = Stack { meta, ..egg() };
-        assert!(ItemSet::Stillroom.allows(old));
+        assert!(old.valid());
         assert_eq!(
             to_value(old).unwrap()["meta"],
             if meta == 94 {

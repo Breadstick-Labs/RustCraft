@@ -33,8 +33,7 @@ impl Life {
         if let Some(Ride::Horse(id)) = a.mount
             && let Some(h) = self.horses.get_mut(&id)
         {
-            let live = a.item_set.supports_horses()
-                && a.vitals.health > 0
+            let live = a.vitals.health > 0
                 && a.station == Station::Closed
                 && !a.interaction.resting()
                 && a.journey.ending != crate::encounter::Ending::Reading;

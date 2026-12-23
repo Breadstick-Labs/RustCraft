@@ -16,7 +16,7 @@ mod tooltip_tests;
 mod workshop;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
-    Furnace, ItemSet, Slot, Stack, creative,
+    Furnace, Slot, Stack, creative,
     labels::{append_pot_materials, durability, name},
     life::{Command, Explorer, Station},
 };
@@ -282,7 +282,6 @@ pub struct Palette {
     query: String,
     tab: tabs::Tab,
     pub typing: bool,
-    item_set: ItemSet,
     entries: Vec<(u16, Stack, String)>,
     panel: inventory::Panel,
 }
@@ -412,10 +411,7 @@ impl Palette {
 
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query)
-            .filter_map(|(index, _, name)| {
-                let stack = self.item_set.palette(index.into())?;
-                self.tab.accepts(stack).then_some((index, stack, name))
-            })
+            .filter(|(_, stack, _)| self.tab.accepts(*stack))
             .collect();
     }
     fn show(&mut self, ctx: &egui::Context, active: usize, carrying: bool) -> Option<Command> {
@@ -469,7 +465,7 @@ impl Palette {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     if inventory::recipes(ui) {
-                                        self.panel.guide = Some(guide::Guide::new(self.item_set));
+                                        self.panel.guide = Some(guide::Guide::new());
                                     }
                                 },
                             );
@@ -623,21 +619,10 @@ pub fn hud(
     furnace: Option<(Block, &Furnace)>,
     chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
-    // The local palette survives a change of server. Never reuse indices,
-    // selected recipes or pointer payloads from a more capable session.
-    let switched = palette.item_set != actor.item_set;
-    if switched {
-        palette.item_set = actor.item_set;
-        palette.close_guide();
-        palette.panel.cutter = Default::default();
-        palette.panel.stations = Default::default();
-        palette.refresh();
-    }
     let mut belt = sweep::Grid::default();
     let catalog_open = matches!(actor.station, Station::Pack)
         && actor.mode == rustcraft_survival::progress::Mode::Creative;
-    if switched
-        || matches!(actor.station, Station::Closed)
+    if matches!(actor.station, Station::Closed)
         || actor.vitals.health == 0
         || palette.panel.guide.is_some()
         || !catalog_open && palette.press.is_some()
@@ -666,7 +651,7 @@ pub fn hud(
         palette.panel.guide = None;
     }
     if matches!(actor.station, Station::Pack) && std::mem::take(&mut palette.crafting_requested) {
-        palette.panel.guide = Some(guide::Guide::new(actor.item_set));
+        palette.panel.guide = Some(guide::Guide::new());
     }
     if let Some(guide) = &mut palette.panel.guide {
         if guide.show(ctx, actor) {

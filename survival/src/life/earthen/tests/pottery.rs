@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, Inventory, ItemSet, enchant::Enchantments, placement};
+use crate::{CraftGrid, Inventory, enchant::Enchantments, placement};
 
 fn grid([back, left, right, front]: [u16; 4]) -> CraftGrid {
     CraftGrid {
@@ -16,7 +16,7 @@ fn earthen_pot_view_exposes_only_valid_nearby_patterns() {
     };
     let mut l = Life::default();
     let mut w = World::new(17);
-    let mut a = Explorer::default();
+    let a = Explorer::default();
     let b = Block::decorated_pot(0, false, false);
     assert!(l.change(&mut w, P, b));
     l.place_pattern(P, pot);
@@ -25,9 +25,6 @@ fn earthen_pot_view_exposes_only_valid_nearby_patterns() {
     assert_eq!(view.pots, BTreeMap::from([(P, pot)]));
     assert_eq!(serde_json::to_value(&view).unwrap().get("pots"), None);
     assert!(l.furnishing_view(&w, [49., 114., 3.5], &a).pots.is_empty());
-    a.item_set = ItemSet::Original;
-    assert!(l.furnishing_view(&w, AIM.feet, &a).pots.is_empty());
-    a.item_set = ItemSet::Current;
     w.unload(rustcraft_voxel::ChunkPos { x: 0, z: 0 });
     assert!(l.furnishing_view(&w, AIM.feet, &a).pots.is_empty());
     assert!(w.loaded_block(P).is_none());
@@ -76,8 +73,7 @@ fn earthen_every_recipe_preserves_exact_sides() {
         assert_eq!(pot.pot_sides(), Some(sides));
         assert_eq!(pot.meta == 0, sides == [336; 4]);
         assert_eq!(placement::block(pot), Some(Block::DecoratedPot));
-        assert!(ItemSet::Current.allows(pot));
-        assert!(!ItemSet::Chest.allows(pot));
+        assert!(pot.valid());
         assert_eq!(pot.damage(), 0);
         assert_eq!(recipe.result(false), None);
         let saved = serde_json::to_vec(&pot).unwrap();

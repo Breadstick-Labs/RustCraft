@@ -118,7 +118,7 @@ impl Environment {
 mod tests {
     use super::*;
     use crate::{
-        ItemSet, Stack,
+        Stack,
         life::{Aim, Command, Explorer, FieldAction, Life, Outcome},
         progress::Mode,
     };
@@ -379,17 +379,10 @@ mod tests {
         }
     }
 
-    fn use_meal(
-        w: &mut World,
-        face: Cell,
-        time: u64,
-        mode: Mode,
-        items: ItemSet,
-    ) -> (Outcome, Option<Stack>) {
+    fn use_meal(w: &mut World, face: Cell, time: u64, mode: Mode) -> (Outcome, Option<Stack>) {
         let mut life = Life::default();
         life.time = time;
         let mut a = Explorer::default();
-        a.item_set = items;
         a.mode = mode;
         a.pack.items.belt[0] = Some(meal());
         let aim = Aim {
@@ -404,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn reef_grow_action_charges_survival_once_and_respects_the_negotiated_tier() {
+    fn reef_grow_action_charges_once_in_survival_and_is_free_in_creative() {
         let mut w = World::new(79);
         for (face, base) in [(FLOOR, Block::Sand), (FLOOR, Block::Stone)]
             .into_iter()
@@ -414,17 +407,12 @@ mod tests {
             put(&mut w, BELOW, Block::Sand);
             let hit = add(SOURCE, face);
             put(&mut w, hit, base);
-            for (mode, items, remaining) in [
-                (Mode::Survival, ItemSet::Current, 1),
-                (Mode::Creative, ItemSet::Current, 2),
-                (Mode::Survival, ItemSet::GlowSquid, 2),
-            ] {
+            for (mode, remaining) in [(Mode::Survival, 1), (Mode::Creative, 2)] {
                 for t in [0, 10] {
                     put(&mut w, SOURCE, Block::Water);
-                    let (out, kept) = use_meal(&mut w, face, t, mode, items);
-                    let accepted = items.supports_corals();
-                    assert_eq!(out.changed, accepted.then_some(hit), "{face:?} {base:?}");
-                    assert_eq!(out.field_action, accepted.then_some(FieldAction::Grow));
+                    let (out, kept) = use_meal(&mut w, face, t, mode);
+                    assert_eq!(out.changed, Some(hit), "{face:?} {base:?}");
+                    assert_eq!(out.field_action, Some(FieldAction::Grow));
                     assert_eq!(
                         kept,
                         Some(Stack {
@@ -433,7 +421,7 @@ mod tests {
                         })
                     );
                     assert_eq!(get(&mut w, hit), base);
-                    let expected = if !accepted || t == 0 {
+                    let expected = if t == 0 {
                         Block::Water
                     } else if face == FLOOR {
                         Block::BubbleCoral.with_waterlogged(true)
@@ -457,7 +445,7 @@ mod tests {
             let hit = add(SOURCE, face);
             put(&mut w, hit, base);
             put(&mut w, SOURCE, target);
-            let (out, kept) = use_meal(&mut w, face, 10, Mode::Survival, ItemSet::Current);
+            let (out, kept) = use_meal(&mut w, face, 10, Mode::Survival);
             assert_eq!(out.changed, None, "{face:?} {base:?} {target:?}");
             assert_eq!(out.field_action, None);
             assert_eq!(kept, Some(meal()));

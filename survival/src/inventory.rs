@@ -13,10 +13,8 @@ pub struct Stack {
     pub count: u8,
 }
 
-// Older readers otherwise accept unknown numeric items, turn cursor stacks
-// into loose drops on Close, then discard them as uncollectible. Keep their
-// original horse tag and refuse unknown material tags at load time. Binary
-// peers still use the three numeric fields and negotiated item set.
+// Stored stacks use explicit tags so unknown material cannot silently
+// disappear after loading. Network stacks use the three numeric fields.
 #[derive(Serialize, Deserialize)]
 struct StoredStack<M> {
     id: u16,
@@ -143,160 +141,13 @@ impl<'de> Deserialize<'de> for Stack {
     }
 }
 
-/// Item support negotiated at login. The value belongs to a connection,
-/// so solo players and restored accounts always start with the full set.
-/// Declaration order follows the cumulative graphical item sets, oldest first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ItemSet {
-    Original,
-    Emeralds,
-    Shapes,
-    Horses,
-    Cutters,
-    Walls,
-    Fish,
-    Timber,
-    Quarry,
-    Elixirs,
-    Joinery,
-    Stillroom,
-    Switches,
-    Garden,
-    Hoppers,
-    Inscriptions,
-    GlowSquid,
-    Coral,
-    Copper,
-    Chest,
-    #[default]
-    Current,
-}
-
-impl ItemSet {
-    pub fn supports_horses(self) -> bool {
-        self >= Self::Horses
-    }
-
-    pub fn supports_gardens(self) -> bool {
-        self >= Self::Garden
-    }
-
-    pub fn supports_hoppers(self) -> bool {
-        self >= Self::Hoppers
-    }
-
-    pub fn supports_stands(self) -> bool {
-        self >= Self::Stillroom
-    }
-
-    pub fn supports_elixirs(self) -> bool {
-        self >= Self::Elixirs
-    }
-
-    pub fn supports_fish(self) -> bool {
-        self >= Self::Fish
-    }
-
-    pub fn supports_timber(self) -> bool {
-        self >= Self::Timber
-    }
-
-    pub fn supports_joinery(self) -> bool {
-        self >= Self::Joinery
-    }
-
-    pub fn supports_glow_squid(self) -> bool {
-        self >= Self::GlowSquid
-    }
-
-    pub fn supports_corals(self) -> bool {
-        self >= Self::Coral
-    }
-
-    pub fn supports_switches(self) -> bool {
-        self >= Self::Switches
-    }
-
-    pub fn supports_inscriptions(self) -> bool {
-        self >= Self::Inscriptions
-    }
-
-    pub fn supports_copper(self) -> bool {
-        self >= Self::Copper
-    }
-
-    pub fn supports_apiary(self) -> bool {
-        self >= Self::Chest
-    }
-
-    /// Earlier visitors can move single oak doors and signs in old worlds.
-    /// Bound the host's merge, pickup and palette paths to the same count.
-    pub fn limit(self, def: &crate::ItemDef) -> u8 {
-        if (def.id == 324 && !self.supports_joinery())
-            || (def.id == 323 && !self.supports_inscriptions())
-        {
-            1
-        } else {
-            def.limit
-        }
-    }
-    pub fn palette(self, index: usize) -> Option<Stack> {
-        let mut stack = crate::creative::stack(index)?;
-        if (stack.id == 324 && !self.supports_joinery())
-            || (stack.id == 323 && !self.supports_inscriptions())
-        {
-            stack.count = 1;
-        }
-        self.allows(stack).then_some(stack)
-    }
-    pub fn allows(self, stack: Stack) -> bool {
-        match self {
-            _ if stack.current_material() || stack.work_tag() != 0 => {
-                self == Self::Current && stack.valid()
-            }
-            Self::Current => true,
-            _ if stack.requires_block_palette() => false,
-            Self::Chest => true,
-            // Chest variants, boats and tripwire hooks were added after Copper.
-            _ if stack.apiary_item() || matches!(stack.id, 95 | 239..=241 | 621..=643) => false,
-            Self::Copper => true,
-            _ if stack.copper_item() => false,
-            Self::Coral => true,
-            _ if stack.is_coral() => false,
-            Self::GlowSquid => true,
-            _ if stack.glow_squid_item() => false,
-            Self::Inscriptions => true,
-            _ if stack.is_inscription_addition() => false,
-            Self::Hoppers => true,
-            _ if stack.is_hopper_item() => false,
-            Self::Garden => true,
-            _ if stack.is_garden() => false,
-            Self::Switches => true,
-            _ if stack.is_switch_addition() => false,
-            Self::Stillroom | Self::Joinery => true,
-            _ if stack.is_joinery() => false,
-            Self::Elixirs => true,
-            _ if stack.elixir_item() => false,
-            Self::Quarry => true,
-            _ if stack.is_quarry() => false,
-            Self::Timber => true,
-            _ if stack.timber_item() => false,
-            Self::Fish => true,
-            _ if stack.fish_item() => false,
-            Self::Walls => true,
-            _ if stack.id == 150 => false,
-            Self::Cutters => true,
-            _ if stack.id == 149 => false,
-            Self::Horses => true,
-            _ if stack.horse_item() => false,
-            Self::Shapes => true,
-            Self::Original if stack.is_emerald() => false,
-            _ => !matches!(stack.id, 145..=148),
-        }
-    }
-}
-
 impl Stack {
+    /// Check metadata on compound items before moving them between slots.
+    /// Basic materials may arrive in bulk and split across several stacks.
+    pub fn valid_for_transfer(self) -> bool {
+        !(self.current_material() || self.work_tag() != 0) || self.valid()
+    }
+
     // Only the launch tools and armor ever had a usable point at maximum
     // damage. New equipment must not recover a point when loaded.
     pub(crate) fn restore_wear(id: u16, meta: u64, count: u8) -> u64 {
@@ -354,7 +205,7 @@ impl Stack {
         self.id >= FIRST_EXTENDED_BLOCK && crate::placement::is_block_id(self.id)
     }
 
-    // The new ingredients share the sparse block bank's save and item-set guards.
+    // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
         matches!(self.id, 386 | 403 | 644..=671 | 675..=699 | FIRST_EXTENDED_BLOCK..)
             || self.frost_walker_boots() != 0
@@ -554,10 +405,6 @@ impl Stack {
         }
     }
 
-    pub fn is_emerald(self) -> bool {
-        matches!(self.id, 142..=144 | 388)
-    }
-
     pub fn valid(self) -> bool {
         item(self.id).is_some_and(|d| {
             self.count > 0 && self.count <= d.limit && (d.wear == 0 || self.damage() < d.wear)
@@ -623,11 +470,8 @@ pub struct Inventory {
 
 impl Inventory {
     /// Returns any overflow so callers can leave it as a world pickup.
-    pub fn insert(&mut self, incoming: Stack) -> Option<Stack> {
-        self.insert_for(ItemSet::Current, incoming)
-    }
-    pub fn insert_for(&mut self, items: ItemSet, mut incoming: Stack) -> Option<Stack> {
-        if !items.allows(incoming) {
+    pub fn insert(&mut self, mut incoming: Stack) -> Option<Stack> {
+        if !incoming.valid_for_transfer() {
             return Some(incoming);
         }
         let Some(def) = item(incoming.id) else {
@@ -638,9 +482,7 @@ impl Inventory {
         }
         for held in self.belt.iter_mut().chain(&mut self.bag).flatten() {
             if held.matches(incoming) {
-                let n = incoming
-                    .count
-                    .min(items.limit(def).saturating_sub(held.count));
+                let n = incoming.count.min(def.limit.saturating_sub(held.count));
                 held.count += n;
                 incoming.count -= n;
                 if incoming.count == 0 {
@@ -654,7 +496,7 @@ impl Inventory {
             .chain(&mut self.bag)
             .filter(|s| s.is_none())
         {
-            let n = incoming.count.min(items.limit(def));
+            let n = incoming.count.min(def.limit);
             *slot = Some(Stack {
                 count: n,
                 ..incoming

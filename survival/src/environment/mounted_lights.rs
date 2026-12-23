@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, Inventory, ItemSet, creative, item, mining::harvest_state, placement};
+use crate::{CraftGrid, Inventory, creative, item, mining::harvest_state, placement};
 use rustcraft_voxel::{Block::*, lighting, shape};
 
 const SITE: Cell = [15, 116, 1];
@@ -60,8 +60,7 @@ fn portable_stacks_cover_all_poses_without_aliasing_jack_o_lantern_or_a_wall_ite
         let (slot, full, _) = slots.next().unwrap();
         assert!(slots.next().is_none());
         assert_eq!(full, Stack { count: 64, ..stack });
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(full));
-        assert!(!ItemSet::Chest.allows(stack));
+        assert_eq!(creative::stack(slot as usize), Some(full));
         assert_eq!(placement::block(stack), Some(b));
         assert_eq!(placement::block(Stack { meta: 1, ..stack }), None);
         let forms = Block::ALL.iter().copied().filter(|p| p.launch_id() == id);

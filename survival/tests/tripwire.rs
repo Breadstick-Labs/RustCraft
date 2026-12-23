@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    ItemSet, Stack,
+    Stack,
     life::{Aim, Command, Explorer, Life},
     placement,
     progress::Mode,
@@ -17,7 +17,7 @@ fn aim(hit: Cell, at: Cell) -> Aim {
 }
 
 #[test]
-fn tripwire_placement_uses_existing_items_and_requires_a_current_player() {
+fn tripwire_placement_uses_hooks_and_string_in_both_modes() {
     for mode in [Mode::Survival, Mode::Creative] {
         for (id, launch, face) in [(642, 247, [0, 0, -1]), (287, 248, [0, -1, 0])] {
             let mut world = World::new(64);
@@ -31,14 +31,6 @@ fn tripwire_placement_uses_existing_items_and_requires_a_current_player() {
             let anchor = [x, 110 + y, z];
             world.set(x, 110 + y, z, Block::Stone);
             let target = aim(anchor, at);
-            actor.item_set = ItemSet::Copper;
-            assert_eq!(
-                life.act(&mut world, &mut actor, target, false, Some(Command::Use))
-                    .changed,
-                None
-            );
-            assert_eq!(actor.pack.items.belt[0], Some(stack));
-            actor.item_set = ItemSet::Current;
             assert_eq!(
                 life.act(&mut world, &mut actor, target, false, Some(Command::Use))
                     .changed,

@@ -439,27 +439,22 @@ fn a_bush_spreads_once_across_a_seam_and_never_replaces_or_floats() {
 }
 
 #[test]
-fn a_bottle_only_converts_the_dirt_types_the_player_can_see() {
-    use rustcraft_survival::ItemSet;
+fn water_bottles_convert_only_plain_coarse_and_rooted_dirt_to_mud() {
     for soil in [
         Dirt, CoarseDirt, RootedDirt, Podzol, Grass, Mud, DirtPath, MossBlock,
     ] {
-        for item_set in [ItemSet::Switches, ItemSet::Current] {
-            let (mut w, mut life, mut a) = garden();
-            a.item_set = item_set;
-            a.pack.items.belt[0] = Some(Stack::one(373));
-            w.set(15, 109, 0, soil);
-            let converts = soil == Dirt
-                || matches!(soil, CoarseDirt | RootedDirt) && item_set == ItemSet::Current;
-            assert_eq!(
-                use_on(&mut w, &mut life, &mut a, BELOW),
-                converts.then_some(BELOW)
-            );
-            assert_eq!(w.get(15, 109, 0), if converts { Mud } else { soil });
-            assert_eq!(
-                a.pack.items.belt[0],
-                Some(Stack::one(if converts { 374 } else { 373 }))
-            );
-        }
+        let (mut w, mut life, mut a) = garden();
+        a.pack.items.belt[0] = Some(Stack::one(373));
+        w.set(15, 109, 0, soil);
+        let converts = matches!(soil, Dirt | CoarseDirt | RootedDirt);
+        assert_eq!(
+            use_on(&mut w, &mut life, &mut a, BELOW),
+            converts.then_some(BELOW)
+        );
+        assert_eq!(w.get(15, 109, 0), if converts { Mud } else { soil });
+        assert_eq!(
+            a.pack.items.belt[0],
+            Some(Stack::one(if converts { 374 } else { 373 }))
+        );
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CraftGrid, Furnace, ItemSet,
+    CraftGrid, Furnace,
     mining::{self, HarvestRoll},
     orchard::*,
     placement,
@@ -40,11 +40,10 @@ fn drops(l: &Life, id: u16) -> u8 {
 }
 
 #[test]
-fn portable_produce_and_recipes_preserve_dye_and_old_item_sets() {
+fn portable_produce_and_recipes_preserve_dye() {
     for id in SWEET_BERRIES..=POISONOUS_POTATO {
         let s = Stack::one(id);
-        assert!(s.valid() && ItemSet::Current.allows(s));
-        assert!(!ItemSet::Chest.allows(s) && !ItemSet::Original.allows(s));
+        assert!(s.valid());
         assert!(!Stack { meta: 1, ..s }.valid());
         assert_eq!(
             serde_json::from_str::<Stack>(&serde_json::to_string(&s).unwrap()).unwrap(),

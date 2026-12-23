@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, Stack, creative, harvest, item, placement,
+    CraftGrid, Furnace, Inventory, Stack, creative, harvest, item, placement,
 };
 use rustcraft_voxel::{Block, World, lighting, machines::Instrument, maps::Atlas};
 
@@ -99,14 +99,13 @@ fn one_dried_kelp_block_smelts_twenty_raw_metals_but_not_their_blocks() {
 }
 
 #[test]
-fn resource_stacks_have_canonical_keys_and_stay_out_of_legacy_palettes() {
+fn resource_stacks_have_canonical_keys_and_reject_malformed_data() {
     let worn_rod = Stack {
         meta: 1,
         ..Stack::one(643)
     };
     assert!(worn_rod.valid());
-    assert!(ItemSet::Current.allows(worn_rod));
-    assert!(!worn_rod.requires_block_palette());
+    assert_eq!(Inventory::default().insert(worn_rod), None);
     assert_eq!(
         serde_json::from_value::<Stack>(serde_json::to_value(worn_rod).unwrap()).unwrap(),
         worn_rod
@@ -134,12 +133,7 @@ fn resource_stacks_have_canonical_keys_and_stay_out_of_legacy_palettes() {
         assert_eq!(actual, stack);
         assert_eq!(label, def.name);
         assert_eq!(stack.fuel_ticks(), if id == 4098 { 4000 } else { 0 });
-        for old in [ItemSet::Original, ItemSet::Copper, ItemSet::Chest] {
-            assert!(!old.allows(stack));
-            assert_eq!(old.palette(slot as usize), None);
-            assert_eq!(Inventory::default().insert_for(old, stack), Some(stack));
-        }
-        assert_eq!(ItemSet::Current.palette(slot as usize), Some(stack));
+        assert_eq!(creative::stack(slot as usize), Some(stack));
         let data = serde_json::to_value(stack).unwrap();
         assert_eq!(data["meta"], serde_json::json!({"material":0}));
         assert_eq!(serde_json::from_value::<Stack>(data).unwrap(), stack);
@@ -149,7 +143,7 @@ fn resource_stacks_have_canonical_keys_and_stay_out_of_legacy_palettes() {
             Stack { count: 0, ..stack },
         ] {
             assert!(!invalid.valid());
-            assert!(!ItemSet::Current.allows(invalid));
+            assert_eq!(Inventory::default().insert(invalid), Some(invalid));
             assert_eq!(placement::block(invalid), None);
             assert_eq!(invalid.fuel_ticks(), 0);
             assert!(

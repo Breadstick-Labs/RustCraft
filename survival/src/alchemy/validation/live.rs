@@ -1,6 +1,6 @@
 use super::{AQUATIC, BREATHING, bottle, dose, launch, record};
 use crate::{
-    CraftGrid, ITEMS, Inventory, ItemSet, Stack,
+    CraftGrid, ITEMS, Inventory, Stack,
     alchemy::{Delivery::*, *},
     labels,
 };
@@ -49,9 +49,6 @@ fn exact_metadata_accepted_including_historical_aliases() {
         let save = serde_json::to_value(stack).unwrap();
         assert_eq!(save["meta"]["elixir_item"].is_number(), protected);
         assert_eq!(serde_json::from_value::<Stack>(save).unwrap(), stack);
-        assert_eq!(ItemSet::Fish.allows(stack), !protected);
-        assert_eq!(ItemSet::Quarry.allows(stack), !protected);
-        assert!(ItemSet::Current.allows(stack));
         assert_eq!(flask(stack), form != Tipped);
         record(
             "elixir",

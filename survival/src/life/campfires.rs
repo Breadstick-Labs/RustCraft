@@ -104,11 +104,7 @@ impl Life {
             return false;
         };
         let fire = at(world, p);
-        if !fire.is_campfire()
-            || !hand.valid()
-            || !actor.item_set.allows(hand)
-            || dist(aim.feet, center(p)) > 36.
-        {
+        if !fire.is_campfire() || !hand.valid() || dist(aim.feet, center(p)) > 36. {
             return false;
         }
         let creative = actor.mode == crate::progress::Mode::Creative;

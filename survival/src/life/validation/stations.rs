@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CraftGrid, Inventory, ItemSet, Slot, creative,
+    CraftGrid, Inventory, Slot, creative,
     mining::harvest_state,
     placement,
     stations::{Finish, PATTERNS, map_action, preview},
@@ -52,8 +52,7 @@ fn recipes_positions_tools_and_four_loom_facings() {
         let id = 4291 + i as u16;
         let stack = Stack::one(id);
         assert_eq!(creative::key(1521 + i), Some(key));
-        assert_eq!(ItemSet::Current.palette(1521 + i).unwrap().id, id);
-        assert_eq!(ItemSet::Chest.palette(1521 + i), None);
+        assert_eq!(creative::stack(1521 + i).unwrap().id, id);
         assert_eq!(stack.fuel_ticks(), 300);
         let mut grid = CraftGrid::default();
         grid.slots[0] = Some(Stack::one(ingredient));
@@ -136,8 +135,7 @@ fn loom_accepts_only_known_layers_and_preserves_every_dye_color() {
                 result.banner_layers().collect::<Vec<_>>(),
                 [(pattern, 15 - meta as u8)]
             );
-            assert!(ItemSet::Current.allows(result));
-            assert!(!ItemSet::Chest.allows(result));
+            assert!(result.valid());
         }
     }
     for meta in [1, 33 << 4, 16 << 10, 1 << 60, u64::MAX] {
@@ -460,11 +458,8 @@ fn ominous_layers_name_and_copy_limits_survive_each_wash() {
     assert_eq!(flag.id, plain.id);
     assert_eq!(flag.meta, 7_250_917_969_934_442_969);
     assert_eq!(flag.fuel_ticks(), 300);
-    assert_eq!(
-        ItemSet::Current.palette(1490),
-        Some(Stack { count: 16, ..plain })
-    );
-    assert!(ItemSet::Current.allows(Stack { count: 16, ..flag }));
+    assert_eq!(creative::stack(1490), Some(Stack { count: 16, ..plain }));
+    assert!(Stack { count: 16, ..flag }.valid_for_transfer());
     for bad in [
         Stack { count: 17, ..flag },
         Stack { id: 4258, ..flag },
@@ -477,7 +472,7 @@ fn ominous_layers_name_and_copy_limits_survive_each_wash() {
             ..flag
         },
     ] {
-        assert!(!ItemSet::Current.allows(bad));
+        assert!(!bad.valid_for_transfer());
         assert!(serde_json::from_value::<Stack>(serde_json::to_value(bad).unwrap()).is_err());
     }
     let mut inventory = Inventory::default();
@@ -500,8 +495,7 @@ fn ominous_layers_name_and_copy_limits_survive_each_wash() {
             assert!(!old.is_ominous_banner());
             assert_ne!(old, flag);
         }
-        assert!(ItemSet::Current.allows(flag));
-        assert!(!ItemSet::Chest.allows(flag));
+        assert!(flag.valid_for_transfer());
         assert_eq!(crate::labels::name(Some(flag)), "Ominous Banner");
         assert_eq!(reload(&flag), flag);
         assert_eq!(flag.banner_layers().collect::<Vec<_>>(), layers[..n]);
@@ -622,7 +616,7 @@ fn ominous_mounts_keep_one_design_through_restart_pick_and_removal() {
 }
 
 #[test]
-fn ominous_creative_choice_is_current_only_and_preserves_plain_white() {
+fn ominous_banner_can_only_be_taken_from_the_palette_in_creative() {
     let slot = 1639;
     let full = Stack {
         count: 16,
@@ -633,15 +627,10 @@ fn ominous_creative_choice_is_current_only_and_preserves_plain_white() {
         creative::search("ominous banner").collect::<Vec<_>>(),
         [(slot as u16, full, "Ominous Banner".into())]
     );
-    for (items, mode) in [
-        (ItemSet::Current, Mode::Creative),
-        (ItemSet::Current, Mode::Survival),
-        (ItemSet::Chest, Mode::Creative),
-    ] {
+    for mode in [Mode::Creative, Mode::Survival] {
         let mut a = Explorer::default();
         let mut w = World::new(32);
         let mut l = Life::default();
-        a.item_set = items;
         a.mode = mode;
         for cmd in [
             Command::Inventory,
@@ -652,7 +641,7 @@ fn ominous_creative_choice_is_current_only_and_preserves_plain_white() {
         }
         assert_eq!(
             a.pack.items.belt[0],
-            (mode == Mode::Creative && items == ItemSet::Current).then_some(full)
+            (mode == Mode::Creative).then_some(full)
         );
     }
 }

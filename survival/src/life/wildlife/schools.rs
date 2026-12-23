@@ -181,9 +181,7 @@ impl Life {
         slot: usize,
         index: usize,
     ) -> bool {
-        if !actor.item_set.supports_fish()
-            || actor.pack.items.belt.get(slot) != Some(&Some(Stack::one(326)))
-        {
+        if actor.pack.items.belt.get(slot) != Some(&Some(Stack::one(326))) {
             return false;
         }
         let e = &self.entities[index];

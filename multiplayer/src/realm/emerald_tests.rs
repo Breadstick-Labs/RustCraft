@@ -62,12 +62,7 @@ async fn join(host: &RunningHost, protocol: u32) -> Result<(browser::Browser, We
 }
 
 async fn reply(web: &mut browser::Browser, input: Input) -> Result<Frame> {
-    let frame = browser::exchange(web, Request { input, chat: None }).await?;
-    assert_eq!(
-        frame.explorer.item_set,
-        rustcraft_survival::ItemSet::Current
-    );
-    Ok(frame)
+    browser::exchange(web, Request { input, chat: None }).await
 }
 
 fn version_mismatch(welcome: Welcome) {

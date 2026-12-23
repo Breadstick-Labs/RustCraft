@@ -1,6 +1,5 @@
-//! Luck adjusts the fishing pools. Preserve the original catch stream
-//! for historical actors without Luck and save the cast that lost open-water access
-//! in the authoritative world, outside the shared bobber wire record.
+//! Luck adjusts the fishing pools. The authoritative world tracks casts
+//! that lost open-water access separately from the shared bobber record.
 use super::*;
 use crate::{environment::mix, furnishings::FishingLine};
 
@@ -17,43 +16,25 @@ impl Alchemy {
         line: FishingLine,
         roll: u64,
     ) -> Stack {
-        if !a.item_set.supports_fish() {
-            return Stack::one(349);
-        }
-        if a.item_set == crate::ItemSet::Current
-            && mix(roll ^ 691).is_multiple_of(120)
-            && self.closed_water.get(&a.owner) != Some(&line.cast)
-            && open_water(w, line.float)
-        {
-            return Stack::one(691);
-        }
-        // One of the six open-water treasure entries. Keep the shell
-        // roll first and the historical catch stream for older clients.
+        // Check the shell before the book when both treasure rolls hit.
+        let shell = mix(roll ^ 691).is_multiple_of(120);
         let book = mix(roll ^ 403);
-        if a.item_set == crate::ItemSet::Current
-            && book.is_multiple_of(120)
+        if (shell || book.is_multiple_of(120))
             && self.closed_water.get(&a.owner) != Some(&line.cast)
             && open_water(w, line.float)
         {
+            if shell {
+                return Stack::one(691);
+            }
             return Stack {
                 meta: book >> 63,
                 ..Stack::one(403)
             };
         }
-        if a.item_set.supports_elixirs()
-            && let Some(amp) = a.gear.active(Effect::Luck)
-        {
+        if let Some(amp) = a.gear.active(Effect::Luck) {
             let open =
                 self.closed_water.remove(&a.owner) != Some(line.cast) && open_water(w, line.float);
-            let stack = draw(roll, 1 + amp.min(2), open);
-            // Keep the legacy black dye reward for anglers who cannot receive ink sacs.
-            if (stack.id, stack.meta, stack.count) == (351, 0, 10) {
-                let ink = Stack { id: 601, ..stack };
-                if a.item_set.allows(ink) {
-                    return ink;
-                }
-            }
-            return stack;
+            return draw(roll, 1 + amp.min(2), open);
         }
         crate::fish::catch(roll)
     }
@@ -101,7 +82,6 @@ fn draw(roll: u64, level: u8, open: bool) -> Stack {
         return crate::fish::catch(detail);
     }
     if slot >= fish + junk {
-        // Current actors also have an independent shell roll in open water.
         return Stack::one(329);
     }
     // Reweight supported junk entries after excluding the tripwire hook.
@@ -118,7 +98,7 @@ fn draw(roll: u64, level: u8, open: bool) -> Stack {
         87..=88 => Stack::one(346),
         _ => Stack {
             count: 10,
-            ..Stack::one(351)
+            ..Stack::one(601)
         },
     };
     if let Some(item) = crate::item(result.id)
@@ -151,12 +131,13 @@ mod validation {
         w
     }
     #[test]
-    fn channel_shell_needs_current_open_water() {
-        let roll = (0..10000)
-            .find(|&n| mix(n ^ 691).is_multiple_of(120))
+    fn channel_shell_requires_an_unbroken_open_water_cast() {
+        // When both treasure rolls hit, the shell takes priority over the book.
+        let roll = (0..1_000_000)
+            .find(|&n| mix(n ^ 691).is_multiple_of(120) && mix(n ^ 403).is_multiple_of(120))
             .unwrap();
         let mut w = pool();
-        let mut a = Explorer::default();
+        let a = Explorer::default();
         let mut alchemy = Alchemy::default();
         let line = FishingLine {
             hand: [0.5, 111., 0.5],
@@ -165,12 +146,6 @@ mod validation {
             nibble: 443,
         };
         assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), Stack::one(691));
-        a.item_set = crate::ItemSet::Chest;
-        assert_eq!(
-            alchemy.retrieve(&mut w, &a, line, roll),
-            crate::fish::catch(roll)
-        );
-        a.item_set = crate::ItemSet::Current;
         w.set(2, 109, -2, Block::Stone);
         alchemy.observe_line(&mut w, a.owner, line);
         w.set(2, 109, -2, Block::Water);
@@ -180,7 +155,7 @@ mod validation {
         );
     }
     #[test]
-    fn luck_changes_weights_without_replacing_launch_catches() {
+    fn luck_changes_weights_and_limits_treasure_to_open_water() {
         let mut totals = [0; 3];
         for roll in 0..99 {
             let s = draw(roll, 1, true);
@@ -196,7 +171,7 @@ mod validation {
         for n in 0..1024 {
             let s = draw(84 + 99 * n, 1, true);
             assert!(s.valid());
-            if s.id == 351 {
+            if s.id == 601 {
                 assert_eq!(s.count, 10);
             }
             if matches!(s.id, 301 | 346) {
@@ -208,7 +183,7 @@ mod validation {
         }
         assert_eq!(
             junk.into_iter().collect::<Vec<_>>(),
-            [111, 280, 281, 287, 301, 334, 346, 351, 352, 367, 373]
+            [111, 280, 281, 287, 301, 334, 346, 352, 367, 373, 601]
         );
         record(
             "elixir_behavior",
@@ -217,77 +192,44 @@ mod validation {
         );
     }
     #[test]
-    fn luck_black_dye_becomes_ink_sac_only_when_allowed() {
-        // The reproduced host roll reaches the ten-black-dye bucket in both
-        // pool shapes (detail % 90 = 89); the plain no-Luck catch is puffer.
+    fn luck_can_catch_ten_ink_sacs_in_open_or_closed_water() {
+        // This roll selects the last junk entry in both pools, or puffer without Luck.
         let roll = 10_397_392_594_134_697_396;
-        let dye = Stack {
-            id: 351,
-            meta: 0,
-            count: 10,
-        };
         let ink = Stack {
-            id: 601,
-            meta: 0,
             count: 10,
+            ..Stack::one(601)
         };
-        let plain = Stack {
-            id: 518,
-            meta: 0,
-            count: 1,
-        };
-        assert_eq!(draw(roll, 1, true), dye);
-        assert_eq!(draw(roll, 1, false), dye);
-        assert_eq!(crate::fish::catch(roll), plain);
         let line = FishingLine {
             hand: [0.5, 111., 0.5],
             float: FLOAT,
             cast: 31,
             nibble: 443,
         };
-        for (tier, expected) in [
-            (crate::ItemSet::Current, ink),
-            (crate::ItemSet::Inscriptions, ink),
-            (crate::ItemSet::Hoppers, dye),
-        ] {
-            let mut a = Explorer {
-                owner: 77,
-                item_set: tier,
-                ..Default::default()
-            };
-            let mut alchemy = Alchemy::default();
-            let mut open = pool();
-            assert_eq!(
-                alchemy.retrieve(&mut open, &a, line, roll),
-                plain,
-                "{tier:?} without Luck"
-            );
-            for d in Formula::find(Kind::Luck, Grade::Base)
-                .unwrap()
-                .doses(Delivery::Drink)
-            {
-                a.apply(d);
-            }
-            assert_eq!(a.gear.active(Effect::Luck), Some(0));
-            assert_eq!(tier.allows(ink), expected == ink);
-            assert_eq!(
-                alchemy.retrieve(&mut open, &a, line, roll),
-                expected,
-                "{tier:?}"
-            );
-            let mut closed = pool();
-            closed.set(2, 109, -2, Block::FlowingWater);
-            assert!(open_water(&mut open, FLOAT));
-            assert!(!open_water(&mut closed, FLOAT));
-            assert_eq!(
-                alchemy.retrieve(&mut closed, &a, line, roll),
-                expected,
-                "{tier:?} closed"
-            );
+        let mut a = Explorer {
+            owner: 77,
+            ..Default::default()
+        };
+        let mut alchemy = Alchemy::default();
+        let mut w = pool();
+        assert_eq!(
+            alchemy.retrieve(&mut w, &a, line, roll),
+            Stack::one(crate::fish::PUFFER)
+        );
+        for d in Formula::find(Kind::Luck, Grade::Base)
+            .unwrap()
+            .doses(Delivery::Drink)
+        {
+            a.apply(d);
         }
+        assert_eq!(a.gear.active(Effect::Luck), Some(0));
+        assert!(open_water(&mut w, FLOAT));
+        assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), ink);
+        w.set(2, 109, -2, Block::FlowingWater);
+        assert!(!open_water(&mut w, FLOAT));
+        assert_eq!(alchemy.retrieve(&mut w, &a, line, roll), ink);
     }
     #[test]
-    fn frost_walker_treasure_requires_current_and_unbroken_open_water() {
+    fn frost_walker_treasure_requires_unbroken_open_water() {
         let mut w = pool();
         let aim = Aim {
             feet: [0.5, 111., 2.5],
@@ -307,14 +249,9 @@ mod validation {
                         && !mix(roll ^ 691).is_multiple_of(120)
                 })
                 .unwrap();
-            for (item_set, interrupted) in [
-                (crate::ItemSet::Current, false),
-                (crate::ItemSet::Current, true),
-                (crate::ItemSet::Chest, false),
-            ] {
+            for interrupted in [false, true] {
                 let mut a = Explorer {
                     owner: 77,
-                    item_set,
                     ..Default::default()
                 };
                 a.pack.items.belt[0] = Some(Stack::one(346));
@@ -338,7 +275,7 @@ mod validation {
                 w.set(2, 109, -2, Block::Water);
                 life.time = nibble;
                 life.act(&mut w, &mut a, aim, false, Some(Command::Use));
-                let expected = if item_set == crate::ItemSet::Current && !interrupted {
+                let expected = if !interrupted {
                     Stack {
                         meta,
                         ..Stack::one(403)

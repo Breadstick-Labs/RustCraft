@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CraftGrid, ItemSet, creative,
+    CraftGrid, creative,
     enchant::Enchantments,
     mining::{HarvestRoll, harvest_state},
     placement,
@@ -88,7 +88,7 @@ fn every_pose_has_one_portable_identity_shape_and_harvest_policy() {
             .collect();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].1, Stack { count: 64, ..stack });
-        assert!(stack.valid() && ItemSet::Current.allows(stack) && !ItemSet::Chest.allows(stack));
+        assert!(stack.valid());
         assert!(!Stack { meta: 1, ..stack }.valid());
         assert_eq!(placement::block(stack), Some(base));
         let poses = Block::ALL.iter().copied().filter(|p| p.launch_id() == id);
@@ -453,23 +453,13 @@ fn piston_moves_cracked_sniffer_but_breaks_the_other_eggs_without_drops() {
 }
 
 #[test]
-fn legacy_players_cannot_hit_or_feed_hidden_animals() {
+fn using_torchflower_seeds_feeds_the_targeted_sniffer() {
     let (mut w, mut l) = arena();
     l.entity([0.5, 112., 0.5], Body::Creature(Creature::Sniffer), 14);
-    let mut a = Explorer {
-        item_set: ItemSet::Chest,
-        ..Explorer::default()
-    };
+    let mut a = Explorer::default();
     let food = Stack::one(crate::orchard::TORCHFLOWER_SEEDS);
     a.pack.items.belt[0] = Some(food);
     let aim = Aim { hit: None, ..AIM };
-    for command in [Command::Use, Command::Attack] {
-        l.act(&mut w, &mut a, aim, false, Some(command));
-        assert_eq!(l.entities[0].health, 14);
-        assert!(l.environment.love.is_empty());
-        assert_eq!(a.pack.items.belt[0], Some(food));
-    }
-    a.item_set = ItemSet::Current;
     l.act(&mut w, &mut a, aim, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], None);
     assert_eq!(l.environment.love.len(), 1);

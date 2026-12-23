@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CraftGrid, ItemSet,
+    CraftGrid,
     enchant::Enchantments,
     life::{Aim, Command, Explorer, Life},
     mining::{HarvestRoll, harvest_state},
@@ -250,12 +250,6 @@ fn players_merge_resin_across_a_seam_and_keep_remaining_support() {
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(653)));
         assert_eq!(get(&mut w, P), Block::resin_clump(6, wet));
         reload(&mut w, &mut life.environment);
-        a.item_set = ItemSet::Chest;
-        let mine = Aim {
-            hit: Some((P, add(P, [0, 0, 1]))),
-            ..aim(P)
-        };
-        assert_eq!(life.act(&mut w, &mut a, mine, true, None).changed, None);
         assert_eq!(get(&mut w, P), Block::resin_clump(6, wet));
         life.change(&mut w, east, Air);
         life.environment.tick(&mut w, 1, &[FEET]);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ItemSet, creative, placement};
+use crate::{creative, placement};
 use rustcraft_voxel::shape;
 
 const POWER: Cell = [14, 115, 4];
@@ -41,7 +41,6 @@ fn automation_items_are_unique_and_all_poses_have_one_drop_and_pick() {
         assert_eq!(entries[0].1.id, id);
         let item = Stack::one(id);
         assert!(item.valid() && !Stack { meta: 1, ..item }.valid());
-        assert!(!ItemSet::Chest.allows(item));
         assert_eq!(placement::block(item), Some(base));
         assert_eq!(crafter_result(&grid(recipe)), Some(item));
         let mut wrong = recipe;

@@ -46,7 +46,6 @@ async fn browser_cuts_and_observes_native_wall_placement_before_and_after_restar
         },
     )
     .await?;
-    assert_eq!(f.explorer.item_set, rustcraft_survival::ItemSet::Current);
     assert_eq!(f.explorer.station, Station::Stonecutter([5, 116, 0]));
     assert_eq!(f.peers[0].held, Some(wall));
     let f = reply(&mut web, command(Command::QuickMove(Slot::Belt(0)))).await?;
@@ -72,7 +71,6 @@ async fn browser_cuts_and_observes_native_wall_placement_before_and_after_restar
     };
     let f = native.exchange(use_wall).await?;
     assert_eq!(f.explorer.pack.items.belt[0], None);
-    assert_eq!(f.explorer.item_set, rustcraft_survival::ItemSet::Current);
     assert_eq!(patch(&f, HERE), Some(Block::CobblestoneWall.state_id()));
     let seen = reply(&mut web, Input::default()).await?;
     assert_eq!(patch(&seen, HERE), Some(Block::CobblestoneWall.state_id()));

@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, RECIPES, Stack, creative, item, labels, placement,
+    CraftGrid, Furnace, Inventory, RECIPES, Stack, creative, item, labels, placement,
 };
 use rustcraft_voxel::{Block, wood};
 
@@ -171,7 +171,7 @@ fn dye_free_pick_is_a_single_blank_of_the_right_kind() {
 }
 
 #[test]
-fn furnace_and_old_inventory_rules_respect_species_and_real_counts() {
+fn furnace_and_inventory_rules_respect_species_and_real_counts() {
     for (id, burn) in [(323, 200), (600, 800)] {
         for m in 0..13 {
             let one = stack(id, m);
@@ -198,16 +198,6 @@ fn furnace_and_old_inventory_rules_respect_species_and_real_counts() {
                 let raw = serde_json::to_string(&s).unwrap();
                 assert_eq!(raw.contains("material"), s != Stack::one(323));
                 assert_eq!(serde_json::from_str::<Stack>(&raw).unwrap(), s);
-                for items in [
-                    ItemSet::Original,
-                    ItemSet::Joinery,
-                    ItemSet::Stillroom,
-                    ItemSet::Switches,
-                    ItemSet::Garden,
-                    ItemSet::Hoppers,
-                ] {
-                    assert_eq!(items.allows(s), s == Stack::one(323));
-                }
             }
         }
         for m in [13, 16, 255, u64::MAX] {
@@ -219,10 +209,7 @@ fn furnace_and_old_inventory_rules_respect_species_and_real_counts() {
         .iter()
         .position(|&s| s == (323, 0))
         .unwrap();
-    for tier in [ItemSet::Switches, ItemSet::Garden, ItemSet::Hoppers] {
-        assert_eq!(tier.palette(oak), Some(Stack::one(323)));
-    }
-    assert_eq!(ItemSet::Current.palette(oak).unwrap().count, 16);
+    assert_eq!(creative::stack(oak).unwrap().count, 16);
 }
 
 #[path = "inscriptions/placement.rs"]
@@ -238,11 +225,6 @@ fn ink_crafts_one_black_dye_in_either_grid_without_overwriting_existing_stock() 
     assert_eq!(labels::name(Some(ink)), "Ink Sac");
     assert_eq!(labels::name(Some(dye)), "Black Dye");
     assert!(ink.valid());
-    assert!(ItemSet::Current.allows(ink));
-    for tier in [ItemSet::Switches, ItemSet::Garden, ItemSet::Hoppers] {
-        assert!(!tier.allows(ink));
-        assert!(tier.allows(dye));
-    }
     assert_eq!(ink.fuel_ticks(), 0);
     assert!(!stack(601, 1).valid());
     assert!(!Stack { count: 65, ..ink }.valid());

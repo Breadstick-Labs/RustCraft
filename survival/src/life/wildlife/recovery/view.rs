@@ -1,6 +1,6 @@
 use super::*;
 
-/// Bounded visual hints for the local explorer or a negotiated scene.
+/// Bounded visual hints for the local explorer or a multiplayer scene.
 /// No private trade histories, owner IDs or item metadata leave the host.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VillageView {
@@ -8,7 +8,7 @@ pub struct VillageView {
     pub patients: Vec<Patient>,
     pub grateful: Vec<u64>,
     pub dizzy: Vec<u64>,
-    /// A separate negotiated packet keeps the original village layout stable.
+    /// Multiplayer sends orders separately from the village view.
     #[serde(skip)]
     pub orders: Vec<villagers::MasonOrders>,
 }

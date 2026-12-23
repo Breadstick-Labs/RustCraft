@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ItemSet, progress::Mode};
+use crate::progress::Mode;
 
 const P: Cell = [-1, 115, 17];
 const FEET: Point = [-0.5, 114., 14.25];
@@ -77,8 +77,7 @@ fn apiary_custody_across_assignments_and_dimension_returns() {
     assert_eq!(first.hive_bees(), Some(3));
     assert_eq!(first.damage(), 0);
     assert_eq!(first.spells().0, 0);
-    assert!(!ItemSet::Copper.allows(first));
-    assert!(ItemSet::Current.allows(first));
+    assert!(first.valid());
     assert!(!valid(&l, &a));
     a.pack.items.bag[26] = Some(first);
     assert!(valid(&l, &a));
@@ -495,8 +494,6 @@ fn apiary_sealed_home_moves_from_a_live_cart_to_hopper_and_dispenser_once() {
         assert!(l.fleet.store(cart, s.id, s.meta, 1));
         let mut a = Explorer::default();
         assert!(valid(&l, &a));
-        assert!(!l.cart_accessible(cart, ItemSet::Copper));
-        assert!(l.cart_accessible(cart, ItemSet::Current));
         // Recover through the same serialized fleet as an unloaded save.
         let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
         assert!(valid(&l, &a));
@@ -508,8 +505,7 @@ fn apiary_sealed_home_moves_from_a_live_cart_to_hopper_and_dispenser_once() {
         tick(&mut l, &mut w);
         assert_eq!(l.fleet.stored_stacks().next(), None);
         assert_eq!(l.hopper(P).unwrap()[0], Some(s));
-        assert!(l.hopper_accessible(&Station::Hopper(P), ItemSet::Current));
-        assert!(!l.hopper_accessible(&Station::Hopper(P), ItemSet::Copper));
+        assert!(valid(&l, &a));
         let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
         for _ in 0..8 {
             tick(&mut l, &mut w);

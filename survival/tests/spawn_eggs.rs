@@ -409,7 +409,6 @@ fn slime_and_magma_cube_eggs_use_both_existing_sizes() {
 // A species mismatch must not pass through the animal to the pad behind it.
 #[test]
 fn apiary_egg_chooses_an_adult_in_open_air_and_a_child_at_either_age() {
-    use rustcraft_survival::ItemSet;
     let mut w = World::new(64);
     w.set(0, 115, 0, Block::Stone);
     let mut l = Life::default();
@@ -421,16 +420,14 @@ fn apiary_egg_chooses_an_adult_in_open_air_and_a_child_at_either_age() {
     assert!(matches!(l.entities[0].body, Body::Creature(Creature::Bee)));
     w.set(0, 115, 0, Block::Air);
     for body in [Body::Creature(Creature::Bee), Body::Young(Creature::Bee)] {
-        for (tier, mode, meta, child) in [
-            (ItemSet::Current, Mode::Survival, 127, true),
-            (ItemSet::Current, Mode::Creative, 127, true),
-            (ItemSet::Copper, Mode::Survival, 127, false),
-            (ItemSet::Current, Mode::Survival, 91, false),
+        for (mode, meta, child) in [
+            (Mode::Survival, 127, true),
+            (Mode::Creative, 127, true),
+            (Mode::Survival, 91, false),
         ] {
             let mut l = Life::default();
             l.entity([0.5, 116., 0.5], body, 10);
             let mut a = Explorer::default();
-            a.item_set = tier;
             a.mode = mode;
             let held = Stack {
                 count: 2,

@@ -215,7 +215,7 @@ impl Explorer {
     pub(super) fn frost_walker(&self) -> Option<(u16, u8)> {
         let boots = self.gear.armor[3]?;
         let level = boots.frost_walker_boots();
-        (level != 0 && self.item_set.allows(boots)).then_some((boots.id, level))
+        (level != 0 && boots.valid()).then_some((boots.id, level))
     }
 
     pub(super) fn brew_edited(&mut self, stand: &mut BrewingStand) {
@@ -464,13 +464,7 @@ impl Life {
                     .is_none_or(|s| super::transfers::accepts(Slot::Armor(i), s))
             {
                 let old = *dest;
-                super::transfers::deposit(
-                    a.item_set,
-                    Slot::Armor(i),
-                    &mut a.pack.cursor,
-                    dest,
-                    right,
-                );
+                super::transfers::deposit(Slot::Armor(i), &mut a.pack.cursor, dest, right);
                 if old != *dest {
                     self.machines.vibrate(
                         w,
@@ -494,18 +488,12 @@ impl Life {
                         return true;
                     }
                     if let Some(target) = b.slot(index)
-                        && super::transfers::deposit(
-                            a.item_set,
-                            s,
-                            &mut a.pack.cursor,
-                            target,
-                            right,
-                        )
+                        && super::transfers::deposit(s, &mut a.pack.cursor, target, right)
                     {
                         a.brew_edited(b);
                     }
                 } else if matches!(s, Slot::Bag(_) | Slot::Belt(_)) {
-                    a.pack.click_for(a.item_set, s, right, false, None);
+                    a.pack.click(s, right, false, None);
                 }
                 return true;
             }
@@ -541,7 +529,7 @@ impl Life {
             }
             (Station::Enchant(_), Some(Command::Click(s, right))) => {
                 if matches!(s, Slot::Belt(_) | Slot::Bag(_)) {
-                    a.pack.click_for(a.item_set, s, right, false, None);
+                    a.pack.click(s, right, false, None);
                 }
                 return true;
             }
@@ -553,10 +541,8 @@ impl Life {
             && let Some(stack) = held
             && matches!(stack.id, 4320..=4326)
             && stack.armor_slot() == Some(0)
-            && a.item_set.allows(stack)
         {
             return super::transfers::deposit(
-                a.item_set,
                 Slot::Armor(0),
                 &mut a.pack.items.belt[slot],
                 &mut a.gear.armor[0],
@@ -596,12 +582,9 @@ impl Life {
                 out.changed = Some(h);
                 return true;
             }
-            if a.item_set.supports_timber()
-                && can_turn_to_mud(block)
-                && (!block.is_garden() || a.item_set.supports_gardens())
+            if can_turn_to_mud(block)
                 && p[1] >= h[1]
                 && let Some(water) = held
-                && a.item_set.allows(water)
                 && water.valid()
                 && matches!(
                     (water.id, water.meta),
@@ -624,10 +607,6 @@ impl Life {
                 if let Some((next, item)) = action.exchange
                     && hand.valid()
                     && (item != 652 || hand == Stack::one(325))
-                    && ((next != Block::LavaCauldron && block != Block::LavaCauldron)
-                        || a.item_set == crate::ItemSet::Current)
-                    && a.item_set.allows(hand)
-                    && a.item_set.allows(Stack::one(item))
                     && self.change(w, h, next)
                 {
                     a.journal.use_item(hand.id);

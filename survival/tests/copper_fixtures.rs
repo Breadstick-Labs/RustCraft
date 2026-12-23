@@ -12,7 +12,7 @@ fn place(id: u16, meta: u64) -> Block {
 }
 
 #[test]
-fn door_and_hatch_items_follow_the_older_palette_without_sharing_a_slot() {
+fn copper_doors_and_hatches_have_unique_slots_and_preserve_existing_palette_indices() {
     assert_eq!(creative::PALETTE[228], (371, 0));
     assert_eq!(creative::PALETTE[229], (372, 0));
     let prior = Block::WetWaxedOxidizedCopperGrate;
@@ -89,7 +89,7 @@ fn upper_and_lower_hatches_retain_the_same_finish_through_water_changes() {
     }
 }
 
-use rustcraft_survival::{CraftGrid, Inventory, ItemSet};
+use rustcraft_survival::{CraftGrid, Inventory};
 use rustcraft_voxel::{
     CopperFixture, World,
     machines::{Cell, DeviceSound, Machines},
@@ -127,11 +127,7 @@ fn all_panels_match_their_geometry_and_survive_edits_and_save() {
         assert_eq!(b.is_upper_door(), f.upper && !f.hatch);
         let s = item(if f.hatch { 229 } else { 228 }, u64::from(f.finish));
         assert_eq!(placement::pick(b), Some(s));
-        assert!(
-            ItemSet::Current.allows(s)
-                && !ItemSet::GlowSquid.allows(s)
-                && !ItemSet::Coral.allows(s)
-        );
+        assert!(s.valid());
         assert!(CopperFixture { finish: 8, ..f }.block().is_none());
         assert!(CopperFixture { turn: 4, ..f }.block().is_none());
         assert!(

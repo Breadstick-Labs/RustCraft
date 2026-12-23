@@ -1,8 +1,6 @@
 //! The two input wells are real inventory slots. Only a guarded Finish
 //! may leave the result well, even for a drag or a number-key swap.
-use super::{
-    Command, Explorer, ItemSet, Slot, Stack, Station, grid_button_named, side, sweep, tooltip,
-};
+use super::{Command, Explorer, Slot, Stack, Station, grid_button_named, side, sweep, tooltip};
 use crate::item_art::banners::cloth;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, vec2};
 use rustcraft_survival::{
@@ -20,11 +18,10 @@ impl Selection {
     fn result(&self, actor: &Explorer, target: Target) -> Option<(Finish, Stack)> {
         let slots = &actor.pack.grid.slots;
         let input = [slots[0]?, slots[1]?];
-        if actor.item_set != ItemSet::Current
-            || input
-                .iter()
-                .enumerate()
-                .any(|(i, &s)| actor.station.input_slot(s) != Some(Slot::Grid(i as u8)))
+        if input
+            .iter()
+            .enumerate()
+            .any(|(i, &s)| actor.station.input_slot(s) != Some(Slot::Grid(i as u8)))
         {
             return None;
         }

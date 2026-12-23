@@ -44,8 +44,7 @@ pub(super) fn show(
         });
     }
     if disabled.is_some() {
-        let result = rustcraft_survival::life::crafter_result(slots)
-            .filter(|&stack| actor.item_set.allows(stack));
+        let result = rustcraft_survival::life::crafter_result(slots);
         let center = start + egui::vec2(5. * pitch, height * 0.5);
         craft_arrow(ui, center - egui::vec2(1.25 * pitch, 0.), side * 1.25);
         let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(side));

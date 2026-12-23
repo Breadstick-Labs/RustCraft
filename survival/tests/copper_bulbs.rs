@@ -1,6 +1,6 @@
 //! The portable finish, power indicator and latched light have separate lifetimes.
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative,
+    CraftGrid, Inventory, Stack, creative,
     environment::{Environment, Weather},
     harvest, item,
     life::{Aim, Body, Command, Explorer, FieldAction, Life},
@@ -48,11 +48,7 @@ fn portable_bulbs_have_one_key_each_and_four_distinct_terrain_states() {
         let slot = slots.next().unwrap().0;
         assert!(slots.next().is_none());
         assert_eq!(creative::key(slot), Some(key.as_str()));
-        assert_eq!(
-            ItemSet::Current.palette(slot),
-            Some(Stack { count: 64, ..s })
-        );
-        assert_eq!(ItemSet::Chest.palette(slot), None);
+        assert_eq!(creative::stack(slot), Some(Stack { count: 64, ..s }));
         assert_eq!(placement::block(s), Some(pose(f, false, false)));
         assert_eq!(
             serde_json::from_value::<Stack>(serde_json::to_value(s).unwrap()).unwrap(),
@@ -260,21 +256,14 @@ fn wax_scrape_and_weather_change_only_the_finish() {
                     let mut a = Explorer::default();
                     let mut life = Life::default();
                     a.pack.items.belt[0] = Some(Stack::one(tool));
-                    for set in [ItemSet::Chest, ItemSet::Current] {
-                        a.item_set = set;
-                        let out =
-                            life.act(&mut w, &mut a, aim(P, LEVER), false, Some(Command::Use));
-                        let changed = set == ItemSet::Current && f != next;
-                        assert_eq!(out.field_action, changed.then_some(action));
-                        assert_eq!(
-                            w.get(16, 120, 0),
-                            if changed { pose(next, lit, powered) } else { b }
-                        );
-                        if tool == 603 {
-                            assert_eq!(a.pack.items.belt[0], (!changed).then_some(Stack::one(603)));
-                        } else {
-                            assert_eq!(a.pack.items.belt[0].unwrap().damage(), u16::from(changed));
-                        }
+                    let out = life.act(&mut w, &mut a, aim(P, LEVER), false, Some(Command::Use));
+                    let changed = f != next;
+                    assert_eq!(out.field_action, changed.then_some(action));
+                    assert_eq!(w.get(16, 120, 0), pose(next, lit, powered));
+                    if tool == 603 {
+                        assert_eq!(a.pack.items.belt[0], (!changed).then_some(Stack::one(603)));
+                    } else {
+                        assert_eq!(a.pack.items.belt[0].unwrap().damage(), u16::from(changed));
                     }
                 }
             }
@@ -304,14 +293,6 @@ fn stone_pick_recovers_only_the_finish_of_a_powered_lamp() {
         w.set(16, 120, 0, Block::Air);
         a.pack.items.belt[0] = Some(s);
         let place = aim([16, 119, 0], P);
-        a.item_set = ItemSet::Chest;
-        assert_eq!(
-            life.act(&mut w, &mut a, place, false, Some(Command::Use))
-                .changed,
-            None
-        );
-        assert_eq!(a.pack.items.belt[0], Some(s));
-        a.item_set = ItemSet::Current;
         let mut blocked = place;
         blocked.feet = [16.5, 120., 0.5];
         assert_eq!(
@@ -333,16 +314,6 @@ fn stone_pick_recovers_only_the_finish_of_a_powered_lamp() {
         life.machines.tick(&mut w, 1);
         assert_eq!(w.get(16, 120, 0), pose(f, true, true));
         a.pack.items.belt[0] = Some(Stack::one(274));
-        a.item_set = ItemSet::Chest;
-        for _ in 0..23 {
-            assert_eq!(
-                life.act(&mut w, &mut a, aim(P, LEVER), true, None).changed,
-                None
-            );
-        }
-        assert_eq!(w.get(16, 120, 0), pose(f, true, true));
-        assert_eq!(a.pack.items.belt[0], Some(Stack::one(274)));
-        a.item_set = ItemSet::Current;
         for tick in 1..=23 {
             assert_eq!(
                 life.act(&mut w, &mut a, aim(P, LEVER), true, None).changed,

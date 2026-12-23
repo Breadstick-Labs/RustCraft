@@ -38,9 +38,7 @@ impl Life {
             Station::Closed => {}
             Station::Horse(_) => {
                 if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
-                    actor
-                        .pack
-                        .click_for(actor.item_set, slot, right, false, None);
+                    actor.pack.click(slot, right, false, None);
                 }
             }
             Station::Chest(_)
@@ -64,20 +62,18 @@ impl Life {
                         index,
                         |dest| {
                             let before = *dest;
-                            Pack::transfer_for(actor.item_set, &mut actor.pack.cursor, dest, right);
+                            Pack::transfer(&mut actor.pack.cursor, dest, right);
                             actor.journal.withdrawn(before, *dest);
                         },
                     );
                 } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
-                    actor
-                        .pack
-                        .click_for(actor.item_set, slot, right, false, None);
+                    actor.pack.click(slot, right, false, None);
                 }
             }
             Station::Pack => {
                 actor
                     .pack
-                    .craft_click(actor.item_set, slot, right, false, &mut actor.journal);
+                    .craft_click(slot, right, false, &mut actor.journal);
             }
             Station::Beacon(_) | Station::Loom(_) | Station::Cartography(..) => {
                 if !(matches!(actor.station, Station::Beacon(_)) && slot == Slot::Grid(1))
@@ -87,25 +83,21 @@ impl Life {
                         .cursor
                         .is_none_or(|s| actor.station.fits_input(slot, s))
                 {
-                    actor
-                        .pack
-                        .click_for(actor.item_set, slot, right, false, None);
+                    actor.pack.click(slot, right, false, None);
                 }
             }
             Station::Workshop(_, kind) => {
                 if matches!(slot, Slot::Belt(_) | Slot::Bag(_))
                     || matches!(slot,Slot::Grid(i) if i<kind.inputs() && actor.pack.cursor.is_none_or(|s|kind.accepts(i,s)))
                 {
-                    actor
-                        .pack
-                        .click_for(actor.item_set, slot, right, true, None);
+                    actor.pack.click(slot, right, true, None);
                 }
             }
             Station::Stonecutter(_) => actor.cutter_click(slot, right),
             Station::Table(_) => {
                 actor
                     .pack
-                    .craft_click(actor.item_set, slot, right, true, &mut actor.journal);
+                    .craft_click(slot, right, true, &mut actor.journal);
             }
             Station::Furnace(position) => {
                 if !matches!(
@@ -131,9 +123,7 @@ impl Life {
                 } else {
                     let forge = self.forge(position);
                     let before = (forge.input, forge.fuel);
-                    actor
-                        .pack
-                        .click_for(actor.item_set, slot, right, false, Some(forge));
+                    actor.pack.click(slot, right, false, Some(forge));
                     match slot {
                         Slot::SmeltInput => actor.journal.withdrawn(before.0, forge.input),
                         Slot::Fuel => actor.journal.withdrawn(before.1, forge.fuel),
@@ -180,7 +170,7 @@ impl Life {
             if self.change(world, target, Block::FlowerPot) {
                 if held.is_none() {
                     actor.pack.items.belt[aim.slot] = Some(plant);
-                } else if let Some(left) = actor.pack.items.insert_for(actor.item_set, plant) {
+                } else if let Some(left) = actor.pack.items.insert(plant) {
                     self.drop_stack(aim.feet, left);
                 }
                 out.changed = Some(target);
@@ -222,7 +212,7 @@ impl Life {
                 && item_id == 4390
             {
                 if actor.mode == crate::progress::Mode::Creative
-                    && held.is_some_and(|s| actor.item_set.allows(s))
+                    && held.is_some_and(Stack::valid)
                     && super::dist(aim.feet, super::center(target)) <= STATION_REACH_SQUARED
                     && self.change(
                         world,
@@ -269,8 +259,6 @@ impl Life {
                 }
             }
             match block.launch_id() {
-                4250 if !actor.item_set.allows(Stack::one(4250)) => return true,
-                4337..=4353 if actor.item_set != crate::ItemSet::Current => return true,
                 54 | 239..=241 | 4250 | 4337..=4353 => {
                     if player.is_some_and(|p| p.sneaking) && held.is_some() {
                         return false;
@@ -316,10 +304,7 @@ impl Life {
                     actor.station = Station::Table(target);
                     return true;
                 }
-                id @ (61 | 62 | 4294 | 4295) => {
-                    if matches!(id, 4294 | 4295) && !actor.item_set.allows(Stack::one(id)) {
-                        return true;
-                    }
+                61 | 62 | 4294 | 4295 => {
                     world.retain_furnace(target);
                     actor.station = Station::Furnace(target);
                     self.forge(target);
@@ -391,19 +376,7 @@ impl Life {
         {
             return false;
         }
-        // The items predate their placed poses. Older peers can still craft with them.
-        if matches!(stack.id, 287 | 642) && actor.item_set != crate::ItemSet::Current {
-            return false;
-        }
-        if matches!(stack.id, 75 | 76)
-            && actor.item_set != crate::ItemSet::Current
-            && aim
-                .hit
-                .is_some_and(|(hit, at)| hit != at && hit[1] == at[1])
-        {
-            return false;
-        }
-        if stack.requires_block_palette() && (!actor.item_set.allows(stack) || !stack.valid()) {
+        if stack.requires_block_palette() && !stack.valid() {
             return false;
         }
         // Old saves can hold the standing and wall block IDs directly.

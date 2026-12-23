@@ -1,6 +1,6 @@
 //! Keep stored resin distinct from the kiln product and its masonry.
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, Stack, creative, item,
+    CraftGrid, Furnace, Inventory, Stack, creative, item,
     life::{Aim, Body, Explorer, Life},
     placement,
     stonecutting::choices,
@@ -34,8 +34,7 @@ fn resin_stacks_keep_distinct_keys_and_reject_technical_metadata() {
         assert_eq!(def.item_key, Some(key));
         assert_eq!(def.block_key, block.map(|_| key));
         assert!(creative::search(key).any(|(_, s, _)| s == full));
-        assert!(full.valid() && ItemSet::Current.allows(full));
-        assert!(!ItemSet::Chest.allows(full));
+        assert!(full.valid());
         // The portable clump predates its multi-face block states.
         assert_eq!(
             placement::block(full),

@@ -287,7 +287,6 @@ fn nozzle_spends_one_meal_on_growth_and_keeps_it_on_a_blocked_plant() {
 
 #[test]
 fn new_species_are_guarded_in_text_saves_and_legacy_woods_stay_numeric() {
-    use rustcraft_survival::ItemSet;
     for (_, stack, _) in creative::search("") {
         if !matches!(stack.id, 5 | 6 | 17 | 18 | 138 | 141 | 151..=158) {
             continue;
@@ -300,8 +299,6 @@ fn new_species_are_guarded_in_text_saves_and_legacy_woods_stay_numeric() {
             assert_eq!(value["meta"], stack.meta, "{stack:?}");
         }
         assert_eq!(serde_json::from_value::<Stack>(value).unwrap(), stack);
-        assert_eq!(ItemSet::Fish.allows(stack), !stack.timber_item());
-        assert!(ItemSet::Current.allows(stack));
     }
     for (id, meta) in [(17, 12), (18, 16), (6, 10), (151, 12), (157, 5), (158, 7)] {
         let text = serde_json::json!({"id":id, "meta":{"material":meta}, "count":1});

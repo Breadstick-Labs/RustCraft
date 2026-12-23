@@ -1,6 +1,5 @@
 //! Matching native and browser clients share edits on historical terrain.
 use super::*;
-use rustcraft_survival::ItemSet;
 
 #[tokio::test]
 async fn reef_terrain_admission_agrees_on_quic_and_websocket() -> Result<()> {
@@ -17,7 +16,6 @@ async fn reef_terrain_admission_agrees_on_quic_and_websocket() -> Result<()> {
             reply(&mut web, Input::default()).await?,
         ] {
             assert_eq!(frame.generator, home);
-            assert!(frame.explorer.item_set.supports_corals());
         }
         drop((quic, web));
         host.shutdown().await?;
@@ -40,7 +38,6 @@ async fn garden_admission_and_snapshot_agree_across_both_transports() -> Result<
             reply(&mut web, Input::default()).await?,
         ] {
             assert_eq!(frame.generator, g);
-            assert_eq!(frame.explorer.item_set, ItemSet::Current);
         }
         drop((native, web));
         host.shutdown().await?;
@@ -81,7 +78,6 @@ async fn garden_sessions_keep_new_plants_on_older_terrain_through_restart() -> R
         reply(&mut web, Input::default()).await?,
         native.exchange(Input::default()).await?,
     ] {
-        assert_eq!(frame.explorer.item_set, ItemSet::Current);
         assert_eq!(patch(&frame, at), Some(Block::MossBlock.state_id()));
     }
     let picked = reply(&mut web, command(Command::PickBlock)).await?;

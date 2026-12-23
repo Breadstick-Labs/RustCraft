@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, ItemSet, creative, mining::harvest_state, placement};
+use crate::{CraftGrid, creative, mining::harvest_state, placement};
 use rustcraft_voxel::{Block::*, Generator, shape};
 
 const SITE: Cell = [8, 112, 8];
@@ -37,10 +37,7 @@ fn identities_recipes_and_breaking() {
         (691, "nautilus_shell"),
     ] {
         let s = Stack::one(id);
-        assert!(
-            s.valid() && ItemSet::Current.allows(s) && !ItemSet::Chest.allows(s),
-            "{id}"
-        );
+        assert!(s.valid(), "{id}");
         assert!(!Stack { meta: 1, ..s }.valid());
         let entries: Vec<_> = creative::search(key)
             .filter(|(i, _, _)| creative::key(*i as usize) == Some(key))
@@ -455,25 +452,21 @@ fn heart_preserves_old_treasure_and_never_refills() {
 }
 
 #[test]
-fn temporary_star_requires_current_player_blaze_kill_in_nether() {
+fn temporary_star_requires_player_blaze_kill_in_nether_ores_worlds() {
     let seed = (0..1000)
         .find(|&s| crate::environment::mix(s ^ 1u64.rotate_left(21) ^ 689).is_multiple_of(16))
         .unwrap();
-    for (g, items, health, expected) in [
-        (Generator::NetherOres, ItemSet::Current, 1, 1),
-        (Generator::NetherOresWilderness, ItemSet::Current, 1, 1),
-        (Generator::TallNether, ItemSet::Current, 1, 0),
-        (Generator::NetherOres, ItemSet::Current, 20, 0),
-        (Generator::NetherOres, ItemSet::Chest, 1, 0),
-        (Generator::CagesNether, ItemSet::Current, 1, 0),
-        (Generator::CopperVeins, ItemSet::Current, 1, 0),
+    for (g, health, expected) in [
+        (Generator::NetherOres, 1, 1),
+        (Generator::NetherOresWilderness, 1, 1),
+        (Generator::TallNether, 1, 0),
+        (Generator::NetherOres, 20, 0),
+        (Generator::CagesNether, 1, 0),
+        (Generator::CopperVeins, 1, 0),
     ] {
         let mut w = World::with_generator(seed, g);
         let mut l = Life::default();
-        let mut a = Explorer {
-            item_set: items,
-            ..Default::default()
-        };
+        let mut a = Explorer::default();
         l.entity(center(SITE), Body::Creature(Creature::Blaze), health);
         assert!(l.attack(&mut w, HIT, 0, &mut a, 0));
         assert_eq!(drops(&l, 689), expected);

@@ -6,7 +6,7 @@ use crate::stonecutting::{Cut, INPUT, Target, choices};
 impl Explorer {
     pub(super) fn cutter_click(&mut self, slot: Slot, right: bool) {
         if matches!(slot, Slot::Belt(_) | Slot::Bag(_) | INPUT) {
-            self.pack.click_for(self.item_set, slot, right, false, None);
+            self.pack.click(slot, right, false, None);
         }
     }
 
@@ -16,8 +16,6 @@ impl Explorer {
         if self.station != Station::Stonecutter(cut.station)
             || self.pack.grid.slots[0] != Some(cut.input)
             || !cut.result.valid()
-            || !self.item_set.allows(cut.input)
-            || !self.item_set.allows(cut.result)
             || !choices(cut.input).any(|output| output == cut.result)
         {
             return false;

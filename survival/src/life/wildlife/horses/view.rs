@@ -1,4 +1,4 @@
-//! Visible state for solo and negotiated multiplayer. Riders are indexes
+//! Visible state for solo and multiplayer. Riders are indexes
 //! in this frame only. Owners, temper, genetics and future rolls stay private.
 use super::{Coat, Tack};
 use crate::life::{

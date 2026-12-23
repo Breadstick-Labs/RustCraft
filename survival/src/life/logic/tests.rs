@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ItemSet, creative, harvest, placement, progress::Mode};
+use crate::{creative, harvest, placement, progress::Mode};
 const P: Cell = [0, 116, 0];
 const EAST: Cell = [1, 0, 0];
 
@@ -52,7 +52,6 @@ mod game_test {
         for id in [4399, 4400] {
             let item = Stack::one(id);
             assert!(item.valid());
-            assert!(!ItemSet::Chest.allows(item));
             assert!(!creative::search("").any(|(_, s, _)| s.id == id));
             assert!(harvest(id, 278, false, true).is_none());
             for meta in [1, 4, u64::MAX] {
@@ -320,7 +319,6 @@ fn all_poses_are_distinct_nonportable_and_indestructible() {
     for id in 4394..=4398 {
         let item = Stack::one(id);
         assert!(item.valid());
-        assert!(!ItemSet::Chest.allows(item));
         assert!(!creative::search("").any(|(_, s, _)| s.id == id));
         assert!(harvest(id, 278, false, true).is_none());
         for meta in [1, 2, 15, u64::MAX] {
@@ -361,7 +359,7 @@ fn all_poses_are_distinct_nonportable_and_indestructible() {
 }
 
 #[test]
-fn use_place_and_break_require_current_creative_operator() {
+fn use_place_and_break_require_creative_operator() {
     for id in 4394..=4398 {
         let mut life = Life::default();
         let mut w = World::new(99);
@@ -401,10 +399,6 @@ fn use_place_and_break_require_current_creative_operator() {
         life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
         life.act(&mut w, &mut actor, aim, true, None);
         assert_eq!(at(&mut w, P), before);
-        actor.item_set = ItemSet::Chest;
-        life.operator_action(&mut w, &mut actor, aim, true, None, &player);
-        assert_eq!(at(&mut w, P), before);
-        actor.item_set = ItemSet::Current;
         life.operator_action(&mut w, &mut actor, aim, false, Some(Command::Use), &player);
         assert_ne!(at(&mut w, P), before);
         life.operator_action(&mut w, &mut actor, aim, true, None, &player);
@@ -859,9 +853,6 @@ fn private_creative_owner_grants_building_tools_and_exact_light_levels() {
         assert!(grant(&mut actor, token).is_err());
     }
     actor.mode = Mode::Creative;
-    actor.item_set = ItemSet::Chest;
-    assert!(grant(&mut actor, "4390:15").is_err());
-    actor.item_set = ItemSet::Current;
     assert!(
         grant(&mut actor, "4390:16")
             .unwrap_err()

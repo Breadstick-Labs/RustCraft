@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    ItemSet, Stack,
+    Stack,
     life::{Aim, Body, Command, Explorer, Life, Station},
     progress::Mode,
     stonecutting::{Cut, Target},
@@ -22,7 +22,7 @@ fn reload(world: &World) -> World {
 }
 
 #[test]
-fn stonecutter_requires_current_access_exact_purpur_input_and_a_full_pair() {
+fn stonecutter_requires_exact_purpur_input_and_a_full_pair() {
     let mut world = World::new(15);
     let mut life = Life::default();
     let mut actor = Explorer::default();
@@ -57,11 +57,6 @@ fn stonecutter_requires_current_access_exact_purpur_input_and_a_full_pair() {
     }
     actor.pack.grid.slots[0] = Some(block);
     let cmd = cut(block, pair);
-    actor.item_set = ItemSet::Chest;
-    life.act(&mut world, &mut actor, AIM, false, Some(cmd));
-    assert_eq!(actor.pack.grid.slots[0], Some(block));
-    assert_eq!(actor.pack.cursor, None);
-    actor.item_set = ItemSet::Current;
     for _ in 0..2 {
         life.act(&mut world, &mut actor, AIM, false, Some(cmd));
         assert_eq!(actor.pack.grid.slots[0], None);
@@ -178,7 +173,7 @@ fn a_reloaded_purpur_stair_supports_a_torch_only_on_its_full_side() {
 }
 
 #[test]
-fn projected_blocks_cannot_be_picked_or_drained_by_legacy_players() {
+fn purpur_and_hidden_blocks_keep_their_identity_when_drained_refilled_and_picked() {
     let mut world = World::new(7);
     for &state in Block::ALL
         .iter()
@@ -187,25 +182,16 @@ fn projected_blocks_cannot_be_picked_or_drained_by_legacy_players() {
         let mut life = Life::default();
         let mut actor = Explorer::default();
         world.set(16, 116, 0, state);
-        actor.item_set = ItemSet::Chest;
         actor.pack.items.belt[0] = Some(Stack::one(325));
         if state.is_waterlogged() {
-            life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
-            assert_eq!(world.get(16, 116, 0), state);
-            assert_eq!(actor.pack.items.belt[0], Some(Stack::one(325)));
-            actor.item_set = ItemSet::Current;
             life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
             assert_eq!(world.get(16, 116, 0), state.with_waterlogged(false));
             assert_eq!(actor.pack.items.belt[0], Some(Stack::one(326)));
             life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
             assert_eq!(world.get(16, 116, 0), state);
             assert_eq!(actor.pack.items.belt[0], Some(Stack::one(325)));
-            actor.item_set = ItemSet::Chest;
         }
         actor.mode = Mode::Creative;
-        life.act(&mut world, &mut actor, AIM, false, Some(Command::PickBlock));
-        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(325)));
-        actor.item_set = ItemSet::Current;
         life.act(&mut world, &mut actor, AIM, false, Some(Command::PickBlock));
         assert_eq!(
             actor.pack.items.belt[0],

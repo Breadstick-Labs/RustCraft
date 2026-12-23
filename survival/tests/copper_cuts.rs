@@ -1,6 +1,6 @@
 //! Complete cut and chiseled copper state, recipe and station coverage.
 use rustcraft_survival::{
-    CraftGrid, Inventory, ItemSet, Stack, creative, item,
+    CraftGrid, Inventory, Stack, creative, item,
     life::{Aim, Command, Explorer, Life, Station},
     placement,
     stonecutting::{Cut, Target, choices},
@@ -18,8 +18,7 @@ fn each_cut_and_chiseled_variant_keeps_its_exact_age_across_saves() {
     let mut cells = Vec::new();
     for m in 0..16 {
         let held = stack(220, m, 1);
-        assert!(held.valid() && ItemSet::Current.allows(held));
-        assert!(!ItemSet::GlowSquid.allows(held));
+        assert!(held.valid());
         assert_eq!(
             creative::PALETTE
                 .iter()
@@ -260,18 +259,17 @@ fn quick_cut_stops_before_a_partial_yield_and_rejects_stale_requests() {
 }
 
 #[test]
-fn stale_visitors_may_not_cut_the_new_material_in_a_previously_opened_window() {
+fn the_cutter_rejects_a_mismatched_finish_then_accepts_a_valid_stone_cut() {
     let mut w = World::new(93);
     let mut life = Life::default();
     let mut owner = Explorer::default();
     w.set(SITE[0], SITE[1], SITE[2], Block::Stonecutter);
     life.act(&mut w, &mut owner, HIT, false, Some(Command::Use));
     assert_eq!(owner.station, Station::Stonecutter(SITE));
-    owner.item_set = ItemSet::GlowSquid;
     for v in 0..8 {
         let input = stack(219, v, 1);
         owner.pack.grid.slots[0] = Some(input);
-        for result in [stack(220, v, 4), stack(220, v + 8, 4)] {
+        for result in [stack(220, v ^ 1, 4), stack(220, (v ^ 1) + 8, 4)] {
             let edit = Command::Cut(Cut {
                 station: SITE,
                 input,

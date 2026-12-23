@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    ItemSet, Slot, Stack, creative, harvest,
+    Slot, Stack, creative, harvest,
     life::{Aim, Body, Command, Explorer, Life, Station},
     placement,
 };
@@ -47,10 +47,7 @@ fn one_portable_stack_per_head_and_no_wall_or_power_metadata() {
         assert_eq!(full, Stack { count: 64, ..item });
         assert_eq!(placement::block(full), Some(base));
         assert!(!Stack { meta: 1, ..item }.valid());
-        for legacy in [ItemSet::Original, ItemSet::Chest] {
-            assert!(!legacy.allows(item));
-            assert_eq!(legacy.palette(slot as usize), None);
-        }
+        assert_eq!(creative::stack(slot as usize), Some(full));
         let states = Block::ALL.iter().filter(|b| b.launch_id() == item.id);
         assert_eq!(states.clone().count(), 40);
         for &state in states {

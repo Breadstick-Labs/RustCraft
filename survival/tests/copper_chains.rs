@@ -1,6 +1,6 @@
 //! A chain's surface belongs to the item, its direction and water to the world.
 use rustcraft_survival::{
-    CraftGrid, ItemSet, Stack, creative,
+    CraftGrid, Stack, creative,
     environment::{Environment, Weather},
     life::{Aim, Body, Command, Explorer, FieldAction, Life},
     placement,
@@ -41,11 +41,7 @@ fn eight_chain_finishes_round_trip_in_creative() {
             creative::key(slot).unwrap(),
             format!("{wax}{stage}copper_chain")
         );
-        assert_eq!(
-            ItemSet::Current.palette(slot),
-            Some(Stack { count: 64, ..stack })
-        );
-        assert_eq!(ItemSet::Chest.palette(slot), None);
+        assert_eq!(creative::stack(slot), Some(Stack { count: 64, ..stack }));
         let saved = serde_json::to_value(stack).unwrap();
         assert_eq!(saved["meta"]["material"], meta);
         assert_eq!(serde_json::from_value::<Stack>(saved).unwrap(), stack);
@@ -229,26 +225,20 @@ fn surface_changes_keep_the_axis_and_water_source() {
                     let mut a = Explorer::default();
                     a.pack.items.belt[0] = Some(Stack::one(tool));
                     w.set(0, 120, 0, b);
-                    for set in [ItemSet::Chest, ItemSet::Current] {
-                        a.item_set = set;
-                        let result = life.act(
-                            &mut w,
-                            &mut a,
-                            aim(P, [0, 120, 1]),
-                            false,
-                            Some(Command::Use),
-                        );
-                        let changed = set == ItemSet::Current && next != m;
-                        assert_eq!(result.field_action, changed.then_some(action));
-                        assert_eq!(
-                            w.get(0, 120, 0),
-                            if changed { pose(next, axis, wet) } else { b }
-                        );
-                        if tool == 603 {
-                            assert_eq!(a.pack.items.belt[0], (!changed).then_some(Stack::one(603)));
-                        } else {
-                            assert_eq!(a.pack.items.belt[0].unwrap().damage(), u16::from(changed));
-                        }
+                    let result = life.act(
+                        &mut w,
+                        &mut a,
+                        aim(P, [0, 120, 1]),
+                        false,
+                        Some(Command::Use),
+                    );
+                    let changed = next != m;
+                    assert_eq!(result.field_action, changed.then_some(action));
+                    assert_eq!(w.get(0, 120, 0), pose(next, axis, wet));
+                    if tool == 603 {
+                        assert_eq!(a.pack.items.belt[0], (!changed).then_some(Stack::one(603)));
+                    } else {
+                        assert_eq!(a.pack.items.belt[0].unwrap().damage(), u16::from(changed));
                     }
                 }
             }

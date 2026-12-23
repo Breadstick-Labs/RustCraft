@@ -1,5 +1,5 @@
 use rustcraft_survival::{
-    CraftGrid, Furnace, Inventory, ItemSet, RECIPES, Stack, creative, item, labels, placement,
+    CraftGrid, Furnace, Inventory, RECIPES, Stack, creative, item, labels, placement,
 };
 use rustcraft_voxel::{Block, wood};
 
@@ -191,9 +191,6 @@ fn every_variant_picks_and_serializes_without_reinterpreting_historic_oak() {
         let data = serde_json::to_string(&held).unwrap();
         assert_eq!(data.contains("material"), held.is_joinery());
         assert_eq!(serde_json::from_str::<Stack>(&data).unwrap(), held);
-        assert!(ItemSet::Current.allows(held));
-        assert_eq!(ItemSet::Elixirs.allows(held), !held.is_joinery());
-        assert_eq!(ItemSet::Quarry.allows(held), !held.is_joinery());
     }
     for (id, bad) in [
         (64, 1),
@@ -218,8 +215,6 @@ fn every_variant_picks_and_serializes_without_reinterpreting_historic_oak() {
     for count in 1..=64 {
         let door = stack(324, 0, count);
         assert!(door.valid());
-        assert_eq!(ItemSet::Elixirs.allows(door), count == 1);
-        assert_eq!(ItemSet::Quarry.allows(door), count == 1);
         let data = serde_json::to_string(&door).unwrap();
         assert_eq!(data.contains("material"), count > 1);
         assert_eq!(serde_json::from_str::<Stack>(&data).unwrap(), door);
@@ -228,84 +223,19 @@ fn every_variant_picks_and_serializes_without_reinterpreting_historic_oak() {
 }
 
 #[test]
-fn single_legacy_doors_survive_palette_drop_transfer_and_quick_move_limits() {
-    use rustcraft_survival::{
-        Slot,
-        life::{Aim, Command, Explorer, Life, Spread, Station},
-    };
+fn single_oak_doors_stack_in_inventory_and_creative() {
     let door = Stack::one(324);
     let index = creative::PALETTE
         .iter()
         .position(|&s| s == (324, 0))
         .unwrap();
-    let mut w = rustcraft_voxel::World::new(12);
-    let mut life = Life::default();
-    let aim = Aim {
-        slot: 0,
-        feet: [0.5, 115., 0.5],
-        direction: [0., 0., -1.],
-        hit: None,
-        can_place: false,
-    };
-    for set in [
-        ItemSet::Original,
-        ItemSet::Quarry,
-        ItemSet::Elixirs,
-        ItemSet::Current,
-    ] {
-        let mut a = Explorer::default();
-        a.station = Station::Pack;
-        a.item_set = set;
-        let cap = if set.supports_joinery() { 64 } else { 1 };
-        assert_eq!(set.palette(index), Some(Stack { count: cap, ..door }));
-        assert!(set.palette(997).is_some() == set.supports_joinery());
-        for _ in 0..2 {
-            assert_eq!(a.pack.items.insert_for(set, door), None);
-        }
-        assert_eq!(a.pack.items.belt[0].unwrap().count, cap.min(2));
-        if set.supports_joinery() {
-            continue;
-        }
-        let run = |l: &mut Life, w: &mut rustcraft_voxel::World, a: &mut Explorer, cmd| {
-            l.act(w, a, aim, false, Some(cmd));
-            let stacks = a
-                .pack
-                .items
-                .belt
-                .iter()
-                .chain(&a.pack.items.bag)
-                .chain([&a.pack.cursor])
-                .flatten();
-            assert_eq!(stacks.clone().count(), 2);
-            assert!(stacks.into_iter().all(|&s| s == door));
-        };
-        run(
-            &mut life,
-            &mut w,
-            &mut a,
-            Command::MoveStack(Slot::Belt(0), Slot::Belt(1)),
-        );
-        run(
-            &mut life,
-            &mut w,
-            &mut a,
-            Command::Click(Slot::Belt(0), false),
-        );
-        run(
-            &mut life,
-            &mut w,
-            &mut a,
-            Command::Click(Slot::Belt(1), true),
-        );
-        assert_eq!(a.pack.cursor, Some(door));
-        let mut spread = Spread::default();
-        assert!(spread.visit(Slot::Belt(1), door, None));
-        run(&mut life, &mut w, &mut a, Command::Spread(spread));
-        assert_eq!(a.pack.cursor, Some(door));
-        run(&mut life, &mut w, &mut a, Command::QuickMove(Slot::Belt(1)));
-        run(&mut life, &mut w, &mut a, Command::Close);
-        assert!(a.pack.cursor.is_none());
+    assert_eq!(creative::stack(index), Some(Stack { count: 64, ..door }));
+    assert!(creative::stack(997).is_some());
+    let mut items = Inventory::default();
+    for _ in 0..2 {
+        assert_eq!(items.insert(door), None);
     }
+    assert_eq!(items.belt[0], Some(Stack { count: 2, ..door }));
 }
 
 #[test]

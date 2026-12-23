@@ -1,6 +1,6 @@
 //! Exercise real recipes, attachments, saves and finish transitions without
 //! any assumptions about the internal state ID encoding.
-use rustcraft_survival::{CraftGrid, Inventory, ItemSet, Stack, creative, item, placement};
+use rustcraft_survival::{CraftGrid, Inventory, Stack, creative, item, placement};
 use rustcraft_voxel::{Block, World, machines::Instrument};
 
 fn stack(id: u16, meta: u64, count: u8) -> Stack {
@@ -122,13 +122,12 @@ fn copper_rods_retain_a_harp_for_every_storm_pose() {
 }
 
 #[test]
-fn copper_utilities_keep_portable_ids_distinct_and_hide_from_prior_tiers() {
+fn copper_utilities_keep_portable_ids_distinct() {
     for (id, n) in [(221, 8), (222, 1), (223, 1), (603, 1)] {
         assert!(item(id).is_some());
         for v in 0..n {
             let s = stack(id, v, 1);
-            assert!(s.valid() && ItemSet::Current.allows(s));
-            assert!(!ItemSet::GlowSquid.allows(s));
+            assert!(s.valid());
             assert_eq!(
                 creative::PALETTE
                     .iter()
@@ -794,25 +793,22 @@ fn copper_lanterns_keep_their_mount_water_and_light_through_finish_changes() {
                     let mut life = Life::default();
                     let mut actor = Explorer::default();
                     actor.pack.items.belt[0] = Some(Stack::one(tool));
-                    for set in [ItemSet::Chest, ItemSet::Current] {
-                        actor.item_set = set;
-                        let out = life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
-                        let changed = set == ItemSet::Current && finish != next;
-                        assert_eq!(out.field_action, changed.then_some(action));
-                        let expected = pose(if changed { next } else { finish });
-                        assert_eq!(w.get(16, 120, 0), expected);
-                        assert_eq!(expected.emission(), 15);
-                        if tool == 603 {
-                            assert_eq!(
-                                actor.pack.items.belt[0],
-                                (!changed).then_some(Stack::one(603))
-                            );
-                        } else {
-                            assert_eq!(
-                                actor.pack.items.belt[0].unwrap().damage(),
-                                u16::from(changed)
-                            );
-                        }
+                    let out = life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+                    let changed = finish != next;
+                    assert_eq!(out.field_action, changed.then_some(action));
+                    let expected = pose(next);
+                    assert_eq!(w.get(16, 120, 0), expected);
+                    assert_eq!(expected.emission(), 15);
+                    if tool == 603 {
+                        assert_eq!(
+                            actor.pack.items.belt[0],
+                            (!changed).then_some(Stack::one(603))
+                        );
+                    } else {
+                        assert_eq!(
+                            actor.pack.items.belt[0].unwrap().damage(),
+                            u16::from(changed)
+                        );
                     }
                 }
             }

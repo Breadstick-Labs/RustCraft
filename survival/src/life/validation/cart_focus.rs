@@ -105,18 +105,11 @@ fn chest_cart_receives_the_press_in_front_of_a_device() {
 }
 
 fn check_ink_deposit(mode: Mode) {
-    use crate::ItemSet;
-
-    for (item_set, meta, accepted) in [
-        (ItemSet::Current, 0, true),
-        (ItemSet::Hoppers, 0, false),
-        (ItemSet::Current, 1, false),
-    ] {
+    for (meta, accepted) in [(0, true), (1, false)] {
         let (mut w, mut l, id, p) = setup(VehicleKind::ChestCart, Block::CraftingTable);
         let mut a = Explorer {
             owner: 1,
             mode,
-            item_set,
             ..Default::default()
         };
         let held = Stack {
@@ -137,13 +130,28 @@ fn check_ink_deposit(mode: Mode) {
 }
 
 #[test]
-fn survival_cart_refuses_invalid_or_unsupported_ink_without_opening_the_table() {
+fn survival_cart_refuses_invalid_ink_without_opening_the_table() {
     check_ink_deposit(Mode::Survival);
 }
 
 #[test]
-fn creative_cart_refuses_invalid_or_unsupported_ink_without_opening_the_table() {
+fn creative_cart_refuses_invalid_ink_without_opening_the_table() {
     check_ink_deposit(Mode::Creative);
+}
+
+#[test]
+fn invalid_top_stack_stays_in_the_cart_and_blocks_the_table_behind_it() {
+    let (mut w, mut l, id, p) = setup(VehicleKind::ChestCart, Block::CraftingTable);
+    let mut a = Explorer::default();
+    assert!(l.fleet.store(id, 264, 0, 64));
+    // The fleet stores raw identities. A barrel with metadata is invalid.
+    assert!(l.fleet.store(id, 4250, 1, 64));
+    press(&mut w, &mut l, &mut a, &p, Command::Use, Some(BACK));
+    assert_eq!(a.station, Station::Closed);
+    assert_eq!(l.open_chest(&a), None);
+    assert_eq!(a.pack.items, crate::Inventory::default());
+    assert_eq!(l.fleet.unload(id), Some((4250, 1, 1)));
+    assert_eq!(l.fleet.unload(id), Some((264, 0, 1)));
 }
 
 #[test]

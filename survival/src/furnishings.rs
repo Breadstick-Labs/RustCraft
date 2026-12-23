@@ -22,7 +22,7 @@ pub struct Furnishings {
     /// single portable stack, independent of their standing or wall mount.
     #[serde(default, with = "banners", skip_serializing_if = "BTreeMap::is_empty")]
     pub banners: BTreeMap<Cell, crate::Stack>,
-    /// Nearby shells in the negotiated view. Only Life owns pot storage.
+    /// Nearby shells in the player's view. Only Life owns pot storage.
     #[serde(skip)]
     pub pots: BTreeMap<Cell, crate::Stack>,
     #[serde(default, with = "shelves", skip_serializing_if = "BTreeMap::is_empty")]
@@ -260,9 +260,6 @@ impl Furnishings {
     /// Inspect only loaded columns intersecting the same radius as player mounts.
     pub fn view_in(&self, w: &World, feet: Point, actor: &crate::life::Explorer) -> Self {
         let mut view = self.view_for(feet, actor);
-        if actor.item_set != crate::ItemSet::Current {
-            return view;
-        }
         for (p, design) in w.site_banners_near(feet.map(|v| v.floor() as i32), 32) {
             view.banners.insert(p, crate::Stack::site_banner(design));
         }

@@ -103,11 +103,6 @@ fn camera_and_inventory_gates_do_not_mint_ice_projectiles() {
     a.flying = true;
     a.move_player(&mut w, &mut p, [0., 1.], false, false, false);
     assert!(p.throw_motion()[2] < -0.5);
-    a.pack.items.belt[0] = Some(Stack::one(ICE_BALL));
-    a.item_set = crate::ItemSet::Quarry;
-    release(&mut l, &mut w, &mut a, &p);
-    assert!(l.entities.is_empty());
-    a.item_set = crate::ItemSet::Current;
     a.pack.items.belt[0] = Some(Stack {
         meta: 1,
         ..Stack::one(ICE_BALL)

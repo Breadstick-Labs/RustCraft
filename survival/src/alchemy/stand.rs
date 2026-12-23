@@ -1,7 +1,7 @@
 //! A batch belongs to the stand. Rearranging the wells cannot create fuel
 //! or transfer a partly completed batch to a different reagent.
 use super::{BREATH, brew, flask, ingredient};
-use crate::{ItemSet, Stack, inventory::take_one, item};
+use crate::{Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
 mod storage;
@@ -102,16 +102,6 @@ impl BrewingStand {
         } else {
             (1 + units * 14 / (5 * 64)) as u8
         }
-    }
-
-    pub fn accessible(&self, items: ItemSet) -> bool {
-        self.contents().all(|s| items.allows(s))
-            && self
-                .products()
-                .1
-                .into_iter()
-                .flatten()
-                .all(|s| items.allows(s))
     }
 
     fn products(&self) -> (Option<u16>, [Option<Stack>; 3]) {

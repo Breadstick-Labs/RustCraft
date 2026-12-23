@@ -35,7 +35,7 @@ pub struct BrewingView {
 }
 
 impl BrewingView {
-    /// Check both sides of the negotiated snapshot before linking private
+    /// Check both sides of the snapshot before linking private
     /// fuel to a window. Never attach one stand's charges to another.
     pub fn apply(&self, a: &mut Explorer, feet: Point, now: u64) -> bool {
         if self.events.len() > MAX_EVENTS

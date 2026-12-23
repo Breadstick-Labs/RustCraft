@@ -1,7 +1,7 @@
 //! A personal grid and a quoted output. The host recomputes the entire quote
 //! from its own input stacks before transferring an item or spending levels.
 use crate::{
-    ItemSet, Stack,
+    Stack,
     life::{Cell, Command, Explorer, Station},
     progress::Mode,
     stonecutting::Target,
@@ -131,11 +131,10 @@ impl Explorer {
             return None;
         };
         let inputs: [Option<Stack>; 3] = self.pack.grid.slots[..3].try_into().ok()?;
-        if self.item_set != ItemSet::Current
-            || inputs
-                .iter()
-                .enumerate()
-                .any(|(i, s)| s.is_some_and(|s| !s.valid() || !kind.accepts(i as u8, s)))
+        if inputs
+            .iter()
+            .enumerate()
+            .any(|(i, s)| s.is_some_and(|s| !s.valid() || !kind.accepts(i as u8, s)))
         {
             return None;
         }

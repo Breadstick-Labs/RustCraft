@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CraftGrid, ItemSet, creative, mining::harvest_state, placement};
+use crate::{CraftGrid, creative, mining::harvest_state, placement};
 use rustcraft_voxel::Block::*;
 
 const SITE: Cell = [0, 100, 0];
@@ -62,7 +62,7 @@ fn craft_pick_place_and_mine_only_the_portable_forms() {
         assert_eq!(grid.result(true), Some(stack));
         grid.slots[4] = Some(Stack::one(4));
         assert_ne!(grid.result(true), Some(stack));
-        assert!(stack.valid() && !ItemSet::Chest.allows(stack));
+        assert!(stack.valid());
         assert_eq!(
             creative::search(key)
                 .filter(|(i, _, _)| creative::key(*i as usize) == Some(key))
@@ -117,7 +117,7 @@ fn binding_tracks_dimension_and_removal_even_in_an_unloaded_column() {
         .flatten()
         .find(|s| s.id == 692)
         .unwrap();
-    assert!(bound.valid() && !ItemSet::Chest.allows(bound));
+    assert!(bound.valid());
     assert!(
         !Stack {
             meta: u64::MAX,
@@ -438,13 +438,9 @@ fn ruined_portals_preserve_existing_slots_on_open_hopper_blast_and_replacement()
 }
 
 #[test]
-fn portable_state_survives_storage_but_legacy_interactions_are_read_only() {
+fn lodestone_target_survives_storage_and_creative_charging_preserves_glowstone() {
     let (mut w, mut life, mut a) = arena(Generator::TallNether, Lodestone);
-    a.item_set = ItemSet::Chest;
     a.pack.items.belt[0] = Some(Stack::one(345));
-    life.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
-    assert_eq!(a.pack.items.belt[0], Some(Stack::one(345)));
-    a.item_set = ItemSet::Current;
     life.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
     let bound = a.pack.items.belt[0].take().unwrap();
     assert_eq!(bound.lodestone_target(&w), Some(SITE));
@@ -459,14 +455,8 @@ fn portable_state_survives_storage_but_legacy_interactions_are_read_only() {
     a.pack.items.belt[0] = life.environment.chests.get_mut(&chest).unwrap()[0].take();
     life.tick_actor(&mut w, &mut a, LOOK.feet, false);
     assert_eq!(a.pack.items.belt[0], Some(bound));
-    a.item_set = ItemSet::Chest;
     a.pack.items.belt[0] = Some(Stack::one(89));
     w.set(0, 100, 0, RespawnAnchor1);
-    life.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
-    assert_eq!(at(&mut w, SITE), RespawnAnchor1);
-    assert_eq!(a.anchor, None);
-    assert_eq!(a.pack.items.belt[0], Some(Stack::one(89)));
-    a.item_set = ItemSet::Current;
     a.mode = Mode::Creative;
     life.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
     assert_eq!(at(&mut w, SITE), RespawnAnchor2);

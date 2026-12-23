@@ -21,13 +21,6 @@ impl super::Palette {
     }
 }
 
-fn available(actor: &Explorer, input: Stack) -> impl Iterator<Item = Stack> {
-    let items = actor.item_set;
-    choices(input).filter(move |&output| {
-        items.allows(Stack::one(149)) && items.allows(input) && items.allows(output)
-    })
-}
-
 impl Selection {
     // Retain a selection as the same pile is cut down or topped up.
     // Changing the material must clear it, even if both can make the slab.
@@ -37,7 +30,7 @@ impl Selection {
         (actor.station == Station::Stonecutter(cell)
             && source.id == live.id
             && source.meta == live.meta
-            && available(actor, live).any(|choice| choice == output))
+            && choices(live).any(|choice| choice == output))
         .then_some(output)
     }
 
@@ -68,7 +61,7 @@ impl Selection {
         let side = side(ui.ctx());
         // Three rows at inventory-slot size, including deep rock's 17 choices.
         // The widest layout shares the nine-slot panel's 24 px spacing budget.
-        let count = input.map_or(0, |s| available(actor, s).count());
+        let count = input.map_or(0, |s| choices(s).count());
         let columns = count.div_ceil(3).max(4);
         let gap = if columns > 5 { 2. } else { 3. };
         let board = egui::vec2((side + gap) * columns as f32 - gap, side * 3. + gap * 2.);
@@ -91,7 +84,7 @@ impl Selection {
                 ui.add_space(side * 0.4);
                 let (board, _) = ui.allocate_exact_size(board, egui::Sense::hover());
                 if let Some(source) = input {
-                    for (i, output) in available(actor, source).enumerate() {
+                    for (i, output) in choices(source).enumerate() {
                         let offset =
                             egui::vec2((i % columns) as f32, (i / columns) as f32) * (side + gap);
                         let rect = Rect::from_min_size(board.min + offset, egui::Vec2::splat(side));

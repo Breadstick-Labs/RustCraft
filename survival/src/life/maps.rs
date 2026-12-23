@@ -128,8 +128,7 @@ impl Life {
             pattern,
             target,
         } = request;
-        if actor.item_set != crate::ItemSet::Current
-            || actor.pack.grid.slots[..2] != input.map(Some)
+        if actor.pack.grid.slots[..2] != input.map(Some)
             || input
                 .iter()
                 .enumerate()

@@ -1309,7 +1309,7 @@ impl Life {
     /// A peer may remove the vehicle after this passenger's own tick.
     pub fn validate_ride(&self, a: &mut Explorer) {
         if let Some(Ride::Horse(id)) = a.mount
-            && (!a.item_set.supports_horses() || self.mounted_at(id, a.owner).is_none())
+            && self.mounted_at(id, a.owner).is_none()
         {
             a.mount = None;
             a.last_height = None;
@@ -1392,18 +1392,15 @@ impl Life {
                 }
             }
             VehicleKind::HopperCart { .. } => {
-                if a.item_set.supports_hoppers() {
-                    a.station = Station::HopperCart(v.id);
-                    a.window = Some([v.id, 0]);
-                }
+                a.station = Station::HopperCart(v.id);
+                a.window = Some([v.id, 0]);
             }
             VehicleKind::ChestCart => {
                 if let Some(s) = *hand {
                     if let Some(def) = crate::item(s.id)
                         && s.valid()
-                        && a.item_set.allows(s)
                         && self.exact_home(s)
-                        && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
+                        && self.fleet.store(v.id, s.id, s.meta, def.limit)
                     {
                         a.cart_lid = Some((v.id, self.time));
                         if !free || !s.creative_copyable() {
@@ -1412,12 +1409,12 @@ impl Life {
                     }
                 } else if let Some((id, meta, count)) =
                     self.fleet.unload_if(v.id, |(id, meta, count)| {
-                        a.item_set.allows(Stack { id, meta, count })
+                        Stack { id, meta, count }.valid_for_transfer()
                     })
                 {
                     a.cart_lid = Some((v.id, self.time));
                     let cargo = Stack { id, meta, count };
-                    let left = a.pack.items.insert_for(a.item_set, cargo);
+                    let left = a.pack.items.insert(cargo);
                     a.journal.withdrawn(Some(cargo), left);
                     if let Some(s) = left {
                         self.drop_stack(aim.feet, s);
@@ -1504,17 +1501,7 @@ impl Life {
             let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
                 return false;
             };
-            // Breaking spills the whole cart, unlike withdrawing one supported top stack.
-            if a.item_set != crate::ItemSet::Current
-                && v.kind.has_storage()
-                && !self.cart_accessible(v.id, a.item_set)
-            {
-                return true;
-            }
             if v.kind.hopper() {
-                if !a.item_set.supports_hoppers() {
-                    return true;
-                }
                 let damage = combat::base_hit(
                     hand.map_or(0, |s| s.id),
                     hand.map_or(Default::default(), Stack::spells),
@@ -1535,7 +1522,7 @@ impl Life {
         if let Some(s) = *hand
             && s.id == ICE_BALL
         {
-            if a.item_set.allows(s) && s.valid() {
+            if s.valid() {
                 let motion = player
                     .filter(|p| p.feet == aim.feet)
                     .map_or([0.; 3], Player::throw_motion);
@@ -1604,12 +1591,7 @@ impl Life {
             return false;
         }
         self.refresh_sun();
-        self.machines.interact_from(
-            w,
-            h,
-            self.time,
-            a.item_set.supports_joinery().then_some(aim.feet),
-        )
+        self.machines.interact_from(w, h, self.time, Some(aim.feet))
     }
 }
 

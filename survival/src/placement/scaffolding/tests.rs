@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CraftGrid, ItemSet, Stack, creative,
+    CraftGrid, Stack, creative,
     life::{Aim, Body, Command, Explorer, Life},
     mining::harvest_state,
     placement,
@@ -68,7 +68,7 @@ fn portable_stack_recipe_and_all_poses() {
     assert_eq!(entries[0].1, Stack { count: 64, ..stack });
     assert_eq!(placement::block(stack), Some(Scaffolding));
     assert_eq!(Scaffolding.scaffolding(), Some((7, false, false)));
-    assert!(ItemSet::Current.allows(stack) && !ItemSet::Chest.allows(stack));
+    assert!(stack.valid());
     assert!(!Stack { meta: 1, ..stack }.valid());
     assert_eq!(stack.fuel_ticks(), 50);
     let mut grid = CraftGrid::default();

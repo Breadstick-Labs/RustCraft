@@ -3,24 +3,20 @@ use egui::{Event, Modifiers, PointerButton, Pos2};
 use rustcraft_survival::stonecutting::Target;
 
 #[test]
-fn a_cut_selected_on_a_newer_host_cannot_be_sent_to_an_older_host() {
+fn every_cobblestone_cut_can_be_quick_moved() {
     let mut a = Explorer::default();
     a.station = Station::Stonecutter([0; 3]);
     let input = Stack::one(4);
     a.pack.grid.slots[0] = Some(input);
+    assert!(choices(input).any(|s| s.id == 150));
     for output in choices(input) {
         let selection = Selection {
             selected: Some(([0; 3], input, output)),
         };
         let click = Command::QuickMove(Slot::CraftResult);
-        a.item_set = rustcraft_survival::ItemSet::Current;
-        assert!(selection.command(&a, click).is_some());
-        a.item_set = rustcraft_survival::ItemSet::Cutters;
-        assert_eq!(selection.command(&a, click).is_some(), output.id != 150);
-        assert_eq!(available(&a, input).any(|s| s == output), output.id != 150);
-        a.item_set = rustcraft_survival::ItemSet::Horses;
-        assert!(available(&a, input).next().is_none());
-        assert!(selection.command(&a, click).is_none());
+        assert!(
+            matches!(selection.command(&a, click), Some(Command::Cut(cut)) if cut.result == output && cut.target == Target::Inventory)
+        );
     }
 }
 
