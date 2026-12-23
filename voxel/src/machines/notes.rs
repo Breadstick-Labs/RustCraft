@@ -81,7 +81,8 @@ impl Instrument {
             | 212
             | 213
             | 4246
-            | 4247 => Self::Bass,
+            | 4247
+            | 4257..=4272 => Self::Bass,
             144 => Self::Bit,
             35 | 147 | 148 => Self::Guitar,
             12 | 13 | 88 | 252 => Self::Snare,

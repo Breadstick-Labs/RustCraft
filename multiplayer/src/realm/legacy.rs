@@ -48,6 +48,29 @@ fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
 /// Use solid stone for an unsupported upper half to avoid advertising a gap.
 fn proxy(block: Block, items: ItemSet) -> Option<Block> {
     if items != ItemSet::Current {
+        // Keep the mounting face and non-colliding profile on readers
+        // with oriented signs. Earlier palettes only know the two oak bases.
+        if let Some(banner) = block.banner() {
+            use rustcraft_voxel::signs::{Board, Mount};
+            if !items.supports_inscriptions() {
+                return Some(if banner.wall {
+                    Block::WallSign
+                } else {
+                    Block::StandingSign
+                });
+            }
+            return Board {
+                kind: 0,
+                mount: if banner.wall {
+                    Mount::Wall
+                } else {
+                    Mount::Post
+                },
+                rotation: banner.rotation,
+                wet: false,
+            }
+            .block();
+        }
         match block.launch_id() {
             92 if block.cake_candle().is_some() => return Some(Block::Cake),
             4200..=4216 if block.is_waterlogged() => return Some(Block::chain(1, true)),
@@ -1080,7 +1103,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in 1292..=1321 {
+    for i in (1292..=1321).chain(1430..=1505) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -1124,6 +1147,20 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
     {
         assert!(proxy(b, ItemSet::Current).is_none());
         assert!(proxy(b, ItemSet::Chest).is_some());
+        if let Some(banner) = b.banner() {
+            let old = proxy(b, ItemSet::Original).unwrap();
+            assert_eq!(
+                old,
+                if banner.wall {
+                    Block::WallSign
+                } else {
+                    Block::StandingSign
+                }
+            );
+            let sign = proxy(b, ItemSet::Chest).unwrap().sign().unwrap();
+            assert_eq!(sign.mount.side(), banner.wall);
+            assert_eq!(sign.rotation, banner.rotation);
+        }
         world.set(0, 116, 0, b);
         for cmd in [
             Command::Use,

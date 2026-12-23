@@ -48,7 +48,8 @@ fn links(neighbors: [Block; 4], mut around: impl FnMut([i32; 3]) -> [Block; 4]) 
 impl Cover {
     fn from_bottom(b: Block, shape: Shape) -> Self {
         // Noncolliding plates need the same post as their support check.
-        let force = matches!(b.circuit_id(), 63 | 70 | 72 | 75 | 76 | 248)
+        let force = b.is_banner()
+            || matches!(b.circuit_id(), 63 | 70 | 72 | 75 | 76 | 248)
             || matches!(b, Block::Torch | Block::CopperTorch | Block::SoulTorch);
         // Merge bottom rectangles first. A turned stair or other multipart
         // base can cover a strip with more than one component.

@@ -55,6 +55,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 22
             + 24
             + 12
+            + 320
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -187,6 +188,11 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                 }
                 if b.launch_id() == 4109 {
                     assert_eq!(shown.is_lit_redstone_ore(), b.is_lit_redstone_ore());
+                }
+                if let Some(banner) = b.banner() {
+                    let sign = shown.sign().unwrap();
+                    assert_eq!(sign.mount.side(), banner.wall);
+                    assert_eq!(sign.rotation, banner.rotation);
                 }
                 if b.is_meadow() {
                     if let Some(n) = b.flower_count() {

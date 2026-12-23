@@ -95,7 +95,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4226
             | 4246
             | 4247
-            | 4248 => ("stop", b, Air, b),
+            | 4248
+            | 4257..=4272 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
             _ if b.is_waterlogged() => {
                 let dry = b.with_waterlogged(false);
@@ -378,6 +379,42 @@ fn removing_an_extended_piston_frees_the_cell_for_a_waiting_piston() {
                 json!({"material":owner.launch_id(),"receiver":waiting.launch_id(),
                                       "signal_after_removal":retry}),
             );
+        }
+    }
+}
+
+#[test]
+fn moving_a_banner_anchor_drops_the_original_pose_exactly_once() {
+    let mut world = World::new(12);
+    for &block in Block::ALL.iter().filter(|b| b.is_banner()) {
+        let mut circuits = Machines::default();
+        let [dx, dy, dz] = block.support().unwrap();
+        // Move perpendicular to the mount, so the piston never touches the fabric.
+        let direction = if dx == 0 { EAST } else { [0, 0, 1] };
+        let cell = |i| [15 + direction[0] * i, 116, 15 + direction[2] * i];
+        let at = [15 - dx, 116 - dy, 15 - dz];
+        place(
+            &mut world,
+            &mut circuits,
+            cell(-1),
+            Block::StickyPiston,
+            direction,
+        );
+        place(&mut world, &mut circuits, cell(-2), Block::Lever, direction);
+        world.set(15, 116, 15, Block::Stone);
+        world.set(at[0], at[1], at[2], block);
+        assert!(circuits.interact(&mut world, cell(-2), 0));
+        circuits.tick(&mut world, 0);
+        assert_eq!(read(&mut world, cell(1)), Block::Stone);
+        assert_eq!(read(&mut world, at), Block::Air);
+        assert_eq!(circuits.take_effects(), [Effect::Unmounted { at, block }]);
+        assert!(circuits.interact(&mut world, cell(-2), 1));
+        circuits.tick(&mut world, 1);
+        assert_eq!(read(&mut world, cell(0)), Block::Stone);
+        assert!(circuits.take_effects().is_empty());
+        for i in [-2, -1] {
+            let [x, y, z] = cell(i);
+            world.set(x, y, z, Block::Air);
         }
     }
 }

@@ -1020,3 +1020,19 @@ ORCHARD001,shapeless,,,351:3:1,Brown Dye,658:0:1,Cocoa Beans
 ORCHARD002,shaped,3,1,357:0:8,Cookie,296:0:1 | 658:0:1 | 296:0:1,Wheat | Cocoa Beans | Wheat
 ORCHARD003,furnace,,,660:0:1,Baked Potato,659:0:1,Potato
 GOURD001,shaped,1,2,91:0:1,Jack 'o' Lantern,4256:0:1 / 50:0:1,Carved Pumpkin / Torch
+BANNER001,shaped,3,3,4257:0:1,White Banner,35:0:1 | 35:0:1 | 35:0:1 / 35:0:1 | 35:0:1 | 35:0:1 / - | 280:0:1 | -,White Wool | White Wool | White Wool / White Wool | White Wool | White Wool / - | Stick | -
+BANNER002,shaped,3,3,4258:0:1,Orange Banner,35:1:1 | 35:1:1 | 35:1:1 / 35:1:1 | 35:1:1 | 35:1:1 / - | 280:0:1 | -,Orange Wool | Orange Wool | Orange Wool / Orange Wool | Orange Wool | Orange Wool / - | Stick | -
+BANNER003,shaped,3,3,4259:0:1,Magenta Banner,35:2:1 | 35:2:1 | 35:2:1 / 35:2:1 | 35:2:1 | 35:2:1 / - | 280:0:1 | -,Magenta Wool | Magenta Wool | Magenta Wool / Magenta Wool | Magenta Wool | Magenta Wool / - | Stick | -
+BANNER004,shaped,3,3,4260:0:1,Light Blue Banner,35:3:1 | 35:3:1 | 35:3:1 / 35:3:1 | 35:3:1 | 35:3:1 / - | 280:0:1 | -,Light Blue Wool | Light Blue Wool | Light Blue Wool / Light Blue Wool | Light Blue Wool | Light Blue Wool / - | Stick | -
+BANNER005,shaped,3,3,4261:0:1,Yellow Banner,35:4:1 | 35:4:1 | 35:4:1 / 35:4:1 | 35:4:1 | 35:4:1 / - | 280:0:1 | -,Yellow Wool | Yellow Wool | Yellow Wool / Yellow Wool | Yellow Wool | Yellow Wool / - | Stick | -
+BANNER006,shaped,3,3,4262:0:1,Lime Banner,35:5:1 | 35:5:1 | 35:5:1 / 35:5:1 | 35:5:1 | 35:5:1 / - | 280:0:1 | -,Lime Wool | Lime Wool | Lime Wool / Lime Wool | Lime Wool | Lime Wool / - | Stick | -
+BANNER007,shaped,3,3,4263:0:1,Pink Banner,35:6:1 | 35:6:1 | 35:6:1 / 35:6:1 | 35:6:1 | 35:6:1 / - | 280:0:1 | -,Pink Wool | Pink Wool | Pink Wool / Pink Wool | Pink Wool | Pink Wool / - | Stick | -
+BANNER008,shaped,3,3,4264:0:1,Gray Banner,35:7:1 | 35:7:1 | 35:7:1 / 35:7:1 | 35:7:1 | 35:7:1 / - | 280:0:1 | -,Gray Wool | Gray Wool | Gray Wool / Gray Wool | Gray Wool | Gray Wool / - | Stick | -
+BANNER009,shaped,3,3,4265:0:1,Light Gray Banner,35:8:1 | 35:8:1 | 35:8:1 / 35:8:1 | 35:8:1 | 35:8:1 / - | 280:0:1 | -,Light Gray Wool | Light Gray Wool | Light Gray Wool / Light Gray Wool | Light Gray Wool | Light Gray Wool / - | Stick | -
+BANNER010,shaped,3,3,4266:0:1,Cyan Banner,35:9:1 | 35:9:1 | 35:9:1 / 35:9:1 | 35:9:1 | 35:9:1 / - | 280:0:1 | -,Cyan Wool | Cyan Wool | Cyan Wool / Cyan Wool | Cyan Wool | Cyan Wool / - | Stick | -
+BANNER011,shaped,3,3,4267:0:1,Purple Banner,35:10:1 | 35:10:1 | 35:10:1 / 35:10:1 | 35:10:1 | 35:10:1 / - | 280:0:1 | -,Purple Wool | Purple Wool | Purple Wool / Purple Wool | Purple Wool | Purple Wool / - | Stick | -
+BANNER012,shaped,3,3,4268:0:1,Blue Banner,35:11:1 | 35:11:1 | 35:11:1 / 35:11:1 | 35:11:1 | 35:11:1 / - | 280:0:1 | -,Blue Wool | Blue Wool | Blue Wool / Blue Wool | Blue Wool | Blue Wool / - | Stick | -
+BANNER013,shaped,3,3,4269:0:1,Brown Banner,35:12:1 | 35:12:1 | 35:12:1 / 35:12:1 | 35:12:1 | 35:12:1 / - | 280:0:1 | -,Brown Wool | Brown Wool | Brown Wool / Brown Wool | Brown Wool | Brown Wool / - | Stick | -
+BANNER014,shaped,3,3,4270:0:1,Green Banner,35:13:1 | 35:13:1 | 35:13:1 / 35:13:1 | 35:13:1 | 35:13:1 / - | 280:0:1 | -,Green Wool | Green Wool | Green Wool / Green Wool | Green Wool | Green Wool / - | Stick | -
+BANNER015,shaped,3,3,4271:0:1,Red Banner,35:14:1 | 35:14:1 | 35:14:1 / 35:14:1 | 35:14:1 | 35:14:1 / - | 280:0:1 | -,Red Wool | Red Wool | Red Wool / Red Wool | Red Wool | Red Wool / - | Stick | -
+BANNER016,shaped,3,3,4272:0:1,Black Banner,35:15:1 | 35:15:1 | 35:15:1 / 35:15:1 | 35:15:1 | 35:15:1 / - | 280:0:1 | -,Black Wool | Black Wool | Black Wool / Black Wool | Black Wool | Black Wool / - | Stick | -

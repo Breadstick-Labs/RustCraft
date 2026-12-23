@@ -318,6 +318,13 @@ impl Block {
             let turn = SIDES.iter().position(|&d| d == offset)?;
             return Some(Self::cocoa(turn as u8, age));
         }
+        if let Some(mut banner) = self.banner() {
+            banner.wall = offset != [0, -1, 0];
+            if banner.wall {
+                banner.rotation = SIDES.iter().position(|&d| d == offset)? as u8 * 4;
+            }
+            return banner.block();
+        }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
         }
@@ -398,6 +405,14 @@ impl Block {
     pub fn support(self) -> Option<[i32; 3]> {
         if self.cocoa_age().is_some() {
             return Some(SIDES[self.plant_turn()? as usize]);
+        }
+        if let Some(banner) = self.banner() {
+            // A south-facing banner is anchored to its north neighbor.
+            return Some(if banner.wall {
+                SIDES[usize::from(banner.rotation / 4)]
+            } else {
+                [0, -1, 0]
+            });
         }
         if let Some(coral) = self.coral() {
             return coral.support();

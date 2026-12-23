@@ -477,6 +477,18 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         return shape;
     }
+    if let Some(banner) = block.banner() {
+        // The fabric may overlap the next cell, but only the anchored
+        // cell is selectable. A wall panel hangs from its upper cell.
+        match (banner.wall, banner.rotation) {
+            (false, _) => shape.add([4, 0, 4], [12, 16, 12]),
+            (true, 0) => shape.add([0, 0, 0], [16, 13, 2]),
+            (true, 4) => shape.add([14, 0, 0], [16, 13, 16]),
+            (true, 8) => shape.add([0, 0, 14], [16, 13, 16]),
+            (true, _) => shape.add([0, 0, 0], [2, 13, 16]),
+        }
+        return shape;
+    }
     if let Some(sign) = block.sign() {
         return signs::board(sign, collision);
     }

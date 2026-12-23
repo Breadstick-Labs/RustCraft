@@ -332,6 +332,7 @@ pub(crate) fn digging_with(
         53 | 84 | 107 => (200, Tool::Axe, 0, block),
         57 | 144 => (500, Tool::Pick, 3, block),
         63 | 68 => (100, Tool::Axe, 0, 323),
+        4257..=4272 => (100, Tool::Axe, 0, block),
         212 | 213 => (100, Tool::Axe, 0, 600),
         214 => (500, Tool::Pick, 1, 214),
         215 | 217 if material.variant() >= 5 => (0, Tool::Pick, 1, 0),

@@ -3,18 +3,8 @@
 use super::*;
 use rustcraft_voxel::{
     shape,
-    signs::{Board, Mount, ordinary_support, side},
+    signs::{Board, Mount, ordinary_support, side, turn},
 };
-
-fn turn(direction: Point, step: u8) -> u8 {
-    let [x, _, z] = direction;
-    if x == 0. && z == 0. {
-        return 0;
-    }
-    let angle = x.atan2(-z) * (8. / std::f32::consts::PI);
-    let steps = (angle / f32::from(step)).round() as i8;
-    (steps * step as i8).rem_euclid(16) as u8
-}
 
 // A narrow underside must cover the center of the lower face. An upper
 // slab, open hatch or horizontal chain leaves a gap above the hanging loop.

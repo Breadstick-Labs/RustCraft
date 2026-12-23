@@ -32,6 +32,18 @@ pub struct Board {
     pub wet: bool,
 }
 
+/// Sixteenths from south facing the player. Some hanging signs snap to quarter turns.
+pub fn turn(direction: [f32; 3], step: u8) -> u8 {
+    assert!(matches!(step, 1 | 4));
+    let [x, _, z] = direction;
+    if x == 0. && z == 0. {
+        return 0;
+    }
+    let angle = x.atan2(-z) * (8. / std::f32::consts::PI);
+    let steps = (angle / f32::from(step)).round() as i8;
+    (steps * step as i8).rem_euclid(16) as u8
+}
+
 pub fn side(delta: [i32; 3]) -> Option<u8> {
     match delta {
         [0, 0, 1] => Some(0),
@@ -96,15 +108,19 @@ impl Board {
     /// The front is fixed at placement. Viewing the back never changes it.
     pub fn normal(self) -> [f32; 3] {
         let turn = (self.rotation + 4 * u8::from(self.mount == Mount::Bracket)) % 16;
-        match turn {
-            0 => [0., 0., 1.],
-            4 => [-1., 0., 0.],
-            8 => [0., 0., -1.],
-            12 => [1., 0., 0.],
-            _ => {
-                let (sin, cos) = (f32::from(turn) * std::f32::consts::TAU / 16.).sin_cos();
-                [-sin, 0., cos]
-            }
+        normal(turn)
+    }
+}
+
+pub(super) fn normal(turn: u8) -> [f32; 3] {
+    match turn {
+        0 => [0., 0., 1.],
+        4 => [-1., 0., 0.],
+        8 => [0., 0., -1.],
+        12 => [1., 0., 0.],
+        _ => {
+            let (sin, cos) = (f32::from(turn) * std::f32::consts::TAU / 16.).sin_cos();
+            [-sin, 0., cos]
         }
     }
 }

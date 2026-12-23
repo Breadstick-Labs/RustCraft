@@ -355,3 +355,19 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 660,Baked Potato,,baked_potato,64,0,0
 661,Poisonous Potato,,poisonous_potato,64,0,0
 4256,Carved Pumpkin,carved_pumpkin,carved_pumpkin,64,0,0
+4257,White Banner,white_banner,white_banner,16,0,300
+4258,Orange Banner,orange_banner,orange_banner,16,0,300
+4259,Magenta Banner,magenta_banner,magenta_banner,16,0,300
+4260,Light Blue Banner,light_blue_banner,light_blue_banner,16,0,300
+4261,Yellow Banner,yellow_banner,yellow_banner,16,0,300
+4262,Lime Banner,lime_banner,lime_banner,16,0,300
+4263,Pink Banner,pink_banner,pink_banner,16,0,300
+4264,Gray Banner,gray_banner,gray_banner,16,0,300
+4265,Light Gray Banner,light_gray_banner,light_gray_banner,16,0,300
+4266,Cyan Banner,cyan_banner,cyan_banner,16,0,300
+4267,Purple Banner,purple_banner,purple_banner,16,0,300
+4268,Blue Banner,blue_banner,blue_banner,16,0,300
+4269,Brown Banner,brown_banner,brown_banner,16,0,300
+4270,Green Banner,green_banner,green_banner,16,0,300
+4271,Red Banner,red_banner,red_banner,16,0,300
+4272,Black Banner,black_banner,black_banner,16,0,300

@@ -1857,7 +1857,7 @@ with_boards! {{
         WetWaxedExposedCopperGrate,
         WetWaxedWeatheredCopperGrate,
         WetWaxedOxidizedCopperGrate];
-}
+} {
     BeeNest = 236 => [BeeNest1, BeeNest2, BeeNest3, BeeNest4, BeeNest5];
     BeeNestEast = BeeNest => [BeeNestEast1, BeeNestEast2, BeeNestEast3, BeeNestEast4, BeeNestEast5],
     BeeNestSouth = BeeNest => [BeeNestSouth1, BeeNestSouth2, BeeNestSouth3, BeeNestSouth4, BeeNestSouth5],
@@ -2507,10 +2507,13 @@ with_boards! {{
     CarvedPumpkinEast = CarvedPumpkin => [CarvedPumpkinSouth, CarvedPumpkinWest],
     AttachedMelonStemEast = AttachedMelonStem => [AttachedMelonStemSouth, AttachedMelonStemWest],
     AttachedPumpkinStemEast = AttachedPumpkinStem => [AttachedPumpkinStemSouth, AttachedPumpkinStemWest];
+} // Generated banners. Append later groups below.
 }
 
 mod activator;
 mod amethyst;
+mod banner;
+pub use banner::Banner;
 mod apiary;
 mod bamboo;
 mod campfire;
@@ -2687,6 +2690,11 @@ impl Block {
     }
 
     pub fn facing(self, [x, y, z]: [f32; 3]) -> Self {
+        if let Some(mut banner) = self.banner() {
+            banner.wall = false;
+            banner.rotation = signs::turn([x, y, z], 1);
+            return banner.block().unwrap();
+        }
         if let Some(device) = self.aimed_device([x, y, z]) {
             return device;
         }
@@ -3189,6 +3197,7 @@ impl Block {
         !self.is_fluid()
             && !self.is_meadow()
             && !matches!(self.launch_id(), 4253 | 4255)
+            && !self.is_banner()
             && !matches!(
                 self.launch_id(),
                 6 | 50 | 59 | 63 | 65 | 68 | 72 | 158 | 178 | 179 | 180 | 206

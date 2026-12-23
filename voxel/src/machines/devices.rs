@@ -182,6 +182,7 @@ impl Machines {
             && !b.is_chest()
             && !b.is_campfire()
             && !b.is_barrel()
+            && !b.is_banner()
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61

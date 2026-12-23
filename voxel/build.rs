@@ -127,11 +127,49 @@ fn append_hinges(out: &mut String) {
     }
 }
 
+// Each banner has one item and twenty consecutive terrain states. The
+// canonical state faces south, then fifteen turns, then four wall mounts.
+fn append_banners(out: &mut String) {
+    const COLORS: [&str; 16] = [
+        "White",
+        "Orange",
+        "Magenta",
+        "LightBlue",
+        "Yellow",
+        "Lime",
+        "Pink",
+        "Gray",
+        "LightGray",
+        "Cyan",
+        "Purple",
+        "Blue",
+        "Brown",
+        "Green",
+        "Red",
+        "Black",
+    ];
+    for (color, name) in COLORS.iter().enumerate() {
+        let poses = TURNS[1..]
+            .iter()
+            .map(|turn| format!("{name}Banner{turn}"))
+            .chain(WALL.map(|turn| format!("{name}WallBanner{turn}")))
+            .collect::<Vec<_>>();
+        writeln!(out, "{name}Banner = {} => [];", 4257 + color).unwrap();
+        writeln!(
+            out,
+            "{} = {name}Banner => [{}];",
+            poses[0],
+            poses[1..].join(",")
+        )
+        .unwrap();
+    }
+}
+
 fn write_boards() {
     println!("cargo:rerun-if-changed=build.rs");
     let mut out = String::from(
         "macro_rules! with_boards {
-            ({ $($prior:tt)* } { $($after_boards:tt)* } $($later:tt)*) => { materials! { $($prior)*
+            ({ $($prior:tt)* } { $($after_boards:tt)* } { $($after_hinges:tt)* } $($later:tt)*) => { materials! { $($prior)*
               IronChain = 214 => [];
               WetIronChain = IronChain => [IronChainX, WetIronChainX, IronChainZ, WetIronChainZ];",
     );
@@ -156,6 +194,8 @@ fn write_boards() {
     append(&mut out, "WallSign", None, &["WallSign"], &WALL);
     out.push_str("; $($after_boards)*");
     append_hinges(&mut out);
+    out.push_str(" $($after_hinges)*");
+    append_banners(&mut out);
     out.push_str(" $($later)* } }; }");
     fs::write(
         std::path::Path::new(&env::var_os("OUT_DIR").unwrap()).join("boards.rs"),
