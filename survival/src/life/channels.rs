@@ -17,6 +17,32 @@ fn origin(p: Cell) -> Point {
     p.map(|v| v as f32 + 0.5)
 }
 
+// Rotate through adjacent pages using the saved clock. Only an overflowing
+// neighborhood needs a second pass, and only one page gets a structure scan.
+fn stations(w: &World, feet: Point, beacons: bool, pulse: u64) -> Vec<(Cell, Block)> {
+    let [x, y, z] = cell(feet);
+    let candidates = || {
+        w.channel_candidates(feet).filter(move |&(p, b)| {
+            if b == Block::WetConduit {
+                dist(feet, origin(p)) <= 96. * 96.
+            } else {
+                beacons && x.abs_diff(p[0]) <= 50 && z.abs_diff(p[2]) <= 50 && y >= p[1] - 50
+            }
+        })
+    };
+    let mut iter = candidates();
+    let mut sites: Vec<_> = iter.by_ref().take(BUDGET).collect();
+    if sites.len() == BUDGET {
+        let pages = 1 + iter.count().div_ceil(BUDGET);
+        let page = (pulse % pages as u64) as usize;
+        if page > 0 {
+            sites.clear();
+            sites.extend(candidates().skip(page * BUDGET).take(BUDGET));
+        }
+    }
+    sites
+}
+
 fn grant(a: &mut Explorer, effect: Effect, ticks: u16, amplifier: u8) {
     // Player effects age later in this tick.
     a.apply(Dose {
@@ -37,16 +63,21 @@ impl Life {
         }
         let [x, y, z] = cell(feet);
         let mut conduit = false;
-        for (p, b) in w.channels_near(feet).take(BUDGET) {
+        // Use the actual beacon cadence on mixed pulses. Stepping by four
+        // here could miss entire pages in a neighborhood with an even count.
+        let beacons = self.time.is_multiple_of(80);
+        let pulse = if beacons {
+            self.time / 80
+        } else {
+            self.time / 20 - self.time / 80
+        };
+        for (p, b) in stations(w, feet, beacons, pulse) {
             if b == Block::WetConduit {
-                let d = dist(feet, origin(p));
-                if !conduit && d <= 96. * 96. {
+                if !conduit {
                     let count = channel::conduit(w, p);
-                    conduit = count >= 16 && d <= f32::from(count / 7 * 16).powi(2);
+                    conduit =
+                        count >= 16 && dist(feet, origin(p)) <= f32::from(count / 7 * 16).powi(2);
                 }
-                continue;
-            }
-            if !self.time.is_multiple_of(80) || matches!(b, Block::Conduit | Block::Beacon) {
                 continue;
             }
             let info = channel::beacon(w, p);
@@ -93,11 +124,9 @@ impl Life {
         let sites: BTreeSet<_> = players
             .iter()
             .flat_map(|&feet| {
-                w.channels_near(feet)
-                    .take(BUDGET)
-                    .filter_map(move |(p, b)| {
-                        (b == Block::WetConduit && dist(feet, origin(p)) <= 96. * 96.).then_some(p)
-                    })
+                stations(w, feet, false, self.time / 40)
+                    .into_iter()
+                    .map(|(p, _)| p)
             })
             .collect();
         for p in sites {

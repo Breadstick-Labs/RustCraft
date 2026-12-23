@@ -614,3 +614,88 @@ fn conduit_rain_shelter_submerged_air_and_expiration() {
     }
     assert_eq!(a.gear.active(Effect::WaterBreathing), None);
 }
+
+#[test]
+fn unloaded_edits_and_idle_stations_do_not_spend_a_pulse() {
+    use rustcraft_voxel::ChunkPos;
+    let mut w = World::new(48);
+    let mut l = Life::default();
+    let remote = ChunkPos { x: -1, z: 0 };
+    let start = (112 - w.min_y()) as u32 * 256;
+    let edits = (0..BUDGET as u32)
+        .map(|i| (start + i, WetConduit))
+        .collect::<Vec<_>>();
+    assert!(w.apply_edits(remote, &edits));
+    for i in 0..BUDGET as i32 {
+        w.set(i % 16, 90, i / 16, Beacon);
+        w.set(i % 16, 91, i / 16, Conduit);
+        w.set(i % 16, 250, i / 16, WetConduit);
+    }
+    layer(&mut w, 1);
+    w.set(8, 112, 8, BeaconHaste);
+    reload(&mut w, &mut l);
+    assert_eq!(w.channels_near(FEET).count(), BUDGET * 4 + 1);
+    assert_eq!(stations(&w, FEET, true, 0), [(SITE, BeaconHaste)]);
+    let mut a = Explorer::default();
+    l.time = 160;
+    l.channel_effects(&mut w, &mut a, FEET);
+    assert_eq!(a.gear.active(Effect::Haste), Some(0));
+
+    for [x, y, z] in frame(&mut w) {
+        w.set(x, y, z, Prismarine);
+    }
+    w.set(11, 112, 8, Water);
+    l.entity([11.5, 112.5, 8.5], Body::Creature(Creature::Zombie), 12);
+    l.attack_conduits(&mut w, &[FEET; 2]);
+    assert_eq!(l.entities[0].health, 8);
+    assert!(w.loaded(remote).is_none());
+}
+
+#[test]
+fn dense_station_pulses_reach_every_active_beacon_across_reload() {
+    let mut w = World::new(48);
+    let mut l = Life::default();
+    for x in -1..=16 {
+        for z in -1..=9 {
+            w.set(x, 111, z, IronBlock);
+        }
+    }
+    for i in 0..BUDGET as i32 {
+        w.set(i % 16, 112, i / 16, BeaconSpeed);
+    }
+    w.set(8, 112, 8, BeaconHaste);
+    let mut a = Explorer::default();
+    l.time = 160;
+    let page = stations(&w, FEET, true, l.time / 80);
+    assert_eq!(page.len(), BUDGET);
+    assert!(page.iter().all(|&(p, _)| channel::beacon(&w, p).tier == 1));
+    l.channel_effects(&mut w, &mut a, FEET);
+    assert_eq!(a.gear.active(Effect::Speed), Some(0));
+    assert_eq!(a.gear.active(Effect::Haste), None);
+    reload(&mut w, &mut l);
+    l.time += 80;
+    l.channel_effects(&mut w, &mut a, FEET);
+    assert_eq!(a.gear.active(Effect::Haste), Some(0));
+}
+
+#[test]
+fn conduit_attack_rotates_on_its_own_clock_and_skips_dry_replacements() {
+    let mut w = World::new(48);
+    let mut l = Life::default();
+    for i in 0..BUDGET as i32 {
+        w.set(i % 16, 95, i / 16, WetConduit);
+    }
+    for [x, y, z] in frame(&mut w) {
+        w.set(x, y, z, Prismarine);
+    }
+    w.set(11, 112, 8, Water);
+    l.entity([11.5, 112.5, 8.5], Body::Creature(Creature::Zombie), 12);
+    for (tick, hp) in [(80, 12), (120, 8)] {
+        l.time = tick;
+        l.attack_conduits(&mut w, &[FEET; 2]);
+        assert_eq!(l.entities[0].health, hp);
+    }
+    w.set(8, 112, 8, Conduit);
+    assert_eq!(w.channel_candidates(FEET).count(), BUDGET);
+    assert_eq!(w.channels_near(FEET).count(), BUDGET + 1);
+}

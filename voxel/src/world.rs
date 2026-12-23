@@ -23,7 +23,7 @@ pub struct World {
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
     pub(crate) wither_roses: usize,
-    pub(crate) channels: crate::spawners::Index,
+    pub(crate) channels: crate::spawners::Channels,
     pub(crate) spawners: crate::spawners::Index,
     // Original banner mounts only. Rebuilt on column install, never saved.
     site_banners: BTreeSet<[i32; 3]>,

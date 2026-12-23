@@ -12,13 +12,26 @@ impl Block {
     }
 }
 
+// Keep inert and display-only edits out of the simulation's pulse budget.
+// Both indexes are derived from the same sparse writes and save replay.
+#[derive(Default)]
+pub(crate) struct Channels {
+    all: Index,
+    candidates: Index,
+}
+
+impl Channels {
+    pub(crate) fn channel(&mut self, pos: ChunkPos, index: u32, block: Block) {
+        self.all.update(pos, index, block, block.indexed_channel());
+        let candidate =
+            block == Block::WetConduit || (block.launch_id() == 4380 && block != Block::Beacon);
+        self.candidates.update(pos, index, block, candidate);
+    }
+}
+
 impl Index {
     pub(crate) fn set(&mut self, pos: ChunkPos, index: u32, block: Block) {
         self.update(pos, index, block, block.indexed_device());
-    }
-
-    pub(crate) fn channel(&mut self, pos: ChunkPos, index: u32, block: Block) {
-        self.update(pos, index, block, block.indexed_channel());
     }
 
     fn update(&mut self, pos: ChunkPos, index: u32, block: Block, insert: bool) {
@@ -54,19 +67,29 @@ impl World {
     /// Visit just the surrounding nine columns. The caller checks precise
     /// distance to the player's feet for activation or display.
     pub fn spawners_near(&self, feet: [f32; 3]) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
-        self.devices_near(feet, &self.spawners, 1)
+        self.devices_near(feet, &self.spawners, 1, false)
     }
 
     /// Player-built beacons and conduits in the surrounding six chunks each way.
     pub fn channels_near(&self, feet: [f32; 3]) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
-        self.devices_near(feet, &self.channels, 6)
+        self.devices_near(feet, &self.channels.all, 6, false)
             .filter(|(_, block)| block.test_status().is_none())
+    }
+
+    /// Resident configured beacons and wet conduits only. Frame checks and
+    /// exact range depend on the pulse and stay with the simulation.
+    pub fn channel_candidates(
+        &self,
+        feet: [f32; 3],
+    ) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
+        self.devices_near(feet, &self.channels.candidates, 6, true)
     }
 
     /// Renderer query across the resident world, independent of the
     /// simulation radius. Exclude remote edits for unloaded chunks.
     pub fn loaded_channels(&self) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
         self.channels
+            .all
             .0
             .iter()
             .filter(|(pos, _)| self.loaded(**pos).is_some())
@@ -94,6 +117,7 @@ impl World {
         feet: [f32; 3],
         index: &'a Index,
         radius: i32,
+        resident: bool,
     ) -> impl Iterator<Item = ([i32; 3], Block)> + 'a {
         let center = ChunkPos::at(feet[0].floor() as i32, feet[2].floor() as i32);
         (center.x - radius..=center.x + radius)
@@ -104,6 +128,7 @@ impl World {
                     index
                         .0
                         .get(&pos)
+                        .filter(|_| !resident || self.loaded(pos).is_some())
                         .into_iter()
                         .flat_map(move |entries| self.device_cells(pos, entries))
                 })
