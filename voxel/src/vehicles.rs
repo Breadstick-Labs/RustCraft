@@ -201,7 +201,7 @@ struct Vehicle {
     view: VehicleView,
     dir: [f32; 2],
     speed: f32,
-    // Sample once per simulation tick. Only momentum persists across saves.
+    // Sample once per simulation tick. Fleet saves pending boat strokes by seat.
     #[serde(skip)]
     push: [f32; 2],
     #[serde(skip)]
@@ -213,7 +213,7 @@ struct Vehicle {
     rider: Option<u64>,
     last_ridden: u64,
 }
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default)]
 pub struct Fleet {
     next: u64,
     crafts: Vec<Vehicle>,

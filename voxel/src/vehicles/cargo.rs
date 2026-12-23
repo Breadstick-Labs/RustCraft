@@ -1,7 +1,7 @@
 //! A hopper cart stores its five wells in the same save record as other
 //! carts. Empty wells are explicit so a viewer keeps the same slot numbers.
 use super::{Fleet, Vehicle, VehicleKind};
-use serde::{Deserialize, Deserializer, de::Error};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::collections::HashSet;
 
 type Raw = (u16, u64, u8);
@@ -18,17 +18,66 @@ impl VehicleKind {
     }
 }
 
+// Steering precedes the next simulation tick. Save one stroke per seat,
+// never an input vector, and keep the two-field binary layout unchanged.
+#[derive(Serialize, Deserialize)]
+#[serde(rename = "Fleet")]
+struct SavedFleet<T> {
+    next: u64,
+    crafts: T,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rowing: Vec<u64>,
+}
+
+impl Serialize for Fleet {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut rowing = Vec::new();
+        if serializer.is_human_readable() {
+            for v in &self.crafts {
+                if v.view.kind.boat()
+                    && v.push != [0.; 2]
+                    && let Some(ticket) = v.rider
+                {
+                    rowing.push(ticket);
+                }
+            }
+        }
+        SavedFleet {
+            next: self.next,
+            crafts: &self.crafts,
+            rowing,
+        }
+        .serialize(serializer)
+    }
+}
+
 impl<'de> Deserialize<'de> for Fleet {
     fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
-        // Preserve the original { next, crafts } object and binary field order.
         #[derive(Deserialize)]
         struct Saved {
             next: u64,
             crafts: Vec<Vehicle>,
         }
-        let Saved { next, crafts } = Saved::deserialize(de)?;
+        let SavedFleet {
+            next,
+            mut crafts,
+            rowing,
+        } = if de.is_human_readable() {
+            SavedFleet::deserialize(de)?
+        } else {
+            let Saved { next, crafts } = Saved::deserialize(de)?;
+            SavedFleet {
+                next,
+                crafts,
+                rowing: Vec::new(),
+            }
+        };
+        let mut pending: HashSet<_> = rowing.iter().copied().collect();
+        if pending.len() != rowing.len() {
+            return Err(D::Error::custom("duplicate rowing seat"));
+        }
         let mut ids = HashSet::new();
-        for v in &crafts {
+        for v in &mut crafts {
             let kind = v.view.kind;
             if v.view.id == 0
                 || v.view.id > next
@@ -71,6 +120,15 @@ impl<'de> Deserialize<'de> for Fleet {
             {
                 return Err(D::Error::custom("invalid hopper cart contents"));
             }
+            if kind.boat() && v.rider.is_some_and(|ticket| pending.remove(&ticket)) {
+                if v.dir == [0.; 2] || v.dir[0].hypot(v.dir[1]) > 1. + 2. * f32::EPSILON {
+                    return Err(D::Error::custom("invalid rowing direction"));
+                }
+                v.push = v.dir;
+            }
+        }
+        if !pending.is_empty() {
+            return Err(D::Error::custom("invalid rowing seat"));
         }
         Ok(Self { next, crafts })
     }

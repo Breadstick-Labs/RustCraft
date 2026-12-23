@@ -170,6 +170,77 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_stroke_moves_only_its_boat_and_only_once() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        use serde_json::json;
+
+        let mut w = World::new(222);
+        let mut life = Life::default();
+        let at = [8, 115, 8];
+        let look = [1., 0., 0.];
+        w.set(8, 115, 8, Block::PackedIce);
+        w.set(8, 115, 10, Block::Rail);
+        let boat = life
+            .fleet
+            .launch(&mut w, VehicleKind::ChestBoat(621), at, look)
+            .unwrap();
+        assert!(life.fleet.store(boat, 601, 0, 1));
+        let seat = life.fleet.board(boat, 0).unwrap();
+        let cart = life
+            .fleet
+            .launch(&mut w, VehicleKind::Cart, [8, 115, 10], look)
+            .unwrap();
+        let driver = life.fleet.board(cart, 0).unwrap();
+        life.fleet.steer(driver, look, true, 0).unwrap();
+        let idle = to_value(&life).unwrap();
+        assert_eq!(idle["fleet"][0], TAG);
+        assert!(idle["fleet"][1].get("rowing").is_none());
+        life.fleet.steer(seat, look, true, 0).unwrap();
+        let saved = to_value(&life).unwrap();
+        let mut resumed = from_value::<Life>(saved.clone()).unwrap();
+        resumed = from_value(to_value(resumed).unwrap()).unwrap();
+        for t in 1..=2 {
+            for l in [&mut life, &mut resumed] {
+                l.fleet.tick(&mut w, &mut l.machines, &[[8., 116., 8.]], t);
+            }
+            let pos = |l: &Life| l.fleet.views().next().unwrap().at;
+            assert!(pos(&life)[0] > 8.5);
+            assert_eq!(pos(&resumed), pos(&life));
+            assert!(
+                to_value(&resumed).unwrap()["fleet"][1]
+                    .get("rowing")
+                    .is_none()
+            );
+        }
+        assert_eq!(saved["fleet"][1]["rowing"], json!([seat]));
+        for bad in [
+            json!([seat, seat]),
+            json!([driver]),
+            json!([boat]),
+            json!([99]),
+        ] {
+            let mut corrupt = saved.clone();
+            corrupt["fleet"][1]["rowing"] = bad;
+            assert!(from_value::<Life>(corrupt).is_err());
+        }
+        for direction in [json!([0., 0.]), json!([2., 0.])] {
+            let mut corrupt = saved.clone();
+            corrupt["fleet"][1]["crafts"][0]["dir"] = direction;
+            assert!(from_value::<Life>(corrupt).is_err());
+        }
+        let mut stopped = from_value::<Life>(saved).unwrap();
+        stopped.fleet.steer(seat, look, false, 0).unwrap();
+        assert_eq!(to_value(&stopped).unwrap(), idle);
+        stopped.fleet.steer(seat, look, true, 0).unwrap();
+        stopped.fleet.dismount(seat);
+        assert!(
+            to_value(&stopped).unwrap()["fleet"][1]
+                .get("rowing")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn dispenser_reloads_nine_slots_but_rejects_a_tenth() {
         let rejected = [(358, 65535, false), (601, 0, true)].map(|(id, meta, tagged)| {
             let mut w = World::new(222);
