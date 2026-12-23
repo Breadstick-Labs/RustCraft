@@ -292,6 +292,44 @@ pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: 
     moving_vehicle(mesh, p, yaw, kind, angle, false, None);
 }
 
+/// Resolve only the occupied anchors. Live crews board front first;
+/// Studio can also stage a rear passenger on an empty boat.
+pub(crate) fn occupied_seats(
+    view: rustcraft_voxel::vehicles::VehicleView,
+    flags: u8,
+) -> impl Iterator<Item = (usize, [f32; 3])> {
+    let occupancy = flags & 3;
+    let first = usize::from(occupancy == 3);
+    (first..usize::from(occupancy).min(view.kind.seat_count()))
+        .filter_map(move |index| view.seat(index).map(|feet| (index, feet)))
+}
+
+/// Independent left and right phases, shared by the blades, grips and
+/// audible catches. Holding one oar still must not rewind the other.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Rowing([u8; 2]);
+
+impl Rowing {
+    pub fn advance(&mut self, flags: u8, elapsed: u64) -> bool {
+        let mut catch = false;
+        for (phase, mask) in self.0.iter_mut().zip([0x10, 0x20]) {
+            if flags & mask == 0 {
+                *phase = 0;
+                continue;
+            }
+            let end = *phase + (elapsed % 16) as u8;
+            catch |= (*phase < 2 && end >= 2) || end >= 18;
+            *phase = end % 16;
+        }
+        catch
+    }
+
+    pub fn angles(self) -> [f32; 2] {
+        self.0
+            .map(|tick| f32::from(tick) * std::f32::consts::TAU / 16.)
+    }
+}
+
 /// Palm contact in seated player space, measured from the hip.
 pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
     glam::Vec3::new(
@@ -304,14 +342,14 @@ pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
 fn paddles(
     mesh: &mut Vec<Vertex>,
     view: rustcraft_voxel::vehicles::VehicleView,
-    stroke: f32,
+    stroke: [f32; 2],
     ornate: bool,
 ) {
     use glam::{Quat, Vec3};
     let mut waist = Vec3::from(view.seat(0).unwrap());
     waist.y = view.at[1] + view.kind.seat_hip(0);
     let turn = Quat::from_rotation_y(view.yaw + std::f32::consts::PI);
-    for side in [-1., 1.] {
+    for (side, stroke) in [-1., 1.].into_iter().zip(stroke) {
         let grip = oar_grip(stroke) * Vec3::new(side, 1., 1.);
         let shaft = Vec3::new(
             side * 0.74,
@@ -345,7 +383,7 @@ pub(crate) fn moving_vehicle(
     kind: Kind,
     angle: f32,
     ornate: bool,
-    stroke: Option<f32>,
+    stroke: Option<[f32; 2]>,
 ) {
     use std::sync::OnceLock;
     struct Model {
@@ -674,9 +712,17 @@ mod tests {
                 Kind::HopperCart { enabled: true },
             ])
         {
-            let mesh = |ornate, yaw, phase| {
+            let mesh = |ornate, yaw, phase: Option<f32>| {
                 let mut out = Vec::new();
-                moving_vehicle(&mut out, [0.; 3], yaw, kind, 1., ornate, phase);
+                moving_vehicle(
+                    &mut out,
+                    [0.; 3],
+                    yaw,
+                    kind,
+                    1.,
+                    ornate,
+                    phase.map(|angle| [angle; 2]),
+                );
                 out
             };
             let mut size = 0;
@@ -707,6 +753,36 @@ mod tests {
                 for (i, (a, b)) in start.iter().zip(catch).enumerate() {
                     assert_eq!(a.pos != b.pos, i < blades);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn turning_moves_only_the_active_blade_and_catches_survive_missed_packets() {
+        let mut phases = super::Rowing::default();
+        assert!(!phases.advance(0x10, 1));
+        assert!(phases.advance(0x30, 1));
+        assert!(phases.advance(0x20, 2));
+        assert_eq!(phases.angles(), [0., 3. * std::f32::consts::TAU / 16.]);
+        for ornate in [false, true] {
+            let mesh = |angles| {
+                let mut out = Vec::new();
+                moving_vehicle(
+                    &mut out,
+                    [0.; 3],
+                    1.27,
+                    Kind::Boat,
+                    0.,
+                    ornate,
+                    Some(angles),
+                );
+                out
+            };
+            let idle = mesh([0.; 2]);
+            let turning = mesh(phases.angles());
+            let blade = if ornate { 180 } else { 72 };
+            for (i, (a, b)) in idle.into_iter().zip(turning).enumerate() {
+                assert_eq!(a.pos != b.pos, (blade..2 * blade).contains(&i));
             }
         }
     }

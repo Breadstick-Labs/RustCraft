@@ -84,10 +84,10 @@ fn limbs(
     waist: Vec3,
     lean: Quat,
     legs: [Vec3; 3],
-    grip: Vec3,
+    grips: [Vec3; 2],
 ) {
     let [hip, knee, sole] = legs;
-    for side in [-1., 1.] {
+    for (side, grip) in [-1., 1.].into_iter().zip(grips) {
         let reflect = |v: Vec3| v * Vec3::new(side, 1., 1.);
         let [hip, knee, sole, hand] = [hip, knee, sole, grip].map(reflect);
         let right = side > 0.;
@@ -149,7 +149,7 @@ pub(crate) fn craft(
     layer: u32,
     view: rustcraft_voxel::vehicles::VehicleView,
     index: usize,
-    stroke: f32,
+    stroke: [f32; 2],
 ) -> [std::ops::Range<usize>; 2] {
     let Some(feet) = view.seat(index) else {
         return Default::default();
@@ -178,9 +178,9 @@ pub(crate) fn craft(
         v.pos = (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT)).to_array();
     }
     let grip = if index == 0 && view.kind.boat() {
-        crate::machine_art::oar_grip(stroke)
+        stroke.map(crate::machine_art::oar_grip)
     } else {
-        Vec3::new(0.29, 0.225, -0.235)
+        [Vec3::new(0.29, 0.225, -0.235); 2]
     };
     limbs(
         out,
@@ -189,7 +189,7 @@ pub(crate) fn craft(
         Vec3::ZERO,
         Quat::IDENTITY,
         folded(view.kind, index),
-        grip * 32.,
+        grip.map(|hand| hand * 32.),
     );
     let rotation = Quat::from_rotation_y(turn);
     for v in &mut out[start..] {
@@ -243,7 +243,7 @@ pub(crate) fn append(
     for v in &mut out[start..] {
         v.pos = (waist + lean * (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT))).to_array();
     }
-    limbs(out, peer, layer, waist, lean, [hip, knee, sole], GRIP);
+    limbs(out, peer, layer, waist, lean, [hip, knee, sole], [GRIP; 2]);
     for v in &mut out[start..] {
         v.pos = (anchor + yaw * Vec3::from(v.pos) / 32.).to_array();
     }
@@ -321,7 +321,7 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
             armor: [306, 307, 308, 309],
         };
         let mut mesh = vec![];
-        craft(&mut mesh, &peer, 0, view, seat, 1.5);
+        craft(&mut mesh, &peer, 0, view, seat, [1.5, 0.]);
         mesh.into_iter()
             .map(|v| Vec3::from(v.pos))
             .collect::<Vec<_>>()

@@ -212,7 +212,14 @@ impl Actors {
                 .seat(peer.feet)
                 .filter(|_| peer.gesture.bed.is_none());
             if let Some((ride, index)) = seat {
-                avatars::rider::craft(&mut vertices, peer, layer, ride.view, index, ride.stroke);
+                avatars::rider::craft(
+                    &mut vertices,
+                    peer,
+                    layer,
+                    ride.view,
+                    index,
+                    ride.stroke.angles(),
+                );
             } else if peer.gesture.bed.is_none() && last != peer.feet {
                 avatars::append_explorer(
                     &mut vertices,

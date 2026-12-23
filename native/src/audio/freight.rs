@@ -203,7 +203,7 @@ mod tests {
 
 #[derive(Default)]
 pub(super) struct Riding {
-    phases: HashMap<u64, (u64, u8)>,
+    phases: HashMap<u64, (u64, crate::machine_art::Rowing)>,
 }
 
 impl Riding {
@@ -225,17 +225,14 @@ impl Riding {
             if !kind.boat() || !matches!(e.fleece & 3, 1 | 2) {
                 continue;
             }
-            let (tick, phase) = self.phases.entry(e.id).or_insert((now, 0));
+            let (tick, phase) = self.phases.entry(e.id).or_insert((now, Default::default()));
             let elapsed = now.saturating_sub(*tick);
             *tick = now;
             if elapsed > 3 || e.fleece & 0x40 == 0 || e.fleece & 0x30 == 0 {
-                *phase = 0;
+                *phase = Default::default();
                 continue;
             }
-            let last = *phase;
-            let end = last + elapsed as u8;
-            *phase = end % 16;
-            if (last < 2 && end >= 2) || end >= 18 {
+            if phase.advance(e.fleece, elapsed) {
                 let at = Vec3::from(e.at);
                 let distance = listener.distance(at);
                 if distance < range {

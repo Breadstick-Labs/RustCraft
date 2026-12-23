@@ -1,9 +1,10 @@
 //! Vehicle IDs and creature IDs have separate namespaces. Build the seat
 //! lookup before either peers or entities, independent of snapshot order.
+use crate::machine_art::Rowing;
 use glam::{Quat, Vec3};
 use rustcraft_survival::life::{Body, Entity};
 use rustcraft_voxel::vehicles::VehicleView;
-use std::{collections::HashMap, f32::consts::TAU};
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Rides {
@@ -21,7 +22,7 @@ pub(super) struct Ride {
     pub slot: usize,
     pub translation: Vec3,
     turn: f32,
-    pub stroke: f32,
+    pub stroke: Rowing,
     pub occupied: bool,
     continuous: bool,
 }
@@ -34,7 +35,7 @@ impl Ride {
             slot,
             translation: Vec3::ZERO,
             turn: 0.,
-            stroke: 0.,
+            stroke: Rowing::default(),
             occupied,
             continuous: false,
         }
@@ -47,8 +48,11 @@ impl Ride {
             && self.view.at == prior.view.at
             && self.view.yaw == prior.view.yaw
         {
-            if self.occupied && (flags & 0x40 == 0 || flags & 0x30 != 0) {
+            if self.occupied {
                 self.stroke = prior.stroke;
+                if flags & 0x40 != 0 {
+                    self.stroke.advance(flags, 0);
+                }
             }
             return;
         }
@@ -69,15 +73,16 @@ impl Ride {
         self.translation = delta + prior.translation * (1. - blend);
         let from = angle + prior.turn * (1. - blend);
         self.turn = from.sin().atan2(from.cos());
-        // Live snapshots distinguish rowing from coasting. Studio
-        // keyframes instead provide only a path and its changing heading.
-        let rowing = if flags & 0x40 != 0 {
-            flags & 0x30 != 0
-        } else {
-            delta.x.hypot(delta.z) > 0.01 || angle.abs() > 0.001
-        };
-        if self.occupied && self.view.kind.boat() && rowing {
-            self.stroke = (prior.stroke + elapsed as f32 * TAU / 16.) % TAU;
+        if self.occupied && self.view.kind.boat() {
+            self.stroke = prior.stroke;
+            let blades = if flags & 0x40 != 0 {
+                flags
+            } else if delta.x.hypot(delta.z) > 0.01 || angle.abs() > 0.001 {
+                0x30
+            } else {
+                0
+            };
+            self.stroke.advance(blades, elapsed);
         }
     }
 
@@ -146,17 +151,13 @@ impl Rides {
             // A scripted cut, reverse seek or direct export can arrive at
             // any tick without first sampling the start of this stroke.
             if e.fleece & 0x80 != 0 {
-                ride.stroke = if ride.occupied && kind.boat() && e.fleece & 0x30 != 0 {
-                    (tick % 16) as f32 * TAU / 16.
-                } else {
-                    0.
-                };
-            }
-            let first = usize::from(occupancy == 3);
-            for index in first..usize::from(occupancy).min(kind.seat_count()) {
-                if let Some(feet) = view.seat(index) {
-                    self.seats.push((feet, e.id, index));
+                ride.stroke = Rowing::default();
+                if ride.occupied && kind.boat() {
+                    ride.stroke.advance(e.fleece, tick);
                 }
+            }
+            for (index, feet) in crate::machine_art::occupied_seats(view, e.fleece) {
+                self.seats.push((feet, e.id, index));
             }
             self.pivots
                 .push(Vec3::from(view.at).extend(ride.turn).to_array());
@@ -193,7 +194,7 @@ mod tests {
     use super::*;
     use rustcraft_survival::life::{Creature, Life};
     use rustcraft_voxel::vehicles::VehicleKind as Kind;
-    use std::f32::consts::PI;
+    use std::f32::consts::{PI, TAU};
 
     fn entity(kind: Kind, yaw: f32, x: f32, occupied: u8) -> Entity {
         let mut life = Life::default();
@@ -251,7 +252,7 @@ mod tests {
             let stopped = rides.vehicle(next.id).unwrap();
             assert_eq!(stopped.translation, Vec3::ZERO);
             assert_eq!(stopped.turn, 0.);
-            assert_eq!(stopped.stroke, 0.);
+            assert_eq!(stopped.stroke.angles(), [0.; 2]);
         }
     }
 
@@ -262,7 +263,7 @@ mod tests {
             let boat = entity(Kind::WoodBoat(641), 0., x, flags);
             rides.update(std::slice::from_ref(&boat), tick, 1.);
             let ride = rides.vehicle(boat.id).unwrap();
-            assert_eq!(ride.stroke != 0., tick == 1);
+            assert_eq!(ride.stroke.angles() != [0.; 2], tick == 1);
             assert_eq!(ride.translation.x, -x);
         }
     }
@@ -315,7 +316,7 @@ mod tests {
                 } else {
                     0.
                 };
-                assert!((pose.stroke - expected).cos() > 0.9999);
+                assert!((pose.stroke.angles()[0] - expected).cos() > 0.9999);
                 assert_eq!(pose.translation, Vec3::ZERO);
             }
         }
@@ -333,7 +334,10 @@ mod tests {
                 } else {
                     0.
                 };
-                assert_eq!(rides.vehicle(boat.id).unwrap().stroke, expected);
+                assert_eq!(
+                    rides.vehicle(boat.id).unwrap().stroke.angles(),
+                    [expected; 2]
+                );
             }
         }
     }

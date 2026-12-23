@@ -755,8 +755,14 @@ impl Actors {
             }
             if let Some((ride, index)) = seat {
                 gait.look = Default::default();
-                let ranges =
-                    avatars::rider::craft(vertices, peer, layer, ride.view, index, ride.stroke);
+                let ranges = avatars::rider::craft(
+                    vertices,
+                    peer,
+                    layer,
+                    ride.view,
+                    index,
+                    ride.stroke.angles(),
+                );
                 let angle =
                     gait.gaze
                         .update(ride, index, peer.yaw, if self.network { blend } else { 1. });
@@ -1016,7 +1022,7 @@ impl Actors {
                     kind,
                     angle,
                     self.ornate,
-                    ride.filter(|r| r.occupied).map(|r| r.stroke),
+                    ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
                 );
                 columns.illuminate(&mut vertices[start..], entity.at);
                 if blend && let Some(ride) = ride {
