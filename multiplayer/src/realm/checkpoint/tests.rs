@@ -189,6 +189,7 @@ fn checkpoints_keep_their_dimension_family_and_require_a_matching_reader() -> Re
         (Tall, TallNether, TallEnd),
         (TallWilderness, TallNether, TallEnd),
         (CopperVeins, NetherOres, FurnishedEnd),
+        (Trials, NetherOres, FurnishedEnd),
         (CopperVeinsWilderness, NetherOresWilderness, TallEnd),
     ] {
         let root = tempfile::tempdir()?;
@@ -211,7 +212,11 @@ fn checkpoints_keep_their_dimension_family_and_require_a_matching_reader() -> Re
         realm.checkpoint().write()?;
         drop(realm);
         let mut reopened = Realm::open(&folder, "2", None)?;
-        reopened.check_terrain(crate::VEIN_PROTOCOL)?;
+        reopened.check_terrain(crate::TRIAL_PROTOCOL)?;
+        assert_eq!(
+            reopened.check_terrain(crate::VEIN_PROTOCOL).is_err(),
+            home == Trials
+        );
         reopened.check_terrain(crate::wire::AGENT_PROTOCOL)?;
         let historical = !home.has_copper_veins();
         assert_eq!(
@@ -258,6 +263,7 @@ fn parked_dimensions_require_new_terrain_support_and_matching_checkpoints() -> R
         realm.check_terrain(crate::BLOCK_PROTOCOL)?;
         realm.layers.get_mut(&dim).unwrap().world = World::with_generator(2, g);
         assert!(realm.check_terrain(crate::BLOCK_PROTOCOL).is_err());
+        realm.check_terrain(crate::TRIAL_PROTOCOL)?;
         realm.check_terrain(crate::VEIN_PROTOCOL)?;
         realm.checkpoint().write()?;
         drop(realm);

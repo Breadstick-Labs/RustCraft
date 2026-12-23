@@ -920,16 +920,19 @@ fn ancient_city_sculk_is_first_touch_only_and_survives_an_unopened_blast() {
     let p = [582, -26, -147];
     let source = ChestSource::Landmark(Kind::AncientCity);
     let original = initial_contents(SEED, p, source);
-    for version in 1..=45 {
-        let g = Generator::from_version(version).unwrap();
-        if g != Generator::CopperVeins {
-            let mut life = Life::default();
-            life.prepare_chest(SEED, g, p, Some(source));
-            assert_eq!(life.chest(p), Some(&original), "version {version}");
-        }
-    }
     let mut expected = original;
     *expected.iter_mut().find(|s| s.is_none()).unwrap() = Some(Stack::one(4331));
+    for version in 1..=46 {
+        let g = Generator::from_version(version).unwrap();
+        let mut life = Life::default();
+        life.prepare_chest(SEED, g, p, Some(source));
+        let slots = if matches!(version, 41 | 46) {
+            &expected
+        } else {
+            &original
+        };
+        assert_eq!(life.chest(p), Some(slots), "version {version}");
+    }
     for hopper in [false, true] {
         let mut w = World::with_generator(SEED, Generator::CopperVeins);
         let mut life = Life::default();

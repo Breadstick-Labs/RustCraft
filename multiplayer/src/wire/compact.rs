@@ -3,8 +3,8 @@
 use super::{
     BLOCK_PROTOCOL, CAGE_COMPACT_PROTOCOL, CAGE_PROTOCOL, CHEST_PROTOCOL, COMPACT_BLOCK_PROTOCOL,
     COMPACT_PROTOCOL, HEIGHT_COMPACT_PROTOCOL, HEIGHT_PROTOCOL, LANDMARK_COMPACT_PROTOCOL,
-    LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, VEIN_COMPACT_PROTOCOL,
-    VEIN_PROTOCOL, ensure,
+    LANDMARK_PROTOCOL, NATURAL_COMPACT_PROTOCOL, NATURAL_PROTOCOL, Result, TRIAL_COMPACT_PROTOCOL,
+    TRIAL_PROTOCOL, VEIN_COMPACT_PROTOCOL, VEIN_PROTOCOL, ensure,
 };
 use lz4_flex::block;
 
@@ -19,6 +19,7 @@ pub(crate) struct FrameProtocol {
 impl FrameProtocol {
     pub(crate) fn new(version: u32, native: bool) -> Self {
         let plain = match version {
+            TRIAL_COMPACT_PROTOCOL if native => TRIAL_PROTOCOL,
             VEIN_COMPACT_PROTOCOL if native => VEIN_PROTOCOL,
             COMPACT_BLOCK_PROTOCOL if native => BLOCK_PROTOCOL,
             HEIGHT_COMPACT_PROTOCOL if native => HEIGHT_PROTOCOL,
@@ -115,6 +116,34 @@ mod tests {
         assert!(frames.compact);
         assert_eq!(frames.version, CHEST_PROTOCOL);
         assert_eq!(item_set(frames.version), ItemSet::Chest);
+        // A stale count cannot opt into the scene or inventory by toggling
+        // only the terrain or transport bits.
+        for native in [false, true] {
+            let other = if native {
+                TRIAL_COMPACT_PROTOCOL
+            } else {
+                TRIAL_PROTOCOL
+            } ^ (1 << 8);
+            let frames = FrameProtocol::new(other, native);
+            assert!(!frames.compact);
+            assert!(!crate::wire::supports_emeralds(frames.version));
+            assert!(!crate::wire::supports_blocks(frames.version));
+            assert_eq!(item_set(frames.version), ItemSet::Original);
+            assert_eq!(previous_protocol(other), None);
+        }
+        let trials = FrameProtocol::new(TRIAL_COMPACT_PROTOCOL, true);
+        assert!(trials.compact);
+        assert_eq!(trials.version, TRIAL_PROTOCOL);
+        assert_eq!(item_set(trials.version), ItemSet::Current);
+        assert_eq!(
+            previous_protocol(TRIAL_COMPACT_PROTOCOL),
+            Some(VEIN_COMPACT_PROTOCOL)
+        );
+        assert_eq!(previous_protocol(TRIAL_PROTOCOL), Some(VEIN_PROTOCOL));
+        assert!(!FrameProtocol::new(TRIAL_PROTOCOL, true).compact);
+        let web_trial = FrameProtocol::new(TRIAL_COMPACT_PROTOCOL, false);
+        assert!(!web_trial.compact);
+        assert!(!crate::wire::supports_emeralds(web_trial.version));
         let veins = FrameProtocol::new(VEIN_COMPACT_PROTOCOL, true);
         assert!(veins.compact);
         assert_eq!(veins.version, VEIN_PROTOCOL);

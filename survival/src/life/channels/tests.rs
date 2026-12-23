@@ -415,14 +415,15 @@ fn heart_preserves_old_treasure_and_never_refills() {
     l.prepare_chest(8, Generator::Cages, SITE, source);
     let old = *l.chest(SITE).unwrap();
     assert!(!old.contains(&Some(Stack::one(690))));
-    for version in 1..=45 {
-        if version == 41 {
-            continue;
-        }
+    for version in 1..=46 {
         let g = Generator::from_version(version).unwrap();
         let mut other = Life::default();
         other.prepare_chest(8, g, SITE, source);
-        assert_eq!(*other.chest(SITE).unwrap(), old, "version {version}");
+        if matches!(version, 41 | 46) {
+            assert!(other.chest(SITE).unwrap().contains(&Some(Stack::one(690))));
+        } else {
+            assert_eq!(*other.chest(SITE).unwrap(), old, "version {version}");
+        }
     }
     l.prepare_chest(8, Generator::CopperVeins, SITE, source);
     assert_eq!(*l.chest(SITE).unwrap(), old);

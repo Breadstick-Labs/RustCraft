@@ -24,7 +24,7 @@ fn sample(g: Generator, cells: &[([i32; 3], Block)]) {
 
 #[test]
 fn pale_oaks_and_huge_mushrooms_have_natural_interiors() {
-    for g in [CopperVeins, CopperVeinsWilderness] {
+    for g in [CopperVeins, CopperVeinsWilderness, Trials] {
         sample(
             g,
             &[

@@ -224,7 +224,9 @@ impl World {
             return None;
         }
         match (self.generator, pose.color) {
-            (crate::Generator::CopperVeins, 0) => Some(BannerDesign::Outpost),
+            (crate::Generator::CopperVeins | crate::Generator::Trials, 0) => {
+                Some(BannerDesign::Outpost)
+            }
             (crate::Generator::FurnishedEnd, 2) => Some(BannerDesign::EndCity),
             _ => None,
         }

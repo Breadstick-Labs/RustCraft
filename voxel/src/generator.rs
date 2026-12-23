@@ -48,17 +48,22 @@ pub enum Generator {
     NetherOres = 43,
     NetherOresWilderness = 44,
     FurnishedEnd = 45,
+    Trials = 46,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::CopperVeins;
+    pub const CURRENT: Self = Self::Trials;
     pub const WILDERNESS: Self = Self::CopperVeinsWilderness;
     /// Vertical bounds belong to the saved generator, including on first travel.
     pub const fn min_y(self) -> i32 {
         if matches!(
             self,
-            Self::Tall | Self::TallWilderness | Self::CopperVeins | Self::CopperVeinsWilderness
+            Self::Tall
+                | Self::TallWilderness
+                | Self::CopperVeins
+                | Self::Trials
+                | Self::CopperVeinsWilderness
         ) {
             -64
         } else {
@@ -67,9 +72,11 @@ impl Generator {
     }
     pub const fn max_y(self) -> i32 {
         match self {
-            Self::Tall | Self::TallWilderness | Self::CopperVeins | Self::CopperVeinsWilderness => {
-                320
-            }
+            Self::Tall
+            | Self::TallWilderness
+            | Self::CopperVeins
+            | Self::Trials
+            | Self::CopperVeinsWilderness => 320,
             Self::TallNether
             | Self::TallEnd
             | Self::NetherOres
@@ -97,6 +104,7 @@ impl Generator {
                 | Self::Tall
                 | Self::TallNether
                 | Self::CopperVeins
+                | Self::Trials
                 | Self::NetherOres
                 | Self::NetherOresWilderness
         )
@@ -164,18 +172,25 @@ impl Generator {
         }
     }
     pub const fn has_copper_veins(self) -> bool {
-        matches!(self, Self::CopperVeins | Self::CopperVeinsWilderness)
+        matches!(
+            self,
+            Self::CopperVeins | Self::Trials | Self::CopperVeinsWilderness
+        )
+    }
+    /// Structured surface generators with portable landmark furnishings.
+    pub const fn has_furnished_overworld(self) -> bool {
+        matches!(self, Self::CopperVeins | Self::Trials)
     }
     pub const fn has_furnished_landmarks(self) -> bool {
         matches!(
             self,
-            Self::CopperVeins | Self::NetherOres | Self::FurnishedEnd
+            Self::CopperVeins | Self::Trials | Self::NetherOres | Self::FurnishedEnd
         )
     }
     /// Share reservations and geometry, retaining the saved generator on each site.
     pub(crate) const fn landmark_layout(self) -> Self {
         match self {
-            Self::Cages | Self::Tall | Self::CopperVeins => Self::Natural,
+            Self::Cages | Self::Tall | Self::CopperVeins | Self::Trials => Self::Natural,
             Self::CagesNether | Self::TallNether | Self::NetherOres => Self::NaturalNether,
             Self::TallEnd | Self::FurnishedEnd => Self::NaturalEnd,
             _ => self,
@@ -195,6 +210,7 @@ impl Generator {
             | Self::TallWilderness
             | Self::NaturalWilderness
             | Self::CopperVeins
+            | Self::Trials
             | Self::CopperVeinsWilderness => 16,
             _ => 104,
         }
@@ -211,6 +227,7 @@ impl Generator {
                 | Self::NaturalWilderness
                 | Self::TallWilderness
                 | Self::CopperVeins
+                | Self::Trials
                 | Self::CopperVeinsWilderness
         )
     }
@@ -319,6 +336,7 @@ impl Generator {
                 | Self::Cages
                 | Self::Tall
                 | Self::CopperVeins
+                | Self::Trials
         )
     }
     pub fn from_version(v: u16) -> Option<Self> {
@@ -368,6 +386,7 @@ impl Generator {
             43 => Some(Self::NetherOres),
             44 => Some(Self::NetherOresWilderness),
             45 => Some(Self::FurnishedEnd),
+            46 => Some(Self::Trials),
             _ => None,
         }
     }
@@ -385,13 +404,15 @@ impl Generator {
             | Self::NaturalEnd
             | Self::TallEnd
             | Self::CopperVeins
+            | Self::Trials
             | Self::FurnishedEnd => {
                 let mut col = match self {
                     Self::Landmarks
                     | Self::Natural
                     | Self::Cages
                     | Self::Tall
-                    | Self::CopperVeins => riverbanks(seed, pos, self),
+                    | Self::CopperVeins
+                    | Self::Trials => riverbanks(seed, pos, self),
                     Self::NetherLandmarks
                     | Self::NaturalNether
                     | Self::CagesNether
@@ -404,7 +425,7 @@ impl Generator {
                     col.configure_fortress();
                 }
                 crate::structures::place(self, seed, pos, &mut col);
-                if self == Self::CopperVeins {
+                if self.has_furnished_overworld() {
                     col.configure_currents(seed, pos, false);
                 }
                 col
@@ -509,6 +530,7 @@ impl Generator {
             | Self::TallWilderness
             | Self::NaturalWilderness
             | Self::CopperVeins
+            | Self::Trials
             | Self::CopperVeinsWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }

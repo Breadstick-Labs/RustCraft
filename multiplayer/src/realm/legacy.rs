@@ -535,6 +535,22 @@ impl<S> Simulation<S> {
     pub(crate) fn check_terrain(&self, protocol: u32) -> Result<()> {
         use rustcraft_voxel::Generator;
         let home = self.layers[&Dimension::Overworld].world.generator();
+        // A Trials home shares the Nether and End with CopperVeins. Test
+        // the newest family first, before inspecting those parked layers.
+        if self
+            .layers
+            .values()
+            .any(|layer| layer.world.generator() == Generator::Trials)
+        {
+            ensure!(
+                matches!(
+                    protocol,
+                    crate::wire::AGENT_PROTOCOL | crate::TRIAL_PROTOCOL
+                ),
+                "Update RustCraft to join. This world requires newer terrain support."
+            );
+            return Ok(());
+        }
         // All three dimensions use the peer's generator, including parked
         // layers that can become active without a fresh admission.
         if self.layers.values().any(|layer| {
@@ -548,7 +564,10 @@ impl<S> Simulation<S> {
             )
         }) {
             ensure!(
-                matches!(protocol, crate::wire::AGENT_PROTOCOL | crate::VEIN_PROTOCOL),
+                matches!(
+                    protocol,
+                    crate::wire::AGENT_PROTOCOL | crate::VEIN_PROTOCOL | crate::TRIAL_PROTOCOL
+                ),
                 "Update RustCraft to join. This world requires newer terrain support."
             );
             return Ok(());
@@ -580,6 +599,7 @@ impl<S> Simulation<S> {
                     crate::wire::AGENT_PROTOCOL
                         | crate::wire::BLOCK_PROTOCOL
                         | crate::VEIN_PROTOCOL
+                        | crate::TRIAL_PROTOCOL
                 ),
             "Update RustCraft to join. This world requires newer terrain support."
         );
@@ -1253,6 +1273,7 @@ fn profile_notes_keep_their_pitch_and_use_a_known_instrument_on_older_clients() 
     let id = [41; 32];
     realm.join(id, "Player".into(), 2)?;
     for protocol in [
+        crate::TRIAL_PROTOCOL,
         crate::VEIN_PROTOCOL,
         crate::BLOCK_PROTOCOL,
         crate::NATURAL_PROTOCOL,

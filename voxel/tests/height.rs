@@ -38,6 +38,7 @@ fn players_can_walk_up_to_a_generated_breeze_below_zero() {
     for (generator, expected) in [
         (Generator::Tall, cage),
         (Generator::CopperVeins, cage.trial_pose(false, 1)),
+        (Generator::Trials, cage.trial_pose(false, 1)),
     ] {
         let mut world = World::with_generator(3905553, generator);
         let mut player = rustcraft_voxel::player::Player::in_world(&world);
@@ -58,10 +59,10 @@ fn players_can_walk_up_to_a_generated_breeze_below_zero() {
 
 #[test]
 fn old_worlds_and_new_dimensions_retain_their_own_bounds() {
-    for id in 1..=45 {
+    for id in 1..=46 {
         let g = Generator::from_version(id).unwrap();
         let (bottom, top) = match id {
-            37 | 38 | 41 | 42 => (-64, 320),
+            37 | 38 | 41 | 42 | 46 => (-64, 320),
             39 | 40 | 43..=45 => (0, 256),
             _ => (0, 128),
         };

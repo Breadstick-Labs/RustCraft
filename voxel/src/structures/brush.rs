@@ -126,8 +126,11 @@ impl Brush<'_> {
                         self.col.set_signed(x, y, z, block);
                         if matches!(
                             (self.site.generator, self.site.kind, block.launch_id()),
-                            (crate::Generator::CopperVeins, Kind::PillagerOutpost, 4257)
-                                | (crate::Generator::FurnishedEnd, Kind::EndCity, 4259)
+                            (
+                                crate::Generator::CopperVeins | crate::Generator::Trials,
+                                Kind::PillagerOutpost,
+                                4257
+                            ) | (crate::Generator::FurnishedEnd, Kind::EndCity, 4259)
                         ) {
                             self.col.mark_site_banner(x, y, z);
                         }

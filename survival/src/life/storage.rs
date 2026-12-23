@@ -228,13 +228,13 @@ impl Life {
         self.environment.chests.entry(p).or_insert_with(|| {
             use rustcraft_voxel::{Generator, structures::Kind};
             let mut slots = source.map_or([None; 27], |kind| initial_contents(seed, p, kind));
-            if generator == Generator::CopperVeins
+            if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::BuriedTreasure))
                 && let Some(slot) = slots.iter_mut().find(|s| s.is_none())
             {
                 *slot = Some(Stack::one(690));
             }
-            if generator == Generator::CopperVeins
+            if generator.has_furnished_overworld()
                 && source == Some(ChestSource::Landmark(Kind::AncientCity))
             {
                 add_city_sculk(seed, p, &mut slots);
@@ -258,7 +258,7 @@ impl Life {
             if matches!(
                 (generator, source),
                 (
-                    Generator::CopperVeins,
+                    Generator::CopperVeins | Generator::Trials,
                     Some(ChestSource::Landmark(Kind::RuinedPortal))
                 ) | (
                     Generator::NetherOres,

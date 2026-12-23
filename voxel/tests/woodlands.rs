@@ -86,7 +86,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::ReefsWilderness as u16, 25);
     assert_eq!(Generator::Apiaries as u16, 26);
     assert_eq!(Generator::ApiariesWilderness as u16, 27);
-    assert_eq!(Generator::CURRENT, Generator::CopperVeins);
+    assert_eq!(Generator::CURRENT, Generator::Trials);
     assert_eq!(Generator::WILDERNESS, Generator::CopperVeinsWilderness);
     for g in [
         Generator::Quarry,
@@ -102,6 +102,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
         Generator::Landmarks,
         Generator::Natural,
         Generator::NaturalWilderness,
+        Generator::CopperVeins,
         Generator::CURRENT,
         Generator::WILDERNESS,
     ] {
@@ -119,6 +120,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
                     | Generator::CopperVeins
+                    | Generator::Trials
                     | Generator::CopperVeinsWilderness
             )
         );
@@ -137,6 +139,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
                     | Generator::CopperVeins
+                    | Generator::Trials
                     | Generator::CopperVeinsWilderness
             )
         );
@@ -157,6 +160,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
                     | Generator::CopperVeins
+                    | Generator::Trials
                     | Generator::CopperVeinsWilderness
             )
         );
@@ -179,6 +183,7 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::TallWilderness
                     | Generator::NaturalWilderness
                     | Generator::CopperVeins
+                    | Generator::Trials
                     | Generator::CopperVeinsWilderness
             )
         );
@@ -194,7 +199,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Apiaries
                     | Generator::Landmarks
                     | Generator::Natural
-                    | Generator::CURRENT
+                    | Generator::CopperVeins
+                    | Generator::Trials
             )
         );
         assert_eq!(g.has_mason_houses(), g.structures());

@@ -131,11 +131,11 @@ fn furnished_sites_inherit_natural_layouts_and_keep_their_material_version() {
 
 #[test]
 fn versions_preserve_destinations_and_wilderness() {
-    for g in (1..=45).filter_map(Generator::from_version) {
-        assert_eq!(g.has_copper_veins(), matches!(g as u16, 41 | 42));
+    for g in (1..=46).filter_map(Generator::from_version) {
+        assert_eq!(g.has_copper_veins(), matches!(g as u16, 41 | 42 | 46));
         assert_eq!(
             g.has_furnished_landmarks(),
-            matches!(g as u16, 41 | 43 | 45)
+            matches!(g as u16, 41 | 43 | 45 | 46)
         );
     }
     for g in [

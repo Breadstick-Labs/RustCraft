@@ -5,7 +5,7 @@ use crate::{BLOCK_PROTOCOL, CHEST_PROTOCOL};
 use rustcraft_survival::ItemSet;
 
 #[tokio::test]
-async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() -> Result<()> {
+async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let cells: Vec<_> = Block::ALL
@@ -128,6 +128,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
         crate::HEIGHT_PROTOCOL,
         BLOCK_PROTOCOL,
         crate::VEIN_PROTOCOL,
+        crate::TRIAL_PROTOCOL,
     ] {
         let host = start(root, import.take(), Mode::Creative).await?;
         // Paired with the live support test below. Read the saved IDs before
@@ -182,7 +183,10 @@ async fn added_blocks_cross_chunk_seams_on_native_and_six_browser_protocols() ->
             .patches
             .extend(native.exchange(Input::default()).await?.patches);
         assert_eq!(current.explorer.item_set, ItemSet::Current);
-        let latest = matches!(protocol, BLOCK_PROTOCOL | crate::VEIN_PROTOCOL);
+        let latest = matches!(
+            protocol,
+            BLOCK_PROTOCOL | crate::VEIN_PROTOCOL | crate::TRIAL_PROTOCOL
+        );
         assert_eq!(current.furnishings.banners.get(&banner), Some(&design));
         assert_eq!(
             current.furnishings.banners.get(&ominous),
@@ -738,7 +742,12 @@ async fn ominous_creative_selection_requires_current_browser_and_survives_reopen
         ..Stack::ominous_banner()
     };
     let mut saved = None;
-    for protocol in [crate::HEIGHT_PROTOCOL, BLOCK_PROTOCOL, crate::VEIN_PROTOCOL] {
+    for protocol in [
+        crate::HEIGHT_PROTOCOL,
+        BLOCK_PROTOCOL,
+        crate::VEIN_PROTOCOL,
+        crate::TRIAL_PROTOCOL,
+    ] {
         let host = start(dir.path(), import.take(), Mode::Creative).await?;
         let (mut web, welcome) = join(&host, protocol).await?;
         assert!(matches!(welcome, Welcome::Ready(_)));

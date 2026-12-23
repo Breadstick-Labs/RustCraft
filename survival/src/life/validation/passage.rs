@@ -481,6 +481,9 @@ fn portal_rolls_never_apply_to_unrelated_sources_or_existing_saves() {
         let portal = Some(ChestSource::Landmark(Kind::RuinedPortal));
         let mut life = Life::default();
         life.prepare_chest(seed, Generator::CopperVeins, SITE, portal);
+        let mut trials = Life::default();
+        trials.prepare_chest(seed, Generator::Trials, SITE, portal);
+        assert_eq!(trials.chest(SITE), life.chest(SITE));
         let count = life
             .chest(SITE)
             .unwrap()
@@ -564,7 +567,7 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
             expected
         );
         let old = slots.map(|s| s.filter(|s| s.id != 4223));
-        for version in 1..=45 {
+        for version in 1..=46 {
             let g = Generator::from_version(version).unwrap();
             if g != Generator::NetherOres {
                 let mut other = Life::default();
@@ -601,6 +604,7 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
 fn ticking_hopper_can_be_first_to_collect_heart_and_anchor_material() {
     for (g, seed, p @ [x, y, z], id, count) in [
         (Generator::CopperVeins, 3905553, [-55, 59, 345], 690, 1),
+        (Generator::Trials, 3905553, [-55, 59, 345], 690, 1),
         (Generator::NetherOres, 1, [231, 33, 7], 4223, 4),
     ] {
         let mut w = World::with_generator(seed, g);
