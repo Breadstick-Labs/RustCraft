@@ -221,6 +221,12 @@ fn matching_armor_sets_fill_all_slots_without_altering_the_selected_stack() {
 fn repeated_surfaces_use_nine_cells_and_leave_the_grip_centered() {
     for pattern in [Neighbors::Wall, Neighbors::Floor] {
         assert!(pattern.supports(Block::Bricks));
+        for block in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4327 | 4328))
+        {
+            assert!(pattern.supports(*block));
+        }
         assert!(pattern.supports(Block::Glass));
         for non_cube in [
             Block::Air,

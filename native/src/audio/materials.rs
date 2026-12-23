@@ -52,6 +52,7 @@ enum Surface {
     Shelf,
     Tendril,
     Wood,
+    Bookshelf,
     Cherry,
     NetherWood,
     Bamboo,
@@ -71,6 +72,7 @@ enum Surface {
     ResinBrick,
     Froglight,
     Glass,
+    Pottery,
     Dirt,
     PackedMud,
     MudBrick,
@@ -263,6 +265,8 @@ impl Surface {
             | 4291..=4293 => Self::Wood,
             4317 => Self::Netherite,
             4318 | 4319 => Self::Metal,
+            4327 => Self::Bookshelf,
+            4328 => Self::Pottery,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
             4176
@@ -351,6 +355,8 @@ impl Surface {
             Self::Reef => (526., 0.45, 0.024, 0.47, 1.17),
             Self::Shelf => (168., 0.74, 0.056, 0.16, 0.63),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
+            // A hollow low knock with a papery scuff.
+            Self::Bookshelf => (208., 0.60, 0.044, 0.34, 0.75),
             Self::Cherry => (323., 0.64, 0.045, 0.29, 0.74),
             Self::NetherWood => (192., 0.43, 0.052, 0.17, 0.95),
             Self::Bamboo => (424., 0.67, 0.036, 0.45, 0.73),
@@ -372,6 +378,7 @@ impl Surface {
             Self::Froglight => (310., 0.33, 0.031, 0.28, 0.68),
             Self::Wax => (416., 0.25, 0.009, 0.29, 0.64),
             Self::Bulb => (568., 0.76, 0.072, 0.35, 0.33),
+            Self::Pottery => (534., 0.64, 0.081, 0.29, 0.61),
             Self::Glass => (808., 0.27, 0.055, 0.42, 0.63),
             Self::Dirt => (129., 0.21, 0.019, 0.21, 1.58),
             // Packed earth has a muffled thud. Dry edges add a short,
@@ -437,7 +444,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch = block.is_head()
-        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308)
+        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327 | 4328)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -488,10 +495,11 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let fracture = hit == Impact::Break;
     let wet = surface == Surface::Water;
     let shards = fracture
-        && matches!(
-            surface,
-            Surface::Glass | Surface::PackedIce | Surface::BlueIce
-        );
+        && (block.pot_cracked()
+            || matches!(
+                surface,
+                Surface::Glass | Surface::PackedIce | Surface::BlueIce
+            ));
     let speed = 1. + 0.091 * rng.next();
     let pitch = pitch * speed * if step { 0.77 } else { 1. };
     let weight = weight * (1. + 0.09 * rng.next());
@@ -560,6 +568,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
                         | Surface::Garden(GardenSound::Gravel)
                         | Surface::Wood
                         | Surface::Heart
+                        | Surface::Bookshelf
                         | Surface::Bark
                 ))
         {
@@ -614,6 +623,26 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earthen_contacts_follow_the_wood_and_fired_clay_through_rotation() {
+        use Impact::*;
+        for hit in [Step, Tap, Place, Break] {
+            let play = |block| render(hit, block, 1., 17);
+            let oak = play(Block::ChiseledBookshelf);
+            assert_ne!(oak, play(Block::Planks));
+            let clay = play(Block::DecoratedPot);
+            assert!(clay != oak && clay != play(Block::Stone) && clay != play(Block::Glass));
+            for turn in 0..4 {
+                assert_eq!(play(Block::chiseled_bookshelf(turn, 42)), oak);
+                assert_eq!(play(Block::decorated_pot(turn, true, false)), clay);
+                assert_eq!(
+                    play(Block::decorated_pot(turn, false, true)) != clay,
+                    hit == Break
+                );
+            }
+        }
+    }
 
     #[test]
     fn craft_station_contacts_sound_like_wood_in_every_pose() {

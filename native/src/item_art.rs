@@ -177,6 +177,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         21 | 22 => [69, 102, 168],
         4278..=4283 => crate::textures::ocean::pigment(id),
         4317..=4319 => crate::textures::relic::pigment(id),
+        4327 | 4328 => crate::textures::earthen::pigment(id),
         4173 => crate::textures::straw::pigment(),
         4291..=4293 => crate::textures::crafts::pigment(id),
         4294 | 4295 => crate::textures::kilns::pigment(id),
@@ -808,7 +809,9 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 /// Inventory, Studio's default model and miniature stacks show the same
 /// south face. Explicit world and State Browser poses never enter here.
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
-    if let Some((_, large)) = block.shelf() {
+    if let Some(mask) = block.shelf_mask() {
+        rustcraft_voxel::Block::chiseled_bookshelf(2, mask)
+    } else if let Some((_, large)) = block.shelf() {
         rustcraft_voxel::Block::shelf_mushroom(2, large)
     } else if block.is_barrel() {
         block.barrel_pose(2, false)
@@ -941,6 +944,13 @@ fn project_part(
         [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
     let [x, y, z] = bounds.min.map(f32::from);
     let [a, b, d] = bounds.max.map(f32::from);
+    // The pot neck starts at the next whole cell. Wrap its vertical
+    // crop just like the world projection, keeping the same geometry.
+    let v = if block.launch_id() == 4328 && y >= 16. {
+        32. - b
+    } else {
+        16. - b
+    };
     quad(
         mesh,
         [
@@ -949,12 +959,12 @@ fn project_part(
             point(a, y, d),
             point(x, y, d),
         ],
-        uv(left, x, 16. - b, a - x, b - y),
+        uv(left, x, v, a - x, b - y),
         LEFT_LIGHT,
     );
     // On the east wall, u increases with world z. Its near edge
     // has the larger z, just as it does in the terrain shader.
-    let mut east = uv(right, z, 16. - b, d - z, b - y);
+    let mut east = uv(right, z, v, d - z, b - y);
     std::mem::swap(&mut east.min.x, &mut east.max.x);
     quad(
         mesh,
@@ -2275,6 +2285,36 @@ fn chest_inventory_and_held_models_cover_both_packs() {
                 let mut model = Vec::new();
                 crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
                 assert!(!model.is_empty(), "{stack:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn earthen_icons_use_world_pixels_for_all_slot_and_clay_states() {
+    use crate::textures::{Look, earthen};
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let sheet = earthen::sheet(&pack);
+        for &block in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4327 | 4328))
+        {
+            assert_eq!(material_stack(block), Stack::one(block.launch_id()));
+            assert!(visible[block as usize] && !sprite_item(block.launch_id()));
+            for face in 0..3 {
+                let tile = icon_tile(block, face) as u32;
+                let slot = earthen::selector(block, face as u32) - earthen::FIRST;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, tile, x, y),
+                            sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
+                        );
+                    }
+                }
             }
         }
     }

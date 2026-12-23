@@ -736,7 +736,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3257u);
+        || (tile >= 1929u && tile < 3337u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -814,6 +814,12 @@ fn block_color(
     var next_origin = vec2<i32>(0);
     var fade = 0.;
     var pos = vec2<i32>(floor(fract(uv) * 16.));
+    // The shelf's six slots read left to right from the front. World UVs
+    // increase toward the viewer's left on north and east (inward normal).
+    if tile >= 3257u && tile < 3321u && (s.tile & MINIATURE) == 0u
+        && (normal.z > 0.5 || normal.x < -0.5) {
+        pos.x = 15 - pos.x;
+    }
     if glazed(tile) {
         let index = tile - 434u - select(0u, 1u, tile > 480u);
         origin = vec2<i32>(i32(index % 16u) * 16, 400);
@@ -908,7 +914,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3257u {
+    } else if tile >= 1929u && tile < 3337u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

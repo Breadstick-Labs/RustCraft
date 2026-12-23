@@ -1,0 +1,328 @@
+//! One face per shelf occupancy mask keeps the world cube mergeable.
+//! The four matching brick panels reveal no information about the contents.
+use super::{Look, Rgba, RgbaImage, builtin};
+use rustcraft_voxel::Block;
+
+pub(crate) const FIRST: u32 = 3257;
+pub(crate) const TOP: u32 = 2960;
+pub(crate) const HEIGHT: u32 = 80;
+const CAP: u32 = 64;
+const PANEL: u32 = 65;
+const SOLE: u32 = 66;
+const CLAY: u32 = 67;
+const LIP: u32 = 68;
+const FOOT: u32 = 69;
+const COLLAR: u32 = 70;
+const CRACK: u32 = 71;
+
+pub(crate) fn index(tile: u32) -> Option<u32> {
+    tile.checked_sub(FIRST).filter(|&slot| slot <= CRACK)
+}
+
+pub(crate) fn selector(b: Block, face: u32) -> u32 {
+    FIRST
+        + if let Some(mask) = b.shelf_mask() {
+            match face {
+                0 => u32::from(mask),
+                1 => CAP,
+                2 => PANEL,
+                _ => SOLE,
+            }
+        } else if face == 2 {
+            COLLAR
+        } else if face == 3 {
+            FOOT
+        } else if face == 0 && b.pot_cracked() {
+            CRACK
+        } else {
+            CLAY + face.min(2)
+        }
+}
+
+pub(crate) fn source(id: u16, face: u32) -> u32 {
+    let parent = if id == 4327 { 47 } else { 45 };
+    parent * 3 + face.min(2)
+}
+
+pub(crate) fn pigment(id: u16) -> [u8; 3] {
+    if id == 4327 {
+        [183, 131, 72]
+    } else {
+        [174, 83, 53]
+    }
+}
+
+// Carved stile, recessed back, end grain, rails and a brass stud.
+// Slot edges are exactly 5/16 and 11/16, as on the picking plane.
+fn oak(slot: u32, x: u32, y: u32, story: bool) -> u32 {
+    let ink = if story {
+        [
+            0x302030, 0x452634, 0x64373a, 0x81423a, 0x9f5338, 0xc57142, 0xe79854, 0xf6ba6a,
+            0xffdf95,
+        ]
+    } else {
+        [
+            0x281b17, 0x40291e, 0x573724, 0x70462b, 0x8e5b33, 0xac743f, 0xc99154, 0xe1ad6a,
+            0xf3d58d,
+        ]
+    };
+    let (u, v) = (x.min(15 - x), y.min(15 - y));
+    let edge = u.min(v);
+    let stripe = (x + y * 3) % 11;
+    if slot >= CAP {
+        let tone = match slot {
+            CAP => match edge {
+                0 => 4,
+                1 if u == v => 8,
+                1 => 7,
+                2 => 4,
+                _ if u + v == 11 || u == 7 && v == 7 => 7,
+                _ if u + v == 10 || u + v == 12 => 4,
+                _ if stripe < 4 => 5,
+                _ => 6,
+            },
+            PANEL => match (u, v) {
+                (_, 0) => 4,
+                (1, 1) => 8,
+                (0, _) | (_, 1) => 6,
+                (2, _) | (_, 2) => 3,
+                (1, _) | (3, _) if (y + x * 3) % 9 < 5 => 7,
+                (4.., 7) => 4,
+                (4.., 6) => 7,
+                _ if (y + (x / 3) * 6) % 13 < 5 => 5,
+                _ => 6,
+            },
+            _ if edge < 2 => 3,
+            _ if y.is_multiple_of(4) => 2,
+            _ if stripe < 5 => 4,
+            _ => 5,
+        };
+        return ink[tone];
+    }
+    let row = y / 8;
+    let line = y % 8;
+    let (column, left) = match x {
+        0..=4 => (0, 1),
+        5..=10 => (1, 6),
+        _ => (2, 11),
+    };
+    let book = row * 3 + column;
+    if slot & (1 << book) != 0 && (left..left + 4).contains(&x) && (1..7).contains(&line) {
+        let leather = if story {
+            [0xeb5050, 0x20b8af, 0xf89936, 0x6686ff, 0xdc5f9f, 0x97c840]
+        } else {
+            [0xc83d32, 0x2b9f99, 0xd98024, 0x496ac9, 0xab4979, 0x729c41]
+        }[book as usize];
+        let fold = x - left;
+        let tag = [2, 4, 3, 4, 2, 3][book as usize];
+        return match (fold, line) {
+            (3, _) => ink[1],
+            (0..=2, 1) if book % 2 == 1 => ink[1],
+            (1..=2, l) if l == tag => ink[8],
+            (0 | 1, 6) => ink[7],
+            (0, _) => (leather & 0xfefefe) / 2,
+            (1, _) => (leather & 0xfefefe) / 2 + 0x7f674d,
+            _ => leather,
+        };
+    }
+    ink[match (u, line) {
+        (0, 0 | 7) => 4,
+        (0, 1 | 6) => 7,
+        (0, _) => 6,
+        (_, 0) if stripe < 5 => 6,
+        (_, 0) => 7,
+        (_, 7) => 4,
+        (5, _) => 4,
+        (_, 1) | (1, _) => 0,
+        (_, 6) => 2,
+        _ => 1,
+    }]
+}
+
+// Slip bands follow the shoulder and rolled square lip. Both are
+// cropped in block space so their corners meet the vertical glaze.
+fn clay(slot: u32, x: u32, y: u32, story: bool) -> u32 {
+    let ink = if story {
+        [
+            0x321d2b, 0x582334, 0x7d3043, 0xa33e42, 0xc95342, 0xdd6845, 0xf88d59, 0xffc879,
+            0x184458, 0x26818b, 0x60cccc,
+        ]
+    } else {
+        [
+            0x341a17, 0x54251c, 0x702f21, 0x8a3924, 0xa64a2c, 0xbf5b37, 0xd87a4d, 0xf4ad70,
+            0x572c22, 0x8c4626, 0xe9a54e,
+        ]
+    };
+    let (u, v) = (x.min(15 - x), y.min(15 - y));
+    let edge = u.min(v);
+    let tone = match slot {
+        LIP => match edge {
+            0 | 1 => 6,
+            2 => 5,
+            3 => 3,
+            4 => 10,
+            5 => 9,
+            _ => 0,
+        },
+        COLLAR => match y {
+            13 => 10,
+            14 => 8,
+            _ => 2,
+        },
+        FOOT => match edge {
+            0 | 1 => 2,
+            2 => 4,
+            3 | 6 => 2,
+            _ => 3,
+        },
+        CRACK
+            if matches!(
+                (x, y),
+                (9, 3..=5)
+                    | (8, 5..=6)
+                    | (7, 7..=9)
+                    | (6, 10..=11)
+                    | (7, 12..=13)
+                    | (8, 9)
+                    | (9, 10)
+                    | (10..=11, 11)
+            ) =>
+        {
+            0
+        }
+        _ => match (u, y) {
+            (1, 0 | 14) => 4,
+            (_, 0) => 6,
+            (_, 1 | 13) => 8,
+            (2 | 5 | 6, 2) | (3 | 4 | 7, 12) => 10,
+            (_, 2 | 12) => 9,
+            (0 | 1, 3..=11) => 3,
+            (2, 3..=11) => 6,
+            (_, 3) | (_, 11) => 4,
+            (3..=5, 4) | (6..=7, 10) => 6,
+            (_, 4..=10) => 5,
+            (6..=7, 14) => 1,
+            (_, 14) => 5,
+            _ => 2,
+        },
+    };
+    ink[tone]
+}
+
+pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
+    let mut image = RgbaImage::new(256, HEIGHT);
+    for slot in 0..=CRACK {
+        let face = match slot {
+            CAP | LIP => 1,
+            PANEL | SOLE | FOOT | COLLAR => 2,
+            _ => 0,
+        };
+        let id = if slot < CLAY { 4327 } else { 4328 };
+        let tile = source(id, face);
+        let look = builtin(pack, tile / 3, face);
+        let paint = if slot < CLAY { oak } else { clay };
+        for y in 0..16 {
+            for x in 0..16 {
+                let [_, r, g, b] = paint(slot, x, y, look == Some(Look::Storybook)).to_be_bytes();
+                let mut rgb = [r, g, b, 255];
+                if look.is_none() {
+                    let custom = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
+                    let base = super::pixel(tile / 3, face, x, y);
+                    for c in 0..3 {
+                        let shift = (i32::from(custom[c]) - i32::from(base[c]))
+                            * i32::from(custom[3])
+                            / (4 * 255);
+                        rgb[c] = (i32::from(rgb[c]) + shift).clamp(0, 255) as u8;
+                    }
+                }
+                image[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = Rgba(rgb);
+            }
+        }
+    }
+    image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terrain::{face_index, face_tile, tile_index};
+
+    #[test]
+    fn each_earthen_book_changes_only_its_own_hit_region_in_both_looks() {
+        for look in Look::ALL {
+            let art = sheet(&look.terrain());
+            let pixel = |slot: u32, x, y| art[(slot % 16 * 16 + x, slot / 16 * 16 + y)];
+            for mask in 0..64 {
+                for book in 0..6 {
+                    let mut changed = 0;
+                    for y in 0..16 {
+                        for x in 0..16 {
+                            let before = pixel(mask, x, y);
+                            assert_eq!(before[3], 255);
+                            if before != pixel(mask ^ (1 << book), x, y) {
+                                let col = if x < 5 {
+                                    0
+                                } else if x < 11 {
+                                    1
+                                } else {
+                                    2
+                                };
+                                assert_eq!(book, 3 * (y / 8) + col);
+                                changed += 1;
+                            }
+                        }
+                    }
+                    assert!(changed >= 12);
+                }
+            }
+            assert_ne!(pixel(CLAY, 7, 8), pixel(CRACK, 7, 8));
+            assert_ne!(pixel(LIP, 4, 4), pixel(LIP, 7, 7));
+        }
+    }
+
+    #[test]
+    fn earthen_custom_tint_stays_on_its_parent_material_and_face() {
+        let mut pack = Look::Classic.terrain();
+        let original = sheet(&pack);
+        for tile in [source(4327, 0), source(4328, 1)] {
+            for y in 0..16 {
+                for x in 0..16 {
+                    pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)] = Rgba([0, 240, 240, 255]);
+                }
+            }
+        }
+        let tinted = sheet(&pack);
+        for slot in 0..=CRACK {
+            let patch = |pixels: &RgbaImage| {
+                image::imageops::crop_imm(pixels, slot % 16 * 16, slot / 16 * 16, 16, 16).to_image()
+            };
+            assert_eq!(
+                patch(&original) != patch(&tinted),
+                slot < CAP || slot == LIP
+            );
+            assert!(patch(&tinted).pixels().all(|p| p[3] == 255));
+        }
+        assert_eq!(sheet(&Look::Classic.terrain()), original);
+    }
+
+    #[test]
+    fn earthen_shelf_masks_follow_one_front_and_leave_the_wood_unchanged() {
+        let sides = [(2, false), (0, true), (2, true), (0, false)];
+        for turn in 0..4 {
+            for mask in 0..64 {
+                let block = Block::chiseled_bookshelf(turn, mask);
+                let tile = |axis, pos| tile_index(face_tile(block, face_index(block, axis, pos)));
+                for (i, (axis, pos)) in sides.into_iter().enumerate() {
+                    let expected = if i == usize::from(turn) {
+                        u32::from(mask)
+                    } else {
+                        PANEL
+                    };
+                    assert_eq!(tile(axis, pos), FIRST + expected);
+                }
+                assert_eq!(tile(1, true), FIRST + CAP);
+                assert_eq!(tile(1, false), FIRST + SOLE);
+            }
+        }
+    }
+}

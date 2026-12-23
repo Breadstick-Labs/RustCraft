@@ -117,7 +117,7 @@ impl Tiles {
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -133,6 +133,7 @@ impl Tiles {
                 })
                 .map(|b| match b {
                     b if matches!(b.launch_id(), 247 | 248) => "terrain::tripwire",
+                    b if matches!(b.launch_id(), 4327 | 4328) => "textures::earthen",
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
                     b if matches!(b.launch_id(), 4305..=4308) => "textures::pale",
@@ -219,6 +220,8 @@ impl Tiles {
                 4309..=4316 => Some(["Front", "Top", "Side"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 249 => Some(["Clay", "Rim", "Foot"]),
+                4327 => Some(["Books", "Top", "Panel"]),
+                4328 => Some(["Clay", "Rim", "Collar"]),
                 4097 | 4099 | 4149 | 4307 => Some(["Side", "End", "Turned"]),
                 4173 => Some(["Side", "Top", "End"]),
                 4291 => Some(["Globe", "Chart", "Boards"]),
@@ -392,7 +395,7 @@ impl State {
             || self.block.copper_statue().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327 | 4328)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -563,7 +566,30 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
-                if let Some(head) = block.head() {
+                if matches!(block.launch_id(), 4327 | 4328) {
+                    let side = ["North", "East", "South", "West"][usize::from(block.storage_turn())];
+                    caption.push_str(&format!(" {}", &side[..1]));
+                    search.push_str(&format!(" {}", side.to_lowercase()));
+                    if let Some(mask) = block.shelf_mask() {
+                        let slots: String = (0..6).map(|i| {
+                            if mask & (1 << i) != 0 { char::from(b'1' + i) } else { '–' }
+                        }).collect();
+                        caption.push_str(&format!(" {slots}"));
+                        search.push_str(&format!(" slots {slots} {} books", mask.count_ones()));
+                        search.push_str(match mask {
+                            0 => " empty",
+                            63 => " full",
+                            _ => " partial",
+                        });
+                    } else {
+                        let state = if block.pot_cracked() { "Cracked" } else { "Intact" };
+                        caption.push_str(&format!(" {state}"));
+                        search.push_str(&format!(" {}", state.to_lowercase()));
+                        if !block.is_waterlogged() {
+                            search.push_str(" dry");
+                        }
+                    }
+                } else if let Some(head) = block.head() {
                     let turn = [
                         "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
                         "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -736,7 +762,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else if !matches!(block.launch_id(), 4275 | 4318 | 4319 | 4320..=4326) {
+                } else if !matches!(block.launch_id(), 4275 | 4318..=4328) {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }
@@ -1147,6 +1173,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn earthen_catalog_identifies_the_contents_turn_and_damage_of_every_pose() {
+        let entries = items();
+        let poses = states(&entries);
+        for id in [4327, 4328] {
+            let entry = entries.iter().find(|e| e.stack == Stack::one(id)).unwrap();
+            assert!(entry.creative && entry.tiles.sprite.is_none());
+            assert_eq!(entry.tiles.procedural, Some("textures::earthen"));
+            if id == 4327 {
+                assert_eq!(entry.placed(), Some(Block::chiseled_bookshelf(2, 0)));
+            }
+            let mut captions = std::collections::BTreeSet::new();
+            for row in poses.iter().filter(|s| s.block.launch_id() == id) {
+                let block = row.block;
+                assert_eq!(row.list_name(&entries), &entry.name);
+                assert_eq!(row.tiles.water.is_some(), block.is_waterlogged());
+                let turn = usize::from(block.storage_turn());
+                assert!(row.matches(["north", "east", "south", "west"][turn], &entries));
+                let detail = if let Some(mask) = block.shelf_mask() {
+                    format!("{} books", mask.count_ones())
+                } else if block.pot_cracked() {
+                    "cracked".into()
+                } else {
+                    "intact".into()
+                };
+                assert!(row.matches(&detail, &entries));
+                assert!(captions.insert(row.caption.split_once(' ').unwrap().1));
+            }
+            assert_eq!(captions.len(), if id == 4327 { 256 } else { 16 });
+        }
+    }
+
+    #[test]
     fn resource_columns_name_their_axis_and_ingredients_stay_in_their_own_slots() {
         let rows = items();
         let placed = states(&rows);
@@ -1523,7 +1581,9 @@ mod tests {
                 continue;
             }
             if !block.bee_home() {
-                let expected = if block.loom_turn().is_some() {
+                let expected = if let Some(mask) = block.shelf_mask() {
+                    Block::chiseled_bookshelf(2, mask)
+                } else if block.loom_turn().is_some() {
                     Block::LoomSouth
                 } else {
                     block
@@ -2109,6 +2169,16 @@ mod tests {
                 };
                 assert_eq!(tiles.procedural, Some("textures::reef"));
                 assert_eq!(tiles.terrain, Some([source; 3]), "{block:?}");
+            } else if matches!(block.launch_id(), 4327 | 4328) {
+                assert_eq!(tiles.procedural, Some("textures::earthen"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some(if block.launch_id() == 4327 {
+                        [141, 142, 143]
+                    } else {
+                        [135, 136, 137]
+                    })
+                );
             } else if matches!(block.launch_id(), 4288..=4290) {
                 assert_eq!(tiles.procedural, Some("textures::village"));
                 let (slots, roles) = match block.launch_id() {

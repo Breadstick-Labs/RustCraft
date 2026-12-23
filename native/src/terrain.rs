@@ -125,6 +125,21 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if block.launch_id() == 4328 && axis == 1 && !positive {
+        return 3;
+    }
+    if block.launch_id() == 4327 {
+        if axis == 1 {
+            return if positive { 1 } else { 3 };
+        }
+        let side = match (axis, positive) {
+            (2, false) => 0,
+            (0, true) => 1,
+            (2, true) => 2,
+            _ => 3,
+        };
+        return if side == block.storage_turn() { 0 } else { 2 };
+    }
     if block.is_head() {
         return match (axis, positive) {
             (2, true) => 0,
@@ -433,6 +448,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if block.is_copper_addition() {
         return pack_tile(crate::textures::copper::selector(block, face));
     }
+    if matches!(block.launch_id(), 4327 | 4328) {
+        return pack_tile(crate::textures::earthen::selector(block, face));
+    }
     if block.bee_home() || block == Block::HoneyBlock {
         return pack_tile(crate::textures::apiary::selector(block, face));
     }
@@ -562,6 +580,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if block.is_flower_pot() {
         return crate::textures::pots::source(face);
+    }
+    if matches!(block.launch_id(), 4327 | 4328) {
+        return crate::textures::earthen::source(block.launch_id(), face);
     }
     if block.launch_id() == 250 {
         return crate::textures::flora::source(block.variant());
@@ -817,6 +838,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         }
         b if b.launch_id() == 250 => {
             crate::textures::flora::pigment(b.variant()).map(|v| f32::from(v) / 255.)
+        }
+        b if matches!(b.launch_id(), 4327 | 4328) => {
+            crate::textures::earthen::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if b.is_flower_pot() => crate::textures::pots::pigment().map(|v| f32::from(v) / 255.),
         b if matches!(b.launch_id(), 4111..=4121) => {
@@ -1179,7 +1203,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 34
+            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 34
                 | 50
                 | 52
                 | 4317..=4319

@@ -380,6 +380,8 @@ impl Neighbors {
             Self::Floor if block.is_campfire() => true,
             Self::Floor | Self::Wall if block.compost_level().is_some() => true,
             Self::Wall | Self::Floor if matches!(block.launch_id(), 4317..=4319) => true,
+            // Pots stack flush at the shoulder and retain the exposed lip.
+            Self::Wall | Self::Floor if block.launch_id() == 4328 => true,
             Self::Wall | Self::Floor => {
                 block.is_solid()
                     && !terrain::partial_block(block)

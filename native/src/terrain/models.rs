@@ -217,7 +217,16 @@ pub(super) fn append(
         &shoot[..]
     } else {
         shape = walls.shape_at(p, block, read);
-        visual_parts(block, &shape)
+        // A pot nested under another pot or a full block has no
+        // visible neck. Keep only its inset body at that joint.
+        if block.launch_id() == 4328 && {
+            let above = read([p[0], p[1] + 1, p[2]]);
+            above.launch_id() == 4328 || visibility::solid(above)
+        } {
+            shape.parts()
+        } else {
+            visual_parts(block, &shape)
+        }
     };
     if block.campfire_lit() {
         super::hearth::flame(mesh, base, block, field.sample(p));
@@ -344,7 +353,7 @@ pub(super) fn append(
                     // Coplanar rod ends and lattice faces shimmer through water.
                     // Recess only the normal by one packed step so the sides
                     // still reach the rim and neighboring rails still meet.
-                    if inset_wet_faces && matches!(plane, 0 | 16) {
+                    if inset_wet_faces && matches!(plane, 0 | 16) || block.wet_pot() && plane == 0 {
                         xyz[axis] += if positive { -1. / 256. } else { 1. / 256. };
                     }
                     if submerged_leaves {
@@ -597,6 +606,40 @@ mod tests {
                 assert_eq!(vertex.position(), [-513. + x / 16., y, 512. + z / 16.]);
                 assert_eq!(vertex.material & 511, face_tile(Block::Water, 1) as u16);
                 assert_eq!(vertex.color_light[3] >> 4, 15);
+            }
+        }
+    }
+
+    #[test]
+    fn earthen_pots_nest_at_the_shoulder_and_water_stays_outside_the_neck() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        let collar = tile_index(face_tile(Block::DecoratedPot, 2));
+        for wet in [false, true] {
+            world.set(-513, 122, 512, Block::decorated_pot(3, wet, true));
+            for above in [Block::Air, Block::DecoratedPot, Block::Stone, Block::Air] {
+                world.set(-513, 123, 512, above);
+                let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+                assert_eq!(mesh.iter().any(ColumnVertex::translucent), wet);
+                let mut rim = Vec::new();
+                for v in mesh {
+                    let y = v.position()[1];
+                    if v.translucent() {
+                        assert!(y <= 123.);
+                    } else if u32::from((v.material & 511) | ((v.material >> 3) & 3584)) == collar {
+                        rim.push(y);
+                    }
+                }
+                if above == Block::Stone {
+                    assert!(rim.is_empty());
+                } else {
+                    let bottom = if above == Block::Air { 123. } else { 124. };
+                    assert_eq!(rim.iter().copied().reduce(f32::min), Some(bottom));
+                    assert_eq!(
+                        rim.iter().copied().reduce(f32::max),
+                        Some(bottom + 3. / 16.)
+                    );
+                }
             }
         }
     }

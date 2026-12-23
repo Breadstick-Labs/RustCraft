@@ -68,6 +68,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             _ => &RODS[5],
         },
         4301 => &COROLLA,
+        4328 => &POT,
         122 => &EGG,
         149 => super::stonecutter::parts(block),
         65 => {
@@ -95,6 +96,21 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
 const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
 }
+
+// Only the body fills the collision box. The hollow neck rises three
+// texels above the shoulder, allowing another pot to nest over it.
+// Far strips first for the inventory painter, which has no depth test.
+const POT: [Bounds; 9] = [
+    piece([1, 0, 1], [15, 16, 15]),
+    piece([5, 16, 5], [11, 17, 6]),
+    piece([5, 16, 6], [6, 17, 10]),
+    piece([10, 16, 6], [11, 17, 10]),
+    piece([5, 16, 10], [11, 17, 11]),
+    piece([4, 17, 4], [12, 19, 6]),
+    piece([4, 17, 6], [6, 19, 10]),
+    piece([10, 17, 6], [12, 19, 10]),
+    piece([4, 17, 10], [12, 19, 12]),
+];
 
 // Only the plate is pickable. Keep the adjustable lamp last, so that
 // the two fixed lamps are behind it in the portable isometric view.
@@ -420,6 +436,17 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),
+        // The icon samples the collar on face two. Reserve the fourth
+        // selector for the underside in world and carried meshes.
+        4328 if axis != 1 && part.min[1] >= 16 => {
+            // The inside of the mouth samples the dark strip below the
+            // panel so the bright glaze only catches the exposed rim.
+            if (positive && part.max[axis] == 6) || (!positive && part.min[axis] == 10) {
+                0
+            } else {
+                2
+            }
+        }
         4177 => {
             // The purple foot is the wide end. The opposite terminal
             // is white, even when the shaft points sideways or down.
@@ -643,6 +670,43 @@ mod tests {
                 };
                 assert_eq!(part_face(b, &parts[0], axis, true), 0);
                 assert_eq!(part_face(b, &parts[0], 2 - axis, true), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn earthen_pot_has_an_open_neck_and_a_solid_inset_body_in_every_pose() {
+        use rustcraft_voxel::shape;
+        for &block in Block::ALL.iter().filter(|b| b.launch_id() == 4328) {
+            let shape = shape::at(block, [Block::Air; 4], false);
+            assert_eq!(shape.parts(), &POT[..1]);
+            assert_eq!(visual_parts(block, &shape), POT);
+            for (part, axis, inside) in [(5, 2, true), (6, 0, true), (7, 0, false), (8, 2, false)] {
+                assert_eq!(part_face(block, &POT[part], axis, inside), 0);
+                assert_eq!(part_face(block, &POT[part], axis, !inside), 2);
+            }
+            let mut filled = [[[false; 16]; 16]; 19];
+            for part in POT {
+                for y in part.min[1]..part.max[1] {
+                    for z in part.min[2]..part.max[2] {
+                        for x in part.min[0]..part.max[0] {
+                            let cell = &mut filled[y as usize][z as usize][x as usize];
+                            assert!(!*cell);
+                            *cell = true;
+                        }
+                    }
+                }
+            }
+            for (y, layer) in filled.iter().enumerate() {
+                assert_eq!(
+                    layer.iter().flatten().filter(|&&b| b).count(),
+                    match y {
+                        0..=15 => 14 * 14,
+                        16 => 6 * 6 - 4 * 4,
+                        _ => 8 * 8 - 4 * 4,
+                    }
+                );
+                assert_eq!(layer[8][8], y < 16);
             }
         }
     }

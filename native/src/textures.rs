@@ -16,6 +16,7 @@ pub(crate) mod crafts;
 pub(crate) mod currents;
 mod devices;
 pub(crate) mod earth;
+pub(crate) mod earthen;
 pub(crate) mod effigy;
 pub(crate) mod finishes;
 pub(crate) mod flora;

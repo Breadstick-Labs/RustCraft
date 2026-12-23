@@ -280,6 +280,12 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        if self.stack.is_some_and(|s| matches!(s.id, 4327 | 4328)) {
+            // Tip the shelves toward the player and show the painted
+            // shoulder below the overhanging lip.
+            pose.wrist.y += 5.5 * pose.size;
+            pose.rotation *= Quat::from_rotation_y(0.24);
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4320..=4326)) {
             // Lift the face above the wrist. The horns and ears reach
             // well beyond the common eight-unit selection box.
@@ -939,6 +945,28 @@ mod tests {
         }
         assert_eq!(count, 98); // Includes the resin brick slab.
         assert_eq!(copper, [1; 8]);
+    }
+
+    #[test]
+    fn earthen_models_show_the_front_while_the_base_meets_the_hand() {
+        for id in [4327, 4328] {
+            let block =
+                crate::item_art::item_pose(rustcraft_voxel::Block::from_item(id, 0).unwrap());
+            let front = crate::terrain::face_tile(block, 0);
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(Stack::one(id)), 0., aspect);
+                let (_, base) = projected_extents(&mesh, aspect);
+                let (top, _) = projected_extents(&mesh[30..36], aspect);
+                assert_eq!(
+                    crate::terrain::tile_index(mesh[30].tile),
+                    crate::terrain::tile_index(front)
+                );
+                assert!(
+                    base.y >= 1. && top.y < 0.93 && top.x < 1.,
+                    "{id} at {aspect} {top:?}..{base:?}"
+                );
+            }
+        }
     }
 
     #[test]
