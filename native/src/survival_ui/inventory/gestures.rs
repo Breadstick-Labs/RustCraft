@@ -565,3 +565,27 @@ fn controller_can_focus_the_workshop_result_and_quick_move_it() {
         "{command:?}"
     );
 }
+
+#[test]
+fn a_custom_quick_move_modifier_runs_only_while_held() {
+    let mut s = Screen::table();
+    s.ctx
+        .data_mut(|d| d.insert_temp(egui::Id::new("quick_move"), Some(Button::Key(Key::W))));
+    let result = s.centers[9];
+    for pressed in [true, false] {
+        assert!(s.frame(vec![key(Key::W, pressed)]).is_none());
+        s.press(result, Primary);
+        let command = s.frame(vec![button(result, Primary, false)]);
+        if pressed {
+            assert!(matches!(
+                command,
+                Some(Command::QuickMove(Slot::CraftResult))
+            ));
+        } else {
+            assert!(matches!(
+                command,
+                Some(Command::TakeOutput(Slot::CraftResult))
+            ));
+        }
+    }
+}

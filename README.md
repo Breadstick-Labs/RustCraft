@@ -12,11 +12,11 @@ RustCraft is a first-person voxel game for desktop and WebAssembly, written in R
 
 Start a **RustCraft 1.5** world with seed **0** and [visit a coral reef](docs/farming.md#visit-a-coral-reef) at **125, 58, −97**. Look for a bubble coral fan on the wall. Take a Silk Touch pickaxe to bring it home and keep it in water.
 
-For a walk on land, [explore the Uplands](docs/uplands.md) in a world created in 1.4 with seed **64**. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
+For a walk on land, [explore the Uplands](docs/uplands.md) in a world created in 1.4 with seed **64**. Aim at a block within reach to see its material and icon. Press **F1** on desktop or **H** in a browser to hide the HUD.
 
 Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain.
 
-Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. A custom movement or inventory binding on **F** takes priority. Ordinary food needs room in the food meter.
+Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. Ordinary food needs room in the food meter.
 
 Use a bed at night or during a thunderstorm. Rest takes just over five seconds. Move or use it again to get up early. Using a nearby bed sets your return point at the pillow, even in daylight.
 
@@ -30,7 +30,7 @@ Start a new world with structures enabled and seed **3905553**. Follow the [samp
 
 The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
 
-Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** in play to see the same outfit from different angles.
+Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** on desktop or **V** in a browser during play to see the same outfit from different angles.
 
 - On desktop, drop a 64×32 or 64×64 PNG up to 1 MiB onto the Character screen. The classic layout mirrors the limbs. The square layout supports independent limbs and outer layers. Both use four-pixel arms.
 - On desktop, to draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
@@ -124,25 +124,41 @@ Choose **New game**, give your world a name, and enter seed `64` to try the veri
 
 Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
 
-| Default control | Action |
-| --- | --- |
-| W, A, S, D and mouse | Move and look around |
-| Space | Jump or swim upward |
-| Shift | Crouch at a ledge or descend during Creative flight |
-| Ctrl + forward, or double-tap forward | Sprint while sufficiently fed, or fly faster in Creative |
-| Primary mouse button | Hold to mine a block or click to attack |
-| F | Hold to eat the selected food or drink milk, water or a potion |
-| Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
-| Mouse wheel | Step through the hotbar one slot at a time, wrapping between 1 and 9 |
-| 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
-| Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
-| T or / | Open multiplayer chat or enter a command |
-| F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
-| F11 | Toggle fullscreen |
-| Esc | Open the pause menu, view or copy the world seed, release the mouse or save and return to the title |
+### Keyboard and mouse
 
+Use **Settings → Controls** to search by action, group or current key. Select a binding and press a key, mouse button or scroll the wheel. **Esc** cancels. Choosing an assigned control swaps the two bindings. Choose **Unbind**, **Reset** for a single action or **Reset all keys** for the defaults below. Double-tap gestures follow your new Forward and Jump controls.
 
-Open **Achievements and statistics** from the pause menu to see a player’s progress. Use **Settings → Controls** to change the key bindings. Choose **Classic** or **Storybook** in **Settings → Packs** on desktop or in the browser. In Studio, use the [Look menu](docs/item-studio.md#choose-a-look). On desktop you can export either atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory and choose **Refresh packs**. A PNG replaces terrain only. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+| Action | Desktop | Browser |
+| --- | --- | --- |
+| Move forward / left / back / right | W / A / S / D | W / A / S / D |
+| Look around | Mouse or arrow keys | Mouse or arrow keys |
+| Jump, swim up or fly up | Space | Space |
+| Sneak, descend or dismount | Left Shift | Left Shift |
+| Sprint or fly faster | Ctrl + forward | R + forward |
+| Attack or hold to mine | Left-click | Left-click |
+| Use, place, mount or hold to draw a bow | Right-click | Right-click |
+| Pick block in Creative | Middle-click | Middle-click |
+| Hold to eat or drink | F | F |
+| Drop one item | Q | Q |
+| Open or close inventory | E | E |
+| Quick move in inventory | Shift-click | Shift-click |
+| Select a hotbar slot | 1–9 or wheel | 1–9 or wheel |
+| Open chat / start a command | T or / | T or / |
+| Turn book pages | Page Up / Page Down | Page Up / Page Down |
+| Hide or show the HUD | F1 | H |
+| Take a screenshot | F2 | P |
+| Show frame and terrain statistics | F3 | G |
+| Cycle perspective (first / third person) | F5 | V |
+| Toggle fullscreen | F11 | M |
+| Pause or release the mouse | Esc | Esc |
+
+Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to toggle Creative flight. While riding, aim at a nearby station and press **Use** to open it. Stop rowing first if you’re steering a boat. Press **Sneak** to get out.
+
+**Quick move** can share a key with an action used outside inventory. Hold it while clicking a stack to transfer it or a crafting result to make as many as fit. Choose a separate key from Inventory and your hotbar slots. Inventory clicks and drags, text editing and menu navigation keep their usual controls. **Esc** always works, even if you assign an extra pause key. Browser shortcuts can take priority over game keys.
+
+When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
+
+Open **Achievements and statistics** from the pause menu to see a player’s progress. Choose **Classic** or **Storybook** in **Settings → Packs** on desktop or in the browser. In Studio, use the [Look menu](docs/item-studio.md#choose-a-look). On desktop you can export either atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory and choose **Refresh packs**. A PNG replaces terrain only. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
@@ -160,7 +176,7 @@ Choose **Open world** to see your most recent saves first. Use **Browse** to sel
 - In a solo game, press **Esc → Save As**. Name the copy, choose **Browse** for a one-time location, then **Save copy**. If the name matches an existing world there, check its path before choosing **Replace world**. Future autosaves follow the copy. To find it, use **Open world → Browse** or the **Save As folder** shortcut.
 - If a drive is unavailable, reconnect it or choose another location. Keep each world’s whole folder together when backing it up. Two clients cannot write the same world at once. Set `RUSTCRAFT_DATA_DIR` for a portable profile.
 
-Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **FOV effects** adjusts how much the view widens during sprinting and Creative flight. Set it to 0% to keep the field of view fixed. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
+Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **FOV effects** adjusts how much the view widens during sprinting and Creative flight. Set it to 0% to keep the field of view fixed. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** on desktop or **G** in a browser to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
 
 ## Multiplayer
 

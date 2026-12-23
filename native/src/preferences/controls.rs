@@ -85,6 +85,7 @@ actions! {
         Slot9, "slot_9", "Slot 9", key(Key::Num9);
     }
     "Chat and menus" {
+        QuickMove, "quick_move", "Quick move (hold and click in inventory)", Some(Shift);
         Chat, "chat", "Open chat", key(Key::T);
         Command, "command", "Open command", key(Key::Slash);
         Pause, "pause", "Pause (Esc always works)", None;
@@ -189,7 +190,7 @@ impl Button {
     pub fn ui_pointer(self) -> bool {
         matches!(
             self,
-            Mouse(Primary | Secondary | Middle) | WheelUp | WheelDown | Shift
+            Mouse(Primary | Secondary | Middle) | WheelUp | WheelDown
         )
     }
 }
@@ -199,6 +200,24 @@ pub(super) struct Bindings([Option<Button>; Binding::ALL.len()]);
 impl Default for Bindings {
     fn default() -> Self {
         Self(std::array::from_fn(|i| Binding::ALL[i].default_button()))
+    }
+}
+impl Bindings {
+    // Inventory clicks are handled by the UI. Their modifier can deliberately
+    // reuse a gameplay key, but it mustn't close the bag or swap a belt slot.
+    fn gameplay(&self, button: Button) -> Option<Binding> {
+        Binding::ALL
+            .iter()
+            .copied()
+            .find(|&a| a != Binding::QuickMove && self.0[a as usize] == Some(button))
+    }
+    fn valid_quick_move(&self) -> bool {
+        self.0[Binding::QuickMove as usize].is_none_or(|button| {
+            !button.ui_pointer()
+                && !self
+                    .gameplay(button)
+                    .is_some_and(|a| a == Binding::Inventory || Binding::SLOTS.contains(&a))
+        })
     }
 }
 impl Serialize for Bindings {
@@ -227,7 +246,7 @@ impl<'de> Deserialize<'de> for Bindings {
                 values.get(a.id())
             };
             if let Some(b) = value.and_then(|v| v.as_str()).and_then(Button::parse)
-                && !result.0.contains(&Some(b))
+                && (a == Binding::QuickMove || result.gameplay(b).is_none())
             {
                 result.0[a as usize] = Some(b);
                 missing[a as usize] = false;
@@ -236,9 +255,17 @@ impl<'de> Deserialize<'de> for Bindings {
             }
         }
         for &a in Binding::ALL {
-            if missing[a as usize] && !result.0.contains(&a.default_button()) {
+            if missing[a as usize]
+                && (a == Binding::QuickMove
+                    || a.default_button()
+                        .and_then(|b| result.gameplay(b))
+                        .is_none())
+            {
                 result.0[a as usize] = a.default_button();
             }
+        }
+        if !result.valid_quick_move() {
+            result.0[Binding::QuickMove as usize] = None;
         }
         Ok(result)
     }
@@ -249,10 +276,7 @@ impl Preferences {
         self.bindings.0[a as usize]
     }
     pub fn action(&self, button: Button) -> Option<Binding> {
-        Binding::ALL
-            .iter()
-            .copied()
-            .find(|&a| self.button(a) == Some(button))
+        self.bindings.gameplay(button)
     }
     pub fn hint(&self, a: Binding) -> &'static str {
         self.button(a).map_or("Unbound", Button::name)
@@ -268,7 +292,9 @@ impl Preferences {
     }
     fn assign(&mut self, a: Binding, button: Option<Button>) {
         self.notice.clear();
-        if let Some(other) = button.and_then(|b| self.action(b))
+        let before = self.bindings.clone();
+        if a != Binding::QuickMove
+            && let Some(other) = button.and_then(|b| self.action(b))
             && a != other
         {
             self.bindings.0.swap(a as usize, other as usize);
@@ -281,6 +307,13 @@ impl Preferences {
             );
         } else {
             self.bindings.0[a as usize] = button;
+        }
+        if !self.bindings.valid_quick_move() {
+            self.bindings = before;
+            self.notice =
+                "Quick move needs a hold key separate from Inventory and slot keys.".into();
+        } else if a == Binding::QuickMove && button.is_some() {
+            self.notice = "Quick move works in inventory. Its key can also be used in play.".into();
         }
     }
     pub(super) fn capture_binding(&mut self, ctx: &egui::Context) -> bool {
@@ -448,6 +481,33 @@ mod tests {
         assert_eq!(restored.button(Previous), key(Key::F5));
         assert_eq!(restored.music, 0.21);
         Ok(())
+    }
+
+    #[test]
+    fn inventory_modifier_reuses_a_gameplay_key_but_never_a_slot_or_close_key() {
+        let mut prefs = Preferences::default();
+        prefs.assign(QuickMove, key(Key::W));
+        prefs.assign(Sneak, key(Key::X));
+        let saved = serde_json::to_value(&prefs).unwrap();
+        let mut restored: Preferences = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.button(QuickMove), key(Key::W));
+        assert_eq!(restored.action(Button::Key(Key::W)), Some(Forward));
+        assert_eq!(restored.button(Sneak), key(Key::X));
+        for bad in [
+            Button::Key(Key::E),
+            Button::Key(Key::Num1),
+            Mouse(Secondary),
+            WheelDown,
+        ] {
+            restored.assign(QuickMove, Some(bad));
+            assert_eq!(restored.button(QuickMove), key(Key::W));
+            assert!(!restored.notice.is_empty());
+        }
+        restored.assign(Inventory, key(Key::W));
+        assert_eq!(restored.button(Inventory), key(Key::E));
+        restored.assign(QuickMove, None);
+        restored.assign(Inventory, key(Key::W));
+        assert_eq!(restored.button(Inventory), key(Key::W));
     }
 
     #[test]

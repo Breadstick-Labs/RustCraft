@@ -252,7 +252,7 @@ impl PlayInput {
         ) {
             // A quick tap can end before the next simulation step. Preserve
             // earlier use edges and never send a second command for a hold.
-            self.dismount_pending |= sneak && !self.descend;
+            self.dismount_pending |= self.pad.dismount || (sneak && !self.descend);
         } else {
             self.dismount_pending = false;
         }

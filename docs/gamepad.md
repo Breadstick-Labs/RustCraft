@@ -9,12 +9,12 @@ The desktop game uses GilRs. The browser game uses the first connected controlle
 | Control | During play |
 | --- | --- |
 | Left stick | Walk. Click to toggle sprint. |
-| Right stick | Look. Hold the stick button to sneak or descend. |
+| Right stick | Look. Hold the stick button to sneak or descend. Press it to dismount. |
 | A | Jump, swim up or ascend. Double-tap to toggle Creative flight. |
 | B | Drop one item. |
 | X / Y | Open the recipe guide / inventory. |
 | LB / RB | Select the previous / next hotbar slot. |
-| LT | Use, interact or place. Hold to eat, drink, draw a bow or place blocks repeatedly. |
+| LT | Use, board or place. Stop rowing to interact with a station from a boat. Hold to eat, drink, draw a bow or place blocks repeatedly. |
 | RT | Attack or hold to mine. |
 | D-pad up / left / right | Change perspective / pick a block / open multiplayer chat. Down is available for a custom binding. |
 | Menu / View | Pause / hold to see players. |

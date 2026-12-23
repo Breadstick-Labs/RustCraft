@@ -288,9 +288,13 @@ export async function prepare() {
   })
   window.addEventListener('keydown', event => {
     unlock()
-    // eframe reserves these chords for app menus. Keep the browser's Open,
-    // Print and Save commands available while playing and while typing.
-    if ((event.ctrlKey || event.metaKey) && ['KeyO', 'KeyP', 'KeyS'].includes(event.code)) {
+    // Keep browser commands available, including on non-US layouts.
+    // Let egui handle cursor navigation when its text inputs are active.
+    const command = event.ctrlKey || event.metaKey
+    const appMenu = command && ['o', 'p', 's'].includes(event.key.toLowerCase())
+    const navigation = requested && (command || event.altKey) &&
+      ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', 'Backspace'].includes(event.key)
+    if (appMenu || navigation) {
       event.stopPropagation()
     }
   }, true)

@@ -139,7 +139,13 @@ impl Desktop {
         }
 
         if open {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("inventory_slot"), slot));
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::new("inventory_slot"), slot);
+                d.insert_temp(
+                    egui::Id::new("quick_move"),
+                    self.prefs.button(Binding::QuickMove),
+                );
+            });
         }
         self.inventory_key(ctx, inventory);
         if !input::locked(&self.explorer)

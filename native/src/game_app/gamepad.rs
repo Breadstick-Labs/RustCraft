@@ -57,6 +57,7 @@ pub(super) struct Frame {
     pub look: Vec2,
     pub sprint: bool,
     pub sneak: bool,
+    pub dismount: bool,
 }
 
 impl Frame {
@@ -165,6 +166,9 @@ impl State {
         };
         frame.sprint = self.sprint;
         frame.sneak = self.sneak;
+        // A brief stick click can end between samples. Keep this edge
+        // separate from hold-to-sneak and the toggle's off transition.
+        frame.dismount = frame.hit(RS) && (!settings.toggle_sneak || self.sneak);
         frame
     }
 }

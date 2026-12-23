@@ -239,11 +239,11 @@ test('legacy browser inventory key takes priority and survives reload', async ({
   for (let run = 0; run < 2; run++) {
     if (run) await reopenWorld(page)
     const shortcuts = await page.locator('#world').evaluate(canvas =>
-      ['F1', 'F2', 'F3', 'F5', 'F11', 'KeyO', 'KeyP', 'KeyS', 'KeyR'].filter(code =>
+      ['F1', 'F2', 'F3', 'F5', 'F11', 'KeyO', 'KeyP', 'KeyS', 'KeyR', 'ArrowLeft', 'ArrowRight'].filter(code =>
         !canvas.dispatchEvent(new KeyboardEvent('keydown', {
           bubbles: true, cancelable: true, code,
           key: code.startsWith('Key') ? code.slice(3).toLowerCase() : code,
-          ctrlKey: code.startsWith('Key'),
+          ctrlKey: code.startsWith('Key'), metaKey: code.startsWith('Arrow'),
         }))))
     expect(shortcuts).toEqual([])
     await page.keyboard.press('e')
@@ -754,7 +754,7 @@ test('gamepad changes and saves look speed using menu focus and tabs', async ({ 
   expect(prefs.controller.sensitivity).toBeGreaterThan(1)
   expect(prefs.bindings).toMatchObject({
     perspective: 'V', debug: 'G', hud: 'H', screenshot: 'P', fullscreen: 'M',
-    sprint: 'R', sneak: 'Left Shift', use: 'Right-click',
+    sprint: 'R', sneak: 'Left Shift', quick_move: 'Left Shift', use: 'Right-click',
   })
 })
 
