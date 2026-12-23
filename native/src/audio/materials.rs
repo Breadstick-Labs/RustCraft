@@ -81,6 +81,7 @@ enum Surface {
 
 impl Surface {
     fn of(block: Block) -> Self {
+        let block = block.infested_host().unwrap_or(block);
         use rustcraft_voxel::wood::Sound;
         if let Some(resource) = ResourceSound::of(block) {
             return match resource {
@@ -245,6 +246,7 @@ impl Surface {
             4200..=4216 => Self::Wax,
             8..=11 | 4229 => Self::Water,
             4231 => Self::Dirt,
+            4234..=4239 => Self::Glass,
             4232 => Self::Cloth,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
@@ -347,6 +349,7 @@ impl Noise {
 }
 
 pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<f32> {
+    let block = block.infested_host().unwrap_or(block);
     let surface = Surface::of(block);
     let (pitch, ring, decay, color, grit) = surface.voice();
     let hanging = matches!(block.launch_id(), 212 | 213);
@@ -373,7 +376,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch =
-        matches!(block.launch_id(), 248..=250 | 4187..=4233) || ResourceSound::of(block).is_some();
+        matches!(block.launch_id(), 248..=250 | 4187..=4239) || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
@@ -951,6 +954,7 @@ mod tests {
                 4231 => Surface::Dirt,
                 4232 => Surface::Cloth,
                 4233 => Surface::of(Block::Fire),
+                4234..=4239 => Surface::Glass,
                 4154..=4158 | 4171 => Surface::PackedIce,
                 4159..=4162 => Surface::Snow,
                 4172 => Surface::BlueIce,

@@ -377,7 +377,7 @@ mod tests {
         for &b in Block::ALL {
             for f in 0..3 {
                 let tile = tile_index(face_tile(b, f));
-                if let Some(rock) = b.quarry_source() {
+                if let Some(rock) = b.infested_host().unwrap_or(b).quarry_source() {
                     assert_eq!(tile, selector(rock, f), "{b:?}");
                     assert!(index(tile).is_some());
                     used.insert(tile);

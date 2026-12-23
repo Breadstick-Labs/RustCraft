@@ -150,6 +150,10 @@ impl Canvas<'_> {
     }
 }
 fn block_color(id: u16, meta: u64) -> Rgb {
+    if let Some(host) = rustcraft_voxel::Block::from_item(id, meta).and_then(|b| b.infested_host())
+    {
+        return block_color(host.launch_id(), host.variant().into());
+    }
     match id {
         2 | 6 | 18 | 31 | 59 | 81 | 83 | 103..=106 | 111 => [89, 145, 69],
         3 | 17 | 25 | 54 | 58 | 60 | 64 | 72 | 84 | 85 | 96 | 107 => WOOD,
@@ -182,7 +186,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
         4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
-        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4233 => {
+        4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 => {
             crate::textures::finishes::pigment(id)
         }
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
@@ -435,6 +439,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
             let packed = crate::terrain::face_tile(block, face);
             // Cropping a paired flower to its lower cell hides the blossom.
             let tile = crate::textures::meadow::icon(block.launch_id())
+                .or_else(|| crate::textures::geodes::icon(block.launch_id()))
                 .or_else(|| crate::textures::candles::icon(block.launch_id()))
                 .unwrap_or_else(|| crate::terrain::tile_index(packed));
             let motif = crate::textures::glaze::decode(tile);

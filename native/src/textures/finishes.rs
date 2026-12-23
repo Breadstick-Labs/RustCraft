@@ -1,8 +1,8 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, bulb, candles, currents, fixtures, frost, meadow, powder, prism, purpur,
-    straw, volcanic,
+    RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, meadow, powder, prism,
+    purpur, straw, volcanic,
 };
 
 const _: () = {
@@ -28,10 +28,12 @@ const _: () = {
     assert!(amber::TOP == candles::TOP + candles::HEIGHT);
     assert!(currents::FIRST == amber::FIRST + amber::HEIGHT);
     assert!(currents::TOP == amber::TOP + amber::HEIGHT);
+    assert!(geodes::FIRST == currents::FIRST + currents::HEIGHT);
+    assert!(geodes::TOP == currents::TOP + currents::HEIGHT);
 };
-pub(crate) const END: u32 = currents::TOP + currents::HEIGHT;
+pub(crate) const END: u32 = geodes::TOP + geodes::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 11] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 12] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -44,6 +46,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 11] {
         (candles::TOP, candles::sheet(pack)),
         (amber::TOP, amber::sheet(pack)),
         (currents::TOP, currents::sheet(pack)),
+        (geodes::TOP, geodes::sheet(pack)),
     ]
 }
 
@@ -60,6 +63,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| candles::index(tile).map(|slot| (8, slot)))
         .or_else(|| amber::index(tile).map(|slot| (9, slot)))
         .or_else(|| currents::index(tile).map(|slot| (10, slot)))
+        .or_else(|| geodes::index(tile).map(|slot| (11, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
@@ -71,6 +75,7 @@ pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {
         .or_else(|| candles::selector(id, face, 6))
         .or_else(|| amber::selector(id, face))
         .or_else(|| currents::selector(id, face))
+        .or_else(|| geodes::selector(id, face))
 }
 
 pub(crate) fn source(id: u16, face: u32) -> u32 {
@@ -83,6 +88,7 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
         4200..=4216 => candles::source(id, face),
         4217..=4228 => amber::source(id, face),
         4229..=4233 => currents::source(id, face),
+        4234..=4239 => geodes::source(id, face),
         _ => unreachable!(),
     }
 }
@@ -97,6 +103,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         4200..=4216 => candles::pigment(id),
         4217..=4228 => amber::pigment(id),
         4229..=4233 => currents::pigment(id),
+        4234..=4239 => geodes::pigment(id),
         _ => unreachable!(),
     }
 }

@@ -194,6 +194,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 /// Keep historical stair slots intact. New steps and walls use their source
 /// for pack assignments, generated selectors and the palette tint.
 pub(crate) fn masonry_surface(block: Block) -> Block {
+    let block = block.infested_host().unwrap_or(block);
     // Small switches use their source board or metal at every scale,
     // including custom packs. No new art slots are required.
     match block.launch_id() {
@@ -235,6 +236,7 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    let block = block.infested_host().unwrap_or(block);
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
             block.launch_id(),
@@ -346,6 +348,7 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    let block = block.infested_host().unwrap_or(block);
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
     }
@@ -378,7 +381,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4111..=4121) {
         return crate::textures::prism::source(block.launch_id(), face);
     }
-    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4233)
+    if matches!(block.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239)
     {
         return crate::textures::finishes::source(block.launch_id(), face);
     }
@@ -584,7 +587,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if matches!(b.launch_id(), 4111..=4121) => {
             crate::textures::prism::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
-        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4233) => {
+        b if matches!(b.launch_id(), 4122..=4152 | 4154..=4162 | 4171 | 4172 | 4174..=4186 | 4200..=4239) => {
             crate::textures::finishes::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if matches!(b.launch_id(), 4103..=4110) => {
@@ -734,6 +737,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 // Thin cutouts need two diagonals, each visible from both sides.
 pub(crate) const fn plant(b: Block) -> bool {
     b.is_meadow()
+        || b.amethyst_facing().is_some()
         || matches!(
             b.launch_id(),
             6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250 | 4233
@@ -745,6 +749,38 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if let Some(normal) = block.amethyst_facing() {
+        // Two intersecting sheets share the support plane and point away
+        // from it. A wall growth uses Y as one of its two transverse axes.
+        let (axis, u, v, turn) = match normal {
+            [0, 1, 0] => (1, 0, 2, 0),
+            [0, -1, 0] => (1, 0, 2, 1),
+            [1, 0, 0] => (0, 2, 1, 2),
+            [-1, 0, 0] => (0, 2, 1, 3),
+            [0, 0, 1] => (2, 0, 1, 4),
+            [0, 0, -1] => (2, 0, 1, 5),
+            _ => unreachable!(),
+        };
+        let tile = pack_tile(crate::textures::geodes::oriented(block.launch_id(), turn));
+        let tint = color(block, axis, normal[axis] > 0);
+        for mirror in [0, 1] {
+            for i in [0, 1, 2, 3, 3, 2, 1, 0] {
+                let mut corner = base;
+                corner[axis] += i32::from(i >= 2) ^ i32::from(normal[axis] < 0);
+                let across = i32::from(i == 1 || i == 2);
+                corner[u] += across;
+                corner[v] += across ^ mirror;
+                out.push(ColumnVertex::new(
+                    corner.map(|n| n as f32),
+                    tint,
+                    tile,
+                    light,
+                    0,
+                ));
+            }
+        }
+        return;
+    }
     if block.flower_count().is_some() || block == Block::SunflowerUpper {
         meadow::append(out, base, block, light);
         return;
@@ -1881,6 +1917,63 @@ mod tests {
     #[should_panic]
     fn all_ones_selector_is_reserved_for_procedural_color() {
         pack_tile(4095);
+    }
+
+    #[test]
+    fn amethyst_crosses_project_from_every_support_on_dry_and_wet_faces() {
+        let mut checked = 0;
+        let mut tiles = std::collections::BTreeSet::new();
+        for &b in Block::ALL {
+            let Some(normal) = b.amethyst_facing() else {
+                continue;
+            };
+            let axis = normal.iter().position(|&d| d != 0).unwrap();
+            let mut vertices = Vec::new();
+            foliage(&mut vertices, ChunkPos { x: 0, z: 0 }, [1, -55, 3], b, 12);
+            assert_eq!(vertices.len(), 16);
+            let root = [1., -55., 3.][axis] + f32::from(normal[axis] < 0);
+            for sheet in vertices.chunks_exact(8) {
+                for (v, reach) in sheet.iter().zip([0., 0., 1., 1., 1., 1., 0., 0.]) {
+                    assert_eq!(
+                        v.position()[axis],
+                        root + reach * normal[axis] as f32,
+                        "{b:?}"
+                    );
+                    tiles.insert(v.material);
+                }
+            }
+            checked += 1;
+        }
+        assert_eq!((checked, tiles.len()), (48, 24));
+    }
+
+    #[test]
+    fn infested_blocks_show_the_actual_host_on_all_faces() {
+        let mut checked = 0;
+        for &block in Block::ALL {
+            let Some(host) = block.infested_host() else {
+                continue;
+            };
+            for axis in 0..3 {
+                for side in [false, true] {
+                    let face = face_index(block, axis, side);
+                    assert_eq!(face, face_index(host, axis, side), "{block:?}");
+                    assert_eq!(
+                        source_tile(block, face),
+                        source_tile(host, face),
+                        "{block:?}"
+                    );
+                    assert_eq!(face_tile(block, face), face_tile(host, face), "{block:?}");
+                    assert_eq!(
+                        color(block, axis, side),
+                        color(host, axis, side),
+                        "{block:?}"
+                    );
+                }
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 9);
     }
 
     #[test]

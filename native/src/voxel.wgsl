@@ -641,7 +641,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2345u);
+        || (tile >= 1929u && tile < 2377u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -676,6 +676,16 @@ fn block_color(
         let width = local.x * select(16. / 12., 1., wall) + 0.5;
         let reach = select(abs(local.y) * (16. / 6.), (0.5 - sign(slope) * local.y) * (16. / 11.), wall);
         uv = clamp(vec2(width, 1. - reach), vec2(0.001), vec2(0.999));
+    }
+    // Five alternate support directions share the four crystal cutouts.
+    let crystal = tile == 2346u || (tile >= 2348u && tile <= 2374u);
+    var crystal_tile = tile;
+    if tile >= 2355u && tile <= 2374u {
+        let turn = (tile - 2355u) / 4u + 1u;
+        let stage = (tile - 2355u) % 4u;
+        crystal_tile = select(2347u + stage, 2346u, stage == 0u);
+        let project = select(select(s.pos.xz, s.pos.zx, turn < 4u), s.pos.xy, turn == 1u);
+        uv = vec2(project.x, select(-project.y, project.y, (turn & 1u) == 1u));
     }
     let shoots = garden(tile) && tile <= 867u;
     let gel = (garden(tile) && tile >= 868u) || (tile >= 1704u && tile <= 1706u);
@@ -765,8 +775,8 @@ fn block_color(
         fade = fract(frame);
     } else if tile == 2332u {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2345u {
-        origin = finish_origin(tile - 1929u);
+    } else if tile >= 1929u && tile < 2377u {
+        origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
         origin = vec2<i32>(i32(slot % 16u) * 16, 1600 + i32(slot / 16u) * 16);
@@ -814,7 +824,7 @@ fn block_color(
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked));
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || crystal || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 

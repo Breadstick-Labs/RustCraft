@@ -34,6 +34,20 @@ pub(crate) fn selector(id: u16, _face: u32) -> Option<u32> {
     (i < 6).then_some(FIRST + u32::from(i))
 }
 
+// The last twenty selectors carry the growth axis to the shader.
+// They sample the four upright cutouts and require no duplicate pixels.
+pub(crate) fn oriented(id: u16, turn: u32) -> u32 {
+    if turn == 0 {
+        return selector(id, 0).unwrap();
+    }
+    let stage = match id {
+        4235 => 0,
+        4237..=4239 => u32::from(id - 4236),
+        _ => unreachable!(),
+    };
+    FIRST + 10 + (turn - 1) * 4 + stage
+}
+
 pub(crate) fn icon(id: u16) -> Option<u32> {
     match id {
         4235 => Some(FIRST + 6),

@@ -69,6 +69,7 @@ pub(super) struct Tiles {
 
 impl Tiles {
     pub fn new(stack: Option<Stack>, block: Option<Block>) -> Self {
+        let block = block.map(|b| b.infested_host().unwrap_or(b));
         let faces = |b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511);
         Self {
             sprite: stack.filter(|s| item_art::sprite_item(s.id)).map(|s| {
@@ -106,7 +107,7 @@ impl Tiles {
                     crate::machine_art::special(b)
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4233)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239)
                         || crate::textures::earth::selector(b).is_some()
                         || b.coral().is_some()
                         || b.is_copper_addition()
@@ -125,6 +126,7 @@ impl Tiles {
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
+                    b if matches!(b.launch_id(), 4234..=4239) => "textures::geodes",
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
@@ -1002,7 +1004,7 @@ mod tests {
                 .all(|i| !materials.contains(&i))
         );
         assert_eq!(find("variant:3"), ["31:2"]);
-        assert_eq!(find("variant:15"), ["98:2"]);
+        assert_eq!(find("variant:15"), ["98:2", "4242:0"]);
         for entry in entries {
             assert!(entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some());
             if let Some(tile) = entry.tiles.sprite {
@@ -1267,7 +1269,13 @@ mod tests {
     fn assigned_faces_are_distinct_from_model_colors() {
         for &block in Block::ALL {
             let tiles = Tiles::new(None, Some(block));
-            if crate::machine_art::special(block) {
+            if let Some(host) = block.infested_host() {
+                let expected = Tiles::new(None, Some(host));
+                assert_eq!(tiles.terrain, expected.terrain, "{block:?}");
+                assert_eq!(tiles.procedural, expected.procedural, "{block:?}");
+                assert_eq!(tiles.variant, expected.variant, "{block:?}");
+                assert_eq!(tiles.roles, expected.roles, "{block:?}");
+            } else if crate::machine_art::special(block) {
                 assert!(tiles.terrain.is_some());
                 assert!(tiles.procedural.is_some());
                 assert!(
@@ -1426,6 +1434,11 @@ mod tests {
                     .map(|face| crate::textures::currents::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::currents"));
+            } else if matches!(block.launch_id(), 4234..=4239) {
+                let sources =
+                    [0, 1, 2].map(|face| crate::textures::geodes::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::geodes"));
             } else if block.candle().is_some() {
                 assert_eq!(tiles.terrain, Some([150, 151, 151]));
                 assert_eq!(tiles.procedural, Some("textures::candles"));

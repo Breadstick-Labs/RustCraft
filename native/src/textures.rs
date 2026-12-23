@@ -19,6 +19,7 @@ pub(crate) mod finishes;
 pub(crate) mod flora;
 pub(crate) mod frost;
 pub(crate) mod garden;
+pub(crate) mod geodes;
 mod geology;
 pub(crate) mod glaze;
 mod grove;
