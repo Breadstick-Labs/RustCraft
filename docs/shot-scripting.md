@@ -326,9 +326,41 @@ For a first-person shot in Lamplight, remove both camera lines and insert `pov K
 
 A track starts at 0. Add keys in increasing frame order for that track. On the **destination** key, use `linear` for even movement or `smooth` for an eased transition. The default `cut` keeps using the previous expression until the new key. With moving endpoints, both expressions use the current sample time. For poses, put the curve after the actor name, as in `at 60 pose Kai smooth -1, 0, 1 | pi/2, 0`. Angles interpolate numerically, so choose the sign and number of turns you want.
 
+### Seats and passenger cameras
+
+Open **Passengers** in Scripts or load [passengers.shot](../examples/shots/passengers.shot). The first shot follows a boat with a player at the bow and a chicken behind. The second cuts to the player’s eyes. The station scene boards at frame 12 and exits onto the platform at frame 78.
+
+```text
+film 1
+shot Crossing 90
+world 16427 805 69 -660 2
+stage meadow 10 10
+fill -3 -1 -7 3 -1 7 Water
+vehicle ferry 333
+pose ferry 0,-0.1,-3 | 0,0
+at 90 pose ferry smooth 0,-0.1,3 | 0.25,0
+player guide keeper
+mob bird Chicken
+board guide ferry 0
+board bird ferry 1
+gaze guide 0.2*sin(t/18),0
+hold guide 280
+pov guide 72
+```
+
+| Cue | Effect |
+| --- | --- |
+| `vehicle NAME STACK` | Use a placed model. Oak is 333, other boats and the bamboo raft are 632–641, chest variants are 621–631 and the rideable minecart is 328. Chest, furnace and hopper carts (342, 343, 408) carry no riders. |
+| `pose NAME X,Y,Z \| YAW,PITCH` | Set the vehicle’s path with the usual timed poses and easing. The bow points along positive Z at yaw zero. The author supplies the path, including changes of elevation. |
+| `[at FRAME] board ACTOR VEHICLE SEAT` | Attach to the named vehicle. Seat 0 is the front or sole seat. Seat 1 is available on ordinary boats and rafts. Omit the time for a seated start. |
+| `[at FRAME] gaze ACTOR TURN,TILT` | Offset a seated player’s view in radians. Use `pov ACTOR FOV` for a player’s eye camera. |
+| `at FRAME leave ACTOR` | Release the seat and supply a `pose` for that actor at the same frame to locate the exit. Another actor can claim the released seat immediately. |
+
+Players, chickens, pigs, wolves, cows, sheep, mooshrooms, villagers, zombies and skeletons can ride. The actor catalog determines the available ages and variants. Use a separate pose before boarding mid-shot. While attached, move the vehicle and use the rider’s gaze or held-item cues. Leave before hiding an occupied vehicle, switching to a smaller variant that lacks the seat, or giving the actor an independent path. Seat assignments are evaluated at the requested frame on every seek.
+
 ### Cast and actions
 
-Declare each actor before its first cue. Every actor needs an initial `pose`, even if you hide it at first. In [Actors](item-studio.md#inspect-actors), choose **Open in Scripts** for a complete 60-frame example or **Copy actor** to paste just the declaration and pose into a shot. A preview key such as `mob:Sheep` becomes `mob Fern Sheep` in the script, where `Fern` is a name you choose.
+Declare each actor before its first cue. Every actor who starts outside a seat needs an initial `pose`, even if you hide it at first. In [Actors](item-studio.md#inspect-actors), choose **Open in Scripts** for a complete 60-frame example or **Copy actor** to paste just the declaration and pose into a shot. A preview key such as `mob:Sheep` becomes `mob Fern Sheep` in the script, where `Fern` is a name you choose.
 
 | Command | Meaning |
 | --- | --- |
@@ -389,7 +421,7 @@ For shutter sample `i` starting at 0, Studio evaluates `t = frame + (i + 0.5) * 
 
 Start with a few frames of your busiest shot. For example, use `film crowd.shot sample --preview --range 0 11`. Inspect the front and back of the formation and time a second pass at full size. A crowd of players with equipment can need much more memory than the same number of identical creatures.
 
-Studio batches player and prop geometry and shares creature models. Costumes use one layer per style. The live server's player and entity counts do not apply to a film. You can keep adding shots, actors, stage commands, bindings and cell edits while the compiled scene and its working data fit. Each actor still needs its own name and pose. The staged encounter has a single dragon.
+Studio batches player and prop geometry and shares creature models. Costumes use one layer per style. The live server's player and entity counts do not apply to a film. You can keep adding shots, actors, stage commands, bindings and cell edits while the compiled scene and its working data fit. Each actor still needs its own name and an initial pose or seat. The staged encounter has a single dragon.
 
 - **Long scripts** open in editable pages. Use the page number or **Show line** to navigate. Apply, Check all and Save include every page. Split very long calculations with `let` before reaching 24 nested levels.
 - **Long takes** use 32-bit frame indices, up to 4,294,967,295 frames across the film. Timing expressions use single precision. For fine motion or shutter sampling, use shorter shots to reset `t` before its fractional precision drops. A range skips unrelated shots but still replays the history of its first selected frame.

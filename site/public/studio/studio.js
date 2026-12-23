@@ -302,6 +302,17 @@ function replaceDraft() {
   return source.value === saved || confirm('Discard unsaved edits? Download the script first to keep them.')
 }
 
+function openSetup(text) {
+  if (!replaceDraft()) return
+  for (const tab of tabs) if (tab.getAttribute('aria-controls') === 'scripts') tab.click()
+  filename = 'Passengers.shot'
+  source.value = original = text
+  saved = ''
+  $('reset').disabled = false
+  $('examples').selectedIndex = selected = -1
+  apply(0)
+}
+
 function loadExample(i) {
   selected = i
   const [title, text] = examples[i]
@@ -415,7 +426,7 @@ for (const button of tabs) {
     active = key
     for (const tab of tabs) tab.setAttribute('aria-pressed', tab === button)
     if (key === 'scripts') return
-    if (!inspectors.has(key)) inspectors.set(key, catalog($(key), request, saveModel))
+    if (!inspectors.has(key)) inspectors.set(key, catalog($(key), request, saveModel, openSetup))
     inspectors.get(key).resume()
   }
 }

@@ -1349,3 +1349,107 @@ at 61 pose Wing linear -2.4,0.85,0
     }
     Ok(())
 }
+
+#[test]
+fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<()> {
+    let mut film = Script::parse(include_str!(
+        "../../../../../examples/shots/passengers.shot"
+    ))?;
+    film.shots[0].origin.z = 65536;
+    assert_eq!(film.shots.len(), 3);
+    for (n, shot) in film.shots.iter().enumerate() {
+        let mut scene = Scene::new(shot)?;
+        let mut samples = vec![];
+        for f in 0..shot.length {
+            scene.advance(&film, shot, f, &mut || Ok(()))?;
+            let hull = &scene.life.entities[0];
+            let Body::Vehicle(kind, yaw) = hull.body else {
+                panic!("missing hull")
+            };
+            let view = rustcraft_voxel::vehicles::VehicleView {
+                id: hull.id,
+                at: hull.at,
+                kind,
+                yaw,
+            };
+            let player = scene.viewer.as_ref().unwrap_or_else(|| &scene.peers[0]);
+            let seated = n != 2 || (12..78).contains(&f);
+            assert_eq!(shot.cast[1].ride(f).is_some(), seated);
+            if seated {
+                assert!(Vec3::from(view.seat(0).unwrap()).distance(player.feet.into()) < 0.0002);
+            }
+            if n < 2 {
+                assert!(
+                    Vec3::from(view.seat(1).unwrap()).distance(scene.life.entities[1].at.into())
+                        < 0.0002
+                );
+            }
+            if n == 0 {
+                assert_eq!(player.held.map(|s| s.id), Some(280));
+            }
+            samples.push(shot.actor_pose(
+                1,
+                f,
+                &[f as f32, f as f32 / shot.length as f32, 0., 0., 0.],
+            )?);
+        }
+        for f in (0..shot.length).rev() {
+            assert_eq!(
+                samples[f as usize],
+                shot.actor_pose(1, f, &[f as f32, f as f32 / shot.length as f32, 0., 0., 0.])?
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
+    for (index, label) in seats::choices().enumerate() {
+        let mut script = seats::base(VehicleKind::Boat, true);
+        script.push_str(&seats::actor(index, 1));
+        Script::parse(&script).with_context(|| label)?;
+    }
+    for id in (621..=641).chain([333, 328, 342, 343, 408]) {
+        let kind = VehicleKind::from_item(id).unwrap();
+        let mut source = seats::base(kind, false);
+        for i in 0..kind.seat_count() {
+            source.push_str(&seats::actor(1, i));
+        }
+        Script::parse(&source)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn passenger_conflicts_identify_the_shot_frame_and_line() {
+    for (cue, reason) in [
+        ("board A hull 2", "cannot use seat"),
+        ("board A hull 0\nat 1 board A hull 1", "already seated"),
+        ("board A hull 0\nboard B hull 0", "occupied"),
+        (
+            "board A hull 1\nat 1 recast hull vehicle 621",
+            "cannot use seat",
+        ),
+        ("board A hull 0\nat 2 pose A 0,0,0 | 0,0", "attached"),
+        ("board A hull 0\nat 2 leave A", "pose at the exit"),
+        ("board A hull 0\nat 2 show hull off", "hide occupied"),
+        ("board A cargo 0", "cannot use seat"),
+        ("board stone hull 0", "cannot ride"),
+        ("board X hull 0", "X"),
+    ] {
+        let text = format!(
+            "{BASIC}vehicle hull 333\npose hull 0,0,0 | 0,0\nvehicle cargo 342\npose cargo 2,0,0 | 0,0\nplayer A coast\nplayer B keeper\ndrop stone 280\n{cue}"
+        );
+        let error = format!(
+            "{:#}",
+            Script::parse(&text).err().expect("must reject conflict")
+        );
+        assert!(
+            ["Test", "frame", "line", reason]
+                .iter()
+                .all(|s| error.contains(s)),
+            "{cue}: {error}"
+        );
+    }
+}
