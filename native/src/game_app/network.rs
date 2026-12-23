@@ -151,6 +151,22 @@ fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
             .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
 }
 
+impl input::FrameInput {
+    // A complete down/up pair in one draw must never become held input
+    // during a stall. Queue the press before the real state. Only the
+    // latter can carry an action, so the tap cannot duplicate a use.
+    pub(super) fn tap(self, held: Input) -> Option<Input> {
+        let jump = self.jump_press == Some(true) && !held.jump;
+        (jump || self.walk_tap != glam::Vec2::ZERO).then(|| Input {
+            movement: network_direction(self.walk_tap + self.walk),
+            jump: jump || held.jump,
+            edit: held.edit.filter(|edit| matches!(edit, Edit::Mine(_))),
+            command: None,
+            ..held
+        })
+    }
+}
+
 impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
@@ -165,15 +181,7 @@ impl Desktop {
     // displayed view. The host still repeats the raycast to validate edits.
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
         let mut player = self.player;
-        let offset = if self.embedded.is_some()
-            || matches!(
-                self.explorer.mount,
-                Some(rustcraft_survival::life::Ride::Horse(_))
-            ) {
-            self.viewer_offset()
-        } else {
-            self.remote.offset
-        };
+        let offset = self.viewer_offset();
         player.feet = (Vec3::from(player.feet) + offset).to_array();
         rustcraft_survival::placement::target(
             &mut self.world,
@@ -195,6 +203,11 @@ impl Desktop {
             )
         ) {
             self.remote.pending_mine = None;
+        }
+        // The sender already latches jump presses until the next packet.
+        if frame.walk_tap != glam::Vec2::ZERO {
+            self.online
+                .input(frame.tap(input).unwrap(), jump_press, false);
         }
         self.online.input(input, jump_press, self.input.brushing);
     }

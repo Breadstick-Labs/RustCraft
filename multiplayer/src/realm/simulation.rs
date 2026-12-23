@@ -9,6 +9,15 @@ pub struct Tick {
     pub players: Vec<PlayerView>,
     pub changes: Vec<Change>,
     pub actions: Vec<ActionResult>,
+    /// Local presentation only. Never serialized or collected by the network host.
+    pub effects: LocalEffects,
+}
+
+#[derive(Default)]
+pub struct LocalEffects {
+    pub changed_cells: Vec<[i32; 3]>,
+    pub shelf_bounce: Option<bool>,
+    pub owner_hit: Option<([i32; 3], rustcraft_voxel::Block)>,
 }
 pub struct PlayerView {
     pub id: Id,
@@ -91,7 +100,7 @@ impl<S> Simulation<S> {
     pub(super) fn advance_with_stream(&mut self, streamed: Option<Dimension>) -> Tick {
         let mut tick = Tick::default();
         self.drive(
-            streamed,
+            streamed.map(|dim| (dim, &mut tick.effects)),
             |change| tick.changes.push(change),
             |action| tick.actions.push(action),
         );
@@ -113,10 +122,11 @@ impl<S> Simulation<S> {
 
     fn drive(
         &mut self,
-        streamed: Option<Dimension>,
+        mut local: Option<(Dimension, &mut LocalEffects)>,
         mut change: impl FnMut(Change),
         mut action: impl FnMut(ActionResult),
     ) {
+        let streamed = local.as_ref().map(|(dim, _)| *dim);
         self.locations.take();
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
@@ -147,8 +157,20 @@ impl<S> Simulation<S> {
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                if let Some(steps) = p.input.player_strides(&mut terrain, &mut p.player, actor) {
-                    // Match the solo controller's rounding and save boundaries.
+                if let Some(steps) =
+                    p.input
+                        .player_strides(&mut terrain, &mut p.player, actor, |world, player| {
+                            // A shelf can reverse velocity during the first of three strides.
+                            if let Some((_, effects)) = &mut local
+                                && id == session::OWNER
+                                && rustcraft_voxel::player::support(world, player.feet)
+                                    .is_some_and(|b| b.shelf().is_some())
+                            {
+                                effects.shelf_bounce = Some(player.throw_motion()[1] > 0.);
+                            }
+                        })
+                {
+                    // Apply effort in substep order to preserve rounding.
                     for step in steps {
                         step.apply(actor);
                     }
@@ -220,6 +242,13 @@ impl<S> Simulation<S> {
                     can_place,
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
+                if let Some((_, effects)) = &mut local
+                    && id == session::OWNER
+                    && (cmd.is_some() || edit.is_some())
+                    && let Some((cell @ [x, y, z], _)) = hit
+                {
+                    effects.owner_hit = Some((cell, layer.world.get(x, y, z)));
+                }
                 let before_blasts = layer.life.blasts().len();
                 let outcome = if p.logic_access {
                     layer
@@ -331,13 +360,19 @@ impl<S> Simulation<S> {
                     .life
                     .validate_station(&mut layer.world, actor, player.feet);
             }
-            for [x, _, z] in layer.life.take_changes() {
+            let cells = layer.life.take_changes();
+            for &[x, _, z] in &cells {
                 change(Change {
                     dimension: dim,
                     chunk: ChunkPos::at(x, z),
                 });
                 layer.revision += 1;
                 layer.revisions.insert(ChunkPos::at(x, z), layer.revision);
+            }
+            if let Some((visible, effects)) = &mut local
+                && *visible == dim
+            {
+                effects.changed_cells = cells;
             }
             if self.tick.is_multiple_of(20) && streamed != Some(dim) {
                 let centers: Vec<_> = self

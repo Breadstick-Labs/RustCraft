@@ -513,10 +513,7 @@ impl Desktop {
         }
         let offset = if self.online.playing {
             self.remote.offset
-        } else if self.menu == Menu::Play
-            && self.embedded.is_some()
-            && self.explorer.mount.is_none()
-        {
+        } else if self.menu == Menu::Play && self.explorer.mount.is_none() {
             self.preview_feet.map_or(glam::Vec3::ZERO, |next| {
                 preview_offset(self.player.feet, next, self.elapsed)
             })
@@ -526,11 +523,7 @@ impl Desktop {
             camera_offset(
                 previous,
                 self.player.feet,
-                if self.embedded.is_some() {
-                    self.elapsed / 3.
-                } else {
-                    self.elapsed
-                },
+                self.elapsed / super::play::STEPS_PER_TICK as f32,
             )
         } else {
             glam::Vec3::ZERO

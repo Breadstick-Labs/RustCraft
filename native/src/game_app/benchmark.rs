@@ -1,9 +1,6 @@
 //! Drive the benchmark through the same physics clock and draw callback as gameplay.
 
-use super::{
-    Desktop,
-    play::{PHYSICS_STEP, STEPS_PER_TICK},
-};
+use super::{Desktop, play::PHYSICS_STEP};
 use crate::benchmark::{FLIGHT_ORIGIN, Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
@@ -16,15 +13,14 @@ use std::{
 impl Desktop {
     /// Return true once the previous draw was measured and the next pose is ready.
     pub(super) fn benchmark_frame(&mut self, ctx: &egui::Context, dt: f32) -> bool {
-        // The CLI supplies a temporary profile. Give both walk drivers a
-        // real slot so the comparison also exercises automatic checkpoints.
+        // Only the synthetic camera route skips the world session.
         #[cfg(not(target_arch = "wasm32"))]
         if self.slot.is_none()
             && self
                 .benchmark
                 .as_ref()
-                .is_some_and(|b| b.route == Route::Walk)
-            && let Err(error) = self.prepare_walk()
+                .is_some_and(|b| b.route != Route::Camera)
+            && let Err(error) = self.prepare_simulation()
         {
             self.finish_benchmark(ctx, Err(io::Error::other(error)));
             return false;
@@ -69,14 +65,7 @@ impl Desktop {
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
-        match benchmark.step(
-            size,
-            self.scene.metrics,
-            gpu_wait,
-            sim,
-            draw,
-            self.embedded.is_some(),
-        ) {
+        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
             Ok(Some(pose)) => {
                 self.apply_pose(pose, route);
                 true
@@ -89,16 +78,14 @@ impl Desktop {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn prepare_walk(&mut self) -> anyhow::Result<()> {
+    fn prepare_simulation(&mut self) -> anyhow::Result<()> {
         let (mut slot, _) = super::Slot::create(&self.root, "Walk".into(), self.world.seed())?;
-        if super::embedded::enabled(&self.prefs) {
-            self.embedded = Some(slot.attach(
-                &mut self.world,
-                &mut self.life,
-                &mut self.player,
-                &mut self.explorer,
-            )?);
-        }
+        self.embedded = Some(slot.attach(
+            &mut self.world,
+            &mut self.life,
+            &mut self.player,
+            &mut self.explorer,
+        )?);
         self.slot = Some(slot);
         Ok(())
     }
@@ -118,7 +105,7 @@ impl Desktop {
         movement: f32,
     ) -> Duration {
         let start = Instant::now();
-        if route == Route::Walk {
+        if route != Route::Camera {
             let before = self.tick;
             self.advance_private(
                 ctx,
@@ -136,18 +123,8 @@ impl Desktop {
         self.elapsed += dt.min(0.1);
         let mut steps = 0;
         while self.elapsed >= PHYSICS_STEP {
-            if route.flies() {
-                self.previous_feet = Some(self.player.feet);
-                self.player
-                    .fly(&mut self.world, Vec2::Y * movement, 0., PHYSICS_STEP);
-                self.tick = self.tick.wrapping_add(1);
-                if self.tick.is_multiple_of(STEPS_PER_TICK) {
-                    self.advance_survival(ctx, movement != 0.);
-                }
-            } else {
-                self.player
-                    .step(&mut self.world, Vec2::ZERO, false, PHYSICS_STEP);
-            }
+            self.player
+                .step(&mut self.world, Vec2::ZERO, false, PHYSICS_STEP);
             self.elapsed -= PHYSICS_STEP;
             steps += 1;
         }

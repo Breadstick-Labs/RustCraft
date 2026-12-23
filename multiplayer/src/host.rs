@@ -1,6 +1,6 @@
 mod link;
 mod session;
-pub use session::LocalOwner;
+pub use session::{LocalAgent, LocalOwner};
 pub mod sharing;
 
 pub use crate::operators::StartupPermissions;
@@ -89,6 +89,18 @@ struct GameHost {
     stop_requested: bool,
 }
 impl GameHost {
+    fn new(realm: Realm, operators: Operators, admissions: session::Admissions) -> Self {
+        Self {
+            realm,
+            operators,
+            admissions,
+            local_owner: None,
+            connections: Default::default(),
+            save_requested: false,
+            stop_requested: false,
+        }
+    }
+
     fn step(&mut self) {
         // Check even previously queued clicks against the current role.
         self.realm
@@ -134,16 +146,21 @@ pub struct WorldSettings {
     pub resumed: bool,
 }
 
-pub struct RunningHost {
+/// The same real-time clock and checkpoint writer run with or without listeners.
+struct WorldTask {
     ticks: watch::Receiver<u64>,
     occupancy: Arc<AtomicU32>,
     state: Arc<HostState>,
+    stop: watch::Sender<bool>,
+    task: Option<JoinHandle<Result<()>>>,
+}
+
+pub struct RunningHost {
+    world: WorldTask,
     pub address: SocketAddr,
     pub web_address: Option<SocketAddr>,
     pub fingerprint: [u8; 32],
     pub settings: WorldSettings,
-    stop: watch::Sender<bool>,
-    task: Option<JoinHandle<Result<()>>>,
 }
 impl RunningHost {
     pub async fn start(cfg: Config) -> Result<Self> {
@@ -247,41 +264,76 @@ impl RunningHost {
         let fingerprint = Sha256::digest(&keys.cert).into();
         let endpoint = endpoint(cfg.bind, keys.cert.clone(), keys.key, cfg.capacity)?;
         let address = endpoint.local_addr()?;
-        let (stop, mut stopping) = watch::channel(false);
-        let state = Arc::new(HostState::new(GameHost {
-            operators: Operators::open(&cfg.folder, permissions)?,
-            local_owner: None,
-            connections: Default::default(),
-            save_requested: false,
-            stop_requested: false,
+        let game = GameHost::new(
             realm,
-            admissions: session::Admissions::new(&cfg, ticket_key),
-        }));
+            Operators::open(&cfg.folder, permissions)?,
+            session::Admissions::new(&cfg, ticket_key),
+        );
+        let occupancy = Arc::new(AtomicU32::new(0));
+        let mut tasks = JoinSet::new();
+        if cfg.lan && cfg.code.is_empty() {
+            let occ = occupancy.clone();
+            let config = cfg.clone();
+            tasks.spawn(async move {
+                if let Err(e) = lan::advertise(config, address.port(), fingerprint, occ).await {
+                    eprintln!("LAN announcement unavailable: {e}");
+                }
+            });
+        }
+        if let Some(secret) = ticket_key {
+            let cfg = cfg.clone();
+            let occ = occupancy.clone();
+            tasks.spawn(async move {
+                register(cfg, keys.cert, secret, occ).await;
+            });
+        }
+        let world = WorldTask::start(game, occupancy, tasks, Some(endpoint), listener);
+        Ok(Self {
+            world,
+            address,
+            settings,
+            web_address,
+            fingerprint,
+        })
+    }
+    pub fn console_handle(&self) -> HostConsole {
+        HostConsole(self.world.state.clone())
+    }
+    #[cfg(test)]
+    pub(crate) async fn with_realm<T>(&self, f: impl FnOnce(&mut Realm) -> T) -> T {
+        f(&mut self.world.state.write().await.realm)
+    }
+    pub async fn player_names(&self) -> Vec<String> {
+        self.world.state.read().await.operators.player_names()
+    }
+    pub async fn console(&self, command: &str) -> Result<String> {
+        self.console_handle().command(command).await
+    }
+    pub fn finished(&self) -> bool {
+        self.world.finished()
+    }
+    pub async fn shutdown(self) -> Result<()> {
+        self.world.shutdown().await
+    }
+}
+
+impl WorldTask {
+    fn start(
+        game: GameHost,
+        occupancy: Arc<AtomicU32>,
+        mut tasks: JoinSet<()>,
+        endpoint: Option<quinn::Endpoint>,
+        listener: Option<(tokio::net::TcpListener, BrowserConfig)>,
+    ) -> Self {
+        let max_tasks = game.admissions.capacity as usize + 20;
+        let (stop, mut stopping) = watch::channel(false);
+        let state = Arc::new(HostState::new(game));
         let shared = state.clone();
         let (tick, ticks) = watch::channel(0u64);
-        let occupancy = Arc::new(AtomicU32::new(0));
         let counter = occupancy.clone();
         let task = tokio::spawn(async move {
             let state = shared;
             let occupancy = counter;
-            let mut tasks = JoinSet::new();
-            if cfg.lan && cfg.code.is_empty() {
-                let occ = occupancy.clone();
-                let config = cfg.clone();
-                tasks.spawn(async move {
-                    if let Err(e) = lan::advertise(config, address.port(), fingerprint, occ).await {
-                        eprintln!("LAN announcement unavailable: {e}");
-                    }
-                });
-            }
-            if let Some(secret) = ticket_key {
-                let cfg = cfg.clone();
-                let occ = occupancy.clone();
-                tasks.spawn(async move {
-                    register(cfg, keys.cert, secret, occ).await;
-                });
-            }
-            let max_tasks = cfg.capacity as usize + 20;
             let mut timer = time::interval(crate::TICK_DURATION);
             timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut ticks = 0u64;
@@ -339,7 +391,12 @@ impl RunningHost {
                             }
                         });
                     }
-                    Some(incoming) = endpoint.accept() => {
+                    Some(incoming) = async {
+                        match &endpoint {
+                            Some(socket) => socket.accept().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
                         if tasks.len() >= max_tasks {
                             incoming.refuse();
                             continue;
@@ -358,7 +415,9 @@ impl RunningHost {
                     Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 }
             }
-            endpoint.close(0u8.into(), b"Server closed");
+            if let Some(endpoint) = &endpoint {
+                endpoint.close(0u8.into(), b"Server closed");
+            }
             tasks.shutdown().await;
             if let Some(job) = saving
                 && job.await?.is_ok()
@@ -373,35 +432,18 @@ impl RunningHost {
             tokio::task::spawn_blocking(move || checkpoint.write()).await??;
             Ok(())
         });
-        Ok(Self {
+        Self {
             ticks,
             occupancy,
-            address,
-            settings,
-            web_address,
-            fingerprint,
             stop,
             state,
             task: Some(task),
-        })
+        }
     }
-    pub fn console_handle(&self) -> HostConsole {
-        HostConsole(self.state.clone())
-    }
-    #[cfg(test)]
-    pub(crate) async fn with_realm<T>(&self, f: impl FnOnce(&mut Realm) -> T) -> T {
-        f(&mut self.state.write().await.realm)
-    }
-    pub async fn player_names(&self) -> Vec<String> {
-        self.state.read().await.operators.player_names()
-    }
-    pub async fn console(&self, command: &str) -> Result<String> {
-        self.console_handle().command(command).await
-    }
-    pub fn finished(&self) -> bool {
+    fn finished(&self) -> bool {
         self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
-    pub async fn shutdown(mut self) -> Result<()> {
+    async fn shutdown(mut self) -> Result<()> {
         self.stop.send_replace(true);
         if let Some(task) = self.task.take() {
             task.await??;
@@ -409,7 +451,7 @@ impl RunningHost {
         Ok(())
     }
 }
-impl Drop for RunningHost {
+impl Drop for WorldTask {
     fn drop(&mut self) {
         self.stop.send_replace(true);
     }
@@ -517,15 +559,11 @@ mod tests {
         use std::task::{Context, Waker};
 
         let dir = tempfile::tempdir()?;
-        let state = HostState::new(GameHost {
-            operators: Operators::open(dir.path(), Default::default())?,
-            local_owner: None,
-            connections: Default::default(),
-            save_requested: false,
-            stop_requested: false,
-            realm: Realm::open(dir.path(), "1", None)?,
-            admissions: session::Admissions::private(256, String::new()),
-        });
+        let state = HostState::new(GameHost::new(
+            Realm::open(dir.path(), "1", None)?,
+            Operators::open(dir.path(), Default::default())?,
+            session::Admissions::private(256, String::new()),
+        ));
         // Poll in a fixed order instead of relying on scheduler timing.
         let cx = &mut Context::from_waker(Waker::noop());
         // With a free world lock, an arrival still waits behind readers

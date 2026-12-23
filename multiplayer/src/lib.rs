@@ -9,7 +9,7 @@ pub mod identity;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lan;
 mod movement;
-pub use movement::TICK_DURATION;
+pub use movement::{TICK_DURATION, frame_ticks};
 #[cfg(not(target_arch = "wasm32"))]
 mod operators;
 mod realm;

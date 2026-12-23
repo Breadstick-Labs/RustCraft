@@ -117,21 +117,17 @@ impl Desktop {
         if recovered {
             self.explorer.reset_fall();
         }
-        self.embedded = if super::embedded::enabled(&self.prefs) {
-            match slot.attach(
-                &mut world,
-                &mut self.life,
-                &mut self.player,
-                &mut self.explorer,
-            ) {
-                Ok(driver) => Some(driver),
-                Err(error) => {
-                    self.error = error.to_string();
-                    return;
-                }
+        self.embedded = match slot.attach(
+            &mut world,
+            &mut self.life,
+            &mut self.player,
+            &mut self.explorer,
+        ) {
+            Ok(driver) => Some(driver),
+            Err(error) => {
+                self.error = error.to_string();
+                return;
             }
-        } else {
-            None
         };
         self.encounter = self.life.encounter.view(self.player.feet);
         self.journal.seen_goals = self.explorer.journal.bits();

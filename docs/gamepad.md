@@ -19,7 +19,7 @@ The desktop game uses GilRs. The browser game uses the first connected controlle
 | D-pad up / left / right | Change perspective / pick a block / open multiplayer chat. Down is available for a custom binding. |
 | Menu / View | Pause / hold to see players. |
 
-Local movement scales with stick travel. Multiplayer and integrated servers use the eight movement directions supported by the network protocol.
+The stick selects one of eight movement directions in every world. Adjust the dead zone to control when movement starts.
 
 ## Menus and crafting
 

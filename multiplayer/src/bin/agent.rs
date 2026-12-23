@@ -7,8 +7,7 @@ use clap::Parser;
 use rustcraft_net::{
     agent::{self, Action},
     client::{AgentClient, Target},
-    host::{Config, RunningHost},
-    identity::random_join_code,
+    host::LocalAgent,
 };
 use serde_json::{Value, json};
 use std::{
@@ -49,9 +48,13 @@ struct Options {
     describe: bool,
 }
 
+enum Player {
+    Remote(AgentClient),
+    Local(LocalAgent),
+}
+
 struct Session {
-    client: AgentClient,
-    host: Option<RunningHost>,
+    player: Player,
     _lock: File,
     _temporary: Option<tempfile::TempDir>,
 }
@@ -91,43 +94,25 @@ impl Session {
             .open(root.join("session.lock"))?;
         fs2::FileExt::try_lock_exclusive(&lock)
             .context("Profile in use. Choose another --name or --profile")?;
-        let (target, host) = if let Some(addr) = opts.join {
-            (
-                Target::direct(
-                    addr,
-                    std::env::var("RUSTCRAFT_JOIN_CODE").unwrap_or_default(),
-                ),
-                None,
+        let player = if let Some(addr) = opts.join {
+            let target = Target::direct(
+                addr,
+                std::env::var("RUSTCRAFT_JOIN_CODE").unwrap_or_default(),
+            );
+            Player::Remote(
+                AgentClient::connect_checked(
+                    target,
+                    name,
+                    &root.join("network"),
+                    opts.fingerprint.as_deref().unwrap_or_default(),
+                )
+                .await?,
             )
         } else {
-            let code = random_join_code();
-            let host = RunningHost::start(Config {
-                bind: "127.0.0.1:0".parse()?,
-                advertised: None,
-                directory: None,
-                name: "Solo".into(),
-                seed: rand::random::<u64>().to_string(),
-                folder: root.join("world"),
-                import: None,
-                capacity: 1,
-                code: code.clone(),
-                lan: false,
-            })
-            .await?;
-            let mut target = Target::direct(host.address, code);
-            target.fingerprint = Some(host.fingerprint);
-            (target, Some(host))
+            Player::Local(LocalAgent::open(&root, name.into()).await?)
         };
-        let client = AgentClient::connect_checked(
-            target,
-            name,
-            &root.join("network"),
-            opts.fingerprint.as_deref().unwrap_or_default(),
-        )
-        .await?;
         Ok(Self {
-            client,
-            host,
+            player,
             _lock: lock,
             _temporary: temporary,
         })
@@ -172,8 +157,8 @@ async fn run(opts: &Options, session: &mut Option<Session>) -> Result<()> {
         let line = tokio::select! {
             line = stdin.recv() => match line { Some(line) => line, None => break },
             _ = heartbeat.tick(), if session.is_some() => {
-                if let Some(s) = session {
-                    s.client.exchange(None).await?;
+                if let Some(s) = session && let Player::Remote(client) = &mut s.player {
+                    client.exchange(None).await?;
                 }
                 continue;
             }
@@ -203,9 +188,14 @@ async fn run(opts: &Options, session: &mut Option<Session>) -> Result<()> {
                         *session = Some(Session::start(opts).await?);
                     }
                     let s = session.as_mut().unwrap();
-                    let data = s.client.exchange(Some(&action)).await?;
-                    heartbeat.reset();
-                    anyhow::Ok(serde_json::from_str::<Value>(&data)?)
+                    match &mut s.player {
+                        Player::Local(player) => player.play(&action).await,
+                        Player::Remote(client) => {
+                            let data = client.exchange(Some(&action)).await?;
+                            heartbeat.reset();
+                            anyhow::Ok(serde_json::from_str::<Value>(&data)?)
+                        }
+                    }
                 }
                 .await
                 .unwrap_or_else(|e| json!({"error":format!("{e:#}")}));
@@ -237,11 +227,10 @@ async fn main() -> Result<()> {
         result = run(&opts, &mut session) => result,
         signal = tokio::signal::ctrl_c() => signal.map_err(Into::into),
     };
-    if let Some(s) = session {
-        drop(s.client);
-        if let Some(host) = s.host {
-            host.shutdown().await?;
-        }
+    if let Some(s) = session
+        && let Player::Local(player) = s.player
+    {
+        player.shutdown().await?;
     }
     result
 }
