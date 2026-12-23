@@ -49,6 +49,22 @@ pub(super) fn restore<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Life {
+    /// The view carries raw, unstacked foods only. Reject ambiguous cells
+    /// before submitting any of their geometry to the renderer.
+    pub fn valid_campfire_view(view: &CampfireView) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        view.len() <= 256
+            && view.iter().all(|(cell, slots)| {
+                apiary::in_bounds(*cell)
+                    && seen.insert(*cell)
+                    && slots.iter().any(Option::is_some)
+                    && slots
+                        .iter()
+                        .flatten()
+                        .all(|item| item.count == 1 && item.meta == 0 && product(item.id).is_some())
+            })
+    }
+
     pub fn campfire_items(&self, p: Cell) -> [Option<Stack>; 4] {
         self.campfires.get(&p).map_or([None; 4], Rack::items)
     }

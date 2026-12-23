@@ -204,7 +204,7 @@ impl Connection {
             },
             Phase::Play(pace) => {
                 let frame = if self.protocol == BLOCK_PROTOCOL {
-                    Frame::with_books(packet(&data)?).context("Invalid book view")?
+                    Frame::with_blocks(packet(&data)?).context("Invalid block view")?
                 } else if rustcraft_net::supports_chests(self.protocol) {
                     Frame::with_chests(packet(&data)?).context("Invalid chest view")?
                 } else if rustcraft_net::supports_glow_ink(self.protocol) {

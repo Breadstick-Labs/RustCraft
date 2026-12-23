@@ -1049,3 +1049,6 @@ SENSOR04,shaped,3,3,4287:0:1,Target,- | 331:0:1 | - / 331:0:1 | 4099:0:1 | 331:0
 VILLAGE001,shaped,3,3,4289:0:1,Composter,138:-1:1 | - | 138:-1:1 / 138:-1:1 | - | 138:-1:1 / 138:-1:1 | 138:-1:1 | 138:-1:1,Wooden Slab | - | Wooden Slab / Wooden Slab | - | Wooden Slab / Wooden Slab | Wooden Slab | Wooden Slab
 VILLAGE002,shaped,3,3,4290:0:1,Lectern,138:-1:1 | 138:-1:1 | 138:-1:1 / - | 47:0:1 | - / - | 138:-1:1 | -,Wooden Slab | Wooden Slab | Wooden Slab / - | Bookshelf | - / - | Wooden Slab | -
 VILLAGE003,shapeless,,,386:0:1,Book and Quill,340:0:1 + 601:0:1 + 288:0:1,Book + Ink Sac + Feather
+POST001,shaped,2,3,4291:0:1,Cartography Table,339:0:1 | 339:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Paper | Paper / Planks | Planks / Planks | Planks
+POST002,shaped,2,3,4292:0:1,Fletching Table,318:0:1 | 318:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Flint | Flint / Planks | Planks / Planks | Planks
+POST003,shaped,2,2,4293:0:1,Loom,287:0:1 | 287:0:1 / 5:-1:1 | 5:-1:1,String | String / Planks | Planks

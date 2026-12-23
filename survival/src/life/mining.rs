@@ -204,6 +204,7 @@ impl Life {
         } else {
             Block::Air
         };
+        let portable = rate.drop.map(|s| self.furnishings.patterned(position, s));
         if !self.remove_block(
             world,
             position,
@@ -247,7 +248,7 @@ impl Life {
             // A Fortune roll must never multiply the portable ore itself.
             if matches!(block, 14 | 15) && actor.item_set != crate::ItemSet::Current {
                 self.drop_stack(center(position), Stack::one(block));
-            } else if let Some(stack) = roll.product(mined_block, age, spells, rate.drop) {
+            } else if let Some(stack) = roll.product(mined_block, age, spells, portable) {
                 self.drop_stack(center(position), stack);
             }
             self.encounter.drop_experience(
@@ -298,6 +299,7 @@ impl Life {
             _ => crate::mining::harvest_state(block, 0, false, true).and_then(|h| h.drop),
         };
         if let Some(stack) = roll.product(block, age, Default::default(), base) {
+            let stack = self.furnishings.unmount(p, stack);
             self.drop_stack(center(dest), stack);
             if block == Block::Cactus {
                 self.pickups.deflect_cactus(w, self.next_id, dest);

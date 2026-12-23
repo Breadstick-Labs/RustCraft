@@ -119,6 +119,7 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4288 => return Some(Block::GoldBlock),
             4289 => return Some(Block::Cauldron),
             4290 => return Some(Block::Bookshelf),
+            4291..=4293 => return Some(Block::Planks),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -586,6 +587,8 @@ impl<S> Simulation<S> {
         );
         ensure!(
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
+                || (items != ItemSet::Current
+                    && matches!(a.station, Station::Cartography(..) | Station::Loom(_)))
                 || (matches!(a.station, Station::Stonecutter(_))
                     && !items.allows(Stack::one(149)))),
             "Update RustCraft to join. Your saved inventory includes newer items."
@@ -667,6 +670,7 @@ pub(super) fn action(
         Dismount | HorseSlot { .. } => items.supports_horses(),
         PickBlock => !protected,
         WriteBook { .. } | TurnPage { .. } | TakeBook { .. } => items == ItemSet::Current,
+        Finish(request) => items==ItemSet::Current && request.input.iter().all(|&s|s.valid()),
         Cut(cut) => {
             items.allows(Stack::one(149)) && items.allows(cut.input) && items.allows(cut.result)
         }
@@ -1143,7 +1147,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1520) {
+    for i in (1292..=1321).chain(1430..=1523) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -1158,6 +1162,18 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
     actor.pack.grid.slots[1] = Some(Stack::one(296));
     assert_eq!(actor.pack.grid.result(false), Some(Stack::one(242)));
     for c in [
+        Command::Finish(rustcraft_survival::stations::Finish {
+            station: [0, 116, 0],
+            input: [
+                Stack {
+                    meta: 1,
+                    ..Stack::one(358)
+                },
+                Stack::one(339),
+            ],
+            pattern: 0,
+            target: Target::Cursor,
+        }),
         Command::CreativeSlot(1292),
         Command::CreativeSlot(1297),
         Command::CreativeSlot(1310),

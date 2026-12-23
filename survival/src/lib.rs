@@ -18,6 +18,7 @@ pub mod orchard;
 pub mod placement;
 pub mod progress;
 pub mod rules;
+pub mod stations;
 pub mod stonecutting;
 pub(crate) use equipment::use_tool;
 pub use equipment::{

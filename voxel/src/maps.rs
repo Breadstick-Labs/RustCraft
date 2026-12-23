@@ -3,7 +3,11 @@ use crate::{Block, ChunkPos, WIDTH, World};
 use serde::{Deserialize, Serialize};
 
 pub const SIZE: i32 = 128;
-const SCALE: i32 = 8;
+// Maps created before cartography sampled every eighth block.
+const fn original_level() -> u8 {
+    3
+}
+const SCALE: i32 = 1 << original_level();
 pub const WINDOW: i32 = 31;
 
 /// Shared pigment swatches for both concrete families, in wool order.
@@ -161,6 +165,10 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
 pub struct MapSheet {
     origin: [i32; 2],
     pixels: Vec<u8>,
+    #[serde(default = "original_level")]
+    level: u8,
+    #[serde(default)]
+    locked: bool,
 }
 impl MapSheet {
     fn new(p: [i32; 2]) -> Self {
@@ -172,15 +180,53 @@ impl MapSheet {
                     .saturating_sub(SIZE * SCALE / 2)
             }),
             pixels: vec![0; (SIZE * SIZE) as usize],
+            level: original_level(),
+            locked: false,
         }
     }
+    fn valid(&self) -> bool {
+        self.level <= 4 && self.pixels.len() == (SIZE * SIZE) as usize
+    }
+
+    fn scale(&self) -> i32 {
+        1 << self.level.min(4)
+    }
+
+    fn zoomed(&self) -> Option<Self> {
+        if self.locked || self.level >= 4 {
+            return None;
+        }
+        let width = SIZE * self.scale() * 2;
+        let origin = self.origin.map(|v| {
+            // Snap the source center to the larger grid, even west/north of zero.
+            let center = i64::from(v) + i64::from(width / 4);
+            let width = i64::from(width);
+            ((center + 64).div_euclid(width) * width - 64)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        });
+        Some(Self {
+            origin,
+            pixels: vec![0; (SIZE * SIZE) as usize],
+            level: self.level + 1,
+            locked: false,
+        })
+    }
+
     fn coord(&self, x: i32, z: i32) -> [i32; 2] {
-        [
-            (x - self.origin[0]).div_euclid(SCALE),
-            (z - self.origin[1]).div_euclid(SCALE),
-        ]
+        // An off-sheet holder sees a blank window. Bound the offsets so
+        // even a scale-zero sheet at the world edge cannot wrap a view.
+        let coord = |v: i32, origin: i32| {
+            v.saturating_sub(origin)
+                .div_euclid(self.scale())
+                .clamp(-WINDOW, SIZE + WINDOW)
+        };
+        [coord(x, self.origin[0]), coord(z, self.origin[1])]
     }
     fn visit(&mut self, w: &World, at: [i32; 2]) {
+        if self.locked {
+            return;
+        }
+        let scale = self.scale();
         let [cx, cz] = self.coord(at[0], at[1]);
         for dz in -6..=6 {
             for dx in -6..=6 {
@@ -192,8 +238,8 @@ impl MapSheet {
                     continue;
                 }
                 let (x, z) = (
-                    self.origin[0] + px * SCALE + 4,
-                    self.origin[1] + pz * SCALE + 4,
+                    self.origin[0].saturating_add(px * scale + scale / 2),
+                    self.origin[1].saturating_add(pz * scale + scale / 2),
                 );
                 let Some(col) = w.loaded(ChunkPos::at(x, z)) else {
                     continue;
@@ -246,7 +292,7 @@ impl MapSheet {
                     218..=221 | 227..=229 | 4163..=4170 => b.copper().unwrap().map_color,
                     222 | 238 => WOOD_START + 4,
                     236 => 208,
-                    237 | 4250 | 4257..=4272 | 4285 | 4289 | 4290 => WOOD_START,
+                    237 | 4250 | 4257..=4272 | 4285 | 4289..=4293 => WOOD_START,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {
@@ -357,6 +403,20 @@ impl MapSheet {
             }
         }
     }
+    fn preview(&self) -> Vec<u8> {
+        // Render a whole-sheet thumbnail. Keep small surveyed areas visible
+        // and never inspect terrain that the owner has not visited.
+        let mut out = vec![0; (WINDOW * WINDOW) as usize];
+        for (i, &ink) in self.pixels.iter().enumerate() {
+            if ink != 0 {
+                let x = (i as i32 % SIZE) * WINDOW / SIZE;
+                let z = (i as i32 / SIZE) * WINDOW / SIZE;
+                out[(z * WINDOW + x) as usize] = ink;
+            }
+        }
+        out
+    }
+
     fn view(&self, p: [i32; 2]) -> Vec<u8> {
         let [cx, cz] = self.coord(p[0], p[1]);
         let mut out = Vec::with_capacity((WINDOW * WINDOW) as usize);
@@ -378,7 +438,42 @@ pub struct Atlas {
 }
 impl Atlas {
     pub fn contains(&self, id: u16) -> bool {
-        id != 0 && usize::from(id) <= self.sheets.len()
+        self.sheet(id).is_some()
+    }
+
+    fn sheet(&self, id: u16) -> Option<&MapSheet> {
+        self.sheets
+            .get(usize::from(id.checked_sub(1)?))
+            .filter(|s| s.valid())
+    }
+
+    pub fn preview(&self, id: u16) -> Option<(u8, bool, Vec<u8>)> {
+        let sheet = self.sheet(id)?;
+        Some((sheet.level, sheet.locked, sheet.preview()))
+    }
+
+    pub fn next_sheet(&self) -> Option<u16> {
+        (self.sheets.len() + 1).try_into().ok()
+    }
+
+    /// Clones retain their id. Locking and zooming each fork a new sheet,
+    /// leaving the original untouched for its other owners.
+    pub fn fork(&mut self, id: u16, lock: bool) -> Option<u16> {
+        let next = self.next_sheet()?;
+        let sheet = self.sheet(id)?;
+        if sheet.locked {
+            return None;
+        }
+        let new = if lock {
+            MapSheet {
+                locked: true,
+                ..sheet.clone()
+            }
+        } else {
+            sheet.zoomed()?
+        };
+        self.sheets.push(new);
+        Some(next)
     }
 
     /// Map zero is a freshly crafted, unbound map. All holders of a bound map share its survey.
@@ -390,7 +485,7 @@ impl Atlas {
             self.sheets.push(MapSheet::new(p));
             *id = self.sheets.len() as u16;
         }
-        let Some(sheet) = self.sheets.get_mut(*id as usize - 1) else {
+        let Some(sheet) = self.sheets.get_mut(*id as usize - 1).filter(|s| s.valid()) else {
             return vec![];
         };
         sheet.visit(w, p);
@@ -656,4 +751,27 @@ fn infested_surveys_use_clay_except_for_deepslate_in_every_orientation() {
         let expected = if block.launch_id() == 4243 { 161 } else { 82 };
         assert_eq!(view[view.len() / 2], expected, "{block:?}");
     }
+}
+
+#[test]
+fn cartography_aligns_wider_sheets_to_the_source_center_on_both_axes() {
+    for (pos, origin) in [([-1024, 0], [-2112, -64]), ([1024, 2048], [-64, 1984])] {
+        let source = MapSheet::new(pos);
+        let zoom = source.zoomed().unwrap();
+        assert_eq!(zoom.origin, origin);
+        assert_eq!(zoom.scale(), 16);
+        assert!(zoom.zoomed().is_none());
+    }
+}
+
+#[test]
+fn cartography_treats_bad_sheets_as_missing() {
+    let mut atlas = Atlas::default();
+    let mut sheet = MapSheet::new([0, 0]);
+    sheet.pixels.pop();
+    atlas.sheets.push(sheet);
+    assert!(!atlas.contains(1));
+    assert!(atlas.preview(1).is_none());
+    assert_eq!(atlas.fork(1, true), None);
+    assert!(atlas.survey(&World::new(1), &mut 1, [0, 0]).is_empty());
 }

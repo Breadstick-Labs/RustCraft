@@ -218,6 +218,8 @@ pub(super) fn panel(
         Station::Pack => "Inventory",
         Station::Horse(_) => "Horse gear",
         Station::Table(_) => "Crafting table",
+        Station::Loom(_) => "Loom",
+        Station::Cartography(..) => "Cartography Table",
         Station::Stonecutter(_) => "Stonecutter",
         Station::Furnace(_) => "Furnace",
         _ => unreachable!(),

@@ -2641,6 +2641,10 @@ with_boards! {{
         PoweredLectern, PoweredLecternEast, PoweredLecternSouth, PoweredLecternWest,
         PoweredReadingLectern, PoweredReadingLecternEast, PoweredReadingLecternSouth, PoweredReadingLecternWest
     ];
+    CartographyTable = 4291 => [],
+    FletchingTable = 4292 => [],
+    Loom = 4293 => [];
+    LoomEast = Loom => [LoomSouth, LoomWest];
 }
 
 mod village;

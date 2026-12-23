@@ -123,6 +123,10 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             }
             slots.push(("result".into(), Slot::CraftResult, pack.grid.result(table)));
         }
+        Station::Loom(_) | Station::Cartography(..) => {
+            slots.push(("input".into(), Slot::Grid(0), pack.grid.slots[0]));
+            slots.push(("material".into(), Slot::Grid(1), pack.grid.slots[1]));
+        }
         Station::Stonecutter(_) => slots.push((
             "input".into(),
             rustcraft_survival::stonecutting::INPUT,
@@ -202,6 +206,30 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
         Station::Horse(_) => "horse",
         Station::Pack => "inventory",
         Station::Table(_) => "table",
+        Station::Loom(_) | Station::Cartography(..) => {
+            result["actions"] = json!(["click", "choose", "close"]);
+            if let Station::Cartography(_, info) = actor.station {
+                if let Some((level, locked)) = info {
+                    result["level"] = json!(level);
+                    result["locked"] = json!(locked);
+                }
+                let choices =
+                    rustcraft_survival::stations::map_action(info, actor.pack.grid.slots[1])
+                        .map(|name| json!({"index":1,"name":name}))
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                result["choices"] = json!(choices);
+                "cartography"
+            } else {
+                let choices = rustcraft_survival::stations::PATTERNS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| json!({"index":i+1,"name":name}))
+                    .collect::<Vec<_>>();
+                result["choices"] = json!(choices);
+                "loom"
+            }
+        }
         Station::Stonecutter(_) => {
             let choices: Vec<_> = actor.pack.grid.slots[0]
                 .into_iter()

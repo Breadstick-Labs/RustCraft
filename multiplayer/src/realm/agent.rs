@@ -72,6 +72,41 @@ fn command(
             a.secondary,
         )),
         Search if menu::palette(actor) => None,
+        Choose if matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) => {
+            use rustcraft_survival::{
+                stations::{Finish, map_action, preview},
+                stonecutting::Target,
+            };
+            let grid = &actor.pack.grid.slots;
+            let input = [
+                grid[0].context("Insert an input first")?,
+                grid[1].context("Insert a material first")?,
+            ];
+            let (station, pattern) = match actor.station {
+                Station::Loom(p) => {
+                    let pattern = u8::try_from(index)?;
+                    ensure!(
+                        preview(input, pattern).is_some(),
+                        "Choose a valid banner pattern"
+                    );
+                    (p, pattern)
+                }
+                Station::Cartography(p, info) => {
+                    ensure!(
+                        index == 1 && map_action(info, grid[1]).is_some(),
+                        "Choose a valid map operation"
+                    );
+                    (p, 0)
+                }
+                _ => unreachable!(),
+            };
+            Some(Command::Finish(Finish {
+                station,
+                input,
+                pattern,
+                target: Target::Cursor,
+            }))
+        }
         Choose if matches!(actor.station, Station::Stonecutter(_)) => {
             use rustcraft_survival::stonecutting::{Cut, Target, choices};
             let Station::Stonecutter(station) = actor.station else {

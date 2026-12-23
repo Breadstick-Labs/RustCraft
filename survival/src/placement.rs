@@ -355,6 +355,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         380 => 118,
         338 => 83,
         FIRST_EXTENDED_BLOCK.. if !stack.valid() => return None,
+        4257..=4272 => return Block::from_launch_id(stack.id),
         id if is_block_id(id) => id,
         _ => return None,
     };

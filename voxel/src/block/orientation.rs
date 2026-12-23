@@ -219,12 +219,21 @@ impl Block {
             .position(|&b| b == self)
             .unwrap_or(0)
     }
+    /// Clockwise quarter turns from north.
+    pub fn loom_turn(self) -> Option<u8> {
+        (self.launch_id() == 4293).then(|| (self.state_id() - Self::Loom.state_id()) as u8)
+    }
+
     pub(super) fn turn_to(self, turn: usize) -> Self {
         let toward = ((turn + 2) % 4) as u8;
         match self.launch_id() {
             4256 => return Self::carved_pumpkin(toward),
             4288 => return Self::bell(toward, super::BellMount::Floor, false),
             4290 => return Self::lectern(toward, false, false),
+            4293 => {
+                return [Self::Loom, Self::LoomEast, Self::LoomSouth, Self::LoomWest]
+                    [usize::from(toward)];
+            }
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(

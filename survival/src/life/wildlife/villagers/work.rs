@@ -98,12 +98,13 @@ impl Offer {
 }
 
 /// Keep the original workbench combinations for established villages.
-/// A stonecutter designates a mason's post on any foundation.
+/// Dedicated posts work even when placed directly at the build floor.
 fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
     if !w.contains_y(y) {
         return None;
     }
-    job_at(w.loaded_block([x, y, z])?, w.loaded_block([x, y - 1, z])?)
+    let top = w.loaded_block([x, y, z])?;
+    independent_post(top).or_else(|| job_at(top, w.loaded_block([x, y - 1, z])?))
 }
 
 fn job_at(top: Block, support: Block) -> Option<Profession> {
@@ -133,6 +134,9 @@ fn independent_post(top: Block) -> Option<Profession> {
         4250 => Some(Profession::Fisherman),
         4289 => Some(Profession::Farmer),
         4290 => Some(Profession::Librarian),
+        4291 => Some(Profession::Cartographer),
+        4292 => Some(Profession::Fletcher),
+        4293 => Some(Profession::Shepherd),
         _ => None,
     }
 }
@@ -708,18 +712,24 @@ mod tests {
     }
 
     #[test]
-    fn a_free_saw_works_in_every_orientation_and_an_untraded_mason_can_leave() {
-        for b in [
-            Block::Stonecutter,
-            Block::StonecutterEast,
-            Block::StonecutterSouth,
-            Block::StonecutterWest,
+    fn independent_workshops_accept_untraded_villagers_in_every_orientation() {
+        for (b, job) in [
+            (Block::Stonecutter, Profession::Mason),
+            (Block::StonecutterEast, Profession::Mason),
+            (Block::StonecutterSouth, Profession::Mason),
+            (Block::StonecutterWest, Profession::Mason),
+            (Block::CartographyTable, Profession::Cartographer),
+            (Block::FletchingTable, Profession::Fletcher),
+            (Block::Loom, Profession::Shepherd),
+            (Block::LoomEast, Profession::Shepherd),
+            (Block::LoomSouth, Profession::Shepherd),
+            (Block::LoomWest, Profession::Shepherd),
         ] {
             let mut w = World::new(15);
             for anchor in [Block::Air, Block::Stone, Block::Planks] {
                 w.set(0, 115, 0, anchor);
                 w.set(0, 116, 0, b);
-                assert_eq!(workshop(&w, [0, 116, 0]), Some(Profession::Mason));
+                assert_eq!(workshop(&w, [0, 116, 0]), Some(job));
             }
             let mut l = Life::default();
             l.rules.spawn_animals = false;
@@ -733,10 +743,7 @@ mod tests {
             }
             let nearby = [[1.5, 116., 2.5]];
             l.tick(&mut w, &nearby);
-            assert_eq!(
-                l.entities[0].villager().unwrap().profession,
-                Profession::Mason
-            );
+            assert_eq!(l.entities[0].villager().unwrap().profession, job);
             w.set(0, 116, 0, Block::Air);
             for _ in 0..21 {
                 l.tick(&mut w, &nearby);

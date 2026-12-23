@@ -448,6 +448,7 @@ impl Stack {
             self.id,
             373 | 386 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) || self.fish_item()
+            || self.is_banner()
             || self.hive_bees().is_some()
             || Armor::from_item(self.id).is_some()
     }
@@ -522,6 +523,7 @@ impl Stack {
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
+                4257..=4272 => self.valid_layers(),
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()
                         && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()

@@ -95,7 +95,7 @@ pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
     let data = msg.into_data();
     let (frame, rest) = if protocol == BLOCK_PROTOCOL {
         let (scene, rest) = postcard::take_from_bytes(&data)?;
-        (Frame::with_books(scene), rest)
+        (Frame::with_blocks(scene), rest)
     } else if supports_chests(protocol) {
         let (scene, rest) = postcard::take_from_bytes(&data)?;
         (Frame::with_chests(scene), rest)

@@ -602,6 +602,7 @@ impl<S> Simulation<S> {
         Ok(Frame {
             personal_storage: (),
             open_chests,
+            campfires: layer.life.campfire_view(p.player.feet),
             elixirs,
             brewing: layer.life.brewing_view(&explorer, p.player.feet),
             fish: layer.life.fish_view(p.player.feet, &entities),

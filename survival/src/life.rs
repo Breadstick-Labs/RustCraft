@@ -98,6 +98,9 @@ pub enum Station {
     Stonecutter(Cell),
     Hopper(Cell),
     HopperCart(u64),
+    Loom(Cell),
+    /// Live sheet level and lock state for the private preview.
+    Cartography(Cell, Option<(u8, bool)>),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -176,6 +179,7 @@ pub enum Command {
         at: Cell,
         expected: u64,
     },
+    Finish(crate::stations::Finish),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -995,6 +999,10 @@ impl Life {
         for p in std::mem::take(&mut actor.trap).into_iter().flatten() {
             self.machines.chest_viewer(p, false)
         }
+        if matches!(actor.station, Station::Cartography(..)) {
+            actor.chart.clear();
+            actor.chart_key = None;
+        }
         actor.personal = false;
         actor.window = None;
         actor.sign_back = false;
@@ -1257,6 +1265,7 @@ impl Life {
             {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
             }
+            let stack = self.furnishings.unmount(p, stack);
             self.drop_stack(center(p), stack);
             if stack.id == 81 {
                 self.pickups.deflect_cactus(w, self.next_id, p);
@@ -2007,8 +2016,9 @@ impl Life {
             return out;
         }
         if let Some(cmd) = cmd
-            && self.transfer_action(a, cmd)
+            && self.transfer_action(w, a, cmd)
         {
+            self.refresh_chart(w, a);
             return Outcome::default();
         }
         if a.mode == crate::progress::Mode::Creative {
@@ -2033,6 +2043,9 @@ impl Life {
             }
         }
         let result = self.act_survival(w, a, aim, mining, cmd, player);
+        if matches!(cmd, Some(Command::Click(..) | Command::Use)) {
+            self.refresh_chart(w, a);
+        }
         // Settle after the action so a consumed bottle leaves glass and a
         // lethal teleport drops the inventory at the arrival point.
         if a.vitals.health == 0 {

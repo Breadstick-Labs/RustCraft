@@ -394,6 +394,25 @@ fn campfire_only_current_players_can_fill_racks_and_creative_keeps_hand() {
 }
 
 #[test]
+fn campfire_wire_rejects_bad_racks() {
+    let p = [0, 70, 0];
+    let rack = |stack| (p, [Some(stack), None, None, None]);
+    let pork = Stack::one(319);
+    assert!(Life::valid_campfire_view(&vec![rack(pork)]));
+    for input in [
+        vec![rack(pork), rack(pork)],
+        vec![(p, [None; 4])],
+        vec![rack(Stack::one(320))],
+        vec![rack(Stack { count: 2, ..pork })],
+        vec![rack(Stack { meta: 1, ..pork })],
+        vec![([i32::MAX, 70, 0], rack(pork).1)],
+        (0..257).map(|x| ([x, 70, 0], rack(pork).1)).collect(),
+    ] {
+        assert!(!Life::valid_campfire_view(&input));
+    }
+}
+
+#[test]
 fn campfire_view_caps_nearest_racks_keeps_gaps_and_breaks_ties_by_cell() {
     let mut life = Life::default();
     let rack = Rack {

@@ -67,6 +67,18 @@ impl Life {
                     .pack
                     .craft_click(actor.item_set, slot, right, false, &mut actor.journal);
             }
+            Station::Loom(_) | Station::Cartography(..) => {
+                if matches!(slot, Slot::Bag(_) | Slot::Belt(_) | Slot::Grid(0..=1))
+                    && actor
+                        .pack
+                        .cursor
+                        .is_none_or(|s| actor.station.fits_input(slot, s))
+                {
+                    actor
+                        .pack
+                        .click_for(actor.item_set, slot, right, false, None);
+                }
+            }
             Station::Stonecutter(_) => actor.cutter_click(slot, right),
             Station::Table(_) => {
                 actor
@@ -201,6 +213,13 @@ impl Life {
                     }
                     return true;
                 }
+                id @ (4291 | 4293) => {
+                    if player.is_some_and(|p| p.sneaking) && held.is_some() {
+                        return false;
+                    }
+                    self.open_post(actor, target, id);
+                    return true;
+                }
                 149 => {
                     self.open_cutter(actor, target);
                     return true;
@@ -297,6 +316,11 @@ impl Life {
             && let Some(placed) = self.place_stack(world, aim, hit, stack, player)
         {
             self.unpack_home(placed, stack);
+            if stack.is_banner() && stack.meta != 0 {
+                self.furnishings
+                    .banners
+                    .insert(placed, Stack { count: 1, ..stack });
+            }
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
             // A held repeat can succeed before the first message expires.

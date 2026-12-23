@@ -60,6 +60,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 164
             + 76
             + 57
+            + 6
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -76,6 +77,15 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             },
         );
         world.set(x, y, z, b);
+    }
+    let banner = cells
+        .iter()
+        .find(|(_, b)| *b == Block::WhiteBanner)
+        .unwrap()
+        .0;
+    let mut design = Stack::one(4257);
+    for i in 1..=6 {
+        design = rustcraft_survival::stations::preview([design, Stack::one(351)], i).unwrap();
     }
     // Reconnect to the same world on each negotiated palette.
     let mut import = Some(world);
@@ -95,6 +105,17 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
         let (mut native, _) =
             Client::connect(Target::direct(host.address, String::new()), "Mason", root).await?;
         host.with_realm(|r| {
+            let decor = &mut r
+                .layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .life
+                .furnishings;
+            if protocol == CHEST_PROTOCOL {
+                decor.banners.insert(banner, design);
+            } else {
+                assert_eq!(decor.banners.get(&banner), Some(&design));
+            }
             for peer in r.online.values_mut() {
                 peer.relocate([15.5, 117., 6.5]);
             }
@@ -112,6 +133,11 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
         let current = native.exchange(Input::default()).await?;
         assert_eq!(current.explorer.item_set, ItemSet::Current);
         let latest = protocol == BLOCK_PROTOCOL;
+        assert_eq!(current.furnishings.banners.get(&banner), Some(&design));
+        assert_eq!(
+            browser.furnishings.banners.get(&banner),
+            latest.then_some(&design)
+        );
         assert_eq!(
             browser.explorer.item_set,
             if latest {
@@ -268,6 +294,71 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             }
         }
         drop((web, native));
+        host.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cooking_racks_show_on_both_clients_and_survive_a_restart() -> Result<()> {
+    const SITE: [i32; 3] = [0, 116, -2];
+    let dir = tempfile::tempdir()?;
+    let mut world = World::with_generator(51, Generator::EmeraldHighlands);
+    for z in -2..=0 {
+        world.set(0, 115, z, Block::Stone);
+        for y in 116..=119 {
+            world.set(0, y, z, Block::Air);
+        }
+    }
+    world.set(0, 116, -2, Block::Campfire);
+    let raw = Stack::one(319);
+    let view = vec![(SITE, [Some(raw), None, None, None])];
+    for (first, import) in [(true, Some(world)), (false, None)] {
+        let host = start(dir.path(), import, Mode::Creative).await?;
+        let (mut web, _) = join(&host, BLOCK_PROTOCOL).await?;
+        let (mut native, _) = Client::connect(
+            Target::direct(host.address, String::new()),
+            "Cook",
+            dir.path(),
+        )
+        .await?;
+        let (mut old, _) = Client::connect_version(
+            Target::direct(host.address, String::new()),
+            &dir.path().join("old"),
+            crate::HEIGHT_PROTOCOL,
+        )
+        .await?;
+        host.with_realm(|r| {
+            for (id, peer) in &mut r.online {
+                peer.relocate([0.5, 116., 0.5]);
+                if peer.name == "Cook" {
+                    r.explorers.get_mut(id).unwrap().pack.items.belt[0] = Some(raw);
+                }
+            }
+        })
+        .await;
+        let input = if first {
+            Input {
+                pitch: -0.65,
+                ..command(Command::Use)
+            }
+        } else {
+            Input::default()
+        };
+        let now = native.exchange(input).await?;
+        assert_eq!(now.campfires, view);
+        let observed = browser::exchange_version(
+            &mut web,
+            Request {
+                input: Input::default(),
+                chat: None,
+            },
+            BLOCK_PROTOCOL,
+        )
+        .await?;
+        assert_eq!(observed.campfires, view);
+        assert!(old.exchange(Input::default()).await?.campfires.is_empty());
+        drop((web, native, old));
         host.shutdown().await?;
     }
     Ok(())

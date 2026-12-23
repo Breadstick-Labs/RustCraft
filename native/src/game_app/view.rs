@@ -404,10 +404,12 @@ impl Desktop {
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
         let (local, ropes, patients, mounts, shoal, effects);
+        let local_racks;
         let campfires = if self.online.playing {
-            Vec::new()
+            &self.remote.campfires
         } else {
-            self.life.campfire_view(self.player.feet)
+            local_racks = self.life.campfire_view(self.player.feet);
+            &local_racks
         };
         let (courting, leads, village, horses, fish, elixirs) = if self.online.playing {
             (
@@ -447,7 +449,7 @@ impl Desktop {
                 &self.renderer.device,
                 &self.renderer.queue,
                 ActorFrame {
-                    campfires: &campfires,
+                    campfires,
                     peers,
                     entities,
                     courting,

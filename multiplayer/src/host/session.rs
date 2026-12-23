@@ -317,12 +317,15 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                         let glow = frame.furnishings.signs.glowing_faces();
                         let scene = (boards, glow);
                         if protocol == wire::BLOCK_PROTOCOL {
+                            let snapshot = (
+                                (scene, &frame.open_chests),
+                                &frame.furnishings.banners,
+                                &frame.explorer.books,
+                                &frame.campfires,
+                            );
                             time::timeout(
                                 WRITE_TIMEOUT,
-                                link.send_scene(
-                                    frames.compact,
-                                    &(scene, &frame.open_chests, &frame.explorer.books),
-                                ),
+                                link.send_scene(frames.compact, &snapshot),
                             )
                             .await??;
                         } else if wire::supports_chests(protocol) {

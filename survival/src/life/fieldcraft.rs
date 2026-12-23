@@ -91,7 +91,8 @@ impl Life {
                     && dist(center(p), aim.feet) < 36.
                 {
                     let block = at(w, p);
-                    if let Some(stack) = crate::placement::pick(block)
+                    if let Some(stack) =
+                        crate::placement::pick(block).map(|s| self.furnishings.patterned(p, s))
                         && a.item_set.allows(stack)
                         && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
                     {

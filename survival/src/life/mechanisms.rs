@@ -364,6 +364,7 @@ impl Life {
                         crate::placement::detached(block)
                     };
                     if let Some(stack) = drop {
+                        let stack = self.furnishings.unmount(at, stack);
                         self.drop_stack(center(at), stack);
                     }
                 }

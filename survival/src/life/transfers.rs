@@ -163,7 +163,12 @@ pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
 }
 
 impl Life {
-    pub(super) fn transfer_action(&mut self, actor: &mut Explorer, cmd: Command) -> bool {
+    pub(super) fn transfer_action(
+        &mut self,
+        world: &World,
+        actor: &mut Explorer,
+        cmd: Command,
+    ) -> bool {
         let cmd = match cmd {
             // The sender can request a Creative gesture, never grant it.
             Command::Spread(targets) if targets.is_creative() && actor.mode != Mode::Creative => {
@@ -190,6 +195,7 @@ impl Life {
         if !matches!(
             cmd,
             Command::Cut(_)
+                | Command::Finish(_)
                 | Command::Spread(_)
                 | Command::QuickMove(_)
                 | Command::MoveStack(..)
@@ -252,6 +258,7 @@ impl Life {
                     if targets.0 & bit != 0
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
+                        && actor.station.fits_input(slot, next)
                         && items.allows(next)
                         && slot.visible_product(items, next)
                     {
@@ -265,6 +272,9 @@ impl Life {
                     }
                 }
                 actor.pack.cursor = cursor;
+            }
+            Command::Finish(request) => {
+                self.finish(world, actor, request);
             }
             Command::Cut(cut) => {
                 actor.cut_stone(cut);
@@ -331,6 +341,9 @@ impl Life {
             (_, Slot::Belt(i)) => actor.pack.items.belt.get_mut(i as usize),
             (_, Slot::Bag(i)) => actor.pack.items.bag.get_mut(i as usize),
             (Station::Pack, Slot::Armor(i)) => actor.gear.armor.get_mut(i as usize),
+            (Station::Cartography(..) | Station::Loom(_), Slot::Grid(i @ 0..=1)) => {
+                Some(&mut actor.pack.grid.slots[i as usize])
+            }
             (Station::Stonecutter(_), Slot::Grid(0)) => Some(&mut actor.pack.grid.slots[0]),
             (Station::Pack, Slot::Grid(i @ (0 | 1 | 3 | 4)))
             | (Station::Table(_), Slot::Grid(i)) => actor.pack.grid.slots.get_mut(i as usize),
@@ -356,9 +369,13 @@ impl Life {
         let Some(mut target) = self.slot_value(actor, to) else {
             return;
         };
-        if source.is_some_and(|s| !accepts(to, s) || !to.visible_product(items, s))
-            || target.is_some_and(|s| !accepts(from, s) || !from.visible_product(items, s))
-        {
+        if source.is_some_and(|s| {
+            !actor.station.fits_input(to, s) || !accepts(to, s) || !to.visible_product(items, s)
+        }) || target.is_some_and(|s| {
+            !actor.station.fits_input(from, s)
+                || !accepts(from, s)
+                || !from.visible_product(items, s)
+        }) {
             return;
         }
         // Check both ends when swapping a stack with a single-item slot.
@@ -505,6 +522,9 @@ impl Life {
             let armor_slot =
                 armor_slot(stack).filter(|&slot| actor.gear.armor[usize::from(slot)].is_none());
             match actor.station {
+                Station::Loom(_) | Station::Cartography(..) => {
+                    targets.extend(actor.station.input_slot(stack))
+                }
                 Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
                     targets.push(crate::stonecutting::INPUT)
                 }

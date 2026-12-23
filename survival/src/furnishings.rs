@@ -16,6 +16,10 @@ pub use signs::{InscriptionView, Signs};
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Furnishings {
     pub signs: Signs,
+    /// Plain banners need only their voxel pose. Patterned ones carry a
+    /// single portable stack, independent of their standing or wall mount.
+    #[serde(default, with = "banners", skip_serializing_if = "BTreeMap::is_empty")]
+    pub banners: BTreeMap<Cell, crate::Stack>,
     #[serde(with = "crate::environment::entries")]
     pub paintings: BTreeMap<Cell, Picture>,
     #[serde(with = "crate::environment::entries")]
@@ -116,7 +120,73 @@ fn nearby<T: Clone>(
     }
     entries.into_iter().map(|(p, v)| (*p, v.clone())).collect()
 }
+pub type BannerView = Vec<(Cell, crate::Stack)>;
+
+mod banners {
+    use super::*;
+    use serde::{Deserializer, Serializer, de::Error};
+    type Storage = BTreeMap<Cell, crate::Stack>;
+
+    pub fn serialize<S: Serializer>(value: &Storage, s: S) -> Result<S::Ok, S::Error> {
+        if s.is_human_readable() {
+            s.collect_seq(value.iter())
+        } else {
+            s.serialize_unit()
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Storage, D::Error> {
+        if !d.is_human_readable() {
+            return <()>::deserialize(d).map(|_| Storage::new());
+        }
+        checked(BannerView::deserialize(d)?)
+            .ok_or_else(|| D::Error::custom("invalid banner collection"))
+    }
+
+    pub(super) fn checked(values: BannerView) -> Option<Storage> {
+        let mut entries = Storage::new();
+        for (p, s) in values {
+            if !s.is_banner()
+                || s.meta == 0
+                || !s.valid()
+                || s.count != 1
+                || entries.insert(p, s).is_some()
+            {
+                return None;
+            }
+        }
+        Some(entries)
+    }
+}
+
 impl Furnishings {
+    pub fn receive_banners(&mut self, values: BannerView) -> Option<()> {
+        if values.len() > NEARBY_LIMIT {
+            return None;
+        }
+        self.banners = banners::checked(values)?;
+        Some(())
+    }
+
+    pub(crate) fn patterned(&self, p: Cell, plain: crate::Stack) -> crate::Stack {
+        if plain.is_banner()
+            && let Some(&stack) = self.banners.get(&p)
+            && stack.id == plain.id
+        {
+            stack
+        } else {
+            plain
+        }
+    }
+
+    pub(crate) fn unmount(&mut self, p: Cell, plain: crate::Stack) -> crate::Stack {
+        let result = self.patterned(p, plain);
+        if plain.is_banner() {
+            self.banners.remove(&p);
+        }
+        result
+    }
+
     /// The original wall sign stored only a support, so recover its
     /// orientation before drawing or waterlogging it. New poses stand alone.
     pub fn board(&self, p: Cell, block: Block) -> Option<Board> {
@@ -150,6 +220,7 @@ impl Furnishings {
             .collect();
         Self {
             signs,
+            banners: nearby(&self.banners, feet, None),
             paintings: nearby(&self.paintings, feet, None),
             attachments,
             records: nearby(&self.records, feet, None),

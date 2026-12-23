@@ -1121,7 +1121,8 @@ impl Environment {
         }
         // Signs and banners can expose nearby air to a spark without becoming
         // fire fuel. A hanging sign's ceiling can occupy the cell above it.
-        let sign = block.is_banner()
+        let sign = matches!(block.launch_id(), 4291..=4293)
+            || block.is_banner()
             || (block.is_sign() && !block.nether_wood() && !block.is_waterlogged());
         if (sign || block.launch_id() == 171 || block.stalk().is_some())
             && SIDES

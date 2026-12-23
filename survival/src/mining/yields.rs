@@ -166,6 +166,7 @@ impl HarvestRoll {
         }
         let mut stack = base?;
         if !material.is_quarry()
+            && !material.is_banner()
             && (stack.id == block || matches!((block, stack.id), (43, 44) | (26, 355)))
         {
             stack.meta = u64::from(material.variant());

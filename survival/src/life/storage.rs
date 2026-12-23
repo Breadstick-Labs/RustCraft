@@ -323,6 +323,17 @@ impl Life {
         }
     }
 
+    pub(super) fn open_post(&mut self, actor: &mut Explorer, p: Cell, id: u16) {
+        if actor.item_set == crate::ItemSet::Current {
+            actor.station = if id == 4291 {
+                Station::Cartography(p, None)
+            } else {
+                Station::Loom(p)
+            };
+            actor.window = Some(self.windows.identify([Some(p), None]));
+        }
+    }
+
     pub(super) fn open_hopper(&mut self, actor: &mut Explorer, p: Cell) {
         self.hoppers.register(p);
         actor.station = Station::Hopper(p);
@@ -345,6 +356,17 @@ impl Life {
                         .fleet
                         .views()
                         .any(|v| v.id == id && v.kind.fixed_slots() && cart_in_reach(feet, v.at))
+            }
+            Station::Cartography(p, _) | Station::Loom(p) => {
+                let expected = if matches!(actor.station, Station::Loom(_)) {
+                    4293
+                } else {
+                    4291
+                };
+                actor.item_set == crate::ItemSet::Current
+                    && near(p)
+                    && at(w, p).launch_id() == expected
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Stonecutter(p) => {
                 actor.item_set.allows(Stack::one(149))

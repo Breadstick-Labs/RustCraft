@@ -1545,3 +1545,6 @@ slot,id,meta,key,variant_name
 1518,4289,0,composter,
 1519,4290,0,lectern,
 1520,386,0,writable_book,
+1521,4291,0,cartography_table,
+1522,4292,0,fletching_table,
+1523,4293,0,loom,

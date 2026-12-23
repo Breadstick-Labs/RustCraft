@@ -108,7 +108,7 @@ pub(crate) const NATURAL_COMPACT_PROTOCOL: u32 = LANDMARK_COMPACT_PROTOCOL | (1 
 pub const CAGE_PROTOCOL: u32 = NATURAL_PROTOCOL | (1 << 2);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const CAGE_COMPACT_PROTOCOL: u32 = NATURAL_COMPACT_PROTOCOL | (1 << 2);
-/// The graphical scene still carries chest lids. Require agreement on the
+/// Append nearby banner patterns after chest lids. Require agreement on the
 /// append-only state count before sending later block and item identities.
 /// Older servers reject unknown hellos before admission, so mismatched
 /// palettes can fall back to the fixed height set in either direction.
@@ -596,6 +596,8 @@ pub struct ProtocolFrame<P> {
     pub furnace: Option<rustcraft_survival::Furnace>,
     #[serde(skip)]
     pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
+    #[serde(skip)]
+    pub campfires: rustcraft_survival::life::CampfireView,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
@@ -623,6 +625,10 @@ type QuarrySnapshot<P> = (
 
 type ElixirSnapshot<P> = (QuarrySnapshot<P>, rustcraft_survival::life::ElixirView);
 type StandSnapshot<P> = (ElixirSnapshot<P>, rustcraft_survival::life::BrewingView);
+type ChestSnapshot = (
+    GlowSnapshot<PersonalStorage>,
+    Vec<rustcraft_survival::life::OpenChest>,
+);
 type GlowSnapshot<P> = (InscriptionSnapshot<P>, Vec<([i32; 3], [bool; 2])>);
 type InscriptionSnapshot<P> = (
     StandSnapshot<P>,
@@ -664,6 +670,7 @@ impl<P> ProtocolFrame<P> {
             light: self.light,
             furnace: self.furnace,
             open_chests: self.open_chests,
+            campfires: self.campfires,
             chest: self.chest,
             weather: self.weather,
             lightning: self.lightning,
@@ -685,27 +692,25 @@ impl Frame {
         self.with_storage(storage)
     }
 
-    pub fn with_books(
-        (snapshot, lids, books): (
-            GlowSnapshot<PersonalStorage>,
-            Vec<rustcraft_survival::life::OpenChest>,
+    pub fn with_blocks(
+        (scene, banners, books, campfires): (
+            ChestSnapshot,
+            rustcraft_survival::furnishings::BannerView,
             rustcraft_survival::life::BookView,
+            rustcraft_survival::life::CampfireView,
         ),
     ) -> Option<Self> {
-        let mut frame = Self::with_chests((snapshot, lids))?;
-        if !books.valid() {
+        let mut frame = Self::with_chests(scene)?;
+        frame.furnishings.receive_banners(banners)?;
+        if !books.valid() || !rustcraft_survival::life::Life::valid_campfire_view(&campfires) {
             return None;
         }
         frame.explorer.books = books;
+        frame.campfires = campfires;
         Some(frame)
     }
 
-    pub fn with_chests(
-        (snapshot, lids): (
-            GlowSnapshot<PersonalStorage>,
-            Vec<rustcraft_survival::life::OpenChest>,
-        ),
-    ) -> Option<Self> {
+    pub fn with_chests((snapshot, lids): ChestSnapshot) -> Option<Self> {
         let mut frame = ProtocolFrame::with_glow_ink(snapshot)?;
         if lids.len() > MAX_PEERS + 1 || lids.len() > frame.peers.len() + 1 {
             return None;

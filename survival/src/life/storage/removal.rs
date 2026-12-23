@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        23 | 25 | 54 | 239..=241 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290
+        23 | 25 | 54 | 239..=241 | 58 | 61..=63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293
     )
 }
 
@@ -77,6 +77,14 @@ impl Life {
                 self.drop_stack(center(p), stack);
             }
         }
+        if self
+            .furnishings
+            .banners
+            .get(&p)
+            .is_some_and(|s| s.id != block.launch_id())
+        {
+            self.furnishings.banners.remove(&p);
+        }
         if !block.is_sign() {
             self.furnishings.signs.remove(&p);
             self.furnishings.attachments.remove(&p);
@@ -109,6 +117,12 @@ impl Life {
                     && !b.is_chest()
                     && !b.is_barrel()
                 {
+                    stale.push((p, b));
+                }
+            }
+            for (&p, s) in &self.furnishings.banners {
+                let b = w.edited_block(p).unwrap_or(Block::Air);
+                if b.launch_id() != s.id {
                     stale.push((p, b));
                 }
             }

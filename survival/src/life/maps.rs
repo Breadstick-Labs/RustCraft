@@ -1,7 +1,12 @@
 //! Every dimension has its own atlas. The low 16 bits remain the sheet
 //! number. Zero is blank and older nonzero numbers have no dimension tag.
-use super::{Explorer, Life, Point, Stack, World, cell};
-use crate::travel::Dimension;
+use super::{Explorer, Life, Point, Stack, Station, World, cell, consume};
+use crate::{
+    Slot,
+    stations::{Finish, preview},
+    stonecutting::Target,
+    travel::Dimension,
+};
 
 const MAP: u16 = 358;
 
@@ -79,5 +84,126 @@ impl Life {
             actor.chart.clear();
         }
         actor.chart_key = Some((dimension, stack.meta));
+    }
+}
+
+fn local_map(stack: Stack, dimension: Dimension) -> Option<u16> {
+    let sheet = stack.meta as u16;
+    (stack.id == MAP
+        && stack.valid()
+        && sheet != 0
+        && (stack.meta <= u64::from(u16::MAX) || stack.map_dimension() == Some(dimension)))
+    .then_some(sheet)
+}
+
+impl Life {
+    pub(super) fn refresh_chart(&self, world: &World, actor: &mut Explorer) {
+        let Station::Cartography(_, info) = &mut actor.station else {
+            return;
+        };
+        actor.chart_key = None;
+        let sheet = actor.pack.grid.slots[0]
+            .and_then(|s| local_map(s, Dimension::of(world)))
+            .and_then(|id| self.atlas.preview(id));
+        if let Some((level, locked, chart)) = sheet {
+            *info = Some((level, locked));
+            actor.chart = chart;
+        } else {
+            *info = None;
+            actor.chart.clear();
+        }
+    }
+
+    /// Reach and window ownership are checked before every inventory
+    /// command. A rejected result must never allocate a map or lose dye.
+    pub(super) fn finish(
+        &mut self,
+        world: &World,
+        actor: &mut Explorer,
+        request: Finish,
+    ) -> Option<()> {
+        let Finish {
+            station,
+            input,
+            pattern,
+            target,
+        } = request;
+        if actor.item_set != crate::ItemSet::Current
+            || actor.pack.grid.slots[..2] != input.map(Some)
+            || input
+                .iter()
+                .enumerate()
+                .any(|(i, &s)| actor.station.input_slot(s) != Some(Slot::Grid(i as u8)))
+        {
+            return None;
+        }
+        let mut fork = None;
+        let mut copies = 1;
+        let result = match actor.station {
+            Station::Loom(p) if p == station => preview(input, pattern)?,
+            Station::Cartography(p, _) if p == station && pattern == 0 => {
+                let dimension = Dimension::of(world);
+                let sheet = local_map(input[0], dimension)?;
+                if !self.atlas.contains(sheet) {
+                    return None;
+                }
+                let id = match input[1].id {
+                    MAP => {
+                        copies = 2;
+                        sheet
+                    }
+                    339 | 102 => {
+                        fork = Some((sheet, input[1].id == 102));
+                        self.atlas.next_sheet()?
+                    }
+                    _ => return None,
+                };
+                Stack {
+                    meta: tag(dimension) | u64::from(id),
+                    ..Stack::one(MAP)
+                }
+            }
+            _ => return None,
+        };
+        let mut pack = actor.pack.clone();
+        match target {
+            Target::Inventory => {
+                if pack.items.insert(result).is_some() {
+                    return None;
+                }
+            }
+            _ => {
+                let dest = match target {
+                    Target::Cursor => &mut pack.cursor,
+                    Target::Slot(Slot::Belt(i)) => pack.items.belt.get_mut(usize::from(i))?,
+                    Target::Slot(Slot::Bag(i)) => pack.items.bag.get_mut(usize::from(i))?,
+                    _ => return None,
+                };
+                let mut stack = result;
+                if let Some(held) = *dest {
+                    if !held.valid() || !held.matches(result) {
+                        return None;
+                    }
+                    stack.count += held.count;
+                }
+                if !stack.valid() {
+                    return None;
+                }
+                *dest = Some(stack);
+            }
+        }
+        // The original map item limit is one. Reserve a second destination
+        // before taking the blank, even when the first copy fits the cursor.
+        if copies == 2 && pack.items.insert(result).is_some() {
+            return None;
+        }
+        if let Some((sheet, lock)) = fork {
+            self.atlas.fork(sheet, lock)?;
+        }
+        consume(&mut pack.grid.slots[0]);
+        consume(&mut pack.grid.slots[1]);
+        actor.pack = pack;
+        actor.journal.crafted(result.id, copies);
+        Some(())
     }
 }
