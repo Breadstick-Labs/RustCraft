@@ -257,7 +257,7 @@ impl Life {
                 } else {
                     a.consume_meal(aim.slot, item, w.seed() ^ self.time.rotate_left(33));
                     if item == 335 {
-                        self.flowers.players.clear(a.owner);
+                        self.flowers.clear_player(a.owner);
                         self.relics.clear_omen(a.owner);
                     }
                 }

@@ -331,7 +331,7 @@ impl Brain {
                     self.archery(w, s, difficulty, actions)
                 }
                 Skeleton | Stray | Bogged | Parched | Zombie | Husk | Frostbite | Drowned
-                | Pigman | Enderman | Endermite | Spider | CaveSpider => {
+                | Pigman | Enderman | Endermite | Spider | CaveSpider | WitherSkeleton => {
                     self.hunt(w, s, e.weapon(), difficulty, actions)
                 }
                 Breeze | Silverfish | Slime | MagmaCube | Blaze | Ghast => self.monster(w, s),
@@ -346,7 +346,7 @@ impl Brain {
                 }
                 Creaking | ElderGuardian | Evoker | Guardian | Hoglin | Illusioner | Phantom
                 | Piglin | PiglinBrute | Pillager | Ravager | Vex | Vindicator | Warden | Witch
-                | Wither | WitherSkeleton | Zoglin => self.monster(w, s),
+                | Wither | Zoglin => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();

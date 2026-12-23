@@ -175,10 +175,16 @@ impl Life {
         e.health = e.health.saturating_sub(damage);
         if damage > 0
             && e.health > 0
-            && let Some(dose) = dose
             && let Body::Creature(kind) | Body::Young(kind) = e.body
         {
-            self.alchemy.apply_coating(id, kind, dose);
+            if let Some(dose) = dose {
+                self.alchemy.apply_coating(id, kind, dose);
+            }
+            if source.kind == Creature::WitherSkeleton
+                && !matches!(kind, Creature::Wither | Creature::WitherSkeleton)
+            {
+                self.flowers.struck_mobs.dose(id, self.time);
+            }
         }
         if damage > 0 && e.health > 0 && e.bee() {
             let point = e.at;

@@ -732,6 +732,7 @@ impl Life {
                 if simulated
                     && (w.has_wither_roses()
                         || !self.flowers.mobs.empty()
+                        || !self.flowers.struck_mobs.empty()
                         || !self.flowers.fed_bees.is_empty())
                 {
                     let touched = w.has_wither_roses()
@@ -746,7 +747,8 @@ impl Life {
                         e.id,
                         now,
                         touched,
-                        self.rules.difficulty != crate::Difficulty::Peaceful,
+                        self.rules.difficulty != crate::Difficulty::Peaceful
+                            && !matches!(mob.kind, Creature::Wither | Creature::WitherSkeleton),
                     ) {
                         e.health -= self.alchemy.damage(e, 1);
                         if e.health == 0 {

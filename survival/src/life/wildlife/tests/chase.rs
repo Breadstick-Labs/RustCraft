@@ -32,10 +32,15 @@ fn pursuit_closes_distance_at_species_and_age_pace_with_one_strike_per_recovery(
         (Spider, false, 48, 2),
         (CaveSpider, false, 48, 2),
         (Skeleton, false, 77, 2),
+        (WitherSkeleton, false, 46, 6),
     ] {
         let (mut l, mut w) = arena();
         l.rules.difficulty = Difficulty::Normal;
-        let id = equip(&mut l, kind, Weapon::Bare, 10);
+        let id = if kind == WitherSkeleton {
+            add(&mut l, kind, 10, 0)
+        } else {
+            equip(&mut l, kind, Weapon::Bare, 10)
+        };
         if young {
             l.entities[0].body = Body::Young(kind);
         }
@@ -616,4 +621,80 @@ fn daytime_drowned_acquire_a_swimmer_but_let_them_exit_to_land() {
     p.feet = point(-1, 0);
     l.tick_players(&mut w, [(&a, &p)]);
     assert!(l.brains[&id].plan.focus.is_none());
+}
+
+#[test]
+fn wither_blades_require_a_landed_hit_then_pulse_only_on_the_victim() {
+    for blocked in [false, true] {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = Difficulty::Normal;
+        add(&mut l, WitherSkeleton, 1, 0);
+        let (mut a, p) = player(7, 0);
+        let (mut b, q) = player(17, -5);
+        a.vitals.food = 16;
+        if blocked {
+            a.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+            l.act(
+                &mut w,
+                &mut a,
+                Aim {
+                    feet: p.feet,
+                    direction: [1., 0., 0.],
+                    ..aim(0.)
+                },
+                false,
+                Some(Command::Use),
+            );
+            l.time += 5;
+        }
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        l.tick_actor(&mut w, &mut a, p.feet, false);
+        assert_eq!(a.vitals.health, if blocked { 20 } else { 14 });
+        assert_eq!(l.flowers.struck_players.empty(), blocked);
+        l.entities.clear();
+        let mut pulses = vec![];
+        for t in 1..=205 {
+            if t == 41 || t == 42 || t == 159 {
+                reload(&mut l);
+            }
+            let health = a.vitals.health;
+            l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+            l.tick_actor(&mut w, &mut b, q.feet, false);
+            l.tick_actor(&mut w, &mut a, p.feet, false);
+            if a.vitals.health < health {
+                pulses.push(t);
+            }
+        }
+        assert_eq!(b.vitals.health, 20);
+        assert_eq!(
+            pulses,
+            if blocked {
+                vec![]
+            } else {
+                vec![41, 81, 121, 161]
+            }
+        );
+        assert!(l.flowers.struck_players.empty());
+    }
+}
+
+#[test]
+fn a_wither_skeleton_flees_a_visible_wolf_and_can_wither_a_piglin() {
+    let (mut l, mut w) = arena();
+    l.rules.difficulty = Difficulty::Normal;
+    let id = add(&mut l, WitherSkeleton, 0, 0);
+    let prey = add(&mut l, Piglin, 1, 0);
+    let wolf = add(&mut l, Wolf, -3, 0);
+    ticks(&mut l, &mut w, point(-18, 0), 1);
+    assert_eq!(view(&l, id).mob_signal(), MobSignal::Flee);
+    assert!(l.flowers.struck_mobs.empty());
+    l.entities.retain(|e| e.id != wolf);
+    ticks(&mut l, &mut w, point(-18, 0), 2);
+    assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Creature(prey)));
+    assert!(!l.flowers.struck_mobs.empty());
+    let health = mob(&l, prey).health;
+    l.entities.retain(|e| e.id != id);
+    reload(&mut l);
+    ticks(&mut l, &mut w, point(-18, 0), 41);
+    assert!(mob(&l, prey).health < health);
 }

@@ -31,6 +31,23 @@ impl Wither {
         *until = (*until).max(time.saturating_add(duration));
     }
 
+    // Wither I pulses on its own clock, independent of rose contact or world phase.
+    // The first pulse one tick after a successful strike usually meets hurt recovery.
+    pub(super) fn dose(&mut self, id: u64, time: u64) {
+        self.expose(id, time, 200);
+    }
+
+    fn pulse(&mut self, id: u64, time: u64, enabled: bool) -> bool {
+        let Some(&end) = self.0.get(&id) else {
+            return false;
+        };
+        if !enabled || time >= end {
+            self.clear(id);
+            return false;
+        }
+        (end - time) % 40 == 39
+    }
+
     pub(super) fn tick(&mut self, id: u64, time: u64, touching: bool, enabled: bool) -> bool {
         if !enabled {
             self.0.remove(&id);
@@ -52,6 +69,10 @@ pub(super) struct Flowers {
     pub(super) mobs: Wither,
     #[serde(skip_serializing_if = "Wither::empty")]
     pub(super) players: Wither,
+    #[serde(skip_serializing_if = "Wither::empty")]
+    pub(super) struck_mobs: Wither,
+    #[serde(skip_serializing_if = "Wither::empty")]
+    pub(super) struck_players: Wither,
     // A single dose of Wither I, separate from continually renewed contact.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) fed_bees: BTreeMap<u64, u8>,
@@ -61,8 +82,26 @@ impl Flowers {
     pub(super) fn empty(&self) -> bool {
         self.growth.is_empty()
             && self.players.empty()
+            && self.struck_mobs.empty()
+            && self.struck_players.empty()
             && self.mobs.empty()
             && self.fed_bees.is_empty()
+    }
+
+    pub(super) fn clear_player(&mut self, id: u64) {
+        self.players.clear(id);
+        self.struck_players.clear(id);
+    }
+
+    pub(super) fn tick_player(
+        &mut self,
+        id: u64,
+        time: u64,
+        touching: bool,
+        enabled: bool,
+    ) -> bool {
+        let pulse = self.struck_players.pulse(id, time, enabled);
+        self.players.tick(id, time, touching, enabled) || pulse
     }
 
     pub(super) fn tick_mob(&mut self, id: u64, time: u64, touching: bool, enabled: bool) -> bool {
@@ -78,7 +117,8 @@ impl Flowers {
                 self.fed_bees.remove(&id);
             }
         }
-        self.mobs.tick(id, time, touching, enabled) || fed
+        let pulse = self.struck_mobs.pulse(id, time, enabled);
+        self.mobs.tick(id, time, touching, enabled) || fed || pulse
     }
 
     pub(super) fn locked(&self, id: u64) -> bool {
@@ -91,6 +131,10 @@ impl Flowers {
         self.mobs
             .0
             .retain(|id, until| living.contains(id) && *until > time);
+        self.struck_mobs
+            .0
+            .retain(|id, until| living.contains(id) && *until > time);
+        self.struck_players.0.retain(|_, until| *until > time);
         self.fed_bees.retain(|id, _| living.contains(id));
         // Actor contacts are applied after the world tick.
         self.players.0.retain(|_, until| *until >= time);
@@ -312,6 +356,7 @@ mod tests {
         let other = a.owner + 1;
         for id in [a.owner, other] {
             l.flowers.players.expose(id, l.time, 20);
+            l.flowers.struck_players.dose(id, l.time);
         }
         l.time = 31;
         l.act(&mut w, &mut a, AIM, false, None);
@@ -321,6 +366,8 @@ mod tests {
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
         assert!(!l.flowers.players.0.contains_key(&a.owner));
         assert!(l.flowers.players.0.contains_key(&other));
+        assert!(!l.flowers.struck_players.0.contains_key(&a.owner));
+        assert!(l.flowers.struck_players.0.contains_key(&other));
     }
 
     #[test]
@@ -330,11 +377,29 @@ mod tests {
         l.rules.difficulty = Difficulty::Normal;
         let mut a = Explorer::default();
         a.vitals.health = 1;
+        l.flowers.struck_players.dose(a.owner, l.time);
         l.change(&mut w, [0, 113, 0], Block::Dirt);
         l.change(&mut w, [0, 114, 0], Block::WitherRose);
         l.time = 10;
         l.tick_actor(&mut w, &mut a, FEET, false);
         assert_eq!(a.vitals.health, 0);
         assert!(l.flowers.players.empty());
+        assert!(l.flowers.struck_players.empty());
+    }
+
+    #[test]
+    fn old_rose_exposure_is_unmodified_and_strike_doses_refresh_or_cancel() {
+        let mut f: Flowers = serde_json::from_str(r#"{"players":{"7":122}}"#).unwrap();
+        assert!(f.tick_player(7, 120, false, true));
+        assert!(f.struck_players.empty());
+        f.struck_players.dose(8, 100);
+        assert!(f.tick_player(8, 101, false, true));
+        assert!(!f.tick_player(8, 102, false, true));
+        f.struck_players.dose(8, 123);
+        assert!(f.tick_player(8, 124, false, true));
+        assert!(!f.tick_player(8, 141, false, true));
+        assert!(!f.tick_player(8, 164, false, false));
+        assert!(f.struck_players.empty());
+        assert!(!f.tick_player(8, 204, false, true));
     }
 }

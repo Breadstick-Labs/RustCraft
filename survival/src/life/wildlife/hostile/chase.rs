@@ -95,7 +95,7 @@ impl Pursuit {
     fn pace(&self, me: Mob) -> f32 {
         use Creature::*;
         let speed = match me.kind {
-            Spider | CaveSpider => 0.199,
+            Spider | CaveSpider | WitherSkeleton => 0.199,
             Enderman => 0.446,
             Endermite => 0.138,
             Pigman if !me.young => 0.173,
@@ -128,6 +128,7 @@ impl Mob {
                 | Frostbite
                 | Drowned
                 | Pigman
+                | WitherSkeleton
                 | Spider
                 | CaveSpider
                 | Enderman
@@ -227,9 +228,15 @@ impl Brain {
         }
         s.closest(range, |m| {
             (m.kind == IronGolem
+                || me.kind == WitherSkeleton && matches!(m.kind, Piglin | PiglinBrute)
                 || matches!(me.kind, Zombie | Husk | Drowned | Frostbite)
-                    && (matches!(m.kind, Villager | WanderingTrader)
-                        || m.kind == Turtle && m.young && !water(at(w, cell(m.at)))))
+                    && matches!(m.kind, Villager | WanderingTrader)
+                || matches!(
+                    me.kind,
+                    Zombie | Husk | Drowned | Frostbite | WitherSkeleton
+                ) && m.kind == Turtle
+                    && m.young
+                    && !water(at(w, cell(m.at))))
                 && eligible(w, Mark::creature(*m))
                 && Mark::creature(*m).visible(w, me)
         })
@@ -256,6 +263,18 @@ impl Brain {
             .pursuit
             .take()
             .filter(|h| h.updated.checked_add(1) == Some(now) && h.style == Style::from(weapon));
+        if me.kind == WitherSkeleton || me.archer() {
+            if s.sunny
+                && me.kind != Parched
+                && let Some(plan) = self.refuge(w, s)
+                && plan.destination != me.at
+            {
+                return plan;
+            }
+            if let Some(wolf) = s.visible_kind(w, 6., Wolf) {
+                return Plan::escape(me, wolf.at, 0.15);
+            }
+        }
         let Some(mark) = self.quarry(w, s, prior.as_deref()) else {
             if me.kind == Drowned
                 && !s.night

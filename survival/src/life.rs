@@ -1814,6 +1814,16 @@ impl Life {
                 );
                 if a.vitals.health < before
                     && a.vitals.health > 0
+                    && matches!(
+                        e.body,
+                        Body::Creature(Creature::WitherSkeleton)
+                            | Body::Young(Creature::WitherSkeleton)
+                    )
+                {
+                    self.flowers.struck_players.dose(a.owner, self.time);
+                }
+                if a.vitals.health < before
+                    && a.vitals.health > 0
                     && a.mount.is_none()
                     && let Some(body) = player.as_deref_mut()
                 {

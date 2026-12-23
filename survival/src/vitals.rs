@@ -151,6 +151,7 @@ impl Vitals {
                 Drowned => 40,
                 Frostbite => 41,
                 Endermite => 42,
+                WitherSkeleton => 43,
                 _ => 35,
             },
         };
@@ -180,6 +181,7 @@ impl Vitals {
             40 => "Slain by a drowned",
             41 => "Slain by a frostbite",
             42 => "Bitten by an endermite",
+            43 => "Slain by a wither skeleton",
             _ if self.air <= 0 => "Ran out of air",
             _ if self.fire_ticks > 0 => "Died while burning",
             _ if self.food == 0 => "Died while starving",

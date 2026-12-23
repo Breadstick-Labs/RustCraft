@@ -171,7 +171,7 @@ impl Life {
         if !protected && body.campfire_damage != 0 {
             actor.hurt(body.campfire_damage, 1, false);
         }
-        if self.flowers.players.tick(
+        if self.flowers.tick_player(
             actor.owner,
             self.time,
             body.wither_rose,
@@ -346,7 +346,7 @@ impl Life {
     // Draining the actual slots also makes this safe on old death-screen
     // saves with unclaimed items, without guessing at past journal counts.
     fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
-        self.flowers.players.clear(actor.owner);
+        self.flowers.clear_player(actor.owner);
         self.relics.clear_omen(actor.owner);
         self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {
