@@ -183,6 +183,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
         37 => GOLD,
         250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
+        4288..=4290 => crate::textures::village::pigment(id),
         4187..=4199 => crate::textures::meadow::pigment(id),
         4200..=4216 => crate::textures::candles::pigment(id),
         4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),
@@ -682,6 +683,8 @@ const RIGHT_LIGHT: u8 = 146;
 fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
         4284 | 4285 => egui::vec2((x - z) * 0.46, (x + z) * 0.26 - y * 0.62),
+        4288 => egui::vec2(x * 0.71 - z * 0.36, x * 0.12 + z * 0.27 - y * 0.71),
+        4289 => egui::vec2((x - z) * 0.46, (x + z) * 0.24 - y * 0.46),
         // Separate the rails from the post, and retain the egg's taper.
         85 | 107 => egui::vec2(x * 0.40 - z * 0.72, (x + z) * 0.23 - y * 0.65),
         113 | 150 | 166 | 173 | 177 => {
@@ -752,6 +755,8 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
     if block.is_barrel() {
         block.barrel_pose(2, false)
+    } else if block.launch_id() == 4290 {
+        rustcraft_voxel::Block::LecternSouth
     } else if block.bee_home() || block.launch_id() == 4256 {
         block.facing([0., 0., -1.])
     } else {
@@ -815,7 +820,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     // The slot painter has no depth buffer. Finish with the two nearest
     // walls so the far rim cannot cut through the sides of the bowl.
     let basin;
-    let parts = if s.id == 118
+    let parts = if matches!(s.id, 118 | 4289)
         && let [base, west, east, north, south] = parts
     {
         basin = [*base, *west, *north, *south, *east];
@@ -826,9 +831,13 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     if parts.is_empty() {
         return false;
     }
-    let center = icon_center(s.id, parts);
+    let mut center = icon_center(s.id, parts);
+    if s.id == 4290 {
+        // The portable desk rises two units at the far edge.
+        center.y -= 8.75 / 16.;
+    }
     let point = |x, y, z| {
-        let xy = project(s.id, x, y, z) - center;
+        let xy = project(s.id, x, y + crate::terrain::lectern_rise(block, x, y, z), z) - center;
         c.at([8. + xy.x, 8. + xy.y])
     };
     for bounds in parts {

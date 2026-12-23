@@ -309,6 +309,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::orchard::tile(block, face) {
         return pack_tile(tile);
     }
+    if matches!(block.launch_id(), 4288..=4290) {
+        return pack_tile(crate::textures::village::selector(block, face));
+    }
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
             block.launch_id(),
@@ -435,6 +438,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     let block = block.infested_host().unwrap_or(block);
     if matches!(block.launch_id(), 4253..=4256 | 4273 | 4274) {
         return crate::textures::orchard::source(block.launch_id(), face);
+    }
+    if matches!(block.launch_id(), 4288..=4290) {
+        return crate::textures::village::source(block.launch_id(), face);
     }
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
@@ -679,6 +685,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         }
         b if matches!(b.launch_id(), 4284..=4287) => {
             crate::textures::sensors::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
+        }
+        b if matches!(b.launch_id(), 4288..=4290) => {
+            crate::textures::village::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if b.is_meadow() => {
             crate::textures::meadow::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
@@ -1046,7 +1055,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 34
+            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 34
                 | 50
                 | 52
                 | 54 | 239..=241
@@ -1099,7 +1108,7 @@ mod stairs;
 pub(crate) mod stonecutter;
 mod tripwire;
 pub(crate) use candles::part_tile;
-pub(crate) use details::{mesh_parts, part_face, visual_parts};
+pub(crate) use details::{lectern_rise, mesh_parts, part_face, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 
 // Lookup per solid face in the plane just outside it. On a straight edge

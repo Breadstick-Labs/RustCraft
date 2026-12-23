@@ -30,6 +30,20 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             let turn = crate::textures::sensors::turn(block.comparator_output_face().unwrap());
             &BOARDS[turn as usize + 4 * usize::from(block.comparator_subtracts())]
         }
+        4288 => bell_parts(block, shape),
+        4290 => {
+            const DESK: [Bounds; 4] = [
+                piece([0; 3], [16, 2, 16]),
+                piece([4, 2, 4], [12, 10, 12]),
+                piece([0, 10, 0], [16, 13, 16]),
+                piece([1, 13, 3], [15, 14, 13]),
+            ];
+            const ACROSS: [Bounds; 4] =
+                [DESK[0], DESK[1], DESK[2], piece([3, 13, 1], [13, 14, 15])];
+            let (turn, book, _) = block.lectern_state().unwrap();
+            let desk = if turn % 2 == 0 { &DESK } else { &ACROSS };
+            &desk[..3 + usize::from(book)]
+        }
         117 => super::brewing::parts(block),
         4246 | 4247 => super::hearth::parts(block),
         214 | 254 => &CHAINS[block.chain_axis().unwrap()],
@@ -98,6 +112,49 @@ const fn comparator(turn: u32, subtract: bool) -> [Bounds; 7] {
         i += 1;
     }
     parts
+}
+
+// Keep the pickable supports and draw the nearer one last in the slot.
+// The clapper, flared lip and stepped crown rotate together around the yoke.
+fn bell_parts(block: Block, shape: &Shape) -> &'static [Bounds] {
+    use std::sync::OnceLock;
+    static BELLS: [OnceLock<Vec<Bounds>>; 16] = [const { OnceLock::new() }; 16];
+    let (turn, mount, _) = block.bell_state().unwrap();
+    BELLS[turn as usize + 4 * mount as usize].get_or_init(|| {
+        let mut parts = vec![
+            piece([7, 3, 7], [9, 4, 9]),
+            piece([4, 4, 4], [12, 6, 12]),
+            piece([5, 6, 5], [11, 11, 11]),
+            piece([6, 11, 6], [10, 12, 10]),
+            piece([7, 12, 7], [9, 13, 9]),
+        ];
+        for &part in &shape.parts()[2..] {
+            if part.min[1] == 0 && (part.max[0] == 4 || part.max[2] == 4) {
+                parts.insert(0, part);
+            } else {
+                parts.push(part);
+            }
+        }
+        parts
+    })
+}
+
+// Shear the reading desk and the very top of its post together. The
+// low edge faces the reader. The cover stays inside the block above it.
+pub(crate) fn lectern_rise(block: Block, x: f32, y: f32, z: f32) -> f32 {
+    let Some((turn, _, _)) = block.lectern_state() else {
+        return 0.;
+    };
+    if y < 10. {
+        return 0.;
+    }
+    let depth = match turn {
+        0 => z,
+        1 => 16. - x,
+        2 => 16. - z,
+        _ => x,
+    };
+    depth * 2. / 16.
 }
 
 // The shoulder and glass follow the picking boxes exactly. A freely
@@ -294,6 +351,27 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
                 2
             }
         }
+        4288 => match part.min[1] {
+            0 => 1,
+            13 => 2,
+            _ => 0,
+        },
+        4289 if axis == 1 => {
+            if positive && part.min[1] == 0 {
+                2
+            } else {
+                1
+            }
+        }
+        4289 => 0,
+        4290 if axis == 1 => {
+            if positive && part.min[1] >= 10 {
+                1
+            } else {
+                2
+            }
+        }
+        4290 => 0,
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),

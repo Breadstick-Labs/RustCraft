@@ -53,7 +53,7 @@ enum Cue {
     Title,
     Action(ActionSound),
     Collections(Vec<collections::Voice>),
-    Notes(Vec<(Note, f32)>),
+    Notes(Vec<(Note, f32, bool)>),
     Devices(Vec<(rustcraft_voxel::machines::DeviceEvent, f32)>),
     Wildlife(wildlife::Voice),
     Positioned(wildlife::Voice, f32),
@@ -304,7 +304,7 @@ impl Audio {
         }
         self.title = gain > 0.;
     }
-    pub fn notes(&mut self, notes: Vec<(Note, f32)>, gain: f32) {
+    pub fn notes(&mut self, notes: Vec<(Note, f32, bool)>, gain: f32) {
         self.play(Cue::Notes(notes), gain);
     }
     pub fn chest(&mut self, block: Block, opening: bool, gain: f32) {
@@ -411,6 +411,7 @@ fn muted_or_repeated_notes_never_open_a_second_stream_or_replay() {
         tx: Some(tx),
         ..Default::default()
     };
+    let world = rustcraft_voxel::World::new(42);
     let mut chime = crate::chime::Chime::default();
     let a = Note {
         at: [0; 3],
@@ -430,10 +431,10 @@ fn muted_or_repeated_notes_never_open_a_second_stream_or_replay() {
         ..a
     };
     for (now, gain) in [(7, 0.), (8, 0.5), (9, 1.), (20, 1.)] {
-        chime.update(&mut audio, &[a, b, c], now, [0.5; 3], gain);
+        chime.update(&mut audio, &[a, b, c], now, [0.5; 3], gain, &world);
     }
     let played = rx.try_recv().unwrap();
-    assert!(matches!(&played.cue, Cue::Notes(notes) if notes == &[(b, 1.)]));
+    assert!(matches!(&played.cue, Cue::Notes(notes) if notes == &[(b, 1.,false)]));
     assert_eq!(played.gain, 0.5);
     let samples = render(played);
     assert!(samples.iter().any(|s| s.abs() > 0.05));
@@ -449,6 +450,7 @@ fn a_large_chord_uses_one_queue_entry_and_late_replies_cannot_replay_it() {
         tx: Some(tx),
         ..Default::default()
     };
+    let world = rustcraft_voxel::World::new(42);
     let mut chime = crate::chime::Chime::default();
     let mut events: Vec<_> = (-12..=12)
         .map(|x| Note {
@@ -460,7 +462,7 @@ fn a_large_chord_uses_one_queue_entry_and_late_replies_cannot_replay_it() {
         .collect();
     events.insert(0, events[0]);
     let feet = [0.5; 3];
-    chime.update(&mut audio, &events, 29, feet, 1.);
+    chime.update(&mut audio, &events, 29, feet, 1., &world);
     let tone = rx.try_recv().unwrap();
     let Cue::Notes(ref chord) = tone.cue else {
         panic!()
@@ -473,7 +475,7 @@ fn a_large_chord_uses_one_queue_entry_and_late_replies_cannot_replay_it() {
     assert!(samples.iter().all(|s| s.abs() <= 1.));
     assert!(samples.iter().any(|s| s.abs() > 0.99));
     for clock in [29, 30, 20, 29] {
-        chime.update(&mut audio, &events, clock, feet, 1.);
+        chime.update(&mut audio, &events, clock, feet, 1., &world);
         assert!(rx.try_recv().is_err());
     }
     // The same note on each subsequent tick must play each time.
@@ -483,9 +485,9 @@ fn a_large_chord_uses_one_queue_entry_and_late_replies_cannot_replay_it() {
             at: [0; 3],
             ..events[0]
         };
-        chime.update(&mut audio, &[n, n], tick, feet, 1.);
-        assert!(matches!(rx.try_recv().unwrap().cue, Cue::Notes(bank) if bank == [(n,1.)]));
-        chime.update(&mut audio, &[n], tick, feet, 1.);
+        chime.update(&mut audio, &[n, n], tick, feet, 1., &world);
+        assert!(matches!(rx.try_recv().unwrap().cue, Cue::Notes(bank) if bank == [(n,1.,false)]));
+        chime.update(&mut audio, &[n], tick, feet, 1., &world);
         assert!(rx.try_recv().is_err());
     }
 }
@@ -539,6 +541,7 @@ fn sparse_link_notes_skip_prearrival_history_in_each_scene() {
         tx: Some(tx),
         ..Default::default()
     };
+    let world = rustcraft_voxel::World::new(42);
     let mut chime = crate::chime::Chime::default();
     let note = |tick| Note {
         at: [0; 3],
@@ -552,7 +555,7 @@ fn sparse_link_notes_skip_prearrival_history_in_each_scene() {
         let at_join = note(start);
         let fresh = note(start + 1);
         if !coalesced {
-            chime.update(&mut audio, &[past, at_join], start, [0.5; 3], 1.);
+            chime.update(&mut audio, &[past, at_join], start, [0.5; 3], 1., &world);
             assert!(rx.try_recv().is_err());
         }
         for tick in [start + 6, start + 6, start + 2, start + 8] {
@@ -562,9 +565,10 @@ fn sparse_link_notes_skip_prearrival_history_in_each_scene() {
                 tick,
                 [0.5; 3],
                 1.,
+                &world,
             );
         }
-        assert!(matches!(rx.try_recv().unwrap().cue,Cue::Notes(bank) if bank==[(fresh,1.)]));
+        assert!(matches!(rx.try_recv().unwrap().cue,Cue::Notes(bank) if bank==[(fresh,1.,false)]));
         assert!(rx.try_recv().is_err());
     }
 }

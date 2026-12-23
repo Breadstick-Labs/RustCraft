@@ -48,6 +48,7 @@ impl Desktop {
                 now,
                 feet,
                 if playing { gain } else { 0. },
+                &self.world,
             );
         }
         if !playing {

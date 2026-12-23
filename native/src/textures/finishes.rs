@@ -2,7 +2,8 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, ocean,
-    orchard, pennants, powder, power, prism, purpur, sensors, staves, straw, sulfur, volcanic,
+    orchard, pennants, powder, power, prism, purpur, sensors, staves, straw, sulfur, village,
+    volcanic,
 };
 
 const _: () = {
@@ -39,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(village::TOP == sensors::TOP + sensors::HEIGHT);
+    assert!(village::FIRST == sensors::FIRST + sensors::HEIGHT);
     assert!(sensors::TOP == ocean::TOP + ocean::HEIGHT);
     assert!(sensors::FIRST == ocean::FIRST + ocean::HEIGHT);
     assert!(ocean::TOP == power::TOP + power::HEIGHT);
@@ -47,9 +50,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = sensors::TOP + sensors::HEIGHT;
+pub(crate) const END: u32 = village::TOP + village::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 20] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 21] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -71,6 +74,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 20] {
         (power::TOP, power::sheet(pack)),
         (ocean::TOP, ocean::sheet(pack)),
         (sensors::TOP, sensors::sheet(pack)),
+        (village::TOP, village::sheet(pack)),
     ]
 }
 
@@ -96,6 +100,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| power::index(tile).map(|slot| (17, slot)))
         .or_else(|| ocean::index(tile).map(|slot| (18, slot)))
         .or_else(|| sensors::index(tile).map(|slot| (19, slot)))
+        .or_else(|| village::index(tile).map(|slot| (20, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

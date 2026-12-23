@@ -50,9 +50,39 @@ pub struct ActorFrame<'a> {
     pub world: &'a World,
 }
 
+// Position and signed age. The sign selects the exposed swing axis.
+// The newest strike at each cell wins, independent of speaker volume.
+type BellSwings = [[f32; 4]; 16];
+
+fn bell_swings(frame: &ActorFrame<'_>) -> BellSwings {
+    use rustcraft_voxel::{BellMount, machines::Note};
+    let mut swings = BellSwings::default();
+    let mut count = 0;
+    for (note, _) in Note::audible(frame.notes, frame.tick, frame.listener) {
+        let Some(block) = crate::chime::bell(frame.world, note) else {
+            continue;
+        };
+        let [x, y, z] = note.at.map(|v| v as f32);
+        if swings[..count].iter().any(|a| a[..3] == [x, y, z]) {
+            continue;
+        }
+        let (turn, mount, _) = block.bell_state().unwrap();
+        let wall = matches!(mount, BellMount::SingleWall | BellMount::DoubleWall);
+        let along_z = (turn % 2 == 0) != wall;
+        let age = 1. + frame.tick.wrapping_sub(note.tick) as f32;
+        swings[count] = [x, y, z, if along_z { age } else { -age }];
+        count += 1;
+        if count == swings.len() {
+            break;
+        }
+    }
+    swings
+}
+
 pub struct TerrainGpu {
     pub columns: Columns,
     pub(crate) lids: ChestLids,
+    bells: BellSwings,
     actors: Actors,
     hand: Option<(wgpu::Buffer, u32)>,
     hand_vertices: Vec<crate::terrain::Vertex>,
@@ -70,6 +100,7 @@ impl TerrainGpu {
             hand: None,
             hand_vertices: Vec::new(),
             lids: Default::default(),
+            bells: Default::default(),
             actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
             world_pass: WorldPass::new(state.target_format),
             bindings,
@@ -96,6 +127,7 @@ impl TerrainGpu {
         queue: &wgpu::Queue,
         frame: ActorFrame<'_>,
     ) {
+        self.bells = bell_swings(&frame);
         self.actors
             .update(device, queue, &self.bindings, &self.columns, frame);
     }
@@ -402,6 +434,7 @@ impl Landscape {
             camera.tall_overworld();
         }
         camera.lids = gpu.lids;
+        camera.bells = gpu.bells;
         if let Some(height) = rim_height {
             camera.rim(height);
         }

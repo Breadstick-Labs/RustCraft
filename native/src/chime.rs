@@ -4,6 +4,17 @@ use crate::audio::Audio;
 use rustcraft_voxel::machines::{Instrument, Note};
 use std::f32::consts::TAU;
 
+// The simulation intentionally shares the note wire format. A crystal
+// tuned to the same pitch must never acquire a village bell's voice.
+pub(crate) fn bell(world: &rustcraft_voxel::World, note: Note) -> Option<rustcraft_voxel::Block> {
+    if note.pitch != 12 || note.instrument != Instrument::Chime {
+        return None;
+    }
+    world
+        .loaded_block(note.at)
+        .filter(|b| b.bell_state().is_some())
+}
+
 #[derive(Default)]
 pub struct Chime {
     through: Option<u64>,
@@ -23,6 +34,7 @@ impl Chime {
         clock: u64,
         feet: [f32; 3],
         gain: f32,
+        world: &rustcraft_voxel::World,
     ) {
         // A late frame must not rewind the listener or restart old notes.
         let elapsed = self
@@ -33,12 +45,13 @@ impl Chime {
         }
         let mut fresh = Vec::new();
         for (note, level) in Note::audible(notes, clock, feet) {
-            if clock.wrapping_sub(note.tick) >= elapsed || fresh.iter().any(|(old, _)| *old == note)
+            if clock.wrapping_sub(note.tick) >= elapsed
+                || fresh.iter().any(|(old, _, _)| *old == note)
             {
                 continue;
             }
             if gain > 0. {
-                fresh.push((note, level));
+                fresh.push((note, level, bell(world, note).is_some()));
             }
         }
         self.through = Some(clock);
@@ -56,22 +69,27 @@ const LENGTH: usize = RATE * 3 / 10;
 
 // One queue entry and one audio buffer per arrival. Chords start on the
 // same sample and missed ticks keep their spacing, including on Web Audio.
-pub(super) fn render(notes: &[(Note, f32)], gain: f32) -> Vec<f32> {
-    let Some((first, _)) = notes.first() else {
+pub(super) fn render(notes: &[(Note, f32, bool)], gain: f32) -> Vec<f32> {
+    let Some((first, _, _)) = notes.first() else {
         return Vec::new();
     };
     let start = first.tick;
     let mut samples = vec![0.; LENGTH];
-    for &(note, level) in notes {
+    for &(note, level, village) in notes {
         let delay = note.tick.wrapping_sub(start);
         if delay >= Note::WINDOW {
             continue;
         }
         let first = delay as usize * TICK;
-        if first + LENGTH > samples.len() {
-            samples.resize(first + LENGTH, 0.);
+        let end = first + if village { RATE } else { LENGTH };
+        if end > samples.len() {
+            samples.resize(end, 0.);
         }
-        voice(note, level, &mut samples[first..first + LENGTH]);
+        if village {
+            peal(level, &mut samples[first..end]);
+        } else {
+            voice(note, level, &mut samples[first..end]);
+        }
     }
     // Leave single tones alone. Keep even a full bank of unisons below
     // clipping and apply the player's volume after any peak reduction.
@@ -82,6 +100,19 @@ pub(super) fn render(notes: &[(Note, f32)], gain: f32) -> Vec<f32> {
         *s *= gain / peak;
     }
     samples
+}
+
+// The clapper excites a low hum and an inharmonic minor third.
+// A slightly split principal beats as the rim settles.
+fn peal(level: f32, samples: &mut [f32]) {
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let p = TAU * 392. * t;
+        let hum = 0.28 * (p * 0.5).sin() + 0.55 * p.sin() + 0.22 * (p * 1.006).sin();
+        let rim = 0.26 * (p * 1.19).sin() + 0.22 * (p * 2.02).sin() + 0.12 * (p * 2.72).sin();
+        let envelope = (t * 500.).min(1.) * ((1. - t) * 15.).min(1.);
+        *sample += level * envelope * (hum * (-3.8 * t).exp() + rim * (-9. * t).exp());
+    }
 }
 
 fn voice(note: Note, level: f32, samples: &mut [f32]) {
@@ -176,6 +207,33 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn render(notes: &[(Note, f32)], gain: f32) -> Vec<f32> {
+        super::render(
+            &notes
+                .iter()
+                .map(|&(n, l)| (n, l, false))
+                .collect::<Vec<_>>(),
+            gain,
+        )
+    }
+
+    #[test]
+    fn village_peal_requires_a_loaded_bell_and_rings_beyond_the_crystal_tail() {
+        let mut world = rustcraft_voxel::World::new(121);
+        let note = tone(Instrument::Chime, 12);
+        let [x, y, z] = note.at;
+        world.set(x, y, z, rustcraft_voxel::Block::Stone);
+        assert!(bell(&world, note).is_none());
+        world.set(x, y, z, rustcraft_voxel::Block::Bell);
+        assert!(bell(&world, note).is_some());
+        assert!(bell(&world, tone(Instrument::Chime, 11)).is_none());
+        let samples = super::render(&[(note, 1., true)], 1.);
+        assert_eq!(samples.len(), RATE);
+        assert!(samples[LENGTH..].iter().any(|s| s.abs() > 0.02));
+        assert!(samples.iter().all(|s| s.abs() <= 1.));
+        assert!((samples[RATE - 1]).abs() < 0.001);
+    }
 
     fn tone(instrument: Instrument, pitch: u8) -> Note {
         Note {

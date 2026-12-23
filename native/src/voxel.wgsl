@@ -12,6 +12,7 @@ struct View {
     player_offset: vec4<f32>, // local translation, show standing viewer
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
     material_frames: vec4<f32>, // fractional prismarine and sea lantern frames
+    bells: array<vec4<f32>, 16>, // cell and signed age
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -461,6 +462,23 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
             }
         }
     }
+    // The bowl and clapper move. Stone piers and the hanging bar stay put.
+    if out.tile == 2761u {
+        for (var i = 0u; i < 16u; i++) {
+            let swing = camera.bells[i];
+            if swing.w == 0. { break; }
+            if all(floor(pos) == swing.xyz) {
+                let axis = select(vec2(1., 0.), vec2(0., 1.), swing.w > 0.);
+                let age = abs(swing.w) - 1. + clamp(camera.range_data.y, 0., 1.);
+                let angle = 0.42 * sin(1.4 * age) * exp(-0.23 * age) * (1. - age * 0.1);
+                let rel = pos - swing.xyz - vec3(0.5, 0.8125, 0.5);
+                let arm = vec2(dot(rel.xz, axis), rel.y);
+                let delta = arm * (cos(angle) - 1.) + vec2(-arm.y, arm.x) * sin(angle);
+                out.clip = project_world(pos + vec3(axis.x * delta.x, delta.y, axis.y * delta.x));
+                break;
+            }
+        }
+    }
     out.ambient = 1. - 0.115 * f32(shade);
     return out;
 }
@@ -664,7 +682,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2761u);
+        || (tile >= 1929u && tile < 2779u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -821,7 +839,7 @@ fn block_color(
         fade = fract(frame);
     } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2761u {
+    } else if tile >= 1929u && tile < 2779u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

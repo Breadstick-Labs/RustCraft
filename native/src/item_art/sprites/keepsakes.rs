@@ -213,6 +213,32 @@ pub(super) fn book(c: &mut Sprite) {
     );
 }
 
+pub(super) fn manuscript(c: &mut Sprite) {
+    book(c);
+    // Pale split plume, slate shaft and a nib over the gilded cover.
+    c.stamp(
+        [5, 1],
+        &[
+            b".......33",
+            b".....3323",
+            b"....33213",
+            b"....32123",
+            b"..333122.",
+            b"..33122..",
+            b"..312.2..",
+            b".2122....",
+            b".12......",
+            b"0........",
+        ],
+        &[
+            [53, 37, 47],
+            [71, 94, 114],
+            [171, 206, 212],
+            [255, 254, 235],
+        ],
+    );
+}
+
 pub(super) fn map(c: &mut Sprite) {
     c.stamp(
         [1, 2],

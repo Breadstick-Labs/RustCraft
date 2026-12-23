@@ -285,7 +285,9 @@ pub(super) fn append(
                     {
                         continue;
                     }
-                } else if covered(part, parts, axis, positive, plane) {
+                } else if !(block.launch_id() == 4288 && axis != 1)
+                    && covered(part, parts, axis, positive, plane)
+                {
                     continue;
                 }
                 let light = if rustcraft_voxel::lighting::opacity(block) == 15 {
@@ -311,6 +313,10 @@ pub(super) fn append(
                     }
                     let mut xyz =
                         std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
+                    if block.launch_id() == 4290 {
+                        let [x, y, z] = point.map(f32::from);
+                        xyz[1] += super::lectern_rise(block, x, y, z) / 16.;
+                    }
                     // Keep the one-texel pick surface. The contact itself
                     // travels half a texel, below the voxel shape grid.
                     if sunk && point[1] == 1 {
@@ -1060,6 +1066,56 @@ fn copper_posts_join_iron_and_carry_their_own_textures_on_opposite_sides() {
             }
         }
     }
+}
+
+#[test]
+fn village_materials_survive_all_world_poses_and_miniatures() {
+    use crate::textures::village;
+    use rustcraft_voxel::{Generator, World};
+    use std::collections::BTreeSet;
+    let mut world = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    let mut poses = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4288..=4290))
+    {
+        world.set(x, y, z, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let mut placed = BTreeSet::new();
+        let mut heights = BTreeSet::new();
+        for v in mesh {
+            let tile = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
+            if village::index(tile).is_none() {
+                continue;
+            }
+            placed.insert(tile);
+            if tile == village::selector(b, 2) && b.compost_level().is_some() {
+                heights.insert(((v.position()[1] - y as f32) * 16.) as u8);
+            }
+        }
+        if let Some(level) = b.compost_level() {
+            assert_eq!(
+                heights,
+                BTreeSet::from([if level == 0 { 2 } else { 1 + level.min(7) * 2 }])
+            );
+        }
+        let mut model = Vec::new();
+        crate::avatars::miniature_block(&mut model, [0.; 3], 0.3, b, None);
+        let carried = model
+            .iter()
+            .map(|v| tile_index(v.tile))
+            .collect::<BTreeSet<_>>();
+        assert!(!placed.is_empty(), "{b:?}");
+        assert_eq!(placed, carried, "{b:?}");
+        assert_eq!(
+            crate::item_art::material_stack(b),
+            rustcraft_survival::Stack::one(b.launch_id())
+        );
+        poses += 1;
+    }
+    assert_eq!(poses, 57);
 }
 
 #[test]

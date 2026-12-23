@@ -111,7 +111,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4287)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4290)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -132,6 +132,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => "textures::orchard",
                     b if b.is_aquatic_plant() => "textures::ocean",
                     b if matches!(b.launch_id(), 4284..=4287) => "textures::sensors",
+                    b if matches!(b.launch_id(), 4288..=4290) => "textures::village",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -179,6 +180,9 @@ impl Tiles {
             // Source slots rotate with the assigned face. For instance a
             // downward piston uses its second texture on the underside.
             roles: block.and_then(|b| match b.launch_id() {
+                4288 => Some(["Bell", "Stone", "Yoke"]),
+                4289 => Some(["Slats", "Rim", "Fill"]),
+                4290 => Some(["Shelf", "Desk", "Base"]),
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
@@ -398,6 +402,32 @@ fn material_key(block: Block) -> (u16, u64) {
     (stack.id, stack.meta)
 }
 
+fn village_pose(block: Block) -> Option<String> {
+    let directions = ["North", "East", "South", "West"];
+    let power = |on| if on { "Powered" } else { "Idle" };
+    if let Some((turn, mount, on)) = block.bell_state() {
+        let mount = ["Floor", "Ceiling", "Single wall", "Double wall"][mount as usize];
+        Some(format!(
+            "{mount} {} {}",
+            directions[turn as usize],
+            power(on)
+        ))
+    } else if let Some((turn, book, on)) = block.lectern_state() {
+        let pages = if book { "Book" } else { "Empty" };
+        Some(format!(
+            "{pages} {} {}",
+            directions[turn as usize],
+            power(on)
+        ))
+    } else {
+        block.compost_level().map(|level| match level {
+            0 => "Empty".to_owned(),
+            8 => "Ready".to_owned(),
+            n => format!("Compost {n}/7"),
+        })
+    }
+}
+
 const COMPASS: [&str; 16] = [
     "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N", "NNE", "NE", "ENE", "E", "ESE", "SE",
     "SSE",
@@ -559,6 +589,9 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let signal = if block.campfire_signal() { " Signal" } else { "" };
                     caption.push_str(&format!("  {heat}{signal}"));
                     search.push_str(&format!(" {heat}{signal}").to_lowercase());
+                } else if let Some(pose) = village_pose(block) {
+                    caption.push_str(&format!("  {pose}"));
+                    search.push_str(&format!(" {pose}").to_lowercase());
                 } else if let Some(bulb) = block.copper_bulb() {
                     let light = if bulb.lit { "Lit" } else { "Dark" };
                     let power = if bulb.powered { "Powered" } else { "Idle" };
@@ -1284,6 +1317,10 @@ mod tests {
                 assert_eq!(item_pose(block), Block::CarvedPumpkinSouth);
                 continue;
             }
+            if block.lectern_state().is_some() {
+                assert_eq!(item_pose(block), Block::LecternSouth);
+                continue;
+            }
             if !block.bee_home() {
                 assert_eq!(item_pose(block), block);
                 continue;
@@ -1750,6 +1787,15 @@ mod tests {
                 };
                 assert_eq!(tiles.procedural, Some("textures::reef"));
                 assert_eq!(tiles.terrain, Some([source; 3]), "{block:?}");
+            } else if matches!(block.launch_id(), 4288..=4290) {
+                assert_eq!(tiles.procedural, Some("textures::village"));
+                let (slots, roles) = match block.launch_id() {
+                    4288 => ([123, 3, 17], ["Bell", "Stone", "Yoke"]),
+                    4289 => ([15, 16, 17], ["Slats", "Rim", "Fill"]),
+                    _ => ([15, 16, 17], ["Shelf", "Desk", "Base"]),
+                };
+                assert_eq!(tiles.terrain, Some(slots));
+                assert_eq!(tiles.roles, Some(roles));
             } else if block == Block::HoneyBlock {
                 assert_eq!(tiles.procedural, Some("textures::apiary"));
                 assert_eq!(tiles.terrain, Some([60, 61, 62]));

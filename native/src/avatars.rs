@@ -338,6 +338,10 @@ pub(crate) fn miniature_block(
                 crate::terrain::part_tile(b, part, side) | crate::terrain::MINIATURE | BRIGHT;
             for v in face {
                 if crop {
+                    if b.launch_id() == 4290 {
+                        let [x, y, z] = v.pos;
+                        v.pos[1] += crate::terrain::lectern_rise(b, x, y, z);
+                    }
                     v.project_face(i / 2);
                     v.pos =
                         (Vec3::from(at) + turn * (Vec3::from(v.pos) - center) * scale).to_array();

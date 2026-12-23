@@ -606,3 +606,151 @@ fn power_camera_views_stay_on_the_free_side_of_wall_torches() {
         }
     }
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn village_fittings_in_world_and_in_hand() -> anyhow::Result<()> {
+    use rustcraft_survival::Slot;
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state, &Art::default());
+    let state = stage.state.clone();
+    let scene = export::Readback::new(&state, [320, 320]);
+    let icons = export::Readback::new(&state, [128, 128]);
+    let entries = catalog::items();
+    for look in Look::ALL {
+        let art = Art::builtin(look);
+        stage.gpu.apply_art(&state.queue, &art);
+        item_art::install(&ctx, &art.terrain);
+        let save = |name: String, frame: &image::RgbaImage| -> anyhow::Result<()> {
+            if let Some(dir) = std::env::var_os("RUSTCRAFT_VILLAGE_SCREENSHOTS") {
+                frame.save(Path::new(&dir).join(format!("{look:?}-{name}.png")))?;
+            }
+            Ok(())
+        };
+        let mut levels = Vec::new();
+        for &block in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4288..=4290))
+        {
+            let controls = Controls {
+                state: Some(block),
+                ..Default::default()
+            };
+            let mut render = |tick| {
+                scene.scene(&state, |target| {
+                    stage.render(target, None, View::Model, Controls { tick, ..controls })
+                })
+            };
+            let frame = render(0)?;
+            save(format!("{block:?}"), &frame)?;
+            if block.compost_level().is_some() {
+                assert!(!levels.contains(&frame), "{block:?}");
+                levels.push(frame);
+            } else if block == Block::PoweredBell {
+                for tick in [2, 5, 10] {
+                    let next = render(tick)?;
+                    save(format!("{block:?}-{tick}"), &next)?;
+                    assert_ne!(frame, next);
+                }
+            }
+        }
+        assert_eq!(levels.len(), 9);
+        for block in [
+            Block::Bell,
+            Block::CeilingBell,
+            Block::WallBell,
+            Block::DoubleWallBell,
+            Block::ComposterReady,
+            Block::ReadingLecternSouth,
+            Block::LecternSouth,
+        ] {
+            let base = Controls {
+                state: Some(block),
+                ..Default::default()
+            };
+            for (name, controls) in [
+                (
+                    "below",
+                    Controls {
+                        underside: true,
+                        ..base
+                    },
+                ),
+                (
+                    "walk",
+                    Controls {
+                        zoom: -0.64,
+                        yaw: -0.48,
+                        ..base
+                    },
+                ),
+                (
+                    "night",
+                    Controls {
+                        night: true,
+                        ..base
+                    },
+                ),
+                (
+                    "back",
+                    Controls {
+                        yaw: std::f32::consts::PI,
+                        ..base
+                    },
+                ),
+            ] {
+                let frame = scene.scene(&state, |target| {
+                    stage.render(target, None, View::Model, controls)
+                })?;
+                save(format!("{block:?}-{name}"), &frame)?;
+            }
+        }
+        for neighbors in [Neighbors::Floor, Neighbors::Wall] {
+            let controls = Controls {
+                state: Some(Block::ComposterReady),
+                neighbors,
+                ..Default::default()
+            };
+            let frame = scene.scene(&state, |target| {
+                stage.render(target, None, View::Model, controls)
+            })?;
+            save(format!("Composter-{neighbors:?}"), &frame)?;
+        }
+        for id in [4288, 4289, 4290, 386] {
+            let stack = Stack::one(id);
+            let entry = entries.iter().find(|e| e.stack == stack).unwrap();
+            let slot = |item| {
+                icons.paint(&ctx, &state, |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    item_art::paint_slot(
+                        &painter,
+                        ctx.screen_rect().shrink(8.),
+                        Slot::Belt(0),
+                        item,
+                    );
+                })
+            };
+            let icon = slot(Some(stack))?;
+            assert_ne!(icon, slot(None)?);
+            save(format!("{id}-Icon"), &icon)?;
+            for step in 0..=3 {
+                let controls = Controls {
+                    swing: step as f32 / 3.,
+                    ..Default::default()
+                };
+                let frame = scene.scene(&state, |target| {
+                    stage.render(target, Some(entry), View::Hand, controls)
+                })?;
+                save(format!("{id}-swing-{step}"), &frame)?;
+            }
+            for view in VIEWS {
+                let frame = scene.scene(&state, |target| {
+                    stage.render(target, Some(entry), view, Controls::default())
+                })?;
+                save(format!("{id}-{view:?}"), &frame)?;
+            }
+        }
+    }
+    Ok(())
+}

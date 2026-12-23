@@ -378,6 +378,7 @@ impl Neighbors {
             Self::Solo => true,
             Self::Wall if block.is_wall() => true,
             Self::Floor if block.is_campfire() => true,
+            Self::Floor | Self::Wall if block.compost_level().is_some() => true,
             Self::Wall | Self::Floor => {
                 block.is_solid()
                     && !terrain::partial_block(block)
@@ -576,7 +577,12 @@ fn small_pair(block: Block) -> [Block; 2] {
 
 // Hang the specimen from its real support without replacing the floor.
 fn hanging_anchor(block: Block) -> Option<Block> {
-    if matches!(block.launch_id(), 190 | 195 | 196 | 199) {
+    if matches!(
+        block.bell_state(),
+        Some((_, rustcraft_voxel::BellMount::Ceiling, _))
+    ) {
+        Some(Block::Planks)
+    } else if matches!(block.launch_id(), 190 | 195 | 196 | 199) {
         Some(match block.launch_id() {
             190 => Block::PaleMossBlock,
             195 => Block::RootedDirt,
@@ -595,6 +601,19 @@ fn hanging_anchor(block: Block) -> Option<Block> {
         Some(Block::MangroveLeaves)
     } else {
         None
+    }
+}
+
+fn bell_supports(b: Block) -> Vec<[i32; 2]> {
+    use rustcraft_voxel::BellMount::*;
+    let Some((turn, mount, _)) = b.bell_state() else {
+        return vec![];
+    };
+    let [x, z] = [[0, -1], [1, 0], [0, 1], [-1, 0]][turn as usize];
+    match mount {
+        SingleWall => vec![[x, z]],
+        DoubleWall => vec![[x, z], [-x, -z]],
+        _ => vec![],
     }
 }
 
@@ -685,6 +704,10 @@ impl Exhibit {
         if let Some([x, _, z]) = support_wall {
             world.set(8 + x, y, 8 + z, Block::Stone);
         }
+        let bell_walls = bell_supports(block);
+        for [x, z] in &bell_walls {
+            world.set(8 + x, y, 8 + z, Block::Stone);
+        }
         let partner = block
             .bed_partner(at)
             .or_else(|| block.chest_partner(at))
@@ -744,6 +767,9 @@ impl Exhibit {
         }
         if block == Block::PaleMossFringe {
             world.set(8, y, 7, Block::Air);
+        }
+        for [x, z] in bell_walls {
+            world.set(8 + x, y, 8 + z, Block::Air);
         }
         world.set(8, y, 8, Block::Air);
         world.set(8, y + 1, 8, Block::Air);
@@ -870,8 +896,22 @@ impl Stage {
         // Exhibit::place clears the stage after meshing. The actor
         // pass reads sign poses and configured cages from the live world.
         let (eye, view_proj) = camera(view, block, aspect, controls);
-        let actor_block =
-            block.filter(|b| placed && (b.configured_spawner() || b.is_sign() || b.campfire_lit()));
+        let actor_block = block.filter(|b| {
+            placed
+                && (b.configured_spawner()
+                    || b.is_sign()
+                    || b.campfire_lit()
+                    || b.bell_state().is_some())
+        });
+        // Powered previews show the same initial strike as an in-game edge.
+        if matches!(actor_block.and_then(Block::bell_state), Some((_, _, true))) {
+            life.notes.push(rustcraft_voxel::machines::Note {
+                at: [8, y, 8],
+                tick: life.time.saturating_sub(controls.tick),
+                instrument: rustcraft_voxel::machines::Instrument::Chime,
+                pitch: 12,
+            });
+        }
         let neighbors = if hand {
             Neighbors::Solo
         } else {
@@ -896,7 +936,7 @@ impl Stage {
                 horses: None,
                 fish: None,
                 elixirs: None,
-                notes: &[],
+                notes: &life.notes,
                 listener: match actor_block {
                     Some(b) if b.campfire_lit() => (eye - Vec3::Y * 1.62).into(),
                     Some(_) => [8.5, y as f32 + 0.5, 8.5],
@@ -1104,6 +1144,28 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
                 focus += Vec3::new(x as f32 * 0.375, 0.12, z as f32 * 0.375);
                 distance = 1.8;
             }
+        }
+        if let Some((turn, mount, _)) = b.bell_state() {
+            use rustcraft_voxel::BellMount::*;
+            pitch = 0.14;
+            yaw = if matches!(mount, SingleWall | DoubleWall) {
+                1.34
+            } else {
+                0.3
+            } - f32::from(turn) * std::f32::consts::FRAC_PI_2;
+        }
+        if b.launch_id() == 4289 {
+            pitch = 1.02;
+        }
+        if b.launch_id() == 4290 {
+            pitch = 0.62;
+        }
+        if b.launch_id() == 247 {
+            let [x, _, z] = b.support().unwrap();
+            // Look from the front of the hook, independently of its wall.
+            yaw += (-(x as f32)).atan2(-(z as f32));
+            focus += Vec3::new(x as f32 * 0.19, -0.17, z as f32 * 0.19);
+            distance = 1.6;
         }
         if b.is_flower_pot() {
             let empty = b.potted_plant().is_none();

@@ -44,6 +44,7 @@ pub(crate) mod resources;
 pub(crate) mod sensors;
 pub(crate) mod staves;
 pub(crate) mod sulfur;
+pub(crate) mod village;
 pub(crate) mod volcanic;
 pub use look::{Art, Look};
 pub(crate) mod fixtures;
