@@ -250,6 +250,12 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
             .head_pose(rotation, wall, flag("powered"))
             .unwrap_or(base);
     }
+    if base == DecoratedPot {
+        return Block::decorated_pot(dir as u8, wet, flag("cracked"));
+    }
+    if base == SculkSensor {
+        return base.with_waterlogged(wet);
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -415,6 +421,9 @@ fn extended_material(name: &str) -> Option<Block> {
         "vault" => Vault,
         "skeleton_skull" => SkeletonSkull,
         "dragon_wall_head" => DragonHead,
+        "decorated_pot" => DecoratedPot,
+        "sculk_sensor" => SculkSensor,
+        "suspicious_sand" => DesertWellSand,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -1321,6 +1330,50 @@ mod tests {
                     )
                 );
             }
+        }
+    }
+
+    #[test]
+    fn trial_pots_keep_water_and_cracks_when_rotated() {
+        for turn in 0..4 {
+            for (face, side) in ["north", "east", "south", "west"].iter().enumerate() {
+                for wet in [false, true] {
+                    for cracked in [false, true] {
+                        let key = format!(
+                            "decorated_pot[cracked={cracked},facing={side},waterlogged={wet}]"
+                        );
+                        let pot = super::map(Materials::Extended, &key, turn);
+                        assert_eq!(pot.launch_id(), Block::DecoratedPot.launch_id());
+                        assert_eq!(pot.storage_turn(), ((turn as usize + face) % 4) as u8);
+                        assert_eq!((pot.is_waterlogged(), pot.pot_cracked()), (wet, cracked));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ancient_city_sensors_wait_for_a_vibration() {
+        for turn in 0..4 {
+            for wet in [false, true] {
+                let key =
+                    format!("sculk_sensor[power=0,sculk_sensor_phase=inactive,waterlogged={wet}]");
+                let sensor = super::map(Materials::Extended, &key, turn);
+                assert_eq!(sensor, Block::SculkSensor.with_waterlogged(wet));
+                assert!(!sensor.sculk_active());
+            }
+        }
+    }
+
+    #[test]
+    fn archaeology_preserves_generated_loot_provenance_in_all_turns() {
+        for turn in 0..4 {
+            let key = "minecraft:suspicious_sand[dusted=0]";
+            let sand = super::map(Materials::Extended, key, turn);
+            assert_eq!(sand, Block::DesertWellSand);
+            assert_eq!(sand.dusted(), Some(0));
+            assert_ne!(sand, Block::SuspiciousSand);
+            assert_eq!(super::map(Materials::Historical, key, turn), Block::Sand);
         }
     }
 

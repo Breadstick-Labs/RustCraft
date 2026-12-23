@@ -448,6 +448,9 @@ mod tests {
             ("vault", 2, Vault),
             ("skeleton_skull", 2, SkeletonSkull),
             ("dragon_wall_head", 1, DragonHead),
+            ("decorated_pot", 5, DecoratedPot),
+            ("sculk_sensor", 10, SculkSensor),
+            ("suspicious_sand", 1, DesertWellSand),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -629,7 +632,9 @@ mod tests {
                                 | TrialSpawner
                                 | Vault
                                 | SkeletonSkull
-                                | DragonHead => {
+                                | DragonHead
+                                | DecoratedPot
+                                | SculkSensor => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -649,13 +654,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 3);
+        assert!(report.is_empty());
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            16
+            0
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -664,7 +669,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 16);
+        assert_eq!(by_piece, 0);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }
