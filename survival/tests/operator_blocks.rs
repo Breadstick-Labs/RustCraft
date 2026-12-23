@@ -323,10 +323,12 @@ fn void_reads_never_generate_and_explicit_air_variants_survive_reload() {
     let mut w = World::new(64);
     for y in [w.min_y() - 1, w.max_y(), i32::MIN, i32::MAX] {
         assert_eq!(w.block_state([0, y, 0]), Block::VoidAir);
+        assert_eq!(w.loaded_cell([0, y, 0]), None);
         assert_eq!(w.get(0, y, 0), Block::Air);
         assert!(!w.set(0, y, 0, Block::CaveAir));
     }
     assert_eq!(w.loaded_state(CELL), Block::VoidAir);
+    assert_eq!(w.loaded_cell(CELL), None);
     assert_eq!(w.loaded_block(CELL), None);
     assert_eq!(w.loaded_count(), 0);
     for (x, b) in [(0, Block::CaveAir), (1, Block::VoidAir)] {
@@ -339,6 +341,7 @@ fn void_reads_never_generate_and_explicit_air_variants_survive_reload() {
         assert_eq!(w.edited_block([x, 110, 0]), Some(b));
         assert_eq!(w.block_state([x, 110, 0]), b);
         assert_eq!(w.loaded_state([x, 110, 0]), b);
+        assert_eq!(w.loaded_cell([x, 110, 0]), Some(b));
         assert_eq!(w.loaded_block([x, 110, 0]), Some(Block::Air));
         assert_eq!(w.get(x, 110, 0), Block::Air);
     }

@@ -171,12 +171,18 @@ impl World {
 
     /// Inspect state without causing generation. Unloaded and out-of-bounds
     /// cells both read as void air. Use loaded_block to defer simulation.
-    pub fn loaded_state(&self, [x, y, z]: [i32; 3]) -> Block {
+    pub fn loaded_state(&self, p: [i32; 3]) -> Block {
+        self.loaded_cell(p).unwrap_or(Block::VoidAir)
+    }
+
+    /// A stored cell, preserving air variants. Palette guards must distinguish
+    /// an explicit void-air edit from a missing or out-of-bounds cell.
+    pub fn loaded_cell(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
         if !self.contains_y(y) {
-            return Block::VoidAir;
+            return None;
         }
         self.loaded(ChunkPos::at(x, z))
-            .map_or(Block::VoidAir, |col| col.get_signed(local(x), y, local(z)))
+            .map(|col| col.get_signed(local(x), y, local(z)))
     }
 
     /// Read a cell without generating a column for an inactive simulation.

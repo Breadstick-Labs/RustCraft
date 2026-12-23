@@ -461,8 +461,8 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                     assert_eq!(level, 0, "{block:?} {direction} tick {tick}");
                 }
                 assert_eq!(
-                    read(&mut w, middle),
-                    expected_block,
+                    w.loaded_cell(middle),
+                    Some(expected_block),
                     "{block:?} {direction} tick {tick}"
                 );
                 if let Some(output) = active {
@@ -493,11 +493,12 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
             "{block:?}: {signals:?}"
         );
         match block {
-            Stone | Planks | Dirt | Wool | Cobblestone | NoteBlock => {
+            Stone | Planks | Dirt | Wool | Cobblestone | NoteBlock | Barrier | WetBarrier => {
                 assert!(conducts, "{block:?}")
             }
             _ if block.launch_id() == 23 => assert!(conducts, "{block:?}"),
-            Glass | Air | Slab | Fence | Leaves | Water | Lava | RedstoneBlock => {
+            Glass | Air | CaveAir | VoidAir | Slab | Fence | Leaves | Water | Lava
+            | RedstoneBlock => {
                 assert!(!conducts, "{block:?}")
             }
             _ => {}

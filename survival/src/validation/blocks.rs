@@ -95,7 +95,11 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
             for collision in [false, true] {
                 let shape = shape::at(b, neighbors, collision);
                 if !collision {
-                    assert_eq!(shape.parts().is_empty(), b == Block::Air, "{b:?}");
+                    assert_eq!(
+                        shape.parts().is_empty(),
+                        b.is_air() || b.launch_id() == 4390,
+                        "{b:?}"
+                    );
                 }
                 for part in shape.parts() {
                     let ceiling = if collision && b.tall_barrier() {
@@ -121,7 +125,7 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
             pick.is_none(),
             matches!(
                 id,
-                0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386
+                0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 | 4389..=4400
             ),
             "{b:?}"
         );
@@ -205,7 +209,8 @@ fn break_block(
         );
     }
     if elapsed.is_none() {
-        assert_eq!(w.get(hit[0], hit[1], hit[2]), b);
+        assert_eq!(w.loaded_cell(hit), Some(b));
+        assert_eq!(w.get(hit[0], hit[1], hit[2]), b.effective());
         assert!(drops.is_empty());
         assert_eq!(player.pack.items.belt[0], held);
     }
@@ -222,7 +227,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
         let held = tool(id);
         let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
         let protected = b.is_hall_fixture()
-            || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229 | 4382);
+            || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229 | 4382 | 4389 | 4390 | 4392..=4400);
         assert_eq!(ticks.is_none(), protected, "{b:?}");
         let mut observations =
             json!({"material":id,"name":format!("{b:?}"),"tool":held,"ticks":ticks,"drops":drops});
@@ -389,7 +394,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(silk, drops, "{b:?} with Silk Touch");
                 }
                 20 | 51 | 52 | 79 | 92 | 95 | 102 | 160 | 253 | 4171 | 4172 | 4178 | 4226
-                | 4233 | 4318 | 4319 | 4385 | 4386 => {
+                | 4233 | 4318 | 4319 | 4385 | 4386 | 4391 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
                 4253 => {

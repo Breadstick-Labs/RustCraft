@@ -768,7 +768,7 @@ pub(super) fn action(
     };
     let protected = (mine || matches!(cmd, Some(PickBlock)))
         && aim.hit.is_some_and(|(cell, _)| {
-            world.loaded_block(cell).is_some_and(|block| {
+            world.loaded_cell(cell).is_some_and(|block| {
                 unavailable(cell, block)
                     || (block.launch_id() == 23
                         && life
@@ -797,7 +797,8 @@ pub(super) fn action(
         Use | RepeatUse | Attack if items != ItemSet::Current => {
             !aim.hit.is_some_and(|(cell, adjacent)| {
                 use rustcraft_survival::fish;
-                let face = world.loaded_block(cell);
+                // Keep explicit cave and void air read-only on old palettes.
+                let face = world.loaded_cell(cell);
                 // The bucket can reach a different cell than a placed block.
                 let held = a.pack.items.belt.get(aim.slot).copied().flatten()
                     .filter(|_| matches!(action, Use)).map(|stack| stack.id);
@@ -810,7 +811,7 @@ pub(super) fn action(
                             && b.launch_id() == 117
                             && !matches!(action, Attack))
                 }) || (bucket.map_or(aim.can_place, |at| at == adjacent)
-                    && world.loaded_block(adjacent).is_some_and(|b| {
+                    && world.loaded_cell(adjacent).is_some_and(|b| {
                         (b.is_joinery() && !items.supports_joinery())
                             || (b.is_switch_addition() && !items.supports_switches())
                             || (b.is_inscription_addition() && !items.supports_inscriptions())

@@ -688,8 +688,9 @@ def validate(cases):
     durability.validate_registry(cases["item"], items, list(rows(ROOT / "survival/equipment.csv")))
     # The crop, hanging mounts, tripwire and powder snow have separate
     # portable items (carrot, hanging sign, hook, string and filled bucket).
+    # The End gateway, frosted ice and air variants are world-only materials.
     indirect = [180, 212, 213, 247, 248, 4178, 4229, 4233, 4253, 4254, 4255,
-                4273, 4274, 4280, 4283, 4308]
+                4273, 4274, 4280, 4283, 4308, 4382, 4386, 4392, 4393]
     materials = indirect + [int(row["id"]) for row in items if row["block_key"]]
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + materials)

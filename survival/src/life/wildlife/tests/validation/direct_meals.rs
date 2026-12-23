@@ -174,7 +174,8 @@ fn check_target(
         }
     }
     assert_eq!(snapshot(&life), before);
-    assert_eq!(world.get(x, y, z), block);
+    assert_eq!(world.loaded_cell([x, y, z]), Some(block));
+    assert_eq!(world.get(x, y, z), block.effective());
     assert!(life.take_changes().is_empty());
     record(
         "direct_meal",
