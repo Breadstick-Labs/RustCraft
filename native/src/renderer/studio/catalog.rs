@@ -116,7 +116,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4304)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -133,6 +133,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 247 | 248) => "terrain::tripwire",
                     b if b.is_flower_pot() => "terrain::pots",
                     b if b.launch_id() == 250 => "textures::flora",
+                    b if matches!(b.launch_id(), 4305..=4308) => "textures::pale",
                     b if b.is_campfire() => "textures::hearth",
                     b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => "textures::orchard",
                     b if b.is_aquatic_plant() => "textures::ocean",
@@ -208,7 +209,7 @@ impl Tiles {
                 4287 => Some(["Side", "Ends", "Ends"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 249 => Some(["Clay", "Rim", "Foot"]),
-                4097 | 4099 | 4149 => Some(["Side", "End", "Turned"]),
+                4097 | 4099 | 4149 | 4307 => Some(["Side", "End", "Turned"]),
                 4173 => Some(["Side", "Top", "End"]),
                 4291 => Some(["Globe", "Chart", "Boards"]),
                 4292 => Some(["Bow", "Tools", "Target"]),
@@ -376,6 +377,7 @@ impl State {
             || self.block.is_banner()
             || self.block.chain_axis().is_some()
             || self.block.is_campfire()
+            || matches!(self.block.launch_id(), 4307 | 4308)
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
             || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304)
@@ -421,7 +423,7 @@ fn material_key(block: Block) -> (u16, u64) {
 fn growth_pose(block: Block, search: &mut String) -> Option<String> {
     if let Some(age) = block.chorus_age() {
         let phase = if age == 5 { "Dead" } else { "Living" };
-        return Some(format!("{phase} · Age {age}"));
+        return Some(format!("{phase} Age {age}"));
     }
     if let Some(pores) = block.stem_pores() {
         if pores == 0 {
@@ -443,7 +445,7 @@ fn growth_pose(block: Block, search: &mut String) -> Option<String> {
     if let Some((turn, large)) = block.shelf() {
         let size = if large { "Large" } else { "Small" };
         let side = ["North", "East", "South", "West"][turn as usize];
-        return Some(format!("{size} · {side}"));
+        return Some(format!("{size} {side}"));
     }
     (block == Block::ChorusPlant).then(|| {
         search.push_str(" connected");
@@ -532,7 +534,8 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
                     .expect("each state has a material stack");
-                let separator = if block.slab().is_some()
+                let separator = if block.launch_id() >= 4301
+                    || block.slab().is_some()
                     || block.stair().is_some()
                     || block.is_sign()
                     || block.is_banner()
@@ -548,6 +551,22 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
+                if let Some((axis, phase, natural)) = block.heart() {
+                    let axis = ["X", "Y", "Z"][axis];
+                    let phase = ["Uprooted", "Dormant", "Awake"][phase as usize];
+                    let origin = if natural { " Wild" } else { "" };
+                    caption.push_str(&format!(" {axis} {phase}{origin}"));
+                    search.push_str(&format!(" axis {axis} {phase}{origin}").to_lowercase());
+                } else if block.resin_faces() != 0 {
+                    caption.push(' ');
+                    for (i, direction) in ["West", "East", "Down", "Up", "North", "South"].iter().enumerate() {
+                        if block.resin_faces() & (1 << i) != 0 {
+                            caption.push_str(&direction[..1]);
+                            search.push(' ');
+                            search.push_str(&direction.to_lowercase());
+                        }
+                    }
+                }
                 if let Some(pose) = growth_pose(block, &mut search) {
                     caption.push_str(&format!("  {pose}"));
                     search.push_str(&format!(" {pose}").to_lowercase());
@@ -1303,7 +1322,7 @@ mod tests {
                 assert!((tile as usize) < item_art::SPRITE_TILES);
             }
             if let Some(tiles) = entry.tiles.terrain {
-                assert!(tiles.iter().all(|&t| t < 384));
+                assert!(tiles.iter().all(|&t| t < 384), "{} {tiles:?}", entry.key);
             }
         }
     }
@@ -1609,7 +1628,7 @@ mod tests {
                 assert!(state.plant.is_none());
             }
         }
-        assert_eq!(plants.len(), 23 + 13);
+        assert_eq!(plants.len(), 23 + 13 + 2);
     }
 
     #[test]
@@ -1916,6 +1935,11 @@ mod tests {
                     tiles.terrain,
                     Some([crate::textures::wild_growth::source(block.launch_id()); 3])
                 );
+            } else if matches!(block.launch_id(), 4305..=4308) {
+                let sources =
+                    [0, 1, 2].map(|face| crate::textures::pale::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources));
+                assert_eq!(tiles.procedural, Some("textures::pale"));
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));
@@ -2346,6 +2370,40 @@ mod tests {
     }
 
     #[test]
+    fn pale_materials_link_every_heart_axis_and_resin_face_to_the_portable_keys() {
+        let entries = items();
+        let mut counts = [0; 4];
+        for row in states(&entries) {
+            let b = row.block;
+            if b.is_eyeblossom() {
+                let flower = b.potted_plant().unwrap_or(b);
+                let entry = &entries[row.plant.or(row.item).unwrap()];
+                assert_eq!(entry.stack, Stack::one(flower.launch_id()));
+                counts[usize::from(b.is_flower_pot())] += 1;
+            } else if let Some((axis, phase, natural)) = b.heart() {
+                assert_eq!(entries[row.item.unwrap()].stack, Stack::one(4307));
+                assert!(row.matches(["axis x", "axis y", "axis z"][axis], &entries));
+                assert!(row.matches(["uprooted", "dormant", "awake"][phase as usize], &entries));
+                assert_eq!(row.matches("wild", &entries), natural);
+                counts[2] += 1;
+            } else if b.resin_faces() != 0 {
+                let item = &entries[row.item.unwrap()];
+                assert_eq!(item.stack, Stack::one(653));
+                assert_eq!(item.tiles.sprite, Some(956));
+                assert_eq!(row.tiles.water.is_some(), b.is_waterlogged());
+                for (i, dir) in ["west", "east", "down", "up", "north", "south"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    assert_eq!(row.matches(dir, &entries), b.resin_faces() & (1 << i) != 0);
+                }
+                counts[3] += 1;
+            }
+        }
+        assert_eq!(counts, [2, 2, 18, 126]);
+    }
+
+    #[test]
     fn hearth_catalog_keeps_turn_heat_and_water_on_the_two_portable_keys() {
         let entries = items();
         let mut seen = [0; 2];
@@ -2466,6 +2524,10 @@ mod tests {
                 assert_eq!(material_key(*b), key);
                 assert!(keys.contains(&key));
                 assert!(!keys.contains(&(b.launch_id(), 0)));
+            } else if b.resin_faces() != 0 {
+                assert!(keys.contains(&(653, 0)));
+                assert_eq!(material_key(*b), (653, 0));
+                assert!(!keys.contains(&(4308, 0)));
             } else if *b == Block::PowderSnow {
                 assert!(keys.contains(&(652, 0)));
                 assert_eq!(material_key(*b), (652, 0));

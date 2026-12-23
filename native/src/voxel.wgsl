@@ -703,7 +703,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3017u);
+        || (tile >= 1929u && tile < 3081u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -875,7 +875,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3017u {
+    } else if tile >= 1929u && tile < 3081u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -915,7 +915,8 @@ fn block_color(
         // Sulfur and dripstone tips, joined sections and portable silhouettes.
         || (tile >= 2444u && tile <= 2464u)
         || (tile >= 2483u && tile <= 2493u)
-        || (tile >= 2505u && tile < 2509u);
+        || (tile >= 2505u && tile < 2509u)
+        || (tile >= 3017u && tile <= 3021u) || tile == 3031u || tile == 3032u;
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.
@@ -1307,6 +1308,11 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     // ground still sample the ordinary level 15 or soul level 10 field.
     var surface_light = s;
     if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u {
+        surface_light.light = 512u;
+    }
+    // The iris stays bright in the world without lighting the petals,
+    // its neighbors or the portrait carried by an explorer.
+    if (tile == 3018u || tile == 3020u) && (s.tile & MINIATURE) == 0u && base.r - base.b > 0.3 {
         surface_light.light = 512u;
     }
     let lit = illuminate(surface_light, base * s.ambient, view, dist);

@@ -188,6 +188,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         37 => GOLD,
         250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
         4288..=4290 => crate::textures::village::pigment(id),
+        4305..=4308 => crate::textures::pale::pigment(id),
         4187..=4199 => crate::textures::meadow::pigment(id),
         4200..=4216 => crate::textures::candles::pigment(id),
         4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),
@@ -470,6 +471,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
                 .filter(|_| face == 2)
                 .map(|b| crate::textures::pennants::icon(b.color))
                 .or_else(|| crate::textures::meadow::icon(block.launch_id()))
+                .or_else(|| crate::textures::pale::icon(block.launch_id()))
                 .or_else(|| crate::textures::geodes::icon(block.launch_id()))
                 .or_else(|| crate::textures::sulfur::icon(block.launch_id()))
                 .or_else(|| crate::textures::staves::icon(block.launch_id()))
@@ -2365,6 +2367,36 @@ fn wild_growth_icons_bake_all_three_projected_faces_in_both_looks() {
                             sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
                             "{look:?} {block:?} {face}"
                         );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pale_inventory_portraits_and_heart_faces_match_the_sheet_in_each_look() {
+    use crate::textures::{Look, pale};
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let art = pale::sheet(&pack);
+        for b in [
+            Block::ClosedEyeblossom,
+            Block::OpenEyeblossom,
+            Block::CreakingHeart,
+        ] {
+            assert!(visible[b as usize]);
+            let portrait = pale::icon(b.launch_id());
+            assert_eq!(flat_icon_face(b), portrait.map(|_| 0));
+            for face in 0..if portrait.is_some() { 1 } else { 3 } {
+                let source = portrait.or_else(|| pale::selector(b, face)).unwrap();
+                let slot = pale::index(source).unwrap();
+                let dst = icon_tile(b, face as usize) as u32;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(icon_pixel(&icons, dst, x, y), art[(16 * slot + x, y)]);
                     }
                 }
             }

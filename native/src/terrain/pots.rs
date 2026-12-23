@@ -122,7 +122,7 @@ mod tests {
     use glam::Vec3;
 
     fn selector(v: ColumnVertex) -> u32 {
-        u32::from((v.material & 511) | ((v.material >> 3) & 1536))
+        u32::from((v.material & 511) | ((v.material >> 3) & 3584))
     }
 
     #[test]
@@ -174,6 +174,6 @@ mod tests {
             assert_eq!(bottom, 127. + 5. / 16., "{block:?}");
             assert!(seen.insert(tiles), "{block:?}");
         }
-        assert_eq!(seen.len(), 23 + 13);
+        assert_eq!(seen.len(), 23 + 13 + 2);
     }
 }

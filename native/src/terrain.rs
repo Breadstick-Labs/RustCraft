@@ -125,6 +125,9 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some((grain, _, _)) = block.heart() {
+        return crate::textures::quarry::pillar_face(grain, axis);
+    }
     if let Some(pores) = block.stem_pores() {
         let bit = 2 * axis + usize::from(positive);
         return if pores & (1 << bit) != 0 {
@@ -354,6 +357,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4301..=4304) {
         return pack_tile(crate::textures::wild_growth::selector(block, face));
     }
+    if let Some(tile) = crate::textures::pale::selector(block, face) {
+        return pack_tile(tile);
+    }
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
             block.launch_id(),
@@ -518,6 +524,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if block.launch_id() == 250 {
         return crate::textures::flora::source(block.variant());
+    }
+    if matches!(block.launch_id(), 4305..=4308) {
+        return crate::textures::pale::source(block.launch_id(), face);
     }
     if block.is_meadow() {
         return crate::textures::meadow::source(block.launch_id());
@@ -738,6 +747,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.launch_id() == 237 => [0.69, 0.49, 0.31],
         Block::HoneyBlock => [0.93, 0.56, 0.13],
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
+        b if matches!(b.launch_id(), 4305..=4308) => {
+            crate::textures::pale::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
+        }
         b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => {
             crate::textures::power::pigment(b).map(|x| f32::from(x) / 255.)
         }
@@ -976,7 +988,7 @@ pub(crate) const fn plant(b: Block) -> bool {
         || b.amethyst_facing().is_some()
         || matches!(
             b.launch_id(),
-            6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250 | 4233 | 4253 | 4255 | 4273 | 4274
+            6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124 | 158 | 180 | 190 | 195 | 197 | 199 | 215 | 250 | 4233 | 4253 | 4255 | 4273 | 4274 | 4305 | 4306
         )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -1116,7 +1128,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 34
+            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 34
                 | 50
                 | 52
                 | 54 | 239..=241
@@ -1165,6 +1177,7 @@ mod ocean;
 pub(crate) mod pennants;
 mod pots;
 mod reef;
+mod resin;
 mod stairs;
 pub(crate) mod stonecutter;
 mod tripwire;

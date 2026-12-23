@@ -155,6 +155,10 @@ pub(super) fn append(
         super::tripwire::append(mesh, base, block, field.sample(p), p, read);
         return;
     }
+    if block.resin_faces() != 0 {
+        super::resin::append(mesh, base, block, field.sample(p));
+        return;
+    }
     if block.is_flower_pot() {
         super::pots::append(mesh, base, block, field.sample(p));
         return;

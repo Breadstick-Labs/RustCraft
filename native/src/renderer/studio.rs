@@ -698,6 +698,17 @@ impl Exhibit {
         if block == Block::PaleMossFringe {
             world.set(8, y, 7, Block::Stone);
         }
+        // Give a single wall deposit a real support. Leave multi-face
+        // samples open so surrounding logs cannot conceal their contents.
+        let resin_wall = match block.resin_faces() {
+            1 | 2 | 16 | 32 if neighbors == Neighbors::Solo => {
+                Some(Block::RESIN_SUPPORTS[block.resin_faces().trailing_zeros() as usize])
+            }
+            _ => None,
+        };
+        if let Some([x, _, z]) = resin_wall {
+            world.set(8 + x, y, 8 + z, Block::PaleOakLog);
+        }
         // Show the mounting plate or angled torch against the selected wall.
         let support_wall = match block.launch_id() {
             4299 if block.workshop_pose().unwrap().0 == 1 => {
@@ -772,6 +783,9 @@ impl Exhibit {
             }
         }
         if let Some([x, _, z]) = support_wall {
+            world.set(8 + x, y, 8 + z, Block::Air);
+        }
+        if let Some([x, _, z]) = resin_wall {
             world.set(8 + x, y, 8 + z, Block::Air);
         }
         if let Some(([x, y, z], _)) = partner {
@@ -1202,6 +1216,17 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             yaw += (-(x as f32)).atan2(-(z as f32));
             focus += Vec3::new(x as f32 * 0.19, -0.17, z as f32 * 0.19);
             distance = 1.6;
+        }
+        if b.resin_faces().count_ones() == 1 && controls.neighbors == Neighbors::Solo {
+            let [x, y, z] = Block::RESIN_SUPPORTS[b.resin_faces().trailing_zeros() as usize];
+            focus += Vec3::new(x as f32, y as f32, z as f32) * 0.45;
+            if y == 0 {
+                yaw = (-(x as f32)).atan2(-(z as f32)) + 0.35;
+                pitch = 0.24;
+            } else {
+                pitch = 1.1;
+            }
+            distance = 2.45;
         }
         if b.is_flower_pot() {
             let empty = b.potted_plant().is_none();

@@ -66,6 +66,7 @@ enum Surface {
     Bulb,
     Lantern,
     Wax,
+    Heart,
     Resin,
     ResinBrick,
     Froglight,
@@ -163,7 +164,8 @@ impl Surface {
             return Self::Wood;
         }
         match block.launch_id() {
-            4218 => return Self::Resin,
+            4218 | 4308 => return Self::Resin,
+            4307 => return Self::Heart,
             4224 | 4225 | 4228 => return Self::Froglight,
             _ => {}
         }
@@ -226,7 +228,9 @@ impl Surface {
             | 115
             | 250
             | 4187..=4199
-            | 4287 => Self::Grass,
+            | 4287
+            | 4305
+            | 4306 => Self::Grass,
             3 | 60 | 82 | 88 => Self::Dirt,
             5
             | 25
@@ -358,6 +362,8 @@ impl Surface {
             Self::Metal => (557., 0.34, 0.060, 0.37, 0.80),
             Self::Chain => (834., 0.43, 0.067, 0.41, 0.64),
             Self::Lantern => (742., 0.51, 0.063, 0.38, 0.53),
+            // The split core carries a lower, longer resonance than ordinary wood.
+            Self::Heart => (165., 0.64, 0.081, 0.17, 0.78),
             // The brief tap of hard wax dies away before the dry flakes.
             Self::Resin => (345., 0.26, 0.013, 0.35, 0.66),
             Self::ResinBrick => (528., 0.39, 0.021, 0.63, 0.83),
@@ -408,6 +414,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Crop, Impact::Break) => 0.9,
             (Surface::Anvil, Impact::Step) => 0.3,
             (Surface::Anvil, _) => 0.65,
+            (Surface::Heart, Impact::Break) => 0.5,
             (Surface::Bone, Impact::Place | Impact::Break) => 0.9,
             (Surface::Netherite, Impact::Place | Impact::Break) => 0.95,
             (Surface::PackedMud, _) => 0.3,
@@ -427,7 +434,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300)
+    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -549,6 +556,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
                         | Surface::MudBrick
                         | Surface::Garden(GardenSound::Gravel)
                         | Surface::Wood
+                        | Surface::Heart
                         | Surface::Bark
                 ))
         {
@@ -1203,6 +1211,29 @@ mod tests {
             assert_ne!(wet, render(hit, Block::Seagrass, 1., 4));
             assert!(wet.iter().all(|v| v.is_finite() && v.abs() < 1.));
             assert!(wet.iter().any(|v| v.abs() > 0.01));
+        }
+    }
+
+    #[test]
+    fn pale_contacts_use_grass_clay_resin_and_a_distinct_hollow_heart() {
+        use Block::*;
+        for &b in Block::ALL {
+            let expected = match b.launch_id() {
+                4305 | 4306 => Surface::Grass,
+                4307 => Surface::Heart,
+                4308 => Surface::Resin,
+                249 if b.is_eyeblossom() => Surface::of(FlowerPot),
+                _ => continue,
+            };
+            assert!(Surface::of(b) == expected, "{b:?}");
+        }
+        for hit in [Impact::Step, Impact::Tap, Impact::Place, Impact::Break] {
+            let sound = |block| render(hit, block, 1., 0);
+            let heart = sound(CreakingHeart);
+            assert!(heart != sound(PaleOakLog) && heart != sound(Stone));
+            assert!(heart.iter().all(|v| v.is_finite()) && heart.iter().any(|v| v.abs() > 0.01));
+            assert_eq!(sound(OpenEyeblossom), sound(ClosedEyeblossom));
+            assert_eq!(sound(ResinClump), sound(WetResinClump63));
         }
     }
 }

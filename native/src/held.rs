@@ -659,6 +659,49 @@ mod tests {
     }
 
     #[test]
+    fn pale_hands_and_drops_keep_plant_portraits_heart_grain_and_resin_sprite() {
+        use crate::{terrain::tile_index, textures::pale};
+        for id in [4305, 4306, 4307, 653] {
+            let stack = Stack::one(id);
+            for swing in [0., 0.5, 1.] {
+                let mut drop = Vec::new();
+                crate::avatars::miniature(&mut drop, [1., 2., 3.], swing, stack);
+                let hand = model(Some(stack), swing, 1.);
+                if id == 653 {
+                    // A drop is a sprite quad. The hand extrudes the painted texels.
+                    let [x, y] = crate::item_art::sprite_origin(stack).map(|v| v as f32);
+                    assert_eq!(drop.len(), 12);
+                    assert!(drop.iter().all(|v| tile_index(v.tile) == 480
+                        && (x..x + 16.).contains(&v.color[0])
+                        && (y..y + 16.).contains(&v.color[1])));
+                    assert!(
+                        hand.len() > 12
+                            && hand
+                                .iter()
+                                .all(|v| v.tile == u32::MAX && Vec3::from(v.pos).is_finite())
+                    );
+                    assert!(hand.iter().any(|v| v.color[0] > 0.9 && v.color[2] < 0.3));
+                    continue;
+                }
+                for mesh in [drop, hand] {
+                    let tiles: Vec<_> = mesh
+                        .iter()
+                        .map(|v| tile_index(v.tile))
+                        .filter(|&t| pale::index(t).is_some())
+                        .collect();
+                    match id {
+                        4307 => {
+                            assert_eq!(tiles.len(), 36);
+                            assert_eq!(tiles.iter().filter(|&&t| t == pale::FIRST + 6).count(), 12);
+                        }
+                        _ => assert_eq!(tiles, [pale::icon(id).unwrap(); 12]),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn held_and_dropped_masonry_keep_the_high_tile_bits() {
         for (stack, tile) in [
             (Stack::one(136), 512),
