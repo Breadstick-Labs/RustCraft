@@ -7,7 +7,8 @@ test('embedded owner and host agree on the native and browser tick trace', async
   const folder = process.env.RUSTCRAFT_TEST_TRACE
   test.skip(!folder, 'Build the slot_trace fixture first')
   const native = JSON.parse(readFileSync(join(folder, 'native.json'), 'utf8'))
-  expect(native).toHaveLength(360)
+  expect(native.filter(row => row[2] !== 'death')).toHaveLength(360)
+  expect(native.filter(row => row[2] === 'death')).toHaveLength(24)
   const glue = readFileSync(join(folder, 'slot_trace.js'), 'utf8')
   const binary = readFileSync(join(folder, 'slot_trace_bg.wasm')).toString('base64')
   const rows = await page.evaluate(async ({ glue, binary }) => {

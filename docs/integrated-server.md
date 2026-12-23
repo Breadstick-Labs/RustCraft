@@ -89,8 +89,11 @@ server. For a disposable self-signed certificate, set
 ### Replay a loaded slot in Chromium
 
 Build the test example separately so the production browser player never
-exports a test interface. Compare all 360 ticks across Survival, Creative and Hardcore at 30, 60 and 144 Hz, including a stall. Run from the repository root with the project's
-wasm-bindgen CLI and Playwright installed.
+exports a test interface. Compare 360 ticks of play across Survival,
+Creative and Hardcore at 30, 60 and 144 Hz. Another 24 ticks cover a
+fatal burn, a single inventory drop and a respawn request during a long
+frame. Only Survival allows the respawn. Run from the repository root
+with the project's wasm-bindgen CLI and Playwright installed.
 
 ```sh
 mkdir -p target/slot-trace

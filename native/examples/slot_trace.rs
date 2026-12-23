@@ -164,8 +164,90 @@ pub fn trace() -> String {
                 }
             }
         }
+        for mode in [Mode::Survival, Mode::Hardcore] {
+            death_trace(fps, mode, &mut rows);
+        }
     }
     serde_json::to_string(&rows).unwrap()
+}
+
+// Start on the last tick of a lethal burn. A catch-up draw at the
+// death screen must spend one respawn request and never replay the drop.
+fn death_trace(fps: u32, mode: Mode, rows: &mut Vec<serde_json::Value>) {
+    use rustcraft_net::{Cursor, LocalSession};
+    use rustcraft_survival::life::{Body, Explorer};
+    use rustcraft_voxel::player::Player;
+
+    let mut world = World::with_generator(71, Generator::CURRENT);
+    let mut actor = Explorer::default();
+    actor.mode = mode;
+    actor.owner = 71;
+    actor.vitals.health = 1;
+    actor.vitals.fire_ticks = 20;
+    actor.pack.items.belt[0] = Some(Stack::one(264));
+    let mut player = Player::at_spawn(&mut world);
+    let simulation = Simulation::new(71, Generator::CURRENT, mode).unwrap();
+    let mut reference = LocalSession::new(simulation, player, actor.clone()).unwrap();
+    let mut cursor = Cursor::default();
+    let mut slot = SlotState {
+        player: &mut player,
+        explorer: &mut actor,
+        life: &mut Life::default(),
+        world: &mut world,
+        parked: &mut BTreeMap::new(),
+        other_life: &mut BTreeMap::new(),
+    };
+    let mut driver = slot.open().unwrap();
+    let mut elapsed = 0.;
+    let mut step = 0;
+    while step < 4 {
+        let request = step == 2;
+        let input = Input {
+            command: request.then_some(Command::Respawn),
+            ..Default::default()
+        };
+        driver.submit(input).unwrap();
+        reference.submit(input).unwrap();
+        let dt = if request { 0.4 } else { 1. / fps as f32 };
+        for _ in 0..frame_ticks(&mut elapsed, dt) {
+            let tick = slot.advance(&mut driver);
+            let other = reference.advance();
+            assert_eq!(tick.actions.len(), usize::from(step == 2));
+            assert_eq!(tick.actions.len(), other.actions.len());
+            assert_eq!(tick.tick, other.tick);
+            let view = reference.read(&mut cursor);
+            assert_eq!(slot.player.feet, view.player.feet);
+            let alive = step >= 2 && mode == Mode::Survival;
+            let drops = |life: &Life| {
+                life.entities
+                    .iter()
+                    .filter_map(|e| match e.body {
+                        Body::Drop(stack) => Some(stack),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let dropped = drops(slot.life);
+            assert_eq!(dropped, [Stack::one(264)]);
+            assert_eq!(drops(view.life), dropped);
+            for explorer in [&*slot.explorer, view.explorer] {
+                assert_eq!(explorer.vitals.health > 0, alive);
+                assert_eq!(explorer.journal.deaths, 1);
+                assert_eq!(explorer.pack.items.belt[0], None);
+            }
+            rows.push(json!([
+                fps,
+                mode,
+                "death",
+                tick.tick,
+                slot.player.feet,
+                slot.explorer.vitals.health,
+                tick.actions.len(),
+                dropped
+            ]));
+            step += 1;
+        }
+    }
 }
 
 fn main() {
