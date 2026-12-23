@@ -3,7 +3,7 @@ use rustcraft_survival::life::MobSignal::{Draw, Rest, Strike};
 
 #[test]
 fn sparse_shots_have_one_sound_per_release_and_no_follow_through_echo() {
-    for kind in [Skeleton, Stray, Bogged] {
+    for kind in [Skeleton, Stray, Bogged, Parched] {
         let mut releases = Vec::new();
         for step in [1, 2, 3, 4, 5, 8] {
             let mut scene = Nearby::default();
@@ -101,7 +101,7 @@ fn bowstrings_snap_in_the_first_tick_with_a_quieter_tail() {
 
 #[test]
 fn reloading_on_the_exact_release_tick_never_replays_the_shot() {
-    for kind in [Skeleton, Stray, Bogged] {
+    for kind in [Skeleton, Stray, Bogged, Parched] {
         let (tx, rx) = mpsc::sync_channel(8);
         let mut audio = Audio {
             tx: Some(tx),
@@ -133,5 +133,42 @@ fn reloading_on_the_exact_release_tick_never_replays_the_shot() {
             audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], volume, &view);
         }
         assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn thrown_weapons_have_separate_cues_and_never_sound_on_swipes() {
+    use rustcraft_survival::life::{MobSignal::Follow, Weapon::*};
+    for (kind, weapon, previous, expected) in [
+        (Drowned, Trident, Draw(19), true),
+        (Drowned, FishingRod, Follow, false),
+        (Frostbite, IceBall, Draw(16), true),
+        (Frostbite, IceBall, Follow, false),
+        (Parched, IronSword, Follow, false),
+        (WitherSkeleton, StoneSword, Follow, false),
+        (Husk, IronSpear, Draw(20), false),
+    ] {
+        let mut scene = Nearby::default();
+        let mut actor = resident(Body::Creature(kind));
+        actor.kit = actor.kit.with_weapon(weapon);
+        let before = actor.clone().with_mob_pose(previous, 0., 0., false);
+        let after = actor.with_mob_pose(Strike(3), 0., 0., false);
+        assert!(listen(&mut scene, &before, 10).is_none());
+        let release = listen(&mut scene, &after, 14).filter(|v| v.sound == Sound::Release);
+        assert_eq!(release.is_some(), expected, "{kind:?} {weapon:?}");
+        assert!(listen(&mut scene, &after, 15).is_none());
+        if let Some(voice) = release {
+            let samples = render(voice, 1.);
+            let peak = samples.iter().map(|s| s.abs()).fold(0_f32, f32::max);
+            assert!((0.28..0.30).contains(&peak));
+            let onset = samples.iter().position(|s| s.abs() > 0.01).unwrap();
+            let (delay, length) = if kind == Drowned {
+                (10, 1180)
+            } else {
+                (23, 475)
+            };
+            assert!((delay * 24..(delay + 8) * 24).contains(&onset));
+            assert!(samples.len().abs_diff(length * 24) <= 1);
+        }
     }
 }

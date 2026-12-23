@@ -55,11 +55,6 @@ pub(super) fn miner(m: &mut Model<'_>) {
             );
         }
         m.pose(hand, [x, 20, -1], [-19, 0, 0]);
-        m.pose(
-            start,
-            [x, 36, 0],
-            if side < 0 { [58, 5, -4] } else { [82, -3, 4] },
-        );
         m.joint(start, REACH + 1 - arm);
     }
 
@@ -134,11 +129,6 @@ pub(super) fn boar(m: &mut Model<'_>) {
         m.part([x, 23, 0], [7, 8, 8], 0x503338).art(outside, Wrap);
         m.part([x, 19, 0], [8, 2, 9], 0xd59046);
         m.part([x, 16, 0], [6, 5, 7], 0x8c5046).art(Front, Cloven);
-        m.pose(
-            start,
-            [x, 36, 0],
-            if side < 0 { [23, 0, -5] } else { [9, 0, 5] },
-        );
         m.joint(start, SHOULDER + 1 - arm);
     }
     let head = m.mark();

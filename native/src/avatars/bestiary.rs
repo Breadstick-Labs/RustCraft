@@ -162,9 +162,7 @@ pub(super) fn draw(
         WanderingTrader | Witch | Vindicator | Pillager | Illusioner | Evoker => {
             night::cloak(&mut m)
         }
-        Giant | Piglin | PiglinBrute | Frostbite | Drowned | WitherSkeleton | Parched => {
-            night::wander(&mut m)
-        }
+        Giant | Piglin | PiglinBrute => night::wander(&mut m),
         _ => unreachable!("specialized model"),
     }
 }

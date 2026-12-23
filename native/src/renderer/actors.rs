@@ -909,7 +909,7 @@ impl Actors {
             {
                 avatars::append_entity(vertices, entity, self.ornate);
             }
-            if let Some((velocity, age)) = entity.arrow_sample() {
+            if let Some((velocity, age)) = entity.projectile_sample() {
                 // Sample the exposed shaft, outside the supporting block.
                 let velocity = glam::Vec3::from(velocity);
                 let mut shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
@@ -997,16 +997,17 @@ impl Actors {
                     frame.tick,
                 );
             }
-            if matches!(
-                key,
-                CreatureModel::Adult(Creature::Skeleton | Creature::Stray | Creature::Bogged, _)
-            ) {
-                motion.archer(
-                    &mut instance,
-                    self.previous_motion.get(&entity.id),
-                    entity,
-                    frame.tick,
-                );
+            if let Body::Creature(k) | Body::Young(k) = entity.body
+                && CreatureModel::soldier(k)
+            {
+                let prior = self.previous_motion.get(&entity.id);
+                if CreatureModel::archer(k)
+                    && entity.weapon() == rustcraft_survival::life::Weapon::Bow
+                {
+                    motion.archer(&mut instance, prior, entity, frame.tick);
+                } else {
+                    motion.soldier(&mut instance, prior, entity, frame.tick);
+                }
             }
         }
         // Horse gait uses the same bits as the death roll.
@@ -1105,8 +1106,9 @@ impl Actors {
                 .add(frame.world, entity.at, instance.previous, radius);
         }
         self.motion.insert(entity.id, motion);
+        let mut legacy = [0; 5];
         if let Some(view) = frame.village {
-            if let Some(outfit) = entity.zombie_villager()
+            if entity.zombie_villager().is_some()
                 && let Some(p) = view.patient(entity.id)
             {
                 if p.remaining > 0 {
@@ -1114,22 +1116,26 @@ impl Actors {
                         (f32::from(p.remaining % 20) * std::f32::consts::TAU * 0.35).sin() * 0.075,
                     );
                 }
-                let young = matches!(entity.body, Body::Young(_));
-                if p.gear[1] != 0 {
-                    key = CreatureModel::Helmeted {
-                        outfit: outfit.code(),
-                        young,
-                    };
-                }
-                for id in p.gear.into_iter().filter(|&item| item != 0) {
-                    self.herd(device, CreatureModel::equipment(id, young))
-                        .instances
-                        .push(instance);
+                legacy = p.gear;
+                if legacy[0] != 0 {
+                    instance.patient_tool();
                 }
             } else if entity.villager().is_some() && view.dizzy.contains(&entity.id) {
                 instance
                     .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
             }
+        }
+        let gear = CreatureModel::loadout(entity, legacy);
+        if let Some(outfit) = entity.zombie_villager()
+            && gear[1].is_some()
+        {
+            key = CreatureModel::Helmeted {
+                outfit: outfit.code(),
+                young: matches!(entity.body, Body::Young(_)),
+            };
+        }
+        for layer in gear.into_iter().flatten() {
+            self.herd(device, layer).instances.push(instance);
         }
         if status.glowing {
             self.contours.creature(key, instance);

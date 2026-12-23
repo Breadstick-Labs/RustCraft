@@ -1,6 +1,7 @@
 //! Model catalog shared by the interactive bench, batch previews and shot scripts.
 //! Render snapshot bodies and the End encounter through their in-world paths.
 //! Inventory art can look different from the in-world model.
+mod actions;
 #[cfg(not(target_arch = "wasm32"))]
 mod bench;
 mod display;
@@ -416,7 +417,7 @@ impl Actor {
         matches!(
             self,
             Self::Mob(Mob::Creature {
-                kind: Creature::Skeleton | Creature::Stray | Creature::Bogged,
+                kind: Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched,
                 young: false,
                 ..
             })
@@ -717,6 +718,7 @@ pub(super) fn listing() -> serde_json::Value {
             if let Some(name) = actor.young_name() {
                 row["young_name"] = json!(name);
             }
+            actions::describe(actor, &mut row);
             if actor.archer() {
                 let mut attack = Display::new(actor);
                 attack.shoot = true;

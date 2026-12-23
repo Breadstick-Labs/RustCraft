@@ -6,7 +6,7 @@ use crate::item_art;
 use glam::{Mat3, Quat, Vec3};
 use rustcraft_survival::{
     Stack,
-    life::{Body, Entity, Point},
+    life::{Body, Entity, Point, ShotKind},
 };
 use std::sync::OnceLock;
 
@@ -24,10 +24,18 @@ enum Model {
     Eye,
     IceBall,
     ShulkerBullet,
+    Trident,
 }
 
 pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
     let (model, velocity) = match e.body {
+        Body::Shot { kind, velocity } => (
+            match kind {
+                ShotKind::Trident => Model::Trident,
+                ShotKind::IceBall => Model::IceBall,
+            },
+            velocity,
+        ),
         Body::ShulkerBullet { velocity } => (Model::ShulkerBullet, velocity),
         Body::Missile { arrow, velocity } => (
             if arrow {
@@ -52,6 +60,56 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
         _ => unreachable!("only airborne items have a flight model"),
     };
     model.append(vertices, e.at, orientation(velocity), ornate);
+}
+
+// The middle point is at the swept contact, with the grip one block
+// behind. The thrown and held fork share all their geometry and color.
+fn trident(out: &mut Vec<Vertex>, ornate: bool) {
+    let bronze = [0.26, 0.58, 0.57];
+    let edge = if ornate {
+        [0.72, 0.97, 0.88]
+    } else {
+        [0.49, 0.87, 0.82]
+    };
+    block(out, [0., 0., 0.88], [0.029, 0.029, 0.58], bronze);
+    block(out, [0., 0., 0.31], [0.173, 0.039, 0.045], bronze);
+    for x in [-0.143, 0., 0.143] {
+        let tip = if x == 0. { 0. } else { 0.048 };
+        block(out, [x, 0., 0.19], [0.029, 0.024, 0.103], bronze);
+        block(
+            out,
+            [x, 0., (tip + 0.115) * 0.5],
+            [0.036, 0.03, (0.115 - tip) * 0.5],
+            edge,
+        );
+    }
+    block(out, [0., 0., 1.], [0.034, 0.034, 0.134], [0.17, 0.29, 0.32]);
+    if ornate {
+        for z in [0.38, 0.86, 1.14, 1.44] {
+            block(out, [0., 0., z], [0.044, 0.044, 0.021], [0.89, 0.69, 0.33]);
+        }
+    }
+}
+
+pub(super) fn in_hand(out: &mut Vec<Vertex>, fork: bool, ornate: bool) {
+    let start = out.len();
+    if fork {
+        trident(out, ornate);
+    } else {
+        for axis in 0..3 {
+            let mut d = [0.101; 3];
+            d[axis] = 0.125;
+            block(
+                out,
+                [0., 0., 0.89],
+                d,
+                [[0.33, 0.67, 0.86], [0.78, 0.93, 1.], [0.51, 0.84, 0.96]][axis],
+            );
+        }
+    }
+    for v in &mut out[start..] {
+        v.pos = ((Vec3::from(v.pos) - Vec3::Z) * 32.).into();
+    }
 }
 
 // Six hooked ivory prongs around an amethyst seed. The longer edges
@@ -146,11 +204,12 @@ impl Model {
     }
 
     fn mesh(self, ornate: bool) -> &'static [Vertex] {
-        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 12] =
-            [const { [const { OnceLock::new() }; 2] }; 12];
+        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 13] =
+            [const { [const { OnceLock::new() }; 2] }; 13];
         CACHE[self as usize][usize::from(ornate)].get_or_init(|| {
             let mut mesh = Vec::new();
             match self {
+                Self::Trident => trident(&mut mesh, ornate),
                 Self::ShulkerBullet => bullet(&mut mesh, ornate),
                 Self::Arrow => arrow(&mut mesh, false, ornate, None),
                 Self::SkeletonArrow => arrow(&mut mesh, true, ornate, None),
@@ -1222,6 +1281,47 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn trident_tip_tracks_swept_contact_and_matches_the_gripped_mesh() {
+    use rustcraft_survival::life::Life;
+    let target = Vec3::new(-5., 93., 10.);
+    for ornate in [false, true] {
+        let mut held = vec![];
+        in_hand(&mut held, true, ornate);
+        for dir in [
+            Vec3::X,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::new(-1., 2., -3.).normalize(),
+        ] {
+            let mut life = Life::default();
+            life.entity(
+                target.into(),
+                Body::Shot {
+                    kind: ShotKind::Trident,
+                    velocity: dir.into(),
+                },
+                1,
+            );
+            let mut mesh = vec![];
+            draw(&mut mesh, &life.entities[0], ornate);
+            assert_eq!(held.len(), mesh.len());
+            let mut nearest = f32::INFINITY;
+            let mut farthest = 0_f32;
+            for (a, b) in mesh.iter().zip(&held) {
+                let local = Vec3::from(a.pos) - target;
+                assert_eq!(a.color, b.color);
+                let expected = orientation(dir.into()) * (Vec3::from(b.pos) / 32. + Vec3::Z);
+                assert!(expected.abs_diff_eq(local, 1e-5));
+                nearest = nearest.min(-local.dot(dir));
+                farthest = farthest.max(-local.dot(dir));
+            }
+            assert!(nearest.abs() < 1e-5 && farthest > 1.4);
         }
     }
 }

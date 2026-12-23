@@ -16,9 +16,11 @@ pub(super) fn head(m: &mut Model<'_>, start: usize) {
     }
 }
 
-pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool) {
+pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool, bow: bool) {
     use Creature::*;
     let (bone, joint, wrap) = match kind {
+        Parched => (0xc7a165, 0xe6cd8c, 0x9b754d),
+        WitherSkeleton => (0x393542, 0x776883, 0x24202f),
         Stray => (0xa5c9da, 0x7ca2b7, 0x385574),
         Bogged => (0x8d9b69, 0x83ad45, 0x375949),
         _ if ornate => (0xf1dfbc, 0x997f6a, 0x714236),
@@ -50,6 +52,9 @@ pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool) {
         m.joint(start, upper + 1);
     }
 
+    if !bow {
+        return;
+    }
     m.seam = 0.003;
     let wood = if ornate { 0x92482a } else { 0x8d6036 };
     let grip = m.mark();
@@ -90,9 +95,9 @@ pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool) {
 }
 
 #[test]
-fn hands_grip_string_and_nock_share_the_same_grid_on_all_six_rigs() {
+fn hands_grip_string_and_nock_share_the_same_grid_on_all_eight_rigs() {
     use Creature::*;
-    for kind in [Skeleton, Stray, Bogged] {
+    for kind in [Skeleton, Stray, Bogged, Parched] {
         for ornate in [false, true] {
             let mut mesh = vec![];
             draw(&mut mesh, [0.; 3], kind, ornate, 0, false, false);

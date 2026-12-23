@@ -702,9 +702,10 @@ pub fn append_entity(
 ) {
     use rustcraft_survival::life::Body;
     match e.body {
-        Body::Missile { .. } | Body::Thrown { .. } | Body::ShulkerBullet { .. } => {
-            projectiles::draw(vertices, e, ornate)
-        }
+        Body::Shot { .. }
+        | Body::Missile { .. }
+        | Body::Thrown { .. }
+        | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e, ornate),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {

@@ -13,6 +13,7 @@ struct Arrow {
     tick: u64,
     age: u32,
     skeleton: bool,
+    shot: Option<rustcraft_survival::life::ShotKind>,
     launch: Vec3,
 }
 
@@ -38,6 +39,11 @@ impl Arrows {
     ) -> Option<[f32; 4]> {
         let at = Vec3::from(e.at);
         let skeleton = matches!(e.body, Body::Missile { .. });
+        let shot = if let Body::Shot { kind, .. } = e.body {
+            Some(kind)
+        } else {
+            None
+        };
         self.current.insert(
             e.id,
             Arrow {
@@ -46,11 +52,13 @@ impl Arrows {
                 tick,
                 age,
                 skeleton,
+                shot,
                 launch: Vec3::ZERO,
             },
         );
         let prior = self.previous.get(&e.id)?;
-        if prior.skeleton != skeleton
+        if prior.shot != shot
+            || prior.skeleton != skeleton
             || prior.tick.checked_add(1) != Some(tick)
             || prior.age.checked_add(1) != Some(age)
         {
@@ -67,8 +75,14 @@ impl Arrows {
         {
             return None;
         }
-        let fraction = (step.dot(prior.velocity) / prior.velocity.length_squared()).min(1.);
-        step.abs_diff_eq(prior.velocity * fraction, 0.01)
+        // Ice accelerates before movement, shafts after movement.
+        let axis = if shot == Some(rustcraft_survival::life::ShotKind::IceBall) {
+            velocity
+        } else {
+            prior.velocity
+        };
+        let fraction = (step.dot(axis) / axis.length_squared()).min(1.);
+        step.abs_diff_eq(axis * fraction, 0.01)
             .then(|| (prior.launch - step).extend(0.).to_array())
     }
 
@@ -132,8 +146,8 @@ impl Instance {
             Strike(n)
                 if matches!(
                     e.body,
-                    Body::Creature(Creature::Skeleton | Creature::Stray | Creature::Bogged)
-                ) =>
+                    Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::archer(k)
+                ) && e.weapon() == rustcraft_survival::life::Weapon::Bow =>
             {
                 (5, n)
             }
@@ -157,6 +171,12 @@ impl Instance {
             _ => return,
         };
         self.lighting |= mode << 14 | u32::from(n) << 17;
+    }
+
+    /// Patient gear predates the typed kit and has its own bounded slot.
+    /// A previously unknown item may still be carried as a parcel.
+    pub fn patient_tool(&mut self) {
+        self.lighting = (self.lighting & !(7 << 24)) | (1 << 24);
     }
 
     /// A condition changes the displayed pose, never the movement heading
@@ -216,6 +236,8 @@ pub(super) struct Motion {
     horse: HorseGait,
     aim: Option<Aim>,
     gaze: Option<Gaze>,
+    reach: f32,
+    throwing: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -265,6 +287,8 @@ impl Motion {
             horse: HorseGait::default(),
             aim: None,
             gaze: None,
+            reach: 0.,
+            throwing: false,
         }
     }
 
@@ -311,8 +335,57 @@ impl Motion {
         let (s, c) = yaw.sin_cos();
         instance.facing = [s, c];
         instance.look = [-delta, last.pitch, pitch, last.pull];
-        instance.lighting |= ((pull * 255.).round() as u32) << 24;
+        instance.lighting |=
+            ((pull * 255.).round() as u32) << 24 | u32::from(e.kit.left_handed()) << 22;
         self.aim = Some(aim);
+    }
+
+    /// Follow raises the hands over five ticks. A strike is a snapshot,
+    /// never a locally predicted contact. Only the frost throw needs
+    /// memory to distinguish it from a close-range swipe.
+    pub fn soldier(
+        &mut self,
+        instance: &mut Instance,
+        previous: Option<&Self>,
+        e: &Entity,
+        tick: u64,
+    ) {
+        use rustcraft_survival::life::{Creature, MobSignal::*, Weapon};
+        self.watch(instance, previous, e, tick);
+        let prior = previous
+            .filter(|p| p.at == instance.previous)
+            .and_then(|p| Some((p, tick.checked_sub(p.gaze?.tick)?)))
+            .filter(|(_, dt)| *dt <= 8);
+        let active = matches!(e.mob_signal(), Follow | Draw(_) | Strike(_));
+        let (last, dt) = prior.map_or((0., 1.), |(p, n)| (p.reach, n as f32));
+        self.reach = if matches!(e.mob_signal(), Strike(_)) {
+            1.
+        } else if active {
+            (last + dt * 0.20).min(1.)
+        } else {
+            (last - dt * 0.15).max(0.)
+        };
+        let weapon = e.weapon();
+        self.throwing = matches!(e.mob_signal(), Draw(_))
+            || matches!(e.mob_signal(), Strike(_)) && prior.is_some_and(|(p, _)| p.throwing);
+        let style = match weapon {
+            Weapon::Bare => 0u32,
+            w if w.spear() => 2,
+            Weapon::Trident => 3,
+            Weapon::IceBall if self.throwing || !matches!(e.mob_signal(), Strike(_)) => 4,
+            Weapon::IceBall => 0,
+            _ => 1,
+        };
+        let tall = matches!(
+            e.body,
+            Body::Creature(Creature::WitherSkeleton) | Body::Young(Creature::WitherSkeleton)
+        );
+        // Repurpose the watch clock and fuse channels on this rig.
+        instance.lighting &= (1 << 22) - 1;
+        instance.lighting |= u32::from(e.kit.left_handed()) << 22
+            | u32::from(tall) << 23
+            | style << 24
+            | ((self.reach * 31.).round() as u32) << 27;
     }
 
     /// Pig and seedpod heads may lead the shoulders. A walking animal
@@ -390,12 +463,17 @@ impl Motion {
         let phase = prior.map_or(0., |(p, _)| p.phase);
         let scale = match e.body {
             Body::Young(rustcraft_survival::life::Creature::Pig) => 0.5,
+            Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 0.5,
             Body::Young(_) => 0.58,
             _ => 1.,
         };
         // One cycle spans 0.64 blocks. Send unwrapped endpoints across
         // the seam so linear frame interpolation never runs backwards.
-        instance.stride = phase + distance / (0.64 * scale);
+        let cycle = match e.body {
+            Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::soldier(k) => 1.75,
+            _ => 0.64,
+        };
+        instance.stride = phase + distance / (cycle * scale);
         self.phase = instance.stride.fract();
         self.gaze = Some(gaze);
         instance.look = [delta, last.pack(), gaze.pack(), phase];
@@ -565,6 +643,8 @@ impl Motion {
             horse: HorseGait::default(),
             aim: None,
             gaze: None,
+            reach: 0.,
+            throwing: false,
         };
         let instance = Instance {
             at,
@@ -1072,5 +1152,102 @@ fn piglets_follow_a_reversing_lure_at_half_scale() {
             }
             previous = Some(m);
         }
+    }
+}
+
+#[test]
+fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
+    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*, Weapon::*};
+    for (kind, weapon, style) in [
+        (Zombie, Bare, 0),
+        (WitherSkeleton, StoneSword, 1),
+        (Pigman, GoldenSpear, 2),
+        (Drowned, Trident, 3),
+        (Frostbite, IceBall, 4),
+    ] {
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(kind), 20);
+        let mut actor = life.entities.pop().unwrap();
+        for left in [false, true] {
+            actor.kit = actor.kit.with_weapon(weapon).with_left_handed(left);
+            let mut prior = None;
+            for tick in 0..=40 {
+                let signal = match tick {
+                    1..=5 | 25..=26 => Follow,
+                    6..=7 => Draw((tick + 12) as u8),
+                    8..=15 => Strike((tick - 8) as u8),
+                    27..=34 => Strike((tick - 27) as u8),
+                    40 => Defeat(2),
+                    _ => Rest,
+                };
+                let e = actor.clone().with_mob_pose(signal, 0.4, 0.3, false);
+                let (mut m, mut i) = Motion::sample(prior, e.at, e.health, tick, 193);
+                i.react(&e);
+                m.soldier(&mut i, prior.as_ref(), &e, tick);
+                assert_eq!(i.lighting & 511, 193);
+                assert_eq!(i.lighting >> 22 & 1, u32::from(left));
+                assert_eq!(i.lighting >> 23 & 1, u32::from(kind == WitherSkeleton));
+                let swipe = weapon == IceBall && (27..=34).contains(&tick);
+                assert_eq!(i.lighting >> 24 & 7, if swipe { 0 } else { style });
+                if tick <= 5 {
+                    assert!((m.reach - 0.2 * tick as f32).abs() < 0.01);
+                } else if tick == 24 {
+                    assert_eq!(m.reach, 0.);
+                }
+                if let Strike(age) = signal {
+                    assert_eq!(i.lighting >> 14 & 7, 2);
+                    assert_eq!(i.lighting >> 17 & 31, u32::from(age));
+                    assert_eq!(i.lighting >> 27, 31);
+                }
+                if tick == 40 {
+                    assert_eq!(i.lighting >> 14 & 7, 4);
+                }
+                prior = Some(m);
+            }
+            let (mut m, mut i) = Motion::sample(prior, actor.at, actor.health, 2, 193);
+            m.soldier(&mut i, prior.as_ref(), &actor, 2);
+            assert_eq!(m.reach, 0.);
+            assert!(!m.throwing);
+        }
+    }
+}
+
+#[test]
+fn ice_and_three_pronged_shots_follow_their_own_integration_order() {
+    use rustcraft_survival::life::{Life, ShotKind::*};
+    for kind in [IceBall, Trident] {
+        let mut life = Life::default();
+        life.entity(
+            [3., 5., 6.],
+            Body::Shot {
+                kind,
+                velocity: [1.2, 0.2, -1.],
+            },
+            1,
+        );
+        let e = &mut life.entities[0];
+        let mut tracks = Arrows::default();
+        let mut position = Vec3::from(e.at);
+        for tick in 0..4 {
+            let (v, age) = e.projectile_sample().unwrap();
+            let shift = tracks.offset(e, v.into(), age, tick, [0.; 3]);
+            if tick == 0 {
+                assert!(shift.is_none());
+            } else {
+                assert!(
+                    Vec3::from_slice(&shift.unwrap())
+                        .abs_diff_eq(position - Vec3::from(e.at), 0.001)
+                );
+            }
+            position = Vec3::from(e.at);
+            tracks.advance();
+            e.stage_bow_step();
+        }
+        let (velocity, age) = e.projectile_sample().unwrap();
+        e.body = Body::Shot {
+            kind: if kind == Trident { IceBall } else { Trident },
+            velocity,
+        };
+        assert!(tracks.offset(e, velocity.into(), age, 4, [0.; 3]).is_none());
     }
 }

@@ -4,6 +4,8 @@
 //! and trial variants.
 mod archer;
 mod classic;
+mod combat;
+pub(super) use combat::{grip, guard};
 mod equipment;
 pub(super) use equipment::equipment;
 mod foundry;
@@ -44,7 +46,16 @@ pub(super) fn draw(
     let start = vertices.len();
     let mut model = Model { vertices, seam: 0. };
     let infected = kind == Creature::Zombie && appearance != 0;
-    let trial = matches!(kind, Creature::Husk | Creature::Stray | Creature::Bogged);
+    let trial = matches!(
+        kind,
+        Creature::Husk
+            | Creature::Stray
+            | Creature::Bogged
+            | Creature::Frostbite
+            | Creature::Drowned
+            | Creature::WitherSkeleton
+            | Creature::Parched
+    );
     let scale = if trial
         || infected
         || ornate
@@ -74,7 +85,11 @@ pub(super) fn draw(
     }
     if matches!(
         kind,
-        Creature::Skeleton | Creature::Stray | Creature::Bogged
+        Creature::Skeleton
+            | Creature::Stray
+            | Creature::Bogged
+            | Creature::Parched
+            | Creature::WitherSkeleton
     ) {
         // Lengthen the shins to put the eye sockets near the gaze
         // origin. The soles stay planted and the hips meet the pelvis.
@@ -86,7 +101,25 @@ pub(super) fn draw(
                 v.pos[1] += 4.;
             }
         }
-        archer::equip(&mut model, kind, ornate);
+        let bow = kind != Creature::WitherSkeleton && appearance != 1;
+        archer::equip(&mut model, kind, ornate, bow);
+        if !bow {
+            combat::swordsman(&mut model, start, kind == Creature::WitherSkeleton);
+        }
+    } else if matches!(
+        kind,
+        Creature::Zombie
+            | Creature::Husk
+            | Creature::Frostbite
+            | Creature::Drowned
+            | Creature::Pigman
+    ) {
+        combat::reaching(
+            &mut model.vertices[start..],
+            scale,
+            infected,
+            kind == Creature::Pigman,
+        );
     }
     for v in &mut vertices[start..] {
         v.pos = (Vec3::from(at) + Vec3::from(v.pos) * scale).to_array();

@@ -107,6 +107,8 @@ pub(in crate::renderer::studio) struct Display {
     pub frame: u32,
     pub walk: bool,
     pub shoot: bool,
+    pub(super) kit: rustcraft_survival::life::MobKit,
+    pub(super) attack: Option<actions::Attack>,
     pub(super) exercise: Option<Exercise>,
     pub swim: bool,
     pub hover: bool,
@@ -128,6 +130,8 @@ impl Display {
             frame: 0,
             walk: false,
             shoot: false,
+            kit: Default::default(),
+            attack: None,
             exercise: None,
             swim: false,
             hover: false,
@@ -149,6 +153,17 @@ impl Display {
         while let Some(opt) = opts.next() {
             match opt {
                 "young" if !young => young = true,
+                "left" => display.equip(opt, "")?,
+                "weapon" | "helmet" | "chest" | "legs" | "boots" => {
+                    display.equip(opt, opts.next().context("missing equipment choice")?)?
+                }
+                "melee" | "throw" | "thrust" if display.attack.is_none() => {
+                    display.attack = Some(match opt {
+                        "melee" => actions::Attack::Melee,
+                        "throw" => actions::Attack::Throw,
+                        _ => actions::Attack::Thrust,
+                    });
+                }
                 "shorn" => appearance.push_str(" shorn"),
                 "open" | "floor" | "ceiling" | "north" | "south" | "west" | "east"
                     if display.actor.name() == "Shulker" =>
@@ -294,6 +309,11 @@ impl Display {
             !young || display.gear == Default::default(),
             "Foals cannot wear a saddle or armor"
         );
+        display.resolve_attack()?;
+        ensure!(
+            display.frame < display.frames(),
+            "Frame exceeds this motion's period"
+        );
         Ok(display)
     }
 
@@ -309,6 +329,7 @@ impl Display {
     pub fn fixed_angle(self) -> bool {
         self.shoot
             || self.exercise.is_some()
+            || self.attack.is_some()
             || self.walk
             || self.swim
             || self.hover
@@ -321,6 +342,7 @@ impl Display {
     pub(super) fn pose_tick(self, now: u64) -> u64 {
         if self.shoot
             || self.exercise.is_some()
+            || self.attack.is_some()
             || self.walk && Exercise::Watch.supports(self.actor)
             || self.actor.swims()
             || self.hover
@@ -333,7 +355,9 @@ impl Display {
     }
 
     pub(super) fn frames(self) -> u32 {
-        if self.shoot && self.actor.name() == "Bogged" {
+        if let Some(attack) = self.attack {
+            attack.period(self.actor)
+        } else if self.shoot && matches!(self.actor.name(), "Bogged" | "Parched") {
             70
         } else {
             FRAMES
@@ -345,7 +369,7 @@ impl Display {
     // elevation. Scrubbing always samples the same pose and projectile.
     pub(super) fn archery(self, life: &mut Life, origin: Vec3) {
         use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal::*};
-        let period = if self.actor.name() == "Bogged" {
+        let period = if matches!(self.actor.name(), "Bogged" | "Parched") {
             70
         } else {
             40
@@ -429,12 +453,19 @@ impl Display {
         if let Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Tropical(t))) = self.actor {
             fish.patterns.push((life.entities[0].id, t.pattern));
         }
-        if let Some(entity) = life.entities.first() {
+        if let Some(entity) = life.entities.first_mut() {
+            entity.kit = self.kit;
             if let Actor::Mob(Mob::Fish(animal)) = self.actor {
                 crate::avatars::CreatureModel::Fish(animal)
                     .append_with_style(&mut mesh, entity.at, ornate);
             } else {
                 crate::avatars::append_entity(&mut mesh, entity, ornate);
+            }
+            for layer in crate::avatars::CreatureModel::loadout(entity, [0; 5])
+                .into_iter()
+                .flatten()
+            {
+                layer.append_with_style(&mut mesh, entity.at, ornate);
             }
             if self.actor.name() == "Horse" {
                 let look = rustcraft_survival::life::horses::Appearance {
@@ -508,6 +539,17 @@ impl Display {
             // Hold the camera on the torso. The eight-block wings reach
             // farther as they flap, so reserve space for the whole cycle.
             (Vec3::ZERO, 8.75)
+        } else if self.attack.is_some() {
+            let tall = self.actor.name() == "WitherSkeleton";
+            let long = self.attack != Some(actions::Attack::Melee);
+            (
+                Vec3::new(
+                    0.,
+                    if tall { 1.34 } else { 1.12 },
+                    if long { -0.52 } else { -0.24 },
+                ),
+                if tall || long { 1.84 } else { 1.51 },
+            )
         } else if self.shoot {
             (Vec3::new(0., 1.08, -0.36), 1.41)
         } else if matches!(self.exercise, Some(Exercise::Prime | Exercise::Cancel)) {
@@ -580,8 +622,9 @@ impl Display {
         // Horses use a distance-dependent gait. Prime a cycle so that
         // frame zero has the same speed and tail angle as frame nineteen.
         let horse_walk = self.walk && self.actor.name() == "Horse";
-        let rehearsal =
-            self.exercise.is_some() || self.walk && Exercise::Watch.supports(self.actor);
+        let rehearsal = self.attack.is_some()
+            || self.exercise.is_some()
+            || self.walk && Exercise::Watch.supports(self.actor);
         let initial = life.entities.first().cloned();
         let burst = self.blast_age();
         let steps = if burst.is_some() {
@@ -596,6 +639,9 @@ impl Display {
             0
         };
         for n in (0..=steps).rev() {
+            if self.attack.is_some() {
+                life.entities.truncate(1);
+            }
             if let Some(entity) = life.entities.first_mut() {
                 let distance = if rehearsal {
                     // Replay one cycle of motion so jumps and reverse scrubs
@@ -605,13 +651,21 @@ impl Display {
                     if let Some(exercise) = self.exercise {
                         exercise.pose(frame, entity);
                     }
-                    self.approach(n, matches!(entity.body, Body::Young(_)))
+                    if self.attack.is_some() {
+                        0.
+                    } else {
+                        self.approach(n, matches!(entity.body, Body::Young(_)))
+                    }
                 } else if horse_walk {
                     n as f32 * crate::renderer::motion::Motion::horse_walk_step()
                 } else {
                     n as f32 * TAU / 120.
                 };
                 entity.at = (origin + Vec3::Z * distance).to_array();
+            }
+            if let Some(attack) = self.attack {
+                let f = (self.frames() + self.frame % self.frames() - n) % self.frames();
+                attack.enact(self.actor, f, &mut life);
             }
             if self.shoot {
                 self.archery(&mut life, origin);

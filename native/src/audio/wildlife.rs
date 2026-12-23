@@ -356,21 +356,28 @@ impl Nearby {
                 // Tadpoles have neither a croak nor footsteps.
                 !(young && kind == Frog && matches!(sound, Sound::Idle | Sound::Motion))
             });
-            use rustcraft_survival::life::MobSignal::{Fuse, Strike};
+            use rustcraft_survival::life::{
+                MobSignal::{Draw, Fuse, Strike},
+                Weapon,
+            };
             let old = std::mem::replace(&mut track.signal, e.mob_signal());
             let warning = match (kind, old, track.signal) {
-                (Creeper, Fuse(_), Fuse(_)) | (Skeleton | Stray | Bogged, Strike(_), Strike(_)) => {
-                    None
-                }
+                (Creeper, Fuse(_), Fuse(_)) | (_, Strike(_), Strike(_)) => None,
                 // Only sound a transition observed on a live track.
                 // Loading beside an already primed pod must be silent.
                 (Creeper, _, Fuse(_)) if elapsed > 0 && e.health > 0 => Some(Sound::Hiss),
                 // A late snapshot may cross release, but an old follow-through
                 // must be silent on join, unmute, teleport or reappearance.
-                (Skeleton | Stray | Bogged, _, Strike(age))
-                    if e.health > 0 && u64::from(age) < elapsed =>
-                {
-                    Some(Sound::Release)
+                (_, _, Strike(age)) if e.health > 0 && u64::from(age) < elapsed => {
+                    match (kind, e.weapon()) {
+                        (Skeleton | Stray | Bogged | Parched, Weapon::Bow)
+                        | (Drowned, Weapon::Trident) => Some(Sound::Release),
+                        // The same icy fighter can switch to a close swipe.
+                        (Frostbite, Weapon::IceBall) if matches!(old, Draw(_)) => {
+                            Some(Sound::Release)
+                        }
+                        _ => None,
+                    }
                 }
                 _ => None,
             };

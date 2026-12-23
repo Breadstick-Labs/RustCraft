@@ -586,7 +586,14 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
     for charged in [false, true] {
         let mut l = Life::default();
         let mut world = World::new(7);
-        world.set(1, 118, 0, Block::Stone);
+        l.rules.spawn_animals = false;
+        l.rules.spawn_monsters = false;
+        for x in 0..=12 {
+            world.set(x, 118, 0, Block::Stone);
+            for y in 119..=122 {
+                world.set(x, y, 0, Block::Air);
+            }
+        }
         let feet = [0.5, 119., 0.5];
         l.entity([1.5, 119., 0.5], Body::Creature(Creeper), 20);
         let mut scene = Nearby::default();
@@ -596,13 +603,13 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
                 .sample(&l.entities, 0, feet, 1., &VillageView::default())
                 .is_none()
         );
-        for tick in 1..=9 {
+        for tick in 1..=10 {
             if tick == 5 {
                 scene.yaw = std::f32::consts::PI;
             }
             l.tick(
                 &mut world,
-                &[if (5..9).contains(&tick) {
+                &[if (5..10).contains(&tick) {
                     [11.5, 119., 0.5]
                 } else {
                     feet
@@ -612,8 +619,17 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
             if charged {
                 e.body = Body::ChargedCreeper;
             }
+            // Natural priming begins at zero. One pending growth sample
+            // precedes the retreat. Wait for full deflation before return.
+            use rustcraft_survival::life::MobSignal::Fuse;
+            match tick {
+                1..=5 => assert_eq!(e.mob_signal(), Fuse(tick as u8 - 1)),
+                6..=8 => assert_eq!(e.mob_signal(), Fuse(9 - tick as u8)),
+                9 => assert!(!matches!(e.mob_signal(), Fuse(_))),
+                _ => assert_eq!(e.mob_signal(), Fuse(0)),
+            }
             let cue = scene.sample(&[e], tick, feet, 1., &VillageView::default());
-            if tick == 1 || tick == 9 {
+            if tick == 1 || tick == 10 {
                 let (v, gain) = cue.unwrap();
                 assert_eq!(v.sound, Sound::Hiss);
                 assert_eq!(scene.pan > 0., tick == 1);

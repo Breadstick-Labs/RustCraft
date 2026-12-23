@@ -46,7 +46,6 @@ fn lost(m: &mut Model<'_>) {
             .art(Back, Arm)
             .art(NegX, Arm)
             .art(PosX, Arm);
-        m.pose(arm, [x, 22, 0], [74, 0, 0]);
         m.joint(arm, REACH + 1 - leg);
     }
 }
@@ -96,7 +95,6 @@ fn boar(m: &mut Model<'_>) {
         let start = m.mark();
         m.part([side * 6, 18, 0], [4, 12, 4], rose)
             .art(Front, Bristle);
-        m.pose(start, [side * 6, 22, 0], [40 + 15 * side, 0, 0]);
         m.joint(start, SHOULDER + 1 - arm);
     }
 }
