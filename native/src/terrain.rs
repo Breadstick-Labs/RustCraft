@@ -128,7 +128,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         return match axis {
             1 if positive => 1,
             1 => 3,
-            _ if (block.bed_turn().unwrap() % 2 == 0) == (axis == 2) => 2,
+            _ if block.bed_turn().unwrap().is_multiple_of(2) == (axis == 2) => 2,
             _ => 0,
         };
     }
