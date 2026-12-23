@@ -142,3 +142,18 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
         }
     }
 }
+
+impl Stack {
+    pub fn armor_toughness(self) -> u8 {
+        match self.id {
+            310..=313 => 2,
+            668..=671 => 3,
+            _ => 0,
+        }
+    }
+
+    /// One displayed point resists a tenth of the incoming impulse.
+    pub fn knockback_resistance(self) -> u8 {
+        u8::from(matches!(self.id, 668..=671))
+    }
+}

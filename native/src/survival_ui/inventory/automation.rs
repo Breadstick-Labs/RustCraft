@@ -48,16 +48,12 @@ pub(super) fn show(
         let center = start + egui::vec2(5. * pitch, height * 0.5);
         craft_arrow(ui, center - egui::vec2(1.25 * pitch, 0.), side * 1.25);
         let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
-        let preview = ui.interact(rect, ui.id().with("preview"), egui::Sense::hover());
-        let label = if let Some(stack) = result {
-            let mut label = format!("{} • Requires a redstone pulse", name(result));
-            append_pot_materials(&mut label, stack);
-            label
+        let preview = ui.interact(rect, ui.id().with("preview"), egui::Sense::click());
+        if let Some(stack) = result {
+            tooltip::item(&preview, stack, "Requires a redstone pulse", false);
         } else {
-            "No recipe".to_owned()
-        };
-        preview.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
-        tooltip::show(&preview, || label);
+            tooltip::hint(&preview, "No recipe", false);
+        }
         let p = ui.painter();
         crate::game_app::slot_well(p, rect, false, result.is_some());
         paint_slot(p, rect, Slot::CraftResult, result);
@@ -117,10 +113,11 @@ fn locked(ui: &mut egui::Ui, slot: Slot, empty_hand: bool, actions: &mut sweep::
     let label = if empty_hand {
         "Enable slot"
     } else {
-        "Slot disabled"
+        "Slot disabled · Empty your hand to enable"
     };
-    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, empty_hand, label));
-    tooltip::show(&button, || label.to_owned());
+    if tooltip::hint(&button, label, empty_hand) {
+        return;
+    }
     let nav = pad_ui::navigation(ui.ctx());
     if nav.active {
         actions.focus_cell(&button, slot);

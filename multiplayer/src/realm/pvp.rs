@@ -81,21 +81,14 @@ pub(super) fn melee(
         let attacker = actors.get_mut(&source).unwrap();
         attacker.swing = 6;
         let held = attacker.pack.items.belt[slot];
-        let base: u8 = match held.map(|s| s.id) {
-            Some(268 | 283) => 4,
-            Some(272) => 5,
-            Some(267) => 6,
-            Some(276) => 7,
-            Some(663) => 8,
-            _ => 1,
-        };
-        let mut damage = base
-            .saturating_add(attacker.gear.strength())
-            .saturating_add(held.map_or(0, |s| s.spells().level(16)));
-        damage = damage.saturating_sub(attacker.gear.weakness());
-        damage = attacker.melee_damage(damage);
+        let damage = attacker.strike_damage(
+            held.map_or(0, |s| s.id),
+            layer.life.time,
+            held.map_or(0, |s| s.spells().level(16)),
+        );
         let defender = actors.get_mut(&target).unwrap();
         let health = defender.vitals.health;
+        let push = defender.gear.knockback_scale();
         if !layer.life.hit_player(defender, feet, damage, false) {
             continue;
         }
@@ -105,7 +98,7 @@ pub(super) fn melee(
                 .get_mut(&target)
                 .unwrap()
                 .player
-                .knockback(&mut layer.world, dir * knock);
+                .knockback(&mut layer.world, dir * knock * push);
         }
         let attacker = actors.get_mut(&source).unwrap();
         if attacker.mode != rustcraft_survival::progress::Mode::Creative {
@@ -233,29 +226,7 @@ mod tests {
             .unwrap()
             .player
             .relocate([0.5, 110., 0.5]);
-        let members = BTreeSet::from([a, b]);
-        // Test the host's contact pass directly so movement and natural healing
-        // cannot obscure which of two successive swings landed.
-        let swing = |realm: &mut Realm| {
-            let source = realm.online.get_mut(&a).unwrap();
-            source.input.command = Some(Command::Attack);
-            source.player.yaw = std::f32::consts::FRAC_PI_2;
-            source.player.pitch = 0.;
-            source.player.slot = 0;
-            realm
-                .online
-                .get_mut(&b)
-                .unwrap()
-                .player
-                .relocate([3.5, 110., 0.5]);
-            melee(
-                &mut realm.online,
-                &mut realm.explorers,
-                &members,
-                realm.layers.get_mut(&Dimension::Overworld).unwrap(),
-            );
-            assert!(realm.online[&a].input.command.is_none());
-        };
+        let swing = |realm: &mut Realm| contact_swing(realm, a, b);
         let last = Stack {
             meta: 249,
             ..Stack::one(292)
@@ -288,6 +259,76 @@ mod tests {
         swing(&mut realm);
         assert_eq!(realm.explorers[&b].gear.armor[0].unwrap().damage(), 2);
         assert!(realm.explorers[&a].pack.items.belt[0].is_none());
+        Ok(())
+    }
+
+    fn contact_swing(realm: &mut Realm, a: [u8; 32], b: [u8; 32]) {
+        let members = BTreeSet::from([a, b]);
+        // Test the host's contact pass directly so movement and natural healing
+        // cannot obscure which of two successive swings landed.
+
+        let source = realm.online.get_mut(&a).unwrap();
+        source.input.command = Some(Command::Attack);
+        source.player.yaw = std::f32::consts::FRAC_PI_2;
+        source.player.pitch = 0.;
+        source.player.slot = 0;
+        realm
+            .online
+            .get_mut(&b)
+            .unwrap()
+            .player
+            .relocate([3.5, 110., 0.5]);
+        melee(
+            &mut realm.online,
+            &mut realm.explorers,
+            &members,
+            realm.layers.get_mut(&Dimension::Overworld).unwrap(),
+        );
+        assert!(realm.online[&a].input.command.is_none());
+    }
+
+    #[test]
+    fn host_uses_the_attackers_cooldown_when_switching_opponents() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "Duel", None)?;
+        let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
+        for (id, name) in [(a, "One"), (b, "Two"), (c, "Three")] {
+            realm.join(id, name.into(), 2)?;
+        }
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        for x in 0..=4 {
+            for y in 109..=114 {
+                layer
+                    .world
+                    .set(x, y, 0, if y == 109 { Block::Stone } else { Block::Air });
+            }
+        }
+        realm
+            .online
+            .get_mut(&a)
+            .unwrap()
+            .player
+            .relocate([0.5, 110., 0.5]);
+        realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] =
+            Some(rustcraft_survival::Stack::one(272));
+        contact_swing(&mut realm, a, b);
+        assert_eq!(realm.explorers[&b].vitals.health, 15);
+        realm
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .life
+            .time += 6;
+        contact_swing(&mut realm, a, c);
+        assert_eq!(realm.explorers[&c].vitals.health, 18);
+        realm.checkpoint().write()?;
+        drop(realm);
+        let reopened = Realm::open(dir.path(), "Duel", None)?;
+        assert_eq!(reopened.explorers[&c].vitals.health, 18);
+        assert_eq!(
+            reopened.explorers[&a].pack.items.belt[0].unwrap().damage(),
+            2
+        );
         Ok(())
     }
 }

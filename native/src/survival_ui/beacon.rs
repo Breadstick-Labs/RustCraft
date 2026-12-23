@@ -239,10 +239,10 @@ impl Selection {
             ui.set_min_height(slot.max(30.));
             let tile = (2. * step - slot - 12.) / 5.;
             for id in [265, 266, 388, 264, 644] {
-                let (r, response) = ui.allocate_exact_size(Vec2::splat(tile), egui::Sense::hover());
+                let (r, response) = ui.allocate_exact_size(Vec2::splat(tile), egui::Sense::click());
                 let stack = Stack::one(id);
                 crate::item_art::icon(ui.painter(), r, stack);
-                tooltip::show(&response, || name(Some(stack)));
+                tooltip::item(&response, stack, "Accepted beacon payment", false);
             }
             grid_button(ui, payment, Slot::Grid(0), false, actions);
             let ready =
@@ -269,6 +269,15 @@ impl Selection {
                 })
                 .inner;
             crate::game_app::control_edges(&pay, ui);
+            if !ready {
+                tooltip::show(&pay, || {
+                    if payment.is_some_and(channel::payment) {
+                        "Choose an available power".into()
+                    } else {
+                        "Add one of the listed payments".into()
+                    }
+                });
+            }
             if pay.clicked()
                 && let Some(expected) = payment
             {

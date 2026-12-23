@@ -1,6 +1,7 @@
 //! Item names shared by the graphical and text inventories.
 use crate::{Stack, item};
 
+pub mod tooltip;
 pub use crate::Durability;
 pub fn durability(stack: Stack) -> Option<Durability> {
     stack.durability()
@@ -20,8 +21,8 @@ impl std::fmt::Display for Durability {
 
 use rustcraft_voxel::wood;
 
-fn elixir(s: Stack) -> String {
-    use crate::alchemy::{Delivery, Formula, Grade, Kind};
+fn elixir_title(s: Stack) -> String {
+    use crate::alchemy::{Delivery, Formula, Kind};
     let Some((recipe, form)) = Formula::read(s) else {
         return "Unknown bottle".into();
     };
@@ -32,7 +33,7 @@ fn elixir(s: Stack) -> String {
     };
     let kind = recipe.kind();
     let name = kind.name();
-    let mut label = match kind {
+    match kind {
         Kind::Water if form != Delivery::Tipped => format!("{prefix}Water Bottle"),
         Kind::Water | Kind::Mundane | Kind::Awkward | Kind::Thick | Kind::Uncraftable => {
             if form == Delivery::Tipped {
@@ -45,8 +46,16 @@ fn elixir(s: Stack) -> String {
         }
         _ if form == Delivery::Tipped => format!("Arrow of {name}"),
         _ => format!("{prefix}Potion of {name}"),
-    };
-    if let Some(dose) = recipe.doses(form).next() {
+    }
+}
+
+fn elixir(s: Stack) -> String {
+    use crate::alchemy::{Formula, Grade, Kind};
+    let mut label = elixir_title(s);
+    if let Some((recipe, form)) = Formula::read(s)
+        && let Some(dose) = recipe.doses(form).next()
+    {
+        let kind = recipe.kind();
         if kind == Kind::TurtleMaster {
             label.push_str(if recipe.grade() == Grade::Strong {
                 " (Slowness VI, Resistance IV)"

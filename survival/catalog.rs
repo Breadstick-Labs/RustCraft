@@ -19,6 +19,7 @@ pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) {
     let mut palette = Vec::new();
     let mut keys = Vec::new();
     let mut labels = String::new();
+    let mut identity = String::new();
     for row in rows {
         let [slot, id, meta, key, name]: [&str; 5] =
             row.split(',').collect::<Vec<_>>().try_into().unwrap();
@@ -44,6 +45,7 @@ pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) {
             palette.push(stack);
             keys.push(key);
         }
+        writeln!(identity, "{stack:?} => Some({key:?}),").unwrap();
         if !name.is_empty() {
             assert_eq!(name.trim(), name, "Extra whitespace in the name of {key}");
             writeln!(labels, "{stack:?} => Some({name:?}),").unwrap();
@@ -53,6 +55,8 @@ pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) {
     let data = format!(
         "pub const PALETTE: &[(u16,u16)] = &{palette:?};\n\
          const KEYS: &[&str] = &{keys:?};\n\
+         pub(crate) fn variant_key(id: u16, meta: u64) -> Option<&'static str> {{\n\
+         match (id,meta) {{\n{identity}_ => None }}\n}}\n\
          pub(crate) fn variant(id: u16, meta: u64) -> Option<&'static str> {{\n\
          match (id,meta) {{\n{labels}_ => None }}\n}}\n"
     );

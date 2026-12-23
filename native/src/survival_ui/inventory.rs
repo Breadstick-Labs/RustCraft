@@ -390,17 +390,36 @@ pub(super) fn panel(
                         ui.label("Pick up equipment, then choose an enchantment cost.");
                         ui.horizontal(|ui| {
                             for (i, cost) in actor.gear.offers.iter().enumerate() {
-                                if ui
-                                    .add_enabled(
-                                        actor.pack.cursor.is_some()
-                                            && actor.gear.levels >= u32::from(*cost),
-                                        egui::Button::new(format!(
-                                            "{cost} {}",
-                                            if *cost == 1 { "level" } else { "levels" }
-                                        )),
+                                let preview =
+                                    actor.gear.enchant_preview(i as u8, actor.pack.cursor);
+                                let affordable = actor.gear.levels >= u32::from(*cost);
+                                let enabled = preview.is_some() && affordable;
+                                let label = format!(
+                                    "{cost} {}",
+                                    if *cost == 1 { "level" } else { "levels" }
+                                );
+                                let button = ui.add(egui::Button::new(
+                                    egui::RichText::new(&label).color(if enabled {
+                                        crate::game_app::GOLD
+                                    } else {
+                                        crate::game_app::HINT
+                                    }),
+                                ));
+                                let inspecting = if let Some(output) = preview {
+                                    let hint = if affordable {
+                                        format!("Costs {label}")
+                                    } else {
+                                        format!("Requires {label} · You have {}", actor.gear.levels)
+                                    };
+                                    tooltip::item(&button, output, &hint, enabled)
+                                } else {
+                                    tooltip::hint(
+                                        &button,
+                                        "Pick up one unenchanted piece of eligible equipment",
+                                        false,
                                     )
-                                    .clicked()
-                                {
+                                };
+                                if enabled && !inspecting && button.clicked() {
                                     actions.cmd = Some(
                                         actor.gear.enchant_command(i as u8, actor.pack.cursor),
                                     );
@@ -526,7 +545,7 @@ pub(super) fn panel(
                         ui.colored_label(
                             crate::game_app::HINT,
                             match mode {
-                                Tap::Stack => "Tap to move • Hold to split",
+                                Tap::Stack => "Tap to move • Hold to inspect",
                                 Tap::Single => "Take half • Place one per tap",
                                 Tap::Quick => "Transfer stacks • Take all results",
                             },
