@@ -109,7 +109,14 @@ fn nearby<T: Clone>(
     feet: Point,
     editing: Option<Cell>,
 ) -> BTreeMap<Cell, T> {
-    let mut entries: Vec<_> = near(map, feet).collect();
+    closest(near(map, feet).collect(), feet, editing)
+}
+
+fn closest<T: Clone>(
+    mut entries: Vec<(&Cell, &T)>,
+    feet: Point,
+    editing: Option<Cell>,
+) -> BTreeMap<Cell, T> {
     if entries.len() > NEARBY_LIMIT {
         entries.select_nth_unstable_by_key(NEARBY_LIMIT, |(p, _)| {
             if editing.as_ref() == Some(*p) {
@@ -251,7 +258,7 @@ impl Furnishings {
         Self {
             signs,
             banners: nearby(&self.banners, feet, None),
-            shelves: nearby(&self.shelves, feet, None),
+            shelves: shelves::visible(&self.shelves, feet),
             paintings: nearby(&self.paintings, feet, None),
             attachments,
             records: nearby(&self.records, feet, None),

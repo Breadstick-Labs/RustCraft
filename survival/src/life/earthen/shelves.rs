@@ -35,14 +35,7 @@ fn group(w: &mut World, p: Cell, b: Block) -> Option<Vec<(Cell, u16)>> {
 }
 
 impl Life {
-    fn shelf_stack(&self, s: Stack) -> bool {
-        s.valid() && self.exact_home(s) && (s.id != 386 || self.library.available(s))
-    }
-
     pub(super) fn shelf_insert(&mut self, p: Cell, b: Block, s: Stack) -> bool {
-        if !self.shelf_stack(s) {
-            return false;
-        }
         let shelf = self.furnishings.shelves.entry(p).or_insert(Shelf {
             id: b.launch_id(),
             slots: [None; 3],
@@ -95,7 +88,7 @@ impl Life {
         if !belt[first..first + slots.len() * cells.len()]
             .iter()
             .flatten()
-            .all(|&s| self.shelf_stack(s))
+            .all(|&s| self.storable(s))
         {
             return None;
         }

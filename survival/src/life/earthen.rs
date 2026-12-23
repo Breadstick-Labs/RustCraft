@@ -35,6 +35,10 @@ pub(super) struct Stores {
     cells: BTreeMap<Cell, Store>,
 }
 
+fn is_book(s: Stack) -> bool {
+    matches!(s.id, 340 | 386 | 403)
+}
+
 fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Store>, D::Error> {
     let mut cells = BTreeMap::new();
     for (p, store) in Vec::<(Cell, Store)>::deserialize(d)? {
@@ -44,7 +48,7 @@ fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Stor
                     && books
                         .iter()
                         .flatten()
-                        .all(|s| matches!(s.id, 340 | 403) && s.count == 1 && s.valid())
+                        .all(|&s| is_book(s) && s.count == 1 && s.valid())
             }
             Store::Pot(slot) => slot.is_none_or(|s| s.valid()),
         };
@@ -171,14 +175,16 @@ impl Life {
         self.earthen.cells.entry(p).or_insert_with(|| {
             use crate::environment::mix;
             let r = p.into_iter().fold(seed, |seed, n| mix(seed ^ n as u64));
-            // Trial corridor weights among registered items. Trial keys
-            // and the Creator music box have no portable identity yet.
-            let (id, low, span) = match r % 336 {
+            // Keep the full corridor distribution. The unregistered Creator
+            // music box disc leaves its pot empty rather than rerolling.
+            let (id, low, span) = match r % 351 {
                 0..125 => (388, 1, 3),
                 125..225 => (262, 2, 7),
                 225..325 => (265, 1, 2),
-                325..330 => (264, 1, 2),
-                330..335 => (144, 1, 1),
+                325..335 => (675, 1, 1),
+                335..340 => return Store::Pot(None),
+                340..345 => (264, 1, 2),
+                345..350 => (144, 1, 1),
                 _ => (57, 1, 1),
             };
             Store::Pot(Some(Stack {
@@ -188,6 +194,10 @@ impl Life {
         });
     }
 
+    fn storable(&self, s: Stack) -> bool {
+        s.valid() && self.exact_home(s) && (s.id != 386 || self.library.available(s))
+    }
+
     pub(super) fn fill_earthen(
         &mut self,
         w: &mut World,
@@ -195,7 +205,7 @@ impl Life {
         s: Stack,
         slot: Option<usize>,
     ) -> bool {
-        if !s.valid() || !self.exact_home(s) {
+        if !self.storable(s) {
             return false;
         }
         let b = at(w, p);
@@ -216,7 +226,7 @@ impl Life {
         let Some(mask) = b.shelf_mask() else {
             return false;
         };
-        if !matches!(s.id, 340 | 403) {
+        if !is_book(s) {
             return false;
         }
         let Store::Shelf { books, last } = self.earthen.cells.entry(p).or_insert(Store::Shelf {
@@ -328,7 +338,7 @@ impl Life {
                 }
                 return Some(out);
             }
-            if held.is_none_or(|s| !matches!(s.id, 340 | 403)) {
+            if held.is_none_or(|s| !is_book(s)) {
                 return None;
             }
             Some(i)
@@ -339,7 +349,11 @@ impl Life {
             && a.item_set.allows(s)
             && self.fill_earthen(w, p, s, slot)
         {
-            if a.mode != crate::progress::Mode::Creative || s.hive_bees().is_some_and(|n| n > 0) {
+            // Private contents and authored pages have one owner even in Creative.
+            if a.mode != crate::progress::Mode::Creative
+                || s.has_payload()
+                || s.id == 386 && s.meta != 0
+            {
                 consume(&mut a.pack.items.belt[aim.slot]);
             }
             a.journal.use_item(s.id);
@@ -429,3 +443,6 @@ fn earthen_blast_spills_books_and_pots_once() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

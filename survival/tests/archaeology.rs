@@ -325,3 +325,56 @@ fn invalid_repeat_out_of_reach_last_use_and_support_removal() {
     assert_eq!(a.pack.items.belt[0], None);
     assert_eq!(drops(&life).len(), 1);
 }
+
+#[test]
+fn brush_generated_well_through_water_with_a_mid_dig_reload() {
+    use rustcraft_voxel::{
+        Generator,
+        player::Player,
+        structures::{Kind, preview},
+    };
+    let view = preview(Kind::DesertWell);
+    let [x, y, z] = view.origin;
+    assert!(view.blocks.contains(&([0, -1, 0], DesertWellSand)));
+    let mut w = World::with_generator(view.seed, Kind::DesertWell.generator());
+    assert_eq!(w.get(x, y - 1, z), DesertWellSand);
+    assert!(w.get(x, y, z).is_water());
+    let mut legacy = World::with_generator(view.seed, Generator::Tall);
+    assert_eq!(legacy.get(x, y - 1, z), Sand);
+    let mut player = Player::new(view.seed);
+    player.feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+    player.pitch = -1.55;
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(679));
+    let cell = [x, y - 1, z];
+    let prize = brush_loot(view.seed, cell, DesertWellSand).unwrap();
+    for i in 0..96 {
+        life.tick(&mut w, &[player.feet]);
+        let target = placement::target(&mut w, &player, actor.pack.items.belt[0]).unwrap();
+        assert_eq!(target.hit, (cell, [x, y, z]));
+        let aim = Aim {
+            feet: player.feet,
+            direction: player.forward().into(),
+            hit: Some(target.hit),
+            ..AIM
+        };
+        let command = if i == 0 || i == 48 {
+            Command::Use
+        } else {
+            Command::RepeatUse
+        };
+        life.act(&mut w, &mut actor, aim, false, Some(command));
+        if i == 47 {
+            reload(&mut w, &mut life);
+        }
+    }
+    assert_eq!(w.get(x, y - 1, z), Sand);
+    assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
+    assert_eq!(
+        drops(&life),
+        vec![([player.feet[0], y as f32 + 0.3, player.feet[2]], prize)]
+    );
+}
