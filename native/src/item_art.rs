@@ -199,6 +199,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4096..=4102 => crate::textures::resources::pigment(id),
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
+        4309..=4316 => crate::textures::effigy::pigment(id),
         4163..=4170 => crate::textures::bulb::pigment((id - 4163) as u8, false),
         4122..=4152 | 4154..=4162 | 4171 | 4172 | 4217..=4239 | 4246..=4252 => {
             crate::textures::finishes::pigment(id)
@@ -709,6 +710,8 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         4302 => egui::vec2((x - z) * 0.56, (x + z) * 0.25 - y * 0.71),
         4304 => egui::vec2((x - z) * 0.70, (x + z) * 0.34 - y * 0.85),
+        // Favor the expression without losing the projecting nose or the stride.
+        4309..=4316 => egui::vec2(x * 0.78 - z * 0.45, x * 0.15 + z * 0.21 - y * 0.82),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
         // Thin shafts need enough width to keep their two surfaces distinct.
         221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
@@ -777,6 +780,7 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
     } else if block.bee_home()
+        || block.copper_statue().is_some()
         || block.launch_id() == 4256
         || block.loom_turn().is_some()
         || matches!(block.launch_id(), 4294 | 4295)
@@ -2397,6 +2401,63 @@ fn pale_inventory_portraits_and_heart_faces_match_the_sheet_in_each_look() {
                 for y in 0..16 {
                     for x in 0..16 {
                         assert_eq!(icon_pixel(&icons, dst, x, y), art[(16 * slot + x, y)]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn effigy_icon_planes_match_every_portable_pose_and_turned_miniature() {
+    use crate::{
+        terrain,
+        textures::{Look, effigy},
+    };
+    use rustcraft_voxel::{Block, shape};
+
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let sheet = effigy::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        for id in 4309..=4316 {
+            for meta in 0..4 {
+                let stack = Stack {
+                    meta,
+                    ..Stack::one(id)
+                };
+                let b = item_pose(Block::from_item(id, meta).unwrap());
+                assert!(visible[b as usize]);
+                assert_eq!(material_stack(b), stack);
+                assert_eq!(b.copper_statue().unwrap().turn, 2);
+                let mut mesh = Vec::new();
+                crate::avatars::miniature(&mut mesh, [0.; 3], 0.8, stack);
+                assert_eq!(mesh.len(), 9 * 36);
+                let shape = shape::item(b);
+                let center = icon_center(id, shape.parts());
+                for part in shape.parts() {
+                    for x in [part.min[0], part.max[0]] {
+                        for y in [part.min[1], part.max[1]] {
+                            for z in [part.min[2], part.max[2]] {
+                                let p = project(id, x.into(), y.into(), z.into()) - center;
+                                assert!(p.x.abs().max(p.y.abs()) <= 8., "{b:?} {p:?}");
+                            }
+                        }
+                    }
+                }
+                for face in 0..3 {
+                    let slot = u32::from((id - 4309) % 4) * 16 + meta as u32 * 4 + face;
+                    let tile = terrain::tile_index(terrain::face_tile(b, face));
+                    assert_eq!(effigy::index(tile), Some(slot));
+                    assert!(mesh.iter().any(|v| terrain::tile_index(v.tile) == tile));
+                    let address = icon_tile(b, face as usize) as u32;
+                    for y in 0..16 {
+                        for x in 0..16 {
+                            assert_eq!(
+                                icon_pixel(&icons, address, x, y),
+                                sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
+                            );
+                        }
                     }
                 }
             }

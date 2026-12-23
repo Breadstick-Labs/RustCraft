@@ -236,7 +236,7 @@ pub(super) fn append(
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     let inset_wet_faces = matches!(
         block.launch_id(),
-        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247
+        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316
     ) && block.is_waterlogged();
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
@@ -1219,4 +1219,50 @@ fn sensor_column_and_miniatures_share_the_same_face_sets_and_heights() {
             .collect::<BTreeSet<_>>();
         assert_eq!(placed, carried, "{b:?}");
     }
+}
+
+#[test]
+fn effigy_eyes_track_the_nose_and_never_face_backward_even_underwater() {
+    use crate::textures::effigy;
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    let mut count = 0;
+    for &b in Block::ALL {
+        let Some(s) = b.copper_statue() else {
+            continue;
+        };
+        count += 1;
+        world.set(x, y, z, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let (axis, positive) = [(2, false), (0, true), (2, true), (0, false)][usize::from(s.turn)];
+        let origin = [x, y, z][axis] as f32;
+        let mut eyes = 0;
+        let mut water = false;
+        let mut seen = [false; 4];
+        for quad in mesh.as_chunks::<4>().0 {
+            if quad.iter().any(|v| v.position()[1] < y as f32) {
+                continue;
+            }
+            let word = u32::from(quad[0].material);
+            let tile = (word & 511) | ((word >> 3) & 3584);
+            if quad[0].translucent() {
+                water = true;
+                continue;
+            }
+            let index = effigy::index(tile).expect("unexpected fallback material");
+            assert_eq!(index / 4, u32::from(s.finish % 4 * 4 + s.pose));
+            seen[(index % 4) as usize] = true;
+            if index % 4 == 0 {
+                let plane = quad[0].position()[axis];
+                assert!(quad.iter().all(|v| v.position()[axis] == plane));
+                if plane == origin + if positive { 11. / 16. } else { 5. / 16. } {
+                    eyes += 1;
+                }
+            }
+        }
+        assert_eq!((eyes, water, seen), (1, s.wet, [true; 4]), "{b:?}");
+    }
+    assert_eq!(count, 256);
 }

@@ -108,7 +108,7 @@ impl Desktop {
     }
 
     pub(super) fn edit_feedback(&mut self, cell: [i32; 3], before: Block, after: Block) {
-        if before == after {
+        if before == after || self.audio.statue_pose(before, after, self.prefs.sound) {
             return;
         }
         if before.is_campfire() && after.is_campfire() {

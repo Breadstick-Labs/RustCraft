@@ -122,6 +122,7 @@ impl Tiles {
                         || b.coral().is_some()
                         || b.is_copper_addition()
                         || b.is_copper_chain()
+                        || b.copper_statue().is_some()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
                         || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235..=238 | 247..=250)
@@ -167,6 +168,7 @@ impl Tiles {
                     b if crate::textures::joinery::selector(b, 0).is_some() || b.is_joinery() => {
                         "textures::joinery"
                     }
+                    b if b.copper_statue().is_some() => "textures::effigy",
                     b if b.copper_bulb().is_some() => "textures::bulb",
                     b if b.is_straw_bed() => "textures::straw",
                     Block::PowderSnow => "textures::powder",
@@ -207,6 +209,7 @@ impl Tiles {
                 4285 => Some(["Frame", "Cells", "Base"]),
                 4286 => Some(["Eyes", "Arrow", "Case"]),
                 4287 => Some(["Side", "Ends", "Ends"]),
+                4309..=4316 => Some(["Front", "Top", "Side"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 249 => Some(["Clay", "Rim", "Foot"]),
                 4097 | 4099 | 4149 | 4307 => Some(["Side", "End", "Turned"]),
@@ -378,6 +381,7 @@ impl State {
             || self.block.chain_axis().is_some()
             || self.block.is_campfire()
             || matches!(self.block.launch_id(), 4307 | 4308)
+            || self.block.copper_statue().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
             || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304)
@@ -389,7 +393,7 @@ impl State {
             || self.block.stair().is_some())
             && let Some(index) = self.item
         {
-            return &items[index].name;
+            return items[index].list_name();
         }
         &self.name
     }
@@ -678,6 +682,10 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                         .replace("East","E").replace("West","W").replace("Powered","On");
                     caption.push_str(&format!("  {short}"));
                     search.push_str(&format!(" {pose} {short}").to_lowercase());
+                } else if let Some(statue) = block.copper_statue() {
+                    let pose = ["Standing", "Sitting", "Running", "Star"][usize::from(statue.pose)];
+                    caption.push_str(&format!("  {pose}"));
+                    search.push_str(&format!(" {pose}").to_lowercase());
                 } else if let Some(bulb) = block.copper_bulb() {
                     let light = if bulb.lit { "Lit" } else { "Dark" };
                     let power = if bulb.powered { "Powered" } else { "Idle" };
@@ -706,6 +714,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 .or_else(|| block.is_campfire().then(|| block.campfire_turn()))
                 .or_else(|| block.loom_turn().map(usize::from))
                 .or_else(|| block.workshop_pose().map(|(_, turn)| usize::from(turn)))
+                .or_else(|| block.copper_statue().map(|s| usize::from(s.turn)))
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
@@ -1060,6 +1069,11 @@ pub(super) fn items() -> Vec<Entry> {
             let name = labels::name(Some(stack));
             let compact = match id {
                 662 => Some("Netherite Upgrade Template".to_owned()),
+                4309..=4316 => Some(
+                    name.replace(" Copper Golem Statue", " Statue")
+                        .replace(" (", " · ")
+                        .replace(')', ""),
+                ),
                 _ => formula_name(stack),
             };
             let mut search = format!(
@@ -1399,11 +1413,45 @@ mod tests {
     }
 
     #[test]
+    fn effigy_states_link_their_exact_portable_pose_and_finish() {
+        let entries = items();
+        let mut count = 0;
+        for row in states(&entries) {
+            let Some(s) = row.block.copper_statue() else {
+                continue;
+            };
+            count += 1;
+            let entry = &entries[row.item.unwrap()];
+            assert_eq!(entry.stack.id, 4309 + u16::from(s.finish));
+            assert_eq!(entry.stack.meta, u64::from(s.pose));
+            let shown = entry.placed().unwrap().copper_statue().unwrap();
+            assert_eq!(
+                (shown.pose, shown.finish, shown.turn, shown.wet),
+                (s.pose, s.finish, 2, false)
+            );
+            assert!(
+                row.caption
+                    .contains(["Standing", "Sitting", "Running", "Star"][s.pose as usize])
+            );
+            assert!(
+                row.caption
+                    .contains(["North", "East", "South", "West"][s.turn as usize])
+            );
+            assert_eq!(row.caption.contains("Wet"), s.wet);
+            assert!(row.tiles.worn.is_none() && row.tiles.sprite.is_none());
+        }
+        assert_eq!(count, 256);
+    }
+
+    #[test]
     fn apiary_inventory_carried_and_default_model_face_the_viewer() {
         use crate::item_art::item_pose;
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
+            if block.copper_statue().is_some() {
+                assert_eq!(item_pose(block).copper_statue().unwrap().turn, 2);
+            }
             if let Some((_, large)) = block.shelf() {
                 assert_eq!(item_pose(block), Block::shelf_mushroom(2, large));
             }
@@ -1797,6 +1845,9 @@ mod tests {
                 assert_eq!(tiles.terrain, Some([57, 58, 57]), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::straw"));
                 assert!(tiles.parts.is_empty());
+            } else if block.copper_statue().is_some() {
+                assert_eq!(tiles.terrain, Some([42 * 3; 3]), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::effigy"));
             } else if block.copper_bulb().is_some() {
                 assert_eq!(tiles.terrain, Some([89 * 3; 3]), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::bulb"));

@@ -125,6 +125,9 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some(statue) = block.copper_statue() {
+        return crate::textures::effigy::face(statue, axis, positive);
+    }
     if let Some((grain, _, _)) = block.heart() {
         return crate::textures::quarry::pillar_face(grain, axis);
     }
@@ -302,6 +305,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(statue) = block.copper_statue() {
+        return pack_tile(crate::textures::effigy::selector(statue, face));
+    }
     if matches!(block.launch_id(), 4291..=4293) {
         return pack_tile(crate::textures::crafts::selector(block, face));
     }
@@ -504,6 +510,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if block.is_straw_bed() {
         return crate::textures::straw::source(face);
+    }
+    if block.copper_statue().is_some() {
+        return crate::textures::effigy::SOURCE;
     }
     if block.copper_bulb().is_some() {
         return crate::textures::bulb::SOURCE;
@@ -731,6 +740,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             crate::textures::kilns::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
         b if b.is_straw_bed() => crate::textures::straw::pigment().map(|v| f32::from(v) / 255.),
+        b if b.copper_statue().is_some() => {
+            crate::textures::effigy::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
         b if b.copper_bulb().is_some() => {
             let bulb = b.copper_bulb().unwrap();
             crate::textures::bulb::pigment(bulb.finish, bulb.lit).map(|c| f32::from(c) / 255.)
@@ -1128,7 +1140,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 34
+            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 34
                 | 50
                 | 52
                 | 54 | 239..=241

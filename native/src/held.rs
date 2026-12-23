@@ -280,6 +280,12 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        if self.stack.is_some_and(|s| matches!(s.id, 4309..=4316)) {
+            // Lift the head and the moving arms clear of the screen edge.
+            // A shallower yaw exposes both eyes and the projecting nose.
+            pose.wrist.y += 5. * pose.size;
+            pose.rotation *= Quat::from_rotation_y(0.35);
+        }
         if self.stack.is_some_and(|s| matches!(s.id, 4257..=4272)) {
             // Hold by the post with the dyed face open to the viewer.
             pose.wrist.y += 4.5 * pose.size;

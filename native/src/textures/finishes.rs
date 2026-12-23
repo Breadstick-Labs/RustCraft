@@ -1,9 +1,9 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, bulb, candles, crafts, currents, fixtures, forge, frost, geodes, hearth,
-    kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism, purpur, sensors, staves,
-    straw, sulfur, village, volcanic, wild_growth,
+    RgbaImage, amber, bulb, candles, crafts, currents, effigy, fixtures, forge, frost, geodes,
+    hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism, purpur, sensors,
+    staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -40,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(effigy::TOP == pale::TOP + pale::HEIGHT);
+    assert!(effigy::FIRST == pale::FIRST + pale::HEIGHT);
     assert!(pale::TOP == wild_growth::TOP + wild_growth::HEIGHT);
     assert!(pale::FIRST == wild_growth::FIRST + wild_growth::HEIGHT);
     assert!(wild_growth::TOP == forge::TOP + forge::HEIGHT);
@@ -60,9 +62,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = pale::TOP + pale::HEIGHT;
+pub(crate) const END: u32 = effigy::TOP + effigy::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 26] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 27] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -90,6 +92,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 26] {
         (forge::TOP, forge::sheet(pack)),
         (wild_growth::TOP, wild_growth::sheet(pack)),
         (pale::TOP, pale::sheet(pack)),
+        (effigy::TOP, effigy::sheet(pack)),
     ]
 }
 
@@ -121,6 +124,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| forge::index(tile).map(|slot| (23, slot)))
         .or_else(|| wild_growth::index(tile).map(|slot| (24, slot)))
         .or_else(|| pale::index(tile).map(|slot| (25, slot)))
+        .or_else(|| effigy::index(tile).map(|slot| (26, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

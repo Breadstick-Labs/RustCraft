@@ -47,6 +47,7 @@ enum Cue {
     Scrape,
     RemoveWax,
     Wax,
+    StatuePose(u8),
     Ignite,
     Blast,
     Button,
@@ -110,6 +111,9 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Scrape => (714., 0.68, 0.061),
         Cue::RemoveWax => (375., 0.82, 0.049),
         Cue::Wax => (548., 0.81, 0.083),
+        // A spring click with a rising series of detents. The wrap back
+        // to standing resolves to the lowest note.
+        Cue::StatuePose(pose) => ([466., 554., 698., 831.][usize::from(pose)], 0.46, 0.044),
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),
         Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
@@ -326,6 +330,16 @@ impl Audio {
 
     pub fn click(&mut self, gain: f32) {
         self.play(Cue::Button, gain * 0.55);
+    }
+    pub fn statue_pose(&mut self, before: Block, after: Block, gain: f32) -> bool {
+        if let Some(statue) = before.copper_statue()
+            && statue.next_pose().block() == Some(after)
+        {
+            self.play(Cue::StatuePose(statue.next_pose().pose), gain);
+            true
+        } else {
+            false
+        }
     }
     pub fn edit(&mut self, placed: bool, block: Block, gain: f32) {
         let hit = if placed { Impact::Place } else { Impact::Break };
@@ -739,5 +753,31 @@ fn wild_growth_feedback_requires_a_nearby_transition_and_distinct_landings() {
         assert!(voice.iter().all(|v| v.abs() < 1.));
         assert!(voice.iter().any(|v| v.abs() > 0.02));
         assert!(!voices[..i].contains(voice));
+    }
+}
+
+#[test]
+fn statue_pose_cue_requires_a_confirmed_single_step_and_respects_mute() {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    for &block in Block::ALL {
+        let Some(statue) = block.copper_statue() else {
+            continue;
+        };
+        let next = statue.next_pose();
+        assert!(!audio.statue_pose(block, block, 1.));
+        assert!(!audio.statue_pose(block, Block::Air, 1.));
+        assert!(!audio.statue_pose(block, next.next_pose().block().unwrap(), 1.));
+        assert!(audio.statue_pose(block, next.block().unwrap(), 0.));
+        assert!(rx.try_recv().is_err());
+        assert!(audio.statue_pose(block, next.block().unwrap(), 1.));
+        let tone = rx.try_recv().unwrap();
+        assert!(matches!(tone.cue, Cue::StatuePose(pose) if pose == next.pose));
+        let sound = render(tone);
+        assert!(sound.iter().all(|s| s.abs() < 1.));
+        assert!(sound.iter().any(|s| s.abs() > 0.02));
     }
 }
