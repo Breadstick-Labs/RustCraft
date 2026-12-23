@@ -130,6 +130,37 @@ fn light_can_turn_around_an_obstacle_but_cannot_cross_closed_faces() {
 }
 
 #[test]
+fn barriers_stay_clear_of_snow_in_weather_and_manual_placement() {
+    for base in [Stone, Barrier, WetBarrier, PowderSnow] {
+        let mut w = scene(Generator::CURRENT, base);
+        let mut env = Environment {
+            weather: Weather::Rain,
+            ..Environment::default()
+        };
+        let above = [0, 121, 0];
+        let placed = crate::placement::prepare(
+            &mut w,
+            SnowLayer,
+            (SITE, above),
+            [0., -1., 0.],
+            [0.5, 1., 0.5],
+        );
+        assert_eq!(
+            placed,
+            (base == Stone).then_some((SnowLayer, [0, -1, 0])),
+            "{base:?}"
+        );
+        env.surface_weather(&mut w, 18_000, 18_000, SITE, Biome::FrozenRiver);
+        assert_eq!(
+            get(&mut w, above),
+            if base == Stone { SnowLayer } else { Air },
+            "{base:?}"
+        );
+        assert_eq!(get(&mut w, SITE), base);
+    }
+}
+
+#[test]
 fn sunlight_never_melts_current_ice_and_bright_sites_do_not_refreeze() {
     for generator in [Generator::CURRENT, Generator::WILDERNESS] {
         let mut w = scene(generator, Ice);

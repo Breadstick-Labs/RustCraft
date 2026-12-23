@@ -994,7 +994,11 @@ impl Environment {
                 && base == Block::Ice
             {
                 (p, Block::Water)
-            } else if cold && self.weather != Weather::Clear && base.is_solid() {
+            } else if cold
+                && self.weather != Weather::Clear
+                && base.is_solid()
+                && !crate::placement::rejects_snow_layer(base)
+            {
                 (above, Block::SnowLayer)
             } else {
                 return;

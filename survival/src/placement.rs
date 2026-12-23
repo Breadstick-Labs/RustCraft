@@ -440,6 +440,11 @@ fn piston_diagonals_use_the_nearest_face_without_turning_other_devices() {
     }
 }
 
+/// Bases that reject snow even when a player can select their top face.
+pub(crate) fn rejects_snow_layer(base: Block) -> bool {
+    matches!(base, Block::PowderSnow | Block::Barrier | Block::WetBarrier)
+}
+
 /// Resolve direction and attachment before the world or inventory is changed.
 /// The hit cell is also the destination when replacing grass or a snow layer.
 pub(crate) fn prepare(
@@ -454,7 +459,7 @@ pub(crate) fn prepare(
             b.launch_id(),
             59 | 104 | 105 | 115 | 180 | 4255 | 4367 | 4368 | 4371
         )
-        || (b == Block::SnowLayer && w.get(at[0], at[1] - 1, at[2]) == Block::PowderSnow)
+        || (b == Block::SnowLayer && rejects_snow_layer(w.get(at[0], at[1] - 1, at[2])))
         || (b == Block::Frogspawn
             && (at != [hit[0], hit[1] + 1, hit[2]]
                 || !w

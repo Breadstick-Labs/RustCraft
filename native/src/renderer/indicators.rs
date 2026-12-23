@@ -10,6 +10,61 @@ pub(crate) fn held(mode: Mode, stack: Option<Stack>) -> Option<u16> {
         .map(|s| s.id)
 }
 
+// A granted Light also exposes its selection box outside Creative. The
+// floating marks and HUD identification still require the Creative tool.
+pub(crate) fn light_outline(block: rustcraft_voxel::Block, hand: Option<Stack>) -> bool {
+    block.light_level().is_some() && hand.is_some_and(|s| s.id == 4390 && s.valid())
+}
+
+#[test]
+fn a_held_light_exposes_its_bounds_without_creative_markers() {
+    use rustcraft_voxel::{Block, player::selection_bounds, shape::Bounds};
+    let mut w = World::new(73);
+    let gift = Some(Stack::one(4390));
+    for level in 0..=15 {
+        for wet in [false, true] {
+            let block = Block::light(level, wet);
+            w.set(0, 110, 0, block);
+            assert_eq!(
+                selection_bounds(&mut w, [0, 110, 0]),
+                Some(Bounds {
+                    min: [0; 3],
+                    max: [16; 3]
+                })
+            );
+            let tagged = Some(Stack {
+                meta: u64::from(level) + 1,
+                ..Stack::one(4390)
+            });
+            for stack in [gift, tagged] {
+                assert!(light_outline(block, stack));
+                assert_eq!(held(Mode::Survival, stack), None);
+                assert_eq!(held(Mode::Hardcore, stack), None);
+                assert_eq!(held(Mode::Creative, stack), Some(4390));
+            }
+            for other in [
+                None,
+                Some(Stack::one(4389)),
+                Some(Stack::one(4391)),
+                Some(Stack {
+                    meta: 17,
+                    ..Stack::one(4390)
+                }),
+            ] {
+                assert!(!light_outline(block, other));
+            }
+        }
+    }
+    for other in [
+        Block::Barrier,
+        Block::WetBarrier,
+        Block::StructureVoid,
+        Block::Air,
+    ] {
+        assert!(!light_outline(other, gift));
+    }
+}
+
 // Visit the closest cells first and cap the dynamic draw even inside a
 // densely filled build. Never load terrain on behalf of the renderer.
 fn marks(vertices: &mut Vec<Vertex>, world: &World, eye: Vec3, id: u16) {

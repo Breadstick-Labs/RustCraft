@@ -654,10 +654,8 @@ impl Desktop {
         let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
         self.update_lids();
-        let indicator = crate::renderer::indicators::held(
-            self.explorer.mode,
-            self.explorer.pack.items.belt[self.player.slot],
-        );
+        let hand = self.explorer.pack.items.belt[self.player.slot];
+        let indicator = crate::renderer::indicators::held(self.explorer.mode, hand);
         let player_offset = {
             let mut renderer = self.renderer.renderer.write();
             let gpu = renderer
@@ -702,6 +700,11 @@ impl Desktop {
                 !matches!(b.launch_id(), 4389..=4391)
                     || indicator.is_some_and(|id| b.operator_indicator(id))
             })
+        });
+        let outline = target.or_else(|| {
+            let cell = aimed?.hit.0;
+            let block = self.world.loaded_block(cell)?;
+            crate::renderer::indicators::light_outline(block, hand).then_some(cell)
         });
         if target.is_some() {
             self.input.continue_swing();
@@ -761,7 +764,7 @@ impl Desktop {
 
             damage: self.mining_progress(target),
             view: self.view_matrix(eye, look, area.aspect_ratio()),
-            target: target.filter(|_| !self.hide_hud).and_then(|cell| {
+            target: outline.filter(|_| !self.hide_hud).and_then(|cell| {
                 if !self.input.mine_held
                     && let Some(aim) = aimed
                 {
