@@ -96,7 +96,11 @@ actions! {
 impl Binding {
     fn accepts(self, button: Button) -> bool {
         // Book dialogs need ordinary clicks and scrolling even on small screens.
-        !matches!(self, Self::BookBack | Self::BookNext) || !button.ui_pointer()
+        match self {
+            Self::BookBack | Self::BookNext => !button.ui_pointer(),
+            Self::Eat => !matches!(button, WheelUp | WheelDown),
+            _ => true,
+        }
     }
 
     pub(super) const LEGACY: [Self; 6] = [
@@ -348,8 +352,11 @@ impl Preferences {
             return;
         };
         if !action.accepts(button) {
-            self.notice =
-                "Books need clicks and scrolling. Choose a key or a side mouse button.".into();
+            self.notice = if action == Binding::Eat {
+                "Eating requires a held input. Choose a key or mouse button.".into()
+            } else {
+                "Books need clicks and scrolling. Choose a key or a side mouse button.".into()
+            };
             return;
         }
         if self.button(action) == Some(button) {
@@ -408,8 +415,12 @@ impl Preferences {
             ui.set_width((ctx.screen_rect().width() - 64.).clamp(186., 375.));
             ui.heading(format!("Use {key} for {}?", change.action.label()));
             if cfg!(target_arch = "wasm32") && change.button.browser_shortcut() {
-                ui.colored_label(crate::game_app::HINT,
-                    "Your browser may use this shortcut first. Choose a letter for more reliable input.");
+                let warning = if matches!(change.button, Ctrl | Alt) {
+                    "While held, this modifier reserves shortcuts for the browser and prevents movement keys. Choose a letter to move and sprint together."
+                } else {
+                    "Your browser may use this shortcut first. Choose a letter for more reliable input."
+                };
+                ui.colored_label(crate::game_app::HINT, warning);
             }
             if let Some(other) = change.other {
                 ui.label(format!("{key} is already assigned to {}.", other.label()));
@@ -574,6 +585,21 @@ impl Preferences {
 mod tests {
     use super::*;
     use Binding::*;
+
+    #[test]
+    fn eating_requires_a_control_that_can_be_held() {
+        let mut prefs = Preferences::default();
+        for wheel in [WheelUp, WheelDown] {
+            prefs.assign(Eat, Some(wheel));
+            assert!(prefs.pending.is_none());
+            assert_eq!(prefs.button(Eat), Eat.default_button());
+            assert!(prefs.notice.contains("held"));
+        }
+        let loaded: Preferences =
+            serde_json::from_str(r#"{"bindings":{"eat":"Wheel down"}}"#).unwrap();
+        assert_eq!(loaded.button(Eat), Eat.default_button());
+        assert_eq!(loaded.button(Next), Next.default_button());
+    }
 
     #[test]
     fn hotbar_and_command_keys_survive_shifted_symbols() {

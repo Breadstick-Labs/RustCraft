@@ -520,7 +520,12 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
-        } else if let Some((text, charge)) = self.horse_hint(target, stack, touch) {
+        } else if let Some((text, charge)) = self.horse_hint(
+            target,
+            stack,
+            touch,
+            super::pad_ui::navigation(paint.ctx()).active,
+        ) {
             meter = charge;
             text
         } else if (self.explorer.mount.is_none() || craft)
