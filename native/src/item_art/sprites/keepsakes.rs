@@ -269,3 +269,57 @@ pub(super) fn map(c: &mut Sprite) {
         ],
     );
 }
+
+pub(super) fn lodestone_compass(c: &mut Sprite) {
+    c.stamp(
+        [1, 1],
+        &[
+            b".....6443.....",
+            b"...46333224...",
+            b"..6341011023..",
+            b".641102115014.",
+            b".411021155122.",
+            b"43102115550123",
+            b"32021155711012",
+            b"31101667112102",
+            b"22016661121102",
+            b".216661121102.",
+            b".236611211023.",
+            b"..4311011026..",
+            b"...23223364...",
+            b".....2222.....",
+        ],
+        &[
+            [31, 20, 56],
+            [66, 49, 100],
+            [112, 75, 158],
+            [175, 130, 222],
+            [237, 190, 255],
+            [255, 67, 95],
+            [235, 255, 249],
+            GOLD,
+        ],
+    );
+}
+
+#[test]
+fn passage_bound_or_lost_compass_keeps_its_glint() {
+    let compass = Stack::one(692);
+    assert_eq!(origin(compass), [0, 1008]);
+    assert_eq!(
+        origin(compass),
+        origin(Stack {
+            meta: 257,
+            ..compass
+        })
+    );
+    let [x, y] = origin(compass);
+    let art = image::imageops::crop_imm(sheet(), x, y, 16, 16);
+    assert!(
+        art.to_image()
+            .pixels()
+            .filter(|p| p[2] > p[1] && p[0] > 130)
+            .count()
+            > 12
+    );
+}

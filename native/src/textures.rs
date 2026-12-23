@@ -46,6 +46,7 @@ pub(crate) mod ocean;
 pub(crate) mod orchard;
 pub(crate) mod ores;
 pub(crate) mod pale;
+pub(crate) mod passage;
 pub(crate) mod pennants;
 pub(crate) mod pots;
 pub(crate) mod prism;

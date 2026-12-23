@@ -36,6 +36,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         || block.is_shulker_box()
         || block.is_head()
         || block.is_banner()
+        || block.anchor_charges().is_some()
         || block.loom_turn().is_some()
     {
         return Stack::one(id);
@@ -207,6 +208,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4288..=4290 => crate::textures::village::pigment(id),
         4305..=4308 => crate::textures::pale::pigment(id),
         4367..=4371 => crate::textures::ancient::pigment(id),
+        4382..=4384 => crate::textures::passage::pigment(id),
         4187..=4199 => crate::textures::meadow::pigment(id),
         4200..=4216 => crate::textures::candles::pigment(id),
         4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),

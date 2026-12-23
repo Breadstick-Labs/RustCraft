@@ -432,6 +432,7 @@ pub(super) struct Actors {
     pub contacts: Contacts,
     contours: contours::Contours,
     pub(super) ornate: bool,
+    pub(super) gateway_beams: crate::ending::GatewayBeams,
     pub(super) vehicle_lids: Vec<(u64, f32)>,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
@@ -511,6 +512,7 @@ impl Actors {
     pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
         Self {
             contacts,
+            gateway_beams: [None; 2],
             vehicle_lids: Vec::new(),
             contours: Default::default(),
             ornate,
@@ -625,6 +627,7 @@ impl Actors {
         self.contours.upload(device, queue);
         self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
+        crate::ending::gateway_beams(&mut vertices, self.gateway_beams);
         crate::ending::mesh_with_style(
             &mut vertices,
             frame.encounter,

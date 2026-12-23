@@ -204,7 +204,7 @@ impl Desktop {
         } else if matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
             && !self.explorer.pack.items.belt[self.player.slot]
-                .is_some_and(|s| matches!(s.id, 345 | 347 | 358))
+                .is_some_and(|s| crate::navigation::instrument(s.id))
             && let Some(hint) = self
                 .explorer
                 .millwater_hint(&self.world, self.player.feet, block)
@@ -238,8 +238,10 @@ impl Desktop {
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
                 .filter(|held| matches!(held.id, 259 | 318) && block == Block::Tnt);
-            if let Some((stack, name)) = material(block) {
-                target_label(&paint, stack, name, clue, tool.is_some());
+            if block == Block::EndGateway {
+                target_label(&paint, None, "End Gateway".into(), clue, false);
+            } else if let Some((stack, name)) = material(block) {
+                target_label(&paint, Some(stack), name, clue, tool.is_some());
             }
             if let Some(held) = tool {
                 let hint = if held.id == 318 {
@@ -438,7 +440,7 @@ fn trail_panel(
 fn material(block: Block) -> Option<(Stack, String)> {
     // Preserve visible material variants without revealing hidden states.
     let block = match block {
-        Block::Air => return None,
+        Block::Air | Block::EndGateway => return None,
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
         Block::FlowingLava => Block::Lava,
@@ -446,6 +448,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
     };
     let icon = crate::item_art::material_stack(block);
     let label = match block {
+        b if let Some(n) = b.anchor_charges() => format!("Respawn Anchor · {n}/4"),
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
@@ -492,7 +495,7 @@ fn label_rect(
 
 fn target_label(
     paint: &egui::Painter,
-    icon: Stack,
+    icon: Option<Stack>,
     name: String,
     clue: Option<egui::Rect>,
     prompt: bool,
@@ -534,14 +537,20 @@ fn target_label(
         egui::StrokeKind::Inside,
     );
     let at = rect.left_center();
-    crate::item_art::icon(
-        paint,
-        egui::Rect::from_center_size(
-            at + egui::vec2(18. / zoom, 0.),
-            egui::Vec2::splat(22. / zoom),
-        ),
-        icon,
+    let image = egui::Rect::from_center_size(
+        at + egui::vec2(18. / zoom, 0.),
+        egui::Vec2::splat(22. / zoom),
     );
+    if let Some(stack) = icon {
+        crate::item_art::icon(paint, image, stack);
+    } else if let Some(gateway) = crate::item_art::block_icon(ctx, Block::EndGateway) {
+        paint.image(
+            gateway.texture,
+            image,
+            gateway.uv(0, 0., 0., 16., 16.),
+            Color32::WHITE,
+        );
+    }
     paint.galley(
         at + egui::vec2(36. / zoom, -text.size().y / 2.),
         text,
@@ -609,6 +618,10 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
         );
     }
     for &block in &Block::ALL[1..] {
+        if block == Block::EndGateway {
+            assert!(material(block).is_none());
+            continue;
+        }
         let (icon, text) = material(block).unwrap();
         assert!(
             rustcraft_survival::item(icon.id).is_some(),

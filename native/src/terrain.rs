@@ -360,6 +360,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4382..=4384) {
+        return pack_tile(crate::textures::passage::selector(block, face));
+    }
     if let Some((_, bottom, _)) = block.scaffolding() {
         return pack_tile(crate::textures::scaffolding::selector(bottom, face));
     }
@@ -649,6 +652,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if block.launch_id() == 250 {
         return crate::textures::flora::source(block.variant());
+    }
+    if matches!(block.launch_id(), 4382..=4384) {
+        return crate::textures::passage::source(block.launch_id(), face);
     }
     if matches!(block.launch_id(), 4367..=4371) {
         return crate::textures::ancient::source(block.launch_id());
@@ -958,6 +964,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Stone => [0.54, 0.56, 0.55],
         Block::EndStone => [0.84, 0.83, 0.58],
         Block::Obsidian => [0.185, 0.145, 0.26],
+        b if matches!(b.launch_id(), 4382..=4384) => {
+            crate::textures::passage::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
+        }
         Block::EndPortalFrame => [0.25, 0.44, 0.36],
         Block::EndPortal => [0.045, 0.085, 0.13],
         Block::DragonEgg => [0.15, 0.09, 0.21],

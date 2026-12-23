@@ -439,40 +439,40 @@ impl Desktop {
                 .elixir_view(self.player.feet, entities, &self.explorer, avatar);
             (&local, &ropes, &patients, &mounts, &shoal, &effects)
         };
-        self.renderer
-            .renderer
-            .write()
+        let mut renderer = self.renderer.renderer.write();
+        let gpu = renderer
             .callback_resources
             .get_mut::<TerrainGpu>()
-            .expect("GPU initialized")
-            .update_actors(
-                &self.renderer.device,
-                &self.renderer.queue,
-                ActorFrame {
-                    campfires,
-                    peers,
-                    entities,
-                    courting,
-                    leads,
-                    village: Some(village),
-                    horses: Some(horses),
-                    fish: Some(fish),
-                    elixirs: (!elixirs.shots.is_empty()
-                        || !elixirs.clouds.is_empty()
-                        || !elixirs.splashes.is_empty()
-                        || !elixirs.creatures.is_empty()
-                        || elixirs.peers.iter().any(|s| *s != Default::default()))
-                    .then_some(elixirs),
-                    notes: &self.life.notes,
-                    listener: self.player.feet,
-                    view_yaw: self.player.yaw,
-                    encounter: &self.encounter,
-                    furnishings: &self.furnishings,
-                    daylight: self.life.daylight(),
-                    tick: self.life.time,
-                    world: &self.world,
-                },
-            );
+            .expect("GPU initialized");
+        gpu.gateway_beams(self.life.gateway_beams(&self.world));
+        gpu.update_actors(
+            &self.renderer.device,
+            &self.renderer.queue,
+            ActorFrame {
+                campfires,
+                peers,
+                entities,
+                courting,
+                leads,
+                village: Some(village),
+                horses: Some(horses),
+                fish: Some(fish),
+                elixirs: (!elixirs.shots.is_empty()
+                    || !elixirs.clouds.is_empty()
+                    || !elixirs.splashes.is_empty()
+                    || !elixirs.creatures.is_empty()
+                    || elixirs.peers.iter().any(|s| *s != Default::default()))
+                .then_some(elixirs),
+                notes: &self.life.notes,
+                listener: self.player.feet,
+                view_yaw: self.player.yaw,
+                encounter: &self.encounter,
+                furnishings: &self.furnishings,
+                daylight: self.life.daylight(),
+                tick: self.life.time,
+                world: &self.world,
+            },
+        );
     }
 
     pub(super) fn self_avatar(&self) -> Option<Peer> {

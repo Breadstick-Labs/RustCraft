@@ -743,6 +743,26 @@ mod tests {
     }
 
     #[test]
+    fn passage_models_preserve_both_portable_blocks_and_their_face_order() {
+        for id in [4383, 4384] {
+            let stack = Stack::one(id);
+            let b = rustcraft_voxel::Block::from_item(id, 0).unwrap();
+            let expected = [0, 1, 2].map(|face| crate::textures::passage::selector(b, face));
+            for swing in [0., 0.5, 1.] {
+                let mut drop = Vec::new();
+                crate::avatars::miniature(&mut drop, [1., 2., 3.], swing, stack);
+                for mesh in [drop, model(Some(stack), swing, 1.)] {
+                    let tiles = mesh
+                        .iter()
+                        .map(|v| crate::terrain::tile_index(v.tile))
+                        .collect::<Vec<_>>();
+                    assert!(expected.iter().all(|t| tiles.contains(t)), "{id}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn incubation_models_keep_their_fresh_stack_faces_in_hand_and_on_the_ground() {
         for id in 4373..=4376 {
             let stack = Stack::one(id);

@@ -127,6 +127,10 @@ impl TerrainGpu {
         self.actors.vehicle_lids.extend(lids);
     }
 
+    pub(crate) fn gateway_beams(&mut self, beams: crate::ending::GatewayBeams) {
+        self.actors.gateway_beams = beams;
+    }
+
     pub fn viewer_feet(&self) -> [f32; 3] {
         self.actors.viewer_feet()
     }

@@ -48,6 +48,49 @@ pub(crate) fn spar(v: &mut Vec<Vertex>, from: Vec3, to: Vec3, width: f32, color:
     taper(v, from, to, half, half, color);
 }
 
+pub(crate) type GatewayBeams = [Option<([i32; 3], bool, f32)>; 2];
+
+pub(crate) fn gateway_beams(v: &mut Vec<Vertex>, beams: GatewayBeams) {
+    for (cell, creation, intensity) in beams.into_iter().flatten() {
+        if intensity <= 0. {
+            continue;
+        }
+        let center = Vec3::from(cell.map(|n| n as f32 + 0.5));
+        let (low, high, color) = if creation {
+            (0., 256., [1., 0.28, 0.84])
+        } else {
+            (center.y - 50., center.y + 50., [0.56, 0.29, 1.])
+        };
+        let start = v.len();
+        spar(
+            v,
+            center.with_y(low),
+            center.with_y(high),
+            0.22 * intensity,
+            color,
+        );
+        for vertex in &mut v[start..] {
+            vertex.tile = 510 | crate::terrain::BRIGHT;
+            vertex.color = vertex.color.map(|c| c * intensity);
+        }
+    }
+}
+
+#[test]
+fn passage_beams_use_separate_colors_lengths_and_reset() {
+    let mut v = vec![];
+    for (creation, bounds) in [(false, [20.5, 120.5]), (true, [0., 256.])] {
+        v.clear();
+        gateway_beams(&mut v, [Some(([2, 70, 1], creation, 1.)), None]);
+        assert_eq!(v.len(), 36);
+        assert!(v.iter().all(|p| bounds.contains(&p.pos[1])));
+        assert!(v.iter().all(|p| (p.color[0] > p.color[2]) == creation));
+    }
+    v.clear();
+    gateway_beams(&mut v, [None, Some(([2, 70, 1], true, 0.))]);
+    assert!(v.is_empty());
+}
+
 // Faceted healing crystal. Keep the bright girdle and the orbiting chips
 // inside the same target as the original rotating gem.
 fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32, ornate: bool) {

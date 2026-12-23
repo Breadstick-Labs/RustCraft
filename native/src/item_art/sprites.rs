@@ -71,6 +71,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         657..=661 => 968 + u32::from(s.id - 657),
         679..=682 => 990 + u32::from(s.id - 679),
         683 => 994,
+        692 => 1008,
         644..=646 => 942 + u32::from(s.id - 644),
         647 => 949,
         648..=652 => 950 + u32::from(s.id - 648),
@@ -643,6 +644,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         386 => keepsakes::manuscript(c),
         344 => materials::egg(c),
         345 => keepsakes::compass(c),
+        692 => keepsakes::lodestone_compass(c),
         643 => {
             c.line([2., 14.], [11., 2.], 1.8, WOOD);
             c.line([11., 2.], [13., 8.], 1., WHITE);

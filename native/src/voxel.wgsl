@@ -860,7 +860,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3833u);
+        || (tile >= 1929u && tile < 3881u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -1046,7 +1046,15 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3833u {
+    } else if tile == 3833u || (tile >= 3859u && tile < 3879u) {
+        // A slow sixteen-frame star field and five ripples per charge level.
+        let gateway = tile == 3833u;
+        let frame = tick * select(0.25, 0.125, gateway);
+        let count = select(5u, 16u, gateway);
+        origin = finish_origin(tile - 1929u + u32(frame) % count);
+        next_origin = finish_origin(tile - 1929u + (u32(frame) + 1u) % count);
+        fade = fract(frame);
+    } else if tile >= 1929u && tile < 3881u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;

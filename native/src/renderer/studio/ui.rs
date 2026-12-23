@@ -225,7 +225,7 @@ impl Studio {
     }
 
     fn select_state(&mut self, state: Block) {
-        // Air is a control with no corresponding stack. Keep the last
+        // Some states have no corresponding stack. Keep the last
         // stack index for returning to the regular catalog.
         if let Some(i) = self.states[state as usize].item {
             self.select(i);
@@ -244,16 +244,17 @@ impl Studio {
         self.selected = View::Model;
     }
 
-    fn air_control(&self) -> bool {
-        self.filter == Filter::States && self.controls.state == Some(Block::Air)
+    fn state_without_item(&self) -> bool {
+        self.filter == Filter::States
+            && matches!(self.controls.state, Some(Block::Air | Block::EndGateway))
     }
 
     pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
         self.focus_key(preview.key)?;
         self.selected = preview.view;
         anyhow::ensure!(
-            !self.air_control() || preview.view == View::Model,
-            "Air is an empty stage"
+            !self.state_without_item() || preview.view == View::Model,
+            "This state has no portable item"
         );
         anyhow::ensure!(
             !preview.armor_set || self.items[self.current].has_set(),
@@ -614,9 +615,16 @@ impl Studio {
     }
 
     fn inspect(&mut self, ui: &mut Ui) {
-        if self.air_control() {
-            heading(ui, "EMPTY STAGE");
-            ui.label("Air has no item stack. Use this view as the reference for an empty scene.");
+        if self.state_without_item() {
+            if self.controls.state == Some(Block::EndGateway) {
+                heading(ui, "END GATEWAY");
+                ui.label("A generated portal with no item form.");
+            } else {
+                heading(ui, "EMPTY STAGE");
+                ui.label(
+                    "Air has no item stack. Use this view as the reference for an empty scene.",
+                );
+            }
             ui.checkbox(&mut self.controls.underside, "Inspect underside  ·  U");
             return;
         }
@@ -996,7 +1004,7 @@ impl Studio {
     fn show_view(&mut self, ui: &mut Ui) {
         let entry = &self.items[self.current];
         let state = self.controls.state.or_else(|| entry.placed());
-        let item_index = (!self.air_control()).then_some(self.current);
+        let item_index = (!self.state_without_item()).then_some(self.current);
         ui.horizontal_wrapped(|ui| {
             let name = if self.filter == Filter::States
                 && let Some(b) = state
@@ -1748,7 +1756,7 @@ mod tests {
         );
         studio.focus_key("#0").unwrap();
         frame(&mut studio, vec![]);
-        assert!(studio.air_control());
+        assert!(studio.state_without_item());
         assert_eq!(
             studio.stage.display.placed,
             Some((Block::Air, Y, Neighbors::Solo))
@@ -1757,7 +1765,7 @@ mod tests {
         press(&mut studio, Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(studio.controls.state.as_ref(), Block::ALL.last());
         press(&mut studio, Key::ArrowRight, egui::Modifiers::NONE);
-        assert!(studio.air_control());
+        assert!(studio.state_without_item());
         press(&mut studio, Key::ArrowRight, egui::Modifiers::NONE);
         assert_eq!(studio.controls.state, Some(Block::Stone));
         assert_eq!(studio.items[studio.current].key, "1:0");

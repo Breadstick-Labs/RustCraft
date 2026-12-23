@@ -115,6 +115,7 @@ impl Tiles {
                         || b.is_banner()
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_wood_shelf()
+                        || matches!(b.launch_id(), 4382..=4384)
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
                         || matches!(b.launch_id(), 4380 | 4381)
@@ -152,6 +153,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4284..=4287) => "textures::sensors",
                     b if matches!(b.launch_id(), 4288..=4290) => "textures::village",
                     b if matches!(b.launch_id(), 4301..=4304) => "textures::wild_growth",
+                    b if matches!(b.launch_id(), 4382..=4384) => "textures::passage",
                     b if b.is_head() => "textures::heads",
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
                     b if b.automation().is_some() => "textures::automation",
@@ -399,6 +401,7 @@ impl State {
     /// the caption carries direction or water state below the item name.
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a str {
         match self.block.launch_id() {
+            4382 => return "End Gateway",
             4367 => return "Beetroots",
             4368 => return "Pitcher Crop",
             4369 => return "Pitcher Plant",
@@ -421,6 +424,7 @@ impl State {
             || self.block.is_banner()
             || self.block.chain_axis().is_some()
             || self.block.is_wood_shelf()
+            || self.block.anchor_charges().is_some()
             || self.block.is_campfire()
             || matches!(self.block.launch_id(), 4307 | 4308)
             || self.block.copper_statue().is_some()
@@ -579,7 +583,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
             let mut caption = format!("#{}", block.state_id());
             let mut search = name.to_lowercase();
             // Keep slot numbers stable for the native and web inspectors.
-            let item = (block != Block::Air && !block.is_legacy_millwater()).then(|| {
+            let item = (!matches!(block, Block::Air | Block::EndGateway) && !block.is_legacy_millwater()).then(|| {
                 let key = material_key(block);
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
@@ -770,6 +774,9 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let heat = if block.is_lit_furnace() { "Lit" } else { "Cold" };
                     caption.push_str(&format!("  {side} {heat}"));
                     search.push_str(&format!(" facing {side} {heat}").to_lowercase());
+                } else if let Some(charges) = block.anchor_charges() {
+                    caption.push_str(&format!("  Charge {charges}/4"));
+                    search.push_str(&format!(" charge {charges}"));
                 } else if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
@@ -1253,7 +1260,7 @@ pub(super) fn items() -> Vec<Entry> {
     keys.extend(
         Block::ALL
             .iter()
-            .filter(|b| **b != Block::Air)
+            .filter(|b| !matches!(b, Block::Air | Block::EndGateway))
             .copied()
             .map(material_key),
     );
@@ -1473,7 +1480,7 @@ mod tests {
                 continue;
             }
             assert!(row.matches(&format!("#{id}"), &entries));
-            if row.block == Block::Air {
+            if matches!(row.block, Block::Air | Block::EndGateway) {
                 assert!(row.item.is_none());
             } else {
                 let item = &entries[row.item.unwrap()];
@@ -1672,6 +1679,33 @@ mod tests {
             (captions.len(), keys.len(), stacks.len(), walls),
             (130, 130, 30, 80)
         );
+    }
+
+    #[test]
+    fn passage_states_keep_one_portable_anchor_and_no_gateway_item() {
+        let entries = items();
+        assert!(!entries.iter().any(|e| e.stack.id == 4382));
+        let compass = entries.iter().find(|e| e.stack.id == 692).unwrap();
+        assert_eq!(compass.tiles.sprite, Some(1008));
+        let mut count = 0;
+        for row in states(&entries) {
+            let b = row.block;
+            if !matches!(b.launch_id(), 4382..=4384) {
+                continue;
+            }
+            count += 1;
+            assert_eq!(row.tiles.procedural, Some("textures::passage"));
+            if b == Block::EndGateway {
+                assert!(row.item.is_none());
+                assert!(row.matches("end gateway", &entries));
+                continue;
+            }
+            assert_eq!(entries[row.item.unwrap()].stack, Stack::one(b.launch_id()));
+            if let Some(charge) = b.anchor_charges() {
+                assert!(row.caption.contains(&format!("Charge {charge}/4")));
+            }
+        }
+        assert_eq!(count, 7);
     }
 
     #[test]
@@ -2314,6 +2348,11 @@ mod tests {
                     [0, 1, 2].map(|face| crate::textures::staves::source(block.launch_id(), face));
                 assert_eq!(tiles.terrain, Some(sources), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::staves"));
+            } else if matches!(block.launch_id(), 4382..=4384) {
+                let sources =
+                    [0, 1, 2].map(|face| crate::textures::passage::source(block.launch_id(), face));
+                assert_eq!(tiles.terrain, Some(sources), "{block:?}");
+                assert_eq!(tiles.procedural, Some("textures::passage"));
             } else if matches!(block.launch_id(), 4373..=4376) {
                 let sources = [0, 1, 2]
                     .map(|face| crate::textures::incubation::source(block.launch_id(), face));
@@ -3026,7 +3065,9 @@ mod tests {
             if b.is_legacy_millwater() {
                 continue;
             }
-            if b.launch_id() == 180 {
+            if *b == Block::EndGateway {
+                assert!(!keys.contains(&(4382, 0)));
+            } else if b.launch_id() == 180 {
                 let entry = entries
                     .iter()
                     .find(|e| e.matches(&format!("#{}", b.state_id())))
