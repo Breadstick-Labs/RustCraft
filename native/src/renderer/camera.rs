@@ -99,8 +99,8 @@ fn sky_rays(view: glam::Mat4) -> glam::Mat4 {
     let rows = view.transpose();
     let w = rows.w_axis.truncate();
     if w == glam::Vec3::ZERO {
-        // Studio orthographic views have parallel rays along decreasing view Z.
-        return Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, -rows.z_axis.with_w(0.), Vec4::W);
+        // Studio orthographic views have parallel rays along increasing depth.
+        return Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, rows.z_axis.with_w(0.), Vec4::W);
     }
     let projection = Mat3::from_cols(rows.x_axis.truncate(), rows.y_axis.truncate(), w).transpose();
     Mat4::from_mat3(projection.inverse())
