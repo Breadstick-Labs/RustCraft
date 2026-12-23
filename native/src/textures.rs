@@ -34,6 +34,7 @@ mod millwater;
 mod nether;
 pub(crate) mod orchard;
 pub(crate) mod ores;
+pub(crate) mod pennants;
 pub(crate) mod pots;
 pub(crate) mod prism;
 pub(crate) mod purpur;

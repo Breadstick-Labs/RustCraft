@@ -2,7 +2,7 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, orchard,
-    powder, prism, purpur, staves, straw, sulfur, volcanic,
+    pennants, powder, prism, purpur, staves, straw, sulfur, volcanic,
 };
 
 const _: () = {
@@ -39,9 +39,9 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = orchard::TOP + orchard::HEIGHT;
+pub(crate) const END: u32 = pennants::TOP + pennants::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 16] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 17] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -59,6 +59,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 16] {
         (sulfur::TOP, sulfur::sheet(pack)),
         (staves::TOP, staves::sheet(pack)),
         (orchard::TOP, orchard::sheet(pack)),
+        (pennants::TOP, pennants::sheet(pack)),
     ]
 }
 
@@ -80,6 +81,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| sulfur::index(tile).map(|slot| (13, slot)))
         .or_else(|| staves::index(tile).map(|slot| (14, slot)))
         .or_else(|| orchard::index(tile).map(|slot| (15, slot)))
+        .or_else(|| pennants::index(tile).map(|slot| (16, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

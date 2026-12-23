@@ -30,7 +30,13 @@ const SHAPES: [Shape; Block::ALL.len()] = {
                 Shape::Cutout
             }
             b if layer_height(b).is_some() => Shape::Layer,
-            b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
+            b if plant(b)
+                || partial_block(b)
+                || b.is_banner()
+                || crate::machine_art::special(b) =>
+            {
+                Shape::Model
+            }
             _ => Shape::Solid,
         };
         i += 1;
@@ -250,7 +256,8 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
     }
     let column = world.column(super::ChunkPos { x: 0, z: 0 });
     let faces = Faces::new(size, column, &read);
-    let custom = |b| plant(b) || partial_block(b) || crate::machine_art::special(b);
+    let custom =
+        |b| plant(b) || partial_block(b) || b.is_banner() || crate::machine_art::special(b);
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;

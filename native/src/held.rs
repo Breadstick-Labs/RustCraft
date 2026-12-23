@@ -280,6 +280,11 @@ impl Hand {
             // Raise the thinner silhouette enough to show the quilt.
             pose.wrist.y += 2.5 * pose.size;
         }
+        if self.stack.is_some_and(|s| matches!(s.id, 4257..=4272)) {
+            // Hold by the post with the dyed face open to the viewer.
+            pose.wrist.y += 4.5 * pose.size;
+            pose.rotation *= Quat::from_rotation_y(0.27);
+        }
         if self.stack.is_some_and(|s| s.id == 149) {
             // Keep the wood frame and the moving teeth visible together.
             pose.wrist.y += 4.5 * pose.size;
@@ -413,6 +418,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
     let (offset, lift, tilt, yaw, size) = match grip(Some(stack)) {
         Grip::Tool => (0.85, 0., -1.39, 1.42, 0.84),
         Grip::Bow => (1.7, 0., -1.44, -1.30, 0.86),
+        Grip::Block if matches!(stack.id, 4257..=4272) => (2.0, 4.1, -0.18, -0.42, 0.47),
         Grip::Block => (4.3, 0., -0.30, 0.60, 0.36),
         Grip::Torch => (2.05, 2.4, -0.64, -0.36, 0.64),
         Grip::Panel => (2.6, 1.85, -0.78, 0.43, 0.43),
@@ -510,6 +516,32 @@ mod tests {
                 }
                 for crouch in [0., 2.] {
                     assert_eq!(attached(stack, crouch), attached(original, crouch));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn banner_grips_and_pickups_keep_two_sided_cloth_and_local_uvs() {
+        use crate::terrain::{MINIATURE, tile_index};
+        for color in 0..16 {
+            let stack = Stack::one(4257 + u16::from(color));
+            for swing in [0., 0.5, 1.] {
+                let mut dropped = Vec::new();
+                crate::avatars::miniature(&mut dropped, [1., 2., 3.], swing, stack);
+                let hand = model(Some(stack), swing, 16. / 9.);
+                for mesh in [&hand, &dropped] {
+                    for lower in [false, true] {
+                        let tile = crate::textures::pennants::fabric(color, lower);
+                        let mut corners = [0; 4];
+                        for vertex in mesh.iter().filter(|v| tile_index(v.tile) == tile) {
+                            assert_ne!(vertex.tile & MINIATURE, 0);
+                            let [u, v, rgb] = vertex.color;
+                            assert!(rgb < 0.);
+                            corners[(u + 2. * v) as usize] += 1;
+                        }
+                        assert_eq!(corners, [4, 2, 2, 4]);
+                    }
                 }
             }
         }

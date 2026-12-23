@@ -260,6 +260,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some(banner) = block.banner() {
+        return pack_tile(crate::textures::pennants::fabric(banner.color, face == 1));
+    }
     if block.is_barrel() {
         let [x, y, z] = block.barrel_front();
         let slot = match face {
@@ -399,6 +402,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.is_banner() {
+        return crate::textures::pennants::SOURCE;
+    }
     let block = block.infested_host().unwrap_or(block);
     if matches!(block.launch_id(), 4253..=4256 | 4273 | 4274) {
         return crate::textures::orchard::source(block.launch_id(), face);
@@ -525,9 +531,13 @@ impl Vertex {
             1 => [x, 16. - z],
             _ => [x, y],
         };
+        self.set_uv([u / 16., v / 16.]);
+    }
+
+    fn set_uv(&mut self, [u, v]: [f32; 2]) {
         let [r, g, b] = self.color.map(|c| (c * 255. + 0.5) as u8);
         let packed = u32::from_le_bytes([r, g, b, 0]);
-        self.color = [u / 16., v / 16., -1. - packed as f32];
+        self.color = [u, v, -1. - packed as f32];
     }
 
     pub(crate) fn set_motion(&mut self, index: u32) {
@@ -604,6 +614,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.is_banner() => {
+            FLEECE[usize::from(b.banner().unwrap().color)].map(|v| f32::from(v) / 255.)
+        }
         b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => {
             crate::textures::orchard::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
@@ -1039,6 +1052,7 @@ pub(crate) mod hearth;
 mod lush;
 mod meadow;
 mod models;
+pub(crate) mod pennants;
 mod pots;
 mod reef;
 mod stairs;
@@ -1199,20 +1213,25 @@ pub fn mesh_column(
                     }
                     // Emit the device once before projecting a wet cell to water.
                     // Its +X face may be hidden even when the model is visible.
-                    let device = crate::machine_art::special(block);
+                    let device = crate::machine_art::special(block) || block.is_banner();
                     if device {
                         if axis == 0 && positive {
                             model_triangles.clear();
-                            crate::machine_art::device(
-                                &mut model_triangles,
-                                [
-                                    (pos.x * WIDTH as i32 + p[0]) as f32,
-                                    p[1] as f32,
-                                    (pos.z * WIDTH as i32 + p[2]) as f32,
-                                ],
-                                block,
-                                |[dx, dy, dz]| read([p[0] + dx, p[1] + dy, p[2] + dz]),
-                            );
+                            let origin = [
+                                (pos.x * WIDTH as i32 + p[0]) as f32,
+                                p[1] as f32,
+                                (pos.z * WIDTH as i32 + p[2]) as f32,
+                            ];
+                            if let Some(banner) = block.banner() {
+                                pennants::placed(&mut model_triangles, origin, banner);
+                            } else {
+                                crate::machine_art::device(
+                                    &mut model_triangles,
+                                    origin,
+                                    block,
+                                    |[dx, dy, dz]| read([p[0] + dx, p[1] + dy, p[2] + dz]),
+                                );
+                            }
                             let light = field.sample(p);
                             let (faces, tail) = model_triangles.as_chunks::<6>();
                             debug_assert!(tail.is_empty());

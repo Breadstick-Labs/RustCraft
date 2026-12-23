@@ -668,7 +668,8 @@ impl Exhibit {
             world.set(8, y, 7, Block::Stone);
         }
         // Show the mounting plate against the selected wall.
-        let hook_wall = (block.launch_id() == 247).then(|| block.support().unwrap());
+        let hook_wall = (block.launch_id() == 247 || block.banner().is_some_and(|b| b.wall))
+            .then(|| block.support().unwrap());
         if let Some([x, _, z]) = hook_wall {
             world.set(8 + x, y, 8 + z, Block::Stone);
         }
@@ -778,7 +779,9 @@ impl Stage {
                 .or_else(|| entry?.placed())
                 .map(|b| controls.chest_size(b))
         };
-        let y = if hand { Y } else { controls.stage_y() };
+        // A wall banner hangs below its anchor. Leave a cell for the hem.
+        let lift = i32::from(block.and_then(Block::banner).is_some_and(|b| b.wall));
+        let y = if hand { Y } else { controls.stage_y() } + lift;
         gpu.lids = Default::default();
         let angle = controls.lid.clamp(0., 90.).to_radians();
         if showcase && let Some(b) = block.filter(|b| b.is_chest()) {
@@ -1005,7 +1008,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         // close to see over the cauldron rim even at its lowest waterline.
         let (height, distance): (f32, f32) = if target.launch_id() == 118 {
             (0.79, 1.12)
-        } else if matches!(target.launch_id(), 64 | 71 | 228) && !target.is_upper_door() {
+        } else if target.is_banner()
+            || (matches!(target.launch_id(), 64 | 71 | 228) && !target.is_upper_door())
+        {
             (1., 2.25)
         } else if target.bed_partner([8, Y, 8]).is_some() {
             (0.35, 2.6)
@@ -1036,7 +1041,16 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
         }
-        if matches!(b.launch_id(), 4254 | 4256 | 4273 | 4274) {
+        if let Some(banner) = b.banner() {
+            focus.y += 0.53;
+            distance = 3.85;
+            pitch = 0.19;
+            if banner.wall {
+                let normal = Vec3::from(banner.normal());
+                focus -= normal * 0.35;
+                yaw = normal.x.atan2(normal.z) + 0.38;
+            }
+        } else if matches!(b.launch_id(), 4254 | 4256 | 4273 | 4274) {
             let angle = f32::from(b.plant_turn().unwrap()) * std::f32::consts::FRAC_PI_2;
             yaw -= angle;
             match b.launch_id() {

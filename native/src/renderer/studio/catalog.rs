@@ -107,6 +107,7 @@ impl Tiles {
                 })
                 .filter(|&b| {
                     crate::machine_art::special(b)
+                        || b.is_banner()
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
@@ -135,6 +136,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4248..=4249) => "textures::sulfur",
                     b if matches!(b.launch_id(), 4250..=4252) => "textures::staves",
                     b if b.candle().is_some() || b.cake_candle().is_some() => "textures::candles",
+                    b if b.is_banner() => "textures::pennants",
                     b if matches!(b.launch_id(), 4096..=4102) => "textures::resources",
                     b if matches!(b.launch_id(), 4103..=4110) => "textures::ores",
                     b if matches!(b.launch_id(), 4111..=4121) => "textures::prism",
@@ -342,6 +344,7 @@ impl State {
             || self.block.slab().is_some()
             || self.block.is_wall()
             || self.block.is_sign()
+            || self.block.is_banner()
             || self.block.chain_axis().is_some()
             || self.block.is_campfire()
             || self.block.copper_bulb().is_some()
@@ -386,6 +389,11 @@ fn material_key(block: Block) -> (u16, u64) {
     (stack.id, stack.meta)
 }
 
+const COMPASS: [&str; 16] = [
+    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N", "NNE", "NE", "ENE", "E", "ESE", "SE",
+    "SSE",
+];
+
 pub(super) fn states(items: &[Entry]) -> Vec<State> {
     Block::ALL
         .iter()
@@ -402,6 +410,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let separator = if block.slab().is_some()
                     || block.stair().is_some()
                     || block.is_sign()
+                    || block.is_banner()
                     || block.chain_axis().is_some()
                     || matches!(block.launch_id(), 4097 | 4099 | 4149)
                     || matches!(
@@ -694,6 +703,18 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     caption.push_str(&format!(" {n}"));
                     search.push_str(&format!(" power {n}"));
                 }
+            } else if let Some(banner) = block.banner() {
+                let turn = banner.rotation;
+                let mount = if banner.wall { "Wall" } else { "Post" };
+                let side = COMPASS[usize::from(turn)];
+                caption.push_str(&format!(" {mount} {side}"));
+                search.push_str(&format!(" {mount} {side} turn {turn}").to_lowercase());
+                if !banner.wall {
+                    search.push_str(" standing floor");
+                }
+                if turn % 4 == 0 {
+                    search.push_str([" south", " west", " north", " east"][usize::from(turn / 4)]);
+                }
             } else if let Some(board) = block.sign() {
                 use rustcraft_voxel::signs::Mount;
                 let (label, mount) = match board.mount {
@@ -706,10 +727,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 // A side beam projects out from the support. The
                 // writing surface faces a quarter-turn from its axis.
                 let turn = (board.rotation + 4 * u8::from(board.mount == Mount::Bracket)) % 16;
-                let side = [
-                    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N", "NNE", "NE", "ENE", "E",
-                    "ESE", "SE", "SSE",
-                ][usize::from(turn)];
+                let side = COMPASS[usize::from(turn)];
                 caption.push_str(&format!(" {label} {side}"));
                 search.push_str(&format!(" {mount} {label} {side} turn {turn}").to_lowercase());
                 if turn % 4 == 0 {
@@ -1002,9 +1020,12 @@ mod tests {
                 16 * 8
             );
         }
-        // Full wool, carpet, paired beds, slabs and stairs share the fleece.
+        // Full wool, carpet, paired beds, slabs, stairs and banners share the fleece.
         let fiber = find("terrain:105");
-        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16) + 4);
+        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16 + 20) + 4);
+        assert_eq!(find("banner wall").len(), 16 * 4);
+        assert_eq!(find("banner standing").len(), 16 * 16);
+        assert_eq!(find("black banner wall west"), [Block::BlackWallBannerW]);
         assert_eq!(fiber.iter().filter(|b| b.launch_id() == 248).count(), 4);
     }
 
@@ -1036,7 +1057,10 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 * 6 + 1);
+        assert_eq!(find("terrain:105").len(), 16 * 7 + 1);
+        for id in 4257..=4272 {
+            assert!(find("terrain:105").contains(&format!("{id}:0").as_str()));
+        }
         assert!(find("terrain:105").contains(&"287:0"));
         for meta in 0..16 {
             for id in [35, 147, 148, 171] {
@@ -1549,6 +1573,9 @@ mod tests {
                     _ => [312; 3],
                 };
                 assert_eq!(tiles.terrain, Some(source));
+            } else if block.is_banner() {
+                assert_eq!(tiles.terrain, Some([105; 3]));
+                assert_eq!(tiles.procedural, Some("textures::pennants"));
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));

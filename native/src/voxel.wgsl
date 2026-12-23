@@ -428,6 +428,20 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     let tile = (material & 511u) | ((material & 512u) << 9u)
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
+    // The two strips hang from one fixed rail. Share the displacement
+    // along the fold, including when viewed from the back. Cloth faces
+    // carry their horizontal normal in RG, unlike the timber beside them.
+    let cloth = out.tile & TILE_MASK;
+    if banner_cloth(cloth) {
+        let direction = (out.color.xy * 2. - 1.) * vec2(-1., 1.);
+        let depth = select(0., 0.875, cloth >= 2553u) + select(0.875, 0., vertex >= 2u);
+        // A full sway every 100 ticks in a 24,000-tick day.
+        let phase = camera.realm.y * 1507.9645 + dot(pos.xz, vec2(0.47, 0.31));
+        let swing = 0.055 + 0.039 * sin(phase - depth * 0.65);
+        let push = direction * (depth * swing);
+        out.clip = project_world(pos + vec3(push.x, depth * swing * swing * 0.5, push.y));
+        out.face_uv = vec2(f32(vertex == 1u || vertex == 2u), f32(vertex >= 2u));
+    }
     // Rotate about the lower rear edge of the lid. Keep the unposed position for
     // texture projection so the grain and clasp stay fixed to the lid.
     if (material & 0x8000u) != 0u {
@@ -545,6 +559,10 @@ fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75, 0.86, 0.88), vec3(0.24, 0.55, 0.79), smoothstep(-0.12, 0.78, dir.y));
 }
 
+fn banner_cloth(tile: u32) -> bool {
+    return tile >= 2537u && tile < 2569u;
+}
+
 fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     var uv = vec2(s.pos.x, -s.pos.y);
     if abs(normal.y) > 0.5 {
@@ -552,7 +570,7 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     } else if abs(normal.x) > 0.5 {
         uv = vec2(s.pos.z, -s.pos.y);
     }
-    if (s.tile & MINIATURE) != 0u {
+    if (s.tile & MINIATURE) != 0u || banner_cloth(s.tile & TILE_MASK) {
         uv = clamp(vec2(s.face_uv.x, 1. - s.face_uv.y), vec2(0.001), vec2(0.999));
     }
 
@@ -642,7 +660,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 2537u);
+        || (tile >= 1929u && tile < 2601u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -795,7 +813,7 @@ fn block_color(
         fade = fract(frame);
     } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
         origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
-    } else if tile >= 1929u && tile < 2537u {
+    } else if tile >= 1929u && tile < 2601u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -848,7 +866,7 @@ fn block_color(
     let opacity = select(select(1., (87. + 138. * texel.a) / 255., stained), texel.a, blend && (gel || smoked));
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
-    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
+    if !stained && texel.a < 0.5 && (reef(tile) || copper_cutout || lush_cutout || has_cutout(id) || joinery(tile) || variant_plant || tile == 2332u || hearth_flame || crystal || shoots || banner_cloth(tile) || tile == 1347u || (tile >= 672u && tile < 675u) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -869,6 +887,11 @@ fn block_color(
         mix(s.color * tint, vec3<f32>(face), glint),
         (s.tile & VARIANT_TINT) != 0u,
     );
+    // The column tint stores motion data for this fabric. Keep the
+    // dyed texel at distance instead of fading to the encoded direction.
+    if banner_cloth(tile) {
+        return vec4(color, 1.);
+    }
     let weight = select(texel.a, 1., gel || smoked);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
     if hearth_flame || tile == 2393u || tile == 2405u {

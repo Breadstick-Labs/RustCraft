@@ -353,6 +353,10 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     let block =
         Block::from_item(s.id, s.meta).filter(|_| s.id > 0 && !crate::item_art::sprite_block(s.id));
     if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
+        if let Some(banner) = b.banner() {
+            crate::terrain::pennants::miniature(out, at, yaw, banner);
+            return;
+        }
         if crate::machine_art::special(b) {
             let turn = glam::Quat::from_rotation_y(-yaw);
             let size = match b.launch_id() {

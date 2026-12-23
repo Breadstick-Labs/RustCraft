@@ -128,6 +128,9 @@ impl Surface {
         if let Some(m) = block.garden() {
             return Self::Garden(m.sound);
         }
+        if block.is_banner() {
+            return Self::Wood;
+        }
         if block.launch_id() == 203 {
             return if block == Block::BambooShoot {
                 Self::Shoot
@@ -560,6 +563,19 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn banner_contacts_use_the_oak_voice_in_every_pose() {
+        for &block in Block::ALL.iter().filter(|b| b.is_banner()) {
+            assert!(Surface::of(block) == Surface::Wood);
+        }
+        for impact in [Impact::Place, Impact::Tap, Impact::Break, Impact::Step] {
+            let wood = render(impact, Block::Planks, 1., 6);
+            assert_eq!(render(impact, Block::WhiteBanner, 1., 6), wood);
+            assert_eq!(render(impact, Block::BlackWallBannerW, 1., 6), wood);
+            assert_ne!(render(impact, Block::Wool, 1., 6), wood);
+        }
+    }
 
     #[test]
     fn earthen_profiles_hooks_and_potted_plants_keep_their_contact_material() {

@@ -26,7 +26,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
         4233 => return Stack::one(51),
         _ => {}
     }
-    if block.bee_home() {
+    if block.bee_home() || block.is_banner() {
         return Stack::one(id);
     }
     if (rustcraft_survival::item(id).is_none()
@@ -367,6 +367,9 @@ struct Icons {
 fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     if block == rustcraft_voxel::Block::LilyPad {
         Some(1)
+    } else if block.is_banner() {
+        // Reserve the first two faces for the equipped cloth in the wardrobe.
+        Some(2)
     } else if crate::terrain::plant(block)
         || matches!(
             block.launch_id(),
@@ -442,7 +445,11 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
         for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
             // Cropping a paired flower to its lower cell hides the blossom.
-            let tile = crate::textures::meadow::icon(block.launch_id())
+            let tile = block
+                .banner()
+                .filter(|_| face == 2)
+                .map(|b| crate::textures::pennants::icon(b.color))
+                .or_else(|| crate::textures::meadow::icon(block.launch_id()))
                 .or_else(|| crate::textures::geodes::icon(block.launch_id()))
                 .or_else(|| crate::textures::sulfur::icon(block.launch_id()))
                 .or_else(|| crate::textures::staves::icon(block.launch_id()))
@@ -2135,6 +2142,39 @@ fn chest_inventory_and_held_models_cover_both_packs() {
                 let mut model = Vec::new();
                 crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
                 assert!(!model.is_empty(), "{stack:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn banner_slots_use_the_portrait_and_wardrobes_retain_both_cloth_faces() {
+    use crate::textures::{Look, pennants};
+    use rustcraft_voxel::Block;
+    let mut prints = std::collections::HashSet::new();
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let art = pennants::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        for color in 0..16 {
+            let stack = Stack::one(4257 + u16::from(color));
+            let block = Block::from_item(stack.id, 0).unwrap();
+            assert_eq!(block.banner().unwrap().color, color);
+            assert_eq!(flat_icon_face(block), Some(2));
+            assert!(visible[block as usize]);
+            for face in 0..3 {
+                let tile = icon_tile(block, face) as u32;
+                let pixels = (0..256)
+                    .map(|i| {
+                        let texel = icon_pixel(&pages, tile, i % 16, i / 16);
+                        assert_eq!(
+                            texel,
+                            art[(16 * u32::from(color) + i % 16, 16 * face as u32 + i / 16)]
+                        );
+                        texel.0
+                    })
+                    .collect::<Vec<_>>();
+                assert!(prints.insert(pixels), "{look:?} {block:?} face {face}");
             }
         }
     }
