@@ -1,0 +1,76 @@
+use super::*;
+use crate::{
+    progress::Mode,
+    stonecutting::Target,
+    workshop::{Kind, Offer},
+};
+
+impl Life {
+    pub(super) fn take_workshop(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        feet: Point,
+        offer: Offer,
+        target: Target,
+    ) -> Outcome {
+        let mut out = Outcome::default();
+        if a.journey.ending == crate::encounter::Ending::Reading
+            || !offer.affordable
+            || a.workshop() != Some(offer)
+        {
+            return out;
+        }
+        // All current outputs are single, non-stackable equipment. Do not
+        // swap into the result and do not consume anything on failure.
+        let dest = match target {
+            Target::Cursor => Some(&mut a.pack.cursor),
+            Target::Slot(Slot::Belt(i)) => a.pack.items.belt.get_mut(i as usize),
+            Target::Slot(Slot::Bag(i)) => a.pack.items.bag.get_mut(i as usize),
+            Target::Inventory => a
+                .pack
+                .items
+                .belt
+                .iter_mut()
+                .chain(&mut a.pack.items.bag)
+                .find(|s| s.is_none()),
+            _ => None,
+        };
+        let Some(dest) = dest.filter(|s| s.is_none()) else {
+            return out;
+        };
+        *dest = Some(offer.result);
+        for (slot, count) in a.pack.grid.slots.iter_mut().zip(offer.used) {
+            for _ in 0..count {
+                consume(slot)
+            }
+        }
+        a.journal.crafted(offer.result.id, 1);
+        let p = offer.station;
+        let roll = crate::environment::mix(
+            w.seed() ^ self.time.rotate_left(13) ^ a.owner ^ a.gear.nonce.rotate_left(31),
+        );
+        if offer.power > 0 {
+            let half = offer.power.div_ceil(2);
+            self.encounter
+                .drop_experience(half + roll as u32 % half, center(p), self.time);
+        }
+        if offer.kind == Kind::Anvil && a.mode != Mode::Creative {
+            a.gear.spend_levels(offer.levels);
+            a.gear.nonce = a.gear.nonce.wrapping_add(1);
+            if roll % 100 < 12 {
+                let worn = at(w, p).worn_anvil();
+                if self.change(w, p, worn) {
+                    out.changed = Some(p);
+                    if worn == Block::Air {
+                        self.close(a, feet)
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -278,7 +278,7 @@ impl MapSheet {
                     4200 => 191, // Undyed wax uses sand.
                     id @ 4201..=4216 => 128 + (id - 4201) as u8,
                     117 | 4174 | 4175 | 4179..=4186 => 117,
-                    210 | 4286 => STONE_INK,
+                    210 | 4286 | 4294 | 4295 => STONE_INK,
                     // The red and yellow pigments and the gray of dead coral
                     // already have exact swatches on older maps.
                     215..=217 => match b.variant() {
@@ -292,7 +292,7 @@ impl MapSheet {
                     218..=221 | 227..=229 | 4163..=4170 => b.copper().unwrap().map_color,
                     222 | 238 => WOOD_START + 4,
                     236 => 208,
-                    237 | 4250 | 4257..=4272 | 4285 | 4289..=4293 => WOOD_START,
+                    237 | 4250 | 4257..=4272 | 4285 | 4289..=4293 | 4300 => WOOD_START,
                     203 => 209,
                     204 if b.variant() == 0 && matches!(b.timber_axis(), Some(0 | 2)) => 209,
                     5 | 63 | 64 | 68 | 72 | 85 | 96 | 107 | 204 | 205 | 212 | 213 => {
@@ -301,14 +301,14 @@ impl MapSheet {
                     17 | 151..=153 => wood_ink(b),
                     154 | 155 | 4246 | 4247 => WOOD_START + 1,
                     156 => 144 + 9,
-                    4275 => 117,            // Metal
-                    4276 => 231,            // Fire
-                    4277 => 145,            // Orange terracotta
-                    4256 | 4274 => 128 + 1, // Orange
-                    4273 => 128 + 5,        // Lime
-                    4187 => 128 + 6,        // Pink
-                    4193 => 128 + 14,       // Red
-                    4195 | 4197 => 208,     // Yellow
+                    4275 | 4296..=4299 => 117, // Metal
+                    4276 => 231,               // Fire
+                    4277 => 145,               // Orange terracotta
+                    4256 | 4274 => 128 + 1,    // Orange
+                    4273 => 128 + 5,           // Lime
+                    4187 => 128 + 6,           // Pink
+                    4193 => 128 + 14,          // Red
+                    4195 | 4197 => 208,        // Yellow
                     250 | 4188..=4199 | 4253..=4255 => GardenColor::Plant as u8,
                     4096 | 4100 | 4103 => 128 + 15, // Black
                     4097 => 191,                    // Sand
@@ -718,6 +718,12 @@ fn chain_surveys_reveal_the_water_or_the_support_and_signs_share_their_wood_ink(
     survey(Block::Lectern, WOOD_START);
     survey(Block::DaylightDetector, WOOD_START);
     survey(Block::Target, WOOD_START + 8);
+    survey(Block::BlastFurnace, STONE_INK);
+    survey(Block::Smoker, STONE_INK);
+    survey(Block::Anvil, 117);
+    survey(Block::DamagedAnvil, 117);
+    survey(Block::Grindstone, 117);
+    survey(Block::SmithingTable, WOOD_START);
     survey(Block::GlowLichen, 230);
     survey(Block::Kelp, Block::Water.launch_id() as u8);
     survey(Block::Seagrass, Block::Water.launch_id() as u8);

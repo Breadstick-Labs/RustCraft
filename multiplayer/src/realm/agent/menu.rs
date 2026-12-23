@@ -127,6 +127,15 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
             slots.push(("input".into(), Slot::Grid(0), pack.grid.slots[0]));
             slots.push(("material".into(), Slot::Grid(1), pack.grid.slots[1]));
         }
+        Station::Workshop(_, kind) => {
+            for i in 0..kind.inputs() {
+                slots.push((
+                    format!("input{}", i + 1),
+                    Slot::Grid(i),
+                    pack.grid.slots[i as usize],
+                ));
+            }
+        }
         Station::Stonecutter(_) => slots.push((
             "input".into(),
             rustcraft_survival::stonecutting::INPUT,
@@ -233,6 +242,25 @@ pub(super) fn panel(
                     .collect::<Vec<_>>();
                 result["choices"] = json!(choices);
                 "loom"
+            }
+        }
+        Station::Workshop(_, kind) => {
+            result["actions"] = json!(["click", "choose", "close"]);
+            let choices: Vec<_> = actor
+                .workshop()
+                .into_iter()
+                .map(|o| {
+                    json!({
+                        "index": 1, "name": label(Some(o.result)),
+                        "levels": o.levels, "affordable": o.affordable
+                    })
+                })
+                .collect();
+            result["choices"] = json!(choices);
+            match kind {
+                rustcraft_survival::workshop::Kind::Anvil => "anvil",
+                rustcraft_survival::workshop::Kind::Grindstone => "grindstone",
+                rustcraft_survival::workshop::Kind::Smithing => "smithing_table",
             }
         }
         Station::Stonecutter(_) => {

@@ -86,6 +86,7 @@ pub(super) fn melee(
             Some(272) => 5,
             Some(267) => 6,
             Some(276) => 7,
+            Some(663) => 8,
             _ => 1,
         };
         let mut damage = base

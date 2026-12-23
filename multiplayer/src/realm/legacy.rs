@@ -128,6 +128,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
                         .furnace_state(block.is_lit_furnace()),
                 );
             }
+            4296..=4298 => return Some(Block::IronBlock),
+            4299 => return Some(Block::Stone),
+            4300 => return Some(Block::CraftingTable),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -597,6 +600,7 @@ impl<S> Simulation<S> {
             !self.explorers.get(id).is_some_and(|a| carrying(a, items)
                 || (items != ItemSet::Current
                     && matches!(a.station, Station::Cartography(..) | Station::Loom(_)))
+                || (matches!(a.station, Station::Workshop(..)) && items != ItemSet::Current)
                 || (matches!(a.station, Station::Stonecutter(_))
                     && !items.allows(Stack::one(149)))),
             "Update RustCraft to join. Your saved inventory includes newer items."
@@ -683,6 +687,7 @@ pub(super) fn action(
         PickBlock => !protected,
         WriteBook { .. } | TurnPage { .. } | TakeBook { .. } => items == ItemSet::Current,
         Finish(request) => items==ItemSet::Current && request.input.iter().all(|&s|s.valid()),
+        Workshop(..) => items == ItemSet::Current,
         Cut(cut) => {
             items.allows(Stack::one(149)) && items.allows(cut.input) && items.allows(cut.result)
         }
@@ -999,10 +1004,11 @@ impl Frame {
             });
             self.courting.retain(|&id| self.horses.animal(id).is_none());
         }
-        if !items.allows(Stack::one(163)) {
+        if !items.allows(Stack::one(4296)) {
             for entity in &mut self.entities {
                 if let Body::FallingBlock { id, .. } = &mut entity.body
-                    && *id == 163
+                    && matches!(*id, 163 | 4296..=4298)
+                    && !items.allows(Stack::one(*id))
                 {
                     *id = 12;
                     affected = true;
@@ -1160,7 +1166,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1525) {
+    for i in (1292..=1321).chain(1430..=1540) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {
@@ -2090,4 +2096,80 @@ fn sensors_are_read_only_legacy_proxies_and_current_poses_keep_their_ids() {
         count += 1;
     }
     assert_eq!(count, 76);
+}
+
+#[test]
+fn workshop_poses_are_protected_on_older_clients() {
+    let mut world = World::new(44);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    for &block in Block::ALL {
+        if !matches!(block.launch_id(), 4296..=4300) {
+            continue;
+        }
+        world.set(0, 116, 0, block);
+        assert!(proxy(block, ItemSet::Current).is_none());
+        for older in [ItemSet::Original, ItemSet::Chest] {
+            actor.item_set = older;
+            assert!(proxy(block, older).is_some());
+            assert!(!older.allows(Stack::one(block.launch_id())));
+            assert!(!action(&life, &actor, &world, &aim, true, None).0);
+            assert!(
+                action(&life, &actor, &world, &aim, false, Some(Command::Use))
+                    .1
+                    .is_none()
+            );
+        }
+    }
+    for id in 662..=671 {
+        assert!(ItemSet::Current.allows(Stack::one(id)));
+        assert!(!ItemSet::Chest.allows(Stack::one(id)));
+    }
+}
+
+#[test]
+fn workshop_quote_round_trip_is_checked_against_the_live_server_input() -> Result<()> {
+    use rustcraft_survival::stonecutting::Target;
+    let mut life = Life::default();
+    let mut world = World::new(44);
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    world.set(0, 116, 0, Block::SmithingTable);
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+    for (slot, id) in actor.pack.grid.slots.iter_mut().zip([662, 276, 644]) {
+        *slot = Some(Stack::one(id));
+    }
+    let view: Explorer = postcard::from_bytes(&postcard::to_allocvec(&actor)?)?;
+    let quote = view.workshop().unwrap();
+    let cmd: Command =
+        postcard::from_bytes(&postcard::to_allocvec(&quote.command(Target::Cursor))?)?;
+    let mut older = view;
+    older.item_set = ItemSet::Chest;
+    assert!(
+        action(&life, &older, &world, &aim, false, Some(cmd))
+            .1
+            .is_none()
+    );
+    actor.pack.grid.slots[1] = Some(Stack::one(278));
+    life.act(&mut world, &mut actor, aim, false, Some(cmd));
+    assert!(actor.pack.cursor.is_none());
+    assert_eq!(actor.pack.grid.slots[0], Some(Stack::one(662)));
+    actor.pack.grid.slots[1] = Some(Stack::one(276));
+    life.act(&mut world, &mut actor, aim, false, Some(cmd));
+    assert_eq!(actor.pack.cursor, Some(Stack::one(663)));
+    assert!(actor.pack.grid.slots.iter().all(Option::is_none));
+    Ok(())
 }

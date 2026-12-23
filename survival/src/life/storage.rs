@@ -81,6 +81,12 @@ fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
             count: 1 + ((r >> 32) % u64::from(max)) as u8,
         });
     }
+    if matches!(source, ChestSource::Landmark(BastionRemnant))
+        && mix(site ^ 662).is_multiple_of(10)
+        && let Some(slot) = chest.iter_mut().find(|s| s.is_none())
+    {
+        *slot = Some(Stack::one(662));
+    }
     // Roll armor independently, after the existing loot has claimed its slots.
     // Neither a new prize nor the order of the material list can reroll a site.
     let rates = match source {
@@ -314,6 +320,18 @@ impl Life {
         actor.window = Some(self.windows.identify([Some(p), None]));
     }
 
+    pub(super) fn open_workshop(
+        &mut self,
+        actor: &mut Explorer,
+        p: Cell,
+        kind: crate::workshop::Kind,
+    ) {
+        if actor.item_set == crate::ItemSet::Current {
+            actor.station = Station::Workshop(p, kind);
+            actor.window = Some(self.windows.identify([Some(p), None]));
+        }
+    }
+
     /// A reloaded player can recover the cursor and input but never a
     /// stale cutting request, even if a new saw occupies the same cell.
     pub(super) fn open_cutter(&mut self, actor: &mut Explorer, p: Cell) {
@@ -366,6 +384,11 @@ impl Life {
                 actor.item_set == crate::ItemSet::Current
                     && near(p)
                     && at(w, p).launch_id() == expected
+            }
+            Station::Workshop(p, kind) => {
+                actor.item_set == crate::ItemSet::Current
+                    && near(p)
+                    && crate::workshop::Kind::from_id(at(w, p).launch_id()) == Some(kind)
                     && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Stonecutter(p) => {

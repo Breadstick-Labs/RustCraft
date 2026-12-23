@@ -105,7 +105,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4248
             | 4257..=4272
             | 4285
-            | 4290 => ("stop", b, Air, b),
+            | 4290
+            | 4296..=4299 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
             _ if b.is_waterlogged() => {
                 let dry = b.with_waterlogged(false);

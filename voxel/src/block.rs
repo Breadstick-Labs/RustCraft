@@ -2658,6 +2658,19 @@ with_boards! {{
         SmokerSouth, LitSmokerSouth,
         SmokerWest, LitSmokerWest
     ];
+    Anvil = 4296 => [],
+    ChippedAnvil = 4297 => [],
+    DamagedAnvil = 4298 => [],
+    Grindstone = 4299 => [],
+    SmithingTable = 4300 => [];
+    AnvilEast = Anvil => [AnvilSouth, AnvilWest],
+    ChippedAnvilEast = ChippedAnvil => [ChippedAnvilSouth, ChippedAnvilWest],
+    DamagedAnvilEast = DamagedAnvil => [DamagedAnvilSouth, DamagedAnvilWest],
+    GrindstoneEast = Grindstone => [
+        GrindstoneSouth, GrindstoneWest,
+        GrindstoneWallNorth, GrindstoneWallEast, GrindstoneWallSouth, GrindstoneWallWest,
+        GrindstoneCeilingNorth, GrindstoneCeilingEast, GrindstoneCeilingSouth, GrindstoneCeilingWest
+    ];
 }
 
 mod village;
@@ -2674,6 +2687,7 @@ mod candle;
 mod chest;
 mod coral;
 mod sensors;
+mod workshop;
 pub use coral::{Coral, CoralForm};
 mod copper;
 mod copper_fixture;

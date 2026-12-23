@@ -139,6 +139,8 @@ fn independent_post(top: Block) -> Option<Profession> {
         4293 => Some(Profession::Shepherd),
         4294 => Some(Profession::Armorer),
         4295 => Some(Profession::Butcher),
+        4299 => Some(Profession::Weaponsmith),
+        4300 => Some(Profession::Toolsmith),
         _ => None,
     }
 }

@@ -50,3 +50,12 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 359,Shears,1,15,1,0,1,0
 588,Helmet,0,1,0,0,0,2
 643,Rod,0,1,0,0,1,0
+663,Sword,0,1,2,1,0,0
+664,Pick,5,9,1,2,0,0
+665,Shovel,5,9,1,2,1,0
+666,Axe,5,9,1,2,1,0
+667,Hoe,5,9,1,1,1,0
+668,Helmet,0,1,0,0,0,3
+669,Chestplate,0,1,0,0,0,8
+670,Leggings,0,1,0,0,0,6
+671,Boots,0,1,0,0,0,3

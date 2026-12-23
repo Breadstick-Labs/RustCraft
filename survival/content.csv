@@ -391,3 +391,18 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4293,Loom,loom,loom,64,0,300
 4294,Blast Furnace,blast_furnace,blast_furnace,64,0,0
 4295,Smoker,smoker,smoker,64,0,0
+4296,Anvil,anvil,anvil,64,0,0
+4297,Chipped Anvil,chipped_anvil,chipped_anvil,64,0,0
+4298,Damaged Anvil,damaged_anvil,damaged_anvil,64,0,0
+4299,Grindstone,grindstone,grindstone,64,0,0
+4300,Smithing Table,smithing_table,smithing_table,64,0,300
+662,Netherite Upgrade Smithing Template,,netherite_upgrade_smithing_template,64,0,0
+663,Netherite Sword,,netherite_sword,1,2031,0
+664,Netherite Pickaxe,,netherite_pickaxe,1,2031,0
+665,Netherite Shovel,,netherite_shovel,1,2031,0
+666,Netherite Axe,,netherite_axe,1,2031,0
+667,Netherite Hoe,,netherite_hoe,1,2031,0
+668,Netherite Helmet,,netherite_helmet,1,407,0
+669,Netherite Chestplate,,netherite_chestplate,1,592,0
+670,Netherite Leggings,,netherite_leggings,1,555,0
+671,Netherite Boots,,netherite_boots,1,481,0

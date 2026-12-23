@@ -240,3 +240,57 @@ fn edits_and_strokes_between_release_and_landing_keep_one_unit_and_their_content
         }
     }
 }
+
+#[test]
+fn workshop_impact_survives_reload_and_only_strikes_on_landing() {
+    for blocked in [false, true] {
+        let b = Anvil.with_workshop_pose(0, 3);
+        let (mut w, mut life, observer) = shaft(110, b);
+        let feet = if blocked {
+            [15.5, 110., 15.5]
+        } else {
+            observer
+        };
+        let mut a = Explorer::default();
+        for tick in 1..=18 {
+            life.tick(&mut w, &[feet]);
+            life.tick_actor(&mut w, &mut a, feet, false);
+            if tick == 10 {
+                assert_eq!(
+                    life.environment.falling_blocks().next().unwrap().1,
+                    Stack::one(4296)
+                );
+                resume(&mut w, &mut life);
+            }
+            assert_eq!(a.vitals.health, if blocked && tick >= 16 { 14 } else { 20 });
+            life.take_changes();
+        }
+        let landed = w.get(15, 110, 15);
+        if blocked {
+            assert_eq!(landed, Air);
+            assert!(matches!(drops(&life).as_slice(), [4296 | 4297]));
+        } else {
+            assert!(landed == b || landed == b.worn_anvil());
+            assert!(drops(&life).is_empty());
+        }
+    }
+}
+
+#[test]
+fn workshop_anvil_wear_is_terminal_and_respects_creature_bounds() {
+    let mut life = Life::default();
+    life.spawn_creature([8.5, 110., 8.5], Creature::Cow);
+    life.spawn_creature([10.5, 110., 8.5], Creature::Cow);
+    life.environment.anvil_impacts.push(([8, 110, 8], 6));
+    life.strike_anvils();
+    assert_eq!(life.entities[0].health, Creature::Cow.max_hp() - 6);
+    assert_eq!(life.entities[1].health, Creature::Cow.max_hp());
+    for turn in 0..4 {
+        let fresh = Anvil.with_workshop_pose(0, turn);
+        let chipped = ChippedAnvil.with_workshop_pose(0, turn);
+        let damaged = DamagedAnvil.with_workshop_pose(0, turn);
+        assert_eq!(fresh.worn_anvil(), chipped);
+        assert_eq!(chipped.worn_anvil(), damaged);
+        assert_eq!(damaged.worn_anvil(), Air);
+    }
+}

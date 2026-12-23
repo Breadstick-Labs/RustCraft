@@ -20,6 +20,7 @@ pub mod progress;
 pub mod rules;
 pub mod stations;
 pub mod stonecutting;
+pub mod workshop;
 pub(crate) use equipment::use_tool;
 pub use equipment::{
     Durability, Equipment, EquipmentKind, contact_wear, equipment, wear_on_hit, wear_tool,

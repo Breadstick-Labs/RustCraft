@@ -1054,3 +1054,7 @@ POST002,shaped,2,3,4292:0:1,Fletching Table,318:0:1 | 318:0:1 / 5:-1:1 | 5:-1:1 
 POST003,shaped,2,2,4293:0:1,Loom,287:0:1 | 287:0:1 / 5:-1:1 | 5:-1:1,String | String / Planks | Planks
 KILN001,shaped,3,3,4294:0:1,Blast Furnace,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 61:0:1 | 265:0:1 / 129:0:1 | 129:0:1 | 129:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Furnace | Iron Ingot / Smooth Stone | Smooth Stone | Smooth Stone
 KILN002,shaped,3,3,4295:0:1,Smoker,- | 17:-1:1 | - / 17:-1:1 | 61:0:1 | 17:-1:1 / - | 17:-1:1 | -,- | Log | - / Log | Furnace | Log / - | Log | -
+FORGE001,shaped,3,3,4296:0:1,Anvil,42:0:1 | 42:0:1 | 42:0:1 / - | 265:0:1 | - / 265:0:1 | 265:0:1 | 265:0:1,Iron Blocks + Iron Ingots
+FORGE002,shaped,3,2,4299:0:1,Grindstone,280:0:1 | 44:0:1 | 280:0:1 / 5:-1:1 | - | 5:-1:1,Sticks + Stone Slab + Planks
+FORGE003,shaped,2,3,4300:0:1,Smithing Table,265:0:1 | 265:0:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Iron Ingots + Planks
+FORGE004,shaped,3,3,662:0:2,Netherite Upgrade Smithing Template,264:0:1 | 662:0:1 | 264:0:1 / 264:0:1 | 87:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Netherite Upgrade Smithing Template + Netherrack

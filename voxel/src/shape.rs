@@ -588,6 +588,26 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([0, 0, 0], [16, 9, 16]);
             shape.add([1, 9, 1], [15, 10, 8]);
         }
+        4296..=4298 => {
+            shape.add([2, 0, 2], [14, 4, 14]);
+            shape.add([4, 4, 3], [12, 5, 13]);
+            shape.add([6, 5, 4], [10, 10, 12]);
+            shape.add([3, 10, 0], [13, 16, 16]);
+        }
+        4299 => {
+            // Rotate the uprights around the axle before the whole assembly turns.
+            let mount = block.workshop_pose().unwrap().0;
+            let mut part = |[x, y, z]: [u8; 3], [a, b, c]: [u8; 3]| match mount {
+                1 => shape.add([x, z, 16 - b], [a, c, 16 - y]),
+                2 => shape.add([x, 16 - b, z], [a, 16 - y, c]),
+                _ => shape.add([x, y, z], [a, b, c]),
+            };
+            for x in [2, 12] {
+                part([x, 0, 6], [x + 2, 7, 10]);
+                part([x - 1, 7, 5], [x + 3, 13, 11]);
+            }
+            part([4, 4, 2], [12, 16, 14]);
+        }
         26 | 149 | 4173 => shape.add([0, 0, 0], [16, 9, 16]),
         27 | 28 | 66 | 211 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {

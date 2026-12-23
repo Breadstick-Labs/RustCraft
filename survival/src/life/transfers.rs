@@ -115,6 +115,13 @@ pub(super) fn deposit(
     Pack::transfer_for(items, source, target, secondary)
 }
 
+fn station_accepts(station: &Station, slot: Slot, s: Stack) -> bool {
+    match (station, slot) {
+        (Station::Workshop(_, kind), Slot::Grid(i)) => kind.accepts(i, s),
+        _ => station.fits_input(slot, s) && accepts(slot, s),
+    }
+}
+
 fn shared(slot: Slot) -> bool {
     matches!(slot, Slot::Chest(_) | Slot::SmeltInput | Slot::Fuel)
 }
@@ -258,7 +265,7 @@ impl Life {
                     if targets.0 & bit != 0
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
-                        && actor.station.fits_input(slot, next)
+                        && station_accepts(&actor.station, slot, next)
                         && items.allows(next)
                         && slot.visible_product(items, next)
                     {
@@ -344,6 +351,9 @@ impl Life {
             (Station::Cartography(..) | Station::Loom(_), Slot::Grid(i @ 0..=1)) => {
                 Some(&mut actor.pack.grid.slots[i as usize])
             }
+            (Station::Workshop(_, kind), Slot::Grid(i)) if i < kind.inputs() => {
+                actor.pack.grid.slots.get_mut(i as usize)
+            }
             (Station::Stonecutter(_), Slot::Grid(0)) => Some(&mut actor.pack.grid.slots[0]),
             (Station::Pack, Slot::Grid(i @ (0 | 1 | 3 | 4)))
             | (Station::Table(_), Slot::Grid(i)) => actor.pack.grid.slots.get_mut(i as usize),
@@ -370,11 +380,9 @@ impl Life {
             return;
         };
         if source.is_some_and(|s| {
-            !actor.station.fits_input(to, s) || !accepts(to, s) || !to.visible_product(items, s)
+            !station_accepts(&actor.station, to, s) || !to.visible_product(items, s)
         }) || target.is_some_and(|s| {
-            !actor.station.fits_input(from, s)
-                || !accepts(from, s)
-                || !from.visible_product(items, s)
+            !station_accepts(&actor.station, from, s) || !from.visible_product(items, s)
         }) {
             return;
         }
@@ -525,6 +533,11 @@ impl Life {
                 Station::Loom(_) | Station::Cartography(..) => {
                     targets.extend(actor.station.input_slot(stack))
                 }
+                Station::Workshop(_, kind) => targets.extend(
+                    (0..kind.inputs())
+                        .filter(|&i| kind.accepts(i, stack))
+                        .map(Slot::Grid),
+                ),
                 Station::Stonecutter(_) if crate::stonecutting::choices(stack).next().is_some() => {
                     targets.push(crate::stonecutting::INPUT)
                 }

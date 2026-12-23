@@ -66,6 +66,7 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
+mod workshop;
 pub use wildlife::{horses, recovery, schools, villagers};
 
 pub use legacy::{LegacyExplorer, LegacyLife};
@@ -101,6 +102,7 @@ pub enum Station {
     Loom(Cell),
     /// Live sheet level and lock state for the private preview.
     Cartography(Cell, Option<(u8, bool)>),
+    Workshop(Cell, crate::workshop::Kind),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -180,6 +182,7 @@ pub enum Command {
         expected: u64,
     },
     Finish(crate::stations::Finish),
+    Workshop(crate::workshop::Offer, crate::stonecutting::Target),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -708,6 +711,7 @@ impl Life {
             && (old.launch_id() != b.launch_id()
                 || old.is_sign() && old.with_waterlogged(false) != b.with_waterlogged(false))
             && !(matches!(old.launch_id(), 61 | 62) && matches!(b.launch_id(), 61 | 62))
+            && !(old.is_anvil() && b.is_anvil())
         {
             self.reconcile_station(p, Block::Air);
         }
@@ -1117,6 +1121,9 @@ impl Life {
                 user: None,
             },
         );
+        if !self.environment.anvil_impacts.is_empty() {
+            self.strike_anvils();
+        }
         if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
             let [x, y, z] = strike.at;
             let rod = [x, y - 1, z];
@@ -1380,6 +1387,23 @@ impl Life {
         mut player: Option<&mut Player>,
     ) {
         use crate::vitals::FatalHit;
+        for &(p, damage) in &self.environment.anvil_impacts {
+            if rustcraft_voxel::player::occupied_cells(feet).any(|q| q == p) {
+                let helmet = a.gear.armor[0].is_some();
+                let hit = if helmet {
+                    (damage * 3).div_ceil(4)
+                } else {
+                    damage
+                };
+                if a.apply_hit(hit, 0, true) && helmet {
+                    crate::wear_tool(&mut a.gear.armor[0], u16::from((damage / 4).max(1)));
+                }
+                if a.vitals.health == 0 {
+                    a.vitals.fatal(FatalHit::Anvil);
+                    return;
+                }
+            }
+        }
         if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
             && damage > 0
         {
@@ -2021,6 +2045,9 @@ impl Life {
         {
             a.reset_mining();
             return out;
+        }
+        if let Some(Command::Workshop(offer, target)) = cmd {
+            return self.take_workshop(w, a, aim.feet, offer, target);
         }
         if let Some(cmd) = cmd
             && self.transfer_action(w, a, cmd)

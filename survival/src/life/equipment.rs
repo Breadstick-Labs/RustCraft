@@ -122,7 +122,7 @@ impl Gear {
         7 + self.levels.saturating_mul(7) / 2
     }
 
-    fn spend_levels(&mut self, cost: u8) {
+    pub(super) fn spend_levels(&mut self, cost: u8) {
         // Preserve progress as a fraction of the new, shorter level. Raw
         // leftover points could grant several levels on the next XP gain.
         let before = self.level_size();

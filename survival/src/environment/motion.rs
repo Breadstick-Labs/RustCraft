@@ -23,7 +23,7 @@ mod falling_id {
     use crate::Stack;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
-        if ser.is_human_readable() && matches!(*id, 163 | 4249 | 4252) {
+        if ser.is_human_readable() && matches!(*id, 163 | 4249 | 4252 | 4296..=4298) {
             Stack::one(*id).serialize(ser)
         } else {
             id.serialize(ser)
@@ -40,11 +40,14 @@ mod falling_id {
             Material(Stack),
         }
         match Stored::deserialize(de)? {
-            Stored::Original(id) if !matches!(id, 4249 | 4252) && !Stack::one(id).is_quarry() => {
+            Stored::Original(id)
+                if !matches!(id, 4249 | 4252 | 4296..=4298) && !Stack::one(id).is_quarry() =>
+            {
                 Ok(id)
             }
             Stored::Material(stack)
-                if matches!(stack.id, 163 | 4249 | 4252) && stack == Stack::one(stack.id) =>
+                if matches!(stack.id, 163 | 4249 | 4252 | 4296..=4298)
+                    && stack == Stack::one(stack.id) =>
             {
                 Ok(stack.id)
             }
@@ -59,7 +62,8 @@ pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
     let falling = Vec::<Falling>::deserialize(d)?;
     for f in &falling {
         let stack = f.stack();
-        if !stack.valid()
+        if (matches!(f.id, 4296..=4298) && f.variant > 3)
+            || !stack.valid()
             || !match f.spike_length {
                 Some(length) => {
                     matches!(stack.id, 4249 | 4252)
@@ -78,7 +82,11 @@ pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
 impl Falling {
     fn stack(&self) -> Stack {
         Stack {
-            meta: u64::from(self.variant),
+            meta: if matches!(self.id, 4296..=4298) {
+                0
+            } else {
+                u64::from(self.variant)
+            },
             ..Stack::one(self.id)
         }
     }
@@ -88,7 +96,7 @@ pub(super) fn loose(b: Block) -> bool {
     matches!(
         b,
         Block::Sand | Block::RedSand | Block::Gravel | Block::DragonEgg
-    ) || b.launch_id() == 252
+    ) || matches!(b.launch_id(), 252 | 4296..=4298)
 }
 
 fn unsupported(b: Block) -> bool {
@@ -98,7 +106,7 @@ fn unsupported(b: Block) -> bool {
 // Powder can also settle in soft, replaceable cells such as a grass tuft.
 // Keep the older launch materials' existing support rules.
 pub(super) fn falls_through(id: u16, b: Block) -> bool {
-    unsupported(b) || (id == 252 && crate::placement::replaceable(b))
+    unsupported(b) || (matches!(id, 252 | 4296..=4298) && crate::placement::replaceable(b))
 }
 
 pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
@@ -228,6 +236,7 @@ impl Environment {
     }
 
     pub(super) fn tick_gravity(&mut self, w: &mut World, t: u64, players: &[Point]) {
+        self.anvil_impacts.clear();
         for _ in 0..96 {
             let Some(p) = self.gravity.pop(t) else { break };
             if !nearby(players, p) {
@@ -249,7 +258,9 @@ impl Environment {
                 self.falling.push(Falling {
                     origin: p,
                     id: b.launch_id(),
-                    variant: b.variant(),
+                    variant: b
+                        .workshop_pose()
+                        .map_or_else(|| b.variant(), |(_, turn)| turn),
                     spike_length: None,
                     bottom: p[1] as f32,
                     speed: 0.,
@@ -311,8 +322,26 @@ impl Environment {
                     || (y == w.min_y() && next == w.min_y() as f32)
                 {
                     let p = [x, y + i32::from(supported), z];
-                    let block = Block::from_item(f.id, f.variant.into()).filter(|&b| loose(b));
+                    let mut block = Block::from_item(f.id, f.stack().meta).filter(|&b| loose(b));
                     let landing = get(w, p);
+                    if let Some(anvil) = block.filter(|b| b.is_anvil()) {
+                        let mut landed = anvil.with_workshop_pose(0, f.variant);
+                        let distance = f.origin[1].saturating_sub(p[1]);
+                        if distance > 1 && crate::placement::replaceable(landing) {
+                            self.anvil_impacts
+                                .push((p, 2 * (distance.min(21) - 1) as u8));
+                            let roll =
+                                mix(w.seed() ^ t ^ mix(x as u64) ^ mix(z as u64).rotate_left(17));
+                            if roll % 20 < distance as u64 {
+                                landed = landed.worn_anvil();
+                                if landed == Block::Air {
+                                    return false;
+                                }
+                                f.id = landed.launch_id();
+                            }
+                        }
+                        block = Some(landed);
+                    }
                     // Only the final write occupies terrain. A visitor can
                     // still get out of the way during the descent.
                     if p[1] >= w.max_y()

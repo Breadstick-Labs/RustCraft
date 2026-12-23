@@ -51,6 +51,7 @@ pub(crate) enum FatalHit {
     Blast,
     Stalactite,
     Stalagmite,
+    Anvil,
 }
 
 impl Vitals {
@@ -71,6 +72,7 @@ impl Vitals {
             FatalHit::Blast => 22,
             FatalHit::Stalactite => 36,
             FatalHit::Stalagmite => 37,
+            FatalHit::Anvil => 38,
             FatalHit::Mob(kind) => match kind {
                 Zombie => 23,
                 Spider => 24,
@@ -108,6 +110,7 @@ impl Vitals {
             35 => "Slain by a creature",
             36 => "Skewered by a falling stalactite",
             37 => "Impaled on a stalagmite",
+            38 => "Squashed by a falling anvil",
             _ if self.air <= 0 => "Ran out of air",
             _ if self.fire_ticks > 0 => "Died while burning",
             _ if self.food == 0 => "Died while starving",

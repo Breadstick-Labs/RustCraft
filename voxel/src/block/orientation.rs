@@ -268,6 +268,8 @@ impl Block {
                 return [Self::Loom, Self::LoomEast, Self::LoomSouth, Self::LoomWest]
                     [usize::from(toward)];
             }
+            4296..=4298 => return self.with_workshop_pose(0, turn as u8 + 1),
+            4299 => return self.with_workshop_pose(0, toward),
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(
@@ -382,6 +384,14 @@ impl Block {
                     powered,
                 ),
             });
+        }
+        if self.launch_id() == 4299 {
+            let (mount, turn) = match offset {
+                [0, -1, 0] => (0, self.rotation() as u8),
+                [0, 1, 0] => (2, self.rotation() as u8),
+                _ => (1, SIDES.iter().position(|&d| d == offset)? as u8 + 2),
+            };
+            return Some(self.with_workshop_pose(mount, turn));
         }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
@@ -553,6 +563,7 @@ impl Block {
             65 => Self::LADDERS.iter().position(|&b| b == self).unwrap_or(0),
             64 | 71 => self.door().map_or(0, |(i, _)| i % 4),
             107 => self.gate_slot() / 2 % 4,
+            4296..=4299 => self.workshop_pose().unwrap().1 as usize,
             149 => self.stonecutter_turn(),
             178 | 206 => self.button_pose() % 4,
             _ => 0,

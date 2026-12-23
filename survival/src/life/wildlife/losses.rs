@@ -49,6 +49,31 @@ impl Mob {
 }
 
 impl Life {
+    pub(in crate::life) fn strike_anvils(&mut self) {
+        for entity in &mut self.entities {
+            let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
+                continue;
+            };
+            let mob = Mob::unowned(kind, entity.at, matches!(entity.body, Body::Young(_)));
+            let [x, y, z] = entity.at;
+            let r = mob.radius();
+            for &(cell, damage) in &self.environment.anvil_impacts {
+                let [cx, cy, cz] = cell.map(|c| c as f32);
+                if x + r > cx
+                    && x - r < cx + 1.
+                    && z + r > cz
+                    && z - r < cz + 1.
+                    && y + mob.height() > cy
+                    && y < cy + 1.
+                {
+                    entity.health = entity
+                        .health
+                        .saturating_sub(self.alchemy.damage(entity, damage));
+                }
+            }
+        }
+    }
+
     /// Lightning can change a pig's body without creating a second resident.
     /// Keep the hit and the burn when a monster cannot occupy that space.
     pub(in crate::life) fn strike_creatures(

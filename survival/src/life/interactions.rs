@@ -79,6 +79,15 @@ impl Life {
                         .click_for(actor.item_set, slot, right, false, None);
                 }
             }
+            Station::Workshop(_, kind) => {
+                if matches!(slot, Slot::Belt(_) | Slot::Bag(_))
+                    || matches!(slot,Slot::Grid(i) if i<kind.inputs() && actor.pack.cursor.is_none_or(|s|kind.accepts(i,s)))
+                {
+                    actor
+                        .pack
+                        .click_for(actor.item_set, slot, right, true, None);
+                }
+            }
             Station::Stonecutter(_) => actor.cutter_click(slot, right),
             Station::Table(_) => {
                 actor
@@ -218,6 +227,13 @@ impl Life {
                         return false;
                     }
                     self.open_post(actor, target, id);
+                    return true;
+                }
+                id @ 4296..=4300 => {
+                    if player.is_some_and(|p| p.sneaking) && held.is_some() {
+                        return false;
+                    }
+                    self.open_workshop(actor, target, crate::workshop::Kind::from_id(id).unwrap());
                     return true;
                 }
                 149 => {

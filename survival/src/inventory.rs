@@ -250,7 +250,9 @@ impl ItemSet {
     }
     pub fn allows(self, stack: Stack) -> bool {
         match self {
-            _ if stack.current_material() => self == Self::Current && stack.valid(),
+            _ if stack.current_material() || stack.work_tag() != 0 => {
+                self == Self::Current && stack.valid()
+            }
             Self::Current => true,
             _ if stack.requires_block_palette() => false,
             Self::Chest => true,
@@ -353,7 +355,7 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and item-set guards.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 644..=661 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 644..=671 | FIRST_EXTENDED_BLOCK..)
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -408,8 +410,9 @@ impl Stack {
 
     // Cart cargo started carrying an identity list with joinery.
     // Keep earlier cart formats intact while sharing the newer guards.
-    pub(crate) const fn guarded_cart_item(self) -> bool {
-        self.is_joinery()
+    pub(crate) fn guarded_cart_item(self) -> bool {
+        self.work_tag() != 0
+            || self.is_joinery()
             || self.is_switch_addition()
             || self.is_garden()
             || self.is_hopper_item()
@@ -457,7 +460,7 @@ impl Stack {
         if self.id == 358 || self.data_item() {
             return Default::default();
         }
-        crate::enchant::Enchantments(self.meta >> 13)
+        crate::enchant::Enchantments((self.meta ^ self.work_tag()) >> 13)
     }
     pub fn damage(self) -> u16 {
         if self.data_item() {
@@ -469,7 +472,7 @@ impl Stack {
         if self.data_item() {
             return;
         }
-        self.meta = u64::from(self.damage()) | (spells.0 << 13);
+        self.meta = self.work_tag() | u64::from(self.damage()) | (spells.0 << 13);
     }
 
     pub(crate) fn matches(self, other: Self) -> bool {
@@ -519,7 +522,7 @@ impl Stack {
                 | 242..=246
                 | 249
                 | 621..=642
-                | 644..=661
+                | 644..=662
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,

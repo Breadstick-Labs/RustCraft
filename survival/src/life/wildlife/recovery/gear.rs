@@ -17,6 +17,7 @@ pub(super) fn slot(id: u16) -> Option<usize> {
 fn weapon(id: u16) -> u8 {
     match id {
         276 => 7,
+        663 => 8,
         267 | 279 => 6,
         272 | 258 | 278 => 5,
         268 | 283 | 275 | 257 | 277 => 4,

@@ -3,6 +3,7 @@ mod costs;
 mod launch;
 #[cfg(test)]
 mod validation;
+mod workshop;
 
 pub use costs::offers;
 use serde::{Deserialize, Serialize};

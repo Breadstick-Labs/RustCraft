@@ -107,6 +107,14 @@ fn command(
                 target: Target::Cursor,
             }))
         }
+        Choose if matches!(actor.station, Station::Workshop(..)) => {
+            ensure!(index == 1, "Choose result 1");
+            let offer = actor
+                .workshop()
+                .context("Insert matching ingredients first")?;
+            ensure!(offer.affordable, "Not enough levels or too expensive");
+            Some(offer.command(rustcraft_survival::stonecutting::Target::Cursor))
+        }
         Choose if matches!(actor.station, Station::Stonecutter(_)) => {
             use rustcraft_survival::stonecutting::{Cut, Target, choices};
             let Station::Stonecutter(station) = actor.station else {

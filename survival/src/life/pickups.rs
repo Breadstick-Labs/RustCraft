@@ -246,7 +246,7 @@ impl Motions {
             } else {
                 v[1] = (v[1] - 0.02).max(-0.9);
             }
-        } else if matches!(item.body, Body::Drop(stack) if matches!(stack.id, 514 | 644 | 647 | 4100 | 4103))
+        } else if matches!(item.body, Body::Drop(stack) if matches!(stack.id, 514 | 644 | 647 | 663..=671 | 4100 | 4103))
             && matches!(w.medium(item.at), Block::Lava | Block::FlowingLava)
         {
             // Fire-resistant debris and its products float in lava. Both

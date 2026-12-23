@@ -246,6 +246,9 @@ pub(crate) fn digging_with(
         58 => (250, Tool::Axe, 0, 58),
         61 | 62 => (350, Tool::Pick, 1, 61),
         149 | 4294 | 4295 => (350, Tool::Pick, 1, block),
+        4296..=4298 => (500, Tool::Pick, 1, block),
+        4299 => (200, Tool::Pick, 1, block),
+        4300 => (250, Tool::Axe, 0, block),
         _ if material.is_garden() => {
             use rustcraft_voxel::{GardenDrop, GardenTool};
             let profile = material.garden()?;
@@ -579,4 +582,25 @@ fn boards_favor_axes_and_chain_needs_a_pick() {
             }
         }
     }
+}
+
+#[test]
+fn workshop_mining_strips_the_pose_but_keeps_the_wear_stage() {
+    use rustcraft_voxel::Block;
+    let mut count = 0;
+    for &b in Block::ALL {
+        let id = b.launch_id();
+        if !matches!(id, 4296..=4300) {
+            continue;
+        }
+        count += 1;
+        let expected = Some(Stack::one(id));
+        assert_eq!(crate::placement::pick(b), expected);
+        let hand = harvest_state(b, 0, false, true).unwrap();
+        let tool = harvest_state(b, if id == 4300 { 666 } else { 664 }, false, true).unwrap();
+        assert_eq!(hand.drop, expected.filter(|_| id == 4300));
+        assert_eq!(tool.drop, expected);
+        assert!(tool.ticks < hand.ticks);
+    }
+    assert_eq!(count, 25);
 }
