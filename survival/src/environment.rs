@@ -872,14 +872,25 @@ impl Environment {
             }
         }
         if overworld && t.is_multiple_of(40) {
-            for player in players {
-                let random = mix(t ^ w.seed() ^ (player[0] as i32 as u64));
+            let seed = w.seed();
+            let samples = players.iter().map(|player| {
+                let random = mix(t ^ seed ^ (player[0] as i32 as u64));
                 let [x, _, z] = player.map(|v| v.floor() as i32);
                 let x = x + (random % 25) as i32 - 12;
                 let z = z + ((random >> 16) % 25) as i32 - 12;
-                let surface = w.surface(x, z);
-                if let Some(y) = weather_surface(w, x, z) {
-                    self.surface_weather(w, t, hour, [x, y, z], surface.biome);
+                (x, z)
+            });
+            // Keep the draw order, including repeated samples of one cell.
+            // The first draw can change what the next one sees.
+            let mut terrain = w.prepare_columns(
+                samples
+                    .clone()
+                    .map(|(x, z)| rustcraft_voxel::ChunkPos::at(x, z)),
+            );
+            for (x, z) in samples {
+                let surface = terrain.surface(x, z);
+                if let Some(y) = weather_surface(&mut terrain, x, z) {
+                    self.surface_weather(&mut terrain, t, hour, [x, y, z], surface.biome);
                 }
             }
         }

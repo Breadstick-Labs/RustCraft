@@ -16,7 +16,7 @@ const POSITION: u32 = (1 << 17) - 1;
 const LAYER: usize = WIDTH * WIDTH;
 const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usize);
 
-fn source(b: Block) -> Option<u32> {
+pub(super) fn source(b: Block) -> Option<u32> {
     match b {
         b if b.campfire_lit() => Some(HEARTH),
         Block::SporeBlossom => Some(BLOSSOM),
@@ -228,5 +228,28 @@ mod tests {
             assert_eq!(w.blossoms_near(feet).next(), None);
             assert_eq!(w.loaded_count(), 0);
         }
+    }
+}
+
+#[test]
+fn vertical_fills_match_individual_writes_for_every_saved_state() {
+    use super::Column;
+    let mut filled = Column::empty_for(crate::Generator::Tall);
+    let mut serial = filled.clone();
+    let bottom = filled.min_y();
+    let top = filled.max_y();
+    for states in Block::ALL.chunks((top - bottom) as usize) {
+        let state = |y: i32| {
+            states
+                .get((y - bottom) as usize)
+                .copied()
+                .unwrap_or(Block::Air)
+        };
+        filled.fill_vertical(3, 5, top as usize, state);
+        for y in bottom..top {
+            serial.set_signed(3, y, 5, state(y));
+        }
+        assert_eq!(filled.plants, serial.plants);
+        assert_eq!(filled.sources.0, serial.sources.0);
     }
 }

@@ -17,6 +17,27 @@ players can require more resident terrain and simulation work.
 
 See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
 
+### Measure a cold start
+
+Start with unloaded terrain and record ticks 1, 40 and 80 separately.
+Movement can generate terrain under each player on the first tick.
+Every 40 ticks the overworld samples nearby surfaces for weather, which
+can load more columns even on a clear day. Keep the seed, generator,
+player positions, time of day and CPU limits fixed between runs.
+
+Native movement and weather can prepare terrain in parallel when at least
+eight distinct columns are missing in one dimension. The caller shares
+the batch with temporary helpers. The total thread count for that batch
+is bounded by Rust's estimate of available parallelism and one thread per
+four missing columns. Single-player reads and WebAssembly stay on the
+calling thread. The simulation still installs each column on first use,
+replays current edits and applies weather in player order.
+
+When testing a container, record both CPU affinity and quota. Compare
+elapsed time with process CPU time. A shorter burst can use the same
+amount of CPU time across more cores. Check steady play separately from
+startup and compare results with the same number of transport workers.
+
 ### Exercise the desktop invitation listener
 
 Use this separate loopback check for **Pause → Invite to LAN**. It uses
