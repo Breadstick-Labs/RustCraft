@@ -6,6 +6,7 @@ mod hoppers;
 mod lush;
 mod reef;
 mod stills;
+mod weaving;
 use super::*;
 
 #[test]

@@ -45,7 +45,7 @@ fn grip(stack: Option<Stack>) -> Grip {
         Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 352 | 369 | 581 | 582) => {
             Grip::Tool
         }
-        Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
+        Some(s) => match crate::item_art::model_block(s) {
             Some(b) if matches!(b.launch_id(), 50 | 75 | 76 | 221 | 223 | 4176 | 4177) => {
                 Grip::Torch
             }
@@ -309,7 +309,7 @@ impl Hand {
         }
         if self
             .stack
-            .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
+            .and_then(crate::item_art::model_block)
             .is_some_and(|block| block.stair().is_some())
         {
             // Show the near tread above the bottom edge and turn its
@@ -349,7 +349,7 @@ impl Hand {
             matches!(
                 s.id,
                 50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285
-            ) || rustcraft_voxel::Block::from_item(s.id, s.meta)
+            ) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
         let edge = if fixture || tack || produce {

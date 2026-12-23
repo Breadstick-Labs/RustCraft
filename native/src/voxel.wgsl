@@ -11,8 +11,10 @@ struct View {
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
-    material_frames: vec4<f32>, // fractional prismarine and sea lantern frames
+    material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs
     bells: array<vec4<f32>, 16>, // cell and signed age
+    banners: array<vec4<u32>, 256>,
+    masks: array<vec4<u32>, 128>, // 32 loom choices, one word per texel
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -38,6 +40,7 @@ struct Surface {
     @location(3) @interpolate(flat) light: u32,
     @location(4) face_uv: vec2<f32>,
     @location(5) ambient: f32,
+    @location(6) @interpolate(flat) layers: vec2<u32>,
 };
 
 // Perspective sends distant points close to z = w. Compute their
@@ -436,6 +439,18 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     if banner_cloth(cloth) {
         let direction = (out.color.xy * 2. - 1.) * vec2(-1., 1.);
         let depth = select(0., 0.875, cloth >= 2553u) + select(0.875, 0., vertex >= 2u);
+        // Use the undeformed position. Both edges are inside the cell.
+        let rail = select(1.96875, 0.78125, out.color.z > 0.5);
+        let cell = vec3<i32>(vec3(floor(pos.x), round(pos.y + depth - rail), floor(pos.z)));
+        let key = (vec2<u32>(cell.xz) << vec2(6u)) | (vec2(u32(cell.y), u32(cell.y) >> 6u) & vec2(63u));
+        for (var i = 0u; i < u32(camera.material_frames.z); i++) {
+            let b = camera.banners[i];
+            let dye = (b.z >> 30u) | ((b.w >> 30u) << 2u);
+            if all(key == b.xy) && dye == (cloth - 2537u) % 16u {
+                out.layers = b.zw & vec2(0x3fffffffu);
+                break;
+            }
+        }
         // A full sway every 100 ticks in a 24,000-tick day.
         let phase = camera.realm.y * 1507.9645 + dot(pos.xz, vec2(0.47, 0.31));
         let swing = 0.055 + 0.039 * sin(phase - depth * 0.65);
@@ -487,7 +502,13 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
 // window as the placed mesh. See Vertex::project_face in terrain.rs.
 fn moving_surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
     var out = surface(vertex, pos, color, tile);
-    if (tile & MINIATURE) != 0u && color.z < 0. {
+    if banner_cloth(out.tile & TILE_MASK) && color.z >= 1048576. {
+        let parts = vec3<u32>(color);
+        out.face_uv = vec2<f32>(parts.xy >> vec2(20u));
+        out.layers = vec2((parts.x & 0xfffffu) | ((parts.y & 1023u) << 20u),
+            ((parts.y & 0xfffffu) >> 10u) | ((parts.z & 0xfffffu) << 10u));
+        out.color = vec3(1.);
+    } else if (tile & MINIATURE) != 0u && color.z < 0. {
         out.face_uv = color.xy;
         out.color = unpack4x8unorm(u32(-color.z - 1.)).rgb;
     }
@@ -826,6 +847,18 @@ fn block_color(
         origin = finish_origin(base_slot + u32(frame));
         next_origin = finish_origin(base_slot + (u32(frame) + 1u) % count);
         fade = fract(frame);
+    } else if banner_cloth(tile) && s.layers.x != 0u {
+        let strip = (tile - 2537u) / 16u;
+        let pixel = strip * 256u + u32(pos.y) * 16u + u32(pos.x);
+        let mask = camera.masks[pixel / 4u][pixel % 4u];
+        var dye = (tile - 2537u) % 16u;
+        for (var i = 0u; i < 6u; i++) {
+            let layer = s.layers[i / 3u] >> ((i % 3u) * 10u);
+            let pattern = (layer >> 4u) & 63u;
+            if pattern == 0u { break; }
+            if (mask & (1u << (pattern - 1u))) != 0u { dye = layer & 15u; }
+        }
+        origin = finish_origin(2537u - 1929u + strip * 16u + dye);
     } else if ocean(tile) {
         // Five ten-frame strips. Both halves share the same tide clock.
         let frame = select(0u, u32(round(tick)) / 4u % 10u, tile < 2683u);

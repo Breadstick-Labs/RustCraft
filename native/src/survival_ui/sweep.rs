@@ -17,6 +17,7 @@ pub(super) struct Grid {
 // egui can report a click after a cancelled sweep, and its drag payload
 // survives a lost pointer. Keep the press bound to the original inventory.
 pub(super) struct Press {
+    touch_origin: Option<Pos2>,
     button: PointerButton,
     station: Station,
     mode: Mode,
@@ -136,7 +137,7 @@ impl Grid {
                 *press = None;
                 return;
             }
-            for event in &input.events {
+            for (index, event) in input.events.iter().enumerate() {
                 match *event {
                     Event::PointerButton {
                         button,
@@ -144,6 +145,23 @@ impl Grid {
                         pressed: true,
                         ..
                     } => {
+                        // Like the palette, accept one browser echo of the
+                        // original pointerdown immediately before Touch::Start.
+                        // Never let an echo replace a stale inventory snapshot.
+                        if button == PointerButton::Primary
+                            && let Some(Event::Touch {
+                                phase: egui::TouchPhase::Start,
+                                pos: finger,
+                                ..
+                            }) = input.events.get(index + 1)
+                        {
+                            if *finger != pos
+                                || press.as_mut().and_then(|p| p.touch_origin.take()) != Some(pos)
+                            {
+                                *press = None;
+                            }
+                            continue;
+                        }
                         // A second button interrupts a drag. Releasing either
                         // button must never drop the original item.
                         if press.take().is_none()
@@ -151,6 +169,7 @@ impl Grid {
                                 self.slots.iter().find(|(_, rect, _)| rect.contains(pos))
                         {
                             *press = Some(Press {
+                                touch_origin: (button == PointerButton::Primary).then_some(pos),
                                 button,
                                 slot,
                                 original,
@@ -172,7 +191,12 @@ impl Grid {
                             .filter(|p| p.button == button)
                             .map(|p| (button, p.slot));
                     }
-                    Event::PointerGone | Event::WindowFocused(false) => *press = None,
+                    Event::PointerGone
+                    | Event::Touch {
+                        phase: egui::TouchPhase::Cancel,
+                        ..
+                    }
+                    | Event::WindowFocused(false) => *press = None,
                     _ => {}
                 }
             }

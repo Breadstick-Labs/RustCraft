@@ -893,13 +893,23 @@ impl Stage {
         let peer = stack
             .filter(|_| view == View::Explorer)
             .map(|s| explorer(s, controls));
+        let design = stack.filter(|s| {
+            showcase
+                && placed
+                && s.banner_layers().next().is_some()
+                && block.is_some_and(|b| b.launch_id() == s.id)
+        });
+        if let Some(s) = design {
+            life.furnishings.banners.insert([8, y, 8], s);
+        }
         // Exhibit::place clears the stage after meshing. The actor
-        // pass reads sign poses and configured cages from the live world.
+        // pass reads signs, patterned banners and configured cages from the live world.
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let actor_block = block.filter(|b| {
             placed
                 && (b.configured_spawner()
                     || b.is_sign()
+                    || design.is_some()
                     || b.campfire_lit()
                     || b.bell_state().is_some())
         });

@@ -2,6 +2,7 @@
 //! 16-pixel square so the hotbar, inventory and crafting screens share the art.
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use rustcraft_survival::Stack;
+pub(crate) mod banners;
 mod fixtures;
 #[cfg(test)]
 mod projection_tests;
@@ -764,11 +765,21 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     }
 }
 
+// A woven banner carries layers, not a voxel palette index. Keep the
+// original stack when drawing the cloth and resolve only the base model.
+pub(crate) fn model_block(stack: Stack) -> Option<rustcraft_voxel::Block> {
+    if matches!(stack.id, 4257..=4272) {
+        rustcraft_survival::placement::block(stack)
+    } else {
+        rustcraft_voxel::Block::from_item(stack.id, stack.meta)
+    }
+}
+
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     if s.id == 50 {
         return false;
     }
-    let Some(block) = rustcraft_voxel::Block::from_item(s.id, s.meta) else {
+    let Some(block) = model_block(s) else {
         return false;
     };
     let block = item_pose(block);
@@ -800,6 +811,10 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
             uv(face as usize, 0., 0., 16., 16.),
             Color32::WHITE,
         );
+        if block.is_banner() && s.meta != 0 {
+            // Keep the rack and handle of the ordinary portrait.
+            banners::cloth(c.p, Rect::from_min_max(c.at([4., 2.]), c.at([12., 13.])), s);
+        }
         return true;
     }
     let shape;

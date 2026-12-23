@@ -353,12 +353,11 @@ pub(crate) fn miniature_block(
 }
 
 pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_survival::Stack) {
-    use rustcraft_voxel::Block;
-    let block =
-        Block::from_item(s.id, s.meta).filter(|_| s.id > 0 && !crate::item_art::sprite_block(s.id));
+    let block = crate::item_art::model_block(s)
+        .filter(|_| s.id > 0 && !crate::item_art::sprite_block(s.id));
     if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
         if let Some(banner) = b.banner() {
-            crate::terrain::pennants::miniature(out, at, yaw, banner);
+            crate::terrain::pennants::miniature(out, at, yaw, banner, s);
             return;
         }
         if crate::machine_art::special(b) {

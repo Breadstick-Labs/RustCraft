@@ -1,5 +1,5 @@
 //! GPU resource creation. Bindings and vertex locations mirror voxel.wgsl.
-use super::{actors::MAX_OFFSETS, camera::CameraUniform, debris::Chip, motion::Instance};
+use super::{actors::MAX_OFFSETS, camera, debris::Chip, motion::Instance};
 use crate::{
     contact::Contacts,
     terrain::{ColumnQuad, Rectangle, Vertex},
@@ -36,10 +36,15 @@ impl Bindings {
         let device = &state.device;
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
-            size: std::mem::size_of::<CameraUniform>() as u64,
+            size: camera::VIEW_SIZE,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        state.queue.write_buffer(
+            &uniform,
+            camera::MASK_START,
+            bytemuck::cast_slice(&crate::textures::pennants::masks::MASKS),
+        );
         let offsets = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Player, item and block motion"),
             size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
@@ -195,6 +200,17 @@ fn voxel_shaders_validate_without_a_display() {
         valid::{Capabilities, ValidationFlags, Validator},
     };
     let shader = wgsl::parse_str(include_str!("../voxel.wgsl")).unwrap();
+    let view = shader
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("View"))
+        .unwrap()
+        .1;
+    let wgpu::naga::TypeInner::Struct { span, .. } = &view.inner else {
+        panic!()
+    };
+    assert_eq!(u64::from(*span), camera::VIEW_SIZE);
+    assert!(*span <= 16 * 1024);
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&shader)
         .unwrap();

@@ -53,7 +53,59 @@ fn material_frames(clock: u64) -> [f32; 4] {
     ]
 }
 
+// The rest of View is two independent ranges. Only write active
+// furnishings on a frame. The 32 masks are immutable after device setup.
+const LIMIT: usize = 256;
+const START: u64 = std::mem::size_of::<CameraUniform>() as u64;
+pub(super) const MASK_START: u64 = START + (LIMIT * 16) as u64;
+pub(super) const VIEW_SIZE: u64 = MASK_START + 512 * 4;
+
+pub(super) fn banners(
+    out: &mut Vec<[u32; 4]>,
+    view: &super::Furnishings,
+    world: &rustcraft_voxel::World,
+) {
+    out.clear();
+    for (&p, &stack) in &view.banners {
+        let Some(block) = world.loaded_block(p).or_else(|| world.edited_block(p)) else {
+            continue;
+        };
+        if !block.is_banner()
+            || block.launch_id() != stack.id
+            || stack.banner_layers().next().is_none()
+        {
+            continue;
+        }
+        // Two 26-bit horizontal coordinates and two halves of signed Y.
+        // Three layers per remaining word leave four bits for the base dye.
+        let [x, y, z] = p.map(|n| n as u32);
+        let base = u32::from(stack.id - 4257);
+        out.push([
+            (x << 6) | (y & 63),
+            (z << 6) | ((y >> 6) & 63),
+            (stack.meta as u32 & 0x3fff_ffff) | (base << 30),
+            (stack.meta >> 30) as u32 | ((base >> 2) << 30),
+        ]);
+        if out.len() == LIMIT {
+            break;
+        }
+    }
+}
+
 impl CameraUniform {
+    pub(super) fn upload(
+        mut self,
+        queue: &wgpu::Queue,
+        uniform: &wgpu::Buffer,
+        banners: &[[u32; 4]],
+    ) {
+        self.material_frames[2] = banners.len() as f32;
+        queue.write_buffer(uniform, 0, bytemuck::bytes_of(&self));
+        if !banners.is_empty() {
+            queue.write_buffer(uniform, START, bytemuck::cast_slice(banners));
+        }
+    }
+
     pub(super) fn tall_overworld(&mut self) {
         self.range_data[3] += 4.;
     }
@@ -230,6 +282,11 @@ mod tests {
         assert_eq!(offset_of!(CameraUniform, material_frames), 1280);
         assert_eq!(offset_of!(CameraUniform, bells), 1296);
         assert_eq!(size_of::<CameraUniform>(), 1552);
+        // The shader indexes dynamic banner records after bell swings, then
+        // reads its static 16-by-32 array of loom masks from the same binding.
+        assert_eq!(super::START, 1552);
+        assert_eq!(super::MASK_START, 5648);
+        assert_eq!(super::VIEW_SIZE, 7696);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
         assert_eq!(offset_of!(CameraUniform, inverse_view_proj), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);
@@ -366,4 +423,57 @@ mod tests {
         assert_eq!(camera.selection, [0.; 4]);
         assert_eq!(camera.light, [0.; 4]);
     }
+}
+
+#[test]
+fn banner_uniform_and_miniature_keep_six_layers_and_reject_stale_mounts() {
+    use rustcraft_survival::{Stack, stations::preview};
+    use rustcraft_voxel::World;
+    let mut world = World::new(109);
+    let mut visible = super::Furnishings::default();
+    let mut data = Vec::new();
+    let [x, y, z] = [-3, -42, -11];
+    for dye in 0..16 {
+        let mut stack = Stack::one(4257 + dye);
+        for (n, meta) in [(1, 3), (7, 4), (28, 1), (29, 0), (30, 2), (32, 0)] {
+            stack = preview(
+                [
+                    stack,
+                    Stack {
+                        meta,
+                        ..Stack::one(351)
+                    },
+                ],
+                n,
+            )
+            .unwrap();
+        }
+        visible.banners.insert([x, y, z], stack);
+        banners(&mut data, &visible, &world);
+        assert!(data.is_empty());
+        let block = crate::item_art::model_block(stack).unwrap();
+        world.set(x, y, z, block);
+        banners(&mut data, &visible, &world);
+        assert_eq!(data.len(), 1);
+        let [a, b, c, d] = data[0];
+        assert_eq!([a as i32 >> 6, b as i32 >> 6], [x, z]);
+        assert_eq!(a & 63 | (b & 63) << 6, y as u32 & 4095);
+        assert_eq!(c >> 30 | (d >> 30) << 2, u32::from(dye));
+        assert_eq!(
+            u64::from(c & 0x3fff_ffff) | u64::from(d & 0x3fff_ffff) << 30,
+            stack.meta
+        );
+        let mut mesh = vec![];
+        crate::avatars::miniature(&mut mesh, [0.; 3], 0., stack);
+        let mut vertices = 0;
+        for v in mesh.iter().filter(|v| v.color[2] >= 1048576.) {
+            let [a, b, c] = v.color.map(|f| f as u64 & 0xfffff);
+            assert_eq!(a | b << 20 | c << 40, stack.meta);
+            vertices += 1;
+        }
+        assert_eq!(vertices, 24);
+    }
+    visible.banners.clear();
+    banners(&mut data, &visible, &world);
+    assert!(data.is_empty());
 }

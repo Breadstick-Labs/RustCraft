@@ -190,6 +190,7 @@ pub(super) struct Panel {
     pub touch: bool,
     pub tack: Option<rustcraft_survival::life::horses::Tack>,
     pub cutter: stonecutter::Selection,
+    pub stations: stations::Selection,
     pub guide: Option<guide::Guide>,
     pub drag: Option<sweep::Drag>,
     pub press: Option<sweep::Press>,
@@ -270,6 +271,10 @@ pub(super) fn panel(
                                 )
                                 .wrap(),
                             );
+                        } else if matches!(actor.station, Station::Cartography(..))
+                            && ui.available_width() < 310.
+                        {
+                            ui.label(egui::RichText::new("Cartography").size(17.).strong());
                         } else if matches!(actor.station, Station::Brew(_))
                             && ui.available_width() < 250.
                         {
@@ -302,6 +307,8 @@ pub(super) fn panel(
                 let mut station_contents = |ui: &mut egui::Ui| {
                     if let Station::Horse(id) = actor.station {
                         station::horse(ui, id, panel.tack, &mut actions.cmd);
+                    } else if matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) {
+                        panel.stations.show(ui, actor, &mut actions);
                     } else if matches!(actor.station, Station::Stonecutter(_)) {
                         panel.cutter.show(ui, actor, &mut actions);
                     } else if matches!(actor.station, Station::Brew(_)) {
@@ -511,7 +518,7 @@ pub(super) fn panel(
         });
     actions.switch_section(ctx);
     let preview = actions.update(ctx, actor, &mut panel.drag);
-    if !panel.touch {
+    if !panel.touch || matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) {
         actions.check_press(ctx, actor, &mut panel.press);
         if panel.press.is_none() {
             panel.drag = None;
@@ -522,6 +529,7 @@ pub(super) fn panel(
         .cmd
         .map(|c| tap.map_or(Tap::Stack, |mode| *mode).command(c))
         .and_then(|command| panel.cutter.command(actor, command))
+        .and_then(|command| panel.stations.command(actor, command))
 }
 
 pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {

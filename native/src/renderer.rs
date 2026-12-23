@@ -452,7 +452,7 @@ impl Landscape {
         if let Some(height) = rim_height {
             camera.rim(height);
         }
-        queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
+        camera.upload(queue, &gpu.bindings.uniform, &gpu.actors.banners);
     }
 
     fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) -> usize {

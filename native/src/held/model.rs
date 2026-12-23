@@ -17,7 +17,7 @@ pub(crate) fn append(
         match grip(Some(stack)) {
             Grip::Block | Grip::Panel | Grip::Torch => {
                 avatars::miniature(out, [0.; 3], 0., stack);
-                let block = rustcraft_voxel::Block::from_item(stack.id, stack.meta);
+                let block = item_art::model_block(stack);
                 let plant = block.is_some_and(crate::terrain::plant);
                 let width = if plant { 0.41 } else { 0.28 };
                 size *= 16. / width;

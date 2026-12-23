@@ -455,6 +455,7 @@ pub(super) struct Actors {
     creature_models: HashMap<CreatureModel, Herd>,
 
     actor_vertices: Vec<Vertex>,
+    pub(super) banners: Vec<[u32; 4]>,
     boards: crate::field_art::BoardView,
     dynamic_mesh: Option<(wgpu::Buffer, u32)>,
 }
@@ -536,6 +537,7 @@ impl Actors {
 
             creature_models: HashMap::new(),
             actor_vertices: Vec::new(),
+            banners: Vec::new(),
             boards: Default::default(),
             dynamic_mesh: None,
         }
@@ -579,6 +581,7 @@ impl Actors {
     ) {
         self.contacts.clear();
         self.contours.begin();
+        super::camera::banners(&mut self.banners, frame.furnishings, frame.world);
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.offsets.clear();
@@ -1198,6 +1201,7 @@ impl Actors {
         self.offsets.clear();
         self.actor_vertices = Vec::new();
         self.boards = Default::default();
+        self.banners.clear();
         self.staging.clear();
     }
 }

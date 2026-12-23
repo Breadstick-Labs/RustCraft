@@ -1,5 +1,6 @@
 //! A 16 × 32 bolt per dye. Keep one coordinate system over the whole
-//! length so a future woven pattern can cross the middle without a seam.
+//! length so a woven pattern can cross the middle without a seam.
+pub(crate) mod masks;
 use super::{Look, Rgba, RgbaImage, builtin};
 use crate::terrain::FLEECE;
 

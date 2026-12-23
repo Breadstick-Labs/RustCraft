@@ -6,6 +6,7 @@ mod guide;
 mod inventory;
 #[cfg(test)]
 mod palette_tests;
+mod stations;
 mod stonecutter;
 mod sweep;
 mod tabs;
@@ -79,6 +80,17 @@ fn grid_button(
     selected: bool,
     grid: &mut sweep::Grid,
 ) {
+    grid_button_named(ui, value, index, selected, grid, None);
+}
+
+fn grid_button_named(
+    ui: &mut egui::Ui,
+    value: Option<Stack>,
+    index: Slot,
+    selected: bool,
+    grid: &mut sweep::Grid,
+    hint: Option<&str>,
+) {
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
     let painter = ui.painter();
@@ -95,7 +107,7 @@ fn grid_button(
     if pad_ui::navigation(ui.ctx()).active {
         grid.focus_cell(&button, index);
     }
-    interact(button, value, index, &mut grid.cmd);
+    interact_named(button, value, index, &mut grid.cmd, hint);
 }
 
 fn interact(
@@ -104,7 +116,17 @@ fn interact(
     index: Slot,
     cmd: &mut Option<Command>,
 ) {
-    let label = match (value, index) {
+    interact_named(response, value, index, cmd, None)
+}
+
+fn interact_named(
+    response: egui::Response,
+    value: Option<Stack>,
+    index: Slot,
+    cmd: &mut Option<Command>,
+    hint: Option<&str>,
+) {
+    let mut label = match (value, index) {
         (None, Slot::Armor(i)) => {
             ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize].to_owned()
         }
@@ -125,6 +147,22 @@ fn interact(
         }
         _ => name(value),
     };
+    if let Some(stack) = value {
+        use std::fmt::Write;
+        for (id, dye) in stack.banner_layers() {
+            let pigment = name(Some(Stack {
+                meta: u64::from(15 - dye),
+                ..Stack::one(351)
+            }));
+            let motif = rustcraft_survival::stations::PATTERNS[usize::from(id - 1)];
+            write!(label, "\n{motif} · {pigment}").unwrap();
+        }
+        if let Some(hint) = hint {
+            label = format!("{hint} · {label}");
+        }
+    } else if let Some(hint) = hint {
+        label = hint.to_owned();
+    }
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
@@ -156,7 +194,7 @@ fn interact(
                 source: DragSource::Slot(index),
             });
         }
-    } else if matches!(index, Slot::Brew(_)) {
+    } else if hint.is_some() || matches!(index, Slot::Brew(_)) {
         tooltip::show(&response, || label);
     }
     let nav = pad_ui::navigation(&response.ctx);
@@ -549,6 +587,7 @@ pub fn hud(
         palette.item_set = actor.item_set;
         palette.close_guide();
         palette.panel.cutter = Default::default();
+        palette.panel.stations = Default::default();
         palette.refresh();
     }
     let mut belt = sweep::Grid::default();
@@ -568,6 +607,11 @@ pub fn hud(
     }
     if matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
         palette.panel = Default::default();
+    }
+    if matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) {
+        palette.panel.guide = None;
+    } else {
+        palette.panel.stations = Default::default();
     }
     if !matches!(actor.station, Station::Stonecutter(_)) {
         palette.panel.cutter = Default::default();

@@ -86,7 +86,7 @@ impl Wardrobe {
         // material variants. Keep the skin, armor and held faces depth sorted.
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
         let block = held
-            .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
+            .and_then(crate::item_art::model_block)
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
         let sprites = crate::item_art::sprite_texture(ui.ctx()).id();
         let texture =
@@ -129,7 +129,18 @@ impl Wardrobe {
                     let side = block.face(face[0].tile);
                     let shade = [220, 255, 155, 220][side];
                     let uv = block.uv(side, 0., 0., 16., 16.);
-                    if face[0].color[2] < 0. {
+                    if let Some(stack) =
+                        held.filter(|s| s.meta != 0 && (4257..=4272).contains(&s.id))
+                    {
+                        crate::item_art::banners::append(
+                            ui.ctx(),
+                            &mut mesh,
+                            stack,
+                            side,
+                            [tl, tr, br, bl],
+                            shade,
+                        );
+                    } else if face[0].color[2] < 0. {
                         // Partial pieces already carry per-corner UVs in
                         // block space. Keep them even on rotated top faces.
                         let start = mesh.vertices.len() as u32;

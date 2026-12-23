@@ -14,18 +14,24 @@ pub(super) fn placed(out: &mut Vec<Vertex>, origin: [f32; 3], banner: Banner) {
     } else {
         center
     };
-    model(out, base, (-normal.x).atan2(normal.z), banner, false);
+    model(out, base, (-normal.x).atan2(normal.z), banner, None);
 }
 
-pub(crate) fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, banner: Banner) {
+pub(crate) fn miniature(
+    out: &mut Vec<Vertex>,
+    at: [f32; 3],
+    yaw: f32,
+    banner: Banner,
+    stack: rustcraft_survival::Stack,
+) {
     let start = out.len();
-    model(out, Vec3::ZERO, yaw, banner, true);
+    model(out, Vec3::ZERO, yaw, banner, Some(stack.meta));
     for v in &mut out[start..] {
         v.pos = (Vec3::from(at) + (Vec3::from(v.pos) - Vec3::Y) * 0.17).to_array();
     }
 }
 
-fn model(out: &mut Vec<Vertex>, base: Vec3, yaw: f32, banner: Banner, portable: bool) {
+fn model(out: &mut Vec<Vertex>, base: Vec3, yaw: f32, banner: Banner, portable: Option<u64>) {
     let mut timber = |offset: Vec3, half: Vec3, color| {
         cuboid(
             out,
@@ -64,13 +70,23 @@ fn model(out: &mut Vec<Vertex>, base: Vec3, yaw: f32, banner: Banner, portable: 
                     tile,
                     // Column vertices share RGB. Pass the direction to
                     // the vertex shader even for the reverse face.
-                    color: [0.5 + s * 0.5, 0.5 + c * 0.5, 0.],
+                    color: [0.5 + s * 0.5, 0.5 + c * 0.5, f32::from(banner.wall)],
                 };
-                if portable {
+                if let Some(bits) = portable {
                     vertex.tile |= MINIATURE | BRIGHT;
-                    vertex.color =
-                        super::FLEECE[usize::from(banner.color)].map(|v| f32::from(v) / 255.);
-                    vertex.set_uv([u, v]);
+                    if bits == 0 {
+                        vertex.color =
+                            super::FLEECE[usize::from(banner.color)].map(|v| f32::from(v) / 255.);
+                        vertex.set_uv([u, v]);
+                    } else {
+                        // Each channel carries two ten-bit layers. Tag the
+                        // last channel and keep UVs in bit 20 of R and G.
+                        vertex.color = [
+                            (bits & 0xfffff) as f32 + u * 1048576.,
+                            ((bits >> 20) & 0xfffff) as f32 + v * 1048576.,
+                            (bits >> 40) as f32 + 1048576.,
+                        ];
+                    }
                 }
                 out.push(vertex);
             }
