@@ -349,9 +349,9 @@ impl Life {
             && a.item_set.allows(s)
             && self.fill_earthen(w, p, s, slot)
         {
-            // Private contents and authored pages have one owner even in Creative.
+            // Pots must transfer finite grants just like dispensers and carts.
             if a.mode != crate::progress::Mode::Creative
-                || s.has_payload()
+                || !s.creative_copyable()
                 || s.id == 386 && s.meta != 0
             {
                 consume(&mut a.pack.items.belt[aim.slot]);

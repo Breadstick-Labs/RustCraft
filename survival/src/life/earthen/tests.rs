@@ -66,6 +66,43 @@ fn earthen_authored_book_has_one_owner_after_insertion_and_reload() {
 }
 
 #[test]
+fn earthen_creative_pot_transfers_grants_once_and_copies_ordinary_items() {
+    let (mut life, mut world) = (Life::default(), World::new(31));
+    let mut actor = Explorer {
+        mode: Mode::Creative,
+        ..Default::default()
+    };
+    assert!(life.change(&mut world, P, Block::DecoratedPot));
+    for id in (4389..=4391).chain(4394..=4400) {
+        let grant = Stack {
+            meta: if id == 4390 { 9 } else { 0 },
+            ..Stack::one(id)
+        };
+        let stone = Stack::one(1);
+        actor.pack.items.belt[0] = Some(stone);
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], Some(stone));
+        actor.pack.items.belt[0] = Some(grant);
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], Some(grant));
+        assert_eq!(
+            life.empty_earthen(&mut world, P, None, |_| true),
+            Some(stone)
+        );
+
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], None, "{grant:?}");
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert_eq!(
+            life.empty_earthen(&mut world, P, None, |_| true),
+            Some(grant)
+        );
+        assert_eq!(life.empty_earthen(&mut world, P, None, |_| true), None);
+    }
+}
+
+#[test]
 fn earthen_creative_pot_moves_a_packed_box_instead_of_copying_it() {
     let (mut life, mut world) = (Life::default(), World::new(31));
     let mut actor = Explorer {
