@@ -76,7 +76,15 @@ fn mines_cannot_erase_dungeon_cages_on_new_saves() {
     ] {
         let mut old = World::with_generator(seed, Generator::Apiaries);
         assert_eq!(old.get(x, y, z), Block::Air);
+        let mut prior = World::with_generator(seed, Generator::Cages);
+        assert!(prior.get(x, y, z).configured_spawner());
         let mut world = World::new(seed);
+        let [_, y, _] = sites_in(Generator::CURRENT, seed, ChunkPos::at(x, z))
+            .into_iter()
+            .find(|s| s.kind == Kind::MonsterRoom && s.origin[0] == x && s.origin[2] == z)
+            .unwrap()
+            .origin;
+        let y = y + 1;
         assert!(world.get(x, y, z).configured_spawner());
         assert_eq!(
             world.chest_source([x + 3, y, z]),
@@ -96,15 +104,17 @@ fn versions_preserve_destinations_and_wilderness() {
     ] {
         assert_eq!(Some(g), Generator::from_version(g as u16));
     }
-    for g in [Generator::Apiaries, Generator::WILDERNESS] {
+    for g in [Generator::Apiaries, Generator::NaturalWilderness] {
         assert_eq!(g.end(), Generator::End);
         assert_eq!(g.nether(), Generator::NetherQuarry);
         assert!(sites_in(g, 42, ChunkPos::at(26, -2)).is_empty());
     }
     assert_eq!(Generator::Landmarks.end(), Generator::EndIslands);
-    assert_eq!(Generator::CURRENT.end(), Generator::NaturalEnd);
+    assert_eq!(Generator::Cages.end(), Generator::NaturalEnd);
+    assert_eq!(Generator::CURRENT.end(), Generator::TallEnd);
     assert_eq!(Generator::Landmarks.nether(), Generator::NetherLandmarks);
-    assert_eq!(Generator::CURRENT.nether(), Generator::CagesNether);
+    assert_eq!(Generator::Cages.nether(), Generator::CagesNether);
+    assert_eq!(Generator::CURRENT.nether(), Generator::TallNether);
     for x in [i32::MIN, i32::MAX] {
         assert!(sites_in(Generator::CURRENT, 42, ChunkPos::at(x, 0)).is_empty());
     }

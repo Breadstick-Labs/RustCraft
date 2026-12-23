@@ -41,9 +41,43 @@ fn ground(
         && matches!(s.biome, Biome::ExtremeHills | Biome::HighPeaks)
         && field(seed ^ 0x6a31, x, z, 12) > 790 - (roof - 80) * 40;
     let marsh = modern && matches!(s.biome, Biome::Swamp | Biome::MangroveSwamp);
+    // Correlated fields cross chunk boundaries. Shafts join low tunnels
+    // to the deep galleries without drilling through the spawn platform.
+    let floor = generator.min_y();
+    let deep = (floor < 0).then(|| {
+        (
+            field(seed ^ 0x393a, x, z, 52).abs(),
+            -28 + field(seed ^ 0xb210, x, z, 76) / 39,
+            field(seed ^ 0x2ca2, x, z, 24).abs(),
+        )
+    });
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
-        if y == 0 || (y < 4 && (patch >> (y * 2)) & 3 == 0) {
+        let row = y - floor;
+        if row == 0 || (row < 4 && (patch >> (row * 2)) & 3 == 0) {
             Bedrock
+        } else if let Some((gallery, level, shaft)) = deep
+            && y < 32
+            && ((gallery < 190 && (y - level).abs() <= 3 + (190 - gallery) / 49)
+                || (shaft < 70 && cave < 145 && (level - 3..=tunnel_y).contains(&y))
+                || (cave > 670 && (y + 53 + (level / 6)).abs() < 5))
+        {
+            if y <= -54 { Lava } else { Air }
+        } else if y < 0 {
+            let vein = hash(
+                seed ^ 112,
+                x.div_euclid(3),
+                i64::from(y.div_euclid(2)),
+                z.div_euclid(3),
+            );
+            match vein % 220 {
+                0..=1 => DiamondOre,
+                2..=5 => RedstoneOre,
+                6..=7 => LapisOre,
+                8..=9 => GoldOre,
+                10..=12 => IronOre,
+                13..=17 => Tuff,
+                _ => Deepslate,
+            }
         } else if y > roof {
             if cold && y == SEA_LEVEL { Ice } else { Water }
         } else if ((!protected || y < roof - 4)
@@ -52,7 +86,7 @@ fn ground(
                 || (ravine_region && ravine < 65 && y > 24 + ravine / 4 && !shore)))
             && y > 4
         {
-            if y < 10 { Lava } else { Air }
+            if y < 10 && floor == 0 { Lava } else { Air }
         } else if bluffs && (roof - 14..roof).contains(&y) {
             if (y + 2).rem_euclid(7) == 0 {
                 Clay
@@ -105,7 +139,7 @@ fn ground(
         column.set(lx, (SEA_LEVEL + 1) as usize, lz, LilyPad);
     }
     let top = roof as usize;
-    if top + 1 >= HEIGHT || column.get(lx, top + 1, lz) != Air {
+    if top + 1 >= column.max_y() as usize || column.get(lx, top + 1, lz) != Air {
         return s;
     }
     let vegetation = match column.get(lx, top, lz) {
@@ -319,7 +353,7 @@ pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
 }
 pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     let (x0, z0) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
-    let mut column = Column::empty();
+    let mut column = Column::empty_for(generator);
     // Retain the exact ground samples through ore placement so the
     // quarry pass need not resample woodland climate for each cell.
     let surfaces = std::array::from_fn(|lz| {

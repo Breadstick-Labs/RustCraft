@@ -74,11 +74,11 @@ fn intact_masts_cross_chunk_edges_without_losing_palette_or_chest_ownership() {
                     assert_eq!(col.get(x, y, z), block);
                     if block.is_chest() {
                         assert_eq!(
-                            col.chest_source(x, y, z),
+                            col.chest_source(x, y as i32, z),
                             Some(ChestSource::Landmark(Shipwreck))
                         );
                         col.set(x, y, z, Air);
-                        assert_eq!(col.chest_source(x, y, z), None);
+                        assert_eq!(col.chest_source(x, y as i32, z), None);
                         chests += 1;
                     }
                 });

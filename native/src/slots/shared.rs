@@ -364,6 +364,7 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
         }
     }
     world.set(2, y, 0, Block::Glass);
+    let index = ((y - world.min_y()) * 256 + 2) as u32;
     let mut player = Player::at_spawn(&mut world);
     slot.info.player = player;
     let mut life = slot.info.life.clone();
@@ -392,10 +393,7 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
         for view in [first?, second?] {
             assert_eq!(view.peers.len(), 2);
             assert!(view.patches.iter().any(|p| {
-                p.x == 0
-                    && p.z == 0
-                    && p.cells
-                        .contains(&((y * 256 + 2) as u16, Block::Glass.state_id()))
+                p.x == 0 && p.z == 0 && p.cells.contains(&(index, Block::Glass.state_id()))
             }));
         }
         anyhow::Ok((a, b))
@@ -437,10 +435,7 @@ async fn mining_while_two_guests_observe_a_background_save_preserves_both_genera
     for frame in [a?, b?] {
         assert!(frame.tick > at);
         assert!(frame.patches.iter().any(|p| {
-            p.x == 0
-                && p.z == 0
-                && p.cells
-                    .contains(&((y * 256 + 2) as u16, Block::Air.state_id()))
+            p.x == 0 && p.z == 0 && p.cells.contains(&(index, Block::Air.state_id()))
         }));
     }
     writer.join().unwrap()?;

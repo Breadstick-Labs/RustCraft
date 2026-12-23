@@ -224,14 +224,21 @@ impl<S> Simulation<S> {
         use rustcraft_voxel::Generator;
         let home = self.layers[&Dimension::Overworld].world.generator();
         let supported = match home {
-            Generator::Cages => protocol == crate::CAGE_PROTOCOL,
+            Generator::Tall | Generator::TallWilderness => protocol == crate::HEIGHT_PROTOCOL,
+            Generator::Cages => matches!(protocol, crate::CAGE_PROTOCOL | crate::HEIGHT_PROTOCOL),
             Generator::Natural | Generator::NaturalWilderness => {
-                matches!(protocol, crate::NATURAL_PROTOCOL | crate::CAGE_PROTOCOL)
+                matches!(
+                    protocol,
+                    crate::NATURAL_PROTOCOL | crate::CAGE_PROTOCOL | crate::HEIGHT_PROTOCOL
+                )
             }
             Generator::Landmarks => {
                 matches!(
                     protocol,
-                    crate::LANDMARK_PROTOCOL | crate::NATURAL_PROTOCOL | crate::CAGE_PROTOCOL
+                    crate::LANDMARK_PROTOCOL
+                        | crate::NATURAL_PROTOCOL
+                        | crate::CAGE_PROTOCOL
+                        | crate::HEIGHT_PROTOCOL
                 )
             }
             _ => true,

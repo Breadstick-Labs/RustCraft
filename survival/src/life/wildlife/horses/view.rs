@@ -40,10 +40,7 @@ impl HorseView {
             || self.animals.len() > Life::VIEW_LIMIT
             || entities.len() > Life::VIEW_LIMIT
             || self.cages.windows(2).any(|p| p[0] >= p[1])
-            || self
-                .cages
-                .iter()
-                .any(|p| !(0..rustcraft_voxel::HEIGHT as i32).contains(&p[1]))
+            || self.cages.iter().any(|p| !crate::life::saved_cell(p[1]))
             || self.animals.windows(2).any(|p| p[0].id >= p[1].id)
         {
             return false;

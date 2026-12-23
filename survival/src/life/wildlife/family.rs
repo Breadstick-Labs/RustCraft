@@ -63,7 +63,9 @@ impl Life {
             .map(|step| {
                 std::array::from_fn(|i| start[i] + (start[i] - end[i]) * 0.25 * step as f32)
             })
-            .find(|&p: &Point| p[1] >= 0. && clear_line(w, start, p) && terrain::fits(w, chick, p))
+            .find(|&p: &Point| {
+                p[1] >= w.min_y() as f32 && clear_line(w, start, p) && terrain::fits(w, chick, p)
+            })
         else {
             return;
         };

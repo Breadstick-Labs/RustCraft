@@ -86,8 +86,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
     assert_eq!(Generator::ReefsWilderness as u16, 25);
     assert_eq!(Generator::Apiaries as u16, 26);
     assert_eq!(Generator::ApiariesWilderness as u16, 27);
-    assert_eq!(Generator::CURRENT, Generator::Cages);
-    assert_eq!(Generator::WILDERNESS, Generator::NaturalWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Tall);
+    assert_eq!(Generator::WILDERNESS, Generator::TallWilderness);
     for g in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -113,6 +113,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Landmarks
                     | Generator::Natural
                     | Generator::Cages
+                    | Generator::Tall
+                    | Generator::TallWilderness
                     | Generator::NaturalWilderness
             )
         );
@@ -127,6 +129,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Landmarks
                     | Generator::Natural
                     | Generator::Cages
+                    | Generator::Tall
+                    | Generator::TallWilderness
                     | Generator::NaturalWilderness
             )
         );
@@ -143,6 +147,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Landmarks
                     | Generator::Natural
                     | Generator::Cages
+                    | Generator::Tall
+                    | Generator::TallWilderness
                     | Generator::NaturalWilderness
             )
         );
@@ -161,6 +167,8 @@ fn new_worlds_have_reproducible_woodland_versions() {
                     | Generator::Landmarks
                     | Generator::Natural
                     | Generator::Cages
+                    | Generator::Tall
+                    | Generator::TallWilderness
                     | Generator::NaturalWilderness
             )
         );

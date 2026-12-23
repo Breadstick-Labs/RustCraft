@@ -14,8 +14,8 @@ const CASES: [([i32; 2], [i32; 3], Biome); 6] = [
 
 #[test]
 fn apiary_versioned_signed_tree_samples_keep_original_cells_and_the_south_exit() {
-    assert_eq!(Generator::CURRENT, Generator::Cages);
-    assert_eq!(Generator::WILDERNESS, Generator::NaturalWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Tall);
+    assert_eq!(Generator::WILDERNESS, Generator::TallWilderness);
     for (v, before, after) in [
         (26, Generator::Reefs, Generator::Apiaries),
         (

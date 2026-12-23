@@ -68,7 +68,7 @@ impl Life {
     /// Return the container left after a successful pour or source pickup.
     /// Hands and powered dispensers must agree on what can be collected.
     pub(super) fn use_bucket(&mut self, w: &mut World, p: Cell, id: u16) -> Option<u16> {
-        if !(0..HEIGHT as i32).contains(&p[1]) {
+        if !w.contains_y(p[1]) {
             return None;
         }
         let old = at(w, p);
@@ -253,7 +253,7 @@ impl Life {
         }
         let above = [h[0], h[1] + 1, h[2]];
         let exposed =
-            |w: &mut World| p[1] >= h[1] && above[1] < HEIGHT as i32 && at(w, above) == Block::Air;
+            |w: &mut World| p[1] >= h[1] && above[1] < w.max_y() && at(w, above) == Block::Air;
         let transform = match (kind, soil) {
             (crate::EquipmentKind::Hoe, Block::Grass | Block::Dirt) if exposed(w) => {
                 Some(Block::Farmland)

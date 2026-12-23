@@ -62,7 +62,7 @@ fn land_plans_keep_their_caches_and_view_targets_across_column_edges() {
                                 }
                                 caches += 1;
                                 assert_eq!(
-                                    col.chest_source(x, y, z),
+                                    col.chest_source(x, y as i32, z),
                                     Some(ChestSource::Landmark(kind))
                                 );
                                 assert_ne!(col.get(x, y - 1, z), Air, "floating chest in {site:?}");

@@ -36,7 +36,7 @@ fn surface(w: &mut World, start: Cell) -> Option<Cell> {
         if height != 0 {
             p = add(p, step);
         }
-        if p[1] < 0 || p[1] + 1 >= HEIGHT as i32 {
+        if p[1] < w.min_y() || p[1] + 1 >= w.max_y() {
             break;
         }
         let here = get(w, p);
@@ -75,7 +75,7 @@ impl Environment {
         moss: Block,
         occupants: FarmOccupants<'_>,
     ) -> bool {
-        if p[1] + 1 >= HEIGHT as i32 || get(w, add(p, UP)) != Air {
+        if p[1] + 1 >= w.max_y() || get(w, add(p, UP)) != Air {
             return false;
         }
         let r = roll(w.seed(), t, p);
@@ -153,7 +153,7 @@ impl Environment {
     ) -> bool {
         let seed = w.seed();
         let plant = get(w, p);
-        if !(1..HEIGHT as i32 - 5).contains(&p[1]) || !plant_supported(w, p, plant) {
+        if !(w.min_y() + 1..w.max_y() - 5).contains(&p[1]) || !plant_supported(w, p, plant) {
             return false;
         }
         let bits = roll(seed, t, p);

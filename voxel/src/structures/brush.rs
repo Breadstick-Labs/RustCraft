@@ -1,5 +1,5 @@
 //! Translate local plans once per operation, then clip boxes before rasterizing.
-use super::{Block, ChestSource, ChunkPos, Column, HEIGHT, Kind, Site, WIDTH};
+use super::{Block, ChestSource, ChunkPos, Column, Kind, Site, WIDTH};
 
 pub(super) struct Brush<'a> {
     site: Site,
@@ -51,9 +51,10 @@ impl Brush<'_> {
         self.interior = self.rotate([x, y, z]);
     }
 
-    fn cell(&self, x: i32, y: i32, z: i32) -> Option<[usize; 3]> {
-        let [x, y, z] = self.local([x, y, z]).map(|a| a as usize);
-        (x < WIDTH && z < WIDTH && y < HEIGHT).then_some([x, y, z])
+    fn cell(&self, x: i32, y: i32, z: i32) -> Option<(usize, i32, usize)> {
+        let [x, y, z] = self.local([x, y, z]);
+        let (x, z) = (x as usize, z as usize);
+        (x < WIDTH && z < WIDTH && self.col.contains_y(y)).then_some((x, y, z))
     }
     /// Place the lower center of a piece at a local offset. Orient its
     /// states once for the composed turn, independently of chunk clipping.
@@ -104,7 +105,7 @@ impl Brush<'_> {
                     // Keep the seabed flooded and preserve intersecting city walls.
                     return;
                 }
-                if let Some([x, y, z]) = self.cell(x, y, z) {
+                if let Some((x, y, z)) = self.cell(x, y, z) {
                     if block.is_chest() && block.launch_id() != Block::EnderChest.launch_id() {
                         self.col.place_chest_state(
                             x,
@@ -114,7 +115,7 @@ impl Brush<'_> {
                             ChestSource::Landmark(self.site.kind),
                         );
                     } else {
-                        self.col.set(x, y, z, block);
+                        self.col.set_signed(x, y, z, block);
                     }
                 }
             },
@@ -142,14 +143,14 @@ impl Brush<'_> {
     }
 
     pub(super) fn chest(&mut self, x: i32, y: i32, z: i32) {
-        if let Some([x, y, z]) = self.cell(x, y, z) {
+        if let Some((x, y, z)) = self.cell(x, y, z) {
             self.col
                 .place_chest(x, y, z, ChestSource::Landmark(self.site.kind));
         }
     }
     pub(super) fn set(&mut self, x: i32, y: i32, z: i32, b: Block) {
-        if let Some([x, y, z]) = self.cell(x, y, z) {
-            self.col.set(x, y, z, self.orient(b));
+        if let Some((x, y, z)) = self.cell(x, y, z) {
+            self.col.set_signed(x, y, z, self.orient(b));
         }
     }
 
@@ -169,8 +170,10 @@ impl Brush<'_> {
         let span = |i: usize, n: usize| a[i].min(b[i]).max(0)..=a[i].max(b[i]).min(n as i32 - 1);
         for z in span(2, WIDTH) {
             for x in span(0, WIDTH) {
-                for y in span(1, HEIGHT) {
-                    self.col.set(x as usize, y as usize, z as usize, block);
+                for y in
+                    a[1].min(b[1]).max(self.col.min_y())..=a[1].max(b[1]).min(self.col.max_y() - 1)
+                {
+                    self.col.set_signed(x as usize, y, z as usize, block);
                 }
             }
         }
@@ -200,12 +203,14 @@ pub(super) fn draw(seed: u64, site: Site, pos: ChunkPos, col: &mut Column) -> ([
         interior: [0; 3],
     };
     let built = match site.generator {
-        crate::Generator::Natural | crate::Generator::Cages => {
+        crate::Generator::Natural | crate::Generator::Cages | crate::Generator::Tall => {
             super::template_land::build(&mut b, site, seed)
         }
         crate::Generator::NaturalNether
         | crate::Generator::CagesNether
-        | crate::Generator::NaturalEnd => super::template_realms::build(&mut b, site.kind),
+        | crate::Generator::NaturalEnd
+        | crate::Generator::TallNether
+        | crate::Generator::TallEnd => super::template_realms::build(&mut b, site.kind),
         _ => false,
     };
     if built {

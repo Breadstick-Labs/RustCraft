@@ -25,7 +25,7 @@ fn up(p: Cell, dy: i32) -> Cell {
     add(p, [0, dy, 0])
 }
 fn open(w: &mut World, p: Cell) -> bool {
-    (0..HEIGHT as i32).contains(&p[1]) && get(w, p) == Air
+    w.contains_y(p[1]) && get(w, p) == Air
 }
 fn line(w: &mut World, p: Cell, dy: i32, n: i32) -> i32 {
     (1..=n).take_while(|k| open(w, up(p, k * dy))).count() as i32
@@ -102,7 +102,7 @@ impl Environment {
         if b.nether_vine() != 0 {
             let mut n = 1;
             let mut threshold = 826;
-            while n < HEIGHT as i32 && bits % 1000 < threshold {
+            while n < w.max_y() - w.min_y() && bits % 1000 < threshold {
                 n += 1;
                 bits = mix(bits.wrapping_add(1));
                 threshold = threshold * 826 / 1000;
@@ -187,7 +187,7 @@ impl Environment {
         }
         let bits = roll(w.seed(), t, p);
         let tree = HugeFungus::new(b, mix(bits ^ 0xf179), false).unwrap();
-        if p[1] + tree.height >= HEIGHT as i32 || bits % 5 >= 2 {
+        if p[1] + tree.height >= w.max_y() || bits % 5 >= 2 {
             return true;
         }
         let mut edits = Vec::new();

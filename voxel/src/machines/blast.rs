@@ -300,12 +300,12 @@ fn empty_half(w: &World, [x, y, z]: Cell, power: u8, up: bool) -> bool {
             };
             for dy in 0..=7 {
                 let row = if up { y + dy } else { y - dy };
-                if !(0..crate::HEIGHT as i32).contains(&row) {
+                if !w.contains_y(row) {
                     continue;
                 }
                 for lz in local(z, cz) {
                     for lx in local(x, cx) {
-                        if column.get(lx, row as usize, lz) != Block::Air {
+                        if column.get_signed(lx, row, lz) != Block::Air {
                             return false;
                         }
                     }

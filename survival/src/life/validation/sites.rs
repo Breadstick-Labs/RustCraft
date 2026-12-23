@@ -14,6 +14,13 @@ const SITES: [(u64, Cell, ChestSource); 3] = [
     ),
 ];
 
+// The tall generator puts this gallery below sea level and below Y=0.
+const TALL_SITES: [(u64, Cell, ChestSource); 3] = [
+    SITES[0],
+    (7, [4720, -25, 4736], ChestSource::Mine),
+    SITES[2],
+];
+
 fn restart(w: &mut World, life: &mut Life) {
     let mut data = vec![];
     w.snapshot().write_to(&mut data).unwrap();
@@ -110,7 +117,7 @@ fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
 
 #[test]
 fn both_lids_must_be_clear_before_access_to_preserved_site_loot() {
-    for (seed, p, source) in SITES {
+    for (seed, p, source) in TALL_SITES {
         for (side, dx, dz) in [
             ("west", -1, 0),
             ("east", 1, 0),
@@ -120,6 +127,7 @@ fn both_lids_must_be_clear_before_access_to_preserved_site_loot() {
             for first in ["site", "placed"] {
                 let (mut w, mut life, mut a) =
                     (World::new(seed), Life::default(), Explorer::default());
+                assert_eq!(w.chest_source(p), Some(source));
                 let loot = pristine(&mut w, p);
                 let [x, y, z] = p;
                 let q = [x + dx, y, z + dz];
@@ -203,10 +211,11 @@ fn stacks(life: &Life) -> Vec<Stack> {
 
 #[test]
 fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents() {
-    for (seed, p, source) in SITES {
+    for (seed, p, source) in TALL_SITES {
         for action in ["mine", "world"] {
             for state in ["sealed", "partial", "empty", "replacement"] {
                 let (mut w, mut life) = (World::new(seed), Life::default());
+                assert_eq!(w.chest_source(p), Some(source));
                 let mut expected = pristine(&mut w, p);
                 let [x, y, z] = p;
                 w.set(x, y - 1, z, Block::Stone);

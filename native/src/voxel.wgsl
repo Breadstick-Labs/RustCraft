@@ -6,7 +6,7 @@ struct View {
     selection: vec4<f32>,  // targeted block, presence
     light: vec4<f32>,      // source center, presence
     realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
-    range_data: vec4<f32>, // view distance, actor interpolation, camera medium, cloud and night vision flags
+    range_data: vec4<f32>, // view distance, actor interpolation, camera medium, cloud, night vision and tall overworld flags
     box_min: vec4<f32>,    // world bounds, or local XZ for a sign
     box_max: vec4<f32>,
     player_offset: vec4<f32>, // local translation, show standing viewer
@@ -375,23 +375,6 @@ fn column(
     @location(3) packed: vec2<u32>,
     @location(4) corners: u32,
 ) -> Surface {
-    let material = packed.x;
-    var height = packed.y;
-    var shade = (material >> 10u) & 3u;
-    if (material & 0x4000u) != 0u {
-        if vertex != 0u {
-            let offset = (corners >> (10u * (vertex - 1u))) & 1023u;
-            height = height + offset - 512u;
-        }
-    } else {
-        // Each pair of consecutive corners shares a height. Bit 16
-        // distinguishes AABB from ABBA, including either winding.
-        let turn = (corners >> 16u) & 1u;
-        if ((vertex + turn) & 2u) != 0u {
-            height = corners & 65535u;
-        }
-        shade = (corners >> (24u + 2u * vertex)) & 3u;
-    }
     var xz: vec2<f32>;
     switch vertex {
         case 0u: { xz = first.xy; }
@@ -399,7 +382,45 @@ fn column(
         case 2u: { xz = last.xy; }
         default: { xz = last.zw; }
     }
-    let pos = vec3(xz.x, f32(height) / 256. - 1., xz.y);
+    return terrain_corner(vertex, xz, rgba, packed, corners);
+}
+
+// Opposite X and Z coordinates repeat in AACC or ACCA order.
+// Selecting the original values keeps even distant model edges exact.
+@vertex
+fn rectangle(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) diagonal: vec4<f32>,
+    @location(2) rgba: vec4<u32>,
+    @location(3) packed: vec2<u32>,
+    @location(4) corners: u32,
+) -> Surface {
+    let turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
+    let use_c = ((vec2(vertex) + turn) & vec2(2u)) != vec2(0u);
+    return terrain_corner(vertex, select(diagonal.xy, diagonal.zw, use_c), rgba, packed, corners);
+}
+
+fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>, corners: u32) -> Surface {
+    let material = packed.x;
+    // A and C store their 17th fixed-point bits in corner bits 30 and 17.
+    var height = packed.y | ((corners >> 14u) & 65536u);
+    var shade = (material >> 10u) & 3u;
+    if (material & 0x4000u) != 0u {
+        if vertex != 0u {
+            let offset = (corners >> (10u * (vertex - 1u))) & 1023u;
+            height = (height + offset - 512u) & 131071u;
+        }
+    } else {
+        // Each pair of consecutive corners shares a height. Bit 16
+        // distinguishes AABB from ABBA, including either winding.
+        let turn = (corners >> 16u) & 1u;
+        if ((vertex + turn) & 2u) != 0u {
+            height = (corners & 65535u) | ((corners >> 1u) & 65536u);
+        }
+        shade = (corners >> (22u + 2u * vertex)) & 3u;
+    }
+    let y = select(f32(height), f32(height) - 131072., height >= 98304u);
+    let pos = vec3(xz.x, y / 256. - 1., xz.y);
     let tile = (material & 511u) | ((material & 512u) << 9u)
         | ((material & 0x3000u) << 18u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
@@ -904,10 +925,14 @@ fn outline_fragment() -> @location(0) vec4<f32> {
     return vec4(0.025, 0.02, 0.035, 0.56);
 }
 
+fn night_vision() -> bool {
+    return (u32(camera.range_data.w) & 2u) != 0u;
+}
+
 // Preserve highlights, material hues and the difference between
 // light levels. Night Vision illuminates the view without changing time.
 fn vision(level:f32)->f32 {
-    return select(level, 0.76 + 0.24 * level, camera.range_data.w >= 2.);
+    return select(level, 0.76 + 0.24 * level, night_vision());
 }
 
 fn fluid_haze() -> vec3<f32> {
@@ -931,7 +956,7 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
         let ambient = select(0.56, 0.34, nether);
         let mist = smoothstep(20., select(100., 62., nether), dist) * 0.95;
         let fog_lit = select(vec3(0.71, 0.56, 0.83), vec3(0.91, 0.21, 0.10), nether);
-        return vec4(mix(base * vision(mix(ambient, 1., glow)), select(fog, fog_lit, camera.range_data.w >= 2.), mist), 1.);
+        return vec4(mix(base * vision(mix(ambient, 1., glow)), select(fog, fog_lit, night_vision()), mist), 1.);
     }
 
     let glow = camera.light.w * clamp(1. - distance(s.pos, camera.light.xyz) / 12., 0., 1.);
@@ -940,9 +965,15 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     let warm = vec3(1., 0.855, 0.665);
     let brightness = 0.045 + 0.955 * max(vec3(daylight), warm * lamplight);
     let ambient = select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
-    let bright = select(ambient, 0.76 + ambient * 0.24, camera.range_data.w >= 2.);
+    let bright = select(ambient, 0.76 + ambient * 0.24, night_vision());
     let lit = base * select(bright, vec3(1.), s.light == 512u);
-    let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
+    // View distance controls streamed columns. A tall overworld still has
+    // terrain directly below a high player even at a short draw radius.
+    var fog_distance = dist;
+    if (u32(camera.range_data.w) & 4u) != 0u {
+        fog_distance = length(vec3(view.x, view.y * 0.125, view.z));
+    }
+    let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, fog_distance);
     return vec4(mix(lit, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
 }
 
@@ -980,7 +1011,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let day = select(0.22 + 0.78 * camera.eye.w * pow(sky, 1.45), 0.64, camera.realm.x > 0.5);
     let ambient = max(vec3(day), vec3(1., 0.87, 0.7) * pow(torch, 1.25));
     let shade = 0.74 + 0.26 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
-    let bright = select(ambient, 0.76 + ambient * 0.24, camera.range_data.w >= 2.);
+    let bright = select(ambient, 0.76 + ambient * 0.24, night_vision());
     return vec4(base * shade * bright, alpha);
 }
 

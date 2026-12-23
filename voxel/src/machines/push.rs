@@ -171,7 +171,7 @@ impl Stroke {
             .filter(|&d| IVec3::from(d) != -self.delta)
             .any(|d| {
                 let q = IVec3::from(offset(p, d, 1));
-                if !(0..HEIGHT as i32).contains(&q.y) {
+                if !w.contains_y(q.y) {
                     return false;
                 }
                 let b = self.projected(w, q);
@@ -295,8 +295,8 @@ impl Stroke {
         }
         let d = self.delta.as_vec3();
         let end = p + d;
-        if end.y < 0.
-            || end.y + height > HEIGHT as f32
+        if end.y < w.min_y() as f32
+            || end.y + height > w.max_y() as f32
             || end.x.abs() >= 16_000_000.
             || end.z.abs() >= 16_000_000.
         {
@@ -336,7 +336,7 @@ impl Machines {
             .filter(|&v| v != d.map(|n| -n))
             .map(|v| offset(p, v, 1))
             .find(|&q| {
-                (0..HEIGHT as i32).contains(&q[1]) && {
+                w.contains_y(q[1]) && {
                     let block = read(w, q);
                     !block.is_solid()
                         && !matches!(block, Block::Fire | Block::Lava | Block::FlowingLava)

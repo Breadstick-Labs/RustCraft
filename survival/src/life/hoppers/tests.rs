@@ -187,8 +187,15 @@ fn bad_counts_coordinates_duplicates_and_cooldown_reject_the_whole_load() {
     let good = serde_json::to_value(l).unwrap();
     let path = &good["hoppers"]["cells"][0];
     assert!(path[1]["slots"][0]["meta"].get("material").is_some());
+    for y in [-64, -1, 128, 319] {
+        let mut saved = good.clone();
+        saved["hoppers"]["cells"][0][0][1] = serde_json::json!(y);
+        let mut restored = serde_json::from_value::<Life>(saved).unwrap();
+        assert_eq!(slots(&mut restored, [P[0], y, P[2]])[0], stack(210, 1));
+    }
     for (selector, new) in [
-        ("/0/1", serde_json::json!(128)),
+        ("/0/1", serde_json::json!(-65)),
+        ("/0/1", serde_json::json!(320)),
         ("/1/cooldown", serde_json::json!(9)),
         ("/1/slots/0/count", serde_json::json!(0)),
         ("/1/slots/0/count", serde_json::json!(65)),

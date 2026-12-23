@@ -535,8 +535,8 @@ impl Player {
         self.feet = p.to_array();
         if world.generator().is_end() {
             self.feet[1] = self.feet[1].max(-70.);
-        } else if p.y < -20. {
-            *self = Self::new(world.seed());
+        } else if p.y < world.min_y() as f32 - 20. {
+            *self = Self::in_world(world);
         }
     }
     pub fn overlaps(&self, cell: IVec3) -> bool {
@@ -719,10 +719,7 @@ fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, from: Vec3, p: Vec3) 
 /// arrival also needs breathable space, even where there is no collision.
 pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
     let [x, y, z] = floor;
-    if !(0..crate::HEIGHT as i32).contains(&y)
-        || x.unsigned_abs() >= 16_000_000
-        || z.unsigned_abs() >= 16_000_000
-    {
+    if !world.contains_y(y) || x.unsigned_abs() >= 16_000_000 || z.unsigned_abs() >= 16_000_000 {
         return None;
     }
     let block = world.get(x, y, z);

@@ -270,7 +270,9 @@ impl Life {
                     p[1] + ((r >> 40) % 15) as i32 - 7,
                     p[2] + ((r >> 8) % 31) as i32 - 15,
                 ];
-                if (1..127).contains(&q[1]) && w.get(q[0], q[1], q[2]) == Block::Air {
+                if (w.min_y() + 1..w.max_y() - 1).contains(&q[1])
+                    && w.get(q[0], q[1], q[2]) == Block::Air
+                {
                     self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
                     self.change(w, p, Block::Air);
                     self.change(w, q, Block::DragonEgg);

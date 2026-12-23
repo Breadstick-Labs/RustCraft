@@ -1,6 +1,6 @@
 //! Jungle understory uses the existing climate samples. One vertical
 //! stem fits in a column, even on the last cell before a chunk boundary.
-use super::{Biome, Block, Column, Generator, HEIGHT, WIDTH, hash};
+use super::{Biome, Block, Column, Generator, WIDTH, hash};
 use crate::climate::Surface;
 
 pub(super) fn place(
@@ -24,11 +24,11 @@ pub(super) fn place(
                 continue;
             }
             let y = s.height as usize;
-            if y >= HEIGHT || !column.get(x, y, z).bamboo_soil() {
+            if y >= column.max_y() as usize || !column.get(x, y, z).bamboo_soil() {
                 continue;
             }
             let requested = 6 + ((h >> 16) % 12) as usize;
-            let height = (y + 1..HEIGHT)
+            let height = (y + 1..column.max_y() as usize)
                 .take(requested)
                 .take_while(|&b| column.get(x, b, z) == Block::Air)
                 .count();

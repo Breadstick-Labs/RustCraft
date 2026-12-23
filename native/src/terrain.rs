@@ -1,5 +1,5 @@
 //! Merge adjacent visible faces before uploading a column to the GPU.
-use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH, water};
+use rustcraft_voxel::{Block, ChunkPos, Column, WIDTH, water};
 
 // Cardinal sides first, then the corner neighbors used by the lighting solver.
 pub(crate) fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
@@ -39,7 +39,12 @@ pub struct ColumnVertex {
     material: u16,
 }
 mod quad;
-pub(crate) use quad::{ColumnQuad, column_quads};
+pub(crate) use quad::{ColumnLighting, ColumnMesh, ColumnQuad, Draws, Rectangle, column_quads};
+
+// Temporary vertex bit, moved to the quad's corner word before upload.
+// Keep the old low 16 bits at y = -1..255. The extra bit extends the
+// fixed-point range to [-129, 383), wrapping negatives above 0x17fff.
+const HIGH_Y: u16 = 1 << 14;
 
 /// The glass tint flag shares the water pass, packed just above
 /// the nine atlas bits. Clear glass still cuts out its opaque rim.
@@ -63,7 +68,8 @@ impl ColumnVertex {
 
     // See the column vertex entry point in voxel.wgsl and quad.rs.
     fn new([x, y, z]: [f32; 3], color: [f32; 3], tile: u32, light: u8, occlusion: u8) -> Self {
-        debug_assert!((-1.0..255.0).contains(&y));
+        debug_assert!((-129.0..383.0).contains(&y));
+        let height = ((y + 1.) * 256.).round() as i32;
         let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);
         let variant = (tile & VARIANT_TINT) >> 9;
         // Material bits 9, 10..11, 12..13 hold tint, occlusion, selector bank.
@@ -71,14 +77,20 @@ impl ColumnVertex {
         Self {
             xz: [x, z],
             color_light: [r, g, b, light],
-            height: ((y + 1.) * 256. + 0.5) as u16,
-            material: ((tile & 511) | variant | (u32::from(occlusion) << 10) | bank) as u16,
+            height: height as u16,
+            material: ((tile & 511) | variant | (u32::from(occlusion) << 10) | bank) as u16
+                | ((height >> 2) as u16 & HIGH_Y),
         }
+    }
+
+    fn fixed_y(self) -> i32 {
+        let raw = i32::from(self.height) | (i32::from(self.material & HIGH_Y) << 2);
+        if raw >= 0x18000 { raw - 0x20000 } else { raw }
     }
 
     #[cfg(test)]
     fn position(self) -> [f32; 3] {
-        [self.xz[0], f32::from(self.height) / 256. - 1., self.xz[1]]
+        [self.xz[0], self.fixed_y() as f32 / 256. - 1., self.xz[1]]
     }
 }
 
@@ -758,6 +770,7 @@ fn water_face(
 }
 
 /// Emit four perimeter vertices per face in outward-facing winding order.
+/// Light rows start at min_y and omit the implicit sky above the solved area.
 pub fn mesh_column(
     pos: ChunkPos,
     column: &Column,
@@ -766,9 +779,6 @@ pub fn mesh_column(
     let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
-        if !(0..HEIGHT as i32).contains(&y) {
-            return Block::Air;
-        }
         let source = if !(0..WIDTH as i32).contains(&x) && !(0..WIDTH as i32).contains(&z) {
             neighbors[4 + usize::from(x >= 0) + 2 * usize::from(z >= 0)]
         } else if x < 0 {
@@ -783,9 +793,9 @@ pub fn mesh_column(
             Some(column)
         };
         source.map_or(Block::Air, |c| {
-            c.get(
+            c.get_signed(
                 x.rem_euclid(WIDTH as i32) as usize,
-                y as usize,
+                y,
                 z.rem_euclid(WIDTH as i32) as usize,
             )
         })
@@ -810,7 +820,10 @@ pub fn mesh_column(
                     p[axis] = plane as i32;
                     p[u] = col as i32;
                     p[v] = row as i32;
-                    let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
+                    // Plane and mask indices are relative to the first section.
+                    // Neighbors, light, models and vertices use signed world Y.
+                    p[1] += column.min_y();
+                    let block = column.get_signed(p[0] as usize, p[1], p[2] as usize);
                     // The positive X pass always includes models, even for
                     // a waterlogged cell surrounded by other fluid or rock.
                     if block.is_waterlogged()
@@ -1030,6 +1043,7 @@ pub fn mesh_column(
                             }
                         }
                         p[0] += pos.x as f32 * WIDTH as f32;
+                        p[1] += column.min_y() as f32;
                         p[2] += pos.z as f32 * WIDTH as f32;
                         out.push(ColumnVertex::new(p, color, tile, light, shade(index)));
                     }
@@ -1040,7 +1054,7 @@ pub fn mesh_column(
     // Keep one GPU buffer per column. Water is a contiguous suffix drawn
     // after opaque terrain and actors so the riverbed and drops show through.
     mesh.append(&mut translucent);
-    (mesh, field.center())
+    (mesh, field.center_solved())
 }
 
 #[cfg(test)]

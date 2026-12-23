@@ -12,7 +12,7 @@ pub(super) fn water(block: Block) -> bool {
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
-    (y + 2..HEIGHT as i32).all(|level| !w.get(x, level, z).is_solid())
+    crate::environment::upper_blocks(w, [x, y.saturating_add(2), z]).all(|(_, b)| !b.is_solid())
 }
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
@@ -177,7 +177,7 @@ impl Mob {
         let r = self.radius();
         let low = [x - r, y, z - r];
         let high = [x + r, y + self.height(), z + r];
-        if high[1] > HEIGHT as f32 {
+        if high[1] > w.max_y() as f32 {
             return false;
         }
         let [x0, y0, z0] = cell([x.min(target[0]) - r, y, z.min(target[2]) - r]);
@@ -279,7 +279,7 @@ pub(super) fn spawn_floor(block: Block) -> bool {
 
 pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
     let [x, y, z] = p;
-    if y < 1 || y >= HEIGHT as i32 {
+    if y <= w.min_y() || y >= w.max_y() {
         return None;
     }
     let floor = w.get(x, y - 1, z);
@@ -369,7 +369,7 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
     let r = me.radius();
     let low = [p[0] - r, p[1], p[2] - r];
     let high = [p[0] + r, p[1] + me.height(), p[2] + r];
-    if high[1] > HEIGHT as f32 {
+    if high[1] > w.max_y() as f32 {
         return false;
     }
     let [x0, y0, z0] = cell(low);

@@ -1,17 +1,17 @@
 //! A full nest is a sparse visual source on both clients and servers.
 //! The same trajectory determines when the decorative drop actually lands.
 //! No particles enter the save, fluid queue, item list or network snapshot.
-use super::{Block, ChunkPos, HEIGHT, WIDTH};
+use super::{Block, ChunkPos, WIDTH};
 use crate::{World, shape};
 use std::{collections::BTreeSet, sync::Arc};
 
 #[derive(Default, Clone)]
 pub(super) struct Nests {
-    pub(super) wild: Vec<u16>,
-    full: BTreeSet<u16>,
+    pub(super) wild: Vec<u32>,
+    full: BTreeSet<u32>,
 }
 
-pub(super) fn update(nests: &mut Option<Arc<Nests>>, local: u16, from: Block, to: Block) {
+pub(super) fn update(nests: &mut Option<Arc<Nests>>, local: u32, from: Block, to: Block) {
     let ripe = to.honey() == Some(5);
     if ripe == (from.honey() == Some(5)) {
         return;
@@ -31,7 +31,7 @@ pub(super) fn update(nests: &mut Option<Arc<Nests>>, local: u16, from: Block, to
 
 const RANGE: i32 = 8;
 const LAYER: usize = WIDTH * WIDTH;
-const _: () = assert!(HEIGHT * LAYER <= u16::MAX as usize + 1);
+
 type Cell = [i32; 3];
 type Position = [f32; 3];
 
@@ -54,7 +54,8 @@ impl World {
     /// Four loaded-column probes cover the entire sound radius. The upper
     /// sources can drip into the listener's range even on a tall overhang.
     pub fn honey_drops(&self, feet: Position, tick: u64) -> impl Iterator<Item = HoneyDrop> + '_ {
-        let low = (feet[1] - RANGE as f32).clamp(0., HEIGHT as f32) as usize;
+        let low = (feet[1] - RANGE as f32 - self.min_y() as f32)
+            .clamp(0., self.generator.height() as f32) as usize;
         columns(feet)
             .filter_map(move |pos| {
                 let sites = self.loaded(pos)?.nests.as_deref()?;
@@ -63,11 +64,11 @@ impl World {
             .flat_map(move |(pos, sites)| {
                 sites
                     .full
-                    .range((low * LAYER) as u16..)
+                    .range((low * LAYER) as u32..)
                     .filter_map(move |&code| {
-                        let q = usize::from(code);
+                        let q = code as usize;
                         let x = pos.x * WIDTH as i32 + (q % WIDTH) as i32;
-                        let y = (q / LAYER) as i32;
+                        let y = self.min_y() + (q / LAYER) as i32;
                         let z = pos.z * WIDTH as i32 + (q / WIDTH % WIDTH) as i32;
                         let dx = x as f32 + 0.5 - feet[0];
                         let dz = z as f32 + 0.5 - feet[2];
@@ -99,13 +100,13 @@ impl World {
         let height = |time: f32| y as f32 - 0.06 - 0.025 * time * (time + 1.);
         let bottom = height(t);
         let last = height((t - 1.).max(0.));
-        if last < 0. {
+        if last < self.min_y() as f32 {
             return None;
         }
         let pos = |h: f32| [x as f32 + 0.5, h, z as f32 + 0.5];
         // The next lower cell can hold a tall fence. Include exact face
         // contacts too, before the trace advances through the next cell.
-        for level in ((bottom.floor() as i32 - 1).max(0)..y).rev() {
+        for level in ((bottom.floor() as i32 - 1).max(self.min_y())..y).rev() {
             let p = [x, level, z];
             let block = self.loaded_block(p)?;
             if block == Block::Air {
@@ -173,7 +174,7 @@ mod tests {
     fn apiary_sparse_honey_index_shares_one_cow_pointer_and_reads_no_cold_columns() {
         assert_eq!(
             size_of::<Option<Arc<Nests>>>(),
-            size_of::<Option<Arc<Vec<u16>>>>()
+            size_of::<Option<Arc<Vec<u32>>>>()
         );
         let mut c = Column::empty();
         assert!(c.nests.is_none());

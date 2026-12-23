@@ -272,10 +272,10 @@ impl Environment {
                 if !b.natural_leaves() && !matches!(b, Block::FlowingWater | Block::Wheat) {
                     continue;
                 }
-                let n = usize::from(index);
+                let n = index as usize;
                 let p = [
                     x + (n % WIDTH) as i32,
-                    (n / (WIDTH * WIDTH)) as i32,
+                    w.min_y() + (n / (WIDTH * WIDTH)) as i32,
                     z + (n / WIDTH % WIDTH) as i32,
                 ];
                 let new = if b == Block::FlowingWater {
@@ -356,15 +356,17 @@ impl Environment {
             let (x, z) = (pos.x * WIDTH as i32, pos.z * WIDTH as i32);
             for section in column.plant_sections() {
                 // Three independent 12-bit offsets into a 16x16x16 section.
-                let mut r = roll(w.seed(), t, [pos.x, section as i32, pos.z]);
+                // Seed by the world section, independent of the storage origin.
+                let base = column.min_y() + (section * WIDTH) as i32;
+                let mut r = roll(w.seed(), t, [pos.x, base.div_euclid(WIDTH as i32), pos.z]);
                 for draw in 0..3 {
                     let dx = (r & 15) as usize;
                     let dz = (r >> 4 & 15) as usize;
-                    let y = section * WIDTH + (r >> 8 & 15) as usize;
+                    let y = base + (r >> 8 & 15) as i32;
                     r >>= 12;
-                    let b = column.get(dx, y, dz);
+                    let b = column.get_signed(dx, y, dz);
                     if b.ticks_randomly() {
-                        let p = [x + dx as i32, y as i32, z + dz as i32];
+                        let p = [x + dx as i32, y, z + dz as i32];
                         if b.can_oxidize() {
                             copper.push((p, draw));
                         } else {
@@ -480,7 +482,7 @@ impl Environment {
             // neighboring backing, without overwriting another plant.
             let direction = ADJ[(mix(bits) % 6) as usize];
             let q = add(p, direction);
-            if (0..HEIGHT as i32).contains(&q[1])
+            if w.contains_y(q[1])
                 && get(w, q) == Block::Air
                 && plant_supported(w, q, b)
                 && if direction == DOWN {
@@ -492,7 +494,7 @@ impl Environment {
                 self.set(w, t, q, b);
             }
         } else if matches!(b, Block::SugarCane | Block::Cactus)
-            && above[1] < HEIGHT as i32
+            && above[1] < w.max_y()
             && get(w, above) == Block::Air
             && !(get(w, add(p, DOWN)) == b && get(w, add(p, [0, -2, 0])) == b)
         {
@@ -608,7 +610,7 @@ impl Environment {
                 (bits / 3 % 3) as i32 - 1,
             ];
             let q = add(from, offset);
-            if (1..HEIGHT as i32).contains(&q[1])
+            if (w.min_y() + 1..w.max_y()).contains(&q[1])
                 && get(w, q) == Block::Air
                 && plant_supported(w, q, b)
             {

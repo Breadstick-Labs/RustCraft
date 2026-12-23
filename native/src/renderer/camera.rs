@@ -41,7 +41,11 @@ fn stair_edges(mask: u8) -> [u32; 3] {
 }
 
 impl CameraUniform {
-    // The integer part holds the two world flags. The fractional part
+    pub(super) fn tall_overworld(&mut self) {
+        self.range_data[3] += 4.;
+    }
+
+    // The integer part holds the three world flags. The fractional part
     // gives marked bodies a rim at least one render pixel wide on small
     // displays, with a four-pixel limit on a high-resolution canvas.
     pub fn rim(&mut self, height: u32) {
@@ -247,10 +251,13 @@ mod tests {
         assert_eq!(lit.eye, camera.eye);
         scene.clouds = false;
         assert_eq!(CameraUniform::new(&scene, 0.5).range_data[3], 2.);
-        for flags in 0..4 {
+        for flags in 0..8 {
             for (h, pixels) in [(240, 1.1), (720, 1.44), (1080, 2.16), (2160, 4.)] {
                 let mut value = CameraUniform::new(&scene, 0.);
-                value.range_data[3] = flags as f32;
+                value.range_data[3] = (flags & 3) as f32;
+                if flags & 4 != 0 {
+                    value.tall_overworld();
+                }
                 value.rim(h);
                 let field = value.range_data[3];
                 assert_eq!(field as u32, flags);

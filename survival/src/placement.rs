@@ -61,7 +61,7 @@ pub(crate) fn slab_edit(
     } else {
         adjacent
     };
-    if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1]) {
+    if !w.contains_y(at[1]) {
         return None;
     }
     let old = read(w, at);
@@ -326,7 +326,7 @@ pub(crate) fn prepare(
     direction: [f32; 3],
     local: [f32; 3],
 ) -> Option<(Block, Cell)> {
-    if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1])
+    if !w.contains_y(at[1])
         || matches!(b.launch_id(), 59 | 104 | 105 | 115 | 180)
         || (b == Block::LilyPad
             && (at != [hit[0], hit[1] + 1, hit[2]] || w.get(at[0], at[1], at[2]) != Block::Air))
@@ -368,7 +368,7 @@ pub(crate) fn prepare(
         b
     };
     if b.launch_id() == 200
-        && (at[1] + 1 >= rustcraft_voxel::HEIGHT as i32
+        && (at[1] + 1 >= w.max_y()
             || !matches!(w.get(at[0], at[1] + 1, at[2]), Block::Air | Block::Water))
     {
         return None;

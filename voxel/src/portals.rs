@@ -1,4 +1,4 @@
-use crate::{Block, HEIGHT, World};
+use crate::{Block, World};
 pub type Cell = [i32; 3];
 
 fn shift([x, y, z]: Cell, along_z: bool, a: i32, b: i32) -> Cell {
@@ -16,7 +16,7 @@ fn set(world: &mut World, [x, y, z]: Cell, b: Block) {
 }
 
 fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
-    if origin[1] < 1 || origin[1] >= HEIGHT as i32 - 3 {
+    if origin[1] <= world.min_y() || origin[1] >= world.max_y() - 3 {
         return false;
     }
     for x in 0..2 {
@@ -146,7 +146,7 @@ pub fn gate_layout(start: Cell) -> impl Iterator<Item = (Cell, Block)> {
 /// Builds a gate with a solid landing on either side in a prepared space.
 pub fn build_gate(world: &mut World, at: Cell) -> Cell {
     let [x, y, z] = at;
-    let start = [x, y.clamp(2, HEIGHT as i32 - 5), z];
+    let start = [x, y.clamp(world.min_y() + 2, world.max_y() - 5), z];
     for (p, b) in gate_layout(start) {
         set(world, p, b);
     }

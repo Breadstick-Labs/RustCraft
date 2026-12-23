@@ -266,7 +266,7 @@ impl Machines {
             let mut n = 0;
             let displaced = loop {
                 let q = offset(head, d, n);
-                if !(0..HEIGHT as i32).contains(&q[1]) {
+                if !w.contains_y(q[1]) {
                     return false;
                 }
                 let block = read(w, q);

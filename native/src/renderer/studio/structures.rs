@@ -306,7 +306,7 @@ fn stage_cells(sample: &Sample, section: Section) -> Option<(World, Bounds)> {
         let y = sample.origin[1] + dy;
         let pos = ChunkPos::at(x, z);
         if world.loaded(pos).is_none() {
-            world.install(pos, Column::empty());
+            world.install(pos, Column::empty_for(world.generator()));
         }
         if world.set(x, y, z, block) {
             let v = Vec3::new(x as f32, y as f32, z as f32);
@@ -402,10 +402,8 @@ impl Model {
                 gpu.actors
                     .draw_structure_cages(&mut pass, state, &self.columns, &self.cages);
             }
-            pass.set_pipeline(&gpu.pipelines.terrain);
-            self.columns.draw(&mut pass, view, false);
-            pass.set_pipeline(&gpu.pipelines.water);
-            self.columns.draw(&mut pass, view, true);
+            self.columns.draw(&mut pass, view, &gpu.pipelines, false);
+            self.columns.draw(&mut pass, view, &gpu.pipelines, true);
         }
         state.queue.submit([encoder.finish()]);
     }

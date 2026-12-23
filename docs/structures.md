@@ -28,7 +28,7 @@ On seed `3905553`, look for the cage at the coordinates below. The Studio origin
 | Woodland mansion | 12244, 71, −11025 | Spider in the hidden room, when present |
 | Nether fortress | 172, 63, 123 | Blaze |
 | Bastion remnant | −79, 45, −201 | Magma Cube in the treasure basin |
-| Trial chambers | 104, 27, 200 | Breeze in the center. This sample also has Zombie, Silverfish and two Skeleton cages. |
+| Trial chambers | 104, −36, 200 | Breeze in the center. This sample also has Zombie, Silverfish and two Skeleton cages. |
 
 For an in-game check, enable hostile mobs, leave Peaceful difficulty and approach within 16 blocks. Look for a miniature through the bars. Ordinary monsters need room to spawn and can be sensitive to light. Breaking or reconfiguring a cage takes precedence over its original occupant when a column reloads.
 
@@ -64,7 +64,11 @@ The generator chooses pieces and assembles rooms, roads and foundations with Rus
 
 ## How placement works
 
-Fresh structured saves use generator 35, with 36 for the Nether and 34 for the End. Joining these worlds requires a client that supports configured structure cages. The stored home generator determines both destinations even on a first visit. Existing saves keep their original terrain and cage behavior, including the 31/33/34 and 28/29/30 families. Fresh wilderness worlds use generator 32.
+Fresh structured saves use generator 37. Wilderness uses 38. Both span Y −64 through 319. The Nether (39) and End (40) span Y 0 through 255. Automatic Nether portals stay within the lower 128 blocks. The stored home generator determines both destinations even on a first visit. Joining new worlds requires a client that supports the taller dimensions.
+
+Existing saves keep their original bounds and generation rules. In particular, the previous 35/36/34 family keeps its configured cages at the original heights, with the sample trial chamber’s Breeze at Y 27. Generators 31/33/34 and 28/29/30 retain their earlier cage behavior.
+
+In a new world, look for the ancient city at 568, −27, −136 and the trial chamber at 104, −38, 200. Mines and monster rooms can also extend below zero. Rock galleries connect to some existing tunnels. The terrain uses RustCraft’s seed fields, ore rules and site selection. Matching build limits alone does not reproduce a reference world’s terrain or feature positions.
 
 Each column enumerates nearby candidates, including starts across its borders. The planner uses signed coordinates, separate placement and layout seeds, biome and height checks, and a fixed priority for intersecting volumes. It protects the spawn clearing, separates outposts from villages and can reject a whole site before it writes a block. Foundations blend into nearby slopes. Buried rooms carve their own space. The drawing pass clips writes to the current column without generating neighbors.
 

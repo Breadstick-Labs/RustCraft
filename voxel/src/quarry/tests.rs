@@ -65,8 +65,8 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         assert_eq!(Generator::from_version(version), Some(expected));
         assert_eq!(expected as u16, version);
     }
-    assert_eq!(Generator::CURRENT, Generator::Cages);
-    assert_eq!(Generator::WILDERNESS, Generator::NaturalWilderness);
+    assert_eq!(Generator::CURRENT, Generator::Tall);
+    assert_eq!(Generator::WILDERNESS, Generator::TallWilderness);
     for home in [
         Generator::Quarry,
         Generator::QuarryWilderness,
@@ -77,7 +77,7 @@ fn new_generators_keep_every_older_id_and_are_selected_explicitly() {
         Generator::Reefs,
         Generator::ReefsWilderness,
         Generator::Apiaries,
-        Generator::WILDERNESS,
+        Generator::NaturalWilderness,
     ] {
         assert!(home.is_overworld() && home.has_quarry() && home.has_woodlands());
         assert_eq!(home.nether(), Generator::NetherQuarry);
@@ -138,8 +138,8 @@ fn rock_replaces_only_plain_substrate_and_retains_ore_air_and_chest_provenance()
                 let a = old.get(x, y, z);
                 let b = new.get(x, y, z);
                 if a == Chest {
-                    let from = old.chest_source(x, y, z);
-                    assert_eq!(from, new.chest_source(x, y, z));
+                    let from = old.chest_source(x, y as i32, z);
+                    assert_eq!(from, new.chest_source(x, y as i32, z));
                     if from == Some(ChestSource::Stronghold) {
                         chests += 1;
                     }

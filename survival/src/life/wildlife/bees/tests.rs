@@ -679,7 +679,7 @@ fn apiary_void_loss_retires_the_attack_without_loot() {
     l.alarmed_by_mob(NEAR, l.entities[0].id);
     assert!(l.valid_attackers());
     assert!(bees(&l).any(|e| e.fleece & ANGRY != 0));
-    l.entities[0].at[1] = -65.;
+    l.entities[0].at[1] = w.min_y() as f32 - 65.;
     l.entities[0].health = 0;
     l.wildlife_step(&mut w, &[]);
     assert!(l.valid_attackers(), "void death left a stale attack");

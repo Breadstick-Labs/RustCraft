@@ -49,7 +49,7 @@ pub(super) fn isolated(site: super::Site) -> Preview {
                 };
                 kind.generator().column(SEED, pos)
             } else {
-                let mut col = Column::empty();
+                let mut col = Column::empty_for(kind.generator());
                 (result.interior, result.focus) = brush::draw(SEED, site, pos, &mut col);
                 col
             };
@@ -63,7 +63,7 @@ pub(super) fn isolated(site: super::Site) -> Preview {
                         continue;
                     }
                     for dy in p.bottom..=p.top {
-                        let b = col.get(x, (y + dy) as usize, z);
+                        let b = col.get_signed(x, y + dy, z);
                         if b != Block::Air
                             && (show_water || b != Block::Water)
                             && !(kind == EndSpike && b == Block::EndStone)

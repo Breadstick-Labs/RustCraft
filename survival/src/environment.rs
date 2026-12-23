@@ -2,12 +2,42 @@ use crate::{
     Stack,
     life::{Cell, FarmOccupants, Point},
 };
-use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
+#[cfg(test)]
+use rustcraft_voxel::HEIGHT;
+use rustcraft_voxel::{Block, Generator, World, climate::Biome};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod copper;
 mod storm;
+
+/// Reuse one column lookup and skip the empty sections above its contents.
+/// Callers only look for obstructions, never for air above the build limit.
+pub(crate) fn upper_blocks(
+    w: &mut World,
+    [x, y, z]: Cell,
+) -> impl DoubleEndedIterator<Item = (i32, Block)> + '_ {
+    use rustcraft_voxel::{ChunkPos, WIDTH};
+    let i = x.rem_euclid(WIDTH as i32) as usize;
+    let k = z.rem_euclid(WIDTH as i32) as usize;
+    let column = if y < w.max_y() {
+        Some(w.column(ChunkPos::at(x, z)))
+    } else {
+        None
+    };
+    column.into_iter().flat_map(move |column| {
+        let end = column.min_y() + column.occupied_height() as i32;
+        (y.max(column.min_y())..end).map(move |h| (h, column.get_signed(i, h, k)))
+    })
+}
+
+fn weather_surface(w: &mut World, x: i32, z: i32) -> Option<i32> {
+    let start = w.min_y();
+    upper_blocks(w, [x, start, z])
+        .rev()
+        .find(|(_, b)| b.is_solid() || b.is_fluid())
+        .map(|(h, _)| h)
+}
 
 fn flammable(b: Block) -> bool {
     !b.is_waterlogged()
@@ -115,8 +145,8 @@ impl Weather {
         [x, y, z]: Cell,
     ) -> Option<Precipitation> {
         let kind = self.local(world, x, z)?;
-        (y..HEIGHT as i32)
-            .all(|h| !world.get(x, h, z).is_solid())
+        upper_blocks(world, [x, y, z])
+            .all(|(_, b)| !b.is_solid())
             .then_some(kind)
     }
 
@@ -318,9 +348,14 @@ impl Environment {
     }
 
     pub fn wake(&mut self, time: u64, p: Cell) {
+        // Host notifications may arrive without a world. Check the active
+        // dimension when draining this queue.
+        self.wake_in(Generator::Tall, time, p);
+    }
+    pub(crate) fn wake_in(&mut self, generator: Generator, time: u64, p: Cell) {
         for offset in ADJ.into_iter().chain([[0, 0, 0]]) {
             let cell = add(p, offset);
-            if (0..HEIGHT as i32).contains(&cell[1]) {
+            if generator.contains_y(cell[1]) {
                 self.pending.schedule(time + 1, cell);
             }
         }
@@ -328,7 +363,13 @@ impl Environment {
     pub fn mark(&mut self, p: Cell) {
         self.changed.insert(p);
     }
-    pub(crate) fn machine_support_changed(&mut self, time: u64, p: Cell, block: Block) {
+    pub(crate) fn machine_support_changed(
+        &mut self,
+        generator: Generator,
+        time: u64,
+        p: Cell,
+        block: Block,
+    ) {
         // A piston can refill the gap with another live coral in the same
         // stroke. Discard the old occupant's deadline before checking the arrival.
         self.drying.cancel(p);
@@ -339,7 +380,7 @@ impl Environment {
         // A head may have blocked an empty outlet before its incoming
         // wave arrived. Reopening it starts a fresh water delay.
         self.water.cancel(p);
-        self.wake(time, p);
+        self.wake_in(generator, time, p);
         self.lost_supports.push(p);
     }
     pub fn take_changes(&mut self) -> Vec<Cell> {
@@ -363,7 +404,7 @@ impl Environment {
                 self.tilts.remove(&p);
             }
             self.changed.insert(p);
-            self.wake(t, p);
+            self.wake_in(w.generator(), t, p);
             if (old.launch_id() == 203 || old.bamboo_soil())
                 && b.launch_id() != 203
                 && !b.bamboo_soil()
@@ -376,7 +417,7 @@ impl Environment {
                 for d in SIDES {
                     let q = add(p, d);
                     if get(w, q).stair().is_some() {
-                        self.wake(t, q);
+                        self.wake_in(w.generator(), t, q);
                         self.lost_supports.push(q);
                     }
                 }
@@ -427,7 +468,7 @@ impl Environment {
                 | Block::PumpkinStem
                 | Block::MelonStem
                 | Block::NetherWart
-        ) || !(1..HEIGHT as i32).contains(&p[1])
+        ) || !(w.min_y() + 1..w.max_y()).contains(&p[1])
             || !matches!(get(w, p), Block::Air | Block::Fire)
             || !plant_supported(w, p, crop)
         {
@@ -485,7 +526,7 @@ impl Environment {
         if let Some(age) = b.hanging_propagule() {
             return age < 4 && self.set(w, t, p, Block::sprout(age + 1, b.is_waterlogged()));
         }
-        if matches!(b, Block::MangroveLeaves | Block::PlacedMangroveLeaves) && p[1] > 0 {
+        if matches!(b, Block::MangroveLeaves | Block::PlacedMangroveLeaves) && p[1] > w.min_y() {
             let below = add(p, [0, -1, 0]);
             return get(w, below) == Block::Air && self.set(w, t, below, Block::sprout(0, false));
         }
@@ -579,6 +620,9 @@ impl Environment {
             let Some(p) = self.pending.pop(t) else {
                 break;
             };
+            if !w.contains_y(p[1]) {
+                continue;
+            }
             if motion::nearby(players, p) {
                 self.update(w, t, p, occupants);
             } else {
@@ -592,10 +636,7 @@ impl Environment {
                 let x = x + (random % 25) as i32 - 12;
                 let z = z + ((random >> 16) % 25) as i32 - 12;
                 let surface = w.surface(x, z);
-                if let Some(y) = (0..HEIGHT as i32).rev().find(|&y| {
-                    let b = w.get(x, y, z);
-                    b.is_solid() || b.is_fluid()
-                }) {
+                if let Some(y) = weather_surface(w, x, z) {
                     self.surface_weather(w, t, hour, [x, y, z], surface.biome);
                 }
             }
@@ -606,10 +647,7 @@ impl Environment {
         // A vessel has no head clearance. Check from the lip, including
         // overhead fluid, only for a winning draw in an inhabited section.
         if self.weather.local(w, x, z) == Some(Precipitation::Rain)
-            && (y + 1..HEIGHT as i32).all(|h| {
-                let b = w.get(x, h, z);
-                !b.is_solid() && !b.is_fluid()
-            })
+            && upper_blocks(w, [x, y + 1, z]).all(|(_, b)| !b.is_solid() && !b.is_fluid())
         {
             self.set(w, t, p, Block::cauldron(level + 1));
         }
@@ -642,16 +680,13 @@ impl Environment {
             } else {
                 return;
             };
-        if (above[1] + 1..HEIGHT as i32).all(|y| !w.get(p[0], y, p[2]).is_solid()) {
+        if upper_blocks(w, [p[0], above[1] + 1, p[2]]).all(|(_, b)| !b.is_solid()) {
             self.set(w, t, target, replacement);
         }
     }
 
     fn strike(&mut self, w: &mut World, t: u64, x: i32, z: i32) {
-        let Some(y) = (0..HEIGHT as i32).rev().find(|&y| {
-            let b = w.get(x, y, z);
-            b.is_solid() || b.is_fluid()
-        }) else {
+        let Some(y) = weather_surface(w, x, z) else {
             return;
         };
         let [x, y, z] = storm::divert(w, [x, y, z]).unwrap_or([x, y, z]);
@@ -733,7 +768,7 @@ impl Environment {
         if motion::loose(block) {
             if let Some(solid) = Self::beside_water(w, p, block) {
                 self.set(w, t, p, solid);
-            } else if p[1] > 0 && motion::falls_through(block.launch_id(), get(w, down)) {
+            } else if p[1] > w.min_y() && motion::falls_through(block.launch_id(), get(w, down)) {
                 self.gravity.schedule(t + 1, p);
             }
             return;

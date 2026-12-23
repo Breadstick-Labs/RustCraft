@@ -23,7 +23,7 @@ pub(crate) fn stair_edit(
     height: f32,
     direction: [f32; 3],
 ) -> Option<StairEdit> {
-    if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1]) {
+    if !w.contains_y(at[1]) {
         return None;
     }
     let mut read = |[x, y, z]: Cell| w.get(x, y, z);

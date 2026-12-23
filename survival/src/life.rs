@@ -1,8 +1,10 @@
 //! World and player state shared by solo and network play. Advance the world
 //! once per tick, then apply each player's movement, contacts and actions.
 use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, wear_tool};
+#[cfg(test)]
+use rustcraft_voxel::HEIGHT;
 use rustcraft_voxel::{
-    Block, HEIGHT, World,
+    Block, World,
     player::{Descent, Player},
 };
 use serde::{Deserialize, Serialize};
@@ -561,6 +563,12 @@ impl Explorer {
     }
 }
 
+// Standalone save records and view snapshots have no dimension attached.
+// Check the union of supported heights here. World edits use the active bounds.
+fn saved_cell(y: i32) -> bool {
+    rustcraft_voxel::Generator::Tall.contains_y(y)
+}
+
 fn consume(slot: &mut Option<Stack>) {
     crate::inventory::take_one(slot);
 }
@@ -686,7 +694,7 @@ impl Life {
                 }
                 for cell in rustcraft_voxel::portals::extinguish(w, origin) {
                     self.environment.mark(cell);
-                    self.environment.wake(self.time, cell);
+                    self.environment.wake_in(w.generator(), self.time, cell);
                 }
                 false
             });
@@ -1137,7 +1145,7 @@ impl Life {
     fn release_mounts(&mut self, w: &mut World) {
         for p in self.machines.take_lost_supports() {
             self.environment
-                .machine_support_changed(self.time, p, at(w, p));
+                .machine_support_changed(w.generator(), self.time, p, at(w, p));
         }
         // A post can itself hold another sign. Process the next row
         // iteratively, so removing a long run never recurses.

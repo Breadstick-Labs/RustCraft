@@ -155,7 +155,7 @@ impl Vehicle {
         // A saved boat from a deeper launch can start several cells
         // underwater. Follow its continuous column, never jump a barrier.
         if x == at[0].floor() as i32 && z == at[2].floor() as i32 {
-            while level + 1 < crate::HEIGHT as i32 && w.get(x, level + 1, z).is_water() {
+            while level + 1 < w.max_y() && w.get(x, level + 1, z).is_water() {
                 level += 1;
             }
         }

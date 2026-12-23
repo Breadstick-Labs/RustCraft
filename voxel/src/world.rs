@@ -1,4 +1,4 @@
-use crate::{Block, ChunkPos, Column, HEIGHT, Snapshot, WIDTH};
+use crate::{Block, ChunkPos, Column, Snapshot, WIDTH};
 use std::{
     collections::{BTreeMap, HashMap},
     io,
@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u16, Block>>>;
+pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u32, Block>>>;
 
 pub struct World {
     pub(crate) seed: u64,
@@ -38,6 +38,15 @@ impl World {
         }
     }
 
+    pub fn min_y(&self) -> i32 {
+        self.generator.min_y()
+    }
+    pub fn max_y(&self) -> i32 {
+        self.generator.max_y()
+    }
+    pub fn contains_y(&self, y: i32) -> bool {
+        self.generator.contains_y(y)
+    }
     pub fn generator(&self) -> crate::Generator {
         self.generator
     }
@@ -83,10 +92,16 @@ impl World {
     ) -> &Column {
         self.columns.entry(pos).or_insert_with(|| {
             let mut column = generate();
+            column.fit(self.generator);
             if let Some(edits) = self.edits.get(&pos) {
                 for (&index, &block) in edits.iter() {
-                    let i = usize::from(index);
-                    column.set(i % WIDTH, i / (WIDTH * WIDTH), i / WIDTH % WIDTH, block);
+                    let i = index as usize;
+                    column.set_signed(
+                        i % WIDTH,
+                        column.min_y() + (i / (WIDTH * WIDTH)) as i32,
+                        i / WIDTH % WIDTH,
+                        block,
+                    );
                 }
             }
             // Index final cells only, after replaying any broken or retuned cage.
@@ -122,21 +137,21 @@ impl World {
     }
 
     pub fn get(&mut self, x: i32, y: i32, z: i32) -> Block {
-        if !(0..HEIGHT as i32).contains(&y) {
+        if !self.contains_y(y) {
             return Block::Air;
         }
         self.column(ChunkPos::at(x, z))
-            .get(local(x), y as usize, local(z))
+            .get_signed(local(x), y, local(z))
     }
 
     /// Read a cell without generating a column for an inactive simulation.
     /// Outside the vertical bounds the value is known even without a column.
     pub fn loaded_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
-        if !(0..HEIGHT as i32).contains(&y) {
+        if !self.contains_y(y) {
             return Some(Block::Air);
         }
         self.loaded(ChunkPos::at(x, z))
-            .map(|column| column.get(local(x), y as usize, local(z)))
+            .map(|column| column.get_signed(local(x), y, local(z)))
     }
 
     /// An explicit Chest override is a replacement even if the generated
@@ -152,34 +167,37 @@ impl World {
                     | crate::Generator::EndIslands
                     | crate::Generator::NaturalNether
                     | crate::Generator::CagesNether
+                    | crate::Generator::TallNether
+                    | crate::Generator::TallEnd
                     | crate::Generator::NaturalEnd
             );
-        if !loot || !(0..HEIGHT as i32).contains(&y) || self.edited_block(p).is_some() {
+        if !loot || !self.contains_y(y) || self.edited_block(p).is_some() {
             return None;
         }
         self.column(ChunkPos::at(x, z))
-            .chest_source(local(x), y as usize, local(z))
+            .chest_source(local(x), y, local(z))
     }
 
     /// Check a persisted override without loading or generating its column.
     pub fn edited_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
-        if !(0..HEIGHT as i32).contains(&y) {
+        if !self.contains_y(y) {
             return None;
         }
-        let ix = ((y as usize * WIDTH + local(z)) * WIDTH + local(x)) as u16;
+        let ix = (((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
         self.edits.get(&ChunkPos::at(x, z))?.get(&ix).copied()
     }
 
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
-        if !(0..HEIGHT as i32).contains(&y) {
+        if !self.contains_y(y) {
             return false;
         }
         let pos = ChunkPos::at(x, z);
         self.column(pos);
-        let (x, y, z) = (local(x), y as usize, local(z));
+        let (x, z) = (local(x), local(z));
+        let index = (((y - self.min_y()) as usize * WIDTH + z) * WIDTH + x) as u32;
         let column = self.columns.get_mut(&pos).expect("column loaded");
-        let old = column.get(x, y, z);
-        if !column.set(x, y, z, block) {
+        let old = column.get_signed(x, y, z);
+        if !column.set_signed(x, y, z, block) {
             return false;
         }
         if !self.light_cache.is_empty() {
@@ -190,7 +208,6 @@ impl World {
             }
         }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
-        let index = ((y * WIDTH + z) * WIDTH + x) as u16;
         Arc::make_mut(edits).insert(index, block);
         if old.configured_spawner() || block.configured_spawner() {
             self.spawners.set(pos, index, block);
@@ -228,10 +245,10 @@ impl World {
 
     /// Sky and emitted light at a cell. Cache only the center column of each solve.
     pub fn light_at(&mut self, [x, y, z]: [i32; 3], sky_strength: u8) -> u8 {
-        if y >= HEIGHT as i32 {
+        if y >= self.max_y() {
             return sky_strength.min(15);
         }
-        if y < 0 {
+        if y < self.min_y() {
             return 0;
         }
         let pos = ChunkPos::at(x, z);
@@ -240,9 +257,9 @@ impl World {
             // a nine-column solve for each field on the same growth tick.
             if sky_strength >= 15 {
                 let column = self.column(pos);
-                if (y as usize..column.occupied_height())
-                    .all(|h| crate::lighting::opacity(column.get(local(x), h, local(z))) == 0)
-                {
+                if (y..column.min_y() + column.occupied_height() as i32).all(|h| {
+                    crate::lighting::opacity(column.get_signed(local(x), h, local(z))) == 0
+                }) {
                     return 15;
                 }
             }
@@ -265,9 +282,12 @@ impl World {
                 .clone()
             });
             let field = crate::lighting::ColumnLight::build(&column, ring.each_ref().map(Some));
-            self.light_cache.insert(pos, field.center());
+            self.light_cache.insert(pos, field.center_solved());
         }
-        let packed = self.light_cache[&pos][(y as usize * WIDTH + local(z)) * WIDTH + local(x)];
+        let packed = self.light_cache[&pos]
+            .get(((y - self.min_y()) as usize * WIDTH + local(z)) * WIDTH + local(x))
+            .copied()
+            .unwrap_or(0xf0);
         (packed & 15).max((packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength)))
     }
 

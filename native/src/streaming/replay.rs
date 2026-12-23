@@ -19,9 +19,9 @@ struct Recording {
     frames: Vec<(u64, Vec<Patch>)>,
 }
 
-fn fingerprint(quads: &[ColumnQuad], light: &[u8]) -> u64 {
+fn fingerprint(quads: &ColumnMesh, light: &ColumnLighting) -> u64 {
     let mut hash = DefaultHasher::new();
-    bytemuck::cast_slice::<_, u8>(quads).hash(&mut hash);
+    quads.hash(&mut hash);
     light.hash(&mut hash);
     hash.finish()
 }

@@ -35,7 +35,7 @@ fn roots(w: &mut World, p: Cell, plan: &mut Vec<(Cell, Block)>) -> bool {
                 Block::MangroveRoots.with_waterlogged(old == Block::Water),
             ));
             let mut path = Vec::new();
-            for depth in 0..=11.min(p[1]) {
+            for depth in 0..=11.min(p[1] - w.min_y()) {
                 let q = add(head, [0, -depth - 1, 0]);
                 let b = get(w, q);
                 if b == Block::Mud {
@@ -73,7 +73,10 @@ impl Environment {
         if matches!(sapling, Block::CrimsonFungus | Block::WarpedFungus) {
             return self.grow_fungus(w, t, p, sapling, occupants);
         }
-        if sapling.launch_id() != 6 || !(1..HEIGHT as i32).contains(&p[1]) || get(w, p) != sapling {
+        if sapling.launch_id() != 6
+            || !(w.min_y() + 1..w.max_y()).contains(&p[1])
+            || get(w, p) != sapling
+        {
             return false;
         }
         if sapling.hanging_propagule().is_some() {
@@ -86,7 +89,7 @@ impl Environment {
         let Some(tree) = Tree::from_sapling(sapling, square.is_some(), roll(w.seed(), t, p)) else {
             return false;
         };
-        if p[1] + tree.height.max(tree.clearance) >= HEIGHT as i32 {
+        if p[1] + tree.height.max(tree.clearance) >= w.max_y() {
             return false;
         }
 

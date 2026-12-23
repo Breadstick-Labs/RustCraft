@@ -97,12 +97,12 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
         }
     };
     match g {
-        Generator::Landmarks | Generator::Natural | Generator::Cages => {
+        Generator::Landmarks | Generator::Natural | Generator::Cages | Generator::Tall => {
             for [a, b] in strongholds(seed) {
                 fixed(Stronghold, a, 24, b);
             }
         }
-        Generator::EndIslands | Generator::NaturalEnd => {
+        Generator::EndIslands | Generator::NaturalEnd | Generator::TallEnd => {
             fixed(EndPlatform, 100, 49, 0);
             for [a, _, b, _] in realms::pillars(seed) {
                 fixed(EndSpike, a, 55, b);
@@ -111,15 +111,20 @@ fn candidates(g: Generator, seed: u64, [x, z]: [i32; 2], margin: i32, mut visit:
                 fixed(EndGateway, a, y, b);
             }
         }
-        Generator::NetherLandmarks | Generator::NaturalNether | Generator::CagesNether => {}
+        Generator::NetherLandmarks
+        | Generator::NaturalNether
+        | Generator::CagesNether
+        | Generator::TallNether => {}
         _ => return,
     }
     // Both landmark generations share the catalog. Keep using the saved
     // generator for terrain, reservations and competing candidates.
     let realm = match g {
-        Generator::Landmarks | Generator::Natural => Generator::Cages,
-        Generator::NetherLandmarks | Generator::NaturalNether => Generator::CagesNether,
-        Generator::EndIslands => Generator::NaturalEnd,
+        Generator::Landmarks | Generator::Natural | Generator::Cages => Generator::Tall,
+        Generator::NetherLandmarks | Generator::NaturalNether | Generator::CagesNether => {
+            Generator::TallNether
+        }
+        Generator::EndIslands | Generator::NaturalEnd => Generator::TallEnd,
         _ => g,
     };
     for &k in catalog() {
@@ -150,7 +155,12 @@ fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
         MonsterRoom => Some((96, 0, 41)),
         Mineshaft => Some((224, 0, 56)),
         NetherFortress => Some((240, 0, 890)),
-        NetherFossil if matches!(g, Generator::NaturalNether | Generator::CagesNether) => {
+        NetherFossil
+            if matches!(
+                g,
+                Generator::NaturalNether | Generator::CagesNether | Generator::TallNether
+            ) =>
+        {
             Some((32, 16, 14357921))
         }
         _ => k
@@ -194,6 +204,12 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
     let variant = hash(seed ^ 0x4c41_594f_5554, a, 1, b);
     let make = |kind, y| Some(Site::new(g, kind, [x, y, z], variant));
     match k {
+        // Retain the original horizontal anchors. Allocate a deterministic
+        // share of room starts to the deep placement band (4 of 14 attempts).
+        MonsterRoom if g.min_y() < 0 && (h >> 32) % 14 < 4 => {
+            return make(k, -58 + (h % 58) as i32);
+        }
+        Mineshaft if g.min_y() < 0 && (h >> 32) & 1 == 1 => return make(k, -48 + (h % 40) as i32),
         MonsterRoom => return make(k, 9 + (h % 32) as i32),
         Mineshaft => return make(k, 16 + (h % 24) as i32),
         NetherFortress => return make(k, 62),
@@ -221,10 +237,23 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
     let ocean = matches!(s.biome, Ocean | WarmOcean);
     let deep = field(seed ^ 0xdee9, a, b, 112) > 320;
     match k {
-        AncientCity => return if deep && y > 48 { make(k, 9) } else { None },
+        AncientCity => {
+            return if deep && y > 48 {
+                make(k, if g.min_y() < 0 { -27 } else { 9 })
+            } else {
+                None
+            };
+        }
         TrialChambers => {
             return if !deep && y > 45 {
-                make(k, 15 + (h % 11) as i32)
+                make(
+                    k,
+                    if g.min_y() < 0 {
+                        -40 + (h % 21) as i32
+                    } else {
+                        15 + (h % 11) as i32
+                    },
+                )
             } else {
                 None
             };
@@ -320,7 +349,7 @@ fn viable(g: Generator, seed: u64, mut k: Kind, x: i32, z: i32, h: u64) -> Optio
         _ => return None,
     }
     let p = k.profile_for(g);
-    if y < SEA_LEVEL || y + p.top >= 127 {
+    if y < SEA_LEVEL || y + p.top >= g.max_y() - 1 {
         return None;
     }
     let r = p.radius;

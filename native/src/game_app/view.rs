@@ -12,6 +12,30 @@ use rustcraft_net::Peer;
 use rustcraft_survival::life::{Activity, Entity, Station, meal_ticks};
 use rustcraft_voxel::ChunkPos;
 
+// The draw radius is horizontal. A flight at build height must still see
+// the opposite end of a deep shaft, including the farthest column corner.
+fn far_plane(min_y: i32, max_y: i32, eye_y: f32, radius: i32) -> f32 {
+    if max_y - min_y <= rustcraft_voxel::HEIGHT as i32 {
+        return 260.;
+    }
+    let vertical = (eye_y - min_y as f32)
+        .abs()
+        .max((max_y as f32 - eye_y).abs())
+        + 1.;
+    let width = ((radius + 1) * rustcraft_voxel::WIDTH as i32) as f32;
+    (vertical * vertical + 2. * width * width).sqrt().max(260.)
+}
+
+#[test]
+fn projection_reaches_both_limits_in_tall_worlds() {
+    assert_eq!(far_plane(0, 128, 65., 8), 260.);
+    for eye in [-64., 320., 352.] {
+        let vertical = (eye - (-64.0_f32)).abs().max((320. - eye).abs());
+        let diagonal = (vertical * vertical + 2. * 208. * 208.).sqrt();
+        assert!(far_plane(-64, 320, eye, 12) > diagonal);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Stride {
     phase: f32,
@@ -509,7 +533,12 @@ impl Desktop {
             self.prefs.field_of_view.to_radians(),
             aspect.max(0.1),
             0.05,
-            260.,
+            far_plane(
+                self.world.min_y(),
+                self.world.max_y(),
+                eye.y,
+                self.prefs.view_chunks,
+            ),
         );
         // Roll around the sight line so the crosshair still points at the target.
         let mut roll = self.walking_motion().x * 0.006;

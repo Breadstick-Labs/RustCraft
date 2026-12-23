@@ -313,10 +313,37 @@ fn configured_structure_cages_show_their_creatures_through_the_bars() -> Result<
 #[ignore = "needs a WGPU adapter"]
 fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
-    let mut stage = Stage::new(&egui::Context::default(), state.clone(), &Art::default());
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for (cell, expected, sample, control) in [
+        (
+            [0, 10, 95],
+            Block::SpiderSpawner,
+            "game-monster-room.png",
+            "game-control.png",
+        ),
+        (
+            [104, -36, 200],
+            Block::TrialBreezeSpawner,
+            "game-trial.png",
+            "game-trial-control.png",
+        ),
+    ] {
+        check_game_cage(&mut stage, cell, expected, sample, control)?;
+    }
+    Ok(())
+}
+
+fn check_game_cage(
+    stage: &mut Stage,
+    [x, y, z]: [i32; 3],
+    expected: Block,
+    sample: &str,
+    control: &str,
+) -> Result<()> {
+    let state = &stage.state;
     let mut world = World::new(3905553);
-    let pos = ChunkPos::at(0, 95);
-    let center = Vec3::new(0.5, 10.5, 95.5);
+    let pos = ChunkPos::at(x, z);
+    let center = Vec3::new(x as f32, y as f32, z as f32) + Vec3::splat(0.5);
     let eye = center + Vec3::new(0.32, 0.41, -1.92);
     let mut positions = vec![pos];
     positions.extend(terrain::neighbors(pos));
@@ -332,7 +359,7 @@ fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
     }
     gpu.columns.set_order(pos, &positions);
     let life = Life::default();
-    let image = readback::Readback::new(&state, [800, 600]);
+    let image = readback::Readback::new(state, [800, 600]);
     let mut render = |world: &World| {
         gpu.update_actors(
             &state.device,
@@ -355,7 +382,7 @@ fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
                 world,
             },
         );
-        image.scene(&state, |target| {
+        image.scene(state, |target| {
             let scene = Landscape {
                 player_offset: Some(Vec3::ZERO),
                 hand: None,
@@ -381,10 +408,10 @@ fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
             state.queue.submit([encoder.finish()]);
         })
     };
-    let cage = world.get(0, 10, 95);
-    assert!(cage.configured_spawner());
+    let cage = world.get(x, y, z);
+    assert_eq!(cage, expected);
     let occupied = render(&world)?;
-    world.set(0, 10, 95, Block::EmptySpawner);
+    world.set(x, y, z, Block::EmptySpawner);
     let empty = render(&world)?;
     let changed = occupied
         .pixels()
@@ -392,8 +419,8 @@ fn game_camera_sees_the_generated_monster_room_egg() -> Result<()> {
         .filter(|(a, b)| a != b)
         .count();
     if let Some(dir) = std::env::var_os("RUSTCRAFT_STRUCTURE_SCREENSHOTS") {
-        occupied.save(Path::new(&dir).join("game-monster-room.png"))?;
-        empty.save(Path::new(&dir).join("game-control.png"))?;
+        occupied.save(Path::new(&dir).join(sample))?;
+        empty.save(Path::new(&dir).join(control))?;
     }
     println!("game camera {cage:?}: {changed} changed pixels");
     assert!(changed > 100);

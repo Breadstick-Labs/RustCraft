@@ -184,7 +184,7 @@ pub(super) fn append(
         visual_parts(block, &shape)
     };
     if block.launch_id() == 117
-        && p[1] + 1 < HEIGHT as i32
+        && p[1] + 1 < field.max_y()
         && read([p[0], p[1] + 1, p[2]]) == Block::Air
     {
         super::brewing::plume(mesh, base, field.sample(p));

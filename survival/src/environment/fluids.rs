@@ -150,7 +150,7 @@ impl Environment {
         }
         if b.water_material().is_water() {
             self.water_removed(w, t, p);
-            self.wake(t, p);
+            self.wake_in(w.generator(), t, p);
         } else {
             self.water.cancel(p);
         }
@@ -271,7 +271,7 @@ impl Environment {
                 && self.flow.insert(p, level) != Some(level)
                 && !changed
             {
-                self.wake(t, p);
+                self.wake_in(w.generator(), t, p);
             }
         }
     }

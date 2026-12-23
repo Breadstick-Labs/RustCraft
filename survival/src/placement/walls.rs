@@ -16,7 +16,7 @@ impl WallEdit {
 
 pub(crate) fn wall_edit(w: &mut World, material: Block, at: Cell) -> Option<WallEdit> {
     let [x, y, z] = at;
-    if !material.is_wall() || !(0..rustcraft_voxel::HEIGHT as i32).contains(&y) {
+    if !material.is_wall() || !w.contains_y(y) {
         return None;
     }
     let old = w.get(x, y, z);

@@ -100,7 +100,7 @@ impl Offer {
 /// Keep the original workbench combinations for established villages.
 /// A stonecutter designates a mason's post on any foundation.
 fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
-    if !(0..HEIGHT as i32).contains(&y) {
+    if !w.contains_y(y) {
         return None;
     }
     job_at(w.loaded_block([x, y, z])?, w.loaded_block([x, y - 1, z])?)

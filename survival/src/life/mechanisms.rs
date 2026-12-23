@@ -18,12 +18,12 @@ fn nozzle(at: Cell, direction: Cell) -> Point {
 // Keep ordinary drops on the machine side of that floor. As with a failed
 // bucket, prefer the top. Never move an existing drop.
 fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
-    if direction != [0, -1, 0] || (target[1] >= 0 && !at(w, target).is_solid()) {
+    if direction != [0, -1, 0] || (target[1] >= w.min_y() && !at(w, target).is_solid()) {
         return center(target);
     }
     let [x, y, z] = target;
     let above = [x, y + 2, z];
-    if above[1] < HEIGHT as i32 && !at(w, above).is_solid() {
+    if above[1] < w.max_y() && !at(w, above).is_solid() {
         center(above)
     } else {
         center([x, y + 1, z])
@@ -398,9 +398,7 @@ impl Life {
                             std::array::from_fn(|i| dispenser[i] - direction[i]),
                         ]
                         .into_iter()
-                        .find(|q| {
-                            (0..HEIGHT as i32).contains(&q[1]) && !super::at(w, *q).is_solid()
-                        })
+                        .find(|q| w.contains_y(q[1]) && !super::at(w, *q).is_solid())
                         .unwrap_or(dispenser);
                         self.drop_stack(center(eject), bucket);
                     }
@@ -628,7 +626,7 @@ impl Life {
             if block.coral().is_some() {
                 self.environment.cancel_coral_visit(p);
             }
-            self.wake(p);
+            self.environment.wake_in(w.generator(), self.time, p);
         }
         self.drop_machine_contents();
         if self.recent_blasts.len() == 32 {

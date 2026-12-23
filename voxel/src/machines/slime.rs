@@ -18,7 +18,7 @@ impl Machines {
             let from = moving[i];
             i += 1;
             let front = offset(from, delta, 1);
-            if front == base || !(0..HEIGHT as i32).contains(&front[1]) {
+            if front == base || !w.contains_y(front[1]) {
                 return None;
             }
             let b = read(w, front);
@@ -35,11 +35,7 @@ impl Machines {
             if matches!(adhesive, Block::SlimeBlock | Block::HoneyBlock) {
                 for direction in NEIGHBORS {
                     let q = offset(from, direction, 1);
-                    if q == front
-                        || q == base
-                        || moving.contains(&q)
-                        || !(0..HEIGHT as i32).contains(&q[1])
-                    {
+                    if q == front || q == base || moving.contains(&q) || !w.contains_y(q[1]) {
                         continue;
                     }
                     let neighbor = read(w, q);

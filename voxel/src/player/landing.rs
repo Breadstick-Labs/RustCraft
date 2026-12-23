@@ -34,7 +34,7 @@ impl Player {
         let mut best = None;
         for dx in -8i32..=8 {
             for dz in -8i32..=8 {
-                for h in 0..crate::HEIGHT as i32 {
+                for h in world.min_y()..world.max_y() {
                     let Some(p) = standing_on(world, [x + dx, h, z + dz]) else {
                         continue;
                     };
@@ -49,7 +49,7 @@ impl Player {
         // A completely flooded or empty region can lack any safe support.
         // Keep terrain intact and start above the build limit in that case.
         player.relocate(best.map_or(
-            [x as f32 + 0.5, crate::HEIGHT as f32 + 2., z as f32 + 0.5],
+            [x as f32 + 0.5, world.max_y() as f32 + 2., z as f32 + 0.5],
             |(_, p)| p,
         ));
         player

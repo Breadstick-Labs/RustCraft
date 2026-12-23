@@ -396,6 +396,9 @@ impl Landscape {
         }
         upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
         let mut camera = CameraUniform::new(self, interpolation);
+        if gpu.columns.tall_overworld {
+            camera.tall_overworld();
+        }
         camera.lids = gpu.lids;
         if let Some(height) = rim_height {
             camera.rim(height);
@@ -406,15 +409,13 @@ impl Landscape {
     fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) -> usize {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
-        pass.set_pipeline(&gpu.pipelines.terrain);
-        gpu.columns.draw(pass, self.view, false);
+        gpu.columns.draw(pass, self.view, &gpu.pipelines, false);
 
         // Shade sky only where opaque geometry left the far plane untouched.
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
         gpu.actors.contacts.draw(pass);
-        pass.set_pipeline(&gpu.pipelines.water);
-        gpu.columns.draw(pass, self.view, true);
+        gpu.columns.draw(pass, self.view, &gpu.pipelines, true);
         gpu.actors.draw_contours(pass, &gpu.pipelines);
         if let Some(selection) = self.target {
             pass.set_pipeline(&gpu.pipelines.outline);

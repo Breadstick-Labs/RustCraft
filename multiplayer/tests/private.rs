@@ -14,6 +14,8 @@ async fn imported_voxels_are_shared_and_private_direct_access_is_throttled() -> 
     let file = folder.path().join("import.rcvox");
     let mut world = World::new(91);
     world.set(1, 100, 1, Block::Log);
+    world.set(0, -64, 0, Block::SpiderSpawner);
+    world.set(15, 319, 15, Block::SporeBlossom);
     world.save(&file)?;
     let code = "canyon-4928";
     let host = RunningHost::start(Config {
@@ -43,7 +45,14 @@ async fn imported_voxels_are_shared_and_private_direct_access_is_throttled() -> 
     ensure!(next.peers[0].skin.as_ref().is_some_and(Vec::is_empty));
     ensure!(frame.patches.iter().any(|c| c.x == 0
         && c.z == 0
-        && c.cells.contains(&(100 * 256 + 17, Block::Log.state_id()))));
+        && c.cells.contains(&(
+            (100 - frame.generator.min_y()) as u32 * 256 + 17,
+            Block::Log.state_id()
+        ))));
+    ensure!(frame.patches.iter().any(|c| c.x == 0
+        && c.z == 0
+        && c.cells.contains(&(0, Block::SpiderSpawner.state_id()))
+        && c.cells.contains(&(98_303, Block::SporeBlossom.state_id()))));
     let other = folder.path().join("other");
     let reject = Client::connect(direct(), "Other", &other)
         .await

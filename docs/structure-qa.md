@@ -66,3 +66,18 @@ For a single piece within a larger sample, add `--crop` to exclude Studio blocks
 Exit status 0 means all compared positions match under the given mapping. Status 1 means differences or unmapped states. Status 2 means invalid input. The [Studio sample](structures.md) can omit terrain and water. This comparison checks one preview and skips entities, block entity data, loot and behavior. Verify placement and interactions in the world separately.
 
 Run the synthetic CLI tests with `python3 -B scripts/structure_qa_test.py -v`.
+
+
+## Check the expanded worlds
+
+Run the signed-height regression suite and the paired timing pass from the workspace root.
+
+```sh
+cargo test --locked -p rustcraft-voxel --test height
+cargo test --locked --release -p rustcraft-voxel --lib scale_cost -- --ignored --nocapture
+cargo test --locked --profile desktop -p rustcraft-native --bin rustcraft-native -- lit_mesh_throughput eight_chunk_residency_stays_bounded_on_route --include-ignored --test-threads=1 --nocapture
+```
+
+The voxel pass compares previous and current generators over matching sets of 72 columns per dimension. It discards the warm-up, alternates order and reports medians over nine runs. Section payloads exclude allocation overhead and lighting. The native pass reports mesh timings and follows a radius-eight route out and back on seed 9472. Check the 16 MiB mesh limit separately from total process memory.
+
+For a manual check, place blocks at Y −64 and 319 across an Overworld column seam. Revisit from both sides with a second client. Save, unload and reload. Verify the edits, the trial chamber below zero and its creature labels in Studio. Reopen an existing 128-block world and check that its upper limit and structure positions stayed the same.

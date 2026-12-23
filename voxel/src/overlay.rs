@@ -1,13 +1,17 @@
-use crate::{Block, ChunkPos, HEIGHT, WIDTH, World};
+use crate::{Block, ChunkPos, WIDTH, World};
 use std::sync::Arc;
 
 impl World {
     /// Sparse edits relative to the generator version identified by the protocol.
-    pub fn column_edits(&self, pos: ChunkPos) -> impl Iterator<Item = (u16, Block)> + '_ {
+    pub fn column_edits(&self, pos: ChunkPos) -> impl Iterator<Item = (u32, Block)> + '_ {
         self.edits
             .get(&pos)
             .into_iter()
             .flat_map(|s| s.iter().map(|(&i, &b)| (i, b)))
+    }
+    /// Size the replication budget without walking or copying a dense overlay.
+    pub fn column_edit_count(&self, pos: ChunkPos) -> usize {
+        self.edits.get(&pos).map_or(0, |cells| cells.len())
     }
     pub fn edited_positions(&self) -> impl Iterator<Item = ChunkPos> + '_ {
         self.edits.keys().copied()
@@ -29,10 +33,10 @@ impl World {
             .filter_map(move |(&p, _)| (p.z.abs_diff(center.z) <= radius as u32).then_some(p))
     }
     /// Apply authoritative edits without generating an unloaded column.
-    pub fn apply_edits(&mut self, pos: ChunkPos, edits: &[(u16, Block)]) -> bool {
+    pub fn apply_edits(&mut self, pos: ChunkPos, edits: &[(u32, Block)]) -> bool {
         if edits
             .iter()
-            .any(|(i, _)| usize::from(*i) >= HEIGHT * WIDTH * WIDTH)
+            .any(|(i, _)| *i as usize >= self.generator.height() * WIDTH * WIDTH)
         {
             return false;
         }
@@ -45,8 +49,13 @@ impl World {
         if let Some(col) = col {
             for &(i, b) in edits {
                 dst.insert(i, b);
-                let i = usize::from(i);
-                col.set(i % WIDTH, i / (WIDTH * WIDTH), i / WIDTH % WIDTH, b);
+                let i = i as usize;
+                col.set_signed(
+                    i % WIDTH,
+                    col.min_y() + (i / (WIDTH * WIDTH)) as i32,
+                    i / WIDTH % WIDTH,
+                    b,
+                );
             }
         } else {
             dst.extend(edits.iter().copied());

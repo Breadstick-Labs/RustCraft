@@ -17,8 +17,8 @@ fn bed(w: &World, head: Cell) -> bool {
         return false;
     };
     [head, foot].into_iter().all(|[x, y, z]| {
-        y >= 1
-            && y + 2 < HEIGHT as i32
+        y > w.min_y()
+            && y + 2 < w.max_y()
             && w.loaded_block([x, y - 1, z]).is_some_and(|b| b.is_solid())
             && (1..=2).all(|dy| w.loaded_block([x, y + dy, z]) == Some(Block::Air))
     })

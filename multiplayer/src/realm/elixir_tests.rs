@@ -209,7 +209,7 @@ async fn brewed_clouds_transmit_only_on_negotiated_frames_and_survive_host_resta
             .find_map(|&(i, b)| (i == (116 * 16 + 3) * 16 + x).then_some(b))
     };
     for (x, original, shown) in [
-        (1u16, Block::Carrots7, Block::Wheat),
+        (1u32, Block::Carrots7, Block::Wheat),
         (2, Block::SlimeBlock, Block::Stone),
     ] {
         assert_eq!(sample(&frame, x), Some(original.state_id()));

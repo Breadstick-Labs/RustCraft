@@ -1,19 +1,19 @@
 //! Sparse client effects stay with the loaded voxels. Generation, player
 //! edits and snapshot replay all use the same column writes. A clone can
 //! share its sorted positions with a mesh worker until an emitter changes.
-use super::{ChunkPos, HEIGHT, WIDTH};
+use super::{ChunkPos, WIDTH};
 use crate::{Block, World};
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
-pub(super) struct Sources(Option<Arc<Vec<u16>>>);
+pub(super) struct Sources(Option<Arc<Vec<u32>>>);
 
-// Local y/z/x occupies 15 bits. Sort each kind by height within one list.
-const BLOSSOM: u16 = 1 << 15;
+// Local y/z/x occupies 17 bits. Sort each kind by height within one list.
+const BLOSSOM: u32 = 1 << 17;
 const LAYER: usize = WIDTH * WIDTH;
-const _: () = assert!(HEIGHT * LAYER <= BLOSSOM as usize);
+const _: () = assert!(crate::Generator::Tall.height() * LAYER <= BLOSSOM as usize);
 
-fn source(b: Block) -> Option<u16> {
+fn source(b: Block) -> Option<u32> {
     match b {
         Block::SporeBlossom => Some(BLOSSOM),
         Block::PaleHangingMoss | Block::PaleHangingMossPlant => Some(0),
@@ -29,7 +29,7 @@ impl Sources {
         if from == to {
             return;
         }
-        let at = (y * LAYER + z * WIDTH + x) as u16;
+        let at = (y * LAYER + z * WIDTH + x) as u32;
         let entries = Arc::make_mut(self.0.get_or_insert_with(Arc::default));
         if let Some(kind) = from {
             let i = entries
@@ -46,7 +46,7 @@ impl Sources {
         }
     }
 
-    fn slice(&self, first: u16, last: u16) -> &[u16] {
+    fn slice(&self, first: u32, last: u32) -> &[u32] {
         let Some(list) = &self.0 else { return &[] };
         let start = list.partition_point(|&v| v < first);
         let end = list.partition_point(|&v| v <= last);
@@ -60,23 +60,28 @@ impl World {
     fn garden_sources(
         &self,
         feet: [f32; 3],
-        kind: u16,
+        kind: u32,
         above: i32,
     ) -> impl Iterator<Item = [i32; 3]> + '_ {
         let center = ChunkPos::at(feet[0].floor() as i32, feet[2].floor() as i32);
         let y = feet[1].floor() as i32;
-        let layer = |offset| y.saturating_add(offset).clamp(0, HEIGHT as i32 - 1) as usize * LAYER;
-        let first = kind | layer(-16) as u16;
-        let last = kind | (layer(above) + LAYER - 1) as u16;
+        let layer = |offset| {
+            (y.saturating_add(offset)
+                .clamp(self.min_y(), self.max_y() - 1)
+                - self.min_y()) as usize
+                * LAYER
+        };
+        let first = kind | layer(-16) as u32;
+        let last = kind | (layer(above) + LAYER - 1) as u32;
         (center.x - 1..=center.x + 1).flat_map(move |x| {
             (center.z - 1..=center.z + 1)
                 .filter_map(move |z| {
                     let c = self.loaded(ChunkPos { x, z })?;
                     Some(c.sources.slice(first, last).iter().map(move |&key| {
-                        let i = usize::from(key & !BLOSSOM);
+                        let i = (key & !BLOSSOM) as usize;
                         [
                             x * WIDTH as i32 + (i % WIDTH) as i32,
-                            (i / LAYER) as i32,
+                            self.min_y() + (i / LAYER) as i32,
                             z * WIDTH as i32 + (i / WIDTH % WIDTH) as i32,
                         ]
                     }))
@@ -151,7 +156,7 @@ mod tests {
         assert_eq!(w.pale_moss_near(feet).next(), None);
         assert_eq!(w.blossoms_near(feet).collect::<Vec<_>>(), [p, [-1, 123, 0]]);
         assert_eq!(saved.get(15, 56, 0), PaleHangingMossPlant);
-        assert_eq!(saved.sources.slice(BLOSSOM, u16::MAX).len(), 1);
+        assert_eq!(saved.sources.slice(BLOSSOM, u32::MAX).len(), 1);
         w.set(-1, 56, 0, PaleHangingMoss);
         w.set(-1, 55, 0, Air);
         let mut bytes = Vec::new();

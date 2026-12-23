@@ -56,7 +56,7 @@ impl Life {
     }
 
     pub(super) fn spawn_room(&self, w: &mut World, mob: Mob) -> bool {
-        mob.at[1] >= 0.
+        mob.at[1] >= w.min_y() as f32
             && terrain::fits(w, mob, mob.at)
             && self.room_for(mob)
             && !self.growth_players.iter().any(|&player| {
@@ -160,7 +160,7 @@ impl Life {
         let Some(egg) = from_meta(held.meta) else {
             return;
         };
-        if dist(center(hit), aim.feet) > 36. || !(0..HEIGHT as i32).contains(&hit[1]) {
+        if dist(center(hit), aim.feet) > 36. || !w.contains_y(hit[1]) {
             return;
         }
         let block = at(w, hit);
@@ -219,7 +219,7 @@ impl Life {
         let peaceful = kind.monster()
             && self.rules.spawn_monsters
             && self.rules.difficulty == Difficulty::Peaceful;
-        if !(0..HEIGHT as i32).contains(&y) || !(peaceful || self.may_spawn(kind)) {
+        if !w.contains_y(y) || !(peaceful || self.may_spawn(kind)) {
             return false;
         }
         let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);

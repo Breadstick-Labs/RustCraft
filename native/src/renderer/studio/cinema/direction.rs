@@ -66,7 +66,8 @@ impl Scene {
         let origin = shot.origin;
         let mut scene = Self {
             lids: vec![],
-            world: World::with_generator(shot.seed, Generator::WILDERNESS),
+            // Film v1 validates and fingerprints a 128-row wilderness stage.
+            world: World::with_generator(shot.seed, Generator::NaturalWilderness),
             origin,
             order: vec![],
             peers: vec![],

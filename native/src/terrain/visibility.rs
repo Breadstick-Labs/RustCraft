@@ -98,24 +98,41 @@ impl Faces {
         let volume = WIDTH * WIDTH * height;
         let mut bits = vec![0; 6 * volume / 64];
         let mut rows = vec![Row::default(); (height + 2) * STRIDE];
-        for y in 1..=height {
-            for z in 0..STRIDE {
-                let row = &mut rows[y * STRIDE + z];
-                let border = |x| SHAPES[read([x, y as i32 - 1, z as i32 - 1]) as usize];
-                if z == 0 || z == STRIDE - 1 {
-                    for x in 0..STRIDE {
-                        row.insert(x, border(x as i32 - 1));
+        // Preserve greedy merges across section boundaries, but never scan
+        // empty sections between the ground and a high build. The zeroed
+        // interior rows already expose both faces adjacent to that gap.
+        debug_assert!(height.is_multiple_of(WIDTH));
+        for section in 0..height / WIDTH {
+            let fill = column.uniform_section(section);
+            if fill == Some(Block::Air) {
+                continue;
+            }
+            let opaque = fill.is_some_and(solid);
+            for y in section * WIDTH + 1..=section * WIDTH + WIDTH {
+                let world_y = column.min_y() + y as i32 - 1;
+                for z in 0..STRIDE {
+                    let row = &mut rows[y * STRIDE + z];
+                    let border = |x| SHAPES[read([x, world_y, z as i32 - 1]) as usize];
+                    if z == 0 || z == STRIDE - 1 {
+                        for x in 1..=WIDTH {
+                            row.insert(x, border(x as i32 - 1));
+                        }
+                    } else {
+                        row.insert(0, border(-1));
+                        if opaque {
+                            row.cubes |= INTERIOR;
+                            row.opaque |= INTERIOR;
+                        } else {
+                            for (x, shape) in column
+                                .map_row(y - 1, z - 1, &SHAPES)
+                                .into_iter()
+                                .enumerate()
+                            {
+                                row.insert(x + 1, shape);
+                            }
+                        }
+                        row.insert(WIDTH + 1, border(WIDTH as i32));
                     }
-                } else {
-                    row.insert(0, border(-1));
-                    for (x, shape) in column
-                        .map_row(y - 1, z - 1, &SHAPES)
-                        .into_iter()
-                        .enumerate()
-                    {
-                        row.insert(x + 1, shape);
-                    }
-                    row.insert(WIDTH + 1, border(WIDTH as i32));
                 }
             }
         }
@@ -123,6 +140,9 @@ impl Faces {
             for z in 0..WIDTH {
                 let i = (y + 1) * STRIDE + z + 1;
                 let row = rows[i];
+                if (row.cubes | row.models) & INTERIOR == 0 {
+                    continue;
+                }
                 let faces = [
                     row.exposed(row, u32::BITS - 1),
                     row.exposed(row, 1) | row.models,
@@ -218,7 +238,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
             _ => Block::ALL[(n / 11) % Block::ALL.len()],
         }
     };
-    let mut world = rustcraft_voxel::World::new(64);
+    let mut world = rustcraft_voxel::World::with_generator(64, rustcraft_voxel::Generator::Natural);
     for y in 0..48 {
         for z in 0..WIDTH as i32 {
             for x in 0..WIDTH as i32 {

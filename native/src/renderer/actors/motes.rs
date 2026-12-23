@@ -70,8 +70,8 @@ impl Dust<'_> {
             let (u, v) = (local(x), local(z));
             let first = ((self.tick.wrapping_add(seed) % 40) as f32) * 0.125;
             let mut fall = 1. + first;
-            for depth in 1..=y.min(70) {
-                if c.get(u, (y - depth) as usize, v) != Block::Air {
+            for depth in 1..=(y - c.min_y()).min(70) {
+                if c.get_signed(u, y - depth, v) != Block::Air {
                     break;
                 }
                 if fall < depth as f32 {
