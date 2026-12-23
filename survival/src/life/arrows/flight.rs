@@ -148,7 +148,11 @@ pub(in crate::life) fn damage(v: Point, difficulty: Difficulty) -> u8 {
 }
 
 pub(in crate::life) fn advance(w: &mut World, p: Point, v: Point) -> Point {
-    let drag = if at(w, cell(p)).is_water() { 0.6 } else { 0.99 };
+    velocity_after_step(v, at(w, cell(p)).is_water())
+}
+
+pub(super) fn velocity_after_step(v: Point, in_water: bool) -> Point {
+    let drag = if in_water { 0.6 } else { 0.99 };
     let mut next = v.map(|n| n * drag);
     next[1] -= 0.05;
     next

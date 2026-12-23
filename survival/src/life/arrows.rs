@@ -23,6 +23,21 @@ pub(super) struct Contact {
 }
 
 impl Entity {
+    /// Studio's empty turntable has no blocks or actors in the flight path.
+    /// Advance one unobstructed tick with the live integration order.
+    #[cfg(feature = "studio")]
+    pub fn stage_bow_step(&mut self) {
+        if let Body::Missile {
+            arrow: true,
+            velocity,
+        } = &mut self.body
+        {
+            self.at = std::array::from_fn(|axis| self.at[axis] + velocity[axis]);
+            *velocity = flight::velocity_after_step(*velocity, false);
+            self.age = self.age.saturating_add(1);
+        }
+    }
+
     /// Velocity and flight age stay fixed at the last sample after a hit.
     /// Clients can interpolate a shot without changing the entity format.
     pub fn arrow_sample(&self) -> Option<(Point, u32)> {

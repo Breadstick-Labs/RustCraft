@@ -773,7 +773,11 @@ fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
             assert!(e.aim_yaw().is_some() && e.aim_pitch().is_some());
             assert_eq!(
                 life.entities.len(),
-                if expected == Strike(0) { 2 } else { 1 }
+                if matches!(expected, Strike(0..=1)) {
+                    2
+                } else {
+                    1
+                }
             );
             if expected == Strike(0) {
                 let shot = &life.entities[1];
@@ -783,6 +787,17 @@ fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
                 assert!((Vec3::from(velocity).length() - 1.6).abs() < 0.001);
                 assert_eq!(velocity[1] > 0., frame == 30);
                 assert!(velocity[2] < -1.4);
+            } else if expected == Strike(1) {
+                let mut release = d;
+                release.frame -= 1;
+                let (mut fired, _) = d.actor.at_origin(64, release.frame);
+                release.archery(&mut fired, Vec3::ZERO);
+                let (v, _) = fired.entities[1].arrow_sample().unwrap();
+                let shot = &life.entities[1];
+                let (next, age) = shot.arrow_sample().unwrap();
+                assert_eq!(age, 1);
+                assert_eq!(shot.at, [v[0], 1.64 + v[1], v[2]]);
+                assert_eq!(next, [v[0] * 0.99, v[1] * 0.99 - 0.05, v[2] * 0.99]);
             }
             for ornate in [false, true] {
                 let mut mesh = vec![];

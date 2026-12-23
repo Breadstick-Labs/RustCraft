@@ -265,14 +265,22 @@ impl Display {
         life.entities[0] = life.entities[0]
             .clone()
             .with_mob_pose(signal, yaw, pitch, false);
-        if signal == Strike(0) {
-            let velocity =
-                Quat::from_rotation_y(-yaw) * Quat::from_rotation_x(pitch) * Vec3::NEG_Z * 1.6;
+        if let Strike(age @ 0..=1) = signal {
+            // The actor keeps tracking. Both samples use the release angle.
+            let release = (self.frame - u32::from(age)) % self.frames();
+            let phase = release as f32 * TAU / self.frames() as f32;
+            let velocity = Quat::from_rotation_y(-0.35 * phase.cos())
+                * Quat::from_rotation_x(0.23 * phase.sin())
+                * Vec3::NEG_Z
+                * 1.6;
             life.entity(
                 (origin + Vec3::Y * 1.64).to_array(),
                 Projectile::SkeletonArrow.body(velocity.to_array()),
                 1,
             );
+            if age == 1 {
+                life.entities.last_mut().unwrap().stage_bow_step();
+            }
         }
     }
 
