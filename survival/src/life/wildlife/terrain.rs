@@ -24,15 +24,19 @@ pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
 
 /// Visit every voxel traversed by the sight line, including thin diagonal crossings.
 pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, false)
+    trace(w, start, end, false, false)
 }
 
 // A solid cage is the target of the ray, not an intervening obstruction.
 pub(super) fn sees_device(w: &mut World, start: Point, end: Point) -> bool {
-    trace(w, start, end, true)
+    trace(w, start, end, true, false)
 }
 
-fn trace(w: &mut World, start: Point, end: Point, device: bool) -> bool {
+/// Thin cover may occlude just part of the view through a doorway.
+pub(super) fn archer_sight(w: &mut World, start: Point, end: Point) -> bool {
+    trace(w, start, end, false, true)
+}
+fn trace(w: &mut World, start: Point, end: Point, device: bool, shaped: bool) -> bool {
     let mut p = cell(start);
     let dest = cell(end);
     let mut step = [0; 3];
@@ -55,7 +59,7 @@ fn trace(w: &mut World, start: Point, end: Point, device: bool) -> bool {
         let block = at(w, p);
         // The source retained by copper profiles does not fill the sight gap.
         // A grate still has a full collision face, even when it transmits light.
-        if matches!(block.launch_id(), 224..=226) {
+        if shaped || matches!(block.launch_id(), 224..=226) {
             let local: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
             let direction: Point = std::array::from_fn(|i| end[i] - start[i]);
             if collision_parts(w, p, block)
@@ -97,8 +101,19 @@ impl Mob {
                     || matches!(b, Block::Lava | Block::FlowingLava)))
     }
 
+    pub(super) fn archer(self) -> bool {
+        matches!(
+            self.kind,
+            Creature::Skeleton | Creature::Stray | Creature::Bogged
+        )
+    }
+
     pub(super) fn eye_height(self) -> f32 {
-        self.height() * 0.85
+        if self.archer() && !self.young {
+            1.74
+        } else {
+            self.height() * 0.85
+        }
     }
 
     pub(super) fn pressure_body(self) -> rustcraft_voxel::machines::PressureBody {
@@ -124,7 +139,8 @@ impl Mob {
             _ if self.kind == Villager || self.infected => {
                 return if self.young { 0.98 } else { 1.95 };
             }
-            Zombie | Skeleton | Husk | Stray | Bogged | SnowGolem | Pigman => 1.8,
+            Skeleton | Stray | Bogged => 1.99,
+            Zombie | Husk | SnowGolem | Pigman => 1.8,
             Breeze => 1.77,
             Shulker => 1.,
             HappyGhast => return if self.young { 0.95 } else { 4. },

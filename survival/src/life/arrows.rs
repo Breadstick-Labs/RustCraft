@@ -3,6 +3,8 @@
 use super::*;
 use rustcraft_voxel::{player::can_collect, shape};
 
+pub(super) mod flight;
+
 const LIFETIME: u32 = 60 * 20;
 const SETTLE: u32 = 10;
 

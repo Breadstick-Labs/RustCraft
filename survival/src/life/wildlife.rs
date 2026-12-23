@@ -531,7 +531,14 @@ impl Life {
                 brain.next_thought = now + 1;
                 brain.navigation.clear_route();
             }
-            brain.step(w, e, &senses, speed, &mut actions, &mut searches);
+            brain.step(
+                w,
+                e,
+                &senses,
+                (speed, self.rules.difficulty),
+                &mut actions,
+                &mut searches,
+            );
             if me.kind == Creature::Horse && senses.ridden && !horses::room_for_rider(w, e.at) {
                 e.at = me.at;
             }

@@ -76,6 +76,12 @@ impl Life {
 }
 
 impl Alchemy {
+    pub(in crate::life) fn apply_coating(&mut self, id: u64, kind: Creature, dose: Dose) {
+        if super::conditions::accepts(kind, dose.effect) {
+            self.absorb(id, dose, true)
+        }
+    }
+
     /// Return an instant magical hit separately from physical armor wear.
     pub(in crate::life) fn tip_creature(&mut self, shot: u64, victim: &mut Entity, cap: u8) -> u8 {
         let Some(item) = self.payloads.remove(&shot) else {

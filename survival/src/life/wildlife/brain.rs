@@ -20,7 +20,7 @@ pub(super) enum Goal {
     Tether,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Focus {
     Player(u64),
     Creature(u64),
@@ -103,6 +103,8 @@ pub(in crate::life) struct Brain {
     pub(super) alarm: Option<Alarm>,
     pub(super) last_seen: Option<(Point, u64)>,
     pub(super) next_attack: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) bow: Option<Box<hostile::Bow>>,
     #[serde(skip)]
     pub(super) strike: Option<(u64, Point)>,
     pub(super) next_blink: u64,
@@ -146,17 +148,14 @@ impl Brain {
         {
             return Some((MobSignal::Strike(age as u8), target));
         }
+        if let Some(bow) = &self.bow {
+            return bow.signal(now);
+        }
         let to_go = self.next_attack.saturating_sub(now);
         let action = match self.plan.goal {
             Goal::Follow => MobSignal::Follow,
             Goal::Flee => MobSignal::Flee,
-            _ if (matches!(
-                self.kind,
-                Creature::Skeleton | Creature::Stray | Creature::Bogged
-            ) || self.charging)
-                && self.plan.focus.is_some()
-                && to_go <= 16 =>
-            {
+            _ if self.charging && self.plan.focus.is_some() && to_go <= 16 => {
                 MobSignal::Draw(16 - to_go as u8)
             }
             _ => return None,
@@ -210,7 +209,12 @@ impl Brain {
             defend: None,
             last_seen: None,
             strike: None,
-            next_attack: now + 5 + mix(me.id) % 12,
+            bow: None,
+            next_attack: if me.archer() {
+                now
+            } else {
+                now + 5 + mix(me.id) % 12
+            },
             next_blink: now,
             volley: 0,
             next_thought: now,
@@ -228,7 +232,7 @@ impl Brain {
         w: &mut World,
         e: &mut Entity,
         s: &Senses,
-        speed: f32,
+        (speed, difficulty): (f32, Difficulty),
         actions: &mut Vec<Action>,
         searches: &mut u8,
     ) {
@@ -249,7 +253,8 @@ impl Brain {
         if self.kind == Wolf && s.sitting != (self.plan.goal == Goal::Sit) {
             self.next_thought = s.now;
         }
-        if s.mate.is_some()
+        if s.me.archer()
+            || s.mate.is_some()
             || self.plan.goal == Goal::Court
             || s.now >= self.next_thought
             || s.now >= self.plan.until
@@ -286,10 +291,9 @@ impl Brain {
                 Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
                 SnowGolem => self.golem(w, s),
-                Zombie | Skeleton | Husk | Stray | Bogged | Breeze | Spider | CaveSpider
-                | Creeper | Silverfish | Slime | Enderman | Pigman | MagmaCube | Blaze | Ghast => {
-                    self.monster(w, s)
-                }
+                Skeleton | Stray | Bogged => self.archery(w, s, difficulty, actions),
+                Zombie | Husk | Breeze | Spider | CaveSpider | Creeper | Silverfish | Slime
+                | Enderman | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
             };
             if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
                 self.navigation.clear_route();
@@ -499,7 +503,12 @@ impl Life {
             Creature::Wolf if struck.owner.is_none() => (12., 400),
             Creature::Silverfish => (12., 240),
             Creature::Enderman => (0., 800),
-            Creature::Spider | Creature::CaveSpider | Creature::Zombie => (0., 300),
+            Creature::Spider
+            | Creature::CaveSpider
+            | Creature::Zombie
+            | Creature::Skeleton
+            | Creature::Bogged
+            | Creature::Stray => (0., 300),
             Creature::Squid | Creature::GlowSquid => (0., 40),
             Creature::Pig
             | Creature::Sheep

@@ -465,6 +465,8 @@ pub struct Life {
     pub entities: Vec<Entity>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lodged_arrows: Vec<arrows::Lodged>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    mob_arrows: std::collections::BTreeMap<u64, arrows::flight::Flight>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     leads: Vec<leads::Link>,
     // Only the host advances loose items. Clients see their ordinary positions.
@@ -1598,9 +1600,42 @@ impl Life {
                 }
                 continue;
             }
-            if (matches!(e.body, Body::Missile { arrow: true, .. })
-                || matches!(e.body, Body::Thrown { item: 262, .. })
-                    && !self.throwers.contains_key(&e.id))
+            if let Body::Missile {
+                arrow: true,
+                velocity,
+            } = e.body
+            {
+                let Some(flight) = self.mob_arrows.get_mut(&e.id) else {
+                    continue;
+                };
+                if e.health == 0 || !flight.ready || flight.pending != Some((self.time, a.owner)) {
+                    continue;
+                }
+                flight.ready = false;
+                flight.pending = None;
+                let damage = arrows::flight::damage(velocity, self.rules.difficulty);
+                if a.guard_hit(self.time, velocity, damage) {
+                    flight.deflected = Some(a.owner);
+                    e.body = Body::Missile {
+                        arrow: true,
+                        velocity: velocity.map(|v| -0.1 * v),
+                    };
+                    continue;
+                }
+                if damage > 0 {
+                    a.arrow_hit(damage, None);
+                    if let Some(coating) = flight.coating() {
+                        a.apply(coating);
+                    }
+                    a.vitals.fatal(FatalHit::Arrow);
+                }
+                self.mob_arrows.remove(&e.id);
+                self.apiary.shooters.remove(&e.id);
+                e.health = 0;
+                continue;
+            }
+            if matches!(e.body, Body::Thrown { item: 262, .. })
+                && !self.throwers.contains_key(&e.id)
                 && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
                 && e.health > 0
             {

@@ -220,7 +220,7 @@ fn apiary_skeleton_arrows_survive_reload_respect_original_targets_and_forget_dea
         let at = [0.5, 114., 0.5];
         let start = [0.5, 114.25, -0.125];
         let end = [0.5, 114.25, 0.5];
-        let velocity = [0., 0., 0.625];
+        let velocity = [0., 0., 1.6];
         l.entity([0.5, 113., -3.], Body::Creature(Creature::Skeleton), 20);
         let shooter = l.entities[0].id;
         l.entity(

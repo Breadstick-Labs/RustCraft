@@ -169,7 +169,7 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
         let target = point(4, 0);
         let mut shots = Vec::new();
         let mut drew = false;
-        for t in 0..65 {
+        for t in 0..if kind == Skeleton { 85 } else { 65 } {
             life.tick(&mut w, &[target]);
             let pose = life
                 .visible(target)
@@ -200,6 +200,9 @@ fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
             assert!(position[1] > Y as f32 + 0.5, "{kind:?} at {position:?}");
         }
         assert_eq!(shots.len(), expected, "{kind:?} shots at {shots:?}");
+        if kind == Skeleton {
+            assert_eq!(shots, [20, 80]);
+        }
         if kind == Blaze {
             assert_eq!(shots[2] - shots[0], 16);
         }
