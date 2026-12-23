@@ -65,4 +65,5 @@ contents! {
     RedTulip => PottedRedTulip,
     WhiteTulip => PottedWhiteTulip,
     WitherRose => PottedWitherRose,
+    Torchflower => PottedTorchflower,
 }

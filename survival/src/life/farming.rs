@@ -53,10 +53,21 @@ impl Creature {
         use Creature::*;
         match self {
             Horse => horses::food(id),
-            Bee => matches!(id, 37 | 38 | 192 | 194 | 196),
+            Bee => matches!(id, 37 | 38 | 192 | 194 | 196 | 4369 | 4370),
             Sheep => matches!(id, 296 | 124),
-            Chicken => matches!(id, 296 | 295 | 361 | 362),
-            Pig => matches!(id, 296 | crate::alchemy::CARROT | crate::orchard::POTATO),
+            Chicken => matches!(
+                id,
+                296 | 295
+                    | 361
+                    | 362
+                    | crate::orchard::BEETROOT_SEEDS
+                    | crate::orchard::PITCHER_POD
+                    | crate::orchard::TORCHFLOWER_SEEDS
+            ),
+            Pig => matches!(
+                id,
+                296 | crate::alchemy::CARROT | crate::orchard::POTATO | crate::orchard::BEETROOT
+            ),
             Cow | Mooshroom => id == 296,
             Wolf => matches!(id, 319 | 320 | 349 | 350 | 363..=366 | 515..=518),
             _ => false,

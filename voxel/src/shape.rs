@@ -771,6 +771,18 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         180 | 4255 => shape.add([0, 0, 0], [16, block.crop_age().unwrap() + 2, 16]),
+        4367 => shape.add([0, 0, 0], [16, 2 + 2 * block.beetroot_age().unwrap(), 16]),
+        4368 => match block {
+            Block::PitcherCrop => shape.add([5, 0, 5], [11, 3, 11]),
+            Block::PitcherCrop1 => shape.add([3, 0, 3], [13, 14, 13]),
+            Block::PitcherCrop3Upper => shape.add([3, 0, 3], [13, 11, 13]),
+            _ => shape.add([3, 0, 3], [13, 16, 13]),
+        },
+        4369 => shape.add([2, 0, 2], [14, 16, 14]),
+        4371 => shape.add(
+            [0, 0, 0],
+            [16, 6 + 4 * block.torchflower_age().unwrap(), 16],
+        ),
         4253 => match block.sweet_berry_age().unwrap() {
             0 => shape.add([3, 0, 3], [13, 8, 13]),
             1 | 2 => shape.add([1, 0, 1], [15, 16, 15]),
@@ -987,7 +999,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 }
             }
         }
-        250 | 4305 | 4306 => shape.add([5, 0, 5], [11, 10, 11]),
+        250 | 4305 | 4306 | 4370 => shape.add([5, 0, 5], [11, 10, 11]),
         4354..=4366 => shape.add([0, 0, 11], [16, 16, 16]),
         4328 => shape.add([1, 0, 1], [15, 16, 15]),
         249 => shape.add([5, 0, 5], [11, 6, 11]),

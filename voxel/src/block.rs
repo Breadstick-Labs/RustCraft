@@ -3126,6 +3126,17 @@ with_boards! {{
     RedShulkerBoxDown = RedShulkerBox => [RedShulkerBoxNorth, RedShulkerBoxEast, RedShulkerBoxSouth, RedShulkerBoxWest],
     BlackShulkerBoxDown = BlackShulkerBox => [BlackShulkerBoxNorth, BlackShulkerBoxEast, BlackShulkerBoxSouth, BlackShulkerBoxWest];
 } // Generated wooden shelves. Append later groups below.
+    Beetroots = 4367 => [],
+    PitcherCrop = 4368 => [],
+    PitcherPlant = 4369 => [],
+    Torchflower = 4370 => [],
+    TorchflowerCrop = 4371 => [];
+    Beetroots1 = Beetroots => [Beetroots2, Beetroots3],
+    PitcherCrop1 = PitcherCrop => [PitcherCrop2, PitcherCrop3, PitcherCrop4,
+        PitcherCrop3Upper, PitcherCrop4Upper],
+    PitcherPlantUpper = PitcherPlant => [],
+    TorchflowerCrop1 = TorchflowerCrop => [],
+    PottedTorchflower = FlowerPot => [];
 }
 
 mod village;
@@ -3784,6 +3795,9 @@ impl Block {
         match self.launch_id() {
             180 => self.carrot_age(),
             4255 => self.potato_age(),
+            4367 => self.beetroot_age(),
+            4368 => self.pitcher_age(),
+            4371 => self.torchflower_age(),
             _ => self.wheat_age(),
         }
     }
@@ -3828,7 +3842,18 @@ impl Block {
             )
             || matches!(self.sweet_berry_age(), Some(0..=2))
             || matches!(self.cocoa_age(), Some(0..=1))
-            || matches!(self.crop_age(), Some(0..=6))
+            || match self.launch_id() {
+                4367 => matches!(self.beetroot_age(), Some(0..=2)),
+                4368 => matches!(
+                    self,
+                    Self::PitcherCrop
+                        | Self::PitcherCrop1
+                        | Self::PitcherCrop2
+                        | Self::PitcherCrop3
+                ),
+                4371 => true,
+                _ => matches!(self.crop_age(), Some(0..=6)),
+            }
     }
     pub const fn is_fluid(self) -> bool {
         matches!(self.launch_id(), 8..=11 | 4229)
@@ -3854,7 +3879,7 @@ impl Block {
         }
         !self.is_fluid()
             && !self.is_meadow()
-            && !matches!(self.launch_id(), 4253 | 4255)
+            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371)
             && !self.is_banner()
             && !matches!(self.launch_id(), 4278..=4280 | 4282 | 4283)
             && self.launch_id() != 4334

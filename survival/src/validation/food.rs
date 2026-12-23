@@ -10,7 +10,7 @@ use rustcraft_voxel::World;
 use serde_json::json;
 
 // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-const FOODS: [(u16, u8, u16); 28] = [
+const FOODS: [(u16, u8, u16); 30] = [
     (199, 2, 4),
     (260, 4, 24),
     (282, 6, 72),
@@ -39,6 +39,8 @@ const FOODS: [(u16, u8, u16); 28] = [
     (659, 1, 6),
     (660, 5, 60),
     (661, 2, 12),
+    (685, 1, 12),
+    (686, 6, 72),
 ];
 
 const AIM: Aim = Aim {
@@ -86,7 +88,7 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
         let food_gain = actor.vitals.food - 10;
         let sat = (actor.vitals.saturation * 10.).round() as u16;
         assert_eq!((food_gain, sat), (points, tenths), "{name}");
-        let empty = (id == 282).then(|| Stack::one(281));
+        let empty = matches!(id, 282 | 686).then(|| Stack::one(281));
         assert_eq!(actor.pack.items.belt[0], empty, "{name}");
         let mut full = Explorer::default();
         eat(&mut world, &mut life, &mut full, id);
@@ -216,7 +218,7 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
             (Bite, Finish)
         };
         let container = match id {
-            282 => Some(281),
+            282 | 686 => Some(281),
             335 => Some(325),
             620 => Some(374),
             _ => None,

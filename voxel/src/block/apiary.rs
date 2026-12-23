@@ -18,6 +18,9 @@ impl Block {
         matches!(
             self,
             Flower
+                | Torchflower
+                | PitcherPlant
+                | PitcherPlantUpper
                 | OpenEyeblossom
                 | Rose
                 | CherryLeaves

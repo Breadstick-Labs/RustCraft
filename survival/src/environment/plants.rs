@@ -43,7 +43,12 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         }
         _ if matches!(b.launch_id(), 4301 | 4302) => wild_growth::supported(w, p, b),
         _ if b.is_garden() => garden::supported(w, p, b),
-        _ if b.is_meadow() => meadow::supported(w, p, b),
+        _ if b.is_meadow()
+            || matches!(b.launch_id(), 4369 | 4370)
+            || b.meadow_half() == Some(true) =>
+        {
+            meadow::supported(w, p, b)
+        }
         _ if b.sweet_berry_age().is_some() => {
             let ground = get(w, soil);
             (garden_soil(ground) && ground != Block::PaleMossBlock)
@@ -136,7 +141,11 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || matches!(floor, Block::Mycelium | Block::Podzol)
                 || full_support(floor) && w.light_at(p, sky) < 13
         }
-        b if matches!(b.launch_id(), 59 | 104 | 105 | 180 | 4255 | 4273 | 4274) => {
+        b if matches!(
+            b.launch_id(),
+            59 | 104 | 105 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371
+        ) =>
+        {
             get(w, soil) == Block::Farmland
         }
         Block::NetherWart => get(w, soil) == Block::SoulSand,
@@ -563,7 +572,10 @@ impl Environment {
             }
         } else if matches!(b.launch_id(), 4273 | 4274) {
             self.repair_stem(w, t, p, b);
-        } else if matches!(b.launch_id(), 6 | 59 | 104 | 105 | 180 | 4253 | 4255) {
+        } else if matches!(
+            b.launch_id(),
+            6 | 59 | 104 | 105 | 180 | 4253 | 4255 | 4367 | 4368 | 4371
+        ) {
             self.tick_seedling(w, t, hour, p, b, occupants);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
             // Vines have one state per cell. Extend down a strand or onto a
@@ -637,7 +649,7 @@ impl Environment {
             }
         } else if !matches!(
             cover.launch_id(),
-            59 | 104 | 105 | 180 | 4253 | 4255 | 4273 | 4274
+            59 | 104 | 105 | 180 | 4253 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371
         ) {
             self.compact_plot(w, t, p, occupants);
         }
@@ -674,7 +686,11 @@ impl Environment {
                 self.grow_tree(w, t, p, b, occupants);
             }
         } else if bits.is_multiple_of(crop_chance(w, self, p)) && w.light_at(p, sky) >= 9 {
-            if let Some(age) = b.crop_age() {
+            if matches!(b.launch_id(), 4367 | 4368 | 4371) {
+                if b.launch_id() == 4368 || !mix(bits).is_multiple_of(3) {
+                    self.advance_short_crop(w, t, p, b);
+                }
+            } else if let Some(age) = b.crop_age() {
                 if age < 7 {
                     self.ripen(w, p, age + 1);
                 }
@@ -691,11 +707,40 @@ impl Environment {
         }
     }
 
+    /// These crops advance one stage per success. A pitcher starts occupying
+    /// the cell above at age three. Both halves must match before ripening.
+    pub(super) fn advance_short_crop(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
+        use Block::*;
+        let next = match b {
+            Beetroots | Beetroots1 | Beetroots2 => Block::beetroots(b.beetroot_age().unwrap() + 1),
+            TorchflowerCrop => TorchflowerCrop1,
+            TorchflowerCrop1 => Torchflower,
+            PitcherCrop => PitcherCrop1,
+            PitcherCrop1 => PitcherCrop2,
+            PitcherCrop2 => return self.grow_double(w, t, p, PitcherCrop3),
+            PitcherCrop3 | PitcherCrop3Upper => {
+                let root = if b == PitcherCrop3 { p } else { add(p, DOWN) };
+                let top = add(root, UP);
+                // Replacing the lower half clears the old upper via set().
+                return get(w, root) == PitcherCrop3
+                    && get(w, top) == PitcherCrop3Upper
+                    && get(w, add(root, DOWN)) == Farmland
+                    && self.set(w, t, root, PitcherCrop4)
+                    && self.set(w, t, top, PitcherCrop4Upper);
+            }
+            _ => return false,
+        };
+        self.set(w, t, p, next)
+    }
+
     /// One successful pollen fleck, independent of bone meal's larger boost.
     pub(crate) fn pollinate(&mut self, w: &mut World, t: u64, p: Cell) -> bool {
         let b = get(w, p);
         if let Some(age @ 0..=2) = b.sweet_berry_age() {
             return self.set(w, t, p, Block::sweet_berry_bush(age + 1));
+        }
+        if matches!(b.launch_id(), 4367 | 4371) {
+            return self.advance_short_crop(w, t, p, b);
         }
         if let Some(age @ 0..=6) = b.crop_age() {
             return self.ripen(w, p, age + 1);

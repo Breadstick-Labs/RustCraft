@@ -1099,3 +1099,13 @@ DISPLAY009,shaped,3,3,4363:0:6,Poplar Shelf,151:9:1 | 151:9:1 | 151:9:1 / - | - 
 DISPLAY010,shaped,3,3,4364:0:6,Crimson Shelf,151:10:1 | 151:10:1 | 151:10:1 / - | - | - / 151:10:1 | 151:10:1 | 151:10:1,Stripped Crimson Stem | Stripped Crimson Stem | Stripped Crimson Stem / - | - | - / Stripped Crimson Stem | Stripped Crimson Stem | Stripped Crimson Stem
 DISPLAY011,shaped,3,3,4365:0:6,Warped Shelf,151:11:1 | 151:11:1 | 151:11:1 / - | - | - / 151:11:1 | 151:11:1 | 151:11:1,Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem / - | - | - / Stripped Warped Stem | Stripped Warped Stem | Stripped Warped Stem
 DISPLAY012,shaped,3,3,4366:0:6,Bamboo Shelf,204:1:1 | 204:1:1 | 204:1:1 / - | - | - / 204:1:1 | 204:1:1 | 204:1:1,Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo / - | - | - / Block of Stripped Bamboo | Block of Stripped Bamboo | Block of Stripped Bamboo
+CROP001,shapeless,,,686:0:1,Beetroot Soup,685:0:1 + 685:0:1 + 685:0:1 + 685:0:1 + 685:0:1 + 685:0:1 + 281:0:1,Six Beetroots + Bowl
+CROP002,shapeless,,,351:1:1,Red Dye,685:0:1,Beetroot
+CROP003,shapeless,,,351:6:2,Cyan Dye,4369:0:1,Pitcher Plant
+CROP004,shapeless,,,351:14:1,Orange Dye,4370:0:1,Torchflower
+CROP005,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 39:0:1 + 281:0:1 + 4370:0:1,Brown Mushroom + Brown Mushroom + Bowl + Torchflower
+CROP006,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 40:0:1 + 281:0:1 + 4370:0:1,Brown Mushroom + Red Mushroom + Bowl + Torchflower
+CROP007,shapeless,,,682:5:1,Suspicious Stew,39:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Brown Mushroom + Shelf Mushroom + Bowl + Torchflower
+CROP008,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 40:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Red Mushroom + Bowl + Torchflower
+CROP009,shapeless,,,682:5:1,Suspicious Stew,40:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Red Mushroom + Shelf Mushroom + Bowl + Torchflower
+CROP010,shapeless,,,682:5:1,Suspicious Stew,4304:0:1 + 4304:0:1 + 281:0:1 + 4370:0:1,Shelf Mushroom + Shelf Mushroom + Bowl + Torchflower

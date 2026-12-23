@@ -186,6 +186,12 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4253 => return Some(Block::TallGrass),
             4254 => return Some(Block::BrownMushroom),
             4255 => return block.potato_age().map(Block::wheat),
+            4367 => return block.beetroot_age().map(|age| Block::wheat(age * 7 / 3)),
+            4368 if block.meadow_half() == Some(true) => return Some(Block::Flower),
+            4368 => return block.pitcher_age().map(|age| Block::wheat(age * 7 / 4)),
+            4369 => return Some(Block::TallGrass),
+            4370 => return Some(Block::Rose),
+            4371 => return block.torchflower_age().map(|age| Block::wheat(age * 3)),
             4301 => return Some(Block::PurpleWool),
             4302 => return Some(Block::Fence),
             4303 => return Some(Block::BrownMushroomBlock),
@@ -2146,6 +2152,22 @@ fn orchard_proxies_guard_every_pose_on_earlier_clients() {
         .map(|age| (Block::potatoes(age), Block::wheat(age)))
         .chain((0..4).map(|age| (Block::sweet_berry_bush(age), Block::TallGrass)))
         .chain((0..12).map(|i| (Block::cocoa(i % 4, i / 4), Block::BrownMushroom)))
+        .chain((0..4).map(|age| (Block::beetroots(age), Block::wheat(age * 7 / 3))))
+        .chain([
+            (Block::PitcherCrop, Block::Wheat0),
+            (Block::PitcherCrop1, Block::Wheat1),
+            (Block::PitcherCrop2, Block::Wheat3),
+            (Block::PitcherCrop3, Block::Wheat5),
+            (Block::PitcherCrop4, Block::Wheat),
+            (Block::PitcherCrop3Upper, Block::Flower),
+            (Block::PitcherCrop4Upper, Block::Flower),
+            (Block::PitcherPlant, Block::TallGrass),
+            (Block::PitcherPlantUpper, Block::TallGrass),
+            (Block::TorchflowerCrop, Block::Wheat0),
+            (Block::TorchflowerCrop1, Block::Wheat3),
+            (Block::Torchflower, Block::Rose),
+            (Block::PottedTorchflower, Block::Flower),
+        ])
     {
         w.set(0, 116, 0, real);
         assert_eq!(proxy(real, ItemSet::Current), None);

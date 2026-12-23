@@ -20,7 +20,7 @@ pub(crate) fn washable(b: Block) -> bool {
     matches!(b, Block::BambooShoot | Block::PowderSnow | Block::SoulFire)
         || b.is_straw_bed()
         || b.is_meadow()
-        || matches!(b.launch_id(), 4253..=4255)
+        || matches!(b.launch_id(), 4253..=4255 | 4367..=4371)
         || b.is_flower_pot()
         || matches!(b.launch_id(), 250 | 4177 | 4301 | 4302 | 4304 | 4305 | 4306)
         || !b.propagule()
@@ -41,7 +41,7 @@ pub(crate) fn admits_lava(b: Block) -> bool {
     matches!(b, Block::Air | Block::PowderSnow | Block::SoulFire)
         || b.is_straw_bed()
         || b.is_meadow()
-        || matches!(b.launch_id(), 4253..=4255)
+        || matches!(b.launch_id(), 4253..=4255 | 4367..=4371)
         || matches!(b.circuit_id(), 75..=77 | 247 | 248)
         || matches!(
             b.launch_id(),

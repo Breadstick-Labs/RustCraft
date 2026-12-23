@@ -16,7 +16,8 @@ pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
         260 => (4, 0.3),
         crate::alchemy::CARROT => (3, 0.6),
         crate::alchemy::GOLDEN_CARROT => (6, 1.2),
-        282 | 366 | 682 => (6, 0.6),
+        crate::orchard::BEETROOT => (1, 0.6),
+        282 | 366 | 682 | crate::orchard::BEETROOT_SOUP => (6, 0.6),
         297 | 350 => (5, 0.6),
         319 => (3, 0.1),
         320 | 364 => (8, 0.8),
@@ -174,6 +175,7 @@ impl Explorer {
                 Some(2) => Some((Effect::NightVision, 160)),
                 Some(3) => Some((Effect::Poison, 300)),
                 Some(4) => Some((Effect::Weakness, 140)),
+                Some(5) => Some((Effect::NightVision, 100)),
                 _ => None,
             };
             if let Some((effect, ticks)) = effect {
@@ -185,7 +187,7 @@ impl Explorer {
                 });
             }
         }
-        if matches!(id, 282 | 682) {
+        if matches!(id, 282 | 682 | crate::orchard::BEETROOT_SOUP) {
             self.pack.items.belt[slot] = Some(Stack::one(281));
         } else {
             consume(&mut self.pack.items.belt[slot]);

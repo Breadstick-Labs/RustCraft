@@ -157,10 +157,10 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     assert!(seen.contains(&199));
     assert!(seen.contains(&620));
     assert!(seen.contains(&656));
-    for id in [657, 659, 660, 661, 677, 682] {
+    for id in [657, 659, 660, 661, 677, 682, 685, 686] {
         assert!(seen.contains(&id));
     }
-    assert_eq!(seen.len(), 87);
+    assert_eq!(seen.len(), 89);
 }
 
 #[test]

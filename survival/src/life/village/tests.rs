@@ -194,6 +194,12 @@ fn compost_waits_a_second_consumes_failures_and_yields_once() {
     let (mut l, mut w, mut a) = setup(Block::Composter);
     for (id, rate) in [
         (295, Some(30)),
+        (684, Some(30)),
+        (687, Some(30)),
+        (688, Some(30)),
+        (685, Some(65)),
+        (4369, Some(85)),
+        (4370, Some(85)),
         (360, Some(50)),
         (296, Some(65)),
         (297, Some(85)),

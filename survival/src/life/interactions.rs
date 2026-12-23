@@ -520,6 +520,9 @@ impl Life {
             Block::Wheat0
                 | Block::Carrots
                 | Block::Potatoes
+                | Block::Beetroots
+                | Block::PitcherCrop
+                | Block::TorchflowerCrop
                 | Block::PumpkinStem
                 | Block::MelonStem
                 | Block::NetherWart

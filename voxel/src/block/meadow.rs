@@ -10,6 +10,13 @@ impl Block {
     /// one cell, as does the historical TallGrass (31:0) in existing saves.
     pub const fn meadow_half(self) -> Option<bool> {
         match self.launch_id() {
+            4368 | 4369 => match self {
+                Self::PitcherCrop3 | Self::PitcherCrop4 | Self::PitcherPlant => Some(false),
+                Self::PitcherCrop3Upper | Self::PitcherCrop4Upper | Self::PitcherPlantUpper => {
+                    Some(true)
+                }
+                _ => None,
+            },
             4189..=4191 | 4194 | 4196 | 4198 => {
                 Some(self.state_id() >= Self::LargeFernUpper.state_id())
             }
@@ -20,6 +27,11 @@ impl Block {
     pub fn meadow_partner(self, [x, y, z]: [i32; 3]) -> Option<([i32; 3], Self)> {
         let upper = self.meadow_half()?;
         let other = match self {
+            Self::PitcherCrop3 => Self::PitcherCrop3Upper,
+            Self::PitcherCrop4 => Self::PitcherCrop4Upper,
+            Self::PitcherCrop3Upper => Self::PitcherCrop3,
+            Self::PitcherCrop4Upper => Self::PitcherCrop4,
+            Self::PitcherPlant => Self::PitcherPlantUpper,
             Self::LargeFern => Self::LargeFernUpper,
             Self::Lilac => Self::LilacUpper,
             Self::Peony => Self::PeonyUpper,

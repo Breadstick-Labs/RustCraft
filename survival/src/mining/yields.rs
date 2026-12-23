@@ -188,9 +188,19 @@ impl HarvestRoll {
         let rank = if silk { 0 } else { spells.level(35).min(3) };
         let fortune = u64::from(rank);
         let roll = match block {
-            31 | 32 | 59 | 104 | 105 | 115 | 180 | 4189 | 4198 | 4253..=4255 | 4273 | 4274 => {
-                self.plant
-            }
+            31
+            | 32
+            | 59
+            | 104
+            | 105
+            | 115
+            | 180
+            | 4189
+            | 4198
+            | 4253..=4255
+            | 4273
+            | 4274
+            | 4367 => self.plant,
             _ => self.ordinary,
         };
         match block {
@@ -233,6 +243,7 @@ impl HarvestRoll {
             }
             32 if stack.id == 280 => stack.count = (roll % 3) as u8,
             59 if age == 7 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
+            4367 if age == 3 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
             4253 => return Some(self.berries(material.sweet_berry_age().unwrap(), rank)),
             4254 if material.cocoa_age() == Some(2) => stack.count = 3,
             180 | 4255 if age == 7 => stack.count = 2 + Self::successes(roll, 3 + rank, 4, 7),

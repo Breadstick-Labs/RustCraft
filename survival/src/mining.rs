@@ -21,6 +21,9 @@ pub(crate) fn extra_drop(
     if material.compost_level() == Some(8) {
         return Some(crate::life::BONE_MEAL);
     }
+    if material.beetroot_age() == Some(3) {
+        return Some(Stack::one(crate::orchard::BEETROOT));
+    }
     if material.launch_id() == 59 && age == 7 {
         return Some(Stack::one(296));
     }
@@ -159,6 +162,13 @@ pub(crate) fn digging_with(
         ),
         4254 => (20, Tool::Axe, 0, crate::orchard::COCOA_BEANS),
         4255 => (0, Tool::None, 0, crate::orchard::POTATO),
+        4367 => (0, Tool::None, 0, crate::orchard::BEETROOT_SEEDS),
+        4368 if material.pitcher_age() == Some(4) => {
+            (0, Tool::None, 0, Block::PitcherPlant.launch_id())
+        }
+        4368 => (0, Tool::None, 0, crate::orchard::PITCHER_POD),
+        4369 | 4370 => (0, Tool::None, 0, block),
+        4371 => (0, Tool::None, 0, crate::orchard::TORCHFLOWER_SEEDS),
         4301 => (40, Tool::Axe, 0, block),
         4302 => (40, Tool::Axe, 0, 650),
         4303 => (20, Tool::Axe, 0, 0),

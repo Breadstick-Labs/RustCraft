@@ -480,3 +480,10 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4364,Crimson Shelf,crimson_shelf,crimson_shelf,64,0,0
 4365,Warped Shelf,warped_shelf,warped_shelf,64,0,0
 4366,Bamboo Shelf,bamboo_shelf,bamboo_shelf,64,0,300
+684,Beetroot Seeds,,beetroot_seeds,64,0,0
+685,Beetroot,,beetroot,64,0,0
+686,Beetroot Soup,,beetroot_soup,1,0,0
+687,Pitcher Pod,,pitcher_pod,64,0,0
+688,Torchflower Seeds,,torchflower_seeds,64,0,0
+4369,Pitcher Plant,pitcher_plant,pitcher_plant,64,0,0
+4370,Torchflower,torchflower,torchflower,64,0,0

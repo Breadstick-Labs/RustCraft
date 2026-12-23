@@ -91,3 +91,14 @@ fn earthen_poses_keep_item_ids_and_water_separate() {
         }
     }
 }
+
+#[test]
+fn generated_shelf_poses_follow_existing_storage_states() {
+    // Older state IDs are offsets into the saved palette. Adding wood forms
+    // to the generator for pots must never move the content after the pots.
+    assert_eq!(Block::CalibratedSculkSensor.state_id(), 10526);
+    assert_eq!(Block::DesertWellSand3West.state_id(), 10715);
+    assert_eq!(Block::ShulkerBox.state_id(), 10716);
+    assert_eq!(Block::OakShelf.state_id(), 10818);
+    assert_eq!(Block::Beetroots.state_id(), 11338);
+}

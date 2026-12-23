@@ -86,7 +86,7 @@ fn only_empty_pots_are_portable_and_every_pose_has_a_low_solid_body() {
             assert_eq!((bounds.min, bounds.max), ([5, 0, 5], [11, 6, 11]));
         }
     }
-    assert_eq!(seen, 39);
+    assert_eq!(seen, 40);
 }
 
 #[test]
@@ -205,6 +205,7 @@ macro_rules! cases {
     };
 }
 cases! {
+    potted_torchflower: 4370, 0 => PottedTorchflower,
     potted_closed_eyeblossom: 4305, 0 => PottedClosedEyeblossom,
     potted_open_eyeblossom: 4306, 0 => PottedOpenEyeblossom,
     potted_dandelion: 37, 0 => PottedDandelion,

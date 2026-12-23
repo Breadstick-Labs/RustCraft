@@ -400,6 +400,17 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         "{b:?}"
                     );
                 }
+                4367 if b.beetroot_age() == Some(3) => {
+                    assert_eq!(drops.len(), 2);
+                    assert!(drops.contains(&Stack::one(crate::orchard::BEETROOT)));
+                    assert!(
+                        drops.iter().any(|s| s.id == crate::orchard::BEETROOT_SEEDS
+                            && (1..=4).contains(&s.count))
+                    );
+                }
+                4368 if b.pitcher_age() == Some(4) => {
+                    assert_eq!(drops, [Stack::one(Block::PitcherPlant.launch_id())]);
+                }
                 4255 => {
                     let mut tubers = 0;
                     let mut poisonous = 0;

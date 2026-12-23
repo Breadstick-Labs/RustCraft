@@ -73,6 +73,8 @@ fn flammable(b: Block) -> bool {
                     | 250
                     | 4305
                     | 4306
+                    | 4369
+                    | 4370
                     | 4096
                     | 4098
                     | 4099
@@ -655,6 +657,9 @@ impl Environment {
                 | Block::Wheat0
                 | Block::Carrots
                 | Block::Potatoes
+                | Block::Beetroots
+                | Block::PitcherCrop
+                | Block::TorchflowerCrop
                 | Block::PumpkinStem
                 | Block::MelonStem
                 | Block::NetherWart
@@ -758,6 +763,18 @@ impl Environment {
         if let Some(age @ 0..=1) = b.cocoa_age() {
             let next = Block::cocoa(b.plant_turn().unwrap(), age + 1);
             return !occupants.blocks(p, next) && self.set(w, t, p, next);
+        }
+        if matches!(b.launch_id(), 4367 | 4368 | 4371) {
+            if items != crate::ItemSet::Current {
+                return false;
+            }
+            // A failed roll on a growing beetroot still consumes the meal.
+            if matches!(b.beetroot_age(), Some(0..=2))
+                && plants::roll(w.seed(), t, p).is_multiple_of(4)
+            {
+                return true;
+            }
+            return self.advance_short_crop(w, t, p, b);
         }
         if let Some(age @ 0..=6) = b.crop_age() {
             let grow = 2 + (plants::roll(w.seed(), t ^ u64::from(age), p) % 4) as u8;

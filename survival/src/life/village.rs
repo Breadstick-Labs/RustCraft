@@ -63,6 +63,9 @@ fn chance(s: Stack) -> Option<u64> {
             | 295
             | 361
             | 362
+            | crate::orchard::BEETROOT_SEEDS
+            | crate::orchard::PITCHER_POD
+            | crate::orchard::TORCHFLOWER_SEEDS
             | 656
             | 4187
             | 4188
@@ -89,6 +92,7 @@ fn chance(s: Stack) -> Option<u64> {
             | 296
             | 372
             | 585
+            | crate::orchard::BEETROOT
             | 4173
             | 4189..=4191
             | 4194
@@ -98,7 +102,7 @@ fn chance(s: Stack) -> Option<u64> {
         | (157, 4)
         | (158, 0..=3)
         | (250, 0..=12) => 65,
-        (99 | 100 | 192 | 297 | 357 | 4099, 0) | (157, 2 | 3) => 85,
+        (99 | 100 | 192 | 297 | 357 | 4099 | 4369 | 4370, 0) | (157, 2 | 3) => 85,
         (354, 0) => 100,
         _ => return None,
     })

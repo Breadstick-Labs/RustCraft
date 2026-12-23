@@ -260,6 +260,11 @@ fn floods_pistons_shears_and_support_loss_use_the_mature_harvest() {
         (Block::SweetBerryBush3, SWEET_BERRIES, 2..=3),
         (Block::Cocoa2North, COCOA_BEANS, 3..=3),
         (Block::Potatoes7, POTATO, 2..=5),
+        (Block::Beetroots3, BEETROOT, 1..=1),
+        (Block::Beetroots2, BEETROOT_SEEDS, 1..=1),
+        (Block::PitcherCrop2, PITCHER_POD, 1..=1),
+        (Block::TorchflowerCrop1, TORCHFLOWER_SEEDS, 1..=1),
+        (Block::Torchflower, 4370, 1..=1),
     ] {
         for method in ["water", "piston", "support", "shears"] {
             let mut w = arena();
@@ -343,6 +348,13 @@ fn fortune_increases_produce_without_multiplying_pods_or_poison() {
                 assert_eq!(s.id, SWEET_BERRIES);
                 assert!((age - 1..=age + level).contains(&s.count));
             }
+            let seeds = product(Block::Beetroots3).unwrap();
+            assert_eq!(seeds.id, BEETROOT_SEEDS);
+            assert!((1..=4 + level).contains(&seeds.count));
+            assert_eq!(
+                mining::extra_drop(Block::Beetroots3, 3, roll),
+                Some(Stack::one(BEETROOT))
+            );
             assert_eq!(product(Block::Potatoes6), Some(Stack::one(POTATO)));
             assert_eq!(mining::extra_drop(Block::Potatoes6, 6, roll), None);
             let s = product(Block::Potatoes7).unwrap();
@@ -425,3 +437,5 @@ fn only_horizontal_movement_through_established_bushes_hurts() {
         assert_eq!(a.vitals.health, if age == 0 { 20 } else { 19 });
     }
 }
+
+mod ancient_seeds;

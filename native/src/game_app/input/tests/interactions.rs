@@ -131,6 +131,8 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
         (661, 2),
         (677, 0),
         (682, 6),
+        (685, 1),
+        (686, 6),
     ];
     let registered: Vec<_> = ITEMS
         .iter()
@@ -186,7 +188,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
             assert!(!s.explorer.interaction.eating());
             assert_eq!(s.explorer.vitals.food, points, "item {id}");
             let container = match id {
-                282 | 682 => Some(281),
+                282 | 682 | 686 => Some(281),
                 335 => Some(325),
                 620 => Some(374),
                 _ => None,
