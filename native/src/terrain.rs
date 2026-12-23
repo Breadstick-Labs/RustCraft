@@ -283,6 +283,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         54 | 239..=241 => Some(block.chest_front()),
         23 | 86 | 91 | 95 => Some([0, 0, 1]),
         236 | 237 => block.hive_face(),
+        4329 => block.sculk_input(),
         _ => block.furnace_front(),
     };
     if block.is_chest() && block.chest_side() != 0 && block.chest_front()[axis] == -direction {
@@ -343,6 +344,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4329..=4334) {
+        return pack_tile(crate::textures::sculk::selector(block, face));
+    }
     if matches!(block.launch_id(), 4317..=4319) {
         return pack_tile(crate::textures::relic::selector(block, face));
     }
@@ -521,6 +525,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4329..=4334) {
+        return crate::textures::sculk::SOURCE;
+    }
     if block.is_head() {
         return crate::textures::heads::source(block.launch_id(), face);
     }
@@ -770,6 +777,13 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if matches!(b.launch_id(), 4329..=4334) => {
+            if b.sculk_active() {
+                [0.08, 0.47, 0.52]
+            } else {
+                [0.046, 0.15, 0.19]
+            }
+        }
         b if b.is_head() => {
             crate::textures::heads::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
@@ -1203,7 +1217,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 34
+            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 4334 | 34
                 | 50
                 | 52
                 | 4317..=4319
@@ -1396,7 +1410,10 @@ pub fn mesh_column(
                     if block.is_waterlogged()
                         && (block.stair().is_some()
                             || block.is_wall()
-                            || matches!(block.launch_id(), 85 | 96 | 229 | 4275))
+                            || matches!(
+                                block.launch_id(),
+                                85 | 96 | 229 | 4275 | 4329 | 4332 | 4333
+                            ))
                     {
                         if axis == 0 && positive {
                             models::append(&mut mesh, pos, p, block, &read, &field, &mut walls);

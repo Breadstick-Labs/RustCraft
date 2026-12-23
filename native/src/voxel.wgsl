@@ -736,7 +736,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3337u);
+        || (tile >= 1929u && tile < 3401u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -886,6 +886,14 @@ fn block_color(
         origin = finish_origin(base_slot + u32(frame));
         next_origin = finish_origin(base_slot + (u32(frame) + 1u) % count);
         fade = fract(frame);
+    } else if tile >= 3337u && tile < 3401u {
+        // Sculk. Pores breathe slowly, listening tips and warnings
+        // pulse faster, a bloom completes its cycle in eight ticks.
+        let slot = tile - 3337u;
+        let slow = slot < 12u || (slot >= 20u && slot < 28u) || (slot >= 36u && slot < 44u);
+        let moving = slot < 16u || (slot >= 20u && slot < 52u);
+        let frame = select(0u, u32(round(tick)) / select(2u, 6u, slow) % 4u, moving);
+        origin = finish_origin(tile - 1929u + frame);
     } else if banner_cloth(tile) && s.layers.x != 0u {
         let strip = (tile - 2537u) / 16u;
         let pixel = strip * 256u + u32(pos.y) * 16u + u32(pos.x);
@@ -955,7 +963,7 @@ fn block_color(
         || (tile >= 2444u && tile <= 2464u)
         || (tile >= 2483u && tile <= 2493u)
         || (tile >= 2505u && tile < 2509u)
-        || (tile >= 3017u && tile <= 3021u) || tile == 3031u || tile == 3032u;
+        || (tile >= 3017u && tile <= 3021u) || tile == 3031u || tile == 3032u || tile == 3341u;
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.
@@ -1366,6 +1374,13 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         }
     }
     let lit = illuminate(surface_light, base * s.ambient, view, dist);
+    // Keep the cyan signal legible in a dark cave. Only the bright
+    // tips, rings and lips glow, never the shell or amethyst input.
+    if tile == 3349u || tile == 3354u || tile == 3365u || tile == 3369u
+        || tile == 3381u || tile == 3385u || tile == 3390u || (tile >= 3397u && tile < 3401u) {
+        let strength = smoothstep(0.16, 0.47, base.g - base.r * 0.5) * (1. - smoothstep(12., 36., dist));
+        return vec4(max(lit.rgb, base * (0.55 * strength)), lit.a * alpha);
+    }
     if block_id == 8u || block_id == 9u {
         let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
         let opacity = 0.41 + 0.34 * grazing * grazing + 0.24 * smoothstep(12., 60., dist);

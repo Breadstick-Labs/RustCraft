@@ -31,6 +31,11 @@ enum Surface {
     PackedIce,
     BlueIce,
     Stone,
+    Sculk,
+    SculkSensor,
+    SculkVein,
+    SculkCatalyst,
+    SculkShrieker,
     WetGrass,
     Pickle,
     Reef,
@@ -302,6 +307,11 @@ impl Surface {
             4300 => Self::Wood,
             248 | 249 | 4299 => Self::Stone,
             157 if block.nylium() => Self::Nylium,
+            4329 | 4332 => Self::SculkSensor,
+            4330 => Self::Sculk,
+            4331 => Self::SculkCatalyst,
+            4333 => Self::SculkShrieker,
+            4334 => Self::SculkVein,
             157 => Self::Wart,
             158 if block.nether_vine() != 0 => Self::Tendril,
             158 => Self::Fungus,
@@ -351,6 +361,12 @@ impl Surface {
             Self::NetherOre => (372., 0.34, 0.021, 0.37, 1.30),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
             Self::Pickle => (284., 0.57, 0.028, 0.13, 0.87),
+            // A muted, soft landing with longer resonances in the hollow bones.
+            Self::Sculk => (142., 0.37, 0.033, 0.12, 1.09),
+            Self::SculkVein => (236., 0.27, 0.022, 0.21, 1.18),
+            Self::SculkSensor => (337., 0.46, 0.039, 0.24, 0.91),
+            Self::SculkCatalyst => (198., 0.47, 0.052, 0.19, 1.07),
+            Self::SculkShrieker => (454., 0.52, 0.047, 0.32, 0.87),
             Self::WetGrass => (225., 0.11, 0.014, 0.17, 1.31),
             Self::Reef => (526., 0.45, 0.024, 0.47, 1.17),
             Self::Shelf => (168., 0.74, 0.056, 0.16, 0.63),
@@ -444,7 +460,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             _ => 1.,
         };
     let standard_pitch = block.is_head()
-        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327 | 4328)
+        || matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287 | 4296..=4300 | 4305..=4308 | 4327..=4334)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -623,6 +639,31 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sculk_contact_follows_the_material_across_water_and_activation() {
+        use Impact::*;
+        let mut distinct = Vec::new();
+        for id in 4330..=4334 {
+            let block = Block::from_item(id, 0).unwrap();
+            let clip = render(Break, block, 1., 7);
+            assert!(!distinct.contains(&clip));
+            assert_ne!(clip, render(Break, Block::Stone, 1., 7));
+            assert_ne!(clip, render(Tap, block, 1., 7));
+            distinct.push(clip);
+        }
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4329..=4334))
+        {
+            let id = if b.launch_id() == 4329 {
+                4332
+            } else {
+                b.launch_id()
+            };
+            assert!(Surface::of(b) == Surface::of(Block::from_item(id, 0).unwrap()));
+        }
+    }
 
     #[test]
     fn earthen_contacts_follow_the_wood_and_fired_clay_through_rotation() {

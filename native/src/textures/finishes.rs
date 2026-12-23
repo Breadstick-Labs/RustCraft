@@ -3,7 +3,7 @@
 use super::{
     RgbaImage, amber, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge, frost,
     geodes, heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism,
-    purpur, relic, sensors, staves, straw, sulfur, village, volcanic, wild_growth,
+    purpur, relic, sculk, sensors, staves, straw, sulfur, village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -40,6 +40,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(sculk::TOP == earthen::TOP + earthen::HEIGHT);
+    assert!(sculk::FIRST == earthen::FIRST + earthen::HEIGHT);
     assert!(earthen::TOP == heads::TOP + heads::HEIGHT);
     assert!(earthen::FIRST == heads::FIRST + heads::HEIGHT);
     assert!(heads::TOP == relic::TOP + relic::HEIGHT);
@@ -68,9 +70,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = earthen::TOP + earthen::HEIGHT;
+pub(crate) const END: u32 = sculk::TOP + sculk::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 30] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 31] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -102,6 +104,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 30] {
         (relic::TOP, relic::sheet(pack)),
         (heads::TOP, heads::sheet(pack)),
         (earthen::TOP, earthen::sheet(pack)),
+        (sculk::TOP, sculk::sheet(pack)),
     ]
 }
 
@@ -137,6 +140,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| relic::index(tile).map(|slot| (27, slot)))
         .or_else(|| heads::index(tile).map(|slot| (28, slot)))
         .or_else(|| earthen::index(tile).map(|slot| (29, slot)))
+        .or_else(|| sculk::index(tile).map(|slot| (30, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

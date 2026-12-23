@@ -47,6 +47,9 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         }
         117 => super::brewing::parts(block),
         4246 | 4247 => super::hearth::parts(block),
+        4329 => &CALIBRATED,
+        4332 => &SENSOR,
+        4333 => &SHRIEKER,
         214 | 254 => &CHAINS[block.chain_axis().unwrap()],
         4174 | 4175 | 4179..=4186 => {
             if block.lantern_hanging() == Some(true) {
@@ -96,6 +99,46 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
 const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
 }
+
+// The lower half is the shared picking surface. Four stepped feelers
+// grow from that drum. Insert the prism before the nearest feeler so the
+// painter's order remains correct in a slot without a depth buffer.
+const SENSOR: [Bounds; 9] = [
+    piece([0, 0, 0], [16, 8, 16]),
+    piece([2, 8, 2], [5, 12, 5]),
+    piece([1, 12, 1], [3, 15, 3]),
+    piece([11, 8, 2], [14, 12, 5]),
+    piece([13, 12, 1], [15, 15, 3]),
+    piece([2, 8, 11], [5, 12, 14]),
+    piece([1, 12, 13], [3, 15, 15]),
+    piece([11, 8, 11], [14, 12, 14]),
+    piece([13, 12, 13], [15, 15, 15]),
+];
+const CALIBRATED: [Bounds; 12] = [
+    SENSOR[0],
+    SENSOR[1],
+    SENSOR[2],
+    SENSOR[3],
+    SENSOR[4],
+    SENSOR[5],
+    SENSOR[6],
+    piece([6, 8, 6], [10, 10, 10]),
+    piece([5, 10, 5], [11, 14, 11]),
+    piece([6, 14, 6], [10, 16, 10]),
+    SENSOR[7],
+    SENSOR[8],
+];
+const SHRIEKER: [Bounds; 9] = [
+    SENSOR[0],
+    piece([1, 8, 1], [5, 10, 5]),
+    piece([2, 10, 2], [5, 16, 5]),
+    piece([11, 8, 1], [15, 10, 5]),
+    piece([11, 10, 2], [14, 16, 5]),
+    piece([1, 8, 11], [5, 10, 15]),
+    piece([2, 10, 11], [5, 16, 14]),
+    piece([11, 8, 11], [15, 10, 15]),
+    piece([11, 10, 11], [14, 16, 14]),
+];
 
 // Only the body fills the collision box. The hollow neck rises three
 // texels above the shoulder, allowing another pot to nest over it.
@@ -433,6 +476,10 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         }
         // The exposed jaw lining should not repeat the nostrils above it.
         4321 if part.min == [5, 2, 11] && axis == 1 => 4,
+        // Only the drum bears the input stripe. Animate the feelers on
+        // the input side in sync with the other three sides.
+        4329 if axis != 1 && part.min[1] >= 8 => 2,
+        4329 if axis == 1 && !positive && part.min[1] == 0 => 3,
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),

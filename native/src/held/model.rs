@@ -18,7 +18,7 @@ pub(crate) fn append(
             Grip::Block | Grip::Panel | Grip::Torch => {
                 avatars::miniature(out, [0.; 3], 0., stack);
                 let block = item_art::model_block(stack);
-                let plant = block.is_some_and(crate::terrain::plant);
+                let plant = block.is_some_and(avatars::portable_cutout);
                 let width = if plant { 0.41 } else { 0.28 };
                 size *= 16. / width;
                 // Hold short plants by their stem and support thin fixtures

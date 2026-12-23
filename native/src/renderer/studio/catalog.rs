@@ -120,6 +120,7 @@ impl Tiles {
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
+                        || matches!(b.launch_id(), 4329..=4334)
                         || b.coral().is_some()
                         || b.is_copper_addition()
                         || b.is_copper_chain()
@@ -164,6 +165,7 @@ impl Tiles {
                     b if b.launch_id() == 117 => "terrain::brewing",
                     b if matches!(b.launch_id(), 4296..=4300) => "textures::forge",
                     b if b.launch_id() == 210 => "textures::hopper",
+                    b if matches!(b.launch_id(), 4329..=4334) => "textures::sculk",
                     b if b.coral().is_some() => "textures::reef",
                     b if b.bee_home() || b == Block::HoneyBlock => "textures::apiary",
                     b if matches!(b.launch_id(), 4317..=4319) => "textures::relic",
@@ -212,6 +214,7 @@ impl Tiles {
                 4299 => Some(["Wheel", "Rim", "Frame"]),
                 4300 => Some(["Hammers", "Top", "Cabinet"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
+                4329 => Some(["Input", "Crystal", "Side"]),
                 236 | 237 => Some(["Entrance", "Lid", "Side"]),
                 4284 => Some(["Mode", "Deck", "Signal"]),
                 4285 => Some(["Frame", "Cells", "Base"]),
@@ -395,7 +398,7 @@ impl State {
             || self.block.copper_statue().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327 | 4328)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304 | 4318 | 4319 | 4327..=4334)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -762,7 +765,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else if !matches!(block.launch_id(), 4275 | 4318..=4328) {
+                } else if !matches!(block.launch_id(), 4275 | 4318..=4329 | 4331..=4334) {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }
@@ -883,6 +886,35 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 caption.push_str(&format!(" {axis} {power}"));
                 search.push_str(&format!(" {label} {state}"));
+            } else if matches!(block.launch_id(), 4329 | 4331..=4334) {
+                for face in block.sculk_input().into_iter().chain(block.sculk_faces()) {
+                    let direction = match face {
+                        [0, -1, 0] => "Down",
+                        [0, 1, 0] => "Up",
+                        [0, 0, -1] => "North",
+                        [1, 0, 0] => "East",
+                        [0, 0, 1] => "South",
+                        _ => "West",
+                    };
+                    caption.push(' ');
+                    caption.push_str(&direction[..1]);
+                    search.push_str(&format!(" {}", direction.to_lowercase()));
+                }
+                let state = match block.launch_id() {
+                    4331 if block.sculk_active() => "Bloom",
+                    4333 if block.sculk_active() => "Shrieking",
+                    4334 => "",
+                    _ if block.sculk_active() => "Active",
+                    _ if block.mining_state() != block => "Cooldown",
+                    _ => "Idle",
+                };
+                if !state.is_empty() {
+                    caption.push_str(&format!(" {state}"));
+                    search.push_str(&format!(" {}", state.to_lowercase()));
+                }
+                if block.can_waterlog() && !block.is_waterlogged() {
+                    search.push_str(" dry");
+                }
             } else if let Some(coral) = block.coral() {
                 if block.launch_id() == 217 {
                     let (label, words) = match coral.support().unwrap() {
@@ -1171,6 +1203,28 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sculk_state_links_preserve_masks_phases_and_wet_previews() {
+        let items = items();
+        let mut captions = std::collections::HashSet::new();
+        for row in states(&items)
+            .into_iter()
+            .filter(|r| matches!(r.block.launch_id(), 4329..=4334))
+        {
+            let b = row.block;
+            let id = b.launch_id();
+            assert_eq!(items[row.item.unwrap()].stack, Stack::one(id));
+            assert_eq!(row.tiles.water.is_some(), b.is_waterlogged());
+            assert_eq!(row.matches("waterlogged", &items), b.is_waterlogged());
+            assert_eq!(row.caption.contains("Wet"), b.is_waterlogged());
+            assert!(
+                captions.insert((id, row.caption.split_once(' ').unwrap().1.to_owned())),
+                "{b:?}"
+            );
+        }
+        assert_eq!(captions.len(), 163);
+    }
 
     #[test]
     fn earthen_catalog_identifies_the_contents_turn_and_damage_of_every_pose() {
@@ -1548,7 +1602,9 @@ mod tests {
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
-            if block.vault_state().is_some() {
+            if block.launch_id() == 4329 {
+                assert_eq!(item_pose(block).sculk_input(), Some([0, 0, 1]));
+            } else if block.vault_state().is_some() {
                 assert_eq!(item_pose(block).vault_state().unwrap().0, 2);
             }
             if block.copper_statue().is_some() {
@@ -2199,6 +2255,9 @@ mod tests {
                         _ => ["Front", "Warp", "Side"],
                     })
                 );
+            } else if matches!(block.launch_id(), 4329..=4334) {
+                assert_eq!(tiles.procedural, Some("textures::sculk"));
+                assert_eq!(tiles.terrain, Some([crate::textures::sculk::SOURCE; 3]));
             } else if block == Block::HoneyBlock {
                 assert_eq!(tiles.procedural, Some("textures::apiary"));
                 assert_eq!(tiles.terrain, Some([60, 61, 62]));

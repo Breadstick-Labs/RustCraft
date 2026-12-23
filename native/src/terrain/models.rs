@@ -252,10 +252,22 @@ pub(super) fn append(
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {
+                // A vein clings to each supporting plane. Only the inward
+                // surface of its thin selection box carries the cutout.
+                if block.launch_id() == 4334
+                    && if positive {
+                        part.max[axis] != 1
+                    } else {
+                        part.min[axis] != 15
+                    }
+                {
+                    continue;
+                }
                 // Flat, full-width tops go through the greedy terrain pass.
                 if axis == 1
                     && positive
                     && !block.is_waterlogged()
+                    && part.min[1] == 0
                     && shape::layer_height(block).is_some()
                 {
                     continue;
@@ -297,7 +309,8 @@ pub(super) fn append(
                                         | 102
                                         | 111
                                         | 160
-                                        | 226..=229 | 4275
+                                        | 226
+                                        ..=229 | 4275 | 4334
                                 ))
                             && covered(
                                 part,
@@ -1128,6 +1141,48 @@ fn copper_posts_join_iron_and_carry_their_own_textures_on_opposite_sides() {
             }
         }
     }
+}
+
+#[test]
+fn sculk_veins_have_one_plane_per_support_and_wet_drums_hold_water_only_above_the_base() {
+    use crate::textures::sculk;
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(42, Generator::End);
+    let pos = ChunkPos::at(-495, 515);
+    let mut checked = 0;
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4329..=4334))
+    {
+        world.set(-495, 120, 515, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let mut faces = 0;
+        let mut water = 0;
+        for q in mesh.as_chunks::<4>().0 {
+            if q[0].position()[1] < 120. {
+                continue;
+            }
+            if q[0].translucent() {
+                water += 1;
+                assert!(b.launch_id() == 4334 || q.iter().all(|v| v.position()[1] >= 120.5));
+                continue;
+            }
+            let key = q[0].material;
+            let tile = u32::from((key & 511) | ((key >> 3) & 3584));
+            assert!(sculk::index(tile).is_some(), "{b:?} {tile}");
+            faces += 1;
+        }
+        assert_eq!(water > 0, b.is_waterlogged(), "{b:?}");
+        if b.launch_id() == 4334 {
+            assert_eq!(faces, b.sculk_faces().count(), "{b:?}");
+        } else if matches!(b.launch_id(), 4329 | 4332 | 4333) {
+            assert!(faces >= 38, "{b:?} {faces}");
+        } else {
+            assert_eq!(faces, 6);
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 163);
 }
 
 #[test]

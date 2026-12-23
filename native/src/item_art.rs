@@ -402,7 +402,10 @@ struct Icons {
 // Face a flat cutout toward the viewer at slot size. Projecting a lily
 // pad like a solid block compresses its notch and veins into a few rows.
 fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
-    if block == rustcraft_voxel::Block::LilyPad {
+    if matches!(
+        block,
+        rustcraft_voxel::Block::LilyPad | rustcraft_voxel::Block::SculkVein
+    ) {
         Some(1)
     } else if block.is_banner() {
         // Reserve the first two faces for the equipped cloth in the wardrobe.
@@ -818,6 +821,7 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
     } else if block.bee_home()
+        || block.launch_id() == 4329
         || block.vault_state().is_some()
         || block.copper_statue().is_some()
         || block.launch_id() == 4256

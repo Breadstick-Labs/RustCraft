@@ -50,7 +50,7 @@ fn grip(stack: Option<Stack>) -> Grip {
                 Grip::Torch
             }
             Some(b)
-                if crate::terrain::plant(b)
+                if crate::avatars::portable_cutout(b)
                     || matches!(b.launch_id(), 65 | 101 | 102 | 160 | 226) =>
             {
                 Grip::Panel
@@ -652,6 +652,26 @@ mod tests {
             }
         }
         assert_eq!(count, 73 + 16);
+    }
+
+    #[test]
+    fn sculk_vein_is_an_upright_two_sided_terrain_cutout_when_carried() {
+        let stack = Stack::one(4334);
+        let tile = crate::textures::sculk::FIRST + 4;
+        assert_eq!(grip(Some(stack)), Grip::Panel);
+        for swing in [0., 0.5, 1.] {
+            let mut drop = Vec::new();
+            crate::avatars::miniature(&mut drop, [0.; 3], swing, stack);
+            assert!(drop.iter().all(|v| v.pos[1].abs() > 0.2));
+            for mesh in [drop, model(Some(stack), swing, 1.)] {
+                assert_eq!(
+                    mesh.iter()
+                        .filter(|v| crate::terrain::tile_index(v.tile) == tile)
+                        .count(),
+                    12
+                );
+            }
+        }
     }
 
     #[test]

@@ -19,7 +19,7 @@ pub(super) fn water(
     ]
     .map(|i| i as f32);
     let heights = water::corners(p, read);
-    let draw = |part: shape::Bounds| {
+    let mut draw = |part: shape::Bounds| {
         for axis in 0..3 {
             for positive in [false, true] {
                 if (positive && part.max[axis] != 16) || (!positive && part.min[axis] != 0) {
@@ -57,7 +57,12 @@ pub(super) fn water(
             }
         }
     };
-    if matches!(block.launch_id(), 85 | 96 | 229 | 4275) {
+    if matches!(block.launch_id(), 4329 | 4332 | 4333) {
+        draw(shape::Bounds {
+            min: [0, 8, 0],
+            max: [16; 3],
+        });
+    } else if matches!(block.launch_id(), 85 | 96 | 229 | 4275) {
         let assembly = shape::resolve(block, p, false, read);
         shape::fixture_water(block, &assembly).for_each(draw);
     } else if block.is_wall() {
