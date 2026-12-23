@@ -138,6 +138,11 @@ pub const HEIGHT_PROTOCOL: u32 = CAGE_PROTOCOL | (1 << 1);
 pub(crate) const HEIGHT_COMPACT_PROTOCOL: u32 = CAGE_COMPACT_PROTOCOL | (1 << 1);
 
 /// The compact transport is stripped by FrameProtocol before scene selection.
+/// The trial tier appends visible pottery designs to the block scene.
+pub fn supports_trials(protocol: u32) -> bool {
+    protocol == TRIAL_PROTOCOL
+}
+
 /// All palette-capable generations carry the full block furnishing tail.
 pub fn supports_blocks(protocol: u32) -> bool {
     matches!(protocol, BLOCK_PROTOCOL | VEIN_PROTOCOL | TRIAL_PROTOCOL)
@@ -659,6 +664,13 @@ type QuarrySnapshot<P> = (
 
 type ElixirSnapshot<P> = (QuarrySnapshot<P>, rustcraft_survival::life::ElixirView);
 type StandSnapshot<P> = (ElixirSnapshot<P>, rustcraft_survival::life::BrewingView);
+type BlockSnapshot = (
+    ChestSnapshot,
+    rustcraft_survival::furnishings::BannerView,
+    rustcraft_survival::life::BookView,
+    rustcraft_survival::life::CampfireView,
+    rustcraft_survival::furnishings::ShelfView,
+);
 type ChestSnapshot = (
     GlowSnapshot<PersonalStorage>,
     Vec<rustcraft_survival::life::OpenChest>,
@@ -726,15 +738,15 @@ impl Frame {
         self.with_storage(storage)
     }
 
-    pub fn with_blocks(
-        (scene, banners, books, campfires, shelves): (
-            ChestSnapshot,
-            rustcraft_survival::furnishings::BannerView,
-            rustcraft_survival::life::BookView,
-            rustcraft_survival::life::CampfireView,
-            rustcraft_survival::furnishings::ShelfView,
-        ),
+    pub fn with_trials(
+        (scene, pots): (BlockSnapshot, rustcraft_survival::furnishings::PotView),
     ) -> Option<Self> {
+        let mut frame = Self::with_blocks(scene)?;
+        frame.furnishings.receive_pots(pots)?;
+        Some(frame)
+    }
+
+    pub fn with_blocks((scene, banners, books, campfires, shelves): BlockSnapshot) -> Option<Self> {
         let mut frame = Self::with_chests(scene)?;
         frame.furnishings.receive_banners(banners)?;
         frame.furnishings.receive_shelves(shelves)?;

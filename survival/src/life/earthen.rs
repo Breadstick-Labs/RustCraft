@@ -150,6 +150,29 @@ fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<
 }
 
 impl Life {
+    /// Keep the saved cell store authoritative. Only expose the design of
+    /// nearby, resident pots on the same layer as the viewer.
+    pub fn furnishing_view(
+        &self,
+        w: &World,
+        feet: Point,
+        actor: &Explorer,
+    ) -> crate::furnishings::Furnishings {
+        let mut view = self.furnishings.view_in(w, feet, actor);
+        if actor.item_set == crate::ItemSet::Current && !self.earthen.cells.is_empty() {
+            let pots = crate::furnishings::near(&self.earthen.cells, feet)
+                .filter_map(|(cell, store)| {
+                    let Store::PatternedPot { pot, .. } = store else {
+                        return None;
+                    };
+                    (w.loaded_block(*cell)?.launch_id() == 4328).then_some((cell, pot))
+                })
+                .collect();
+            view.pots = crate::furnishings::closest(pots, feet, None);
+        }
+        view
+    }
+
     /// Only the decorated shells, never their private contents.
     pub fn patterned_pots(&self) -> impl Iterator<Item = (Cell, Stack)> + '_ {
         self.earthen

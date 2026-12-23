@@ -3,7 +3,7 @@ use crate::{
     APIARY_PROTOCOL, COPPER_PROTOCOL, CORAL_PROTOCOL, ELIXIR_PROTOCOL, FISH_PROTOCOL, Frame,
     GARDEN_PROTOCOL, GLOW_SQUID_PROTOCOL, HOPPER_PROTOCOL, Hello, INSCRIPTION_PROTOCOL,
     JOINERY_PROTOCOL, QUARRY_PROTOCOL, Request, STAND_PROTOCOL, SWITCH_PROTOCOL, TIMBER_PROTOCOL,
-    TRIAL_PROTOCOL, Welcome, supports_blocks, supports_chests, web_proof,
+    TRIAL_PROTOCOL, Welcome, supports_blocks, supports_chests, supports_trials, web_proof,
 };
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
@@ -93,7 +93,10 @@ pub(crate) async fn exchange_version<S: AsyncRead + AsyncWrite + Unpin>(
         .await?;
     let msg = web.next().await.context("missing frame")??;
     let data = msg.into_data();
-    let (frame, rest) = if supports_blocks(protocol) {
+    let (frame, rest) = if supports_trials(protocol) {
+        let (scene, rest) = postcard::take_from_bytes(&data)?;
+        (Frame::with_trials(scene), rest)
+    } else if supports_blocks(protocol) {
         let (scene, rest) = postcard::take_from_bytes(&data)?;
         (Frame::with_blocks(scene), rest)
     } else if supports_chests(protocol) {

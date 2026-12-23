@@ -9,6 +9,53 @@ fn grid([back, left, right, front]: [u16; 4]) -> CraftGrid {
 }
 
 #[test]
+fn earthen_pot_view_exposes_only_valid_nearby_patterns() {
+    let pot = Stack {
+        meta: 4097,
+        ..Stack::one(4328)
+    };
+    let mut l = Life::default();
+    let mut w = World::new(17);
+    let mut a = Explorer::default();
+    let b = Block::decorated_pot(0, false, false);
+    assert!(l.change(&mut w, P, b));
+    l.place_pattern(P, pot);
+    assert!(l.fill_earthen(&mut w, P, Stack::one(264), None));
+    let mut view = l.furnishing_view(&w, AIM.feet, &a);
+    assert_eq!(view.pots, BTreeMap::from([(P, pot)]));
+    assert_eq!(serde_json::to_value(&view).unwrap().get("pots"), None);
+    assert!(l.furnishing_view(&w, [49., 114., 3.5], &a).pots.is_empty());
+    a.item_set = ItemSet::Original;
+    assert!(l.furnishing_view(&w, AIM.feet, &a).pots.is_empty());
+    a.item_set = ItemSet::Current;
+    w.unload(rustcraft_voxel::ChunkPos { x: 0, z: 0 });
+    assert!(l.furnishing_view(&w, AIM.feet, &a).pots.is_empty());
+    assert!(w.loaded_block(P).is_none());
+    assert_eq!(at(&mut w, P), b);
+    assert_eq!(l.furnishing_view(&w, AIM.feet, &a).pots, view.pots);
+    for bad in [
+        Stack::one(4328),
+        Stack::one(264),
+        Stack { count: 2, ..pot },
+        Stack { meta: 4102, ..pot },
+    ] {
+        assert!(view.receive_pots(vec![(P, bad)]).is_none());
+    }
+    assert!(view.receive_pots(vec![(P, pot); 2]).is_none());
+    assert!(
+        view.receive_pots((0..257).map(|i| ([i, 1, 2], pot)).collect())
+            .is_none()
+    );
+    assert_eq!(view.pots, BTreeMap::from([(P, pot)]));
+    view.receive_pots(Vec::new()).unwrap();
+    assert!(view.pots.is_empty());
+    assert_eq!(
+        l.empty_earthen(&mut w, P, None, |_| true),
+        Some(Stack::one(264))
+    );
+}
+
+#[test]
 fn earthen_every_recipe_preserves_exact_sides() {
     let mut tags = std::collections::BTreeSet::new();
     for mut n in 0..6usize.pow(4) {

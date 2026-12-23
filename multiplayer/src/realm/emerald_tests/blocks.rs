@@ -83,6 +83,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
             + 37
             + 52
             + 9
+            + 19
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -418,6 +419,79 @@ async fn added_blocks_cross_chunk_seams_on_native_and_seven_browser_protocols() 
             }
         }
         drop((web, native));
+        host.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn pot_designs_survive_restart_on_current_browser_and_compact_clients() -> Result<()> {
+    const SITE: [i32; 3] = [0, 116, -2];
+    let dir = tempfile::tempdir()?;
+    let mut world = World::with_generator(51, Generator::EmeraldHighlands);
+    for z in -2..=0 {
+        world.set(0, 115, z, Block::Stone);
+        for y in 116..=119 {
+            world.set(0, y, z, Block::Air);
+        }
+    }
+    let pot = Stack {
+        meta: 4097,
+        ..Stack::one(4328)
+    };
+    let view = std::collections::BTreeMap::from([(SITE, pot)]);
+    for (first, import) in [(true, Some(world)), (false, None)] {
+        let host = start(dir.path(), import, Mode::Creative).await?;
+        let (mut web, _) = join(&host, crate::TRIAL_PROTOCOL).await?;
+        let (mut native, _) = Client::connect(
+            Target::direct(host.address, String::new()),
+            "Potter",
+            dir.path(),
+        )
+        .await?;
+        let (mut old, _) = Client::connect_version(
+            Target::direct(host.address, String::new()),
+            &dir.path().join("old"),
+            crate::VEIN_PROTOCOL,
+        )
+        .await?;
+        host.with_realm(|r| {
+            for (id, peer) in &mut r.online {
+                peer.relocate([0.5, 116., 0.5]);
+                if first && peer.name == "Potter" {
+                    r.explorers.get_mut(id).unwrap().pack.items.belt[0] = Some(pot);
+                }
+            }
+        })
+        .await;
+        let input = if first {
+            Input {
+                pitch: -0.68,
+                ..command(Command::Use)
+            }
+        } else {
+            Input::default()
+        };
+        let now = native.exchange(input).await?;
+        assert_eq!(now.furnishings.pots, view);
+        let observed = browser::exchange_version(
+            &mut web,
+            Request {
+                input: Input::default(),
+                chat: None,
+            },
+            crate::TRIAL_PROTOCOL,
+        )
+        .await?;
+        assert_eq!(observed.furnishings.pots, view);
+        assert!(
+            old.exchange(Input::default())
+                .await?
+                .furnishings
+                .pots
+                .is_empty()
+        );
+        drop((web, native, old));
         host.shutdown().await?;
     }
     Ok(())

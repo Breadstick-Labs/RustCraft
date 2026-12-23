@@ -9,7 +9,7 @@ use rustcraft_net::{
     TIMBER_PROTOCOL, TRIAL_PROTOCOL, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
-    supports_blocks, supports_chests, web_proof,
+    supports_blocks, supports_chests, supports_trials, web_proof,
 };
 use std::{fs, io::Write, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::net::TcpStream;

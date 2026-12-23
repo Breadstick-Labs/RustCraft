@@ -910,6 +910,7 @@ impl Frame {
             }
             self.explorer.books = Default::default();
             self.furnishings.shelves.clear();
+            self.furnishings.pots.clear();
             self.furnishings.banners.clear();
             // Old readers interpret Frost Walker as broken boots. Hide only
             // in this viewer's copy, just as for unavailable hopper contents.

@@ -33,7 +33,7 @@ pub use wire::{
     SWITCH_PROTOCOL, TIMBER_PROTOCOL, TRIAL_PROTOCOL, VEIN_PROTOCOL, VILLAGE_PROTOCOL,
     WALL_PROTOCOL, Welcome, previous_protocol, supports_blocks, supports_chests, supports_elixirs,
     supports_emeralds, supports_glow_ink, supports_horses, supports_inscriptions, supports_quarry,
-    supports_stands, web_proof,
+    supports_stands, supports_trials, web_proof,
 };
 pub use wire::{
     Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,

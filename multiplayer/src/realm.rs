@@ -704,8 +704,7 @@ impl<S> Simulation<S> {
             light: layer.life.nearest_light(p.player.feet),
             furnishings: layer
                 .life
-                .furnishings
-                .view_in(&layer.world, p.player.feet, &explorer),
+                .furnishing_view(&layer.world, p.player.feet, &explorer),
             encounter: layer.life.encounter.view(p.player.feet),
             entities,
             explorer,

@@ -324,11 +324,22 @@ async fn send_snapshot<P: serde::Serialize + Sync>(
                                 &frame.campfires,
                                 &frame.furnishings.shelves,
                             );
-                            time::timeout(
-                                WRITE_TIMEOUT,
-                                link.send_scene(frames.compact, &snapshot),
-                            )
-                            .await??;
+                            if wire::supports_trials(protocol) {
+                                time::timeout(
+                                    WRITE_TIMEOUT,
+                                    link.send_scene(
+                                        frames.compact,
+                                        &(snapshot, &frame.furnishings.pots),
+                                    ),
+                                )
+                                .await??;
+                            } else {
+                                time::timeout(
+                                    WRITE_TIMEOUT,
+                                    link.send_scene(frames.compact, &snapshot),
+                                )
+                                .await??;
+                            }
                         } else if wire::supports_chests(protocol) {
                             time::timeout(
                                 WRITE_TIMEOUT,

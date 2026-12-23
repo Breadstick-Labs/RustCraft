@@ -10,7 +10,7 @@ use rustcraft_net::{
     client::{Client, Target},
     host::{Config, RuleOptions, RunningHost},
     identity::private_join_code,
-    restore_world, supports_blocks, supports_chests, web_proof,
+    restore_world, supports_blocks, supports_chests, supports_trials, web_proof,
 };
 use rustcraft_survival::{Slot, Stack, life::Command, progress::Mode};
 use rustcraft_voxel::{Block, World, player::Player};

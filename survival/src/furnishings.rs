@@ -22,6 +22,9 @@ pub struct Furnishings {
     /// single portable stack, independent of their standing or wall mount.
     #[serde(default, with = "banners", skip_serializing_if = "BTreeMap::is_empty")]
     pub banners: BTreeMap<Cell, crate::Stack>,
+    /// Nearby shells in the negotiated view. Only Life owns pot storage.
+    #[serde(skip)]
+    pub pots: BTreeMap<Cell, crate::Stack>,
     #[serde(default, with = "shelves", skip_serializing_if = "BTreeMap::is_empty")]
     pub shelves: BTreeMap<Cell, Shelf>,
     #[serde(with = "crate::environment::entries")]
@@ -112,7 +115,7 @@ fn nearby<T: Clone>(
     closest(near(map, feet).collect(), feet, editing)
 }
 
-fn closest<T: Clone>(
+pub(crate) fn closest<T: Clone>(
     mut entries: Vec<(&Cell, &T)>,
     feet: Point,
     editing: Option<Cell>,
@@ -131,6 +134,7 @@ fn closest<T: Clone>(
     }
     entries.into_iter().map(|(p, v)| (*p, v.clone())).collect()
 }
+pub type PotView = Vec<(Cell, crate::Stack)>;
 pub type BannerView = Vec<(Cell, crate::Stack)>;
 
 mod banners {
@@ -171,6 +175,25 @@ mod banners {
 }
 
 impl Furnishings {
+    pub fn receive_pots(&mut self, values: PotView) -> Option<()> {
+        if values.len() > NEARBY_LIMIT {
+            return None;
+        }
+        let mut pots = BTreeMap::new();
+        for (cell, stack) in values {
+            if stack.id != 4328
+                || stack.count != 1
+                || stack.meta == 0
+                || stack.pot_sides().is_none()
+                || pots.insert(cell, stack).is_some()
+            {
+                return None;
+            }
+        }
+        self.pots = pots;
+        Some(())
+    }
+
     pub fn receive_banners(&mut self, values: BannerView) -> Option<()> {
         if values.len() > NEARBY_LIMIT {
             return None;
@@ -258,6 +281,7 @@ impl Furnishings {
         Self {
             signs,
             banners: nearby(&self.banners, feet, None),
+            pots: nearby(&self.pots, feet, None),
             shelves: shelves::visible(&self.shelves, feet),
             paintings: nearby(&self.paintings, feet, None),
             attachments,
