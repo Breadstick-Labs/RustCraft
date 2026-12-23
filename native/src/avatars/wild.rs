@@ -76,6 +76,18 @@ impl Model<'_> {
         );
     }
 
+    /// A pose changes the low byte only. Leave the atlas coordinates
+    /// intact, and keep unpainted surfaces out of the atlas.
+    fn joint(&mut self, start: usize, tag: u32) {
+        for v in &mut self.vertices[start..] {
+            v.tile = if v.tile == u32::MAX {
+                tag
+            } else {
+                (v.tile & !255) | tag
+            };
+        }
+    }
+
     fn paint(&mut self, face: Face, coat: Coat) {
         paint::hide(self.vertices, face, coat as usize);
     }
@@ -184,7 +196,7 @@ fn direction(from: Grid, to: Grid) -> Vec3 {
 }
 
 #[test]
-fn wild_meshes_fit_their_stages_and_keep_static_joints() {
+fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
     use super::CreatureModel;
     use Creature::*;
     // Include articulation at the ends of the legs and trailing arms.
@@ -235,9 +247,25 @@ fn wild_meshes_fit_their_stages_and_keep_static_joints() {
                     v.pos
                 );
                 assert!(
-                    matches!(v.tile & 255, 255 | paint::GLOW),
+                    matches!(v.tile & 255, 255 | paint::GLOW)
+                        || (kind == Creeper && matches!(v.tile & 255, 86..=94)),
                     "leg joint on {kind:?}"
                 );
+            }
+            if kind == Creeper {
+                let has_joint = |joint: u32| mesh.iter().any(|v| v.tile & 255 == joint);
+                assert!(has_joint(if ornate { 87 } else { 86 }));
+                assert_eq!(has_joint(91), charged);
+                assert_eq!(has_joint(92), charged);
+                for side in [-1., 1.] {
+                    for front in [-1., 1.] {
+                        assert!(mesh.iter().any(|v| v.tile & 255
+                            == 88 + u32::from(side * front > 0.)
+                            && v.pos[1] == 0.
+                            && v.pos[0] * side > 0.
+                            && v.pos[2] * front > 0.));
+                    }
+                }
             }
             if !matches!(kind, Blaze | Breeze | Ghast | Squid) {
                 assert!(mesh.iter().any(|v| v.pos[1] == 0.), "{kind:?} floats");

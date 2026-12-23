@@ -142,6 +142,7 @@ impl Workbench {
         self.display.gear = Default::default();
         self.display.walk &= actor.walks();
         self.display.shoot &= actor.archer();
+        self.display.exercise = self.display.exercise.filter(|e| e.supports(actor));
         self.display.swim &= actor.swims();
         self.display.hover &= actor.hovers();
         self.display.curing &= actor.infected();
@@ -397,6 +398,10 @@ impl Workbench {
         // A frog changes from a swimmer to a walker on maturity.
         self.display.swim &= self.display.actor.swims();
         self.display.walk &= self.display.actor.walks();
+        self.display.exercise = self
+            .display
+            .exercise
+            .filter(|e| e.supports(self.display.actor));
         if self.display.actor.hovers() {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.display.hover, false, "Turntable");
@@ -420,6 +425,20 @@ impl Workbench {
                         self.display.shoot = shoot;
                     }
                 }
+            });
+        } else if display::Exercise::Watch.supports(self.display.actor) {
+            ui.horizontal_wrapped(|ui| {
+                let mut mode = (self.display.walk, self.display.exercise);
+                ui.selectable_value(&mut mode, (false, None), "Turntable");
+                ui.selectable_value(&mut mode, (true, None), "Walk");
+                for exercise in display::Exercise::ALL {
+                    if exercise.supports(self.display.actor) {
+                        let mut name = exercise.key().to_owned();
+                        name[..1].make_ascii_uppercase();
+                        ui.selectable_value(&mut mode, (false, Some(exercise)), name);
+                    }
+                }
+                (self.display.walk, self.display.exercise) = mode;
             });
         } else if self.display.actor.walks() {
             ui.horizontal(|ui| {
@@ -499,6 +518,7 @@ impl Workbench {
                 || d.field != self.display.field
                 || d.walk != self.display.walk
                 || d.shoot != self.display.shoot
+                || d.exercise != self.display.exercise
                 || d.swim != self.display.swim
                 || d.hover != self.display.hover
                 || d.curing != self.display.curing

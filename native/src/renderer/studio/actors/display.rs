@@ -27,6 +27,73 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
     ]
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Exercise {
+    Watch,
+    Tempt,
+    Flee,
+    Prime,
+    Cancel,
+}
+
+impl Exercise {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Watch,
+        Self::Tempt,
+        Self::Flee,
+        Self::Prime,
+        Self::Cancel,
+    ];
+
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Watch => "watch",
+            Self::Tempt => "tempt",
+            Self::Flee => "flee",
+            Self::Prime => "prime",
+            Self::Cancel => "cancel",
+        }
+    }
+
+    pub(super) fn supports(self, actor: Actor) -> bool {
+        let Actor::Mob(mob) = actor else {
+            return false;
+        };
+        match mob.body() {
+            Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
+                matches!(self, Self::Watch | Self::Tempt | Self::Flee)
+            }
+            Body::Creature(Creature::Creeper)
+            | Body::Young(Creature::Creeper)
+            | Body::ChargedCreeper => {
+                matches!(self, Self::Watch | Self::Prime | Self::Cancel)
+            }
+            _ => false,
+        }
+    }
+
+    // Expose the same pose signals as a snapshot. Natural ignition
+    // starts at zero. Release the target before the threshold to cancel.
+    pub(super) fn pose(self, frame: u32, actor: &mut rustcraft_survival::life::Entity) {
+        use rustcraft_survival::life::MobSignal::*;
+        let f = (frame % FRAMES) as u8;
+        let phase = f32::from(f) * TAU / FRAMES as f32;
+        let (signal, yaw, pitch) = match self {
+            Self::Watch if (8..=64).contains(&f) => {
+                (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos())
+            }
+            Self::Tempt => (Follow, 0.44 * phase.sin(), 0.27 + 0.10 * phase.cos()),
+            Self::Flee => (Flee, -0.38 * phase.cos(), -0.14),
+            Self::Prime if (10..=39).contains(&f) => (Fuse(f - 10), 0.20, -0.11),
+            Self::Cancel if (10..=25).contains(&f) => (Fuse(f - 10), 0.20, -0.11),
+            Self::Cancel if (26..40).contains(&f) => (Fuse(40 - f), 0.20, -0.11),
+            Self::Prime | Self::Cancel if f < 10 => (Follow, 0.20, -0.11),
+            _ => return,
+        };
+        *actor = actor.clone().with_mob_pose(signal, yaw, pitch, false);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::renderer::studio) struct Display {
     pub(super) actor: Actor,
@@ -37,6 +104,7 @@ pub(in crate::renderer::studio) struct Display {
     pub frame: u32,
     pub walk: bool,
     pub shoot: bool,
+    pub(super) exercise: Option<Exercise>,
     pub swim: bool,
     pub hover: bool,
     pub curing: bool,
@@ -57,6 +125,7 @@ impl Display {
             frame: 0,
             walk: false,
             shoot: false,
+            exercise: None,
             swim: false,
             hover: false,
             curing: false,
@@ -152,7 +221,14 @@ impl Display {
                 "field" if !display.field => display.field = true,
                 "night" if !display.night => display.night = true,
                 "swim" if !display.swim => display.swim = true,
-                "walk" if !display.walk && !display.shoot => display.walk = true,
+                "walk" if !display.walk && !display.shoot && display.exercise.is_none() => {
+                    display.walk = true
+                }
+                "watch" | "tempt" | "flee" | "prime" | "cancel"
+                    if display.exercise.is_none() && !display.walk =>
+                {
+                    display.exercise = Exercise::ALL.into_iter().find(|e| e.key() == opt);
+                }
                 "shoot" if !display.shoot && !display.walk && display.actor.archer() => {
                     display.shoot = true
                 }
@@ -175,6 +251,13 @@ impl Display {
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
         }
         // Age can appear after the motion option. Check the resolved body.
+        if let Some(exercise) = display.exercise {
+            ensure!(
+                exercise.supports(display.actor),
+                "This form cannot {}",
+                exercise.key()
+            );
+        }
         ensure!(
             !display.shoot || display.actor.archer(),
             "This form cannot shoot"
@@ -214,6 +297,7 @@ impl Display {
 
     pub fn fixed_angle(self) -> bool {
         self.shoot
+            || self.exercise.is_some()
             || self.walk
             || self.swim
             || self.hover
@@ -225,6 +309,8 @@ impl Display {
     // turntable keeps the bee still while the camera moves around it.
     pub(super) fn pose_tick(self, now: u64) -> u64 {
         if self.shoot
+            || self.exercise.is_some()
+            || self.walk && Exercise::Watch.supports(self.actor)
             || self.actor.swims()
             || self.hover
             || self.actor == Actor::Projectile(Projectile::ShulkerBullet)
@@ -282,6 +368,32 @@ impl Display {
                 life.entities.last_mut().unwrap().stage_bow_step();
             }
         }
+    }
+
+    pub(super) fn blast_age(self) -> Option<u32> {
+        let f = self.frame % FRAMES;
+        (self.exercise == Some(Exercise::Prime) && (40..=48).contains(&f)).then(|| f - 40)
+    }
+
+    // Distance remaining to the preview center at each replay sample.
+    // Prime/cancel approach for ten frames, then stay put during the fuse.
+    pub(super) fn approach(self, n: u32, young: bool) -> f32 {
+        let scale = match (young, self.actor.name()) {
+            (true, "Pig") => 0.5,
+            (true, _) => 0.58,
+            _ => 1.,
+        };
+        let step = 0.064 * scale;
+        let steps = match self.exercise {
+            Some(Exercise::Watch) => 0,
+            Some(Exercise::Flee) => 2 * n,
+            Some(Exercise::Prime | Exercise::Cancel) => {
+                let f = self.frame % FRAMES;
+                f.min(10) - f.saturating_sub(n).min(10)
+            }
+            _ => n,
+        };
+        steps as f32 * step
     }
 
     fn orbit(self) -> f32 {
@@ -387,6 +499,8 @@ impl Display {
             (Vec3::ZERO, 8.75)
         } else if self.shoot {
             (Vec3::new(0., 1.08, -0.36), 1.41)
+        } else if matches!(self.exercise, Some(Exercise::Prime | Exercise::Cancel)) {
+            (Vec3::new(0., 0.83, 0.), 1.32)
         } else {
             let center = (lo + hi) * 0.5;
             let radius = mesh
@@ -407,38 +521,47 @@ impl Display {
                     ..Default::default()
                 });
         }
-        let mut update = |life: &Life, view: &encounter::View, count: usize| {
-            stage.gpu.update_actors(
-                &stage.state.device,
-                &stage.state.queue,
-                ActorFrame {
-                    campfires: &[],
-                    peers: &[],
-                    entities: &life.entities[..count],
-                    courting: &[],
-                    leads: &[],
-                    village: self.curing.then_some(&village),
-                    horses: Some(&horses),
-                    fish: Some(&fish),
-                    elixirs: None,
-                    notes: &[],
-                    listener: if self.actor.glow_squid() {
-                        focus.into()
-                    } else {
-                        [0.; 3]
+        // A scrub can jump across an entire detonation in either direction.
+        stage.gpu.actors.clear_preview_bursts();
+        let mut update =
+            |life: &Life, view: &encounter::View, count: usize, tick: u64, burst: Option<u32>| {
+                if let Some(age) = burst {
+                    stage
+                        .gpu
+                        .blast_effect(origin.floor().as_ivec3().to_array(), tick - u64::from(age));
+                }
+                stage.gpu.update_actors(
+                    &stage.state.device,
+                    &stage.state.queue,
+                    ActorFrame {
+                        campfires: &[],
+                        peers: &[],
+                        entities: &life.entities[..count],
+                        courting: &[],
+                        leads: &[],
+                        village: self.curing.then_some(&village),
+                        horses: Some(&horses),
+                        fish: Some(&fish),
+                        elixirs: None,
+                        notes: &[],
+                        listener: if self.actor.glow_squid() {
+                            focus.into()
+                        } else {
+                            [0.; 3]
+                        },
+                        view_yaw: 0.,
+                        encounter: view,
+                        furnishings: &life.furnishings,
+                        daylight: life.daylight(),
+                        tick,
+                        world: &stage.world,
                     },
-                    view_yaw: 0.,
-                    encounter: view,
-                    furnishings: &life.furnishings,
-                    daylight: life.daylight(),
-                    tick: self.pose_tick(life.time),
-                    world: &stage.world,
-                },
-            );
-        };
+                );
+            };
         // Forget any preceding selection. Replay the short approach so the real
         // gait shader receives the same motion after a scrub and after playback.
-        update(&life, &Default::default(), 0);
+        let tick = self.pose_tick(life.time);
+        update(&life, &Default::default(), 0, tick, None);
         if let Some(dragon) = &mut view.dragon {
             dragon.position = origin.to_array();
         }
@@ -446,7 +569,15 @@ impl Display {
         // Horses use a distance-dependent gait. Prime a cycle so that
         // frame zero has the same speed and tail angle as frame nineteen.
         let horse_walk = self.walk && self.actor.name() == "Horse";
-        let steps = if horse_walk {
+        let rehearsal =
+            self.exercise.is_some() || self.walk && Exercise::Watch.supports(self.actor);
+        let initial = life.entities.first().cloned();
+        let burst = self.blast_age();
+        let steps = if burst.is_some() {
+            0
+        } else if rehearsal {
+            10 + self.frame % 10
+        } else if horse_walk {
             20 + self.frame % 20
         } else if self.walk {
             self.frame % 20
@@ -455,7 +586,16 @@ impl Display {
         };
         for n in (0..=steps).rev() {
             if let Some(entity) = life.entities.first_mut() {
-                let distance = if horse_walk {
+                let distance = if rehearsal {
+                    // Replay one cycle of motion so jumps and reverse scrubs
+                    // include speed, gaze, and the previous fuse sample.
+                    entity.clone_from(initial.as_ref().unwrap());
+                    let frame = (FRAMES + self.frame % FRAMES - n) % FRAMES;
+                    if let Some(exercise) = self.exercise {
+                        exercise.pose(frame, entity);
+                    }
+                    self.approach(n, matches!(entity.body, Body::Young(_)))
+                } else if horse_walk {
                     n as f32 * crate::renderer::motion::Motion::horse_walk_step()
                 } else {
                     n as f32 * TAU / 120.
@@ -465,7 +605,13 @@ impl Display {
             if self.shoot {
                 self.archery(&mut life, origin);
             }
-            update(&life, &view, life.entities.len());
+            let time = if rehearsal { tick - u64::from(n) } else { tick };
+            let count = if burst.is_some() {
+                0
+            } else {
+                life.entities.len()
+            };
+            update(&life, &view, count, time, burst);
         }
         Model {
             center: focus,

@@ -215,6 +215,7 @@ pub(super) struct Motion {
     lid: Option<u8>,
     horse: HorseGait,
     aim: Option<Aim>,
+    gaze: Option<Gaze>,
 }
 
 #[derive(Clone, Copy)]
@@ -223,6 +224,25 @@ struct Aim {
     pitch: f32,
     pull: f32,
     tick: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Gaze {
+    yaw: f32,
+    pitch: f32,
+    pace: f32,
+    fuse: u8,
+    tick: u64,
+}
+
+impl Gaze {
+    // Previous and current neck angles and leg strength, each fitting
+    // exactly in one float. See voxel.wgsl::unpack_gaze.
+    fn pack(self) -> f32 {
+        let angle = |n: f32| (127. + 127. * n).round() as u32;
+        (angle(self.yaw) | angle(self.pitch) << 8 | ((self.pace * 255.).round() as u32) << 16)
+            as f32
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -244,6 +264,7 @@ impl Motion {
             lid: None,
             horse: HorseGait::default(),
             aim: None,
+            gaze: None,
         }
     }
 
@@ -292,6 +313,95 @@ impl Motion {
         instance.look = [-delta, last.pitch, pitch, last.pull];
         instance.lighting |= ((pull * 255.).round() as u32) << 24;
         self.aim = Some(aim);
+    }
+
+    /// Pig and seedpod heads may lead the shoulders. A walking animal
+    /// keeps its feet aligned to its path, including when it looks aside.
+    pub fn watch(
+        &mut self,
+        instance: &mut Instance,
+        previous: Option<&Self>,
+        e: &Entity,
+        tick: u64,
+    ) {
+        use rustcraft_survival::life::MobSignal;
+        let prior = previous
+            .filter(|p| p.at == instance.previous)
+            .and_then(|p| Some((p, p.gaze?)))
+            .filter(|(_, g)| tick.checked_sub(g.tick).is_some_and(|dt| dt <= 8));
+        let elapsed = prior.map_or(1., |(_, g)| (tick - g.tick) as f32);
+        let travel = Vec3::from(self.at) - Vec3::from(instance.previous);
+        let distance = travel.x.hypot(travel.z);
+        let mut body = self.heading.x.atan2(self.heading.y);
+        let mut yaw = e.aim_yaw().map_or(0., |aim| {
+            let d = aim - body;
+            d.sin().atan2(d.cos())
+        });
+        if distance < 0.001 {
+            // Let the neck cover small turns on its own. Once the head
+            // reaches the shoulder, bring the body around gradually.
+            let turn = (yaw - yaw.clamp(-0.58, 0.58)).clamp(-0.16 * elapsed, 0.16 * elapsed);
+            body += turn;
+            yaw -= turn;
+            self.heading = Vec2::new(body.sin(), body.cos());
+        }
+        let mut gaze = Gaze {
+            yaw: yaw.clamp(-0.95, 0.95),
+            // Natural looks can reach 40 degrees. A ridden pig follows
+            // half the rider's elevation up to a vertical view.
+            pitch: e
+                .aim_pitch()
+                .unwrap_or(0.)
+                .clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4),
+            pace: if e.health == 0 {
+                0.
+            } else {
+                (distance * 18.).min(1.)
+            },
+            fuse: match e.mob_signal() {
+                MobSignal::Fuse(n) => n,
+                _ => 0,
+            },
+            tick,
+        };
+        let mut delta = 0.;
+        if let Some((motion, last)) = prior {
+            delta = motion.heading.angle_to(self.heading);
+            // Compensate for body rotation during acquisition so the
+            // animal doesn't sweep past a stationary point of interest.
+            let from = last.yaw + delta;
+            // A reversing lure can turn the shoulders faster than the
+            // normal gaze rate. Let the head lead the moving body,
+            // without pulling the eyes away from a fixed world target.
+            let speed = if e.aim_yaw().is_none() {
+                0.10
+            } else if distance >= 0.001 {
+                (delta.abs() + 0.10).max(0.23)
+            } else {
+                0.23
+            };
+            gaze.yaw = (from + (gaze.yaw - from).clamp(-speed * elapsed, speed * elapsed))
+                .clamp(-0.95, 0.95);
+            gaze.pitch =
+                last.pitch + (gaze.pitch - last.pitch).clamp(-0.13 * elapsed, 0.13 * elapsed);
+            gaze.pace = last.pace + (gaze.pace - last.pace).clamp(-0.32 * elapsed, 0.60 * elapsed);
+        }
+        let last = prior.map_or(gaze, |(_, g)| g);
+        let phase = prior.map_or(0., |(p, _)| p.phase);
+        let scale = match e.body {
+            Body::Young(rustcraft_survival::life::Creature::Pig) => 0.5,
+            Body::Young(_) => 0.58,
+            _ => 1.,
+        };
+        // One cycle spans 0.64 blocks. Send unwrapped endpoints across
+        // the seam so linear frame interpolation never runs backwards.
+        instance.stride = phase + distance / (0.64 * scale);
+        self.phase = instance.stride.fract();
+        self.gaze = Some(gaze);
+        instance.look = [delta, last.pack(), gaze.pack(), phase];
+        instance.facing = self.heading.to_array();
+        let clock = (tick.wrapping_add(e.id.wrapping_mul(7)) % 20) as u32;
+        instance.lighting |= u32::from(last.fuse) << 22 | clock << 27;
     }
 
     fn displayed_horse(&self, blend: f32) -> Option<Vec3> {
@@ -433,6 +543,7 @@ impl Motion {
             lid: None,
             horse: HorseGait::default(),
             aim: None,
+            gaze: None,
         };
         let instance = Instance {
             at,
@@ -830,4 +941,115 @@ fn launch_leaves_a_grazing_arrow_at_the_authoritative_point() {
     assert_eq!(shots.launch(arrow.id, observer, &world), Vec3::ZERO);
     world.set(5, 92, 4, Block::Air);
     assert!((shots.launch(arrow.id, observer, &world).length() - 1.18).abs() < 1e-5);
+}
+
+#[test]
+fn gaze_leads_the_torso_and_returns_after_losing_interest() {
+    use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
+    for body in [
+        Body::Creature(Pig),
+        Body::Young(Pig),
+        Body::SaddledPig,
+        Body::Creature(Creeper),
+        Body::ChargedCreeper,
+    ] {
+        let mut life = Life::default();
+        life.entity([0.; 3], body, 10);
+        let actor = life.entities.pop().unwrap();
+        let mut previous = None;
+        for tick in 0..=48 {
+            let mut e = actor.clone();
+            if (1..=24).contains(&tick) {
+                e = e.with_mob_pose(
+                    if tick < 8 { Rest } else { Follow },
+                    1.6,
+                    40_f32.to_radians(),
+                    false,
+                );
+            }
+            let (mut m, mut i) = Motion::sample(previous, e.at, 10, tick, 144);
+            i.react(&e);
+            m.watch(&mut i, previous.as_ref(), &e, tick);
+            let g = m.gaze.unwrap();
+            let body_angle = m.heading.x.atan2(m.heading.y);
+            assert!(g.yaw.abs() <= 0.95 && g.pitch.abs() <= 0.71 && g.pace == 0.);
+            assert_eq!(i.lighting & 511, 144);
+            if let Some(p) = previous {
+                let before = p.heading.x.atan2(p.heading.y);
+                assert!((before - body_angle - i.look[0]).abs() < 1e-5);
+                assert!((before + p.gaze.unwrap().yaw - body_angle - g.yaw).abs() < 0.24);
+            }
+            if tick == 1 {
+                assert!(body_angle > 0. && g.yaw > 0. && g.pitch > 0.);
+            }
+            if tick == 24 {
+                assert!((body_angle + g.yaw - 1.6).abs() < 0.02);
+                assert!((g.pitch - 40_f32.to_radians()).abs() < 0.02);
+            }
+            if tick == 48 {
+                assert!(body_angle > 0.9 && g.yaw == 0. && g.pitch == 0.);
+            }
+            previous = Some(m);
+        }
+    }
+}
+
+#[test]
+fn diagonal_stance_cancels_ground_travel_and_fuse_runs_both_ways() {
+    use rustcraft_survival::life::{Life, MobSignal::*};
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::ChargedCreeper, 20);
+    let actor = life.entities.pop().unwrap();
+    let mut previous = None;
+    let mut last = 0;
+    for tick in 0..=80 {
+        let n = match tick {
+            11..=39 => tick - 10,
+            40..=67 => 68 - tick,
+            _ => 0,
+        } as u8;
+        let e = actor
+            .clone()
+            .with_mob_pose(if n == 0 { Rest } else { Fuse(n) }, 0., 0., false);
+        let at = [0., 0., -0.04 * tick.min(9) as f32];
+        let (mut m, mut i) = Motion::sample(previous, at, 20, tick, 100);
+        i.react(&e);
+        m.watch(&mut i, previous.as_ref(), &e, tick);
+        assert_eq!((i.lighting >> 22) & 31, last);
+        assert_eq!((i.lighting >> 17) & 31, u32::from(n));
+        if (2..=9).contains(&tick) {
+            assert!((i.stride - i.look[3] - 0.04 / 0.64).abs() < 1e-5);
+            assert!(((at[2] - i.previous[2]) + (i.stride - i.look[3]) * 0.64).abs() < 1e-5);
+        }
+        previous = Some(m);
+        last = u32::from(n);
+    }
+}
+
+#[test]
+fn piglets_follow_a_reversing_lure_at_half_scale() {
+    use rustcraft_survival::life::{Creature::Pig, Life, MobSignal::Follow};
+    for (body, scale) in [(Body::Young(Pig), 0.5), (Body::Creature(Pig), 1.)] {
+        let mut life = Life::default();
+        life.entity([0.; 3], body, 10);
+        let actor = life.entities.pop().unwrap();
+        let mut previous = None;
+        for tick in 0u64..=18 {
+            let yaw = if tick < 8 { 0. } else { std::f32::consts::PI };
+            let at = [0., 0., (tick.abs_diff(7u64) as f32) * 0.064];
+            let e = actor.clone().with_mob_pose(Follow, yaw, 0.22, false);
+            let (mut m, mut i) = Motion::sample(previous, at, 10, tick, 100);
+            i.react(&e);
+            m.watch(&mut i, previous.as_ref(), &e, tick);
+            if tick > 0 {
+                assert!((i.stride - i.look[3] - 0.1 / scale).abs() < 1e-5);
+            }
+            if tick >= 15 {
+                assert!(m.heading.y < -0.99);
+                let look = m.heading.x.atan2(m.heading.y) + m.gaze.unwrap().yaw;
+                assert!(look.cos() < -0.96);
+            }
+            previous = Some(m);
+        }
+    }
 }

@@ -2,47 +2,6 @@
 use super::*;
 
 impl Animal<'_> {
-    pub(super) fn classic_pig(&mut self) {
-        let skin = if self.young {
-            [252, 173, 159]
-        } else {
-            [243, 154, 146]
-        };
-        // The head sinks two pixels into the shoulders. Only the snout
-        // projects from the cube. The ear folds are painted on the cheeks.
-        let (back, head, hip) = if self.young {
-            (14, -19, 9)
-        } else {
-            (21, -23, 19)
-        };
-        self.part([-10, 12, -11], [10, 28, back], skin)
-            .sides(PigFlank)
-            .paint(Top, PigBack)
-            .paint(Back, PigCurl);
-        self.part([-8, 16, head], [8, 32, head + 16], skin)
-            .paint(Front, PigEyes)
-            .paint(Top, PigCrown)
-            .paint(NegX, PigEar);
-        paint::coat_flipped(self.vertices, PosX, PigEar as usize);
-        self.part([-4, 18, head - 2], [4, 24, head], [245, 159, 151])
-            .paint(Front, Nostrils);
-        for x in [-6, 6] {
-            for z in [-5, hip] {
-                let start = self.vertices.len();
-                self.part([x - 4, 0, z - 4], [x + 4, 12, z + 4], skin);
-                for v in &mut self.vertices[start..] {
-                    v.tile = 20 + u32::from(x * z > 0);
-                }
-                self.sides(Trotter).paint(Back, Trotter);
-                if x > 0 {
-                    self.paint(Front, Trotter);
-                } else {
-                    paint::coat_flipped(self.vertices, Front, Trotter as usize);
-                }
-            }
-        }
-    }
-
     // Calves keep the shorter shared hip pivot. Taller adults swing from
     // the belly at 20/32 so the knees never detach on a long stride.
     fn stockings(&mut self, spread: i16, radius: i16, top: i16, color: Rgb, sock: Coat) {
@@ -305,7 +264,7 @@ impl Animal<'_> {
         }
     }
 
-    fn joint(&mut self, first: usize, id: u32) {
+    pub(super) fn joint(&mut self, first: usize, id: u32) {
         for v in &mut self.vertices[first..] {
             v.tile = if v.tile == u32::MAX {
                 id

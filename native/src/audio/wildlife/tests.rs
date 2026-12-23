@@ -1,6 +1,7 @@
 use super::*;
 mod archer;
 mod glow;
+mod pasture;
 use crate::audio::Tone;
 use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
@@ -589,6 +590,12 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
         let feet = [0.5, 119., 0.5];
         l.entity([1.5, 119., 0.5], Body::Creature(Creeper), 20);
         let mut scene = Nearby::default();
+        // Establish contact before the advance that ignites the fuse.
+        assert!(
+            scene
+                .sample(&l.entities, 0, feet, 1., &VillageView::default())
+                .is_none()
+        );
         for tick in 1..=9 {
             if tick == 5 {
                 scene.yaw = std::f32::consts::PI;

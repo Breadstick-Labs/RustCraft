@@ -19,6 +19,9 @@ enum Sound {
     Idle,
     Inflate,
     Deflate,
+    Eat,
+    Saddle,
+    Unsaddle,
     Hurt,
     Squirt,
     Sting,
@@ -47,6 +50,7 @@ struct Track {
     idle: u64,
     treating: Option<bool>,
     inflation: u8,
+    saddled: bool,
 }
 
 #[derive(Default)]
@@ -248,7 +252,9 @@ impl Nearby {
             } else {
                 None
             };
+            let saddled = matches!(e.body, Body::SaddledPig);
             let first = || Track {
+                saddled,
                 treating,
                 signal: Default::default(),
                 inflation: e.fleece,
@@ -266,6 +272,24 @@ impl Nearby {
             // first seen during treatment or after a rejoin is silent.
             let change = match (track.treating, treating) {
                 _ if track.health == 0 || e.health == 0 => None,
+                _ if kind == Pig
+                    && track.kind == Pig
+                    && track.tick != now
+                    && e.health >= track.health =>
+                {
+                    use rustcraft_survival::life::MobSignal::Affection;
+                    if track.saddled != saddled {
+                        Some(if saddled {
+                            Sound::Saddle
+                        } else {
+                            Sound::Unsaddle
+                        })
+                    } else if track.signal != Affection && e.mob_signal() == Affection {
+                        Some(Sound::Eat)
+                    } else {
+                        None
+                    }
+                }
                 _ if track.kind == Bee && kind == Bee && track.tick != now => {
                     // A first frame with the stinger missing is silent.
                     if track.inflation & 4 == 0 && e.fleece & 4 != 0 {
@@ -305,6 +329,7 @@ impl Nearby {
             };
             track.treating = treating;
             track.inflation = e.fleece;
+            track.saddled = saddled;
             if track.kind != kind {
                 *track = first();
             }
@@ -322,7 +347,9 @@ impl Nearby {
                 (Creeper, Fuse(_), Fuse(_)) | (Skeleton | Stray | Bogged, Strike(_), Strike(_)) => {
                     None
                 }
-                (Creeper, _, Fuse(_)) => Some(Sound::Hiss),
+                // Only sound a transition observed on a live track.
+                // Loading beside an already primed pod must be silent.
+                (Creeper, _, Fuse(_)) if elapsed > 0 && e.health > 0 => Some(Sound::Hiss),
                 // A late snapshot may cross release, but an old follow-through
                 // must be silent on join, unmute, teleport or reappearance.
                 (Skeleton | Stray | Bogged, _, Strike(age))
@@ -338,7 +365,12 @@ impl Nearby {
             // Consume every transition, even when another resident gets
             // the slot. A crowded pasture never builds a backlog of calls.
             let (range, level) = match sound {
-                Sound::Hiss => (16., 1.),
+                Sound::Hiss | Sound::Eat | Sound::Unsaddle => (16., 1.),
+                Sound::Saddle => (16., 0.5),
+                Sound::Motion if kind == Pig && now >= self.next_motion => {
+                    (16., if young { 1. } else { 0.15 })
+                }
+                Sound::Motion if kind == Creeper && now >= self.next_motion => (16., 0.15),
                 Sound::Release => (16., 0.8),
                 Sound::Inflate | Sound::Deflate if now >= self.next_motion => (10., 0.60),
                 Sound::Motion | Sound::Alarm if kind == Bee && now >= self.next_motion => {
@@ -355,16 +387,26 @@ impl Nearby {
                 Sound::Sting if now >= self.next_voice => (16., 1.),
                 Sound::Hurt | Sound::Lost if kind == Bee && now >= self.next_voice => (16., 0.4),
                 Sound::Motion if now >= self.next_motion => match kind {
-                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | CaveSpider | Creeper
-                    | Pigman | Silverfish => (13., 0.48),
+                    Zombie | Husk | Spider | Skeleton | Stray | Bogged | CaveSpider | Pigman
+                    | Silverfish => (13., 0.48),
                     _ => (9., 0.27),
                 },
-                Sound::Idle if now >= self.next_idle => {
-                    (16., if kind == GlowSquid { 1. } else { 0.62 })
-                }
-                Sound::Hurt | Sound::Squirt | Sound::Lost if now >= self.next_voice => {
-                    (16., if kind == GlowSquid { 1. } else { 0.9 })
-                }
+                Sound::Idle if now >= self.next_idle => (
+                    16.,
+                    if matches!(kind, GlowSquid | Pig) {
+                        1.
+                    } else {
+                        0.62
+                    },
+                ),
+                Sound::Hurt | Sound::Squirt | Sound::Lost if now >= self.next_voice => (
+                    16.,
+                    if matches!(kind, GlowSquid | Pig | Creeper) {
+                        1.
+                    } else {
+                        0.9
+                    },
+                ),
                 Sound::Treatment | Sound::Recovered => (16., 0.65),
                 _ => continue,
             };
@@ -374,6 +416,17 @@ impl Nearby {
                 _ => now,
             };
             let mut seed = draw(e.id, event);
+            if kind == Pig {
+                // The top two bits select a call bank, independently of
+                // the coat. Steps, tack and piglet calls are shared.
+                let bank = match (young, sound, e.fleece >> 5) {
+                    (false, Sound::Idle | Sound::Eat | Sound::Lost | Sound::Hurt, code @ 1..=2) => {
+                        code
+                    }
+                    _ => 0,
+                };
+                seed = (seed & 0x3fff_ffff) | (u32::from(bank) << 30);
+            }
             if kind == Bee && matches!(sound, Sound::Motion | Sound::Alarm) {
                 let speed = (track.stride * 510.).round() as u32;
                 seed = (seed & 0x00ff_ffff) | (speed.min(255) << 24);
@@ -418,7 +471,10 @@ impl Nearby {
                 self.next_motion = now.saturating_add(5)
             }
             Sound::Idle | Sound::Pollinate => self.next_idle = now.saturating_add(42),
-            Sound::Hurt
+            Sound::Eat
+            | Sound::Saddle
+            | Sound::Unsaddle
+            | Sound::Hurt
             | Sound::Sting
             | Sound::Squirt
             | Sound::Lost

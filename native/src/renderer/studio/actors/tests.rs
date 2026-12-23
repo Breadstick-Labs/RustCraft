@@ -809,3 +809,103 @@ fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
     }
     assert!(Display::parse("mob:Pig", &["shoot".into()]).is_err());
 }
+
+#[test]
+fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
+    use rustcraft_survival::life::MobSignal::*;
+    for (key, pig) in [
+        ("mob:Pig", true),
+        ("mob:SaddledPig", true),
+        ("mob:Creeper", false),
+        ("mob:ChargedCreeper", false),
+    ] {
+        for exercise in display::Exercise::ALL {
+            let name = exercise.key();
+            let valid = match name {
+                "watch" => true,
+                "tempt" | "flee" => pig,
+                _ => !pig,
+            };
+            assert_eq!(preview(key, name).is_ok(), valid);
+            if !valid {
+                continue;
+            }
+            for conflict in ["walk", "shoot", "swim", name] {
+                assert!(preview(key, &format!("{conflict} {name}")).is_err());
+                assert!(preview(key, &format!("{name} {conflict}")).is_err());
+            }
+            let mut d = preview(key, name)?;
+            assert!(d.fixed_angle() && d.actor.walks());
+            assert_eq!(d.frames(), 80);
+            for frame in (0..80).rev() {
+                d.frame = frame;
+                let (life, _) = d.actor.at_origin(64, frame);
+                let mut e = life.entities[0].clone();
+                let mut other = e.clone();
+                exercise.pose(frame, &mut e);
+                exercise.pose(frame + 80, &mut other);
+                assert_eq!(d.approach(0, false), 0.);
+                let speed = match name {
+                    "watch" => 0.,
+                    "flee" => 0.128,
+                    "prime" | "cancel" if !(1..=10).contains(&frame) => 0.,
+                    _ => 0.064,
+                };
+                assert_eq!(d.approach(1, false), speed);
+                if key == "mob:Pig" || key == "mob:Creeper" {
+                    assert_eq!(d.approach(1, true), speed * if pig { 0.5 } else { 0.58 });
+                }
+                let pose = e.mob_signal();
+                assert_eq!(
+                    (pose, e.aim_yaw(), e.aim_pitch()),
+                    (other.mob_signal(), other.aim_yaw(), other.aim_pitch())
+                );
+                assert_eq!(
+                    d.blast_age().is_some(),
+                    name == "prime" && (40..49).contains(&frame)
+                );
+                match name {
+                    "watch" => assert_eq!(e.aim_pitch().is_some(), (8..=64).contains(&frame)),
+                    "tempt" => assert_eq!(pose, Follow),
+                    "flee" => assert_eq!(pose, Flee),
+                    "prime" if (10..=39).contains(&frame) => {
+                        assert_eq!(pose, Fuse((frame - 10) as u8))
+                    }
+                    "cancel" if (10..40).contains(&frame) => {
+                        assert_eq!(pose, Fuse((15 - frame.abs_diff(25)) as u8))
+                    }
+                    _ => assert!(!matches!(pose, Fuse(_))),
+                }
+                for ornate in [false, true] {
+                    let mut mesh = vec![];
+                    crate::avatars::append_entity(&mut mesh, &e, ornate);
+                    assert!(mesh.iter().any(|v| (80..=95).contains(&(v.tile & 255))));
+                }
+            }
+        }
+    }
+    for action in ["watch", "prime", "cancel", "walk"] {
+        let d = preview("mob:Creeper", &format!("young {action}"))?;
+        let (life, _) = d.actor.at_origin(64, 20);
+        let mut e = life.entities[0].clone();
+        assert!(matches!(e.body, Body::Young(Creature::Creeper)));
+        if let Some(exercise) = d.exercise {
+            exercise.pose(20, &mut e);
+            assert_eq!(
+                e.mob_signal(),
+                if action == "watch" { Rest } else { Fuse(10) }
+            );
+        }
+        for ornate in [false, true] {
+            let mut mesh = vec![];
+            crate::avatars::append_entity(&mut mesh, &e, ornate);
+            assert!(mesh.iter().any(|v| v.tile & 255 == 88));
+            assert!(mesh.iter().all(|v| v.pos[1] <= 1.6 * 0.58));
+        }
+    }
+    assert!(preview("mob:ChargedCreeper", "young prime").is_err());
+    assert!(preview("mob:ChargedCreeper", "walk").is_ok());
+    assert!(preview("mob:Pig", "watch young").is_ok());
+    assert!(preview("mob:Cow", "watch").is_err());
+    Ok(())
+}

@@ -2,6 +2,7 @@
 //! block grid. The same local mesh feeds the game, Studio and scripted shots.
 mod classic;
 mod coats;
+mod pig;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +44,7 @@ pub(super) fn draw(
             Creature::Chicken => animal.classic_chicken(),
             Creature::Cow | Creature::Mooshroom => animal.classic_cow(kind == Creature::Mooshroom),
             Creature::Sheep => animal.classic_sheep(fleece),
-            Creature::Pig => animal.classic_pig(),
+            Creature::Pig => animal.classic_pig(fleece),
             Creature::Wolf => animal.classic_wolf(),
             _ => unreachable!("not a farm animal: {kind:?}"),
         };
@@ -52,24 +53,26 @@ pub(super) fn draw(
         Creature::Chicken => animal.chicken(),
         Creature::Cow | Creature::Mooshroom => animal.cow(kind == Creature::Mooshroom),
         Creature::Sheep => animal.sheep(fleece),
-        Creature::Pig => animal.pig(),
+        Creature::Pig => animal.pig(fleece),
         Creature::Wolf => animal.wolf(),
         _ => unreachable!("not a farm animal: {kind:?}"),
     }
 }
 
-pub(super) fn saddled_pig(vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
+pub(super) fn saddled_pig(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, fleece: u8) {
     let mut animal = Animal {
         vertices,
         at,
         young: false,
     };
     if ornate {
-        animal.pig();
+        animal.pig(fleece);
     } else {
-        animal.classic_pig();
+        animal.classic_pig(fleece);
     }
+    let saddle = animal.vertices.len();
     animal.saddle(ornate);
+    animal.joint(saddle, 93);
 }
 
 impl Animal<'_> {
@@ -300,36 +303,6 @@ impl Animal<'_> {
         } else {
             self.part([-4, 34, -18], [4, 35, -13], light);
         }
-    }
-
-    fn pig(&mut self) {
-        let skin = if self.young {
-            [243, 165, 119]
-        } else {
-            [235, 151, 135]
-        };
-        let back = if self.young { PigletSpine } else { Freckles };
-        let flank = if self.young { Piglet } else { Freckles };
-        self.part([-11, 10, -14], [11, 27, 14], skin)
-            .sides(flank)
-            .paint(Back, Freckles)
-            .paint(Front, Jowls);
-        self.part([-10, 27, -12], [10, 29, 12], skin)
-            .paint(Top, back);
-        self.part([-9, 8, -10], [9, 10, 10], [245, 181, 149]);
-        self.legs(7, 6, skin, [211, 124, 111], [106, 65, 58]);
-        self.part([-8, 19, -20], [8, 32, -10], skin)
-            .eyes(PigFace, PigProfile);
-        self.part([-5, 21, -24], [5, 25, -20], [216, 109, 104])
-            .paint(Front, PigNose);
-        self.pair([4, 32, -17], [8, 35, -12], skin);
-        self.pair([5, 32, -18], [8, 34, -17], [204, 99, 92]);
-        self.part([-4, 20, -21], [4, 21, -20], [174, 82, 76]);
-        self.pair([8, 30, -18], [10, 34, -15], [177, 78, 82]);
-        // Curled tail, open below the tip.
-        self.part([-2, 18, 14], [0, 23, 18], [173, 83, 84]);
-        self.part([-2, 23, 16], [4, 25, 18], [255, 192, 152]);
-        self.part([2, 20, 16], [4, 23, 18], [225, 118, 101]);
     }
 
     fn saddle(&mut self, ornate: bool) {

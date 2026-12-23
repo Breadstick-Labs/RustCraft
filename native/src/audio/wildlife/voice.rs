@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 mod archer;
 mod glow;
+mod pasture;
 
 const RATE: f32 = 24_000.;
 
@@ -58,16 +59,8 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     if matches!(kind, Skeleton | Stray | Bogged) {
         return archer::render(voice, gain);
     }
-    if sound == Sound::Hiss {
-        let mut band = Band::new(4200., 1450.);
-        return (0..16800)
-            .map(|i| {
-                let t = i as f32 / 16800.;
-                let air = band.sample(noise(&mut seed));
-                let env = (t * 50.).min(1.) * (1. - t);
-                gain * env * (air * 0.48).clamp(-0.65, 0.65)
-            })
-            .collect();
+    if matches!(kind, Pig | Creeper) {
+        return pasture::render(voice, gain);
     }
     let tuning = 1. + 0.094 * noise(&mut seed);
     let pitch = tuning * if young { 1.39 } else { 1. };
@@ -82,7 +75,6 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Cow => (915., [78., 132., 89.], [365., 853.], 0.07),
         Mooshroom => (735., [107., 148., 75.], [425., 685.], 0.17),
         Sheep => (690., [244., 278., 192.], [869., 1650.], 0.085),
-        Pig => (364., [62., 113., 58.], [677., 1225.], 0.30),
         Chicken if young => (270., [1120., 1470., 900.], [1550., 3000.], 0.08),
         Chicken => (300., [387., 451., 355.], [1040., 1780.], 0.32),
         Wolf => (286., [121., 352., 145.], [680., 1330.], 0.58),
@@ -103,7 +95,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         Spider => (392., [205., 251., 183.], [1350., 3590.], 0.94),
         CaveSpider => (308., [420., 320., 240.], [2230., 3880.], 0.92),
         Silverfish => (268., [431., 498., 375.], [1730., 3190.], 0.90),
-        Creeper => (213., [135., 162., 84.], [650., 2360.], 0.85),
+        Pig | Creeper => unreachable!("handled by pasture voice"),
         Skeleton | Stray | Bogged => unreachable!("handled by archer voice"),
         Shulker => (363., [118., 84., 173.], [358., 1244.], 0.23),
         Enderman => (670., [105., 72., 144.], [242., 688.], 0.20),
@@ -169,7 +161,6 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let crest = match kind {
             Horse => 0.26,
             Wolf => 0.30,
-            Pig => 0.47,
             Chicken if !young => 0.25,
             _ if sound == Sound::Hurt => 0.19,
             _ => 0.42,
@@ -198,7 +189,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let (openness, body, roughness) = match kind {
             Chicken if young => (3.2, 0.72, 0.),
             Chicken => (5.4, 0.09, 0.37),
-            Pig | Pigman => (10.5, 0.072, 0.35),
+            Pigman => (10.5, 0.072, 0.35),
             Horse => (4.7, 0.28, 0.13),
             Sheep => (6.3, 0.13, 0.07),
             Cow | Mooshroom => (4.9, 0.21, 0.),
@@ -209,7 +200,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let reed = 4. * x * (1. - x.abs()).max(0.);
         let pressure = if alternate { 1. - roughness } else { 1. };
         let breathiness = match kind {
-            Pig | Pigman => air + 0.45 * arch(u) * (0.5 + 0.5 * vibrato),
+            Pigman => air + 0.45 * arch(u) * (0.5 + 0.5 * vibrato),
             Wolf => air + 0.32 * u,
             Chicken if !young => air + 0.35 * u,
             _ => air,
@@ -244,7 +235,7 @@ fn stride(voice: Voice, gain: f32, pitch: f32) -> Vec<f32> {
     let (base, grit, gap) = match voice.kind {
         Horse => (243., 0.13, 0.047),
         Cow | Mooshroom => (117., 0.24, 0.041),
-        Pig | Sheep => (186., 0.33, 0.029),
+        Sheep => (186., 0.33, 0.029),
         Chicken | Spider | CaveSpider | Silverfish => (492., 0.76, 0.020),
         Cod | Salmon | TropicalFish | Pufferfish => (348., 0.42, 0.024),
         Squid | Slime | MagmaCube => (246., 0.22, 0.035),

@@ -38,19 +38,25 @@ fn spore(m: &mut Model, charged: bool) {
         ([137, 177, 83], [97, 144, 69], [71, 99, 54])
     };
     // A modest overhang keeps the spore distinct from the slender stalk.
-    head(m, [0, 42, -1], [18, 18, 16], cap, Coat::PlainSpore);
+    let start = m.vertices.len();
+    head(m, [0, 41, 0], [16, 16, 16], cap, Coat::PlainSpore);
+    m.block([0, 49, 0], [18, 3, 17], cap);
+    m.wrap(Coat::Fleck);
+    m.joint(start, 86);
+    let trunk = m.vertices.len();
     m.block([0, 22, 0], [14, 26, 10], stem);
     m.wrap(Coat::Stem);
+    m.joint(trunk, 93);
     for s in [-1, 1] {
         for z in [-5, 5] {
+            let start = m.vertices.len();
             m.block([4 * s, 5, z], [7, 10, 8], root);
             m.wrap(Coat::Fleck);
+            m.joint(start, 88 + u32::from(s * z > 0));
         }
     }
     if charged {
-        for at in [[-11, 34, -4], [9, 22, -6], [11, 43, 3], [-8, 17, 7]] {
-            m.glow(at, [2, 2, 2], [147, 231, 255]);
-        }
+        super::crawlers::discharge(m);
     }
 }
 

@@ -528,6 +528,7 @@ impl Actor {
                     kind: Creature::Sniffer
                         | Creature::Turtle
                         | Creature::Chicken
+                        | Creature::Creeper
                         | Creature::Zombie
                         | Creature::Skeleton
                         | Creature::Bogged
@@ -543,6 +544,7 @@ impl Actor {
                         | Creature::Wolf,
                     ..
                 } | Mob::SaddledPig
+                    | Mob::ChargedCreeper
             )
         )
     }
@@ -701,6 +703,11 @@ pub(super) fn listing() -> serde_json::Value {
                 })
             ));
             row["walk"] = json!(actor.walks());
+            for exercise in display::Exercise::ALL {
+                if exercise.supports(actor) {
+                    row[exercise.key()] = json!(true);
+                }
+            }
             #[cfg(target_arch = "wasm32")]
             if row["fleece"] == true {
                 row["colors"] = json!(rustcraft_survival::fish::COLORS);

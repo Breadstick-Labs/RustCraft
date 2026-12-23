@@ -14,13 +14,13 @@ fn young_pose(vertex: Vertex, stride: f32) -> [f32; 3] {
     let joint = vertex.tile & 255;
     let [x, y, z] = vertex.pos;
     let (hip, pivot, swing) = match joint {
-        255 => return vertex.pos,
+        80..=83 | 93 | 95 | 255 => return vertex.pos,
         0 | 1 => (0.2726, z.signum() * 0.2726 * 0.68, stride),
-        20 | 21 => (
-            12. / 32. * 0.58,
-            if z > 0. { 9. } else { -5. } * 0.58 / 32.,
-            stride,
-        ),
+        84 | 85 => {
+            let side = if joint == 84 { -1. } else { 1. };
+            let w = (1. - y / (0.34 * 0.5)).clamp(0., 1.);
+            return [x, y + 0.04 * w, z + w * side * stride * 0.24 * 0.5];
+        }
         22 | 23 => (
             8. * 0.58 / 17.5,
             if z > 0. { 5. } else { -3. } * 0.58 / 17.5,
@@ -50,7 +50,9 @@ fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
         for (kind, food, fleece) in [
             (Chicken, 295, 0),
             (Cow, 296, 0),
-            (Pig, 296, 0),
+            (Pig, rustcraft_survival::alchemy::CARROT, 0),
+            (Pig, rustcraft_survival::alchemy::CARROT, 1),
+            (Pig, rustcraft_survival::alchemy::CARROT, 2),
             (Sheep, 124, 0),
             (Sheep, 124, 16),
             (Mooshroom, 296, 0),
@@ -109,7 +111,7 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
                         } else {
                             u32::from(x * z > 0.)
                                 + match (kind, ornate) {
-                                    (Pig, false) => 20,
+                                    (Pig, _) => 84,
                                     (Sheep, false) => 22,
                                     (Wolf, false) => 24,
                                     (Cow | Mooshroom, false)
@@ -152,7 +154,7 @@ fn shorn_sheep_hide_their_dye_until_the_fleece_returns() {
 fn saddle_keeps_the_same_pig_and_centers_the_rider_at_one_block() {
     for ornate in [false, true] {
         let pig = mesh(ornate, CreatureModel::Adult(Pig, 0));
-        let saddled = mesh(ornate, CreatureModel::SaddledPig);
+        let saddled = mesh(ornate, CreatureModel::SaddledPig(0));
         let (body, tack) = saddled.split_at(pig.len());
         assert_eq!(
             bytemuck::cast_slice::<_, u8>(body),
@@ -243,4 +245,43 @@ fn classic_shearing_removes_hood_and_cuffs_without_moving_the_animal() {
     };
     assert_eq!(legs(&full).len(), 4);
     assert_eq!(legs(&full), legs(&shorn));
+}
+
+#[test]
+fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
+    for ornate in [false, true] {
+        for body in [Body::Creature(Pig), Body::SaddledPig, Body::Young(Pig)] {
+            let mut life = Life::default();
+            life.entity([0.; 3], body, 10);
+            let e = life.entities.first_mut().unwrap();
+            let mut shapes = std::collections::HashSet::new();
+            for coat in 0..=2 {
+                e.fleece = coat;
+                let baseline = CreatureModel::of(e).unwrap();
+                let vertices = mesh(ornate, baseline);
+                let tags: Vec<_> = vertices.iter().map(|v| v.tile & 255).collect();
+                assert!(tags.contains(&if ornate { 81 } else { 80 }));
+                assert!(tags.contains(&if ornate { 82 } else { 95 }));
+                assert!(shapes.insert(bytemuck::cast_slice::<_, u8>(&vertices).to_vec()));
+                for voice in 0..=7 {
+                    e.fleece = coat | 16 | voice << 5;
+                    assert!(CreatureModel::of(e) == Some(baseline));
+                }
+                if matches!(body, Body::SaddledPig) {
+                    let pig = mesh(ornate, CreatureModel::Adult(Pig, coat));
+                    assert!(vertices.len() > pig.len());
+                    assert_eq!(
+                        bytemuck::cast_slice::<_, u8>(&vertices[..pig.len()]),
+                        bytemuck::cast_slice::<_, u8>(&pig)
+                    );
+                }
+            }
+            e.fleece = 0;
+            let default = CreatureModel::of(e);
+            for coat in 3..=15 {
+                e.fleece = coat;
+                assert!(CreatureModel::of(e) == default);
+            }
+        }
+    }
 }

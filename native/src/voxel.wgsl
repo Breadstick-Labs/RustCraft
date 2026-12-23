@@ -194,6 +194,50 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
     return grip + archer_tilt(d + vec3(0., 0., t*t*0.09*tension), angle);
 }
 
+// Packed by Gaze::pack. The head angles are relative to the body.
+fn unpack_gaze(bits: u32) -> vec3<f32> {
+    let pair = vec2(f32(bits & 255u), f32((bits >> 8u) & 255u));
+    return vec3((pair - 127.) / 127., f32(bits >> 16u) / 255.);
+}
+
+fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<f32> {
+    var q = p;
+    if j == 84u || j == 85u || j == 88u || j == 89u {
+        // On contact the local toe travels exactly as far backwards as
+        // the animal moves forward. Lift only on the return stroke.
+        let phase = fract(cycle + select(0., 0.5, (j & 1u) != 0u));
+        let weight = clamp(1. - p.y / 0.34, 0., 1.) * gaze.z;
+        q.z += (0.16 - abs(phase - 0.5) * 0.64) * weight;
+        q.y += 0.086 * weight * max(0., -sin(phase * 6.2831853));
+    } else if j == 83u {
+        q.x += 0.042 * sin(clock * 3.) * smoothstep(0.4375, 0.56, p.z);
+    } else if j == 91u || j == 92u {
+        // Let the two branches crackle out of phase. Specks orbit
+        // independently of the conducting forks, even while at rest.
+        let side = sign(p.x);
+        if j == 91u {
+            let energy = sin(clock * 11. + side * 1.4);
+            q.x *= 1. + energy * 0.09;
+            q.z += 0.048 * energy;
+        } else {
+            q = archer_turn(q, clock * 2.);
+            q.y += 0.09 * sin(clock * 4. + side);
+        }
+    } else if j != 93u && j != 94u {
+        let pig = j <= 82u || j == 95u;
+        let classic = j == 80u || j == 95u;
+        let neck = select(vec3(0., select(30., 35., j == 86u), 0.),
+                          vec3(0., 24., select(-12., -10., classic)), pig) / 32.;
+        if j == 82u || j == 95u {
+            let flick = max(0., cos(clock * 2. + sign(q.x)));
+            q.y += 0.04 * flick * flick * smoothstep(0.17, 0.32, abs(q.x));
+        }
+        let breath = select(0.023, 0.055, pig) * sin(clock);
+        q = neck + archer_turn(archer_tilt(q - neck, gaze.y + breath), gaze.x);
+    }
+    return q;
+}
+
 @vertex
 fn creature(
     @builtin(vertex_index) vertex: u32,
@@ -244,7 +288,8 @@ fn creature_surface(
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = joint >= 44u && joint <= 47u;
     let tentacle = joint == 45u || joint == 47u;
-    let size = select(1., 0.58, (lighting & 1024u) != 0u);
+    let pig = (joint >= 80u && joint <= 85u) || joint == 93u || joint == 95u;
+    let size = select(1., select(0.58, 0.5, pig), (lighting & 1024u) != 0u);
     let pose = select((lighting >> 14u) & 7u, 0u, (lighting & 4096u) != 0u);
     let progress = f32((lighting >> 17u) & 31u);
     let strike = sin((progress + 1.) * 0.392699);
@@ -261,6 +306,12 @@ fn creature_surface(
         let pitch = mix(look.y, look.z, blend);
         let pull = mix(look.w, f32(lighting >> 24u) / 255., blend);
         let posed = archer(pos / size, joint, pose, stride, pull, pitch);
+        local = size * archer_turn(posed, look.x * (1. - blend));
+    } else if joint >= 80u && joint <= 95u {
+        let blend = camera.range_data.y;
+        let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
+        let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
+        let posed = watch(pos / size, joint, gaze, mix(look.w, stride, blend), clock);
         local = size * archer_turn(posed, look.x * (1. - blend));
     } else if (lighting & 4096u) != 0u {
         // Horse armor and tack use the same pivots as the body mesh.
@@ -427,10 +478,6 @@ fn creature_surface(
             let wolf = vec2(select(7., 5., young),
                 select(select(-5.5, 5.5, back), select(-3., 4., back), young));
             pivot = select(sheep, wolf, joint >= 24u) / 17.5;
-        } else if joint >= 20u {
-            // Short pig legs are offset from the centre of the model.
-            let rear = select(19., 9., size < 1.);
-            pivot = vec2(12., select(-5., rear, pos.z > 0.)) / 32.;
         } else if joint >= 2u {
             // Each successive pair has the same pivot. The player-grid
             // characters use 1.8 times the pixel spacing of the others.
@@ -458,11 +505,17 @@ fn creature_surface(
         local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
     }
     var warning = false;
-    if pose == 1u {
-        let t = progress / 30.;
-        let swell = t * t * (0.25 + 0.04 * sin(progress * 1.6));
-        local *= vec3(1. + swell, 1. + 0.55 * swell, 1. + swell);
-        warning = cos(progress * (0.54 + 0.006 * progress)) > 0.;
+    if pose == 1u || (pose == 0u && joint >= 86u && joint <= 94u && ((lighting >> 22u) & 31u) != 0u) {
+        // Interpolate both rising and falling counts. A defused pod
+        // returns smoothly to rest without fabricating an explosion.
+        let before = f32((lighting >> 22u) & 31u);
+        let ticks = mix(before, select(0., progress, pose == 1u), camera.range_data.y);
+        let t = clamp(ticks / 30., 0., 1.);
+        let pulse = 0.035 * sin(ticks * 1.47) * t;
+        let pressure = t * t * t * t;
+        let width = 1. + 0.40 * pressure + pulse;
+        local *= vec3(width, 1. + 0.10 * pressure - pulse, width);
+        warning = ticks >= 29. || (u32(ticks / 3.) & 1u) != 0u;
     } else if pose == 2u {
         local.z -= 0.16 * size * strike;
     } else if pose == 4u || pose == 6u {
@@ -487,7 +540,7 @@ fn creature_surface(
     let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle;
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
-    let self_lit = joint == 254u || joint == 66u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let self_lit = joint == 254u || joint == 66u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.

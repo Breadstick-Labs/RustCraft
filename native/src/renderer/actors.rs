@@ -527,6 +527,11 @@ impl Actors {
         self.pulls.push(now, event);
     }
 
+    #[cfg(feature = "item-studio")]
+    pub(super) fn clear_preview_bursts(&mut self) {
+        self.bursts.clear();
+    }
+
     pub fn block_effect(&mut self, burst: Burst) {
         if self.bursts.len() == 6 {
             self.bursts.pop_front();
@@ -977,6 +982,20 @@ impl Actors {
             motion.shulker(&mut instance, self.previous_motion.get(&entity.id), state);
         } else {
             instance.react(entity);
+            if matches!(
+                key,
+                CreatureModel::Adult(Creature::Pig | Creature::Creeper, _)
+                    | CreatureModel::Young(Creature::Pig | Creature::Creeper, _)
+                    | CreatureModel::SaddledPig(_)
+                    | CreatureModel::ChargedCreeper
+            ) {
+                motion.watch(
+                    &mut instance,
+                    self.previous_motion.get(&entity.id),
+                    entity,
+                    frame.tick,
+                );
+            }
             if matches!(
                 key,
                 CreatureModel::Adult(Creature::Skeleton | Creature::Stray | Creature::Bogged, _)

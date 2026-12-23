@@ -20,7 +20,7 @@ pub enum CreatureModel {
     Equipment { id: u16, young: bool },
     HorseSaddle { ridden: bool },
     HorseArmor { kind: Armor, dye: Option<[u8; 3]> },
-    SaddledPig,
+    SaddledPig(u8),
     ChargedCreeper,
 }
 
@@ -62,6 +62,11 @@ impl CreatureModel {
             k if k.fish() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
             Creature::Shulker => entity.fleece & 15,
+            // Voice and bonding metadata never create extra mesh keys.
+            Creature::Pig => match entity.fleece & 15 {
+                coat @ 0..=2 => coat,
+                _ => 0,
+            },
             Creature::Bee => entity.fleece & 7,
             Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
                 entity.fleece
@@ -73,7 +78,7 @@ impl CreatureModel {
         Some(match entity.body {
             Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
             Body::Young(kind) => Self::Young(kind, fleece(kind)),
-            Body::SaddledPig => Self::SaddledPig,
+            Body::SaddledPig => Self::SaddledPig(fleece(Creature::Pig)),
             Body::ChargedCreeper => Self::ChargedCreeper,
             _ => return None,
         })
@@ -113,7 +118,7 @@ impl CreatureModel {
                 return super::horse::equipment(vertices, at, gear, ridden, ornate);
             }
             Self::ChargedCreeper => (Creeper, 0, false),
-            Self::SaddledPig => return animals::saddled_pig(vertices, at, ornate),
+            Self::SaddledPig(coat) => return animals::saddled_pig(vertices, at, ornate, coat),
         };
         let start = vertices.len();
         match kind {
@@ -164,7 +169,7 @@ impl CreatureModel {
             // Keep the feet at their anchor, including on the smaller
             // split bodies. Scale after applying the calf/chick markings.
             let scale = match kind {
-                Slime | MagmaCube | Villager => 0.5,
+                Slime | MagmaCube | Villager | Pig => 0.5,
                 Zombie if fleece != 0 => 0.5,
                 _ => 0.58,
             };
