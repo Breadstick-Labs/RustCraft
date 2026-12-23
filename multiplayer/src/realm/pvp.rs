@@ -293,7 +293,7 @@ mod tests {
         let mut realm = Realm::open(dir.path(), "Duel", None)?;
         let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
         for (id, name) in [(a, "One"), (b, "Two"), (c, "Three")] {
-            realm.join(id, name.into(), 2)?;
+            realm.join(id, name.into(), 3)?;
         }
         let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
         for x in 0..=4 {

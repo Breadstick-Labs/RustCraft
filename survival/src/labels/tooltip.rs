@@ -312,6 +312,9 @@ fn title(s: Stack) -> String {
 fn key(s: Stack) -> Option<&'static str> {
     let meta = if s.is_ominous_banner() {
         1
+    } else if s.id == crate::fish::REEF_BUCKET {
+        // A fish's health occupies the high bits of a captured bucket.
+        s.meta & 4095
     } else if let Some((recipe, form)) = Formula::read(s) {
         recipe.stack(form).meta
     } else {
