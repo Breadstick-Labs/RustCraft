@@ -32,6 +32,10 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
                 shape::horizontal(p, |[x, y, z]| w.get(x, y, z)),
             );
     }
+    if part.scaffolding().is_some() {
+        // A partial collision box below a frame need not reach the deck.
+        return offset == FLOOR && (base == Block::SoulSand || shape::full_face(base, offset));
+    }
     if part.resin_faces() != 0 {
         return shape::full_face(base, offset);
     }

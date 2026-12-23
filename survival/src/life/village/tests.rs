@@ -224,6 +224,8 @@ fn compost_uses_the_plant_variant_and_spends_only_accepted_stacks() {
         (4281, 0, Some(65)), // sea pickle
         (4303, 0, Some(65)), // mushroom stem
         (4304, 0, Some(65)), // shelf mushroom
+        (4305, 0, Some(65)), // closed eyeblossom
+        (4306, 0, Some(65)), // open eyeblossom
         (660, 0, Some(85)),  // baked potato
         (661, 0, None),      // poisonous potato
         (250, 3, Some(65)),  // cornflower

@@ -103,6 +103,46 @@ fn portable_stack_recipe_and_all_poses() {
 }
 
 #[test]
+fn scaffold_needs_a_full_top_face_to_reset_the_span() {
+    let (mut w, mut l, mut a) = arena();
+    let bridge = aim(BASE, [15, 117, 0]);
+    let span = [16, 116, 0];
+    let under = [16, 115, 0];
+    for floor in [Slab, Fence] {
+        l.change(&mut w, under, floor);
+        assert_eq!(
+            scaffold_state(&mut w, span, false),
+            Block::scaffold(1, true, false)
+        );
+    }
+    l.change(&mut w, under, UpperSlab);
+    assert_eq!(
+        l.act(&mut w, &mut a, bridge, false, Some(Command::Use))
+            .changed,
+        Some(span)
+    );
+    assert_eq!(w.get(16, 116, 0), Block::scaffold(0, false, false));
+    l.change(&mut w, under, Slab);
+    reload(&mut w, &mut l);
+    for _ in 0..4 {
+        l.tick(&mut w, &[FEET]);
+    }
+    assert_eq!(w.get(16, 116, 0), Block::scaffold(1, true, false));
+    l.change(&mut w, FLOOR, Air);
+    for _ in 0..16 {
+        l.tick(&mut w, &[FEET]);
+    }
+    assert_eq!(w.get(16, 116, 0), Air);
+    assert_eq!(drops(&l), 2);
+    assert_eq!(
+        l.act(&mut w, &mut a, aim(under, span), false, Some(Command::Use))
+            .changed,
+        None
+    );
+    assert_eq!(a.pack.items.belt[0].unwrap().count, 14);
+}
+
+#[test]
 fn bridge_seventh_span_falls_once_and_resumes_in_air() {
     let (mut w, mut l, mut a) = arena();
     w.set(22, 110, 0, Stone);
