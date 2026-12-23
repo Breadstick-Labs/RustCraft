@@ -369,3 +369,138 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_quic_observer_sees_the_browser_passenger_take_the_helm() -> Result<()> {
+    use rustcraft_survival::{
+        creative,
+        life::{Body, Command},
+        progress::Mode,
+    };
+    use rustcraft_voxel::{
+        Block, World,
+        vehicles::{VehicleKind, VehicleView},
+    };
+    let dir = tempfile::tempdir()?;
+    let course = dir.path().join("river.rcvox");
+    let seed = 64;
+    let y = rustcraft_voxel::spawn(seed)[1];
+    let mut world = World::new(seed);
+    for x in -3_i32..=3 {
+        for z in -35..=2 {
+            world.set(x, y - 2, z, Block::Stone);
+            world.set(
+                x,
+                y - 1,
+                z,
+                if x.abs() < 3 && z < 0 && z > -35 {
+                    Block::Water
+                } else {
+                    Block::Stone
+                },
+            );
+            for h in 0..=4 {
+                world.set(x, y + h, z, Block::Air);
+            }
+        }
+    }
+    world.save(&course)?;
+    let host = RunningHost::start_with_web(
+        Config {
+            bind: "127.0.0.1:0".parse()?,
+            advertised: None,
+            directory: None,
+            name: "Dock".into(),
+            seed: seed.to_string(),
+            folder: dir.path().join("save"),
+            import: Some(course),
+            capacity: 3,
+            code: String::new(),
+            lan: false,
+        },
+        Mode::Creative,
+        true,
+        Default::default(),
+        Some("127.0.0.1:0".parse()?),
+    )
+    .await?;
+    let target = || Target::direct(host.address, String::new());
+    let (mut driver, _) = Client::connect(target(), "Driver", &dir.path().join("driver")).await?;
+    let url = format!("ws://{}", host.web_address.unwrap());
+    let (mut web, welcome) = join(&url, &SigningKey::from_bytes(&[8; 32]), "").await?;
+    assert!(matches!(welcome, Welcome::Ready(_)));
+    let boat = creative::PALETTE
+        .iter()
+        .position(|&key| key == (333, 0))
+        .unwrap() as u16;
+    let command = |cmd| Input {
+        pitch: -1.72f32.atan2(2.),
+        command: Some(cmd),
+        ..Default::default()
+    };
+    for cmd in [
+        Command::Inventory,
+        Command::CreativeSlot(boat),
+        Command::Close,
+        Command::Use,
+    ] {
+        driver.exchange(command(cmd)).await?;
+    }
+    let start = driver.exchange(command(Command::Use)).await?;
+    let first = start.explorer.mount.context("driver")?;
+    let request = |input| Request { input, chat: None };
+    let aboard = browser::exchange(&mut web, request(command(Command::Use))).await?;
+    let second = aboard.explorer.mount.context("passenger")?;
+    assert_ne!(first, second);
+    let (mut observer, _) =
+        Client::connect(target(), "Witness", &dir.path().join("observer")).await?;
+    let view = |f: &Frame| {
+        f.entities
+            .iter()
+            .find_map(|e| match e.body {
+                Body::Vehicle(kind @ VehicleKind::Boat, yaw) => Some(VehicleView {
+                    id: e.id,
+                    at: e.at,
+                    kind,
+                    yaw,
+                }),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let full = observer.exchange(command(Command::Use)).await?;
+    assert!(full.explorer.mount.is_none());
+    assert_eq!(full.peers.len(), 2);
+    for seat in 0..2 {
+        assert!(
+            full.peers
+                .iter()
+                .any(|p| Some(p.feet) == view(&full).seat(seat))
+        );
+    }
+    let row = Input {
+        movement: [0, 1],
+        ..Default::default()
+    };
+    for _ in 0..6 {
+        let f = driver.exchange(row).await?;
+        assert_eq!(Some(f.player.feet), view(&f).seat(0));
+    }
+    tokio::time::sleep(Duration::from_millis(110)).await;
+    let moving = browser::exchange(&mut web, request(Input::default())).await?;
+    assert_eq!(Some(moving.player.feet), view(&moving).seat(1));
+    assert!(view(&moving).at[2] < view(&full).at[2]);
+    let left = driver.exchange(command(Command::Dismount)).await?;
+    assert!(left.explorer.mount.is_none());
+    let promoted = browser::exchange(&mut web, request(row)).await?;
+    assert_eq!(promoted.explorer.mount, Some(second));
+    assert_eq!(Some(promoted.player.feet), view(&promoted).seat(0));
+    let seen = observer.exchange(Input::default()).await?;
+    assert!(
+        seen.peers
+            .iter()
+            .any(|p| Some(p.feet) == view(&seen).seat(0))
+    );
+    drop((driver, observer, web));
+    host.shutdown().await
+}
