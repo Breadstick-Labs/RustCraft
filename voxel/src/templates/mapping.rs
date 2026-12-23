@@ -132,6 +132,18 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
             Block::dripstone(hanging, shape, wet)
         };
     }
+    if let Some(mut flag) = base.banner() {
+        flag.wall = true;
+        flag.rotation = ((dir + 2) % 4 * 4) as u8;
+        return flag.block().unwrap();
+    }
+    match base {
+        SweetBerryBush => return Block::sweet_berry_bush(number("age").min(3)),
+        Potatoes => return Block::potatoes(number("age").min(7)),
+        Cocoa => return Block::cocoa(dir as u8, number("age").min(2)),
+        CarvedPumpkin => return Block::carved_pumpkin(dir as u8),
+        _ => {}
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -261,6 +273,16 @@ fn extended_material(name: &str) -> Option<Block> {
         "pointed_dripstone" => PointedDripstone,
         "potent_sulfur" => PotentSulfur,
         "oxidized_copper_lantern" => OxidizedCopperLantern,
+        "brown_wall_banner" => BrownBanner,
+        "sweet_berry_bush" => SweetBerryBush,
+        "white_wall_banner" => WhiteBanner,
+        "cocoa" => Cocoa,
+        "magenta_wall_banner" => MagentaBanner,
+        "potatoes" => Potatoes,
+        "carved_pumpkin" => CarvedPumpkin,
+        "light_gray_wall_banner" => LightGrayBanner,
+        "black_wall_banner" => BlackBanner,
+        "gray_wall_banner" => GrayBanner,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -920,6 +942,49 @@ mod tests {
             ] {
                 let source = format!("potent_sulfur[potent_sulfur_state={phase}]");
                 assert_eq!(extended(&source), expect);
+            }
+        }
+    }
+
+    #[test]
+    fn furnished_fields_preserve_age_and_rotated_supports() {
+        for turn in 0..4u8 {
+            let at = |s: &str| super::map(Materials::Extended, s, turn.into());
+            for age in 0..=7 {
+                assert_eq!(at(&format!("potatoes[age={age}]")), Block::potatoes(age));
+                if age <= 3 {
+                    assert_eq!(
+                        at(&format!("sweet_berry_bush[age={age}]")),
+                        Block::sweet_berry_bush(age)
+                    );
+                }
+                if age <= 2 {
+                    assert_eq!(
+                        at(&format!("cocoa[age={age},facing=west]")),
+                        Block::cocoa((turn + 3) % 4, age)
+                    );
+                }
+            }
+            assert_eq!(
+                at("carved_pumpkin[facing=east]"),
+                Block::carved_pumpkin((turn + 1) % 4)
+            );
+            for (name, color) in [
+                ("white", 0),
+                ("magenta", 2),
+                ("gray", 7),
+                ("light_gray", 8),
+                ("brown", 12),
+                ("black", 15),
+            ] {
+                for (dir, side) in ["north", "east", "south", "west"].into_iter().enumerate() {
+                    let flag = at(&format!("{name}_wall_banner[facing={side}]"))
+                        .banner()
+                        .unwrap();
+                    assert!(flag.wall);
+                    assert_eq!(flag.color, color);
+                    assert_eq!(flag.rotation, 4 * ((dir as u8 + turn + 2) % 4));
+                }
             }
         }
     }

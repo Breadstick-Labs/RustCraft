@@ -405,6 +405,16 @@ mod tests {
             ("pointed_dripstone", 102, PointedDripstone),
             ("potent_sulfur", 11, PotentSulfur),
             ("oxidized_copper_lantern", 23, OxidizedCopperLantern),
+            ("brown_wall_banner", 77, BrownBanner),
+            ("sweet_berry_bush", 72, SweetBerryBush),
+            ("white_wall_banner", 16, WhiteBanner),
+            ("cocoa", 13, Cocoa),
+            ("magenta_wall_banner", 8, MagentaBanner),
+            ("potatoes", 5, Potatoes),
+            ("carved_pumpkin", 3, CarvedPumpkin),
+            ("light_gray_wall_banner", 3, LightGrayBanner),
+            ("black_wall_banner", 2, BlackBanner),
+            ("gray_wall_banner", 1, GrayBanner),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -540,7 +550,17 @@ mod tests {
                                 | PointedDripstone
                                 | SulfurSpike
                                 | PotentSulfur
-                                | OxidizedCopperLantern => {
+                                | OxidizedCopperLantern
+                                | BrownBanner
+                                | SweetBerryBush
+                                | WhiteBanner
+                                | Cocoa
+                                | MagentaBanner
+                                | Potatoes
+                                | CarvedPumpkin
+                                | LightGrayBanner
+                                | BlackBanner
+                                | GrayBanner => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -560,13 +580,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 39);
+        assert_eq!(report.len(), 29);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            546
+            346
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -575,7 +595,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 546);
+        assert_eq!(by_piece, 346);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }
