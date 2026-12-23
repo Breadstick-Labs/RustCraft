@@ -19,6 +19,9 @@ pub struct Blast {
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
 /// Newer materials use their own resistance values.
 fn resistance(block: Block) -> f32 {
+    if matches!(block.launch_id(), 4389 | 4390) {
+        return 3_600_000.0 + 0.75;
+    }
     if let Some(properties) = block.copper()
         && !block.is_waterlogged()
     {
@@ -60,7 +63,7 @@ fn resistance(block: Block) -> f32 {
         4159..=4162 | 4232 => return 0.6,
         4172 => return 2.8,
         4178 | 4335 | 4336 => return 0.25,
-        4233 | 4281 | 4373 | 4374 | 4379 => return 0.,
+        4233 | 4281 | 4373 | 4374 | 4379 | 4391..=4393 => return 0.,
         4375 | 4376 | 4385 | 4386 | 4388 => return 0.5,
         4387 => return 1.5,
         4380 | 4381 => return 3.,
@@ -411,7 +414,7 @@ fn empty_half(w: &World, [x, y, z]: Cell, power: u8, up: bool) -> bool {
                 }
                 for lz in local(z, cz) {
                     for lx in local(x, cx) {
-                        if column.get_signed(lx, row, lz) != Block::Air {
+                        if !column.get_signed(lx, row, lz).is_air() {
                             return false;
                         }
                     }

@@ -49,7 +49,7 @@ impl Spread {
     /// Use the same limit and portion for the drag preview and the host.
     /// With a Creative template even a single item can paint every target.
     pub fn placement(self, slot: Slot, held: Stack, dest: Option<Stack>) -> Option<Stack> {
-        if !Self::fits(slot, held, dest) || self.is_creative() && held.has_payload() {
+        if !Self::fits(slot, held, dest) || self.is_creative() && !held.creative_copyable() {
             return None;
         }
         let limit = capacity(slot, held)?;
@@ -67,7 +67,12 @@ impl Spread {
 
     /// Cap finite previews in pointer order, before sending the set to the host.
     pub fn visit(&mut self, slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
-        if (self.is_creative() || self.count() < held.count)
+        let available = if self.is_creative() {
+            held.creative_copyable()
+        } else {
+            self.count() < held.count
+        };
+        if available
             && Self::fits(slot, held, dest)
             && let Some((bit, _)) = Self::addresses().find(|&(_, s)| s == slot)
             && self.0 & bit == 0

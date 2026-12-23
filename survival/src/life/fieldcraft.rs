@@ -91,8 +91,18 @@ impl Life {
                     && dist(center(p), aim.feet) < 36.
                 {
                     let block = at(w, p);
-                    if let Some(stack) =
+                    // Copy a level only onto an already granted light.
+                    let picked = if let Some(stack) = held.filter(|s| s.id == 4390 && s.valid())
+                        && let Some(level) = block.light_level()
+                    {
+                        Some(Stack {
+                            meta: u64::from(level) + 1,
+                            ..stack
+                        })
+                    } else {
                         crate::placement::pick(block).map(|s| self.furnishings.patterned(p, s))
+                    };
+                    if let Some(stack) = picked
                         && a.item_set.allows(stack)
                         && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
                     {

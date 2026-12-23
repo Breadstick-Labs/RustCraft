@@ -757,7 +757,10 @@ impl Life {
                             for z in -2..=2 {
                                 if x * x + y * y + z * z <= 5 {
                                     let q = [h[0] + x, h[1] + y, h[2] + z];
-                                    if !matches!(at(w, q), Block::Obsidian | Block::Bedrock) {
+                                    let block = at(w, q);
+                                    if !matches!(block.launch_id(), 4389 | 4390)
+                                        && !matches!(block, Block::Obsidian | Block::Bedrock)
+                                    {
                                         self.change(w, q, Block::Air);
                                     }
                                 }

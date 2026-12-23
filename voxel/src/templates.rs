@@ -36,9 +36,13 @@ struct State {
     substitute: Option<&'static str>,
 }
 
+/// A structure void leaves the destination intact. Explicit air clears it.
+pub fn structure_cell(block: Block) -> Option<Block> {
+    (block != Block::StructureVoid).then_some(block)
+}
+
 fn resolve(materials: Materials, key: &str, marker: &str, turn: u64) -> Option<Block> {
     let key = match key.split('[').next()? {
-        "minecraft:structure_void" => return None,
         // Shipwreck and End City use a marker *above* an actual container.
         "minecraft:structure_block" => {
             return matches!(
@@ -47,13 +51,17 @@ fn resolve(materials: Materials, key: &str, marker: &str, turn: u64) -> Option<B
             )
             .then_some(Block::Chest);
         }
-        "minecraft:jigsaw" if marker.is_empty() || marker == "minecraft:structure_void" => {
+        "minecraft:jigsaw" if marker.is_empty() => {
             return None;
         }
         "minecraft:jigsaw" => marker,
         _ => key,
     };
-    Some(mapping::map(materials, key, turn))
+    structure_cell(if key.split('[').next()? == "minecraft:structure_void" {
+        Block::StructureVoid
+    } else {
+        mapping::map(materials, key, turn)
+    })
 }
 
 fn load_states(materials: Materials) -> Vec<State> {
@@ -328,6 +336,25 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::io::Write;
+
+    #[test]
+    fn operator_blocks_structure_void_preserves_a_destination_while_air_clears_it() {
+        for materials in [Materials::Historical, Materials::Extended] {
+            for turn in 0..4 {
+                let mut destination = Block::Stone;
+                for (key, marker, expected) in [
+                    ("minecraft:structure_void", "", Block::Stone),
+                    ("minecraft:jigsaw", "minecraft:structure_void", Block::Stone),
+                    ("minecraft:air", "", Block::Air),
+                ] {
+                    if let Some(block) = resolve(materials, key, marker, turn) {
+                        destination = block;
+                    }
+                    assert_eq!(destination, expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn historical_placements_match_every_palette_and_turn() {

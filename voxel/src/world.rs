@@ -154,12 +154,29 @@ impl World {
         self.light_cache.remove(&pos);
     }
 
+    /// Gameplay reads empty space for every kind of air.
     pub fn get(&mut self, x: i32, y: i32, z: i32) -> Block {
+        self.block_state([x, y, z]).effective()
+    }
+
+    /// Exact stored state, loading valid columns on demand. Outside the
+    /// build interval no block can be written and no column should be loaded.
+    pub fn block_state(&mut self, [x, y, z]: [i32; 3]) -> Block {
         if !self.contains_y(y) {
-            return Block::Air;
+            return Block::VoidAir;
         }
         self.column(ChunkPos::at(x, z))
             .get_signed(local(x), y, local(z))
+    }
+
+    /// Inspect state without causing generation. Unloaded and out-of-bounds
+    /// cells both read as void air. Use loaded_block to defer simulation.
+    pub fn loaded_state(&self, [x, y, z]: [i32; 3]) -> Block {
+        if !self.contains_y(y) {
+            return Block::VoidAir;
+        }
+        self.loaded(ChunkPos::at(x, z))
+            .map_or(Block::VoidAir, |col| col.get_signed(local(x), y, local(z)))
     }
 
     /// Read a cell without generating a column for an inactive simulation.
@@ -169,7 +186,7 @@ impl World {
             return Some(Block::Air);
         }
         self.loaded(ChunkPos::at(x, z))
-            .map(|column| column.get_signed(local(x), y, local(z)))
+            .map(|column| column.get_signed(local(x), y, local(z)).effective())
     }
 
     /// An explicit Chest override is a replacement even if the generated

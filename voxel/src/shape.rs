@@ -124,6 +124,9 @@ impl Shape {
     }
 }
 fn joins(block: Block, neighbor: Block, side: usize) -> bool {
+    if neighbor.launch_id() == 4389 {
+        return false;
+    }
     if matches!(block.launch_id(), 160 | 226) {
         // New bars and colored panes join any pane, bar or wall, or the full
         // face toward the pane. A nearby post alone is not a wall.
@@ -496,6 +499,13 @@ fn chorus([west, east, north, south]: [Block; 4], below: Block, above: Block) ->
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
+    if block.is_air() || id == 4390 {
+        return shape;
+    }
+    if !collision && block == Block::StructureVoid {
+        shape.add([5; 3], [11; 3]);
+        return shape;
+    }
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229 | 4275) {
         return shape;
     }

@@ -50,7 +50,7 @@ impl Environment {
                 let block = get(w, q);
                 let replacement = if block.is_water() || block.requires_water() {
                     Block::Air
-                } else if block.is_waterlogged() {
+                } else if block.is_waterlogged() && block != Block::WetBarrier {
                     block.with_waterlogged(false)
                 } else {
                     continue;
@@ -75,4 +75,17 @@ impl Environment {
             }
         }
     }
+}
+
+#[test]
+fn operator_blocks_sponge_cannot_drain_a_barrier() {
+    let mut w = World::new(23);
+    let mut env = Environment::default();
+    w.set(0, 110, 0, Block::Sponge);
+    w.set(1, 110, 0, Block::WetBarrier);
+    w.set(-1, 110, 0, Block::WetLight3);
+    env.absorb(&mut w, 0, [0, 110, 0]);
+    assert_eq!(w.get(0, 110, 0), Block::WetSponge);
+    assert_eq!(w.get(1, 110, 0), Block::WetBarrier);
+    assert_eq!(w.get(-1, 110, 0), Block::Light3);
 }

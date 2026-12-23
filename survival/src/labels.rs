@@ -110,7 +110,9 @@ pub(crate) fn variant_name(s: Stack) -> String {
 pub fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
         let base = item(s.id).map_or("?", |it| it.name);
-        let label = if matches!(
+        let label = if s.id == 4390 && (1..=16).contains(&s.meta) {
+            format!("{base} {}", s.meta - 1)
+        } else if matches!(
             s.id,
             373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
         ) {

@@ -195,6 +195,50 @@ mod tests {
     }
 
     #[test]
+    fn operator_blocks_host_and_owner_validate_grants_before_insertion() -> Result<()> {
+        use rustcraft_survival::ItemSet;
+        for mode in [Mode::Survival, Mode::Creative] {
+            let mut owner = local(mode)?;
+            let mut host = Simulation::new(12, Generator::CURRENT, mode)?;
+            let id = [7; 32];
+            host.join(id, "test".into(), 1)?;
+            for gift in [
+                Stack::one(4389),
+                Stack {
+                    meta: 1,
+                    ..Stack::one(4390)
+                },
+                Stack::one(4391),
+            ] {
+                owner.give(gift)?;
+                for set in [ItemSet::Chest, ItemSet::Original] {
+                    host.explorers.get_mut(&id).unwrap().item_set = set;
+                    assert!(host.give(id, gift).is_err());
+                }
+                host.explorers.get_mut(&id).unwrap().item_set = ItemSet::Current;
+                host.give(id, gift)?;
+                for invalid in [
+                    Stack { count: 0, ..gift },
+                    Stack { count: 65, ..gift },
+                    Stack { meta: 17, ..gift },
+                    Stack {
+                        meta: u64::MAX,
+                        ..gift
+                    },
+                ] {
+                    assert!(owner.give(invalid).is_err());
+                    assert!(host.give(id, invalid).is_err());
+                }
+            }
+            assert_eq!(
+                postcard::to_allocvec(&owner.simulation.explorers[&OWNER].pack)?,
+                postcard::to_allocvec(&host.explorers[&id].pack)?
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn host_and_owner_validate_the_same_requests() -> Result<()> {
         for mode in [Mode::Creative, Mode::Survival] {
             let mut owner = local(mode)?;

@@ -35,7 +35,7 @@ pub(super) fn divert(w: &World, [x, y, z]: Cell) -> Option<Cell> {
             if d2 <= RADIUS * RADIUS
                 && best.is_none_or(|old| (d2, rod) < old)
                 && (rod[1] + 1..column.min_y() + column.occupied_height() as i32)
-                    .all(|above| column.get_signed(i, above, k) == Block::Air)
+                    .all(|above| column.get_signed(i, above, k).is_air())
             {
                 best = Some((d2, rod));
             }

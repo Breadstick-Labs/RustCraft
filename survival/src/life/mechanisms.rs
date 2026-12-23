@@ -1337,7 +1337,7 @@ impl Life {
                         && self.fleet.store(v.id, s.id, s.meta, a.item_set.limit(def))
                     {
                         a.cart_lid = Some((v.id, self.time));
-                        if !free || s.has_payload() {
+                        if !free || !s.creative_copyable() {
                             consume(hand);
                         }
                     }

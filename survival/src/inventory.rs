@@ -375,6 +375,10 @@ impl Stack {
         self.is_shulker_box() && self.meta != 0 || self.hive_bees().is_some_and(|n| n > 0)
     }
 
+    pub(crate) fn creative_copyable(self) -> bool {
+        !self.has_payload() && !rustcraft_voxel::Block::is_operator_item(self.id)
+    }
+
     pub fn hive_bees(self) -> Option<u8> {
         matches!(self.id, 236 | 237).then_some(((self.meta >> 3) & 3) as u8)
     }

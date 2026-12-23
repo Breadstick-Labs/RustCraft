@@ -26,7 +26,11 @@ impl Block {
             || (self.launch_id() == 4308 && self.state_id() >= Self::WetResinClump.state_id())
             || matches!(self.scaffolding(), Some((_, _, true)))
             || matches!(self.dried_ghast_state(), Some((_, _, true)))
-            || matches!(self, Self::WetHeavyCore | Self::WetConduit)
+            || matches!(
+                self,
+                Self::WetHeavyCore | Self::WetBarrier | Self::WetConduit
+            )
+            || (self.launch_id() == 4390 && self.state_id() >= Self::WetLight.state_id())
             || self.wet_pot()
             || self.wet_wood_shelf()
             || self.wet_activator()
@@ -65,7 +69,7 @@ impl Block {
     pub const fn downward_fluid(self) -> Self {
         if self.is_lower_slab()
             || self.is_lower_stair()
-            || matches!(self.launch_id(), 154 | 227 | 4329 | 4332 | 4333)
+            || matches!(self.launch_id(), 154 | 227 | 4329 | 4332 | 4333 | 4389)
             || (matches!(self.launch_id(), 96 | 229 | 4275)
                 && !self.is_upper_hatch()
                 && !self.is_open_trapdoor())
@@ -121,7 +125,7 @@ impl Block {
 /// layer are solid. Lava contact still reads water_material directly.
 pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
     let b = w.get(x, y, z);
-    if matches!(b.launch_id(), 154 | 227) {
+    if matches!(b.launch_id(), 154 | 227 | 4389) {
         return false;
     }
     if b.is_open_trapdoor() {

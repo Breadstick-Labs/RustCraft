@@ -206,6 +206,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4382 => return Some(Block::EndPortal),
             4383 => return Some(Block::StoneBricks),
             4384 => return Some(Block::Obsidian),
+            4389 => return Some(Block::Glass),
+            4390 if block.is_waterlogged() => return Some(Block::Water),
+            4390..=4393 => return Some(Block::Air),
             4301 => return Some(Block::PurpleWool),
             4302 => return Some(Block::Fence),
             4303 => return Some(Block::BrownMushroomBlock),
@@ -2603,6 +2606,48 @@ fn falling_scaffolding_and_rime_keep_current_identity_and_project_on_historical_
         ));
     }
     Ok(())
+}
+
+#[test]
+fn operator_blocks_are_read_only_in_projected_views() {
+    let mut w = World::new(43);
+    let life = Life::default();
+    let mut actor = Explorer::default();
+    let aim = Aim {
+        feet: [0.5, 115., 2.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], [0, 116, 1])),
+        can_place: true,
+    };
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| (4389..=4393).contains(&b.launch_id()))
+    {
+        w.set(0, 116, 0, b);
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        let shown = match b {
+            Block::Barrier | Block::WetBarrier => Block::Glass,
+            _ if b.is_waterlogged() => Block::Water,
+            _ => Block::Air,
+        };
+        for items in [ItemSet::Chest, ItemSet::Original] {
+            assert_eq!(proxy(b, items), Some(shown));
+            actor.item_set = items;
+            if !b.is_air() {
+                for cmd in [
+                    Command::Use,
+                    Command::RepeatUse,
+                    Command::Attack,
+                    Command::PickBlock,
+                ] {
+                    let (mine, cmd) = action(&life, &actor, &w, &aim, true, Some(cmd));
+                    assert!(!mine && cmd.is_none(), "{b:?}");
+                }
+            }
+        }
+        assert_eq!(w.block_state([0, 116, 0]), b);
+    }
 }
 
 #[test]

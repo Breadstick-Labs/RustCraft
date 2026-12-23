@@ -280,7 +280,18 @@ impl Operators {
 
 fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
     use rustcraft_survival::{Stack, eggs, item};
-    if let Some(number) = token.strip_prefix("383:") {
+    if let Some(number) = token.strip_prefix("4390:") {
+        ensure!(
+            number.bytes().all(|b| b.is_ascii_digit()),
+            "Use a light level from 0 to 15"
+        );
+        let level = number.parse::<u8>()?;
+        ensure!(level <= 15, "Use a light level from 0 to 15");
+        Ok(Stack {
+            meta: u64::from(level) + 1,
+            ..Stack::one(4390)
+        })
+    } else if let Some(number) = token.strip_prefix("383:") {
         ensure!(
             number.bytes().all(|b| b.is_ascii_digit()),
             "Use 383 followed by a valid spawn egg number"
@@ -408,6 +419,47 @@ mod tests {
             let mut bag = Inventory::default();
             assert!(bag.insert(Stack { count: 3, ..piece }).is_none());
             assert_eq!(bag.belt.iter().filter(|v| **v == Some(piece)).count(), 3);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn operator_blocks_require_an_authorized_give_and_valid_level() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut ops = Operators::open(dir.path(), Default::default())?;
+        let id = [3; 32];
+        ops.joined(id, "Pat".to_owned());
+        for (token, item, meta) in [
+            ("4389", 4389, 0),
+            ("4390", 4390, 0),
+            ("4390:0", 4390, 1),
+            ("4390:15", 4390, 16),
+            ("4391", 4391, 0),
+        ] {
+            let cmd = format!("/give Pat {token} 64");
+            assert!(ops.run(Some(id), &cmd, 0).is_err());
+            let (Action::Give(recipient, stack), _) = ops.run(None, &cmd, 0)? else {
+                panic!()
+            };
+            assert_eq!(recipient, id);
+            assert_eq!(
+                stack,
+                rustcraft_survival::Stack {
+                    id: item,
+                    count: 64,
+                    meta
+                }
+            );
+            assert!(stack.valid());
+        }
+        for token in [
+            "4389:1", "4390:", "4390:16", "4390:255", "4390:256", "4390:-1", "4390:+1", "4390:1:0",
+            "4391:0", "4392", "4393", "4389 65", "4390:5 0",
+        ] {
+            assert!(
+                ops.run(None, &format!("give Pat {token}"), 0).is_err(),
+                "{token}"
+            );
         }
         Ok(())
     }

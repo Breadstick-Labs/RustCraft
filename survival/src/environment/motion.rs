@@ -110,7 +110,11 @@ pub(super) fn loose(b: Block) -> bool {
 }
 
 fn unsupported(b: Block) -> bool {
-    b.is_fluid() || matches!(b.launch_id(), 0 | 50 | 51 | 75 | 76 | 171 | 4233)
+    b.is_fluid()
+        || matches!(
+            b.launch_id(),
+            0 | 50 | 51 | 75 | 76 | 171 | 4233 | 4390..=4393
+        )
 }
 
 // Powder can also settle in soft, replaceable cells such as a grass tuft.
@@ -409,6 +413,24 @@ impl Environment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operator_blocks_gravity_passes_through_light_until_the_landing_cell() {
+        let mut w = World::new(761);
+        let mut env = Environment::default();
+        w.set(15, 110, -16, Block::Barrier);
+        w.set(15, 111, -16, Block::Light3);
+        w.set(15, 112, -16, Block::Light7);
+        w.set(15, 113, -16, Block::Sand);
+        env.gravity.schedule(1, [15, 113, -16]);
+        for tick in 1..=32 {
+            env.tick_gravity(&mut w, tick, &[[13.5, 110., -15.5]]);
+        }
+        assert_eq!(w.get(15, 110, -16), Block::Barrier);
+        assert_eq!(w.get(15, 111, -16), Block::Sand);
+        assert_eq!(w.get(15, 112, -16), Block::Light7);
+        assert!(env.falling.is_empty() && env.detached.is_empty());
+    }
 
     #[test]
     fn gravity_crosses_zero_and_resumes_below_it() {

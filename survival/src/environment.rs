@@ -33,7 +33,7 @@ pub(crate) fn upper_blocks(
     };
     column.into_iter().flat_map(move |column| {
         let end = column.min_y() + column.occupied_height() as i32;
-        (y.max(column.min_y())..end).map(move |h| (h, column.get_signed(i, h, k)))
+        (y.max(column.min_y())..end).map(move |h| (h, column.get_signed(i, h, k).effective()))
     })
 }
 

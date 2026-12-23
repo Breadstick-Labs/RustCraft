@@ -3199,6 +3199,18 @@ with_boards! {{
         WetHangingIcicle, WetHangingIcicleMerge, WetHangingIcicleFrustum,
         WetHangingIcicleMiddle, WetHangingIcicleBase
     ];
+    Barrier = 4389 => [],
+    Light = 4390 => [],
+    StructureVoid = 4391 => [],
+    CaveAir = 4392 => [],
+    VoidAir = 4393 => [];
+    WetBarrier = Barrier => [],
+    Light0 = Light => [
+        Light1, Light2, Light3, Light4, Light5, Light6, Light7,
+        Light8, Light9, Light10, Light11, Light12, Light13, Light14, WetLight,
+        WetLight0, WetLight1, WetLight2, WetLight3, WetLight4, WetLight5, WetLight6, WetLight7,
+        WetLight8, WetLight9, WetLight10, WetLight11, WetLight12, WetLight13, WetLight14
+    ];
 }
 
 impl Block {
@@ -3430,6 +3442,40 @@ impl Block {
         matches!(id, 123..=127)
     }
 
+    pub const fn is_air(self) -> bool {
+        matches!(self, Self::Air | Self::CaveAir | Self::VoidAir)
+    }
+
+    /// Keep stored air variants distinct in the palette and sparse edits.
+    /// Existing game rules treat all three as empty space.
+    pub const fn effective(self) -> Self {
+        if self.is_air() { Self::Air } else { self }
+    }
+
+    /// These stacks require a grant. Ordinary Creative and pick block
+    /// must never mint them from a world cell or a palette index.
+    pub const fn is_operator_item(id: u16) -> bool {
+        matches!(id, 4389..=4391)
+    }
+
+    /// The caller also checks Creative mode before rendering markers.
+    pub const fn operator_indicator(self, held_id: u16) -> bool {
+        matches!(held_id, 4389..=4391) && self.launch_id() == held_id
+    }
+
+    pub const fn light(level: u8, wet: bool) -> Self {
+        assert!(level <= 15);
+        Self::Light.at_pose(Self::Light0, (level + 1) % 16 + 16 * wet as u8)
+    }
+
+    pub const fn light_level(self) -> Option<u8> {
+        if self.launch_id() == 4390 {
+            Some((self.pose(Self::Light0) + 15) % 16)
+        } else {
+            None
+        }
+    }
+
     pub const fn tideglass(level: u8) -> Self {
         assert!(level <= 15);
         Self::ALL[Self::Tideglass as usize + level as usize]
@@ -3628,6 +3674,18 @@ impl Block {
         Self::from_item(251, u64::from(self.variant()))
     }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        // An unconfigured light emits 15. Explicit levels 0..=15
+        // use metadata 1..=16, distinct from the default item.
+        if id == 4390 {
+            return match metadata {
+                0 => Some(Self::Light),
+                1..=16 => Some(Self::light(metadata as u8 - 1, false)),
+                _ => None,
+            };
+        }
+        if matches!(id, 4392 | 4393) {
+            return None;
+        }
         if matches!(id, 4337..=4353) {
             // Zero denotes an empty box. A filled one carries a server-issued
             // serial plus two dimension bits, exact even through JSON numbers.
@@ -3691,6 +3749,9 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if let Some(level) = self.light_level() {
+            return if level == 15 { 0 } else { level + 1 };
+        }
         if let Some(statue) = self.copper_statue() {
             return statue.pose;
         }
@@ -3984,7 +4045,7 @@ impl Block {
         }
         !self.is_fluid()
             && !self.is_meadow()
-            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371 | 4374 | 4379)
+            && !matches!(self.launch_id(), 4253 | 4255 | 4367..=4371 | 4374 | 4379 | 4390..=4393)
             && !self.is_banner()
             && !matches!(self.launch_id(), 4278..=4280 | 4282 | 4283)
             && self.launch_id() != 4334
@@ -4054,6 +4115,9 @@ impl Block {
             )
     }
     pub const fn emission(self) -> u8 {
+        if let Some(level) = self.light_level() {
+            return level;
+        }
         if let Some((count, true)) = self.candle() {
             return 3 * count;
         }

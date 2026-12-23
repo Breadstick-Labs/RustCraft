@@ -505,3 +505,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4385,Brittle Ice,brittle_ice,brittle_ice,64,0,0
 4387,Ice Crystal,ice_crystal,ice_crystal,64,0,0
 4388,Icicle,icicle,icicle,64,0,0
+4389,Barrier,barrier,barrier,64,0,0
+4390,Light,light,light,64,0,0
+4391,Structure Void,structure_void,structure_void,64,0,0

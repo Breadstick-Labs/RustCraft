@@ -97,7 +97,7 @@ impl Machines {
         if plan.broken.iter().any(|&(p, b)| {
             !b.is_fluid()
                 && b.coral().is_none()
-                && !matches!(b.launch_id(), 4236..=4239)
+                && !matches!(b.launch_id(), 4236..=4239 | 4390 | 4391)
                 && !matches!(b, Block::Fire | Block::SoulFire | Block::Vines)
                 && !stroke.has_outlet(w, p)
         }) || !push(w, stroke)
@@ -156,8 +156,30 @@ mod tests {
         (world, m)
     }
     #[test]
-    fn sticky_pistons_cannot_push_or_pull_crying_obsidian_or_reinforced_deepslate() {
-        for block in [Block::CryingObsidian, Block::ReinforcedDeepslate] {
+    fn operator_blocks_pistons_displace_markers_and_move_through_air() {
+        for block in [
+            Block::Light,
+            Block::WetLight0,
+            Block::StructureVoid,
+            Block::CaveAir,
+            Block::VoidAir,
+        ] {
+            let (mut w, mut m) = setup();
+            w.set(15, 112, 0, block);
+            assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert!(w.get(15, 112, 0).is_piston_head());
+            assert_eq!(w.get(16, 112, 0), Block::Air);
+        }
+    }
+
+    #[test]
+    fn sticky_pistons_cannot_push_or_pull_immovable_blocks() {
+        for block in [
+            Block::CryingObsidian,
+            Block::ReinforcedDeepslate,
+            Block::Barrier,
+            Block::WetBarrier,
+        ] {
             let (mut w, mut m) = setup();
             w.set(15, 112, 0, block);
             assert!(!m.piston(&mut w, BASE, true, 1, &mut |_, _| true));

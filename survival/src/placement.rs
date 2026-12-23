@@ -61,7 +61,7 @@ pub fn replaceable(b: Block) -> bool {
     matches!(
         b.launch_id(),
         0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
-    ) || matches!(b.launch_id(), 4282 | 4283)
+    ) || matches!(b.launch_id(), 4282 | 4283 | 4390..=4393)
 }
 #[derive(Clone, Copy)]
 pub(crate) struct SlabEdit {
@@ -223,7 +223,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     // behind it. Ordinary building and mining still see through fluids.
     let building = held.and_then(block);
     let mut height = 0.;
-    let ray = if building == Some(Block::Scaffolding) {
+    let ray = if building.is_some_and(|b| b.launch_id() == 4390) {
+        player.target_light(w)
+    } else if building == Some(Block::Scaffolding) {
         player.target_scaffold(w)
     } else if building.is_some_and(|b| b.is_lower_slab() || b.stair().is_some()) {
         let (hit, local_y) = player.target_height(w)?;
@@ -301,6 +303,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let cluster = building
         .filter(|b| {
             b.candle().is_some()
+                || matches!(b.launch_id(), 4390 | 4391)
                 || matches!(b, Block::SeaPickle | Block::TurtleEgg | Block::Scaffolding)
         })
         .map(|item| {
@@ -354,7 +357,9 @@ pub const fn is_block_id(id: u16) -> bool {
         | 4368
         | 4371
         | 4382
-        | 4386 => false,
+        | 4386
+        | 4392
+        | 4393 => false,
         FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
         _ => false,
     }
@@ -570,6 +575,9 @@ pub(crate) fn detached(block: Block) -> Option<Stack> {
 }
 
 pub fn pick(block: Block) -> Option<Stack> {
+    if Block::is_operator_item(block.launch_id()) || block.is_air() {
+        return None;
+    }
     let block = block.potted_plant().unwrap_or(block);
     let id = match block.launch_id() {
         0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 => return None,

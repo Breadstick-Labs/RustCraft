@@ -167,7 +167,7 @@ impl Life {
             && self
                 .machines
                 .load_dispenser(w, p, held.id, held.meta, actor.item_set.limit(item))
-            && (actor.mode != crate::progress::Mode::Creative || held.has_payload())
+            && (actor.mode != crate::progress::Mode::Creative || !held.creative_copyable())
         {
             consume(slot);
         }

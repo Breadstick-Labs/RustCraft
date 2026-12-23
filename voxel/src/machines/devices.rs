@@ -236,7 +236,7 @@ impl Machines {
     fn displaced(b: Block) -> bool {
         b.is_fluid()
             || b.is_fire()
-            || b.launch_id() == 4288
+            || matches!(b.launch_id(), 4288 | 4390 | 4391)
             || b.is_shulker_box()
             || b.is_straw_bed()
             || b.is_meadow()
@@ -262,6 +262,7 @@ impl Machines {
                 .nodes
                 .get(&p)
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
+            && b.launch_id() != 4389
             && !b.is_hall_fixture()
             && !b.sculk_listener()
             && !b.is_chest()
@@ -423,7 +424,7 @@ impl Machines {
                 !block.is_fluid()
                     && block.coral().is_none()
                     && block.brush_host().is_none()
-                    && !matches!(block.launch_id(), 4236..=4239)
+                    && !matches!(block.launch_id(), 4236..=4239 | 4390 | 4391)
                     && !matches!(block, Block::Fire | Block::SoulFire | Block::Vines)
                     && Self::drop_outlet(w, at, d).is_none()
             });

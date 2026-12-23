@@ -3,7 +3,7 @@ pub fn stack(index: usize) -> Option<crate::Stack> {
     let &(id, meta) = PALETTE.get(index)?;
     // Reserve old wire indices. Removing rows would turn earlier clients'
     // subsequent selections into different items.
-    if rustcraft_voxel::Block::is_legacy_item(id) {
+    if rustcraft_voxel::Block::is_legacy_item(id) || rustcraft_voxel::Block::is_operator_item(id) {
         return None;
     }
     Some(crate::Stack {

@@ -212,6 +212,22 @@ impl Life {
                 return true;
             }
             let block = at(world, target);
+            if let Some(level) = block.light_level()
+                && item_id == 4390
+            {
+                if actor.mode == crate::progress::Mode::Creative
+                    && held.is_some_and(|s| actor.item_set.allows(s))
+                    && super::dist(aim.feet, super::center(target)) <= STATION_REACH_SQUARED
+                    && self.change(
+                        world,
+                        target,
+                        Block::light((level + 1) % 16, block.is_waterlogged()),
+                    )
+                {
+                    out.changed = Some(target);
+                }
+                return true;
+            }
             if block.copper_statue().is_some()
                 && super::dist(aim.feet, super::center(target)) > STATION_REACH_SQUARED
             {
@@ -356,6 +372,16 @@ impl Life {
         let Some(stack) = held.filter(|&s| crate::placement::block(s).is_some()) else {
             return false;
         };
+        // A granted barrier can be placed in Survival, but cannot
+        // absorb a water source without Creative waterlogging privileges.
+        if stack.id == 4389
+            && actor.mode != crate::progress::Mode::Creative
+            && aim
+                .hit
+                .is_some_and(|(_, cell)| at(world, cell).is_water_source())
+        {
+            return false;
+        }
         // The items predate their placed poses. Older peers can still craft with them.
         if matches!(stack.id, 287 | 642) && actor.item_set != crate::ItemSet::Current {
             return false;
@@ -439,6 +465,10 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        // Repeat-use cannot replace a light whose level is being adjusted.
+        if held.id == 4390 && at(world, target).light_level().is_some() {
+            return None;
+        }
         if material == Block::Scaffolding {
             if !aim.can_place {
                 return None;
@@ -666,7 +696,7 @@ impl Life {
             && (!matches!(
                 block.launch_id(),
                 64 | 85 | 96 | 107 | 113 | 210 | 214 | 228 | 229 | 236 | 237 | 249 | 254 | 4163
-                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4249 | 4252 | 4254 | 4256 | 4275..=4277 | 4284..=4287 | 4288..=4290 | 4301..=4304 | 4309..=4316 | 4320..=4326 | 4329..=4333 | 4337..=4366 | 4373 | 4375..=4378 | 4380 | 4381 | 4385 | 4387 | 4388
+                    ..=4170 | 4173 | 4174 | 4175 | 4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4249 | 4252 | 4254 | 4256 | 4275..=4277 | 4284..=4287 | 4288..=4290 | 4301..=4304 | 4309..=4316 | 4320..=4326 | 4329..=4333 | 4337..=4366 | 4373 | 4375..=4378 | 4380 | 4381 | 4385 | 4387 | 4388 | 4389
             ) || !blocked(
                 position,
                 &rustcraft_voxel::shape::resolve(block, position, true, |q| at(world, q)),

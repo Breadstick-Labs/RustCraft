@@ -110,10 +110,17 @@ impl Life {
     /// Return the container left after a successful pour or source pickup.
     /// Hands and powered dispensers must agree on what can be collected.
     pub(super) fn use_bucket(&mut self, w: &mut World, p: Cell, id: u16) -> Option<u16> {
+        self.bucket_change(w, p, id, false)
+    }
+
+    fn bucket_change(&mut self, w: &mut World, p: Cell, id: u16, creative: bool) -> Option<u16> {
         if !w.contains_y(p[1]) {
             return None;
         }
         let old = at(w, p);
+        if old.launch_id() == 4389 && !creative {
+            return None;
+        }
         let (next, result) = match id {
             325 if old == Block::PowderSnow => (Block::Air, 652),
             652 if matches!(old, Block::Air | Block::SnowLayer) => (Block::PowderSnow, 325),
@@ -443,7 +450,8 @@ impl Life {
             return true;
         }
         if let Some(bucket_at) = crate::placement::bucket_target(id, soil, (h, p))
-            && let Some(result) = self.use_bucket(w, bucket_at, id)
+            && let Some(result) =
+                self.bucket_change(w, bucket_at, id, a.mode == crate::progress::Mode::Creative)
         {
             self.machines.vibrate(
                 w,
@@ -946,4 +954,21 @@ fn reef_buckets_preserve_the_mount_and_portable_identity_without_harvesting() {
         assert_eq!(at(&mut w, p), b);
         assert!(life.entities.is_empty());
     }
+}
+
+#[test]
+fn operator_blocks_automated_buckets_cannot_change_barriers() {
+    let mut w = World::new(23);
+    let p = [-18, 120, 1];
+    let mut life = Life::default();
+    for (b, bucket) in [(Block::Barrier, 326), (Block::WetBarrier, 325)] {
+        w.set(p[0], p[1], p[2], b);
+        assert_eq!(life.use_bucket(&mut w, p, bucket), None);
+        assert_eq!(at(&mut w, p), b);
+    }
+    w.set(p[0], p[1], p[2], Block::Light9);
+    assert_eq!(life.use_bucket(&mut w, p, 326), Some(325));
+    assert_eq!(at(&mut w, p), Block::WetLight9);
+    assert_eq!(life.use_bucket(&mut w, p, 325), Some(326));
+    assert_eq!(at(&mut w, p), Block::Light9);
 }

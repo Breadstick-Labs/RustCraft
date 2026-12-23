@@ -254,7 +254,7 @@ impl MapSheet {
                     // Look through buttons, torches, dry copper bars, rails and chains.
                     // A water source in a rail or chain is still visible.
                     .find_map(|b| match b {
-                        Block::Air => None,
+                        _ if b.is_air() => None,
                         _ if b.circuit_id() == 77
                             || matches!(
                                 b.launch_id(),
@@ -263,7 +263,7 @@ impl MapSheet {
                         {
                             None
                         }
-                        _ if matches!(b.launch_id(), 211 | 214 | 226 | 254) => {
+                        _ if matches!(b.launch_id(), 211 | 214 | 226 | 254 | 4389..=4391) => {
                             b.is_waterlogged().then_some(Block::Water)
                         }
                         _ => Some(b),

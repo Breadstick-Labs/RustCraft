@@ -62,6 +62,7 @@ pub struct Hit {
 }
 enum Ray {
     Pick { bucket: bool },
+    Light,
     Scaffold,
     Sight,
 }
@@ -666,6 +667,12 @@ impl Player {
             .map(|(hit, _)| hit)
     }
 
+    /// A light has a selection box only while another light is held.
+    pub fn target_light(&self, world: &mut World) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Light)
+            .map(|(hit, _)| hit)
+    }
+
     pub fn target(&self, world: &mut World) -> Option<Hit> {
         self.target_with_bucket(world, false)
     }
@@ -743,6 +750,12 @@ impl Player {
             let b = world.get(cell.x, cell.y, cell.z);
             let targetable = match ray {
                 Ray::Sight => true,
+                Ray::Light if b.launch_id() == 4390 => {
+                    let mut previous = cell;
+                    previous[axis] -= step[axis];
+                    return Some((Hit { cell, previous }, edge[axis] - delta[axis]));
+                }
+                Ray::Light => !b.is_fluid(),
                 Ray::Scaffold => {
                     if b.scaffolding().is_some() {
                         let mut previous = cell;
@@ -1002,6 +1015,9 @@ fn ray_hit(
 pub fn selection_bounds(w: &mut World, cell: [i32; 3]) -> Option<crate::shape::Bounds> {
     let [x, y, z] = cell;
     let block = w.get(x, y, z);
+    if block.launch_id() == 4390 {
+        return Some(crate::shape::Bounds::FULL);
+    }
     let mut bounds = block_shape(w, cell.into(), block, false).bounds()?;
     if crate::vehicles::rail(block)
         && crate::vehicles::RailPath::in_world(w, cell)?
