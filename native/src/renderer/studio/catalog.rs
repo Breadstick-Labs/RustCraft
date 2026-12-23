@@ -119,6 +119,7 @@ impl Tiles {
                         || matches!(b.launch_id(), 4317..=4319)
                         || b.brush_host().is_some()
                         || matches!(b.launch_id(), 4367..=4371)
+                        || b.scaffolding().is_some()
                         || b.is_quarry()
                         || b.is_shulker_box()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328 | 4373..=4378)
@@ -153,6 +154,7 @@ impl Tiles {
                     b if b.is_head() => "textures::heads",
                     b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
                     b if b.automation().is_some() => "textures::automation",
+                    b if b.scaffolding().is_some() => "textures::scaffolding",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -216,6 +218,7 @@ impl Tiles {
                 4319 => Some(["Lock", "Hatch", "Bars"]),
                 4320..=4326 => Some(["Face", "Crown", "Temple"]),
                 4337..=4353 => Some(["Seam", "Lid", "Base"]),
+                4379 => Some(["Cane", "Deck", "Underside"]),
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
                 50 | 75 | 76 | 223 | 4176 => Some(["Wood", "Light", "Band"]),
@@ -417,6 +420,7 @@ impl State {
             || self.block.is_campfire()
             || matches!(self.block.launch_id(), 4307 | 4308)
             || self.block.copper_statue().is_some()
+            || self.block.scaffolding().is_some()
             || self.block.copper_bulb().is_some()
             || self.block.automation().is_some()
             || self.block.lantern_hanging().is_some()
@@ -853,6 +857,13 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let signal = if block.campfire_signal() { " Signal" } else { "" };
                     caption.push_str(&format!("  {heat}{signal}"));
                     search.push_str(&format!(" {heat}{signal}").to_lowercase());
+                } else if let Some((distance, bottom, wet)) = block.scaffolding() {
+                    let form = if bottom { "Floating" } else { "Standing" };
+                    caption.push_str(&format!("  {form} {distance}"));
+                    search.push_str(&format!(" {} distance {distance}", form.to_lowercase()));
+                    if !wet {
+                        search.push_str(" dry");
+                    }
                 } else if let Some(pose) = village_pose(block) {
                     // The list shares a narrow column with the state ID. Keep
                     // the full bearing and electrical state in text searches.
@@ -2155,6 +2166,9 @@ mod tests {
                     "{block:?}"
                 );
                 assert_eq!(tiles.procedural, Some("textures::fixtures"));
+            } else if block.scaffolding().is_some() {
+                assert_eq!(tiles.procedural, Some("textures::scaffolding"));
+                assert_eq!(tiles.terrain, Some([15, 16, 17]));
             } else if block == Block::PowderSnow {
                 assert_eq!(tiles.terrain, Some([240, 241, 240]));
                 assert_eq!(tiles.procedural, Some("textures::powder"));
@@ -3166,4 +3180,25 @@ fn relic_catalog_links_all_phases_and_four_unique_equipment_sprites() {
         }
     }
     assert_eq!(count, 186);
+}
+
+#[cfg(test)]
+#[test]
+fn scaffold_states_link_the_same_stack_and_describe_the_lower_deck() {
+    let entries = items();
+    let mut seen = std::collections::HashSet::new();
+    for row in states(&entries)
+        .into_iter()
+        .filter(|r| r.block.scaffolding().is_some())
+    {
+        let (_, bottom, wet) = row.block.scaffolding().unwrap();
+        assert_eq!(entries[row.item.unwrap()].stack, Stack::one(4379));
+        assert_eq!(row.tiles.procedural, Some("textures::scaffolding"));
+        assert_eq!(row.tiles.sprite, None);
+        assert_eq!(row.tiles.water.is_some(), wet);
+        assert_eq!(row.matches("floating", &entries), bottom);
+        assert_eq!(row.matches("waterlogged", &entries), wet);
+        assert!(seen.insert(row.caption.split_once(' ').unwrap().1.to_owned()));
+    }
+    assert_eq!(seen.len(), 32);
 }

@@ -23,6 +23,7 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
     // Currents and soul flames have no portable stack. Keep their real
     // world poses in Studio under the corresponding liquid and fire.
     match id {
+        4379 => return Stack::one(id),
         4229 => return Stack::one(9),
         4233 => return Stack::one(51),
         _ => {}
@@ -166,6 +167,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     }
     match id {
         4320..=4326 => crate::textures::heads::pigment(id),
+        4379 => crate::textures::scaffolding::PIGMENT,
         2 | 6 | 18 | 31 | 59 | 81 | 83 | 103..=106 | 111 => [89, 145, 69],
         3 | 17 | 25 | 54 | 58 | 60 | 64 | 72 | 84 | 85 | 96 | 107 => WOOD,
         5 if matches!(meta, 1..=11) => {

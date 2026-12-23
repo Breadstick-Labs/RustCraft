@@ -61,6 +61,7 @@ enum Surface {
     Cherry,
     NetherWood,
     Bamboo,
+    Scaffolding,
     Stalk,
     Shoot,
     Bark,
@@ -145,6 +146,9 @@ impl Surface {
         }
         if let Some(m) = block.garden() {
             return Self::Garden(m.sound);
+        }
+        if block.scaffolding().is_some() {
+            return Self::Scaffolding;
         }
         if block.is_banner() {
             return Self::Wood;
@@ -375,6 +379,7 @@ impl Surface {
             Self::Bookshelf => (208., 0.60, 0.044, 0.34, 0.75),
             Self::Cherry => (323., 0.64, 0.045, 0.29, 0.74),
             Self::NetherWood => (192., 0.43, 0.052, 0.17, 0.95),
+            Self::Scaffolding => (487., 0.79, 0.047, 0.39, 0.59),
             Self::Bamboo => (424., 0.67, 0.036, 0.45, 0.73),
             Self::Stalk => (531., 0.51, 0.029, 0.32, 0.78),
             Self::Shoot => (207., 0.10, 0.019, 0.21, 1.37),
@@ -440,6 +445,8 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Anvil, Impact::Step) => 0.3,
             (Surface::Anvil, _) => 0.65,
             (Surface::Heart, Impact::Break) => 0.5,
+            (Surface::Scaffolding, Impact::Place) => 0.9,
+            (Surface::Scaffolding, Impact::Break) => 0.8,
             (Surface::Bone, Impact::Place | Impact::Break) => 0.9,
             (Surface::Netherite, Impact::Place | Impact::Break) => 0.95,
             (Surface::PackedMud, _) => 0.3,
@@ -467,6 +474,9 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         * match (surface, hit) {
             (Surface::Garden(sound), _) => garden::tuning(sound, hit, variant).1,
             (Surface::Crop, Impact::Place) if variant & 1 == 1 => 0.96,
+            (Surface::Scaffolding, Impact::Break) => 1.12,
+            (Surface::Scaffolding, Impact::Place) => 0.8,
+            (Surface::Scaffolding, Impact::Tap) => 0.5,
             (Surface::PackedMud, Impact::Step) => 0.95,
             (Surface::PackedMud | Surface::MudBrick, Impact::Tap) => 0.5,
             (Surface::PackedMud | Surface::MudBrick, Impact::Place | Impact::Break) => 0.8,
@@ -575,6 +585,9 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
         // A short metal reply rides on the board's wood resonance.
         let clink = if hanging || surface == Surface::Chain {
             (1040. + 110. * rng.next()) * speed
+        } else if surface == Surface::Scaffolding {
+            // Loose canes knock against each other as the bindings give.
+            pitch * (1.33 + 0.20 * rng.next())
         } else if wet
             || shards
             || (fracture
@@ -1352,6 +1365,20 @@ fn relic_contacts_keep_alloy_and_cage_profiles_across_all_phases() {
                 4318 | 4319 => assert!(play(block) == cage),
                 _ => {}
             }
+        }
+    }
+}
+
+#[test]
+fn scaffold_canes_keep_the_same_hollow_knock_for_every_support_and_water_state() {
+    for hit in [Impact::Step, Impact::Tap, Impact::Place, Impact::Break] {
+        let play = |b| render(hit, b, 1., 3);
+        let sound = play(Block::Scaffolding);
+        assert!(sound != play(Block::BambooPlanks) && sound != play(Block::Stone));
+        assert!(sound.iter().all(|s| s.abs() < 1.));
+        assert!(sound.iter().any(|s| s.abs() > 0.01));
+        for &b in Block::ALL.iter().filter(|b| b.scaffolding().is_some()) {
+            assert!(play(b) == sound, "{b:?}");
         }
     }
 }

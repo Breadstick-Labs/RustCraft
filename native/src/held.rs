@@ -339,6 +339,11 @@ impl Hand {
             pose.wrist.y += 4.5 * pose.size;
             pose.rotation *= Quat::from_rotation_y(0.2);
         }
+        if self.stack.is_some_and(|s| s.id == 4379) {
+            // Show the open bays below the mat while the cane feet meet the grip.
+            pose.wrist.x -= pose.size;
+            pose.wrist.y += 5. * pose.size;
+        }
         if self.stack.is_some_and(is_axe) {
             // Leave room for the outward bevel at rest. The swing still
             // converges on the usual point of contact.

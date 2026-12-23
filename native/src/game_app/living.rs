@@ -5,6 +5,24 @@ use eframe::egui;
 use rustcraft_survival::life::{Aim, Collection, Command, FieldAction};
 use rustcraft_voxel::Block;
 
+// For edit feedback a water source left in a broken scaffold's cell
+// means the cane was removed. The water itself was already there.
+pub(super) fn mined(before: Block, after: Block) -> bool {
+    before != after
+        && (after == Block::Air
+            || after == Block::Water && matches!(before.scaffolding(), Some((_, _, true))))
+}
+
+#[test]
+fn scaffold_mining_keeps_the_break_cue_when_the_water_remains() {
+    let wet = Block::scaffold(2, true, true);
+    assert!(mined(wet, Block::Water));
+    assert!(mined(Block::Scaffolding, Block::Air));
+    assert!(!mined(Block::Scaffolding, Block::Water));
+    assert!(!mined(Block::Water, wet));
+    assert!(!mined(wet, Block::scaffold(3, true, true)));
+}
+
 impl Desktop {
     pub(super) fn collections(&mut self, previous: u64, events: &[Collection]) {
         if events.is_empty() {
@@ -132,14 +150,16 @@ impl Desktop {
         if before == after || self.audio.statue_pose(before, after, self.prefs.sound) {
             return;
         }
+        if mined(before, after) {
+            self.audio.edit(false, before, self.prefs.sound);
+            self.break_effect(cell, before);
+            return;
+        }
         if before.is_campfire() && after.is_campfire() {
             self.audio.campfire_change(before, after, self.prefs.sound);
             return;
         }
         self.audio.block_change(before, after, self.prefs.sound);
-        if after == Block::Air {
-            self.break_effect(cell, before);
-        }
     }
 
     pub(super) fn break_effect(&mut self, cell: [i32; 3], before: Block) {

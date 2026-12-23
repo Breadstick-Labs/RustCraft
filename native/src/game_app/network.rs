@@ -494,7 +494,7 @@ impl Desktop {
         self.remote.chest = frame.chest;
         self.remote.light = frame.light;
         for (cell @ [x, y, z], before) in swings {
-            if self.world.get(x, y, z) == Block::Air {
+            if super::living::mined(before, self.world.get(x, y, z)) {
                 self.break_effect(cell, before);
             }
         }
@@ -572,7 +572,7 @@ impl Desktop {
                 // Melting and unrelated removals are never confirmation.
                 if before == Block::Ice && before != after {
                     self.remote.pending_mine = None;
-                } else if before != after && after == Block::Air {
+                } else if super::living::mined(before, after) {
                     self.edit_feedback([x, y, z], before, after);
                     self.remote.pending_mine = None;
                 }

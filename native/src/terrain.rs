@@ -358,6 +358,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if let Some((_, bottom, _)) = block.scaffolding() {
+        return pack_tile(crate::textures::scaffolding::selector(bottom, face));
+    }
     if let Some(pose) = block.automation() {
         return pack_tile(crate::textures::automation::selector(
             block.launch_id(),
@@ -561,6 +564,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if block.scaffolding().is_some() {
+        return crate::textures::scaffolding::source(face);
+    }
     if block.is_shulker_box() {
         return 54 * 3 + face.min(2);
     }
@@ -823,6 +829,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(masonry_surface(block));
     let variant = block.variant() as usize;
     let mut rgb = match block {
+        b if b.scaffolding().is_some() => {
+            crate::textures::scaffolding::PIGMENT.map(|v| f32::from(v) / 255.)
+        }
         b if b.is_shulker_box() => {
             crate::textures::shulker::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
         }
@@ -1280,7 +1289,8 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 pub(crate) const fn partial_block(b: Block) -> bool {
-    b.is_shulker_box()
+    b.scaffolding().is_some()
+        || b.is_shulker_box()
         || b.is_head()
         || b.is_aquatic_plant()
         || b.is_upper_slab()
@@ -2878,6 +2888,42 @@ fn copper_faces_use_only_the_selector_fields_and_stay_inside_the_declared_pack()
         }
     }
     assert_eq!(count, (425 + 1024 + 32) * 3);
+}
+
+#[test]
+fn scaffold_water_uses_a_separate_pass_and_exposed_cane_faces_stay_inside_it() {
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    for bottom in [false, true] {
+        for wet in [false, true] {
+            let block = Block::scaffold(3, bottom, wet);
+            world.set(x, y, z, block);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut water = 0;
+            let mut sides = 0;
+            for q in mesh.as_chunks::<4>().0 {
+                if q.iter().any(|v| v.position()[1] < y as f32) {
+                    continue;
+                }
+                if q[0].translucent() {
+                    assert_eq!((q[0].material & 511) / 3, Block::Water.launch_id());
+                    water += 1;
+                } else if q
+                    .iter()
+                    .all(|v| v.position()[0] == x as f32 + if wet { 1. / 256. } else { 0. })
+                {
+                    let m = q[0].material;
+                    let tile = u32::from((m & 511) | ((m >> 3) & 3584));
+                    assert_eq!(tile, tile_index(face_tile(block, 0)));
+                    sides += 1;
+                }
+            }
+            assert_eq!(sides, if bottom { 4 } else { 3 });
+            assert_eq!(water, if wet { 6 } else { 0 });
+        }
+    }
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
+use super::scaffolding;
 use super::{
     RgbaImage, amber, ancient, automation, bulb, candles, crafts, currents, earthen, effigy,
     fixtures, forge, frost, geodes, heads, hearth, incubation, kilns, meadow, ocean, orchard, pale,
@@ -41,6 +42,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(scaffolding::TOP == automation::TOP + automation::HEIGHT);
+    assert!(scaffolding::FIRST == automation::FIRST + automation::HEIGHT);
     assert!(automation::TOP == incubation::TOP + incubation::HEIGHT);
     assert!(automation::FIRST == incubation::FIRST + incubation::HEIGHT);
     assert!(incubation::TOP == ancient::TOP + ancient::HEIGHT);
@@ -83,9 +86,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = automation::TOP + automation::HEIGHT;
+pub(crate) const END: u32 = scaffolding::TOP + scaffolding::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 37] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 38] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -124,6 +127,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 37] {
         (ancient::TOP, ancient::sheet(pack)),
         (incubation::TOP, incubation::sheet(pack)),
         (automation::TOP, automation::sheet(pack)),
+        (scaffolding::TOP, scaffolding::sheet(pack)),
     ]
 }
 
@@ -166,6 +170,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| ancient::index(tile).map(|slot| (34, slot)))
         .or_else(|| incubation::index(tile).map(|slot| (35, slot)))
         .or_else(|| automation::index(tile).map(|slot| (36, slot)))
+        .or_else(|| scaffolding::index(tile).map(|slot| (37, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

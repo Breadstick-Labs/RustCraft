@@ -118,6 +118,31 @@ mod tests {
     }
 
     #[test]
+    fn scaffold_footsteps_follow_both_decks_and_submerged_feet() {
+        let actor = Explorer::default();
+        let mut world = lane(0);
+        for (bottom, wet, height) in [
+            (false, false, 117.),
+            (true, false, 116.125),
+            (true, true, 116.125),
+        ] {
+            let block = Block::scaffold(u8::from(bottom), bottom, wet);
+            for z in -3..=1 {
+                world.set(0, 116, z, block);
+            }
+            let (mut audio, rx) = capture();
+            for i in 0..=8 {
+                audio.footsteps(&mut world, [0.5, height, -0.25 * i as f32], &actor, 1., 1);
+            }
+            let expected = if wet { Block::Water } else { block };
+            assert!(
+                matches!(rx.try_recv().unwrap().cue, Cue::Contact(Impact::Step, b) if b == expected)
+            );
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
     fn dry_steps_sit_below_action_cues_and_follow_the_effects_slider() {
         for sound in [0., 0.7, 1.] {
             let (mut audio, rx) = capture();

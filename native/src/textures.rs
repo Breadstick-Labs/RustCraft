@@ -52,6 +52,7 @@ pub(crate) mod purpur;
 pub(crate) mod reef;
 pub(crate) mod relic;
 pub(crate) mod resources;
+pub(crate) mod scaffolding;
 pub(crate) mod sculk;
 pub(crate) mod sediment;
 pub(crate) mod sensors;
