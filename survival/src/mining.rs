@@ -274,6 +274,15 @@ pub(crate) fn digging_with(
             };
             (profile.hardness, tool, 0, drop)
         }
+        4327 => (150, Tool::Axe, 0, 0),
+        4328 => {
+            let shatter = material.pot_cracked()
+                || matches!(
+                    profile.kind,
+                    Tool::Pick | Tool::Axe | Tool::Shovel | Tool::Hoe | Tool::Sword
+                );
+            (0, Tool::None, 0, if shatter { 336 } else { block })
+        }
         210 => (300, Tool::Pick, 1, 210),
         _ if material.is_quarry() => {
             let (hardness, _) = material.quarry_strength()?;
@@ -467,6 +476,7 @@ pub(crate) fn digging_with(
                 21 | 73 | 74 | 80 | 82 | 4108 | 4109 => 4,
                 4235 if class == Tool::Pick => 4,
                 4235 => 2,
+                4328 if drop == 336 => 4,
                 47 | 103 => 3,
                 89 | 4110 | 4114 | 4246 => 2,
                 240 => 8,

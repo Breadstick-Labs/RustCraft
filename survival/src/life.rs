@@ -33,6 +33,7 @@ pub use signals::{DEATH_TICKS, MobSignal};
 pub mod equipment;
 mod farming;
 pub(crate) use farming::FarmOccupants;
+mod earthen;
 mod fieldcraft;
 mod flowers;
 mod food;
@@ -488,6 +489,8 @@ pub struct Life {
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
     #[serde(default, skip_serializing_if = "hoppers::Network::is_empty")]
     hoppers: hoppers::Network,
+    #[serde(default, skip_serializing_if = "earthen::Stores::is_empty")]
+    earthen: earthen::Stores,
     #[serde(skip)]
     bubbles: std::collections::VecDeque<(u64, Cell, StandSound)>,
     // Private to the simulation. The shared furnace view and old positional
@@ -669,6 +672,9 @@ impl Life {
         } else {
             (old, b)
         };
+        if old.launch_id() == 4328 {
+            self.prepare_pot(w, p);
+        }
         if (old.is_chest() && old.launch_id() != Block::EnderChest.launch_id()) || old.is_barrel() {
             // Roll unopened structure loot while the generator still owns this cell.
             self.prepare_storage(w, p);
@@ -1991,6 +1997,15 @@ impl Life {
             && self.animal_target(w, aim, player).is_none()
         {
             self.environment.set(w, self.time, target, lit);
+        }
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && a.mount.is_none()
+            && !self.arrivals.contains_key(&a.owner)
+            && !(original.is_some() && player.is_some_and(|p| p.sneaking))
+            && let Some(out) = self.use_earthen(w, a, aim, player)
+        {
+            return out;
         }
         // Sneaking with an item gives it priority over pots and village blocks.
         if active

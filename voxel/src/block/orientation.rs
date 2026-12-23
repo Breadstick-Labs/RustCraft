@@ -279,6 +279,10 @@ impl Block {
                 let (_, ominous, state) = self.vault_state().unwrap();
                 return Self::vault(toward, ominous, state);
             }
+            4327 => return Self::chiseled_bookshelf(toward, self.shelf_mask().unwrap()),
+            4328 => {
+                return Self::decorated_pot(turn as u8, self.is_waterlogged(), self.pot_cracked());
+            }
             236 | 237 => return self.rotate_home(toward),
             4246 | 4247 => {
                 return self.campfire_pose(

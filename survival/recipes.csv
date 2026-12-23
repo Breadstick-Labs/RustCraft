@@ -1081,3 +1081,5 @@ STATUE31,shapeless,,,4316:1:1,Waxed Oxidized Copper Golem Statue,4312:1:1 + 603:
 STATUE32,shapeless,,,4316:2:1,Waxed Oxidized Copper Golem Statue,4312:2:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
 STATUE33,shapeless,,,4316:3:1,Waxed Oxidized Copper Golem Statue,4312:3:1 + 603:0:1,Oxidized Copper Golem Statue + Honeycomb
 RELIC001,shaped,1,2,678:0:1,Mace,4317:0:1 / 591:0:1,Heavy Core / Breeze Rod
+SHELF001,shaped,3,3,4327:0:1,Chiseled Bookshelf,5:-1:1 | 5:-1:1 | 5:-1:1 / 138:-1:1 | 138:-1:1 | 138:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Planks | Planks | Planks / Wooden Slab | Wooden Slab | Wooden Slab / Planks | Planks | Planks
+POT001,shaped,3,3,4328:0:1,Decorated Pot,- | 336:0:1 | - / 336:0:1 | - | 336:0:1 / - | 336:0:1 | -,- | Brick | - / Brick | - | Brick / - | Brick | -

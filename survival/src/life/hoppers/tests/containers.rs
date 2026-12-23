@@ -307,3 +307,48 @@ fn specialized_furnace_ports_feed_and_drain_without_claiming_experience() {
         assert!(!l.furnace_xp.contains_key(&UP));
     }
 }
+
+#[test]
+fn earthen_ports_keep_book_order_and_one_physical_stack_after_reload() {
+    let (mut life, mut world) = scene();
+    put(&mut life, &mut world, UP, Block::ChiseledBookshelf);
+    put(&mut life, &mut world, DOWN, Block::DecoratedPot);
+    assert!(!life.fill_earthen(&mut world, UP, Stack::one(4), None));
+    for slot in [5, 1] {
+        let book = Stack {
+            meta: slot as u64,
+            ..Stack::one(340)
+        };
+        assert!(life.fill_earthen(&mut world, UP, book, Some(slot)));
+    }
+    slots(&mut life, P).fill(stack(1, 64));
+    slots(&mut life, P)[0] = stack(1, 63);
+    // A hopper with no compatible slot still visits both books.
+    put(&mut life, &mut world, DOWN, Block::Stone);
+    step(&mut life, &mut world, 1);
+    assert_eq!(life.earthen_signal(UP), Some(6));
+    slots(&mut life, P).fill(None);
+    put(&mut life, &mut world, DOWN, Block::DecoratedPot);
+    step(&mut life, &mut world, 1);
+    assert_eq!(life.earthen_signal(UP), Some(2));
+    assert_eq!(at(&mut world, UP).shelf_mask(), Some(32));
+    reload(&mut life, &mut world);
+    assert_eq!(at(&mut world, UP).shelf_mask(), Some(32));
+    step(&mut life, &mut world, 8);
+    assert_eq!(life.earthen_signal(UP), Some(6));
+    assert_eq!(life.earthen_signal(DOWN), Some(1));
+    assert_eq!(at(&mut world, UP).shelf_mask(), Some(0));
+    step(&mut life, &mut world, 8);
+    assert_eq!(life.hopper(P).unwrap()[0].unwrap().meta, 5);
+    assert_eq!(
+        life.empty_earthen(&mut world, DOWN, None, |_| true)
+            .unwrap()
+            .meta,
+        1
+    );
+    assert_eq!(life.earthen_signal(DOWN), Some(0));
+    assert!(
+        life.empty_earthen(&mut world, DOWN, None, |_| true)
+            .is_none()
+    );
+}

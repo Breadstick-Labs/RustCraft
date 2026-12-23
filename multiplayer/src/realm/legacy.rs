@@ -142,6 +142,11 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             }
             4318 | 4319 => return Some(Block::Spawner),
             4320..=4326 => return Some(Block::Slab),
+            4327 => return Some(Block::Bookshelf),
+            4328 if block.is_waterlogged() && items != ItemSet::Original => {
+                return Some(Block::Slab.with_waterlogged(true));
+            }
+            4328 => return Some(Block::Bricks),
             242 => return Some(Block::Dirt),
             243 => return Some(Block::Bricks),
             246 => return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged())),
@@ -1195,7 +1200,7 @@ fn added_blocks_are_read_only_on_older_palettes_even_through_buckets_and_craftin
         hit: Some(([0, 116, 0], [0, 116, 1])),
         can_place: true,
     };
-    for i in (1292..=1321).chain(1430..=1569) {
+    for i in (1292..=1321).chain(1430..=1571) {
         let stack = ItemSet::Current.palette(i).unwrap();
         assert!(stack.requires_block_palette());
         for older in [ItemSet::Chest, ItemSet::Copper, ItemSet::Original] {

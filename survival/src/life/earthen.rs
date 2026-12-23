@@ -1,0 +1,400 @@
+//! Slot use and automation share a single transaction. Only occupancy
+//! travels in terrain updates; the host keeps the stacks and last touch.
+use super::*;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum Store {
+    Shelf { books: [Option<Stack>; 6], last: u8 },
+    Pot(Option<Stack>),
+}
+
+impl Store {
+    fn id(&self) -> u16 {
+        match self {
+            Self::Shelf { .. } => 4327,
+            Self::Pot(_) => 4328,
+        }
+    }
+
+    fn contents(&self) -> &[Option<Stack>] {
+        match self {
+            Self::Shelf { books, .. } => books,
+            Self::Pot(slot) => std::slice::from_ref(slot),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(super) struct Stores {
+    #[serde(
+        serialize_with = "crate::environment::entries::serialize",
+        deserialize_with = "restore"
+    )]
+    cells: BTreeMap<Cell, Store>,
+}
+
+fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Store>, D::Error> {
+    let mut cells = BTreeMap::new();
+    for (p, store) in Vec::<(Cell, Store)>::deserialize(d)? {
+        let valid = match &store {
+            Store::Shelf { books, last } => {
+                *last <= 6
+                    && books
+                        .iter()
+                        .flatten()
+                        .all(|s| s.id == 340 && s.count == 1 && s.valid())
+            }
+            Store::Pot(slot) => slot.is_none_or(|s| s.valid()),
+        };
+        if !saved_cell(p[1]) || !valid || cells.insert(p, store).is_some() {
+            return Err(serde::de::Error::custom(
+                "invalid or duplicate shelf or pot",
+            ));
+        }
+    }
+    Ok(cells)
+}
+
+impl Stores {
+    pub(super) fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    pub(super) fn stacks(&self) -> impl Iterator<Item = Stack> + '_ {
+        self.cells
+            .values()
+            .flat_map(Store::contents)
+            .flatten()
+            .copied()
+    }
+
+    pub(super) fn check(&self, w: &World, stale: &mut Vec<(Cell, Block)>) {
+        for (&p, store) in &self.cells {
+            if let Some(b) = w.edited_block(p)
+                && b.launch_id() != store.id()
+            {
+                stale.push((p, b));
+            }
+        }
+    }
+}
+
+// Resolve the actual hit plane from the authoritative eye, including
+// crouch height. The outer columns each occupy five of sixteen pixels.
+fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<usize> {
+    let turn = b.storage_turn();
+    let axis = if turn & 1 == 0 { 2 } else { 0 };
+    let positive = matches!(turn, 1 | 2);
+    let mut front = p;
+    front[axis] += if positive { 1 } else { -1 };
+    if adjacent != front || ray[axis] == 0. {
+        return None;
+    }
+    let t = (p[axis] as f32 + f32::from(positive) - eye[axis]) / ray[axis];
+    let local = |i: usize| eye[i] - p[i] as f32 + t * ray[i];
+    let x = match turn {
+        0 => 1. - local(0),
+        1 => 1. - local(2),
+        2 => local(0),
+        _ => local(2),
+    };
+    let y = local(1);
+    if t < 0. || !(0. ..=1.).contains(&x) || !(0. ..=1.).contains(&y) {
+        return None;
+    }
+    let col = if x < 5. / 16. {
+        0
+    } else if x < 11. / 16. {
+        1
+    } else {
+        2
+    };
+    Some(col + if y >= 0.5 { 0 } else { 3 })
+}
+
+impl Life {
+    pub fn earthen_signal(&self, p: Cell) -> Option<u8> {
+        Some(match self.earthen.cells.get(&p)? {
+            Store::Shelf { last, .. } => *last,
+            Store::Pot(None) => 0,
+            Store::Pot(Some(s)) => {
+                1 + (14 * u16::from(s.count) / u16::from(crate::item(s.id)?.limit)) as u8
+            }
+        })
+    }
+
+    pub(super) fn retire_earthen(&mut self, p: Cell, b: Block) {
+        if self
+            .earthen
+            .cells
+            .get(&p)
+            .is_some_and(|store| store.id() != b.launch_id())
+            && let Some(store) = self.earthen.cells.remove(&p)
+        {
+            for &s in store.contents().iter().flatten() {
+                self.drop_stack(center(p), s);
+            }
+        }
+    }
+
+    // Only generated pots have no edit at their location. Save a spent
+    // pot as an explicit empty record so returning to it never rerolls.
+    pub(super) fn prepare_pot(&mut self, w: &World, p: Cell) {
+        if w.edited_block(p).is_none() {
+            self.prepare_trial_pot(w.seed(), p);
+        } else {
+            self.earthen.cells.entry(p).or_insert(Store::Pot(None));
+        }
+    }
+
+    pub(super) fn prepare_trial_pot(&mut self, seed: u64, p: Cell) {
+        self.earthen.cells.entry(p).or_insert_with(|| {
+            use crate::environment::mix;
+            let r = p.into_iter().fold(seed, |seed, n| mix(seed ^ n as u64));
+            // Trial corridor weights among registered items. Trial keys
+            // and the Creator music box have no portable identity yet.
+            let (id, low, span) = match r % 336 {
+                0..125 => (388, 1, 3),
+                125..225 => (262, 2, 7),
+                225..325 => (265, 1, 2),
+                325..330 => (264, 1, 2),
+                330..335 => (144, 1, 1),
+                _ => (57, 1, 1),
+            };
+            Store::Pot(Some(Stack {
+                count: low + ((r >> 32) % span) as u8,
+                ..Stack::one(id)
+            }))
+        });
+    }
+
+    pub(super) fn fill_earthen(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        s: Stack,
+        slot: Option<usize>,
+    ) -> bool {
+        if !s.valid() || !self.exact_home(s) {
+            return false;
+        }
+        let b = at(w, p);
+        if b.launch_id() == 4328 {
+            self.prepare_pot(w, p);
+            let Some(Store::Pot(dest)) = self.earthen.cells.get_mut(&p) else {
+                return false;
+            };
+            if dest.is_some_and(|v| !v.matches(s) || v.count >= crate::item(s.id).unwrap().limit) {
+                return false;
+            }
+            dest.get_or_insert(Stack { count: 0, ..s }).count += 1;
+            return true;
+        }
+        let Some(mask) = b.shelf_mask() else {
+            return false;
+        };
+        if s.id != 340 {
+            return false;
+        }
+        let Store::Shelf { books, last } = self.earthen.cells.entry(p).or_insert(Store::Shelf {
+            books: [None; 6],
+            last: 0,
+        }) else {
+            return false;
+        };
+        let Some(i) = slot.or_else(|| books.iter().position(Option::is_none)) else {
+            return false;
+        };
+        if i >= books.len()
+            || books[i].is_some()
+            || mask & (1 << i) != 0
+            || !self.environment.set(
+                w,
+                self.time,
+                p,
+                Block::chiseled_bookshelf(b.storage_turn(), mask | (1 << i)),
+            )
+        {
+            return false;
+        }
+        books[i] = Some(Stack { count: 1, ..s });
+        *last = i as u8 + 1;
+        true
+    }
+
+    pub(super) fn empty_earthen(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        slot: Option<usize>,
+        fits: impl Fn(Stack) -> bool,
+    ) -> Option<Stack> {
+        let b = at(w, p);
+        if b.launch_id() == 4328 {
+            self.prepare_pot(w, p);
+            let Store::Pot(dest) = self.earthen.cells.get_mut(&p)? else {
+                return None;
+            };
+            let s = dest.filter(|&s| fits(s))?;
+            consume(dest);
+            return Some(Stack { count: 1, ..s });
+        }
+        let mask = b.shelf_mask()?;
+        let Store::Shelf { books, last } = self.earthen.cells.get_mut(&p)? else {
+            return None;
+        };
+        for (i, book) in books.iter_mut().enumerate() {
+            if slot.is_some_and(|target| i != target) || book.is_none() {
+                continue;
+            }
+            // A partial hopper that tries a book but cannot merge it
+            // still selects that slot for the comparator.
+            *last = i as u8 + 1;
+            if book.is_some_and(&fits)
+                && self.environment.set(
+                    w,
+                    self.time,
+                    p,
+                    Block::chiseled_bookshelf(b.storage_turn(), mask & !(1 << i)),
+                )
+            {
+                return book.take();
+            }
+        }
+        None
+    }
+
+    pub(super) fn use_earthen(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        player: Option<&Player>,
+    ) -> Option<Outcome> {
+        let (p, adjacent) = aim.hit?;
+        let b = at(w, p);
+        if !matches!(b.launch_id(), 4327 | 4328) {
+            return None;
+        }
+        let mut out = Outcome::default();
+        if dist(aim.feet, center(p)) > interactions::STATION_REACH_SQUARED {
+            return Some(out);
+        }
+        let held = *a.pack.items.belt.get(aim.slot)?;
+        let slot = if let Some(mask) = b.shelf_mask() {
+            let [x, y, z] = aim.feet;
+            let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
+            let i = slot_at(b, p, adjacent, eye, aim.direction)?;
+            if mask & (1 << i) != 0 {
+                if let Some(book) = self.empty_earthen(w, p, Some(i), |_| true) {
+                    if held.is_none() {
+                        a.pack.items.belt[aim.slot] = Some(book);
+                    } else if let Some(left) = a.pack.items.insert_for(a.item_set, book) {
+                        self.drop_stack(aim.feet, left);
+                    }
+                    out.changed = Some(p);
+                }
+                return Some(out);
+            }
+            if held.is_none_or(|s| s.id != 340) {
+                return None;
+            }
+            Some(i)
+        } else {
+            None
+        };
+        if let Some(s) = held
+            && a.item_set.allows(s)
+            && self.fill_earthen(w, p, s, slot)
+        {
+            if a.mode != crate::progress::Mode::Creative || s.hive_bees().is_some_and(|n| n > 0) {
+                consume(&mut a.pack.items.belt[aim.slot]);
+            }
+            a.journal.use_item(s.id);
+            out.changed = Some(p);
+        }
+        Some(out)
+    }
+}
+
+#[test]
+fn earthen_trial_loot_is_lazy_deterministic_and_spent_across_reload() {
+    let w = World::new(33);
+    let p = [15, 115, 0];
+    assert!(w.edited_block(p).is_none());
+    let mut life = Life::default();
+    let old = serde_json::to_value(&life).unwrap();
+    assert!(old.get("earthen").is_none());
+    life = serde_json::from_value(old).unwrap();
+    life.prepare_pot(&w, p);
+    let generated = life.earthen.stacks().next().unwrap();
+    assert!(generated.valid());
+    let mut copy = Life::default();
+    copy.prepare_trial_pot(w.seed(), p);
+    assert_eq!(copy.earthen.stacks().next(), Some(generated));
+    life.earthen.cells.insert(p, Store::Pot(None));
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    life.prepare_pot(&w, p);
+    assert_eq!(life.earthen_signal(p), Some(0));
+    life.retire_earthen(p, Block::Air);
+    assert!(life.entities.is_empty());
+}
+
+#[test]
+fn earthen_restore_rejects_duplicate_inventory_and_illegal_book_slots() {
+    let p = [15, 115, 0];
+    for (last, id, count) in [(7, 340, 1), (1, 4, 1), (1, 340, 2)] {
+        let mut books = [None; 6];
+        books[0] = Some(Stack {
+            count,
+            ..Stack::one(id)
+        });
+        let cells = vec![(p, Store::Shelf { books, last })];
+        assert!(serde_json::from_value::<Stores>(serde_json::json!({"cells":cells})).is_err());
+    }
+    let cells = vec![(p, Store::Pot(None)); 2];
+    assert!(serde_json::from_value::<Stores>(serde_json::json!({"cells":cells})).is_err());
+}
+
+#[test]
+fn earthen_blast_spills_books_and_pots_once() {
+    for (b, expected) in [
+        (Block::DecoratedPot, Some(Stack::one(4328))),
+        (
+            Block::decorated_pot(2, false, true),
+            Some(Stack {
+                count: 4,
+                ..Stack::one(336)
+            }),
+        ),
+        (Block::ChiseledBookshelf, None),
+    ] {
+        let mut w = World::new(33);
+        let mut life = Life::default();
+        let p = [15, 115, 0];
+        assert!(life.change(&mut w, p, b));
+        assert!(life.fill_earthen(&mut w, p, Stack::one(340), None));
+        let blast = life.machines.detonate(&mut w, p, 3, 0);
+        assert!(blast.broken.contains_key(&p));
+        assert!(blast.site_pots.is_empty());
+        life.apply_blast(&mut w, blast);
+        life.reconcile_cell(&mut w, p);
+        let drops: Vec<_> = life
+            .entities
+            .iter()
+            .filter_map(|e| {
+                if let Body::Drop(s) = e.body {
+                    Some(s)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(drops.len(), 1 + usize::from(expected.is_some()));
+        assert!(drops.contains(&Stack::one(340)));
+        if let Some(container) = expected {
+            assert!(drops.contains(&container));
+        }
+    }
+}

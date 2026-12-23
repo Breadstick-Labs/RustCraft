@@ -202,6 +202,7 @@ impl Machines {
             || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
             || b.copper_statue().is_some()
             || b.is_head()
+            || b.launch_id() == 4328
             || b.lantern_hanging().is_some()
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
@@ -225,7 +226,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319
+                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327
             )
             && !matches!(
                 b,
@@ -302,6 +303,7 @@ impl Machines {
         if b.is_waterlogged() {
             self.effects.push(Effect::PistonDisplaced {
                 at: from,
+                site_pot: false,
                 block: Block::Water,
                 direction: std::array::from_fn(|i| to[i] - from[i]),
             });
@@ -391,6 +393,7 @@ impl Machines {
                 self.remove_node(at);
                 self.effects.push(Effect::PistonDisplaced {
                     at,
+                    site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
                     block,
                     direction: d,
                 });

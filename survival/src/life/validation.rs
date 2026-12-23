@@ -162,6 +162,7 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                             power: 3,
                             broken: Default::default(),
                             site_chests: Default::default(),
+                            site_pots: Default::default(),
                             wild_nests: Default::default(),
                         },
                     );
@@ -416,6 +417,7 @@ fn an_uncredited_death_on_the_last_burn_tick_keeps_the_saddle_and_cooked_drop_on
             power: 3,
             broken: Default::default(),
             site_chests: Default::default(),
+            site_pots: Default::default(),
             wild_nests: Default::default(),
         },
     );

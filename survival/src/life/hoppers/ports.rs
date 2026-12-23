@@ -9,6 +9,7 @@ pub(super) enum Port {
     Covered,
     Chest([Option<Cell>; 2]),
     Dispenser(Cell),
+    Earthen(Cell),
     Furnace(Cell),
     Hopper(Cell),
     Jukebox(Cell),
@@ -33,6 +34,7 @@ impl Life {
         };
         match b.launch_id() {
             4289 => Port::Composter(p),
+            4327 | 4328 => Port::Earthen(p),
             23 => Port::Dispenser(p),
             54 | 239 | 241 | 4250 => self.hopper_chest(w, p).map_or(Port::Covered, Port::Chest),
             _ if b.is_furnace() => {
@@ -60,6 +62,7 @@ impl Life {
         let capacity = limit(s);
         match to {
             Port::Composter(p) => top && self.fill_compost(w, p, s),
+            Port::Earthen(p) => self.fill_earthen(w, p, s, None),
             Port::Free | Port::Covered => false,
             Port::Chest(cells) => cells.into_iter().flatten().any(|p| {
                 self.environment
@@ -148,6 +151,9 @@ impl Life {
                     && self.change(w, p, Block::Composter)
                     && transfer(&mut Some(BONE_MEAL), slots)
             }
+            Port::Earthen(p) => self
+                .empty_earthen(w, p, None, |s| room(slots, s))
+                .is_some_and(|s| transfer(&mut Some(s), slots)),
             Port::Free | Port::Covered => false,
             Port::Chest(cells) => cells.into_iter().flatten().any(|p| {
                 self.environment

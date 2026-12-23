@@ -257,8 +257,9 @@ impl Life {
                 self.time,
             );
         }
-        // Shears spend one use even on an instant cut, except to put out fire.
+        // Even shears take no damage when dousing fire or lifting a pot.
         if wear > 0
+            && block != 4328
             && (rate.required > 0
                 || profile.kind == crate::EquipmentKind::Shears && !mined_block.is_fire())
         {
@@ -272,6 +273,9 @@ impl Life {
     pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
         let age = self.environment.crop_age(p, block);
         self.environment.piston_displaced(w, self.time, p, block);
+        if block.launch_id() == 4328 {
+            self.reconcile_cell(w, p);
+        }
         if let Some((other, expected)) = block.meadow_partner(p)
             && at(w, other) == expected
         {

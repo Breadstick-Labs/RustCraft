@@ -68,6 +68,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 256
             + 186
             + 280
+            + 272
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -128,7 +129,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             }
         })
         .await;
-        let browser = browser::exchange_version(
+        let mut browser = browser::exchange_version(
             &mut web,
             Request {
                 input: Input::default(),
@@ -137,7 +138,22 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             protocol,
         )
         .await?;
-        let current = native.exchange(Input::default()).await?;
+        let mut current = native.exchange(Input::default()).await?;
+        // Four fixture columns can cross the dense-reply cutoff. Each
+        // exchange covers at least two columns, so collect both replies.
+        let rest = browser::exchange_version(
+            &mut web,
+            Request {
+                input: Input::default(),
+                chat: None,
+            },
+            protocol,
+        )
+        .await?;
+        browser.patches.extend(rest.patches);
+        current
+            .patches
+            .extend(native.exchange(Input::default()).await?.patches);
         assert_eq!(current.explorer.item_set, ItemSet::Current);
         let latest = protocol == BLOCK_PROTOCOL;
         assert_eq!(current.furnishings.banners.get(&banner), Some(&design));

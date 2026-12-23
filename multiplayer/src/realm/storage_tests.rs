@@ -415,3 +415,62 @@ fn delayed_single_deposit_cannot_exchange_a_stack_with_another_players_deposit()
     assert!(game.explorers[&READER].pack.cursor.is_none());
     Ok(())
 }
+
+#[test]
+fn earthen_host_persists_transactions_and_denies_projected_interactions() -> Result<()> {
+    use rustcraft_survival::ItemSet;
+    for (b, item, signal) in [
+        (Block::chiseled_bookshelf(2, 0), 340, 2),
+        (Block::DecoratedPot, 278, 15),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut game = Realm::open(dir.path(), "33", None)?;
+        game.mode = Mode::Survival;
+        let mut view = station(&mut game, b)?;
+        game.explorers.get_mut(&READER).unwrap().pack.items.belt[0] = Some(Stack::one(item));
+        let press = |game: &mut Realm| -> Result<()> {
+            game.input(
+                &READER,
+                Input {
+                    command: Some(Command::Use),
+                    ..Default::default()
+                },
+            )?;
+            game.step();
+            Ok(())
+        };
+        game.set_item_set(READER, ItemSet::Chest);
+        press(&mut game)?;
+        assert_eq!(
+            game.explorers[&READER].pack.items.belt[0],
+            Some(Stack::one(item))
+        );
+        assert_eq!(
+            game.layers[&Dimension::Overworld].life.earthen_signal(SITE),
+            None
+        );
+        game.set_item_set(READER, ItemSet::Current);
+        press(&mut game)?;
+        assert_eq!(game.explorers[&READER].pack.items.belt[0], None);
+        assert!(game.frame(&READER, &mut view)?.chest.is_none());
+        game.checkpoint().write()?;
+        drop(game);
+        let mut game = Realm::open(dir.path(), "33", None)?;
+        let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+        assert_eq!(layer.life.earthen_signal(SITE), Some(signal));
+        let restored = layer.world.get(15, 111, 15);
+        assert_eq!(restored.shelf_mask(), b.shelf_mask().map(|_| 2));
+        assert!(layer.life.change(&mut layer.world, SITE, Block::Air));
+        layer.life.reconcile_cell(&mut layer.world, SITE);
+        assert_eq!(
+            layer
+                .life
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Drop(s) if s == Stack::one(item)))
+                .count(),
+            1
+        );
+    }
+    Ok(())
+}

@@ -45,6 +45,12 @@ impl Life {
                         fullness(slots, contents.iter().copied().map(cargo))
                     }),
                     4290 => self.village_signal(q, b).unwrap_or(0),
+                    4327 | 4328 => {
+                        if b.launch_id() == 4328 {
+                            self.prepare_pot(w, q);
+                        }
+                        self.earthen_signal(q).unwrap_or(0)
+                    }
                     54 | 239 | 241 | 4250 => self.accessible_halves(w, q).map_or(0, |halves| {
                         let cells = halves.into_iter().flatten();
                         for cell in cells.clone() {
@@ -115,6 +121,41 @@ mod tests {
                 l.step_machines(&mut w, &[]);
             }
             assert_eq!(l.machines.signal(p), level);
+        }
+    }
+
+    #[test]
+    fn sensors_read_the_last_shelf_slot_and_the_fill_of_a_pot_across_a_seam() {
+        for (block, item, slot, count, expected) in [
+            (Block::ChiseledBookshelf, 340, Some(0), 1, 1),
+            (Block::ChiseledBookshelf, 340, Some(5), 1, 6),
+            (Block::DecoratedPot, 4, None, 1, 1),
+            (Block::DecoratedPot, 4, None, 32, 8),
+            (Block::DecoratedPot, 4, None, 64, 15),
+        ] {
+            let mut w = World::new(77);
+            let mut l = Life::default();
+            let rear = [15, 115, 1];
+            let p = [16, 115, 1];
+            for q in [rear, p] {
+                w.set(q[0], 116, q[2], Block::Air);
+                w.set(q[0], 114, q[2], Block::Stone);
+            }
+            l.change(&mut w, rear, block);
+            l.change(&mut w, p, Block::Comparator);
+            l.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+            for _ in 0..count {
+                assert!(l.fill_earthen(&mut w, rear, Stack::one(item), slot));
+            }
+            for t in 0..=2 {
+                l.time = t;
+                l.step_machines(&mut w, &[]);
+            }
+            assert_eq!(l.machines.signal(p), expected, "{block:?} {count} {slot:?}");
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            l.time = 3;
+            l.step_machines(&mut w, &[]);
+            assert_eq!(l.machines.signal(p), expected);
         }
     }
 

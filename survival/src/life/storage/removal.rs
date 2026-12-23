@@ -4,7 +4,7 @@ pub(in crate::life) fn has_station_data(b: Block) -> bool {
     b.is_furnace()
         || matches!(
             b.launch_id(),
-            23 | 25 | 54 | 239..=241 | 58 | 63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293 | 4296..=4300
+            23 | 25 | 54 | 239..=241 | 58 | 63 | 68 | 84 | 116 | 117 | 149 | 210 | 212 | 213 | 4250 | 4290 | 4257..=4272 | 4291 | 4293 | 4296..=4300 | 4327 | 4328
         )
 }
 
@@ -28,6 +28,7 @@ impl Life {
 
     pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
         self.release_book(p, block);
+        self.retire_earthen(p, block);
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
         // Windows without shared storage also expire on replacement.
@@ -104,6 +105,7 @@ impl Life {
         let mut stale = Vec::new();
         if !self.checked_storage {
             self.checked_storage = true;
+            self.earthen.check(w, &mut stale);
             self.machines.check_storage(w);
             for p in self.library.positions() {
                 let b = w.edited_block(p).unwrap_or(Block::Air);

@@ -435,3 +435,5 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4324,Skeleton Skull,skeleton_skull,skeleton_skull,64,0,0
 4325,Wither Skeleton Skull,wither_skeleton_skull,wither_skeleton_skull,64,0,0
 4326,Zombie Head,zombie_head,zombie_head,64,0,0
+4327,Chiseled Bookshelf,chiseled_bookshelf,chiseled_bookshelf,64,0,300
+4328,Decorated Pot,decorated_pot,decorated_pot,64,0,0

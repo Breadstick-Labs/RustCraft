@@ -161,6 +161,7 @@ impl Block {
         self.is_wall()
             || self.amethyst_facing().is_some()
             || self.is_campfire()
+            || self.launch_id() == 4328
             || self.lantern_hanging().is_some()
             || self.candle().is_some()
             || self.launch_id() == 4249
@@ -201,6 +202,9 @@ impl Block {
         }
         if let Some(count) = self.pickle_count() {
             return Self::sea_pickle(count, wet);
+        }
+        if self.launch_id() == 4328 {
+            return Self::decorated_pot(self.storage_turn(), wet, self.pot_cracked());
         }
         if let Some(coral) = self.coral() {
             return coral.watered(wet);

@@ -2507,7 +2507,7 @@ with_boards! {{
     CarvedPumpkinEast = CarvedPumpkin => [CarvedPumpkinSouth, CarvedPumpkinWest],
     AttachedMelonStemEast = AttachedMelonStem => [AttachedMelonStemSouth, AttachedMelonStemWest],
     AttachedPumpkinStemEast = AttachedPumpkinStem => [AttachedPumpkinStemSouth, AttachedPumpkinStemWest];
-} // Generated banners. Append later groups below.
+} { // Generated banners.
     IronTrapdoor = 4275 => [];
     OpenIronTrapdoor = IronTrapdoor => [
         UpperIronTrapdoor, UpperOpenIronTrapdoor,
@@ -3024,6 +3024,7 @@ with_boards! {{
         PoweredZombieHeadE, PoweredZombieHeadEse, PoweredZombieHeadSe, PoweredZombieHeadSse,
         PoweredZombieWallHeadS, PoweredZombieWallHeadW, PoweredZombieWallHeadN, PoweredZombieWallHeadE
     ];
+} // Generated shelves and pots. Append later groups below.
 }
 
 mod village;
@@ -3050,6 +3051,7 @@ pub use copper_fixture::CopperFixture;
 mod lantern;
 mod rod;
 pub use copper::{CopperBulb, CopperMaterial, CopperSound, Patina};
+mod earthen;
 mod flower_pot;
 mod fungus;
 mod garden;

@@ -373,11 +373,15 @@ impl Life {
                 }
                 Effect::PistonDisplaced {
                     at,
+                    site_pot,
                     block,
                     direction,
                 } => {
                     if !block.is_fluid() {
                         self.release_signs(w, at, true);
+                    }
+                    if site_pot {
+                        self.prepare_trial_pot(w.seed(), at);
                     }
                     self.displaced_harvest(w, at, block, direction);
                 }
@@ -650,6 +654,9 @@ impl Life {
         for (&p, &source) in &blast.site_chests {
             self.prepare_chest(w.seed(), p, Some(source));
         }
+        for &p in &blast.site_pots {
+            self.prepare_trial_pot(w.seed(), p);
+        }
         for (&p, &block) in &blast.broken {
             self.environment.remove_pale_state(p, block);
             if block.heart().is_some() {
@@ -666,6 +673,18 @@ impl Life {
             self.split_chest(w, p, block);
             if block.is_campfire() {
                 self.release_campfire(p);
+            } else if block.launch_id() == 4328 {
+                self.drop_stack(
+                    center(p),
+                    if block.pot_cracked() {
+                        Stack {
+                            count: 4,
+                            ..Stack::one(336)
+                        }
+                    } else {
+                        Stack::one(4328)
+                    },
+                );
             }
             if block.bee_home() {
                 self.release_lost_home(w, p, blast.wild_nests.contains(&p));
@@ -713,6 +732,7 @@ impl Life {
         self.throwers
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         let mut impacts = Vec::new();
+        let mut shattered = Vec::new();
         let bodies = self.projectile_targets();
         let targets: Vec<_> = if self
             .entities
@@ -865,6 +885,7 @@ impl Life {
                                 && (b.candle().is_some()
                                     || b.cake_candle().is_some()
                                     || b.is_campfire())
+                            || (matches!(item, 51 | 332 | 344 | 377) && b.launch_id() == 4328)
                     })
                 })
             } else {
@@ -907,6 +928,10 @@ impl Life {
                 village::projectile(&mut self.notes, self.time, w, p, dest, velocity);
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
                     self.machines.hit_target(w, p, dest, item == 262, self.time);
+                } else if matches!(item, 51 | 262 | 332 | 344 | 377) && at(w, p).launch_id() == 4328
+                {
+                    shattered.push(p);
+                    wall = None;
                 } else {
                     self.environment
                         .leaf_impact(w, self.time, p, &mut self.machines);
@@ -953,6 +978,28 @@ impl Life {
                 ice,
                 ice_hit,
             ));
+        }
+        for p in shattered {
+            let pot = at(w, p);
+            if pot.launch_id() == 4328
+                && self.change(
+                    w,
+                    p,
+                    if pot.is_waterlogged() {
+                        Block::Water
+                    } else {
+                        Block::Air
+                    },
+                )
+            {
+                self.drop_stack(
+                    center(p),
+                    Stack {
+                        count: 4,
+                        ..Stack::one(336)
+                    },
+                );
+            }
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged, ice, ice_hit) in
             impacts

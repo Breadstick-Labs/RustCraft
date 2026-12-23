@@ -78,7 +78,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4306
             | 4308
             | 4309..=4316
-            | 4320..=4326 => ("displace", PistonHeadEast, Air, Air),
+            | 4320..=4326
+            | 4328 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -117,7 +118,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4296..=4299
             | 4307
             | 4318
-            | 4319 => ("stop", b, Air, b),
+            | 4319
+            | 4327 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
             _ if b.is_waterlogged() => {
                 let dry = b.with_waterlogged(false);
@@ -142,6 +144,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
                 effects,
                 [Effect::PistonDisplaced {
                     at: head,
+                    site_pot: false,
                     // A fragile wet plant is broken whole. A movable
                     // solid leaves just its water behind.
                     block: if response == "displace" {

@@ -119,9 +119,11 @@ impl Machines {
                 self.release_pair(w, at, block);
             }
             self.remove_node(at);
+            let site_pot = block.launch_id() == 4328 && w.edited_block(at).is_none();
             self.write(w, at, Block::Air);
             self.effects.push(Effect::PistonDisplaced {
                 at,
+                site_pot,
                 block,
                 direction: delta,
             });

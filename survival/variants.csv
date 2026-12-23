@@ -1618,3 +1618,5 @@ slot,id,meta,key,variant_name
 1567,4324,0,skeleton_skull,
 1568,4325,0,wither_skeleton_skull,
 1569,4326,0,zombie_head,
+1570,4327,0,chiseled_bookshelf,
+1571,4328,0,decorated_pot,

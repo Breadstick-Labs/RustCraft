@@ -169,7 +169,7 @@ fn write_boards() {
     println!("cargo:rerun-if-changed=build.rs");
     let mut out = String::from(
         "macro_rules! with_boards {
-            ({ $($prior:tt)* } { $($after_boards:tt)* } { $($after_hinges:tt)* } $($later:tt)*) => { materials! { $($prior)*
+            ({ $($prior:tt)* } { $($after_boards:tt)* } { $($after_hinges:tt)* } { $($after_banners:tt)* } $($later:tt)*) => { materials! { $($prior)*
               IronChain = 214 => [];
               WetIronChain = IronChain => [IronChainX, WetIronChainX, IronChainZ, WetIronChainZ];",
     );
@@ -196,6 +196,16 @@ fn write_boards() {
     append_hinges(&mut out);
     out.push_str(" $($after_hinges)*");
     append_banners(&mut out);
+    out.push_str(" $($after_banners)*");
+    // Runtime storage poses follow the entire historical palette. Only
+    // the empty, north-facing item belongs in the inventory palette.
+    for (family, id, count) in [("ChiseledBookshelf", 4327, 256), ("DecoratedPot", 4328, 16)] {
+        writeln!(out, "{family} = {id} => [];").unwrap();
+        let rest = (2..count)
+            .map(|i| format!("{family}Pose{i}"))
+            .collect::<Vec<_>>();
+        writeln!(out, "{family}Pose1 = {family} => [{}];", rest.join(",")).unwrap();
+    }
     out.push_str(" $($later)* } }; }");
     fs::write(
         std::path::Path::new(&env::var_os("OUT_DIR").unwrap()).join("boards.rs"),

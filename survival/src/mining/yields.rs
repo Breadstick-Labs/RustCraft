@@ -83,6 +83,9 @@ impl HarvestRoll {
         if silk && material.stem_pores().is_some() {
             return Some(Stack::one(4303));
         }
+        if silk && matches!(block, 4327 | 4328) && !material.pot_cracked() {
+            return crate::placement::pick(material);
+        }
         // The mining rate already requires a pick for dead growth and cubes.
         if material.coral().is_some() {
             // A normal cube's portable form is already dead. Do not let

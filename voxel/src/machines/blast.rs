@@ -11,6 +11,7 @@ pub struct Blast {
     pub broken: BTreeMap<Cell, Block>,
     /// Original structure cells only. Their inventories may still be lazy.
     pub site_chests: BTreeMap<Cell, crate::ChestSource>,
+    pub site_pots: BTreeSet<Cell>,
     /// Unvisited colonies have no resident record until first activation.
     pub wild_nests: BTreeSet<Cell>,
 }
@@ -169,8 +170,8 @@ fn resistance(block: Block) -> f32 {
         30 => 4.0,
         236 => 0.3,
         222 | 237 => 0.6,
-        223 | 238 | 249 | 4304 => 0.0,
-        47 | 4234..=4239 => 1.5,
+        223 | 238 | 249 | 4304 | 4328 => 0.0,
+        47 | 4327 | 4234..=4239 => 1.5,
         49 | 116 | 4223 | 4226 => 1200.0,
         52 | 71 => 5.0,
         54 | 58 | 125 | 239 | 4250 | 4291..=4293 => 2.5,
@@ -513,6 +514,7 @@ impl Machines {
                 pos += step;
             }
         }
+        let mut site_pots = BTreeSet::new();
         let mut site_chests = BTreeMap::new();
         let mut wild_nests = BTreeSet::new();
         for (&cell, &block) in &broken {
@@ -520,6 +522,9 @@ impl Machines {
                 && let Some(source) = w.chest_source(cell)
             {
                 site_chests.insert(cell, source);
+            }
+            if block.launch_id() == 4328 && w.edited_block(cell).is_none() {
+                site_pots.insert(cell);
             }
             if block == Block::BeeNestSouth && w.edited_block(cell).is_none() {
                 wild_nests.insert(cell);
@@ -539,6 +544,7 @@ impl Machines {
             power,
             broken,
             site_chests,
+            site_pots,
             wild_nests,
         }
     }

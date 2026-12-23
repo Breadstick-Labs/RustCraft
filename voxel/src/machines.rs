@@ -217,6 +217,7 @@ pub enum Effect {
     },
     PistonDisplaced {
         at: Cell,
+        site_pot: bool,
         block: Block,
         direction: Cell,
     },

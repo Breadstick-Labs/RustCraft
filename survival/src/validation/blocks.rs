@@ -67,7 +67,8 @@ fn tool(id: u16) -> u16 {
         | 4246
         | 4247
         | 4257..=4272
-        | 4301..=4303 => 279,
+        | 4301..=4303
+        | 4327 => 279,
         203 => 276,
         155 | 156 | 4159..=4162 | 4231 => 277,
         _ => 278,
@@ -258,6 +259,29 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 assert_eq!(w.get(15, 116, -16), Block::Water);
             }
             match id {
+                4327 => {
+                    assert!(drops.is_empty(), "{b:?}");
+                    assert_eq!(
+                        break_block(&mut w, b, silk_axe, 5, Block::Air).1,
+                        [Stack::one(4327)]
+                    );
+                }
+                4328 => {
+                    assert_eq!(
+                        drops,
+                        [Stack {
+                            count: 4,
+                            ..Stack::one(336)
+                        }],
+                        "{b:?}"
+                    );
+                    let silk = break_block(&mut w, b, silk_pick, 5, Block::Air).1;
+                    if b.pot_cracked() {
+                        assert_eq!(silk, drops);
+                    } else {
+                        assert_eq!(silk, [Stack::one(4328)]);
+                    }
+                }
                 215..=217 => {
                     let variant = u64::from(b.variant());
                     let portable = Stack {
