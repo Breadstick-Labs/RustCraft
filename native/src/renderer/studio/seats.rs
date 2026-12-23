@@ -6,25 +6,38 @@ use rustcraft_voxel::vehicles::VehicleView;
 #[derive(Clone, Copy)]
 enum Occupant {
     Empty,
-    Player(Option<u16>),
+    Player(Option<u16>, bool),
     Mob(&'static str, bool),
 }
 use Occupant::*;
 
 const OPTIONS: &[(&str, Occupant)] = &[
     ("Empty", Empty),
-    ("Player", Player(None)),
-    ("Player with stick", Player(Some(280))),
-    ("Player with iron pickaxe", Player(Some(257))),
+    ("Player", Player(None, false)),
+    ("Player with stick", Player(Some(280), false)),
+    ("Player with iron pickaxe", Player(Some(257), false)),
+    ("Player in iron armor", Player(None, true)),
+    ("Armored player with pickaxe", Player(Some(257), true)),
     ("Chicken", Mob("Chicken", false)),
     ("Chick", Mob("Chicken", true)),
     ("Pig", Mob("Pig", false)),
     ("Piglet", Mob("Pig", true)),
     ("Wolf", Mob("Wolf", false)),
+    ("Wolf pup", Mob("Wolf", true)),
+    ("Calf", Mob("Cow", true)),
     ("Cow", Mob("Cow", false)),
     ("Sheep", Mob("Sheep", false)),
+    ("Lamb", Mob("Sheep", true)),
+    ("Blue sheep", Mob("Sheep dye 11", false)),
+    ("Shorn sheep", Mob("Sheep shorn", false)),
+    ("Mooshroom calf", Mob("Mooshroom", true)),
     ("Mooshroom", Mob("Mooshroom", false)),
     ("Villager", Mob("Villager", false)),
+    (
+        "Librarian",
+        Mob("Villager biome Taiga job Librarian", false),
+    ),
+    ("Village child", Mob("Villager biome Snowy", true)),
     ("Zombie", Mob("Zombie", false)),
     ("Skeleton", Mob("Skeleton", false)),
 ];
@@ -57,8 +70,11 @@ pub(super) fn actor(choice: usize, seat: usize) -> String {
     let name = format!("rider{seat}");
     let line = match OPTIONS[choice].1 {
         Empty => return String::new(),
-        Player(held) => {
+        Player(held, armored) => {
             let mut line = format!("player {name} keeper");
+            if armored {
+                line.push_str(&format!("\nwear {name} 306 307 308 309"));
+            }
             if let Some(id) = held {
                 line.push_str(&format!("\nhold {name} {id}"));
             }
@@ -82,9 +98,12 @@ pub(super) fn stage(life: &mut Life, peers: &mut Vec<Peer>, kind: VehicleKind, c
         let id = i as u64 + 2;
         match OPTIONS[choice].1 {
             Empty => continue,
-            Player(item) => {
+            Player(item, armored) => {
                 let mut peer = explorer(Stack::one(item.unwrap_or(280)), Controls::default());
                 peer.held = item.map(Stack::one);
+                if armored {
+                    peer.armor = [306, 307, 308, 309];
+                }
                 peer.feet = feet;
                 peer.yaw = std::f32::consts::PI;
                 peer.name = format!("rider{i}");

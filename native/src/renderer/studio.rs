@@ -981,7 +981,16 @@ impl Stage {
         });
         // Exhibit::place clears the stage after meshing. The actor pass
         // reads the live block for signs, finds, banners, sherds and cages.
-        let (eye, view_proj) = camera(view, block, aspect, controls);
+        let mut framing = controls;
+        if !showcase
+            || !life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Vehicle(..)) && e.fleece & 3 != 0)
+        {
+            framing.riders = [0; 2];
+        }
+        let (eye, view_proj) = camera(view, block, aspect, framing);
         let actor_block = block.filter(|b| {
             placed
                 && (matches!(b.launch_id(), 4389..=4391)

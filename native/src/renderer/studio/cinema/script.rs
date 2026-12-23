@@ -100,11 +100,13 @@ pub(super) struct Role {
     rides: Steps<(usize, Option<(usize, usize)>)>,
     pub seats: Steps<u8>,
     gaze: Track<2>,
+    gaze_keys: Vec<(u32, usize)>,
     poses: BTreeMap<u32, usize>,
     lines: BTreeMap<u32, usize>,
     pub visible: Steps<bool>,
     pub hearts: Steps<bool>,
     pub prop: Steps<Prop>,
+    pub armor: Steps<[u16; 4]>,
     pub crouch: Steps<bool>,
     pub swing: Steps<Option<Expr>>,
     pub bed: Steps<Option<(IVec3, IVec3)>>,
@@ -592,11 +594,13 @@ impl Shot {
             rides: Steps(BTreeMap::new()),
             seats: Steps(BTreeMap::new()),
             gaze: Track(vec![]),
+            gaze_keys: vec![],
             poses: BTreeMap::new(),
             lines: BTreeMap::new(),
             visible: Steps(BTreeMap::new()),
             hearts: Steps(BTreeMap::new()),
             prop: Steps(BTreeMap::new()),
+            armor: Steps(BTreeMap::new()),
             crouch: Steps(BTreeMap::new()),
             swing: Steps(BTreeMap::new()),
             bed: Steps(BTreeMap::new()),
@@ -633,7 +637,7 @@ impl Shot {
         ensure!(
             frame < self.length
                 || (frame == self.length
-                    && matches!(cmd, "camera" | "pose" | "clock" | "daylight")),
+                    && matches!(cmd, "camera" | "pose" | "gaze" | "clock" | "daylight")),
             "frame {frame} outside shot '{}'",
             self.name
         );
@@ -674,8 +678,10 @@ impl Shot {
                 );
                 track.add(frame, new)?;
             }
-            "pose" | "show" | "hearts" | "hold" | "meal" | "crouch" | "swing" | "sleep"
-            | "wake" => self.actor_cue(line, frame, cmd, args, vars)?,
+            "pose" | "show" | "hearts" | "hold" | "wear" | "meal" | "crouch" | "swing"
+            | "sleep" | "wake" => self
+                .actor_cue(line, frame, cmd, args, vars)
+                .with_context(|| format!("shot '{}' frame {frame}", self.name))?,
             "build" => self.build(line, frame, args)?,
             "place" | "break" | "expect" | "use" | "lid" | "fill" => {
                 self.edit(line, frame, cmd, args)?
@@ -719,6 +725,25 @@ impl Shot {
             "hearts" => {
                 ensure!(!player, "hearts need an adult creature");
                 self.cast[i].hearts.add(frame, switch(params)?)?;
+            }
+            "wear" => {
+                let mut armor = [0; 4];
+                ensure!(
+                    !params.is_empty(),
+                    "wear PLAYER ITEM ... or wear PLAYER none"
+                );
+                if params != "none" {
+                    for key in params.split_whitespace() {
+                        let id = stack(key)?.id;
+                        let slot = rustcraft_survival::equipment(id)
+                            .armor_slot()
+                            .with_context(|| format!("{key} is not armor"))?;
+                        let value = &mut armor[usize::from(slot)];
+                        ensure!(*value == 0, "two items occupy the same armor slot");
+                        *value = id;
+                    }
+                }
+                self.cast[i].armor.add(frame, armor)?;
             }
             "hold" => {
                 let held = if params == "none" {

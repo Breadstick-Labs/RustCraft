@@ -40,6 +40,7 @@ pose tram 0,0.14,-3 | 0,0
 at 12 pose tram 0,0.14,-3 | 0,0
 at 78 pose tram smooth 0,0.14,3 | 0,0
 player guard keeper
+wear guard 306 307 308 309
 pose guard 1,0,-3 | -1.57,0
 at 12 board guard tram 0
 at 78 leave guard

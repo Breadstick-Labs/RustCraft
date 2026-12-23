@@ -353,10 +353,10 @@ pov guide 72
 | `vehicle NAME STACK` | Use a placed model. Oak is 333, other boats and the bamboo raft are 632–641, chest variants are 621–631 and the rideable minecart is 328. Chest, furnace and hopper carts (342, 343, 408) carry no riders. |
 | `pose NAME X,Y,Z \| YAW,PITCH` | Set the vehicle’s path with the usual timed poses and easing. The bow points along positive Z at yaw zero. The author supplies the path, including changes of elevation. |
 | `[at FRAME] board ACTOR VEHICLE SEAT` | Attach to the named vehicle. Seat 0 is the front or sole seat. Seat 1 is available on ordinary boats and rafts. Omit the time for a seated start. |
-| `[at FRAME] gaze ACTOR TURN,TILT` | Offset a seated player’s view in radians. Use `pov ACTOR FOV` for a player’s eye camera. |
+| `[at FRAME] gaze ACTOR TURN,TILT` | Offset a seated player’s view in radians. The last angle in the vehicle pose adds a shared camera tilt. The cart body follows the track grade automatically. Use `pov ACTOR FOV` for a player’s eye camera. |
 | `at FRAME leave ACTOR` | Release the seat and supply a `pose` for that actor at the same frame to locate the exit. Another actor can claim the released seat immediately. |
 
-Players, chickens, pigs, wolves, cows, sheep, mooshrooms, villagers, zombies and skeletons can ride. The actor catalog determines the available ages and variants. Use a separate pose before boarding mid-shot. While attached, move the vehicle and use the rider’s gaze or held-item cues. Leave before hiding an occupied vehicle, switching to a smaller variant that lacks the seat, or giving the actor an independent path. Seat assignments are evaluated at the requested frame on every seek.
+Players, chickens, pigs, wolves, cows, sheep, mooshrooms, villagers, zombies and skeletons can ride. The actor catalog determines the available ages and variants. Use a separate pose before boarding mid-shot. Keep the vehicle and its occupants visible while seated. While attached, move the vehicle and use the rider’s gaze or held-item cues. Leave before hiding an occupied vehicle, switching to a smaller variant that lacks the seat, or giving the actor an independent path. Seat assignments are evaluated at the requested frame on every seek.
 
 ### Cast and actions
 
@@ -364,6 +364,7 @@ Declare each actor before its first cue. Every actor who starts outside a seat n
 
 | Command | Meaning |
 | --- | --- |
+| `wear NAME ITEM ...` or `wear NAME none` | Replace a player’s armor, including while seated. Use one item per slot, in any order. For a full iron set use `wear scout 306 307 308 309`. Held items are independent. |
 | `player NAME OUTFIT` | Choose `keeper`, `coast` or `grove`. |
 | `mob NAME KIND` or `young NAME KIND` | Cast an adult or young creature. Use `young` for the small slime and magma cube. |
 | `mob NAME Cod` or `mob NAME Salmon [size SIZE]` | Salmon come in `Small`, `Medium` and `Large`. |

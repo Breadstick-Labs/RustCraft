@@ -41,6 +41,7 @@ impl Shot {
                 matches!(self.cast[actor].part, Part::Player(_)),
                 "gaze needs a seated player"
             );
+            self.cast[actor].gaze_keys.push((frame, line));
             let gaze = &mut self.cast[actor].gaze;
             if frame > 0 && gaze.is_empty() {
                 gaze.add(0, line, "0,0", vars)?;
@@ -63,6 +64,13 @@ impl Shot {
     pub(super) fn check_rides(&mut self) -> Result<()> {
         let mut changes = BTreeMap::<u32, Vec<usize>>::new();
         for (actor, role) in self.cast.iter().enumerate() {
+            for &(frame, line) in &role.gaze_keys {
+                ensure!(
+                    role.ride(frame.min(self.length.saturating_sub(1)))
+                        .is_some(),
+                    "line {line} frame {frame}: gaze needs a seated player"
+                );
+            }
             for &frame in role.rides.0.keys() {
                 changes.entry(frame).or_default().push(actor);
             }
@@ -106,12 +114,11 @@ impl Shot {
                 keys.extend(role.lines.range(frame..end).map(|(&n, _)| n));
                 keys.extend(hull.lines.range(frame..end).map(|(&n, _)| n));
                 for at in keys {
-                    let source = role
-                        .lines
-                        .get(&at)
-                        .or_else(|| hull.lines.get(&at))
-                        .copied()
-                        .unwrap_or(line);
+                    let source = if at == frame {
+                        line
+                    } else {
+                        hull.lines.get(&at).copied().unwrap_or(line)
+                    };
                     let kind = hull.vehicle(at).with_context(|| {
                         format!("line {source} frame {at}: {} is not a vehicle", hull.name)
                     })?;
@@ -122,14 +129,24 @@ impl Shot {
                         kind.seat_count()
                     );
                     ensure!(
-                        role.eligible(at),
-                        "line {source} frame {at}: {} cannot ride",
-                        role.name
-                    );
-                    ensure!(
                         !matches!(hull.visible.at(at), Some((_, false))),
                         "line {source} frame {at}: cannot hide occupied vehicle {}",
                         hull.name
+                    );
+                    let source = if at == frame {
+                        line
+                    } else {
+                        role.lines.get(&at).copied().unwrap_or(line)
+                    };
+                    ensure!(
+                        !matches!(role.visible.at(at), Some((_, false))),
+                        "line {source} frame {at}: cannot hide seated actor {}",
+                        role.name
+                    );
+                    ensure!(
+                        role.eligible(at),
+                        "line {source} frame {at}: {} cannot ride",
+                        role.name
                     );
                     ensure!(
                         !matches!(role.bed.at(at), Some((_, Some(_))))

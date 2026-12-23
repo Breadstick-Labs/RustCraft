@@ -1373,6 +1373,9 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
                 yaw,
             };
             let player = scene.viewer.as_ref().unwrap_or_else(|| &scene.peers[0]);
+            if n == 2 {
+                assert_eq!(player.armor, [306, 307, 308, 309]);
+            }
             let seated = n != 2 || (12..78).contains(&f);
             assert_eq!(shot.cast[1].ride(f).is_some(), seated);
             if seated {
@@ -1424,6 +1427,10 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
 #[test]
 fn passenger_conflicts_identify_the_shot_frame_and_line() {
     for (cue, reason) in [
+        ("wear A 280", "is not armor"),
+        ("wear A 306 306", "same armor slot"),
+        ("gaze A 0,0", "needs a seated player"),
+        ("board A hull 0\nat 1 show A off", "hide seated actor"),
         ("board A hull 2", "cannot use seat"),
         ("board A hull 0\nat 1 board A hull 1", "already seated"),
         ("board A hull 0\nboard B hull 0", "occupied"),
@@ -1445,6 +1452,12 @@ fn passenger_conflicts_identify_the_shot_frame_and_line() {
             "{:#}",
             Script::parse(&text).err().expect("must reject conflict")
         );
+        if cue == "board A hull 2" {
+            assert!(
+                error.contains(&format!("line {} ", text.lines().count())),
+                "{error}"
+            );
+        }
         assert!(
             ["Test", "frame", "line", reason]
                 .iter()

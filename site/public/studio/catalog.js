@@ -254,14 +254,17 @@ export function catalog(root, request, save, openScript) {
       motion.checked = moving
       motion.onchange = () => { moving = motion.checked }
     }
+    const unavailable = () => riders.some((choice, i) => i >= count && choice)
     const open = count && link('Open ride in Scripts', () => {
+      if (unavailable()) return
       openScript(scripts[Number(moving)] + riders.map((choice, i) => choices[choice][i + 1]).join(''))
     })
+    if (open) open.disabled = true
     const warning = document.createElement('span')
     panel.append(warning)
     return visible => {
       panel.hidden = !visible
-      const invalid = riders.some((choice, i) => i >= count && choice)
+      const invalid = unavailable()
       inputs.forEach((input, i) => {
         input.parentElement.hidden = i >= count && !riders[i]
         for (const option of input.options) option.disabled = i >= count && option.index !== 0
