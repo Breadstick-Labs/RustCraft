@@ -116,7 +116,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4300)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4304)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -138,6 +138,7 @@ impl Tiles {
                     b if b.is_aquatic_plant() => "textures::ocean",
                     b if matches!(b.launch_id(), 4284..=4287) => "textures::sensors",
                     b if matches!(b.launch_id(), 4288..=4290) => "textures::village",
+                    b if matches!(b.launch_id(), 4301..=4304) => "textures::wild_growth",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -377,7 +378,7 @@ impl State {
             || self.block.is_campfire()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287 | 4294 | 4295 | 4301..=4304)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -415,6 +416,39 @@ impl State {
 fn material_key(block: Block) -> (u16, u64) {
     let stack = item_art::material_stack(block);
     (stack.id, stack.meta)
+}
+
+fn growth_pose(block: Block, search: &mut String) -> Option<String> {
+    if let Some(age) = block.chorus_age() {
+        let phase = if age == 5 { "Dead" } else { "Living" };
+        return Some(format!("{phase} · Age {age}"));
+    }
+    if let Some(pores) = block.stem_pores() {
+        if pores == 0 {
+            return Some("Intact".into());
+        }
+        let mut faces = String::new();
+        for (i, face) in ["west", "east", "down", "up", "north", "south"]
+            .iter()
+            .enumerate()
+        {
+            if pores & (1 << i) != 0 {
+                faces.push(char::from(b"WEDUNS"[i]));
+                search.push(' ');
+                search.push_str(face);
+            }
+        }
+        return Some(format!("Pores {faces}"));
+    }
+    if let Some((turn, large)) = block.shelf() {
+        let size = if large { "Large" } else { "Small" };
+        let side = ["North", "East", "South", "West"][turn as usize];
+        return Some(format!("{size} · {side}"));
+    }
+    (block == Block::ChorusPlant).then(|| {
+        search.push_str(" connected");
+        "Branches".into()
+    })
 }
 
 fn village_pose(block: Block) -> Option<String> {
@@ -514,6 +548,10 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
+                if let Some(pose) = growth_pose(block, &mut search) {
+                    caption.push_str(&format!("  {pose}"));
+                    search.push_str(&format!(" {pose}").to_lowercase());
+                }
                 if matches!(block.launch_id(), 4253..=4256 | 4273 | 4274) {
                     if let Some(age) = block.potato_age().or_else(|| block.cocoa_age())
                         .or_else(|| block.sweet_berry_age())
@@ -1347,6 +1385,9 @@ mod tests {
         use std::f32::consts::FRAC_PI_2;
         let entries = items();
         for &block in Block::ALL {
+            if let Some((_, large)) = block.shelf() {
+                assert_eq!(item_pose(block), Block::shelf_mushroom(2, large));
+            }
             if block.is_barrel() {
                 let pose = item_pose(block);
                 assert_eq!(pose.barrel_front(), [0, 0, 1]);
@@ -1443,6 +1484,31 @@ mod tests {
                     assert!(row.matches(&format!("facing {side} {heat}").to_lowercase(), &entries));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn wild_growth_poses_are_searchable_and_link_to_four_stacks() {
+        let entries = items();
+        let rows = states(&entries);
+        let mut poses = std::collections::HashSet::new();
+        for row in rows
+            .iter()
+            .filter(|r| matches!(r.block.launch_id(), 4301..=4304))
+        {
+            let item = &entries[row.item.unwrap()];
+            assert_eq!(item.stack, Stack::one(row.block.launch_id()));
+            assert_eq!(row.list_name(&entries), &item.name);
+            assert!(poses.insert(&row.caption));
+        }
+        assert_eq!(poses.len(), 79);
+        for (block, query) in [
+            (Block::DeadChorusFlower, "dead age 5"),
+            (Block::ChorusPlant, "branches"),
+            (Block::MushroomStem9, "west up pores"),
+            (Block::LargeShelfMushroomSouth, "large south"),
+        ] {
+            assert!(rows[block.state_id() as usize].matches(query, &entries));
         }
     }
 
@@ -1844,6 +1910,12 @@ mod tests {
                 let faces = if parent == 35 { [0, 1, 1] } else { [0, 1, 2] };
                 assert_eq!(tiles.terrain, Some(faces.map(|face| 3 * parent + face)));
                 assert_eq!(tiles.procedural, Some("textures::sensors"));
+            } else if matches!(block.launch_id(), 4301..=4304) {
+                assert_eq!(tiles.procedural, Some("textures::wild_growth"));
+                assert_eq!(
+                    tiles.terrain,
+                    Some([crate::textures::wild_growth::source(block.launch_id()); 3])
+                );
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));

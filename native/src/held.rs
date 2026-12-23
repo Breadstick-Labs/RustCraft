@@ -293,6 +293,7 @@ impl Hand {
                     4284 | 4286 => 4.5,
                     4285 => 2.,
                     4288..=4293 => 3.5,
+                    4302 | 4304 => 4.,
                     _ => 0.,
                 };
         }
@@ -430,6 +431,10 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         Grip::Tool => (0.85, 0., -1.39, 1.42, 0.84),
         Grip::Bow => (1.7, 0., -1.44, -1.30, 0.86),
         Grip::Block if matches!(stack.id, 4257..=4272) => (2.0, 4.1, -0.18, -0.42, 0.47),
+        // The small shelf projects out of the wrist. Its flat rear face
+        // meets the front of the four-texel arm throughout the swing.
+        Grip::Block if stack.id == 4304 => (3.6, 0., 0., PI, 0.42),
+        Grip::Block if stack.id == 4302 => (3.45, 0., -0.30, 0.60, 0.42),
         Grip::Block => (4.3, 0., -0.30, 0.60, 0.36),
         Grip::Torch => (2.05, 2.4, -0.64, -0.36, 0.64),
         Grip::Panel => (2.6, 1.85, -0.78, 0.43, 0.43),

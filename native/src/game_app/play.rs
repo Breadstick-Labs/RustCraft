@@ -223,6 +223,7 @@ impl Desktop {
             } else {
                 self.input.physics_input(frame.walk, frame.jump)
             };
+            let grounded = self.player.grounded();
             let effort = self.explorer.move_player(
                 &mut self.world,
                 &mut self.player,
@@ -232,6 +233,17 @@ impl Desktop {
                 self.input.sprint,
             );
             effort.apply(&mut self.explorer);
+            // The landing substep retains the outgoing velocity, including
+            // a suppressed bounce when sneaking.
+            if !grounded
+                && self.player.grounded()
+                && self.gameplay_audio()
+                && rustcraft_voxel::player::support(&mut self.world, self.player.feet)
+                    .is_some_and(|b| b.shelf().is_some())
+            {
+                self.audio
+                    .shelf_landing(self.player.throw_motion()[1] > 0., self.prefs.sound);
+            }
             self.footsteps(1);
             self.stride.advance(
                 start,

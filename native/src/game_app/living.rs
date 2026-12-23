@@ -245,8 +245,18 @@ impl Desktop {
             self.audio
                 .cutter_result(order, &self.explorer, self.prefs.sound);
         }
-        for [x, _, z] in self.life.take_changes() {
+        let changes = self.life.take_changes();
+        for &[x, _, z] in &changes {
             self.scene.invalidate(x, z);
+        }
+        if self.gameplay_audio() && self.prefs.sound > 0. {
+            self.audio.chorus_changes(
+                &self.world,
+                self.player.feet,
+                &changes,
+                result.changed,
+                self.prefs.sound,
+            );
         }
         // A sign can change ink without changing the terrain mesh.
         if let Some(action) = result.field_action {

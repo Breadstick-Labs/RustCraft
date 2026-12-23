@@ -49,6 +49,7 @@ enum Surface {
     Nylium,
     Wart,
     Fungus,
+    Shelf,
     Tendril,
     Wood,
     Cherry,
@@ -258,9 +259,19 @@ impl Surface {
             | 4291..=4293 => Self::Wood,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
-            4176 | 4177 | 4246 | 4247 | 4250 | 4254 | 4256 | 4273 | 4274 | 4285 | 4289 | 4290 => {
-                Self::Wood
-            }
+            4176
+            | 4177
+            | 4246
+            | 4247
+            | 4250
+            | 4254
+            | 4256
+            | 4273
+            | 4274
+            | 4285
+            | 4289
+            | 4290
+            | 4301..=4303 => Self::Wood,
             4288 => Self::Metal,
             4200..=4216 => Self::Wax,
             8..=11 | 4229 => Self::Water,
@@ -271,6 +282,7 @@ impl Surface {
             4232 => Self::Cloth,
             4253 => Self::Bramble,
             4255 => Self::Crop,
+            4304 => Self::Shelf,
             12 | 252 => Self::Sand,
             13 => Self::Gravel,
             17 | 151..=154 => Self::Bark,
@@ -331,6 +343,7 @@ impl Surface {
             Self::Pickle => (284., 0.57, 0.028, 0.13, 0.87),
             Self::WetGrass => (225., 0.11, 0.014, 0.17, 1.31),
             Self::Reef => (526., 0.45, 0.024, 0.47, 1.17),
+            Self::Shelf => (168., 0.74, 0.056, 0.16, 0.63),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
             Self::Cherry => (323., 0.64, 0.045, 0.29, 0.74),
             Self::NetherWood => (192., 0.43, 0.052, 0.17, 0.95),
@@ -614,6 +627,23 @@ mod tests {
             assert_eq!(render(impact, Block::WhiteBanner, 1., 6), wood);
             assert_eq!(render(impact, Block::BlackWallBannerW, 1., 6), wood);
             assert_ne!(render(impact, Block::Wool, 1., 6), wood);
+        }
+    }
+
+    #[test]
+    fn wild_growth_materials_follow_each_state_and_avoid_stone_fallback() {
+        for &block in Block::ALL {
+            match block.launch_id() {
+                4301..=4303 => assert!(Surface::of(block) == Surface::Wood),
+                4304 => assert!(Surface::of(block) == Surface::Shelf),
+                _ => {}
+            }
+        }
+        for hit in [Impact::Step, Impact::Place, Impact::Break, Impact::Tap] {
+            let shelf = render(hit, Block::ShelfMushroom, 1., 3);
+            assert!(shelf.iter().any(|s| s.abs() > 0.005));
+            assert_ne!(shelf, render(hit, Block::Planks, 1., 3));
+            assert_ne!(shelf, render(hit, Block::Stone, 1., 3));
         }
     }
 

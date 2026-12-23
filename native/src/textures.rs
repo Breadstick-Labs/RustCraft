@@ -49,6 +49,7 @@ pub(crate) mod staves;
 pub(crate) mod sulfur;
 pub(crate) mod village;
 pub(crate) mod volcanic;
+pub(crate) mod wild_growth;
 pub use look::{Art, Look};
 pub(crate) mod fixtures;
 mod panels;

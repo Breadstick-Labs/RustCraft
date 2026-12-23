@@ -277,10 +277,18 @@ pub(crate) fn miniature_block(
     bed_offset: Option<f32>,
 ) {
     let shape = rustcraft_voxel::shape::item(b);
-    let parts = crate::terrain::visual_parts(b, &shape);
+    let parts = crate::terrain::portable_parts(b, &shape);
     let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
     let height = if b.campfire_lit() { 16 } else { height };
-    let (center, scale) = if let Some(offset) = bed_offset {
+    let (center, scale) = if b == rustcraft_voxel::Block::ChorusPlant {
+        (Vec3::splat(8.), 0.28 / 16.)
+    } else if b.shelf().is_some() {
+        // A detached bracket no longer has a supporting wall. Spin it
+        // around its own center, not the center of the former block cell.
+        let part = parts[0];
+        let center = Vec3::from(part.min.map(f32::from)) + Vec3::from(part.max.map(f32::from));
+        (center * 0.5, 0.28 / 16.)
+    } else if let Some(offset) = bed_offset {
         (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
     } else {
         (Vec3::new(8., f32::from(height) / 2., 8.), 0.28 / 16.)

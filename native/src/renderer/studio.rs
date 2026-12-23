@@ -648,6 +648,7 @@ impl Exhibit {
             111 => Block::Water,
             115 => Block::SoulSand,
             200 => Block::MossBlock,
+            4301 | 4302 => Block::EndStone,
             158 if block.nether_vine() < 0 => Block::Grass,
             158 if matches!(block.variant(), 0 | 2) => Block::CrimsonNylium,
             158 => Block::WarpedNylium,
@@ -703,12 +704,17 @@ impl Exhibit {
                 let turn = block.workshop_pose().unwrap().1;
                 Some([[0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]][usize::from(turn)])
             }
-            75 | 76 | 247 => block.support(),
+            75 | 76 | 247 | 4304 => block.support(),
             _ if block.banner().is_some_and(|b| b.wall) => block.support(),
             _ => None,
         };
         if let Some([x, _, z]) = support_wall {
-            world.set(8 + x, y, 8 + z, Block::Stone);
+            let support = if block.shelf().is_some() {
+                Block::Log
+            } else {
+                Block::Stone
+            };
+            world.set(8 + x, y, 8 + z, support);
         }
         let bell_walls = bell_supports(block);
         for [x, z] in &bell_walls {
@@ -1122,6 +1128,12 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         if b.is_chest() {
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
+        }
+        if let Some((_, large)) = b.shelf() {
+            let [x, _, z] = b.support().unwrap();
+            yaw += (-(x as f32)).atan2(-(z as f32));
+            focus += Vec3::new(x as f32, 0., z as f32) * if large { 0.0625 } else { 0.25 };
+            distance = if large { 2.65 } else { 2. };
         }
         if matches!(b.launch_id(), 4284 | 4285) {
             focus.y -= 0.27;

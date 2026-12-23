@@ -192,6 +192,9 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4200..=4216 => crate::textures::candles::pigment(id),
         4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),
         4284..=4287 => crate::textures::sensors::pigment(id),
+        4301..=4304 => crate::textures::wild_growth::pigment(
+            rustcraft_voxel::Block::from_launch_id(id).unwrap(),
+        ),
         4096..=4102 => crate::textures::resources::pigment(id),
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
@@ -702,6 +705,8 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         }
         // A shallow view keeps the 2/16 edge visible even in a small slot.
         102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
+        4302 => egui::vec2((x - z) * 0.56, (x + z) * 0.25 - y * 0.71),
+        4304 => egui::vec2((x - z) * 0.70, (x + z) * 0.34 - y * 0.85),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
         // Thin shafts need enough width to keep their two surfaces distinct.
         221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
@@ -763,7 +768,9 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
 /// Inventory, Studio's default model and miniature stacks show the same
 /// south face. Explicit world and State Browser poses never enter here.
 pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block {
-    if block.is_barrel() {
+    if let Some((_, large)) = block.shelf() {
+        rustcraft_voxel::Block::shelf_mushroom(2, large)
+    } else if block.is_barrel() {
         block.barrel_pose(2, false)
     } else if block.launch_id() == 4290 {
         rustcraft_voxel::Block::LecternSouth
@@ -841,7 +848,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
                 block
             };
             shape = rustcraft_voxel::shape::item(pose);
-            crate::terrain::visual_parts(pose, &shape)
+            crate::terrain::portable_parts(pose, &shape)
         }
         rails => rails,
     };
@@ -2327,6 +2334,36 @@ fn kilns_bake_each_visible_face_from_its_own_row_in_both_looks() {
                             icon_pixel(&icons, tile, x, y),
                             sheet[(face as u32 * 16 + x, y0 + y)],
                             "{look:?} {block:?} face {face}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wild_growth_icons_bake_all_three_projected_faces_in_both_looks() {
+    use crate::textures::{Look, wild_growth};
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let sheet = wild_growth::sheet(&pack);
+        for &block in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4301..=4304))
+        {
+            assert!(visible[block as usize]);
+            for face in 0..3 {
+                let tile = icon_tile(block, face) as u32;
+                let slot = wild_growth::selector(block, face as u32) - wild_growth::FIRST;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&icons, tile, x, y),
+                            sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{look:?} {block:?} {face}"
                         );
                     }
                 }

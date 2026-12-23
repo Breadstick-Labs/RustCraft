@@ -32,6 +32,10 @@ enum Cue {
     Contact(Impact, Block),
     Till,
     Grow,
+    Bud,
+    Wither,
+    ShelfFall,
+    ShelfBounce,
     Canopy,
     Fireflies,
     Crackle,
@@ -94,6 +98,10 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Crackle => return hearth::render(t.gain, t.variant, false),
         Cue::Douse => return hearth::render(t.gain, t.variant, true),
         Cue::Fireflies => return fireflies::render(t.gain, t.variant),
+        Cue::Bud => (462., 0.38, 0.068),
+        Cue::Wither => (278., 0.64, 0.092),
+        Cue::ShelfFall => (96., 0.72, 0.047),
+        Cue::ShelfBounce => (128., 0.23, 0.083),
         Cue::Grow => (372., 0.32, 0.049),
         Cue::PickBerries => (512., 0.41, 0.028),
         Cue::ClipVine => (1096., 0.73, 0.024),
@@ -141,7 +149,12 @@ fn render(t: Tone) -> Vec<f32> {
             low += (n - low) * filter;
             smooth += (low - smooth) * filter;
             let env = (1. - (-time * 720.).exp()) * (-time / decay).exp();
-            let phase = if matches!(t.cue, Cue::Grow | Cue::PickBerries) {
+            let phase = if matches!(t.cue, Cue::Wither) {
+                TAU * pitch * (time + 0.063 * (1. - (-23. * time).exp()))
+            } else if matches!(t.cue, Cue::ShelfBounce) {
+                // Spring back from a low impact to a resonant pop.
+                TAU * pitch * (1.8 * time - 0.04 * (1. - (-28. * time).exp()))
+            } else if matches!(t.cue, Cue::Grow | Cue::PickBerries | Cue::Bud) {
                 // A short rising tone over the initial rustle.
                 TAU * pitch * (time + 2. * time * time)
             } else if matches!(t.cue, Cue::Scrape | Cue::RemoveWax) {
@@ -345,6 +358,64 @@ impl Audio {
             FieldAction::Grow => self.play(Cue::Grow, gain * 0.55),
         }
     }
+    pub fn shelf_landing(&mut self, bounce: bool, gain: f32) {
+        self.play(
+            if bounce {
+                Cue::ShelfBounce
+            } else {
+                Cue::ShelfFall
+            },
+            gain,
+        );
+    }
+
+    /// Local simulation sorts and deduplicates the edits for one tick.
+    /// A growing tip becomes a branch and writes at least one new bud.
+    /// Count the parent once, even when it splits into several buds.
+    pub fn chorus_changes(
+        &mut self,
+        world: &rustcraft_voxel::World,
+        feet: [f32; 3],
+        changes: &[[i32; 3]],
+        manual: Option<[i32; 3]>,
+        gain: f32,
+    ) {
+        let mut nearest = 16.;
+        let mut cue = None;
+        for &p in changes {
+            if Some(p) == manual {
+                continue;
+            }
+            let distance =
+                (glam::Vec3::from(p.map(|v| v as f32 + 0.5)) - glam::Vec3::from(feet)).length();
+            if distance >= nearest {
+                continue;
+            }
+            match world.loaded_block(p) {
+                Some(Block::DeadChorusFlower) => cue = Some(Cue::Wither),
+                Some(Block::ChorusPlant)
+                    if [[0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]]
+                        .into_iter()
+                        .any(|d| {
+                            let q = std::array::from_fn(|i| p[i] + d[i]);
+                            changes.binary_search(&q).is_ok()
+                                && world
+                                    .loaded_block(q)
+                                    .and_then(Block::chorus_age)
+                                    .is_some_and(|age| age < 5)
+                        }) =>
+                {
+                    cue = Some(Cue::Bud)
+                }
+                _ => continue,
+            }
+            nearest = distance;
+        }
+        if let Some(cue) = cue {
+            self.play(cue, gain * (1. - nearest / 16.));
+        }
+    }
+
     pub fn ignite(&mut self, gain: f32) {
         self.play(Cue::Ignite, gain * 0.65);
     }
@@ -634,5 +705,39 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
         assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
         assert!(samples.iter().any(|v| v.abs() > 0.02));
         assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn wild_growth_feedback_requires_a_nearby_transition_and_distinct_landings() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut world = rustcraft_voxel::World::new(123);
+    let parent = [4, 108, 4];
+    let feet = parent.map(|n| n as f32);
+    let changes = [parent, [4, 109, 4], [5, 108, 4]];
+    world.set(4, 108, 4, Block::ChorusPlant);
+    world.set(4, 109, 4, Block::ChorusFlower);
+    world.set(5, 108, 4, Block::ChorusFlower1);
+    audio.chorus_changes(&world, feet, &changes, Some(parent), 1.);
+    audio.chorus_changes(&world, feet, &[parent], None, 1.);
+    audio.chorus_changes(&world, [0.; 3], &changes, None, 1.);
+    audio.chorus_changes(&world, feet, &changes, None, 0.);
+    audio.shelf_landing(true, 0.);
+    assert!(rx.try_recv().is_err());
+    audio.chorus_changes(&world, feet, &changes, None, 1.);
+    world.set(4, 108, 4, Block::DeadChorusFlower);
+    audio.chorus_changes(&world, feet, &[parent], None, 1.);
+    audio.shelf_landing(false, 1.);
+    audio.shelf_landing(true, 1.);
+    let voices: Vec<_> = rx.try_iter().map(render).collect();
+    assert_eq!(voices.len(), 4);
+    for (i, voice) in voices.iter().enumerate() {
+        assert!(voice.iter().all(|v| v.abs() < 1.));
+        assert!(voice.iter().any(|v| v.abs() > 0.02));
+        assert!(!voices[..i].contains(voice));
     }
 }

@@ -125,6 +125,22 @@ pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 // Shared by the world, carried models and inventory projection. For
 // fronted blocks, slot 2 also supplies the plain back and side panels.
 pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some(pores) = block.stem_pores() {
+        let bit = 2 * axis + usize::from(positive);
+        return if pores & (1 << bit) != 0 {
+            2
+        } else {
+            u32::from(axis == 1)
+        };
+    }
+    if block.shelf().is_some() {
+        return match (axis, positive) {
+            (1, false) => 3,
+            (1, true) => 1,
+            (0, _) => 2,
+            _ => 0,
+        };
+    }
     if matches!(block.launch_id(), 4291..=4293) {
         return crate::textures::crafts::face(block, axis, positive);
     }
@@ -335,6 +351,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if matches!(block.launch_id(), 4296..=4300) {
         return pack_tile(crate::textures::forge::selector(block, face));
     }
+    if matches!(block.launch_id(), 4301..=4304) {
+        return pack_tile(crate::textures::wild_growth::selector(block, face));
+    }
     if block.is_meadow() {
         let tile = crate::textures::meadow::selector(
             block.launch_id(),
@@ -470,6 +489,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if matches!(block.launch_id(), 4294 | 4295) {
         return crate::textures::kilns::source(block, face);
+    }
+    if matches!(block.launch_id(), 4301..=4304) {
+        return crate::textures::wild_growth::source(block.launch_id());
     }
     if let Some(coral) = block.coral() {
         return crate::textures::reef::source(crate::textures::reef::selector(coral));
@@ -724,6 +746,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         }
         b if matches!(b.launch_id(), 4288..=4290) => {
             crate::textures::village::pigment(b.launch_id()).map(|v| f32::from(v) / 255.)
+        }
+        b if matches!(b.launch_id(), 4301..=4304) => {
+            crate::textures::wild_growth::pigment(b).map(|x| f32::from(x) / 255.)
         }
         b if b.is_meadow() => {
             crate::textures::meadow::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
@@ -1091,7 +1116,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 34
+            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 34
                 | 50
                 | 52
                 | 54 | 239..=241
@@ -1144,7 +1169,7 @@ mod stairs;
 pub(crate) mod stonecutter;
 mod tripwire;
 pub(crate) use candles::part_tile;
-pub(crate) use details::{lectern_rise, mesh_parts, part_face, visual_parts};
+pub(crate) use details::{lectern_rise, mesh_parts, part_face, portable_parts, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 
 // Lookup per solid face in the plane just outside it. On a straight edge
@@ -2667,6 +2692,50 @@ fn craft_station_normals_survive_column_and_carried_packing() {
                 face.iter()
                     .all(|v| tile_index(v.tile) == FIRST + slot && v.color[2] < 0.)
             );
+        }
+    }
+}
+
+#[test]
+fn wild_growth_joins_and_separates_across_the_chunk_boundary() {
+    use crate::textures::wild_growth::FIRST;
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let pos = ChunkPos::at(-513, 512);
+    let other = ChunkPos::at(-512, 512);
+    for (a, b, tile, edge) in [
+        (
+            Block::ChorusPlant,
+            Block::ChorusPlant,
+            FIRST + 2,
+            -512. - 3. / 16.,
+        ),
+        (
+            Block::ChorusPlant,
+            Block::ChorusFlower,
+            FIRST + 2,
+            -512. - 3. / 16.,
+        ),
+        (Block::MushroomStem2, Block::MushroomStem1, FIRST + 4, -512.),
+    ] {
+        world.set(-513, 123, 512, a);
+        for (neighbor, expected) in [(b, 0), (Block::Air, 1)] {
+            world.set(-512, 123, 512, neighbor);
+            let east = world.column(other).clone();
+            let mut adjacent = [None; 8];
+            adjacent[1] = Some(&east);
+            let (mesh, _) = mesh_column(pos, world.column(pos), adjacent);
+            let faces = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|quad| {
+                    let m = quad[0].material;
+                    let selector = u32::from((m & 511) | ((m >> 3) & 3584));
+                    selector == tile && quad.iter().all(|v| v.position()[0] == edge)
+                })
+                .count();
+            assert_eq!(faces, expected, "{a:?} next to {neighbor:?}");
         }
     }
 }

@@ -66,6 +66,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             [0, 0, 1] => &RODS[4],
             _ => &RODS[5],
         },
+        4301 => &COROLLA,
         122 => &EGG,
         149 => super::stonecutter::parts(block),
         65 => {
@@ -156,6 +157,32 @@ pub(crate) fn lectern_rise(block: Block, x: f32, y: f32, z: f32) -> f32 {
     };
     depth * 2. / 16.
 }
+// A cut branch retains short stubs. Placed plants instead use the
+// actual neighbors and full-length arms from the collision resolver.
+pub(crate) fn portable_parts(block: Block, shape: &Shape) -> &[Bounds] {
+    const CUTTING: [Bounds; 5] = [
+        piece([1, 3, 3], [3, 13, 13]),
+        piece([3, 3, 1], [13, 13, 3]),
+        piece([3, 1, 3], [13, 15, 13]),
+        piece([3, 3, 13], [13, 13, 15]),
+        piece([13, 3, 3], [15, 13, 13]),
+    ];
+    if block == Block::ChorusPlant {
+        &CUTTING
+    } else {
+        visual_parts(block, shape)
+    }
+}
+
+// Each flower has six raised petals. The center reaches both vertical
+// boundaries. Far petals precede the core for the depthless slot painter.
+const COROLLA: [Bounds; 5] = [
+    piece([0, 2, 2], [2, 14, 14]),
+    piece([2, 2, 0], [14, 14, 2]),
+    piece([2, 0, 2], [14, 16, 14]),
+    piece([2, 2, 14], [14, 14, 16]),
+    piece([14, 2, 2], [16, 14, 14]),
+];
 
 // The shoulder and glass follow the picking boxes exactly. A freely
 // standing lamp has a small bail. A suspended one hangs by two linked
