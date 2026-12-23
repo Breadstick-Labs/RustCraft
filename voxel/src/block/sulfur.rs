@@ -38,12 +38,22 @@ impl Block {
             + 10 * wet as usize]
     }
 
+    // Open hatches and doors still have collision panels. Plants without
+    // collision can occupy either the water source or the space above it.
+    fn passes_sulfur(self) -> bool {
+        self.is_air()
+            || self.is_water()
+            || crate::shape::at(self, [Self::Air; 4], true)
+                .parts()
+                .is_empty()
+    }
+
     fn spring_source(self) -> bool {
-        self.water_material() == Self::Water && !self.is_solid()
+        self.water_material() == Self::Water && self.passes_sulfur()
     }
 
     fn plume_space(self) -> bool {
-        !self.is_solid() && !self.water_material().is_fluid()
+        !self.water_material().is_fluid() && self.passes_sulfur()
     }
 }
 

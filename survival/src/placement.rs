@@ -50,7 +50,7 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
         325 => Some(hit),
         326 if face.can_waterlog() && !face.is_waterlogged() => Some(hit),
         327 if face.cauldron_fill().is_some() => Some(hit),
-        326 if matches!(face, Block::Cauldron | Block::LavaCauldron) => Some(hit),
+        326 if face.cauldron_level().is_some() || face == Block::LavaCauldron => Some(hit),
         652 if matches!(face, Block::Cauldron | Block::LavaCauldron) => Some(hit),
         326 | 327 | 652 => Some(adjacent),
         _ => None,

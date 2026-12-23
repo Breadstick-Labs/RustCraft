@@ -65,7 +65,9 @@ class Basins(TestCase):
                 step, other = {325: (-3, 326), 326: (3, 325), 327: (0, 327),
                                373: (1, 374), 374: (-1, 373)}[vessel]
                 water = level + step if 0 <= level + step <= 3 else level
-                if vessel == 327:
+                if vessel == 326:
+                    water = 3
+                elif vessel == 327:
                     water, other = None, 325
                 item = vessel if level == water or mode == "Creative" else other
                 cases["cauldron"][f"{mode}/{level}/{vessel}"] = dict(
@@ -76,7 +78,8 @@ class Basins(TestCase):
         for key, field, bad in [
             ("Survival/3/327", "water", 3),
             ("Survival/0/327", "water", 0), ("Creative/0/327", "state", 118),
-            ("Survival/0/327", "adjacent", 11), ("Survival/2/326", "used", 1),
+            ("Survival/0/327", "adjacent", 11), ("Survival/2/326", "used", 0),
+            ("Hardcore/1/326", "water", 1), ("Survival/3/326", "used", 1),
             ("Creative/2/373", "hand", dict(id=374, count=1, meta=0)),
             ("Hardcore/3/325", "state", 314), ("Survival/2/374", "water", 0),
         ]:

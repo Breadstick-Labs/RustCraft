@@ -10,9 +10,9 @@ pub(super) fn can_turn_to_mud(block: Block) -> bool {
     matches!(block, Block::Dirt | Block::CoarseDirt | Block::RootedDirt)
 }
 
-// A water bucket is three bottles. Reserve the entire transfer or leave
-// both sides alone. Even a refused pour must consume the press, otherwise
-// it could drink the bottle or spill a bucket against the neighboring face.
+// A water bucket fills the vessel to capacity, including a partial fill.
+// Consume even a refused press so it cannot drink the bottle or spill
+// the bucket against the neighboring face.
 struct CauldronUse {
     hint: &'static str,
     exchange: Option<(Block, u16)>,
@@ -62,8 +62,8 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
     let (hint, exchange) = match hand.id {
         325 if level == 3 => ("fill bucket", Some((0, 326))),
         325 => ("Fill the cauldron to draw a bucket", None),
-        326 if level == 0 => ("fill cauldron", Some((3, 325))),
-        326 => ("Empty the cauldron to pour a bucket", None),
+        326 if level < 3 => ("fill cauldron", Some((3, 325))),
+        326 => ("Cauldron full", None),
         373 if hand.meta == 0 && level < 3 => ("add water", Some((level + 1, 374))),
         373 if hand.meta == 0 => ("Cauldron full", None),
         374 if level > 0 => ("fill bottle", Some((level - 1, 373))),

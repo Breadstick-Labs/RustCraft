@@ -78,10 +78,10 @@ def validate_shore_ray(key, row):
 def validate_cauldrons(cases):
     states = (118, 312, 313, 314)
     # Entries give the destination level and replacement item for accepted
-    # exchanges. A whole bucket cannot be split across two containers.
+    # exchanges. A water bucket fills any remaining capacity in one pour.
     transfers = {
         325: {3: (0, 326)},
-        326: {0: (3, 325)},
+        326: dict.fromkeys(range(3), (3, 325)),
         327: dict.fromkeys(range(4), (None, 325)),
         373: {0: (1, 374), 1: (2, 374), 2: (3, 374)},
         374: {1: (0, 373), 2: (1, 373), 3: (2, 373)},

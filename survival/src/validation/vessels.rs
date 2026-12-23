@@ -53,7 +53,7 @@ fn a_fresh_press_moves_water_once_or_leaves_both_sides_alone() {
     // Expected levels indexed by the initial number of bottles.
     for (id, result, levels) in [
         (325, 326, [0, 1, 2, 0]),
-        (326, 325, [3, 1, 2, 3]),
+        (326, 325, [3, 3, 3, 3]),
         (327, 325, [0, 1, 2, 3]),
         (373, 374, [1, 2, 3, 3]),
         (374, 373, [0, 0, 1, 2]),
@@ -70,6 +70,10 @@ fn a_fresh_press_moves_water_once_or_leaves_both_sides_alone() {
                 let hint = cauldron_hint(block, hand, "Tap Use").unwrap();
                 let lava = id == 327;
                 let moved = lava || level != expected;
+                if id == 326 && moved {
+                    let target = placement::bucket_target(id, block, (SITE, [0, 116, -1]));
+                    assert_eq!(target, Some(SITE));
+                }
                 assert_eq!(hint.starts_with("Tap Use to"), moved);
                 let change = press(&mut w, &mut life, &p, &mut a);
                 assert_eq!(change, moved.then_some(SITE));

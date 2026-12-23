@@ -81,13 +81,13 @@ fn two_players_at_opposite_rims_share_the_last_measure_and_reload_it() -> Result
                 a.pack.items.belt[slot] = Some(Stack::one(item));
             }
         }
-        // Each pair uses the same input item in a fresh slot. At 2/3
-        // neither player can pour a whole bucket, but one bottle still fits.
+        // At two measures, only the first bucket tops up the cauldron.
+        // Both players then see a full vessel that rejects the next bottles.
         for (slot, (water, accepted, output)) in [
             (0, 1, 373),
             (2, 2, 374),
-            (2, 0, 325),
-            (3, 1, 374),
+            (3, 1, 325),
+            (3, 0, 374),
             (0, 1, 326),
             (3, 1, 325),
             (1, 2, 373),

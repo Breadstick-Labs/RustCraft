@@ -118,6 +118,37 @@ fn surface_gas_crosses_seams_refreshes_and_expires() {
 }
 
 #[test]
+fn gas_and_geysers_pass_through_plants_but_stop_at_collision_shapes() {
+    let mut w = pool();
+    let far = [18.5, 101., -15.5];
+    for cover in [LilyPad, OpenTrapdoor] {
+        w.set(18, 102, -16, cover);
+        assert!(!w.sulfur_gas(far, 0.3, 1.8), "{cover:?}");
+        assert!(w.sulfur_gas(FEET, 0.3, 1.8));
+        w.set(18, 102, -16, Air);
+        w.set(15, 102, -16, cover);
+        assert!(!w.sulfur_gas(far, 0.3, 1.8), "{cover:?}");
+        assert!(!w.sulfur_gas(FEET, 0.3, 1.8));
+        w.set(15, 102, -16, Air);
+    }
+    for plant in [Seagrass, Kelp] {
+        w.set(18, 101, -16, plant);
+        assert!(w.sulfur_gas(far, 0.3, 1.8), "{plant:?}");
+        w.set(18, 101, -16, Water);
+        w.set(15, 101, -16, plant);
+        assert_eq!(w.sulfur_spring(P), Some((101, 0)), "{plant:?}");
+        w.set(15, 101, -16, Water);
+    }
+    w.set(15, 99, -16, Lava);
+    w.set(15, 100, -16, ContinuousPotentSulfur);
+    w.set(15, 102, -16, Torch);
+    w.set(15, 104, -16, OpenTrapdoor);
+    assert_eq!(w.sulfur_spring(P), Some((101, 2)));
+    w.set(15, 101, -16, OpenTrapdoor.with_waterlogged(true));
+    assert_eq!(w.sulfur_spring(P), None);
+}
+
+#[test]
 fn continuous_spring_needs_source_heat_and_one_to_four_clear_sources() {
     let mut w = pool();
     let mut env = Environment::default();
