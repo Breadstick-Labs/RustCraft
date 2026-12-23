@@ -502,7 +502,7 @@ impl Preferences {
     fn custom_terrain(&mut self, ui: &mut egui::Ui, root: &Path) {
         ui.separator();
         egui::ComboBox::from_label("Terrain PNG")
-            .width(ui.available_width().min(230.))
+            .width((ui.available_width() - 122.).clamp(104., 230.))
             .truncate()
             .selected_text(if self.texture_pack.is_empty() {
                 "Use built-in terrain"

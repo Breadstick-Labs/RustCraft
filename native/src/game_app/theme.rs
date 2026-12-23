@@ -405,3 +405,69 @@ fn studio_palette_and_type_are_shared_by_play() {
         });
     });
 }
+
+#[test]
+fn primary_face_tracks_focus_press_release_and_disable() {
+    use egui::{Event, PointerButton, Pos2, Rect, pos2};
+    let ctx = egui::Context::default();
+    configure_theme(&ctx);
+    let draw = |events: Vec<Event>, enabled: bool| {
+        let mut activated = false;
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(320., 160.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    menu_style(ui);
+                    ui.add_enabled_ui(enabled, |ui| {
+                        activated |= primary(ui, "Generate world");
+                    });
+                });
+            },
+        );
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Generate world" => {
+                    Some(t.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .unwrap();
+        let focus = output
+            .shapes
+            .iter()
+            .any(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.stroke.color == FOCUS));
+        (text, activated, focus)
+    };
+    let (rest, _, _) = draw(vec![], true);
+    let pos = rest.center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let (hover, clicked, _) = draw(vec![Event::PointerMoved(pos)], true);
+    assert!(!clicked);
+    assert_eq!(hover, rest);
+    let (held, clicked, _) = draw(vec![button(pos, true)], true);
+    assert!(!clicked);
+    assert_eq!(held.min, rest.min + egui::vec2(0., 2.));
+    assert!(draw(vec![button(pos, false)], true).1);
+    let tab = Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let _ = draw(vec![Event::PointerMoved(pos2(70., 100.)), tab], true);
+    assert!(draw(vec![], true).2);
+    let _ = draw(vec![Event::PointerMoved(pos)], false);
+    assert!(!draw(vec![button(pos, true), button(pos, false)], false).1);
+}

@@ -235,7 +235,8 @@ pub(crate) fn show(response: &Response, label: impl FnOnce() -> String) {
 
 // When neither side can show all rows, rotate through complete wrapped
 // rows. An item swap always starts at page one, even under a still pointer.
-fn page(ctx: &Context, id: Id, galley: &egui::Galley, capacity: usize) -> LayoutJob {
+fn page(ctx: &Context, id: Id, galley: &egui::Galley, rows: usize) -> LayoutJob {
+    let capacity = if rows > 2 { rows - 1 } else { rows.max(1) };
     let total = galley.rows.len().div_ceil(capacity);
     let now = ctx.input(|i| i.time);
     let pass = ctx.cumulative_pass_nr();
@@ -279,7 +280,7 @@ fn page(ctx: &Context, id: Id, galley: &egui::Galley, capacity: usize) -> Layout
         job.append(&galley.text()[start..end], 0., section.format.clone());
         offset += row.char_count_including_newline();
     }
-    if capacity > 1 {
+    if rows > 2 {
         let mut format = galley.job.sections[0].format.clone();
         format.color = super::GOLD;
         job.append(&format!("\n{} / {total}", index + 1), 0., format);
@@ -337,6 +338,9 @@ fn paint(response: &Response, tip: &Description) -> bool {
     let margin = frame.total_margin().sum();
     let mut best = None;
     let mut score = 0.;
+    // Prefer a readable page above or below the cell to a tall strip
+    // that splits even the item name across several lines.
+    let mut intact_title = false;
     for area in areas {
         let available = area.size() - margin;
         if available.x < font.size * 2. || available.y < row {
@@ -345,8 +349,13 @@ fn paint(response: &Response, tip: &Description) -> bool {
         job.wrap.max_width = available.x;
         let galley = painter.layout_job(job.clone());
         let ratio = available.y / galley.size().y;
-        if ratio > score && galley.size().x <= available.x {
+        let intact =
+            galley.rows.len() == 1 || galley.rows.first().is_some_and(|row| row.ends_with_newline);
+        let better =
+            ratio >= 1. || (intact && !intact_title) || (intact == intact_title && ratio > score);
+        if better && galley.size().x <= available.x {
             score = ratio;
+            intact_title = intact;
             best = Some((area, galley));
             if ratio >= 1. {
                 break;
@@ -358,12 +367,7 @@ fn paint(response: &Response, tip: &Description) -> bool {
     };
     if score < 1. {
         let capacity = ((area.height() - margin.y) / row).floor() as usize;
-        galley = painter.layout_job(page(
-            ctx,
-            response.id,
-            &galley,
-            capacity.saturating_sub(1).max(1),
-        ));
+        galley = painter.layout_job(page(ctx, response.id, &galley, capacity));
     }
     let size = galley.size() + margin;
     if size.x > area.width() || size.y > area.height() {

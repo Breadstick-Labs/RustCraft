@@ -169,8 +169,11 @@ impl Desktop {
     }
 
     fn pause_requested(&self, ctx: &egui::Context) -> bool {
+        let interactive = self.smoke.is_none();
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        let interactive = interactive || self.walkthrough.is_some();
         self.explorer.journey.ending != Ending::Reading
-            && self.smoke.is_none()
+            && interactive
             && self.peer_probe.is_none()
             && ctx.input(|i| {
                 // Switching from touch to a mouse may blur and refocus the

@@ -19,7 +19,7 @@ impl Walkthrough {
     pub fn new(prefs: &mut crate::preferences::Preferences) -> Option<Self> {
         match env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() {
             Ok("chat-storybook") => prefs.look = crate::textures::Look::Storybook,
-            Ok("chat") => (),
+            Ok("chat" | "chat-creative" | "chat-hardcore") => (),
             _ => return None,
         }
         Self::start(false)
@@ -203,7 +203,15 @@ impl Walkthrough {
             }
         } else {
             match self.step {
-                0 => self.click(ctx, "New game"),
+                0 => {
+                    use rustcraft_survival::progress::Mode;
+                    app.new_world.mode = match env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() {
+                        Ok("chat-hardcore") => Mode::Hardcore,
+                        Ok("chat-creative") => Mode::Creative,
+                        _ => Mode::Survival,
+                    };
+                    self.click(ctx, "New game");
+                }
                 1 => {
                     app.new_world.seed = "64".into();
                     self.click(ctx, "Generate world");
@@ -262,6 +270,7 @@ impl Walkthrough {
                 }
                 24 => {
                     assert!(!app.chat.open && app.menu == Menu::Play);
+                    assert!(app.chat.received_once("Player · <Owner> New binding"));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;
                 }
