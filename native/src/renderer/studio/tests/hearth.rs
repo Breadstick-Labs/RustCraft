@@ -8,6 +8,45 @@ use rustcraft_survival::{
     life::{Aim, Command, Explorer},
 };
 
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn candle_flames_stay_bright_at_midnight_without_lighting_the_wax() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let mut life = Life::default();
+    life.time = 18000;
+    for y in Y..=Y + 1 {
+        stage.world.set(8, y, 7, Block::WarpedPlanks);
+    }
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for cake in [false, true] {
+            // Face the south side of the two-texel flame. A candle on a
+            // cake sits eight texels higher than one on the ground.
+            let h = if cake { 1. } else { 0.5 };
+            let focus = Vec3::new(8.46875, Y as f32 + h, 8.5);
+            for lit in [false, true] {
+                let block = if cake {
+                    Block::candle_cake(4200, lit)
+                } else {
+                    Block::Candle.with_candles(1, lit, false)
+                }
+                .unwrap();
+                stage.world.set(8, Y, 8, block);
+                mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+                let eye = focus + Vec3::Z * 1.5;
+                let image = elixirs::actors_from(&mut stage, &life, None, focus, eye)?;
+                let [r, g, b, _] = image[(160, 120)].0;
+                let bright = r > 175 && g > 120 && g > b;
+                assert_eq!(bright, lit, "{look:?} {block:?} RGB {r} {g} {b}");
+                // Four texels below the flame is wax in both poses.
+                assert!(image[(160, 179)][0] < 110, "{look:?} {block:?} wax");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn capture(name: &str, image: &RgbaImage) -> Result<()> {
     if let Some(dir) = std::env::var_os("RUSTCRAFT_HEARTH_SCREENSHOTS") {
         image.save(Path::new(&dir).join(format!("{name}.png")))?;

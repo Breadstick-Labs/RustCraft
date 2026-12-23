@@ -1525,9 +1525,10 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }
-    // Keep the live siphon and lichen's pale spore flecks visible at
-    // night. Fog, water tint and the colony's actual light field remain.
-    if indicator(tile) || tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
+    // Only the flame above a wick glows. Wax, cake and neighboring
+    // surfaces still use the cluster's real light level, even at night.
+    // Preserve fog and water tint for the siphon and lichen flecks too.
+    if indicator(tile) || tile == 2271u || tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
         var glowing = s;
         glowing.light = 512u;
         return illuminate(glowing, base, view, dist);
