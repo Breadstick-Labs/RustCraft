@@ -1,7 +1,7 @@
 // Matches CameraUniform in renderer/camera.rs.
 struct View {
     view_proj: mat4x4<f32>,
-    inverse_view_proj: mat4x4<f32>,
+    sky_rays: mat4x4<f32>,
     eye: vec4<f32>,        // position, daylight
     selection: vec4<f32>,  // targeted block, presence
     light: vec4<f32>,      // source center, presence
@@ -1407,8 +1407,7 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
 
 @fragment
 fn sky(s: Sky) -> @location(0) vec4<f32> {
-    let far = camera.inverse_view_proj * vec4(s.coord, 0.8, 1.);
-    let dir = normalize(far.xyz / far.w - camera.eye.xyz);
+    let dir = normalize((camera.sky_rays * vec4(s.coord, 1., 0.)).xyz);
     if camera.range_data.z > 0.5 {
         let surface = smoothstep(0., 0.92, dir.y);
         return vec4(fluid_haze() * (1. + 0.65 * surface), 1.);
