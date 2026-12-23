@@ -50,6 +50,15 @@ Use the same executable with the following arguments. Set `RUSTCRAFT_BENCHMARK_C
 | `--benchmark-flight FILE` | Real Creative flight and simulation. A six-second shuttle crosses chunk boundaries, followed by 16 seconds each way at 10.9 blocks/s. |
 | `--benchmark-crowd FILE` | The flight route with 512 moving pigs, sheep, chickens and cows. The fixture repositions them in front of the camera each tick to maintain density through the turn. They run the regular AI, collision, visibility and instanced rendering paths. |
 
+To compare private gameplay drivers, run `--benchmark-walk` twice with
+the same binary and display settings. Set `RUSTCRAFT_INTEGRATED_SERVER=0`
+for the first run and `RUSTCRAFT_INTEGRATED_SERVER=1` for the second.
+Use separate output files. Check the `integrated_server` flag in each
+report. Both use a temporary save slot. Compare frame percentiles and
+distance over the same stage. Simulation samples are normalized per
+1/60 second of simulation, with three steps per embedded server tick.
+The camera, flight and crowd routes use their own scripted drivers.
+
 Check `travel_blocks` before interpreting frame times. This counts the distance between actual camera positions inside a stage. The scripted camera should travel about 48 blocks on the warm route and 384 on each long leg. Expect about 65 blocks in warm flight and 174 on each long leg. The flight starts at y=120 to clear a ridge at y=118. In a crowd run, check both `min_creature_instances` and `max_creature_instances` for 512 in every stage after cold start. These count instances submitted for drawing, including any clipped or hidden fragments. The fixture stresses a dense group in motion and does not reproduce a naturally spawning herd. Previous flight results predate the moving warm stage and the higher flight path that clears a ridge on this seed.
 
 ### Run a suite on another computer
