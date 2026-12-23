@@ -186,6 +186,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4187..=4199 => crate::textures::meadow::pigment(id),
         4200..=4216 => crate::textures::candles::pigment(id),
         4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),
+        4284..=4287 => crate::textures::sensors::pigment(id),
         4096..=4102 => crate::textures::resources::pigment(id),
         4103..=4110 => crate::textures::ores::pigment(id),
         4111..=4121 => crate::textures::prism::pigment(id),
@@ -680,6 +681,7 @@ const RIGHT_LIGHT: u8 = 146;
 
 fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
+        4284 | 4285 => egui::vec2((x - z) * 0.46, (x + z) * 0.26 - y * 0.62),
         // Separate the rails from the post, and retain the egg's taper.
         85 | 107 => egui::vec2(x * 0.40 - z * 0.72, (x + z) * 0.23 - y * 0.65),
         113 | 150 | 166 | 173 | 177 => {
@@ -2183,5 +2185,50 @@ fn banner_slots_use_the_portrait_and_wardrobes_retain_both_cloth_faces() {
                 assert!(prints.insert(pixels), "{look:?} {block:?} face {face}");
             }
         }
+    }
+}
+
+#[test]
+fn sensor_icons_share_the_projected_world_faces_for_every_pose() {
+    use crate::{
+        terrain,
+        textures::{Look, sensors},
+    };
+    use rustcraft_voxel::Block;
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let sheet = sensors::sheet(&pack);
+        let (pages, visible) = icon_pixels(&pack);
+        let mut poses = 0;
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 4284..=4287))
+        {
+            assert_eq!(material_stack(b), Stack::one(b.launch_id()));
+            assert!(visible[b as usize]);
+            poses += 1;
+            let shape = rustcraft_voxel::shape::item(b);
+            for part in terrain::visual_parts(b, &shape) {
+                for axis in 0..3 {
+                    let face = terrain::part_face(b, part, axis, true);
+                    assert!(face < 3, "{b:?} {axis}");
+                }
+            }
+            for face in 0..3 {
+                let tile = icon_tile(b, face) as u32;
+                let slot = sensors::index(terrain::tile_index(terrain::face_tile(b, face as u32)))
+                    .unwrap();
+                for y in 0..16 {
+                    for x in 0..16 {
+                        assert_eq!(
+                            icon_pixel(&pages, tile, x, y),
+                            sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                            "{b:?} {face}"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(poses, 76);
     }
 }

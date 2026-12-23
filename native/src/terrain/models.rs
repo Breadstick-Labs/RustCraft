@@ -1119,3 +1119,44 @@ fn power_models_match_pick_bounds_light_and_water_on_every_mount() {
     }
     assert_eq!(count, 77);
 }
+
+#[test]
+fn sensor_column_and_miniatures_share_the_same_face_sets_and_heights() {
+    use crate::textures::sensors;
+    use rustcraft_voxel::{Generator, World};
+    use std::collections::BTreeSet;
+    let mut world = World::with_generator(64, Generator::End);
+    let (x, y, z) = (-517, 110, 516);
+    let pos = ChunkPos::at(x, z);
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4284..=4287))
+    {
+        world.set(x, y, z, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let mut top = 0.;
+        let mut placed = BTreeSet::new();
+        for v in mesh {
+            let tile = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
+            if sensors::index(tile).is_none() {
+                continue;
+            }
+            assert!(!v.translucent());
+            placed.insert(tile);
+            top = f32::max(top, v.position()[1] - y as f32);
+        }
+        let expected = match b.launch_id() {
+            4284 => 10.,
+            4285 => 6.,
+            _ => 16.,
+        };
+        assert_eq!(top, expected / 16., "{b:?}");
+        let mut model = Vec::new();
+        crate::avatars::miniature_block(&mut model, [0.; 3], 0.3, b, None);
+        let carried = model
+            .iter()
+            .map(|v| tile_index(v.tile))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(placed, carried, "{b:?}");
+    }
+}

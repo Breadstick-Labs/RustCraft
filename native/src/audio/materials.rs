@@ -223,7 +223,8 @@ impl Surface {
             | 110
             | 115
             | 250
-            | 4187..=4199 => Self::Grass,
+            | 4187..=4199
+            | 4287 => Self::Grass,
             3 | 60 | 82 | 88 => Self::Dirt,
             5
             | 25
@@ -255,7 +256,7 @@ impl Surface {
             | 247 => Self::Wood,
             214 => Self::Chain,
             4174 | 4175 | 4179..=4186 => Self::Lantern,
-            4176 | 4177 | 4246 | 4247 | 4250 | 4254 | 4256 | 4273 | 4274 => Self::Wood,
+            4176 | 4177 | 4246 | 4247 | 4250 | 4254 | 4256 | 4273 | 4274 | 4285 => Self::Wood,
             4200..=4216 => Self::Wax,
             8..=11 | 4229 => Self::Water,
             4231 => Self::Dirt,
@@ -404,7 +405,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
             (Surface::Calcite, Impact::Break) => 0.9,
             _ => 1.,
         };
-    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4283)
+    let standard_pitch = matches!(block.launch_id(), 248..=250 | 4187..=4239 | 4246..=4256 | 4273 | 4274 | 4278..=4287)
         || ResourceSound::of(block).is_some();
     let pitch = pitch
         * match (surface, hit) {
@@ -1021,6 +1022,9 @@ mod tests {
                 4253 => Surface::Bramble,
                 4254 | 4256 | 4273 | 4274 => Surface::Wood,
                 4255 => Surface::Crop,
+                4284 | 4286 => Surface::Stone,
+                4285 => Surface::Wood,
+                4287 => Surface::Grass,
                 _ => continue,
             };
             assert!(Surface::of(b) == expected, "{b:?}");

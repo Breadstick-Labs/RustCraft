@@ -285,6 +285,16 @@ impl Hand {
             pose.wrist.y += 4.5 * pose.size;
             pose.rotation *= Quat::from_rotation_y(0.27);
         }
+        // Keep the short adjustment lamp, full cell grid and observer
+        // eyes above the lower edge while leaving the base in the grip.
+        if let Some(stack) = self.stack {
+            pose.wrist.y += pose.size
+                * match stack.id {
+                    4284 | 4286 => 4.5,
+                    4285 => 2.,
+                    _ => 0.,
+                };
+        }
         if self.stack.is_some_and(|s| s.id == 149) {
             // Keep the wood frame and the moving teeth visible together.
             pose.wrist.y += 4.5 * pose.size;
@@ -337,7 +347,7 @@ impl Hand {
         let fixture = self.stack.is_some_and(|s| {
             matches!(
                 s.id,
-                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275
+                50 | 72 | 75 | 76 | 96 | 111 | 178 | 179 | 206..=208 | 221 | 223 | 229 | 4174..=4177 | 4179..=4186 | 4275 | 4284 | 4285
             ) || rustcraft_voxel::Block::from_item(s.id, s.meta)
                 .is_some_and(crate::machine_art::special)
         });
@@ -952,7 +962,7 @@ mod tests {
         for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
             for id in [
                 27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111, 178, 179, 206,
-                207, 208, 221, 223, 4275,
+                207, 208, 221, 223, 4275, 4284, 4285, 4286, 4287,
             ] {
                 let vertices = model(Some(Stack::one(id)), 0., aspect);
                 let (lo, hi) = projected_extents(&vertices, aspect);

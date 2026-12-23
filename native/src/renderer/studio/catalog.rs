@@ -111,7 +111,7 @@ impl Tiles {
                         || b.brewing_wells().is_some_and(|wells| wells != 0)
                         || b.is_campfire()
                         || b.is_quarry()
-                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76)
+                        || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4287)
                         || crate::textures::earth::selector(b).is_some()
                         || b.is_aquatic_plant()
                         || b.coral().is_some()
@@ -131,6 +131,7 @@ impl Tiles {
                     b if b.is_campfire() => "textures::hearth",
                     b if matches!(b.launch_id(), 4253..=4256 | 4273 | 4274) => "textures::orchard",
                     b if b.is_aquatic_plant() => "textures::ocean",
+                    b if matches!(b.launch_id(), 4284..=4287) => "textures::sensors",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -185,6 +186,10 @@ impl Tiles {
                 117 => Some(["Side", "Arms", "Stone"]),
                 210 => Some(["Band", "Rim", "Outlet"]),
                 236 | 237 => Some(["Entrance", "Lid", "Side"]),
+                4284 => Some(["Mode", "Deck", "Signal"]),
+                4285 => Some(["Frame", "Cells", "Base"]),
+                4286 => Some(["Eyes", "Arrow", "Case"]),
+                4287 => Some(["Side", "Ends", "Ends"]),
                 149 => Some(["Blade", "Deck", "Wood"]),
                 249 => Some(["Clay", "Rim", "Foot"]),
                 4097 | 4099 | 4149 => Some(["Side", "End", "Turned"]),
@@ -353,7 +358,7 @@ impl State {
             || self.block.is_campfire()
             || self.block.copper_bulb().is_some()
             || self.block.lantern_hanging().is_some()
-            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277)
+            || matches!(self.block.launch_id(), 75 | 76 | 4176 | 4177 | 4275..=4277 | 4284..=4287)
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
@@ -397,6 +402,43 @@ const COMPASS: [&str; 16] = [
     "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N", "NNE", "NE", "ENE", "E", "ESE", "SE",
     "SSE",
 ];
+fn sensor_caption(block: Block, caption: &mut String, search: &mut String) {
+    let power = block.sensor_power();
+    if let Some(face) = block
+        .observer_face()
+        .or_else(|| block.comparator_output_face())
+    {
+        let label = match face {
+            [0, 1, 0] => "Up",
+            [0, -1, 0] => "Down",
+            [1, 0, 0] => "East",
+            [-1, 0, 0] => "West",
+            [0, 0, -1] => "North",
+            _ => "South",
+        };
+        let mode = if block.launch_id() == 4286 {
+            "Watch"
+        } else if block.comparator_subtracts() {
+            "Subtract"
+        } else {
+            "Compare"
+        };
+        let signal = if power > 0 { "On" } else { "Off" };
+        caption.push_str(&format!(" {mode} {} {signal}", &label[..1]));
+        search.push_str(&format!(" {mode} {label} {signal}").to_lowercase());
+        search.push_str(if power > 0 { " powered" } else { " idle" });
+    } else {
+        let mode = if block.launch_id() == 4287 {
+            "Target"
+        } else if block.daylight_inverted() {
+            "Inverted"
+        } else {
+            "Daylight"
+        };
+        caption.push_str(&format!(" {mode} {power}/15"));
+        search.push_str(&format!(" {mode} power {power}").to_lowercase());
+    }
+}
 
 pub(super) fn states(items: &[Entry]) -> Vec<State> {
     Block::ALL
@@ -473,6 +515,8 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     if !block.is_waterlogged() && block.lichen_faces().is_some() {
                         search.push_str(" dry");
                     }
+                } else if matches!(block.launch_id(), 4284..=4287) {
+                    sensor_caption(block,&mut caption,&mut search);
                 } else if let Some(level) = block.powder_level() {
                     caption.push_str(&format!("  Snow {level}/3"));
                     search.push_str(&format!(" powder snow cauldron {level}/3"));
@@ -1058,12 +1102,13 @@ mod tests {
                 16 * 8
             );
         }
-        // Full wool, carpet, paired beds, slabs, stairs and banners share the fleece.
+        // Full wool, carpet, paired beds, slabs, stairs, banners and targets share the fleece.
         let fiber = find("terrain:105");
-        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16 + 20) + 4);
+        assert_eq!(fiber.len(), 16 * (1 + 1 + 8 + 5 + 16 + 20 + 1) + 4);
         assert_eq!(find("banner wall").len(), 16 * 4);
         assert_eq!(find("banner standing").len(), 16 * 16);
         assert_eq!(find("black banner wall west"), [Block::BlackWallBannerW]);
+        assert_eq!(fiber.iter().filter(|b| b.launch_id() == 4287).count(), 16);
         assert_eq!(fiber.iter().filter(|b| b.launch_id() == 248).count(), 4);
     }
 
@@ -1095,10 +1140,11 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 * 7 + 1);
+        assert_eq!(find("terrain:105").len(), 16 * 7 + 2);
         for id in 4257..=4272 {
             assert!(find("terrain:105").contains(&format!("{id}:0").as_str()));
         }
+        assert!(find("terrain:105").contains(&"4287:0"));
         assert!(find("terrain:105").contains(&"287:0"));
         for meta in 0..16 {
             for id in [35, 147, 148, 171] {
@@ -1420,6 +1466,10 @@ mod tests {
         {
             let b = s.block;
             let stack = entries[s.item.unwrap()].stack;
+            if matches!(b.launch_id(), 75 | 76) && b.support().is_some() {
+                // One portable wall torch has both lit and extinguished poses.
+                assert_eq!(s.list_name(&entries), "Redstone Torch");
+            }
             if b == Block::UnlitRedstoneTorch {
                 // Keep the old standing preview under its historical key.
                 assert_eq!(stack, Stack::one(75));
@@ -1652,6 +1702,11 @@ mod tests {
                 };
                 assert_eq!(tiles.terrain, Some(expected), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::power"));
+            } else if matches!(block.launch_id(), 4284..=4287) {
+                let parent = [93, 5, 23, 35][usize::from(block.launch_id() - 4284)];
+                let faces = if parent == 35 { [0, 1, 1] } else { [0, 1, 2] };
+                assert_eq!(tiles.terrain, Some(faces.map(|face| 3 * parent + face)));
+                assert_eq!(tiles.procedural, Some("textures::sensors"));
             } else if block.is_meadow() {
                 let parent = crate::textures::meadow::source(block.launch_id());
                 assert_eq!(tiles.terrain, Some([parent; 3]));
@@ -1882,6 +1937,37 @@ mod tests {
             let entry = entries.iter().find(|e| e.stack.id == id).unwrap();
             assert_eq!(entry.tiles.sprite, Some(784 + u32::from(id - 603)));
         }
+    }
+
+    #[test]
+    fn sensor_state_rows_show_direction_mode_and_power() {
+        let items = items();
+        let rows = states(&items);
+        let mut poses = std::collections::HashSet::new();
+        for row in rows
+            .iter()
+            .filter(|r| matches!(r.block.launch_id(), 4284..=4287))
+        {
+            let id = row.block.launch_id();
+            let entry = &items[row.item.unwrap()];
+            assert_eq!(entry.stack, Stack::one(id));
+            assert_eq!(row.list_name(&items), &entry.name);
+            let (_, pose) = row.caption.split_once(' ').unwrap();
+            assert!(poses.insert((id, pose)));
+            if matches!(id, 4285 | 4287) {
+                assert!(pose.ends_with(&format!(" {}/15", row.block.sensor_power())));
+            } else {
+                assert!(row.matches(
+                    if row.block.sensor_power() > 0 {
+                        "powered"
+                    } else {
+                        "idle"
+                    },
+                    &items
+                ));
+            }
+        }
+        assert_eq!(poses.len(), 76);
     }
 
     #[test]

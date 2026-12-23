@@ -180,6 +180,17 @@ fn dust_never_branches_toward_unconnected_hardware() {
         (Piston, false),
         (Repeater, false),
         (PoweredRepeater, false),
+        (Comparator, false),
+        (PoweredComparatorEast, true),
+        (SubtractComparatorWest, true),
+        (DaylightDetector, true),
+        (InvertedDaylightDetector15, true),
+        (ObserverWest, false),
+        (ObserverUp, false),
+        (ObserverEast, true),
+        (PoweredObserverEast, true),
+        (Target, true),
+        (Target15, true),
     ]
     .into_iter()
     .chain(

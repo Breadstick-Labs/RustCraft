@@ -108,7 +108,7 @@ slot,id,meta,key,variant_name
 106,69,0,lever,
 107,70,0,stone_pressure_plate,
 108,72,0,wooden_pressure_plate,Oak Pressure Plate
-109,76,0,redstone_torch_on,
+109,76,0,redstone_torch_on,Redstone Torch
 110,77,0,stone_button,
 111,96,0,oak_trapdoor,Oak Trapdoor
 112,116,0,enchantment_table,

@@ -1063,6 +1063,10 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             focus = chest::center([8, controls.stage_y(), 8], b) + Vec3::Y * 0.32;
             distance = if b.chest_side() == 0 { 3.25 } else { 4.25 };
         }
+        if matches!(b.launch_id(), 4284 | 4285) {
+            focus.y -= 0.27;
+            pitch = 0.76;
+        }
         if let Some(banner) = b.banner() {
             focus.y += 0.53;
             distance = 3.85;

@@ -2,7 +2,7 @@
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
     RgbaImage, amber, bulb, candles, currents, fixtures, frost, geodes, hearth, meadow, ocean,
-    orchard, pennants, powder, power, prism, purpur, staves, straw, sulfur, volcanic,
+    orchard, pennants, powder, power, prism, purpur, sensors, staves, straw, sulfur, volcanic,
 };
 
 const _: () = {
@@ -39,15 +39,17 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(sensors::TOP == ocean::TOP + ocean::HEIGHT);
+    assert!(sensors::FIRST == ocean::FIRST + ocean::HEIGHT);
     assert!(ocean::TOP == power::TOP + power::HEIGHT);
     assert!(ocean::FIRST == power::FIRST + power::HEIGHT);
     assert!(power::TOP == pennants::TOP + pennants::HEIGHT);
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = ocean::TOP + ocean::HEIGHT;
+pub(crate) const END: u32 = sensors::TOP + sensors::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 19] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 20] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -68,6 +70,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 19] {
         (pennants::TOP, pennants::sheet(pack)),
         (power::TOP, power::sheet(pack)),
         (ocean::TOP, ocean::sheet(pack)),
+        (sensors::TOP, sensors::sheet(pack)),
     ]
 }
 
@@ -92,6 +95,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| pennants::index(tile).map(|slot| (16, slot)))
         .or_else(|| power::index(tile).map(|slot| (17, slot)))
         .or_else(|| ocean::index(tile).map(|slot| (18, slot)))
+        .or_else(|| sensors::index(tile).map(|slot| (19, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

@@ -149,6 +149,15 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
             2
         };
     }
+    if let Some(watch) = block.observer_face() {
+        // Only positive faces are visible in the three-tile icon.
+        // The far end (eyes or power port) takes the fourth selector.
+        let arrow_axis = if watch[1] == 0 { 1 } else { 2 };
+        if watch[axis] != 0 {
+            return if positive { 0 } else { 3 };
+        }
+        return if axis == arrow_axis { 1 } else { 2 };
+    }
     if block.is_straw_bed() {
         // The three inventory faces show the side, top and cut end.
         // Reserve the fourth selector for the underside in the world.
@@ -260,6 +269,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 }
 
 fn select_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4284..=4287) {
+        return pack_tile(crate::textures::sensors::selector(block, face));
+    }
     if block.is_aquatic_plant() {
         return pack_tile(crate::textures::ocean::selector(block, face));
     }
@@ -408,6 +420,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if matches!(block.launch_id(), 4284..=4287) {
+        return crate::textures::sensors::source(block.launch_id(), face);
+    }
     if block.is_aquatic_plant() {
         return crate::textures::ocean::source(block.launch_id());
     }
@@ -661,6 +676,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
         b if matches!(b.launch_id(), 75 | 76 | 4275..=4277) => {
             crate::textures::power::pigment(b).map(|x| f32::from(x) / 255.)
+        }
+        b if matches!(b.launch_id(), 4284..=4287) => {
+            crate::textures::sensors::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
         }
         b if b.is_meadow() => {
             crate::textures::meadow::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
@@ -1028,7 +1046,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 34
+            26 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 34
                 | 50
                 | 52
                 | 54 | 239..=241

@@ -16,6 +16,20 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         },
         92 if block.cake_candle().is_some() => super::candles::parts(block),
         4200..=4216 => super::candles::parts(block),
+        4284 => {
+            const BOARDS: [[Bounds; 7]; 8] = [
+                comparator(0, false),
+                comparator(1, false),
+                comparator(2, false),
+                comparator(3, false),
+                comparator(0, true),
+                comparator(1, true),
+                comparator(2, true),
+                comparator(3, true),
+            ];
+            let turn = crate::textures::sensors::turn(block.comparator_output_face().unwrap());
+            &BOARDS[turn as usize + 4 * usize::from(block.comparator_subtracts())]
+        }
         117 => super::brewing::parts(block),
         4246 | 4247 => super::hearth::parts(block),
         214 | 254 => &CHAINS[block.chain_axis().unwrap()],
@@ -64,6 +78,26 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
 
 const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
+}
+
+// Only the plate is pickable. Keep the adjustable lamp last, so that
+// the two fixed lamps are behind it in the portable isometric view.
+const fn comparator(turn: u32, subtract: bool) -> [Bounds; 7] {
+    let mut parts = [piece([0; 3], [16, 2, 16]); 7];
+    let mut i = 0;
+    while i < 3 {
+        let (mut x, mut z) = [(4, 4), (12, 4), (8, 12)][i];
+        let mut n = 0;
+        while n < turn {
+            (x, z) = (z, 16 - x);
+            n += 1;
+        }
+        let h = if i == 2 && !subtract { 4 } else { 7 };
+        parts[1 + i * 2] = piece([x - 1, 2, z - 1], [x + 1, h, z + 1]);
+        parts[2 + i * 2] = piece([x - 2, h, z - 2], [x + 2, h + 3, z + 2]);
+        i += 1;
+    }
+    parts
 }
 
 // The shoulder and glass follow the picking boxes exactly. A freely
@@ -247,6 +281,19 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
     };
     match block.launch_id() {
         4254 if part.min[1] >= 12 => 3,
+        4284 => {
+            // The top sheet carries the board traces and all three caps.
+            if axis == 1 {
+                if part.min[1] == 0 && !positive { 3 } else { 1 }
+            } else if part.min[1] == 0
+                || part.min[0] + part.max[0] == 16
+                || part.min[2] + part.max[2] == 16
+            {
+                0
+            } else {
+                2
+            }
+        }
         // Copper links have distinct projected planes along all three axes.
         254 => axis as u32,
         4246 | 4247 => super::hearth::face(part, axis, positive),
