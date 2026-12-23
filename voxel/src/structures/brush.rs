@@ -97,8 +97,7 @@ impl Brush<'_> {
             return;
         }
         let overgrowth = name == "pillager_outpost/watchtower_overgrown";
-        let brushable = (self.site.generator == crate::Generator::Trials
-            && self.site.kind == Kind::WarmOceanRuins)
+        let brushable = (self.trials() && self.site.kind == Kind::WarmOceanRuins)
             .then(|| ruin_sand(piece, self.variant()));
         let materials = if self.site.generator.has_furnished_landmarks() {
             crate::templates::Materials::Extended

@@ -365,7 +365,8 @@ pub(super) fn example(k: Kind) -> Site {
     let [x, z] = match k {
         Stronghold => [0, 877],
         AncientCity => [568, -136],
-        TrialChambers => [104, 200],
+        // Chamber 4 shows both kinds of reward pedestal in a single visit.
+        TrialChambers => [792, -1368],
         MonsterRoom => [0, 95],
         Mineshaft => [-182, -24],
         WoodlandMansion => [12232, -11016],
