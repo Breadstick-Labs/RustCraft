@@ -6,6 +6,25 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, World};
 
+#[test]
+fn an_empty_stack_cannot_give_or_take_an_item() {
+    let empty = Some(Stack {
+        count: 0,
+        ..Stack::one(4)
+    });
+    for secondary in [false, true] {
+        for (hand, slot) in [(empty, None), (None, empty), (Some(Stack::one(4)), empty)] {
+            let (mut cursor, mut target) = (hand, slot);
+            assert!(!rustcraft_survival::Pack::transfer(
+                &mut cursor,
+                &mut target,
+                secondary
+            ));
+            assert_eq!((cursor, target), (hand, slot));
+        }
+    }
+}
+
 struct Session {
     world: World,
     life: Life,

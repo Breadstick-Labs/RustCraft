@@ -32,13 +32,6 @@ impl Pack {
         journal: &mut crate::progress::Progress,
     ) {
         if matches!(slot, Slot::CraftResult) {
-            if self
-                .grid
-                .result(table)
-                .is_some_and(|s| !s.valid_for_transfer())
-            {
-                return;
-            }
             if let Some(output) = self.grid.collect(table, &mut self.items) {
                 journal.crafted(output.id, output.count);
             }
@@ -83,7 +76,7 @@ impl Pack {
         if cursor
             .iter()
             .chain(dest.iter())
-            .any(|&s| !s.valid_for_transfer())
+            .any(|&s| s.count == 0 || !s.valid_for_transfer())
         {
             return false;
         }

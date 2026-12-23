@@ -18,8 +18,6 @@ mod herd;
 pub mod horses;
 mod hostile;
 mod losses;
-mod memory;
-pub(super) use memory::Brains;
 mod navigation;
 mod nearby;
 mod projectiles;
@@ -594,7 +592,7 @@ impl Life {
             // An incomplete checkpoint can omit the entire flight map.
             // Drop orphan shots here even when the guidance pass was idle.
             if matches!(e.body, Body::ShulkerBullet { .. }) {
-                return e.health > 0 && self.brains.sentries.tracks(e.id);
+                return e.health > 0 && self.sentries.tracks(e.id);
             }
             if e.health == 0 && e.bee() {
                 self.apiary.flight.remove(&e.id);

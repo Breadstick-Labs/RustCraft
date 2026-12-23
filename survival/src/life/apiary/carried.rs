@@ -220,7 +220,22 @@ impl Life {
 
     /// Check all dimensions together at the save boundary. Looking only
     /// at one would mistake an offline traveller's home for an orphan.
-    pub fn valid_apiaries<'a>(
+    pub fn check_custody<'a>(
+        layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
+        players: impl Iterator<Item = &'a Explorer> + Clone,
+    ) -> std::io::Result<()> {
+        if !Self::valid_books(layers.clone(), players.clone()) {
+            return Err(std::io::Error::other("Invalid book custody"));
+        }
+        if !Self::valid_apiaries(layers, players) {
+            return Err(std::io::Error::other(
+                "Invalid bee home custody or shulker box inventory",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn valid_apiaries<'a>(
         layers: impl IntoIterator<Item = (Dimension, &'a Self)>,
         players: impl IntoIterator<Item = &'a Explorer>,
     ) -> bool {

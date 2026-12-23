@@ -41,7 +41,7 @@ pub struct Info {
     pub player: Player,
 }
 impl Info {
-    fn check_apiaries(&self) -> io::Result<()> {
+    fn check_custody(&self) -> io::Result<()> {
         let players = std::iter::once(&self.explorer);
         #[cfg(not(target_arch = "wasm32"))]
         let players = players.chain(
@@ -49,18 +49,15 @@ impl Info {
                 .iter()
                 .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
         );
-        if !rustcraft_survival::life::Life::valid_apiaries(
+        rustcraft_survival::life::Life::check_custody(
             std::iter::once((self.explorer.journey.dimension, &self.life))
                 .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
             players,
-        ) {
-            return Err(io::Error::other("Invalid bee home custody"));
-        }
-        Ok(())
+        )
     }
 
     fn check_animals(&self) -> io::Result<()> {
-        self.check_apiaries()?;
+        self.check_custody()?;
         if std::iter::once(&self.life)
             .chain(self.other_life.values())
             .all(|life| life.valid_horses() && life.valid_fish())
@@ -566,6 +563,52 @@ mod modes {
     }
 
     #[test]
+    fn a_duplicate_manuscript_cannot_replace_the_last_good_slot() -> io::Result<()> {
+        use rustcraft_survival::{
+            Stack,
+            life::{Aim, Command},
+        };
+        let root = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(root.path(), "Books".into(), 29)?;
+        let path = slot.path.clone();
+        let info = &mut slot.info;
+        info.explorer.pack.items.belt[0] = Some(Stack::one(386));
+        let aim = Aim {
+            feet: info.player.feet,
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        let mut text = ['\0'; 32];
+        text[0] = 'A';
+        info.life.act(
+            &mut world,
+            &mut info.explorer,
+            aim,
+            false,
+            Some(Command::WriteBook {
+                slot: 0,
+                expected: 0,
+                revision: 0,
+                page: 0,
+                text,
+            }),
+        );
+        let book = info.explorer.pack.items.belt[0].unwrap();
+        assert_ne!(book.meta, 0);
+        slot.save(&world)?;
+        slot.info.explorer.pack.items.belt[1] = Some(book);
+        let err = slot.save(&world).unwrap_err();
+        assert_eq!(err.to_string(), "Invalid book custody");
+        drop(slot);
+        let (reopened, _) = Slot::open(path)?;
+        assert_eq!(reopened.info.explorer.pack.items.belt[0], Some(book));
+        assert_ne!(reopened.info.explorer.pack.items.belt[1], Some(book));
+        Ok(())
+    }
+
+    #[test]
     fn guarded_material_cursor_is_returned_after_reopening() -> io::Result<()> {
         use rustcraft_survival::{Stack, life::Station};
         let root = tempfile::tempdir()?;
@@ -755,7 +798,7 @@ impl Save {
     #[cfg(not(target_arch = "wasm32"))]
     fn commit_with(&mut self, mut before_write: impl FnMut() -> io::Result<()>) -> io::Result<()> {
         self.check_dimensions()?;
-        self.info.check_apiaries()?;
+        self.info.check_custody()?;
         let index = self.path.join("player.json");
         let old = match fs::read(&index) {
             Ok(bytes) => shared::previous(&bytes)?,

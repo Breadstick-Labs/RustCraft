@@ -5,7 +5,7 @@ use super::{Desktop, Menu, input};
 use crate::connection::Update;
 use eframe::egui;
 use glam::Vec3;
-use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
+use rustcraft_net::{Arrival, Edit, Frame, Input, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
     life::{Explorer, FieldAction, Life},
@@ -140,34 +140,6 @@ fn observed_swings(
         }
     }
     hits
-}
-
-fn valid_peer(peer: &Peer) -> bool {
-    !peer.name.is_empty()
-        && peer.swing <= 6
-        && peer.gesture.bed.is_none_or(|(head, foot)| {
-            head[1] == foot[1]
-                && head[0]
-                    .abs_diff(foot[0])
-                    .saturating_add(head[2].abs_diff(foot[2]))
-                    <= 1
-                && head
-                    .into_iter()
-                    .zip(peer.feet)
-                    .all(|(cell, feet)| (cell as f32 - feet).abs() < 9.)
-        })
-        && peer
-            .gesture
-            .meal_tick
-            .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
-        && peer.weapon_pose.is_none_or(|pose| pose <= 21)
-        && peer.pitch.is_finite()
-        && peer.yaw.is_finite()
-        && peer.feet.iter().all(|n| n.is_finite())
-        && peer
-            .skin
-            .as_ref()
-            .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
 }
 
 fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
@@ -323,15 +295,6 @@ impl Desktop {
                         self.reset_scene();
                     }
                     self.chat.receive(&frame.chat);
-                    if !frame.player.valid()
-                        || frame.peers.len() > MAX_PEERS
-                        || !frame.peers.iter().all(valid_peer)
-                    {
-                        self.leave_network(ctx);
-                        self.menu = Menu::Title;
-                        self.error = "Invalid player update".into();
-                        return;
-                    }
                     self.apply_frame(ctx, *frame, pending, newest == Some(index));
                 }
             }
@@ -637,16 +600,16 @@ fn batched_frames_preserve_one_time_skin_uploads() {
 #[test]
 fn peer_render_data_allows_default_cached_and_full_skins() {
     let mut peer = guest();
-    assert!(valid_peer(&peer));
+    assert!(peer.valid());
     peer.skin = Some(Vec::new());
-    assert!(valid_peer(&peer));
+    assert!(peer.valid());
     peer.skin = Some(vec![0; SKIN_BYTES]);
-    assert!(valid_peer(&peer));
+    assert!(peer.valid());
     peer.skin = Some(vec![0; SKIN_BYTES - 1]);
-    assert!(!valid_peer(&peer));
+    assert!(!peer.valid());
     peer.skin = None;
     peer.feet[2] = f32::NAN;
-    assert!(!valid_peer(&peer));
+    assert!(!peer.valid());
 }
 
 #[test]

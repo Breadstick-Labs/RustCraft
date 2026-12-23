@@ -172,21 +172,17 @@ impl Connection {
                 self.send(&bytes)?;
                 return Ok(None);
             }
-            Phase::Welcome => match packet::<Welcome>(&data)? {
-                Welcome::Rejected(reason) => bail!("{reason}"),
-                Welcome::Agent => bail!("Expected a graphical game session"),
-                Welcome::Ready(arrival) => {
-                    ensure!(arrival.player.valid(), "Invalid spawn");
-                    self.input.push(Input {
-                        yaw: arrival.player.yaw,
-                        pitch: arrival.player.pitch,
-                        slot: arrival.player.slot as u8,
-                        ..Default::default()
-                    });
-                    self.phase = Phase::Play(Pace::new(self.last));
-                    Update::Welcome(arrival)
-                }
-            },
+            Phase::Welcome => {
+                let arrival = packet::<Welcome>(&data)?.into_arrival()?;
+                self.input.push(Input {
+                    yaw: arrival.player.yaw,
+                    pitch: arrival.player.pitch,
+                    slot: arrival.player.slot as u8,
+                    ..Default::default()
+                });
+                self.phase = Phase::Play(Pace::new(self.last));
+                Update::Welcome(arrival)
+            }
             Phase::Play(pace) => {
                 let frame = Frame::from_scene(packet(&data)?).context("Invalid world view")?;
                 Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)

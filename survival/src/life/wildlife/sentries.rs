@@ -174,14 +174,14 @@ impl Life {
                     continue;
                 }
                 for p in site.sentries() {
-                    if self.brains.sentries.occupied.contains(&p) || !active(base(p), players) {
+                    if self.sentries.occupied.contains(&p) || !active(base(p), players) {
                         continue;
                     }
                     // Never replace a player's edit or populate a blocked cell.
                     let Some(face) = self.attachment(w, p, players, None) else {
                         continue;
                     };
-                    self.brains.sentries.occupied.insert(p);
+                    self.sentries.occupied.insert(p);
                     self.spawn_creature(base(p), Creature::Shulker);
                     self.entities.last_mut().unwrap().fleece = face;
                 }
@@ -190,7 +190,7 @@ impl Life {
     }
 
     pub(super) fn shulker_bullets(&mut self, w: &mut World, players: &[Observer]) {
-        if self.brains.sentries.targets.is_empty() && self.brains.sentries.falling.is_empty() {
+        if self.sentries.targets.is_empty() && self.sentries.falling.is_empty() {
             return;
         }
         let mut live = BTreeMap::new();
@@ -199,8 +199,8 @@ impl Life {
             let Body::ShulkerBullet { .. } = e.body else {
                 continue;
             };
-            let owner = self.brains.sentries.targets.get(&e.id);
-            if owner.is_none() && !self.brains.sentries.falling.contains(&e.id) {
+            let owner = self.sentries.targets.get(&e.id);
+            if owner.is_none() && !self.sentries.falling.contains(&e.id) {
                 e.health = 0;
                 continue;
             }
@@ -236,17 +236,14 @@ impl Life {
                 falling.insert(e.id);
             }
         }
-        self.brains.sentries.targets = live;
-        self.brains.sentries.falling = falling;
+        self.sentries.targets = live;
+        self.sentries.falling = falling;
     }
 
     pub(super) fn launch_bullet(&mut self, start: Point, target: Observer) {
         let velocity = guide(start, above(target.feet, 0.9));
         self.entity(start, Body::ShulkerBullet { velocity }, 1);
-        self.brains
-            .sentries
-            .targets
-            .insert(self.next_id, target.owner);
+        self.sentries.targets.insert(self.next_id, target.owner);
     }
 }
 

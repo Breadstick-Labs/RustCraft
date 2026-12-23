@@ -4,6 +4,27 @@ use rustcraft_survival::Stack;
 use rustcraft_voxel::Block;
 
 #[test]
+fn invalid_spawns_and_peer_updates_stop_before_entering_the_game() -> Result<()> {
+    use crate::wire::Welcome;
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    let owner = [40; 32];
+    let (mut arrival, _) = realm.join(owner, "Owner".into(), 2)?;
+    arrival.player.slot = 9;
+    assert!(Welcome::Ready(arrival).into_arrival().is_err());
+    realm.join([41; 32], "Guest".into(), 2)?;
+    let frame = realm.frame(&owner, &mut Baseline::default())?;
+    assert!(Frame::from_scene(frame.decode_scene()?).is_some());
+    let mut bad = frame.decode_scene()?;
+    bad.frame.player.slot = 9;
+    assert!(Frame::from_scene(bad).is_none());
+    let mut bad = frame.decode_scene()?;
+    bad.frame.peers[0].yaw = f32::NAN;
+    assert!(Frame::from_scene(bad).is_none());
+    Ok(())
+}
+
+#[test]
 fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let owner = [41; 32];

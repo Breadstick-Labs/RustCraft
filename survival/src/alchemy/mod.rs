@@ -194,8 +194,7 @@ pub fn throwable(s: Stack) -> bool {
     splash_meta(s).is_some() || s.id == LINGERING && flask(s)
 }
 
-/// The body remains understandable to earlier peers. Only a valid
-/// one-item payload can extend its appearance and behavior.
+/// Pick the base projectile for a single valid payload.
 pub fn projectile_body(s: Stack) -> Option<u16> {
     if s.count != 1 || !s.valid() {
         return None;

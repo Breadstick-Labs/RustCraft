@@ -542,7 +542,7 @@ impl Life {
 impl Life {
     /// A nonzero manuscript ID must occur once, in the same dimension
     /// as its pages. Include loose items and offline travelers at load.
-    pub fn valid_books<'a>(
+    pub(crate) fn valid_books<'a>(
         layers: impl IntoIterator<Item = (crate::travel::Dimension, &'a Self)>,
         players: impl IntoIterator<Item = &'a Explorer>,
     ) -> bool {

@@ -215,11 +215,7 @@ impl Client {
             wire::COMPACT_PROTOCOL,
         )
         .await?;
-        match welcome {
-            Welcome::Ready(snapshot) => Ok((client, snapshot)),
-            Welcome::Rejected(reason) => bail!("{reason}"),
-            Welcome::Agent => bail!("Expected graphical player session"),
-        }
+        Ok((client, welcome.into_arrival()?))
     }
 
     async fn open(

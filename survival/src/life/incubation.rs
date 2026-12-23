@@ -188,16 +188,6 @@ impl Clock {
     }
 }
 
-impl Creature {
-    /// Older palettes cannot represent these animals, even as adults.
-    pub fn incubated(self) -> bool {
-        matches!(
-            self,
-            Self::HappyGhast | Self::Frog | Self::Sniffer | Self::Turtle
-        )
-    }
-}
-
 impl Life {
     pub(super) fn advance_incubation(&mut self, w: &mut World) {
         if self.growth_players.is_empty() || self.environment.incubation.is_empty() {

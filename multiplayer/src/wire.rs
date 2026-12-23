@@ -207,6 +207,20 @@ pub enum Welcome {
     Agent,
 }
 
+impl Welcome {
+    /// Desktop and browser clients check the spawn before entering the world.
+    pub fn into_arrival(self) -> anyhow::Result<Arrival> {
+        match self {
+            Self::Ready(arrival) => {
+                anyhow::ensure!(arrival.player.valid(), "Invalid spawn");
+                Ok(arrival)
+            }
+            Self::Rejected(reason) => anyhow::bail!("{reason}"),
+            Self::Agent => anyhow::bail!("Expected a graphical game session"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
     pub gesture: rustcraft_survival::life::Gesture,
@@ -223,6 +237,36 @@ pub struct Peer {
     pub feet: [f32; 3],
     pub yaw: f32,
 }
+impl Peer {
+    pub fn valid(&self) -> bool {
+        !self.name.is_empty()
+            && self.swing <= 6
+            && self.gesture.bed.is_none_or(|(head, foot)| {
+                head[1] == foot[1]
+                    && head[0]
+                        .abs_diff(foot[0])
+                        .saturating_add(head[2].abs_diff(foot[2]))
+                        <= 1
+                    && head
+                        .into_iter()
+                        .zip(self.feet)
+                        .all(|(cell, feet)| (cell as f32 - feet).abs() < 9.)
+            })
+            && self
+                .gesture
+                .meal_tick
+                .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
+            && self.weapon_pose.is_none_or(|pose| pose <= 21)
+            && self.pitch.is_finite()
+            && self.yaw.is_finite()
+            && self.feet.iter().all(|n| n.is_finite())
+            && self
+                .skin
+                .as_ref()
+                .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Patch {
     pub x: i32,
@@ -312,7 +356,10 @@ impl Frame {
         frame.collections.truncate(Collection::LIMIT);
         frame.leads.truncate(Life::VIEW_LIMIT);
         frame.explorer.journey.home_emeralds = scene.home_emeralds;
-        if frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
+        if !frame.player.valid()
+            || frame.peers.len() > MAX_PEERS
+            || !frame.peers.iter().all(Peer::valid)
+            || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !frame.village.valid()
             || !frame
                 .village
