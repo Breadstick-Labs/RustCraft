@@ -1,6 +1,7 @@
 use crate::{Block, ChunkPos, Column, WIDTH, climate, generation, launch_column};
 
 mod aquatic;
+mod dripstone;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[repr(u16)]
@@ -432,6 +433,7 @@ impl Generator {
                 }
                 if self == Self::Trials && !reserved {
                     aquatic::place(seed, pos, &mut col);
+                    dripstone::place(seed, pos, &mut col);
                     crate::launch_terrain::spring::place(seed, pos, &mut col);
                 }
                 col
