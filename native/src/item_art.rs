@@ -386,7 +386,8 @@ fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
     }
     if block.launch_id() == 4328 && !block.pot_cracked() {
         // The eight intact turns/water poses share their three faces.
-        // Keep the five extra sherd cutouts on that same page too.
+        // Twelve tiles take four triplets. If the page ends inside the
+        // group, skip three triplets to avoid splitting the cutouts.
         let base = rustcraft_voxel::Block::DecoratedPot as usize;
         let first = (FIRST_SIGN + SIGN_GROUPS + panel_slot(base) - AFTER_SIGNS) * 3 + 16;
         let last = first + 2 + earthen::SHERDS.len();
@@ -560,7 +561,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
         };
         for face in 0..count {
             let packed = if block == Block::DecoratedPot && face >= 3 {
-                crate::terrain::pack_tile(earthen::MARK + face - 3)
+                crate::terrain::pack_tile(earthen::mark_tile(face - 3))
             } else {
                 crate::terrain::face_tile(block, face)
             };
@@ -756,9 +757,9 @@ impl BlockIcon {
             return turn as usize;
         }
         if self.block.launch_id() == 4328
-            && (earthen::MARK..earthen::MARK + earthen::SHERDS.len() as u32).contains(&tile)
+            && let Some(index) = earthen::mark_index(tile)
         {
-            return 3 + (tile - earthen::MARK) as usize;
+            return 3 + index;
         }
         if self.block == rustcraft_voxel::Block::StructureBlock
             && tile == crate::textures::logic::BLANK
@@ -2588,10 +2589,14 @@ fn earthen_icons_use_world_pixels_for_all_slot_and_clay_states() {
     for look in Look::ALL {
         let pack = look.terrain();
         let (icons, visible) = icon_pixels(&pack);
-        let sheet = earthen::sheet(&pack);
+        let sheets = crate::textures::finishes::sheets(&pack);
         for (i, item) in earthen::SHERDS.into_iter().enumerate() {
             let tile = icon_tile(Block::DecoratedPot, i + 3);
-            let slot = earthen::mark(item).unwrap() - earthen::FIRST;
+            assert!(tile < icon_tile(Block::decorated_pot(0, false, true), 0));
+            let mark = earthen::mark(item).unwrap();
+            let (page, slot) = crate::textures::finishes::index(mark).unwrap();
+            let (top, sheet) = &sheets[page];
+            assert_eq!(*top + slot, mark - earthen::FIRST + earthen::TOP);
             assert_eq!(
                 icon_address(tile).0,
                 icon_address(icon_tile(Block::DecoratedPot, 0)).0
@@ -2607,6 +2612,7 @@ fn earthen_icons_use_world_pixels_for_all_slot_and_clay_states() {
                 }
             }
         }
+        let sheet = earthen::sheet(&pack);
         for &block in Block::ALL
             .iter()
             .filter(|b| matches!(b.launch_id(), 4327 | 4328))

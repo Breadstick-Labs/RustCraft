@@ -48,6 +48,37 @@ pub(crate) fn panels(out: &mut Vec<Vertex>, faces: [u16; 4], transform: impl Fn(
     }
 }
 
+#[cfg(test)]
+pub(crate) fn crafted_pot(materials: [u16; 4]) -> Stack {
+    let mut grid = rustcraft_survival::CraftGrid::default();
+    for (slot, id) in [1, 3, 5, 7].into_iter().zip(materials) {
+        grid.slots[slot] = Some(Stack::one(id));
+    }
+    grid.result(true).unwrap()
+}
+
+#[test]
+fn cold_sherds_keep_their_sides_across_the_atlas_split() {
+    let pot = crafted_pot([696, 697, 698, 699]);
+    for turn in 0..4 {
+        let mut expected = [3334, 3336, 4073, 3335];
+        expected.rotate_right(turn.into());
+        for (wet, cracked) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut out = Vec::new();
+            placed(
+                &mut out,
+                [0.; 3],
+                Block::decorated_pot(turn, wet, cracked),
+                pot,
+            );
+            assert_eq!(out.len(), 24);
+            for (face, selector) in out.chunks_exact(6).zip(expected) {
+                assert!(face.iter().all(|v| super::tile_index(v.tile) == selector));
+            }
+        }
+    }
+}
+
 #[test]
 fn sherds_follow_the_pot_without_mirroring_or_decorating_replacements() {
     use super::tile_index;

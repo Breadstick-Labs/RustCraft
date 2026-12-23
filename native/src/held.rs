@@ -1166,11 +1166,8 @@ mod tests {
     #[test]
     fn sherds_keep_their_strokes_on_the_front_of_the_held_pot() {
         use crate::textures::earthen;
-        for (i, item) in earthen::SHERDS.into_iter().enumerate() {
-            let pot = Stack {
-                meta: 4096 | (i as u64 + 1) << 9,
-                ..Stack::one(4328)
-            };
+        for item in earthen::SHERDS {
+            let pot = crate::terrain::sherds::crafted_pot([336, 336, 336, item]);
             for swing in [0., 0.5, 1.] {
                 let mesh = model(Some(pot), swing, 16. / 9.);
                 let marks = mesh

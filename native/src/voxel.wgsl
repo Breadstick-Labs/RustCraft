@@ -873,7 +873,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 4073u);
+        || (tile >= 1929u && tile < 4089u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -1083,7 +1083,7 @@ fn block_color(
         origin = finish_origin(tile - 1929u + u32(frame) % count);
         next_origin = finish_origin(tile - 1929u + (u32(frame) + 1u) % count);
         fade = fract(frame);
-    } else if tile >= 1929u && tile < 4073u {
+    } else if tile >= 1929u && tile < 4089u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -1147,7 +1147,7 @@ fn block_color(
     let copper_cutout = tile >= 1512u && tile < 1568u;
     let lush_cutout = lush(tile) && ((tile != 914u && tile != 915u) || dist < 32.);
     // Transparent sherd strokes sit over the intact or fractured clay body.
-    let sherd = tile >= 3329u && tile < 3334u;
+    let sherd = (tile >= 3329u && tile < 3337u) || (tile >= 4073u && tile < 4089u);
     if (sherd || tile == 3775u || tile == 3776u) && texel.a < 0.5 {
         discard;
     }

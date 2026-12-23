@@ -868,11 +868,10 @@ fn sherds_show_only_the_front_and_right_of_the_portable_pot() {
             let face = icon.face(crate::terrain::pack_tile(earthen::mark(item).unwrap()));
             assert_eq!(face, 3 + i);
             let crop = icon.uv(face, 3., 3., 10., 9.);
-            for (shift, shade) in [(9, LEFT_LIGHT), (6, RIGHT_LIGHT)] {
-                let stack = Stack {
-                    meta: 4096 | (i as u64 + 1) << shift,
-                    ..plain
-                };
+            for (side, shade) in [(3, LEFT_LIGHT), (2, RIGHT_LIGHT)] {
+                let mut materials = [336; 4];
+                materials[side] = item;
+                let stack = crate::terrain::sherds::crafted_pot(materials);
                 let model = draw(&ctx, rect, stack);
                 assert_eq!(&model[..base.len()], &base);
                 let mark = &model[base.len()..];

@@ -131,13 +131,18 @@ fn archaeology_faces_keep_their_pack_and_progress_on_every_pose() {
                 assert_eq!(marked, counts[stage as usize], "{look:?} {block:?}");
             }
         }
-        assert_eq!(count, 46);
+        assert_eq!(count, 65);
         // The loot source is hidden until the find starts to emerge.
         for offset in 0..19 {
             let well = Block::ALL[Block::DesertWellSand as usize + offset];
             let ruin = Block::ALL[Block::WarmRuinSand as usize + offset];
+            let cold = Block::ALL[Block::ColdRuinGravel as usize + offset];
+            let gravel = Block::SuspiciousGravel
+                .with_dust(cold.dusted().unwrap(), [0, 1, 0])
+                .unwrap();
             for face in 0..3 {
                 assert_eq!(face_tile(well, face), face_tile(ruin, face));
+                assert_eq!(face_tile(cold, face), face_tile(gravel, face));
             }
         }
     }

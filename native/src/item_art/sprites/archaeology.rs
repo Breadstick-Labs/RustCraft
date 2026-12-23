@@ -1,4 +1,4 @@
-//! A split fan of pale quills, five broken terracottas and a bowl
+//! A split fan of pale quills, broken terracottas and a bowl
 //! with floating petals. Keep a different chipped edge on each fragment.
 use super::Sprite;
 
@@ -40,7 +40,7 @@ pub(super) fn draw(c: &mut Sprite, id: u16) {
                 [255, 239, 212],
             ],
         ),
-        680 | 681 | 693..=695 => sherd(c, id),
+        680 | 681 | 693..=699 => sherd(c, id),
         682 => c.stamp(
             [1, 4],
             &[
@@ -76,7 +76,7 @@ pub(super) fn draw(c: &mut Sprite, id: u16) {
 }
 
 fn sherd(c: &mut Sprite, id: u16) {
-    let clay = [
+    let mut clay = [
         [67, 33, 38],
         [98, 44, 35],
         [129, 57, 41],
@@ -85,6 +85,11 @@ fn sherd(c: &mut Sprite, id: u16) {
         [221, 141, 94],
         [245, 178, 116],
     ];
+    if id >= 696 {
+        // A lighter fired face keeps the dark strokes legible in the hand.
+        clay[3] = [182, 87, 53];
+        clay[6] = [255, 210, 138];
+    }
     let body = match id {
         680 => [
             b"......5554444.",
@@ -166,8 +171,100 @@ fn sherd(c: &mut Sprite, id: u16) {
             b"..21....321...",
             b".........1....",
         ],
+        696 => [
+            b"..........655.",
+            b".......6554321",
+            b"..655554333321",
+            b".5433333333321",
+            b"5433333333321.",
+            b"4333333333321.",
+            b".4333333333321",
+            b".4333333333321",
+            b".433333333321.",
+            b"543333333321..",
+            b"43333333321...",
+            b".433333221....",
+            b".432221.......",
+            b".211..........",
+        ],
+        697 => [
+            b"655554........",
+            b"54333465554...",
+            b".4333333334554",
+            b".4333333333321",
+            b".4333333333321",
+            b"54333333333321",
+            b"43333333333321",
+            b"43333333333321",
+            b".4333333333321",
+            b".4333333333321",
+            b"54333333333321",
+            b"4322223333321.",
+            b".21111333221..",
+            b"......2111....",
+        ],
+        698 => [
+            b"...655..655...",
+            b"..54334543354.",
+            b".5433333333321",
+            b"54333333333321",
+            b"43333333333321",
+            b"43333333333321",
+            b".433333333332.",
+            b".433333333332.",
+            b".433333333332.",
+            b".4333333333321",
+            b"54333333333321",
+            b"43333333333321",
+            b".322233322221.",
+            b"..111221......",
+        ],
+        699 => [
+            b".....65555554.",
+            b"..655433333321",
+            b".5433333333321",
+            b".433333333332.",
+            b".433333333332.",
+            b".4333333333321",
+            b"54333333333321",
+            b"43333333333321",
+            b"43333333333321",
+            b"43333333333321",
+            b"43333333333321",
+            b".4333333333321",
+            b"..32222222221.",
+            b"...111111111..",
+        ],
         _ => unreachable!(),
     };
     c.stamp([1, 1], &body, &clay);
     c.stamp([3, 4], &crate::textures::earthen::sherd_motif(id), &clay);
+}
+
+#[test]
+fn cold_sherds_carry_the_pot_motif_in_their_inventory_and_hand_sprite() {
+    use crate::item_art::{sprite_origin, sprite_sheet};
+    use crate::textures::earthen::sherd_motif;
+    use rustcraft_survival::Stack;
+
+    let mut masks = std::collections::HashSet::new();
+    for id in 696..=699 {
+        let [u, v] = sprite_origin(Stack::one(id));
+        assert_eq!(v + u / 16, 1013 + u32::from(id - 696));
+        let motif = sherd_motif(id);
+        assert!(masks.insert(motif.map(|row| row.map(|key| key != b'.'))));
+        for (y, row) in motif.into_iter().enumerate() {
+            for (x, &key) in row.iter().enumerate() {
+                let actual = sprite_sheet()[(u + 3 + x as u32, v + 4 + y as u32)].0;
+                let ink = match key {
+                    b'0' => [67, 33, 38, 255],
+                    b'1' => [98, 44, 35, 255],
+                    b'5' => [221, 141, 94, 255],
+                    b'6' => [255, 210, 138, 255],
+                    _ => continue,
+                };
+                assert_eq!(actual, ink, "sherd {id} at {x},{y}");
+            }
+        }
+    }
 }

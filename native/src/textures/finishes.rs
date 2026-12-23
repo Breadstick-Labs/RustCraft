@@ -12,7 +12,9 @@ use super::{indicators, scaffolding};
 
 const _: () = {
     assert!(test_blocks::TOP - prism::TOP == test_blocks::FIRST - prism::FIRST);
-    assert!(test_blocks::FIRST + test_blocks::HEIGHT <= 4095);
+    assert!(earthen::EXTRA_TOP == test_blocks::TOP + test_blocks::HEIGHT);
+    assert!(earthen::EXTRA == test_blocks::FIRST + test_blocks::HEIGHT);
+    assert!(earthen::EXTRA + earthen::EXTRA_HEIGHT <= 4095);
     assert!(volcanic::TOP == prism::TOP + prism::HEIGHT);
     assert!(volcanic::FIRST == prism::FIRST + prism::HEIGHT);
     assert!(purpur::TOP == volcanic::TOP + volcanic::HEIGHT);
@@ -102,9 +104,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = test_blocks::TOP + test_blocks::HEIGHT;
+pub(crate) const END: u32 = earthen::EXTRA_TOP + earthen::EXTRA_HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 44] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 45] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -150,6 +152,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 44] {
         (indicators::TOP, indicators::sheet(pack)),
         (logic::TOP, logic::sheet(pack)),
         (test_blocks::TOP, test_blocks::sheet(pack)),
+        (earthen::EXTRA_TOP, earthen::extra_sheet(pack)),
     ]
 }
 
@@ -199,6 +202,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| indicators::index(tile).map(|slot| (41, slot)))
         .or_else(|| logic::index(tile).map(|slot| (42, slot)))
         .or_else(|| test_blocks::index(tile).map(|slot| (43, slot)))
+        .or_else(|| earthen::extra_index(tile).map(|slot| (44, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

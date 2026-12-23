@@ -14,21 +14,46 @@ const LIP: u32 = 68;
 const FOOT: u32 = 69;
 const COLLAR: u32 = 70;
 const CRACK: u32 = 71;
-pub(crate) const SHERDS: [u16; 5] = [680, 681, 693, 694, 695];
-// Five transparent marks in the existing last row. See voxel.wgsl.
-pub(crate) const MARK: u32 = FIRST + CRACK + 1;
-const _: () = assert!(MARK + SHERDS.len() as u32 <= FIRST + HEIGHT);
+pub(crate) const SHERDS: [u16; 9] = [680, 681, 693, 694, 695, 696, 697, 698, 699];
+// Keep the original eight spaces before sculk, then continue in the
+// extra row after the test blocks. Both ranges discard clear texels in voxel.wgsl.
+const MARK: u32 = FIRST + CRACK + 1;
+const INLINE: u32 = FIRST + HEIGHT - MARK;
+pub(super) const EXTRA: u32 = 4073;
+pub(super) const EXTRA_TOP: u32 = 3776;
+pub(super) const EXTRA_HEIGHT: u32 = 16;
+const _: () = assert!(SHERDS.len() as u32 <= INLINE + EXTRA_HEIGHT);
+
+pub(crate) fn mark_tile(index: u32) -> u32 {
+    if index < INLINE {
+        MARK + index
+    } else {
+        EXTRA + index - INLINE
+    }
+}
 
 pub(crate) fn mark(item: u16) -> Option<u32> {
     SHERDS
         .iter()
         .position(|&id| id == item)
-        .map(|i| MARK + i as u32)
+        .map(|i| mark_tile(i as u32))
+}
+
+pub(crate) fn mark_index(tile: u32) -> Option<usize> {
+    if (MARK..MARK + INLINE).contains(&tile) {
+        Some((tile - MARK) as usize)
+    } else {
+        extra_index(tile).map(|slot| (slot + INLINE) as usize)
+    }
 }
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    tile.checked_sub(FIRST)
-        .filter(|&slot| slot <= CRACK + SHERDS.len() as u32)
+    tile.checked_sub(FIRST).filter(|&slot| slot < HEIGHT)
+}
+
+pub(super) fn extra_index(tile: u32) -> Option<u32> {
+    tile.checked_sub(EXTRA)
+        .filter(|&slot| slot + INLINE < SHERDS.len() as u32)
 }
 
 pub(crate) fn selector(b: Block, face: u32) -> u32 {
@@ -151,7 +176,7 @@ fn oak(slot: u32, x: u32, y: u32, story: bool) -> u32 {
     }]
 }
 
-// Separate the fired marks from the chipped edges of the five fragments.
+// Separate the fired marks from the chipped edges of the fragments.
 // The same 10×9 field fits between a pot's shoulder and foot. Dots leave
 // the clay exposed, 0/1 are dark slip, 5/6 are burnished highlights.
 pub(crate) fn sherd_motif(item: u16) -> [&'static [u8; 10]; 9] {
@@ -213,6 +238,54 @@ pub(crate) fn sherd_motif(item: u16) -> [&'static [u8; 10]; 9] {
             b".0.0.0.650",
             b".0.0.0.100",
             b"..........",
+        ],
+        // Blade. The bright cutting edge runs down to a swept guard.
+        696 => [
+            b".......00.",
+            b"......060.",
+            b".....050..",
+            b"..0.050...",
+            b"..0050....",
+            b"...0000...",
+            b"..01..1...",
+            b".060......",
+            b".00.......",
+        ],
+        // Explorer. A winding route meets a cross on a folded chart.
+        697 => [
+            b"...00.....",
+            b".00..0000.",
+            b"00...1..00",
+            b"0.5..0.0.0",
+            b"0..5..6..0",
+            b"0.5..0.0.0",
+            b"0..00...10",
+            b"000..0000.",
+            b"..........",
+        ],
+        // Mourner. Curled feelers frame a hollow face and glowing ribs.
+        698 => [
+            b"0........0",
+            b"050.00.050",
+            b".00000000.",
+            b"..00..00..",
+            b"..0....0..",
+            b"...0000...",
+            b".00155100.",
+            b"00.0660.00",
+            b"1..0..0..1",
+        ],
+        // Plenty. An arched lid above a heap of coins and a square clasp.
+        699 => [
+            b"..000000..",
+            b".01....10.",
+            b".0..65..0.",
+            b".05605650.",
+            b"0000000000",
+            b"01..66..10",
+            b"01..00..10",
+            b"01......10",
+            b".00000000.",
         ],
         _ => unreachable!(),
     }
@@ -318,6 +391,17 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             }
         }
     }
+    paint_marks(&mut image, pack, MARK - FIRST, &SHERDS[..INLINE as usize]);
+    image
+}
+
+pub(super) fn extra_sheet(pack: &RgbaImage) -> RgbaImage {
+    let mut image = RgbaImage::new(256, EXTRA_HEIGHT);
+    paint_marks(&mut image, pack, 0, &SHERDS[INLINE as usize..]);
+    image
+}
+
+fn paint_marks(image: &mut RgbaImage, pack: &RgbaImage, start: u32, items: &[u16]) {
     // Keep the clay, custom pack tint and fractures visible between strokes.
     // Storybook picks up the rim's turquoise glaze in the bright accents.
     let ink = if builtin(pack, 45, 0) == Some(Look::Storybook) {
@@ -325,8 +409,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     } else {
         [0x341a17u32, 0x54251c, 0xf4ad70, 0xffd393]
     };
-    for (i, item) in SHERDS.into_iter().enumerate() {
-        let slot = MARK - FIRST + i as u32;
+    for (i, &item) in items.iter().enumerate() {
+        let slot = start + i as u32;
         for (y, row) in sherd_motif(item).into_iter().enumerate() {
             for (x, pixel) in row.iter().enumerate() {
                 let color = match pixel {
@@ -342,13 +426,37 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             }
         }
     }
-    image
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::terrain::{face_index, face_tile, tile_index};
+
+    #[test]
+    fn sherd_selectors_skip_sculk_and_leave_unused_cutouts_clear() {
+        let shader = include_str!("../voxel.wgsl");
+        for (first, end) in [(MARK, MARK + INLINE), (EXTRA, EXTRA + EXTRA_HEIGHT)] {
+            assert!(shader.contains(&format!("tile >= {first}u && tile < {end}u")));
+        }
+        for tile in 0..4095 {
+            let expected = [3329, 3330, 3331, 3332, 3333, 3334, 3335, 3336, 4073]
+                .iter()
+                .position(|&t| t == tile);
+            assert_eq!(mark_index(tile), expected);
+            if let Some(i) = expected {
+                assert_eq!(mark(SHERDS[i]), Some(tile));
+            }
+        }
+        assert_eq!(mark(336), None);
+        for look in Look::ALL {
+            let tail = extra_sheet(&look.terrain());
+            for slot in SHERDS.len() as u32 - INLINE..EXTRA_HEIGHT {
+                assert_eq!(crate::textures::finishes::index(EXTRA + slot), None);
+                assert!((0..16).all(|y| (0..16).all(|x| tail[(slot * 16 + x, y)][3] == 0)));
+            }
+        }
+    }
 
     #[test]
     fn each_earthen_book_changes_only_its_own_hit_region_in_both_looks() {

@@ -70,6 +70,7 @@ fn archaeology_preview_uses_the_actual_roll_and_only_the_original_face() {
     for block in [
         Block::DesertWellSand,
         Block::WarmRuinSand,
+        Block::ColdRuinGravel,
         Block::SuspiciousSand3,
         Block::SuspiciousGravel3,
         Block::Sand,
@@ -115,7 +116,7 @@ fn archaeology_preview_uses_the_actual_roll_and_only_the_original_face() {
 }
 
 #[test]
-fn warm_ruin_previews_keep_the_rolled_sprite_or_egg_model_on_all_six_faces() {
+fn ocean_ruin_previews_keep_the_rolled_sprite_or_egg_model_on_all_six_faces() {
     use rustcraft_survival::Stack;
 
     let cell = [15, 116, 0];
@@ -131,7 +132,16 @@ fn warm_ruin_previews_keep_the_rolled_sprite_or_egg_model_on_all_six_faces() {
         (9, 4375),
         (21, 695),
         (36, 258),
+        (1, 696),
+        (20, 697),
+        (9, 698),
+        (21, 699),
     ] {
+        let source = if (696..=699).contains(&id) {
+            Block::ColdRuinGravel
+        } else {
+            Block::WarmRuinSand
+        };
         let stack = Stack::one(id);
         let mut model = vec![];
         crate::avatars::miniature(&mut model, [0.; 3], 0., stack);
@@ -147,7 +157,7 @@ fn warm_ruin_previews_keep_the_rolled_sprite_or_egg_model_on_all_six_faces() {
             let n = Vec3::from(face.map(|v| v as f32));
             let mut prior = 0.;
             for stage in 1..=3 {
-                let block = Block::WarmRuinSand.with_dust(stage, face).unwrap();
+                let block = source.with_dust(stage, face).unwrap();
                 let mut out = vec![];
                 let at = emerge(&mut out, seed, cell, block).unwrap();
                 assert!((Vec3::from(at) - center - n * 0.65).length() < 0.00001);

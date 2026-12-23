@@ -14,6 +14,10 @@ fn sherds_follow_each_pot_face_in_the_world_pass() -> anyhow::Result<()> {
     let designs = [
         (4096 | 1 | 2 << 3 | 3 << 6 | 5 << 9, [680, 693, 695, 681]),
         (4096 | 4 << 9, [336, 336, 694, 336]),
+        (
+            1 << 20 | 6 | 7 << 5 | 8 << 10 | 9 << 15,
+            [696, 698, 699, 697],
+        ),
     ];
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));

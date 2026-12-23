@@ -701,6 +701,9 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     } else if block.is_warm_ruin_sand() {
                         search.push_str(" ocean ruins");
                         "Warm Ruin"
+                    } else if block.is_cold_ruin_gravel() {
+                        search.push_str(" ocean ruins");
+                        "Cold Ruin"
                     } else {
                         "Empty"
                     };
@@ -1463,12 +1466,21 @@ mod tests {
         let faces = ["Up", "Down", "North", "East", "South", "West"];
         for (base, source) in [
             (Block::WarmRuinSand, "Warm Ruin"),
+            (Block::ColdRuinGravel, "Cold Ruin"),
             (Block::DesertWellSand, "Well"),
         ] {
             for i in 0..19 {
                 let row = &poses[base as usize + i];
-                assert_eq!(row.list_name(&entries), "Suspicious Sand");
-                assert_eq!(entries[row.item.unwrap()].stack, Stack::one(4335));
+                let name = if base.is_cold_ruin_gravel() {
+                    "Suspicious Gravel"
+                } else {
+                    "Suspicious Sand"
+                };
+                assert_eq!(row.list_name(&entries), name);
+                assert_eq!(
+                    entries[row.item.unwrap()].stack,
+                    Stack::one(base.launch_id())
+                );
                 assert_eq!(row.tiles.procedural, Some("textures::sediment"));
                 let stage = i.div_ceil(6);
                 let mut label = format!("{source} {stage}/3");
@@ -1482,13 +1494,25 @@ mod tests {
                     row.matches("warm ocean ruins", &entries),
                     base == Block::WarmRuinSand
                 );
+                assert_eq!(
+                    row.matches("cold ocean ruins", &entries),
+                    base == Block::ColdRuinGravel
+                );
                 assert_eq!(row.matches("well", &entries), base == Block::DesertWellSand);
             }
         }
         for blank in [Block::SuspiciousSand, Block::SuspiciousGravel] {
             assert!(poses[blank as usize].matches("empty", &entries));
         }
-        for (id, name) in [(693, "Angler"), (694, "Shelter"), (695, "Snort")] {
+        for (id, name) in [
+            (693, "Angler"),
+            (694, "Shelter"),
+            (695, "Snort"),
+            (696, "Blade"),
+            (697, "Explorer"),
+            (698, "Mourner"),
+            (699, "Plenty"),
+        ] {
             let row = entries.iter().find(|e| e.stack == Stack::one(id)).unwrap();
             assert!(row.creative);
             assert_eq!(row.name, format!("{name} Pottery Sherd"));
