@@ -168,6 +168,29 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         SeaPickle => return Block::sea_pickle(number("pickles").clamp(1, 4), wet),
         _ => {}
     }
+    match base {
+        Bell => {
+            let mount = match prop("attachment") {
+                "ceiling" => crate::BellMount::Ceiling,
+                "single_wall" => crate::BellMount::SingleWall,
+                "double_wall" => crate::BellMount::DoubleWall,
+                _ => crate::BellMount::Floor,
+            };
+            return Block::bell(dir as u8, mount, flag("powered"));
+        }
+        Loom => return base.facing(support.map(|d| d as f32)),
+        Composter => return Block::composter(number("level").min(8)),
+        Lectern => return Block::lectern(dir as u8, flag("has_book"), flag("powered")),
+        Grindstone | DamagedAnvil => {
+            let mount = match prop("face") {
+                "ceiling" => 2,
+                "wall" => 1,
+                _ => 0,
+            };
+            return base.with_workshop_pose(mount, dir as u8);
+        }
+        _ => {}
+    }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
     }
@@ -314,6 +337,17 @@ fn extended_material(name: &str) -> Option<Block> {
         "target" => Target,
         "sea_pickle" => SeaPickle,
         "iron_trapdoor" => IronTrapdoor,
+        "bell" => Bell,
+        "loom" => Loom,
+        "composter" => Composter,
+        "grindstone" => Grindstone,
+        "lectern" => Lectern,
+        "blast_furnace" => BlastFurnace,
+        "smoker" => Smoker,
+        "smithing_table" => SmithingTable,
+        "cartography_table" => CartographyTable,
+        "fletching_table" => FletchingTable,
+        "damaged_anvil" => DamagedAnvil,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -1056,6 +1090,51 @@ mod tests {
                 Block::sea_pickle(3, true)
             );
             assert_eq!(at("target[power=13]"), Block::target(13));
+        }
+    }
+
+    #[test]
+    fn furnished_workplaces_keep_the_mount_front_and_processing_state() {
+        for turn in 0..4u8 {
+            let at = |s: &str| super::map(Materials::Extended, s, turn.into());
+            let east = (turn + 1) % 4;
+            assert_eq!(
+                at("bell[attachment=ceiling,facing=east,powered=false]").bell_state(),
+                Some((east, crate::BellMount::Ceiling, false))
+            );
+            assert_eq!(
+                at("bell[attachment=floor,facing=west,powered=true]").bell_state(),
+                Some(((turn + 3) % 4, crate::BellMount::Floor, true))
+            );
+            assert_eq!(at("loom[facing=east]").loom_turn(), Some(east));
+            for mount in ["floor", "wall", "ceiling"] {
+                let face = match mount {
+                    "ceiling" => 2,
+                    "wall" => 1,
+                    _ => 0,
+                };
+                assert_eq!(
+                    at(&format!("grindstone[face={mount},facing=east]")).workshop_pose(),
+                    Some((face, east))
+                );
+            }
+            assert_eq!(
+                at("damaged_anvil[facing=west]").workshop_pose(),
+                Some((0, (turn + 3) % 4))
+            );
+            assert_eq!(
+                at("lectern[facing=south,has_book=true,powered=false]").lectern_state(),
+                Some(((turn + 2) % 4, true, false))
+            );
+            assert_eq!(at("composter[level=7]").compost_level(), Some(7));
+            for name in ["smoker", "blast_furnace"] {
+                let stove = at(&format!("{name}[facing=north,lit=true]"));
+                assert_eq!(
+                    stove.furnace_front(),
+                    Some([[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][turn as usize])
+                );
+                assert!(stove.is_lit_furnace());
+            }
         }
     }
 
