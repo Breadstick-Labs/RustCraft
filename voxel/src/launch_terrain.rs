@@ -3,6 +3,7 @@ use crate::sites;
 
 mod apiary;
 mod bamboo;
+mod cave_rock;
 mod copper;
 mod emeralds;
 mod garden;
@@ -444,6 +445,9 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     if generator.has_copper_veins() {
         copper::place(seed, &mut column, pos, &surfaces);
         crate::quarry::ores::deep(seed, pos, &mut column, &surfaces);
+    }
+    if generator == Generator::Trials {
+        cave_rock::place(seed, [x0, z0], &mut column, &surfaces);
     }
     column.compact();
     column

@@ -185,10 +185,36 @@ fn signed_galleries_preserve_tall_caves_and_match_each_ore_to_its_host() {
 }
 
 #[test]
+fn trials_keep_the_veins_below_the_new_cave_decorations() {
+    let mut kinds = [0; 3];
+    for (x, z) in SAMPLES {
+        let pos = ChunkPos { x, z };
+        let old = Generator::CopperVeins.column(2, pos);
+        let next = Generator::Trials.column(2, pos);
+        for z in 0..WIDTH {
+            for x in 0..WIDTH {
+                for y in Generator::Trials.min_y()..HEIGHT as i32 {
+                    let block = old.get_signed(x, y, z);
+                    let index = match block {
+                        CopperOre => 0,
+                        DeepslateCopperOre => 1,
+                        RawCopperBlock => 2,
+                        _ => continue,
+                    };
+                    assert_eq!(next.get_signed(x, y, z), block, "{pos:?} {x}/{y}/{z}");
+                    kinds[index] += 1;
+                }
+            }
+        }
+    }
+    assert!(kinds.into_iter().all(|count| count > 0));
+}
+
+#[test]
 fn new_columns_change_only_eligible_rock_and_edits_survive_regeneration() {
     for (old, new) in [
-        (Generator::Tall, Generator::CURRENT),
-        (Generator::TallWilderness, Generator::WILDERNESS),
+        (Generator::Tall, Generator::CopperVeins),
+        (Generator::TallWilderness, Generator::CopperVeinsWilderness),
     ] {
         let mut kinds = [0; 4];
         let mut mined = None;
