@@ -107,10 +107,11 @@ class Displacement(TestCase):
         cases["health"]["Horse"] = {}
         for age in ("young", "adult"):
             rows[f"Horse/{age}"] = dict(rows["Ghast/adult"])
-        for kind in ("HappyGhast", "Sniffer", "Turtle", "Frog"):
+        for kind in ("HappyGhast", "Sniffer", "Turtle", "Frog", "Shulker"):
             cases["health"][kind] = {}
         rows["HappyGhast/adult"] = dict(rows["Ghast/adult"], two_high=[False]*2)
         rows["Sniffer/adult"] = dict(rows["Ghast/adult"])
+        rows["Shulker/adult"] = dict(rows["Ghast/adult"], one_high=[True]*2)
         rows["Turtle/adult"] = dict(rows["GlowSquid/adult"])
         rows["Frog/adult"] = dict(rows["Pig/young"])
         for kind in ("HappyGhast", "Sniffer"):
@@ -119,6 +120,7 @@ class Displacement(TestCase):
             rows[kind + "/young"] = dict(rows["Pig/young"])
         interactions.validate_body_paths(cases)
         for key, field in [("HappyGhast/adult", "two_high"), ("HappyGhast/young", "two_high"),
+                           ("Shulker/adult", "one_high"), ("Shulker/adult", "side"),
                            ("Turtle/adult", "side"), ("Turtle/young", "side"),
                            ("Sniffer/young", "side"), ("Frog/young", "one_high"),
                            ("Bee/adult", "one_high"), ("Bee/young", "one_high"),

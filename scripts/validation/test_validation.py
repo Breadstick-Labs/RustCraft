@@ -55,11 +55,13 @@ class Probes(unittest.TestCase):
         cases["health"]["Pig"]["form"] = "adult"
         cases["health"]["Horse"]["form"] = "adult"
         cases["health"]["Wolf"]["form"] = "wild"
-        for name, hp in [("HappyGhast", 20), ("Frog", 10), ("Sniffer", 14), ("Turtle", 30)]:
+        for name, hp in [("HappyGhast", 20), ("Frog", 10), ("Sniffer", 14), ("Turtle", 30), ("Shulker", 30)]:
             cases["health"][name] = dict(entity=None, form="adult", health=hp)
         cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
                      cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
         run.validate_species(cases, world)
+        with patch.dict(cases["health"]["Shulker"], health=29), self.assertRaisesRegex(ValueError, "health"):
+            run.validate_species(cases, world)
         with patch.dict(cases["health"]["Turtle"], entity=123), self.assertRaisesRegex(ValueError, "entity"):
             run.validate_species(cases, world)
         with patch.dict(cases["health"]["Frog"], health=20), self.assertRaisesRegex(ValueError, "health"):

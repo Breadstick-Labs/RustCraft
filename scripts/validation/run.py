@@ -608,17 +608,17 @@ def validate_species(cases, world):
             roster[key] = int(row["id"])
     require("encounter", cases["encounter"].keys(), ["Dragon"])
     expect(cases["encounter"]["Dragon"], "encounter/Dragon", entity=roster.pop("Dragon"))
-    # Incubated species have no spawn egg or historical registry entry.
-    hatched = {"HappyGhast": 20, "Frog": 10, "Sniffer": 14, "Turtle": 30}
-    for name in hatched:
+    # Incubated species and End City sentries have no launch registry ID.
+    unregistered = {"HappyGhast": 20, "Frog": 10, "Sniffer": 14, "Turtle": 30, "Shulker": 30}
+    for name in unregistered:
         if name in roster:
             raise ValueError(f"duplicate species {name}")
     for group in ("mob", "loot", "health", "sight"):
-        keys = roster.keys() | hatched.keys() if group == "health" else roster.keys()
+        keys = roster.keys() | unregistered.keys() if group == "health" else roster.keys()
         require(group, cases[group].keys(), keys)
         for name, entity in roster.items():
             expect(cases[group][name], f"{group}/{name}", entity=entity)
-    for name, hp in hatched.items():
+    for name, hp in unregistered.items():
         expect(cases["health"][name], f"health/{name}", entity=None, form="adult", health=hp)
     forms = {"Wolf": "wild", "Zombie": "ordinary", "Pigman": "ordinary",
              "Slime": "large", "MagmaCube": "large"}

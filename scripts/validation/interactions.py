@@ -72,7 +72,10 @@ def validate_body_paths(cases):
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
     short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
     short.update(("Cod", "Salmon", "Pufferfish", "TropicalFish", "GlowSquid", "Bee", "Frog", "Turtle"))
-    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer"}
+    # A closed shulker fills its block. It fits under a one-block ceiling,
+    # but the offset side passage catches the edge of its full-width shell.
+    short.add("Shulker")
+    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse", "GlowSquid", "Turtle", "HappyGhast", "Sniffer", "Shulker"}
     for key, row in rows.items():
         kind, form = key.split("/")
         # A foal still needs more than one full block of headroom and shoulder clearance.
