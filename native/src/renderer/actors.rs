@@ -1215,7 +1215,16 @@ impl Actors {
             CreatureModel::Adult(Creature::Chicken, _) => 0.31,
             _ => 0.48,
         };
-        if let Some((ride, index)) = self.rides.seat(entity.at) {
+        let seat = self.rides.seat(entity.at);
+        #[cfg(feature = "item-studio")]
+        let seat = match frame.shot_seats {
+            Some(cast) => cast
+                .mobs
+                .get(&entity.id)
+                .and_then(|binding| self.rides.assigned(binding)),
+            None => seat,
+        };
+        if let Some((ride, index)) = seat {
             instance.sit(
                 ride.slot,
                 ride.visual_translation(),

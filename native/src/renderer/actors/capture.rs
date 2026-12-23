@@ -207,10 +207,10 @@ impl Actors {
         for (i, (peer, &layer)) in frame.peers.iter().zip(layers).enumerate() {
             let (last, stride) = self.capture.poses[i];
             let start = vertices.len();
-            let seat = self
-                .rides
-                .seat(peer.feet)
-                .filter(|_| peer.gesture.bed.is_none());
+            let seat = frame
+                .shot_seats
+                .and_then(|cast| cast.players.get(&i))
+                .and_then(|binding| self.rides.assigned(binding));
             if let Some((ride, index)) = seat {
                 avatars::rider::craft(
                     &mut vertices,

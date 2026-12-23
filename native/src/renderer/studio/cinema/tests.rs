@@ -1437,6 +1437,10 @@ fn passenger_conflicts_identify_the_shot_frame_and_line() {
             "cannot use seat",
         ),
         ("board A hull 0\nat 2 pose A 0,0,0 | 0,0", "attached"),
+        (
+            "board A hull 0\nat 12 pose A linear 4,0,0 | 0,0",
+            "attached",
+        ),
         ("board A hull 0\nat 2 leave A", "pose at the exit"),
         ("board A hull 0\nat 2 show hull off", "hide occupied"),
         ("board A cargo 0", "cannot use seat"),
@@ -1463,4 +1467,42 @@ fn passenger_conflicts_identify_the_shot_frame_and_line() {
             "{cue}: {error}"
         );
     }
+}
+
+#[test]
+fn passenger_bindings_distinguish_overlapping_hulls_and_unseated_roles() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}vehicle first 328
+pose first 0,0,0 | 0,0
+player A keeper
+vehicle second 328
+pose second 0,0,0 | 1,0
+mob hen Chicken
+player B coast
+pose B 0,0.45,0 | 0,0
+board A second 0
+board hen first 0"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    scene.advance(&film, shot, 0, &mut || Ok(()))?;
+    assert_eq!(scene.peers[0].feet, scene.peers[1].feet);
+    assert_eq!(scene.seats.players.get(&0), Some(&(2, 0)));
+    assert!(!scene.seats.players.contains_key(&1));
+    assert_eq!(scene.seats.mobs.get(&3), Some(&(1, 0)));
+    let invalid = format!(
+        "{BASIC}vehicle boat 333
+pose boat 0,0,0 | 0,0
+player A keeper
+board A boat 0
+at 1 crouch A on
+at 1 hold A 280"
+    );
+    let line = invalid.lines().count() - 1;
+    let error = format!(
+        "{:#}",
+        Script::parse(&invalid).err().expect("conflicting crouch")
+    );
+    assert!(error.contains(&format!("line {line} frame 1")), "{error}");
+    Ok(())
 }

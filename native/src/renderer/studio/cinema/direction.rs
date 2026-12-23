@@ -26,6 +26,9 @@ pub(super) struct Scene {
     pub viewer: Option<Peer>,
     pub skins: Vec<(&'static str, Vec<u8>)>,
     pub layers: Vec<u32>,
+    pub seats: crate::renderer::ShotSeats,
+    // Stable entity IDs include hidden roles but skip player roles.
+    entity_ids: Vec<u64>,
     // Only visible consecutive poses contribute to the model's facing.
     motion: Vec<Option<(Vec3, Vec3)>>,
     live: bool,
@@ -78,6 +81,15 @@ impl Scene {
             viewer: None,
             skins: vec![],
             layers: vec![],
+            seats: Default::default(),
+            entity_ids: shot
+                .cast
+                .iter()
+                .scan(0u64, |id, role| {
+                    *id += u64::from(matches!(role.part, Part::Entity(_)));
+                    Some(*id)
+                })
+                .collect(),
             motion: vec![None; shot.cast.len()],
             live: shot.live_circuit(),
             dirty: BTreeSet::new(),
@@ -404,6 +416,10 @@ impl Scene {
                 &self.courting,
             ),
         )?;
+        if !self.seats.players.is_empty() || !self.seats.mobs.is_empty() {
+            self.trace.update(b"\0seats\0");
+            serde_json::to_writer(&mut self.trace, &self.seats)?;
+        }
         if !self.fish.patterns.is_empty() {
             self.trace.update(b"\0fish\0");
             self.trace.update(serde_json::to_vec(&self.fish.patterns)?);
@@ -441,15 +457,14 @@ impl Scene {
         self.encounter.eyes.clear();
         self.courting.clear();
         self.fish.patterns.clear();
-        let mut id = 0;
+        self.seats.players.clear();
+        self.seats.mobs.clear();
         for (i, role) in shot.cast.iter().enumerate() {
             if i.is_multiple_of(1024) {
                 check()?;
             }
             let pov = shot.pov.is_some_and(|(index, _)| index == i);
-            if matches!(role.part, Part::Entity(_)) {
-                id += 1;
-            }
+            let id = self.entity_ids[i];
             if matches!(role.visible.at(frame), Some((_, false))) {
                 self.motion[i] = None;
                 ensure!(!pov, "cannot hide the pov player");
@@ -470,6 +485,12 @@ impl Scene {
             // corresponding vehicle entity. Otherwise the seat lookup can
             // disagree by an entire float step on distant sets.
             let position = if let Some((hull, seat)) = role.ride(frame) {
+                let binding = (self.entity_ids[hull], seat);
+                if matches!(role.part, Part::Entity(_)) {
+                    self.seats.mobs.insert(id, binding);
+                } else if !pov {
+                    self.seats.players.insert(self.peers.len(), binding);
+                }
                 let vehicle = &shot.cast[hull];
                 let [x, y, z, yaw, _] = vehicle.pose.sample(frame, vars)?;
                 rustcraft_voxel::vehicles::VehicleView {

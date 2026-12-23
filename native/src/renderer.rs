@@ -31,7 +31,18 @@ use rustcraft_survival::{encounter::View, furnishings::Furnishings, life::Entity
 use rustcraft_voxel::{Block, World};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
+/// Explicit bindings for offline casts. A shot can place two vehicles at
+/// the same coordinates, or send an unseated actor through a seat anchor.
+#[cfg(feature = "item-studio")]
+#[derive(Default, serde::Serialize)]
+pub struct ShotSeats {
+    pub players: std::collections::BTreeMap<usize, (u64, usize)>,
+    pub mobs: std::collections::BTreeMap<u64, (u64, usize)>,
+}
+
 pub struct ActorFrame<'a> {
+    #[cfg(feature = "item-studio")]
+    pub shot_seats: Option<&'a ShotSeats>,
     pub peers: &'a [Peer],
     pub entities: &'a [Entity],
     pub campfires: &'a [([i32; 3], [Option<rustcraft_survival::Stack>; 4])],

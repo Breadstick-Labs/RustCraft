@@ -470,6 +470,8 @@ impl Desktop {
             &self.renderer.device,
             &self.renderer.queue,
             ActorFrame {
+                #[cfg(feature = "item-studio")]
+                shot_seats: None,
                 campfires,
                 peers,
                 entities,

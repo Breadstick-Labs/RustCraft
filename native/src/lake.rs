@@ -127,6 +127,8 @@ impl Lake {
             &renderer.device,
             &renderer.queue,
             ActorFrame {
+                #[cfg(feature = "item-studio")]
+                shot_seats: None,
                 campfires: &[],
                 peers: &[],
                 entities: &self.flock,

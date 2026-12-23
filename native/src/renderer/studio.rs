@@ -1045,6 +1045,8 @@ impl Stage {
             &state.device,
             &state.queue,
             ActorFrame {
+                #[cfg(feature = "item-studio")]
+                shot_seats: None,
                 campfires: &[],
                 peers: &peers,
                 entities: &life.entities,

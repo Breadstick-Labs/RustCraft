@@ -257,7 +257,7 @@ fn voxel_shaders_validate_without_a_display() {
     };
     assert_eq!(n.get() as usize, PIVOTS);
     assert_eq!(*stride, 16);
-    assert!(PIVOTS * 16 <= 16 * 1024);
+    assert!(n.get() * stride <= 16 * 1024);
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&shader)
         .unwrap();

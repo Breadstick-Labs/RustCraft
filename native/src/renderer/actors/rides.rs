@@ -218,6 +218,11 @@ impl Rides {
         self.current.get(&id).copied()
     }
 
+    #[cfg(feature = "item-studio")]
+    pub fn assigned(&self, &(id, index): &(u64, usize)) -> Option<(Ride, usize)> {
+        Some((self.vehicle(id)?, index))
+    }
+
     pub fn seat(&self, at: [f32; 3]) -> Option<(Ride, usize)> {
         let start = self
             .seats
@@ -336,7 +341,7 @@ mod tests {
                     }
                 }
             }
-            rides.update(&[next.clone()], 2, 1.);
+            rides.update(std::slice::from_ref(&next), 2, 1.);
             let stopped = rides.vehicle(next.id).unwrap();
             assert_eq!(stopped.translation, Vec3::ZERO);
             assert_eq!(stopped.turn, 0.);

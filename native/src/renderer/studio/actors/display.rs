@@ -346,6 +346,8 @@ impl Display {
                 &stage.state.device,
                 &stage.state.queue,
                 ActorFrame {
+                    #[cfg(feature = "item-studio")]
+                    shot_seats: None,
                     campfires: &[],
                     peers: &[],
                     entities: &life.entities[..count],

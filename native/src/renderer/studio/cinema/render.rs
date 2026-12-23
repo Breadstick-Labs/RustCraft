@@ -86,6 +86,8 @@ impl Renderer {
 
     fn actors<'a>(scene: &'a Scene, frame: &Frame) -> ActorFrame<'a> {
         ActorFrame {
+            #[cfg(feature = "item-studio")]
+            shot_seats: Some(&scene.seats),
             campfires: &[],
             peers: &scene.peers,
             entities: &scene.life.entities,

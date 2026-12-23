@@ -109,7 +109,7 @@ impl Shot {
                     .0
                     .range(frame + 1..)
                     .next()
-                    .map_or(self.length, |(&n, _)| n);
+                    .map_or(self.length.saturating_add(1), |(&n, _)| n);
                 let mut keys = BTreeSet::from([frame]);
                 keys.extend(role.lines.range(frame..end).map(|(&n, _)| n));
                 keys.extend(hull.lines.range(frame..end).map(|(&n, _)| n));

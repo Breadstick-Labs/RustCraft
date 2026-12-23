@@ -391,6 +391,8 @@ fn check_game_cage(
             &state.device,
             &state.queue,
             ActorFrame {
+                #[cfg(feature = "item-studio")]
+                shot_seats: None,
                 campfires: &[],
                 peers: &[],
                 entities: &[],

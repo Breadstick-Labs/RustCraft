@@ -701,7 +701,9 @@ impl Shot {
     ) -> Result<()> {
         let (name, params) = word(args);
         let i = self.role(name)?;
-        self.cast[i].lines.insert(frame, line);
+        if matches!(cmd, "show" | "crouch" | "sleep" | "wake") {
+            self.cast[i].lines.insert(frame, line);
+        }
         let player = matches!(self.cast[i].part, Part::Player(_));
         ensure!(
             player || matches!(cmd, "pose" | "show" | "hearts"),
