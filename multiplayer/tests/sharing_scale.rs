@@ -1,5 +1,5 @@
 //! Load the desktop invitation adapter without a window or public listener.
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rustcraft_net::{
     Guests, Input, MAX_PEERS, MAX_PLAYERS, SlotState, TICK_DURATION,
     client::{Client, Target},
@@ -25,6 +25,11 @@ async fn sharing_above_one_visible_roster() -> Result<()> {
 
 async fn run(players: u32) -> Result<()> {
     let root = tempfile::tempdir()?;
+    // Client profiles normally live on other machines. Keep synchronous
+    // key creation and fsync out of the shared network executor.
+    for i in 0..players - 1 {
+        rustcraft_net::identity::player_key(&root.path().join(format!("guest{i}")))?;
+    }
     let mut world = World::new(91);
     let mut slot = SlotState {
         player: &mut Player::at_spawn(&mut world),
@@ -44,7 +49,8 @@ async fn run(players: u32) -> Result<()> {
         vec![],
     )?;
     let invite = driver.sharing().unwrap().invitation();
-    let target = Target::direct(invite.address, invite.code.clone());
+    let mut target = Target::direct(invite.address, invite.code.clone());
+    target.fingerprint = Some(invite.fingerprint);
     let start = Arc::new(OnceLock::<u64>::new());
     let mut tasks: JoinSet<Result<(Client, Vec<Duration>)>> = JoinSet::new();
     let mut live = Vec::new();
@@ -59,7 +65,10 @@ async fn run(players: u32) -> Result<()> {
     while live.len() < count {
         tokio::select! {
             Some(done) = tasks.join_next() => {
-                let (client, samples) = done??;
+                let (client, samples) = done?.with_context(|| format!(
+                    "launched {launched}, admitted {}, tick {}",
+                    driver.sharing().unwrap().guests().count(), driver.tick()
+                ))?;
                 ensure!(!samples.is_empty(), "guest missed all measured ticks");
                 fewest = fewest.min(samples.len());
                 exchanges.extend(samples);
@@ -148,12 +157,17 @@ async fn play(
     folder: std::path::PathBuf,
     start: Arc<OnceLock<u64>>,
 ) -> Result<(Client, Vec<Duration>)> {
-    let (mut client, arrival) = Client::connect(target, &format!("Guest{i}"), &folder).await?;
+    let (mut client, arrival) = Client::connect(target, &format!("Guest{i}"), &folder)
+        .await
+        .with_context(|| format!("guest {i} joining"))?;
     let mut last = arrival.tick;
     let mut samples = Vec::new();
     loop {
         let sent = Instant::now();
-        let frame = client.exchange(Input::default()).await?;
+        let frame = client
+            .exchange(Input::default())
+            .await
+            .with_context(|| format!("guest {i} after tick {last}"))?;
         ensure!(frame.tick > last, "guest {i} tick did not advance");
         last = frame.tick;
         if let Some(first) = start.get().copied()

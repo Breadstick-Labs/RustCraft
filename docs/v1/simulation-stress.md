@@ -28,7 +28,10 @@ per guest and start small on machines with a low open-file limit.
 RUSTCRAFT_STRESS_PLAYERS=128 cargo test --locked --profile desktop -p rustcraft-net --test sharing_scale -- --ignored --nocapture
 ```
 
-The test ramps up guests in batches, then times 200 ticks at full occupancy.
+The test prepares separate player profiles and uses the invitation
+fingerprint so client key and trust-file writes do not block the shared
+network runtime. It ramps up guests in batches of 32, then times 200
+ticks at full occupancy.
 It checks ordered replies, the visible roster, guest identities across
 closing and a guest-record round trip. The snapshot time covers copying
 guest records only. Clients are idle at spawn. Run the dedicated workloads
