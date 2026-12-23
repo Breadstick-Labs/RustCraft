@@ -159,10 +159,12 @@ impl Kind {
     }
 }
 
-pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
+/// Return whether a landmark reserves any part of this column.
+pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) -> bool {
     let sites = sites_in(g, seed, pos);
-    if sites.is_empty() && !g.is_end() {
-        return;
+    let reserved = !sites.is_empty();
+    if !reserved && !g.is_end() {
+        return false;
     }
     if g.is_end() {
         terrain::islands(seed, pos, col);
@@ -181,6 +183,7 @@ pub(crate) fn place(g: Generator, seed: u64, pos: ChunkPos, col: &mut Column) {
     }
     col.prune_generated_nests();
     col.compact();
+    reserved
 }
 
 #[cfg(test)]

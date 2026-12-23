@@ -1,5 +1,7 @@
 use crate::{Block, ChunkPos, Column, WIDTH, climate, generation, launch_column};
 
+mod aquatic;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[repr(u16)]
 pub enum Generator {
@@ -424,9 +426,12 @@ impl Generator {
                 if self.is_nether() && self.has_configured_cages() {
                     col.configure_fortress();
                 }
-                crate::structures::place(self, seed, pos, &mut col);
+                let reserved = crate::structures::place(self, seed, pos, &mut col);
                 if self.has_furnished_overworld() {
                     col.configure_currents(seed, pos, false);
+                }
+                if self == Self::Trials && !reserved {
+                    aquatic::place(seed, pos, &mut col);
                 }
                 col
             }

@@ -4,7 +4,7 @@ use rustcraft_survival::{
     life::{Aim, Body, Command, Explorer, Life},
     placement,
 };
-use rustcraft_voxel::{Block, Block::*, World, lighting, shape};
+use rustcraft_voxel::{Block, Block::*, ChunkPos, Generator, World, lighting, shape};
 
 const P: [i32; 3] = [15, 110, 0];
 const FLOOR: [i32; 3] = [15, 109, 0];
@@ -36,12 +36,12 @@ fn use_one(life: &mut Life, w: &mut World, hit: Aim, stack: Stack) -> bool {
 fn mine(life: &mut Life, w: &mut World, p: [i32; 3], tool: Option<Stack>) -> Vec<Stack> {
     let mut a = Explorer::default();
     a.pack.items.belt[0] = tool;
+    let hit = Aim {
+        feet: [p[0] as f32 + 0.5, p[1] as f32, p[2] as f32 + 2.5],
+        ..aim(p, [p[0], p[1], p[2] + 1])
+    };
     for _ in 0..30 {
-        if life
-            .act(w, &mut a, aim(p, [p[0], p[1], p[2] + 1]), true, None)
-            .changed
-            == Some(p)
-        {
+        if life.act(w, &mut a, hit, true, None).changed == Some(p) {
             return life
                 .entities
                 .iter()
@@ -486,5 +486,73 @@ fn seabed_support_loss_dismantles_the_whole_plant_after_reload() {
             })
             .sum();
         assert_eq!(count, drops);
+    }
+}
+
+#[test]
+fn seabed_trials_stand_crosses_a_seam_and_harvest_survives_regeneration() {
+    let mut w = World::with_generator(64, Generator::Trials);
+    for (x, tip) in [(367, Kelp6), (368, Kelp8)] {
+        assert_eq!(w.get(x, 58, 11), Sand);
+        assert_eq!(w.get(x, 59, 11), KelpPlant);
+        assert_eq!(w.get(x, 60, 11), KelpPlant);
+        assert_eq!(w.get(x, 61, 11), tip);
+        assert_eq!(w.get(x, 62, 11), Water);
+    }
+    let mut life = Life::default();
+    assert_eq!(
+        mine(&mut life, &mut w, [367, 59, 11], None),
+        [Stack::one(4279); 3]
+    );
+
+    let mut bytes = Vec::new();
+    w.snapshot().write_to(&mut bytes).unwrap();
+    let mut loaded = World::from_bytes(&bytes).unwrap();
+    // Load in reverse order. The other half of the stand is still natural.
+    assert_eq!(loaded.get(368, 61, 11), Kelp8);
+    for y in 59..=62 {
+        assert_eq!(loaded.get(367, y, 11), Water);
+    }
+    for g in [
+        Generator::CopperVeins,
+        Generator::CopperVeinsWilderness,
+        Generator::Tall,
+    ] {
+        let mut old = World::with_generator(64, g);
+        for y in 59..=62 {
+            assert_eq!(old.get(367, y, 11), Water);
+        }
+    }
+}
+
+#[test]
+fn seabed_trials_shears_recover_dry_and_submerged_cave_lichen() {
+    for (p, expected, bare) in [
+        ([15, -25, -128], GlowLichen2, Air),
+        ([-110, 34, 141], WetGlowLichen8, Water),
+    ] {
+        let [x, y, z] = p;
+        let mut w = World::with_generator(64, Generator::Trials);
+        let pos = ChunkPos::at(x, z);
+        assert_eq!(w.get(x, y, z), expected);
+        w.unload(pos);
+        assert_eq!(w.get(x, y, z), expected);
+        let face = expected.lichen_faces().unwrap().trailing_zeros() as usize;
+        let [dx, dy, dz] = Block::LICHEN_FACES[face];
+        assert!(w.get(x + dx, y + dy, z + dz).is_solid());
+        assert_eq!(
+            mine(&mut Life::default(), &mut w, p, Some(Stack::one(359))),
+            [Stack::one(4278)]
+        );
+        w.unload(pos);
+        assert_eq!(w.get(x, y, z), bare);
+        for g in [
+            Generator::CopperVeins,
+            Generator::CopperVeinsWilderness,
+            Generator::Tall,
+        ] {
+            let mut old = World::with_generator(64, g);
+            assert_eq!(old.get(x, y, z), bare);
+        }
     }
 }
