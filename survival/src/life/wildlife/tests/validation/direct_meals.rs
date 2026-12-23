@@ -35,8 +35,8 @@ fn servings() -> Vec<Stack> {
             });
         }
     }
-    assert_eq!(result.len(), 86);
-    for id in [656, 657, 659, 660, 661, 677] {
+    assert_eq!(result.len(), 87);
+    for id in [656, 657, 659, 660, 661, 677, 682] {
         assert!(result.contains(&Stack::one(id)));
     }
     assert!(result.contains(&Stack::one(620)));
@@ -156,7 +156,7 @@ fn check_target(
             }
             let left = actor.pack.items.belt[0];
             let container = match serving.id {
-                282 => Some(281),
+                282 | 682 => Some(281),
                 335 => Some(325),
                 373 | 620 => Some(374),
                 _ => None,

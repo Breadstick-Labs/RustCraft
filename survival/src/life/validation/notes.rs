@@ -45,12 +45,30 @@ fn every_base_tunes_through_a_save_even_when_covered() {
             let mut total = 0;
             for n in 1..=26 {
                 l.time += 1;
+                let was_powered = l.machines.signal(P) > 0;
                 l.step_machines(&mut w, &[]);
-                assert!(l.notes.iter().all(|note| note.tick < l.time));
+                // A powered base can play the previous pitch on a rising edge
+                // before this tick's independent tuning command.
+                let rising = !was_powered && l.machines.signal(P) > 0 && cover == Block::Air;
+                let triggered = l
+                    .notes
+                    .iter()
+                    .filter(|note| note.tick == l.time)
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    triggered.len(),
+                    usize::from(rising),
+                    "{base:?} {cover:?} step {n}"
+                );
+                if rising {
+                    assert_eq!((triggered[0].at, triggered[0].pitch), (P, (n - 1) % 25));
+                }
+                let before = l.notes.len();
                 l.act(&mut w, &mut a, HIT, false, Some(Command::Use));
                 let pitch = n % 25;
                 assert_eq!(l.machines.note_pitch(P), pitch);
-                let now: Vec<_> = l.notes.iter().filter(|note| note.tick == l.time).collect();
+                let now = &l.notes[before..];
+                assert!(now.iter().all(|note| note.tick == l.time));
                 total += now.len();
                 if cover == Block::Air {
                     assert_eq!(now.len(), 1);

@@ -384,6 +384,7 @@ impl Life {
                 actor.item_set == crate::ItemSet::Current
                     && near(p)
                     && at(w, p).launch_id() == expected
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Workshop(p, kind) => {
                 actor.item_set == crate::ItemSet::Current

@@ -628,7 +628,8 @@ impl Environment {
             } else if b.water_material().is_water() && !old.water_material().is_water() {
                 for d in ADJ {
                     let q = add(p, d);
-                    if get(w, q) == Block::Sponge {
+                    // A passive water update must not generate adjacent columns.
+                    if w.loaded_block(q) == Some(Block::Sponge) {
                         self.absorb(w, t, q);
                         break;
                     }

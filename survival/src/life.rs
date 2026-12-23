@@ -683,9 +683,12 @@ impl Life {
         if old.launch_id() == 4328 {
             self.prepare_pot(w, p);
         }
-        if (old.is_chest() && old.launch_id() != Block::EnderChest.launch_id()) || old.is_barrel() {
-            // Roll unopened structure loot while the generator still owns this cell.
-            self.prepare_storage(w, p);
+        if (old.is_chest() || old.is_barrel())
+            && let Some(source) = w.chest_source(p)
+        {
+            // Capture generated loot before joining or replacing the block.
+            // A newly placed half stays uninitialized until its first access.
+            self.prepare_chest(w.seed(), p, Some(source));
         }
         let broken = !self.gates.is_empty() && matches!(old, Block::Obsidian | Block::NetherPortal);
         let wild = old == Block::BeeNestSouth && w.edited_block(p).is_none();

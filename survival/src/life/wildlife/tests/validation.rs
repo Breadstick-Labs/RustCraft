@@ -52,7 +52,11 @@ const SPECIES: &[Creature] = &[
 type DropRange = (u16, u8, u8);
 fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
     match kind {
-        Zombie => (54, 20, &[(367, 0, 2), (585, 0, 1)]),
+        Zombie => (
+            54,
+            20,
+            &[(367, 0, 2), (585, 0, 1), (crate::orchard::POTATO, 0, 1)],
+        ),
         Sheep => (91, 8, &[(35, 1, 1)]),
         Cow => (92, 10, &[(334, 0, 2), (363, 1, 3)]),
         Pig => (90, 10, &[(319, 1, 3)]),
@@ -82,7 +86,7 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Pufferfish => (124, 3, &[(351, 0, 1), (518, 1, 1)]),
         GlowSquid => (125, 10, &[(602, 1, 3)]),
         Bee => (127, 10, &[]),
-        Husk => (128, 20, &[]),
+        Husk => (128, 20, &[(585, 0, 1), (crate::orchard::POTATO, 0, 1)]),
         Stray => (129, 20, &[]),
         Bogged => (130, 16, &[]),
         Breeze => (131, 30, &[]),

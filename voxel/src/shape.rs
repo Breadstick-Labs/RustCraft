@@ -591,6 +591,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             3 => shape.add([5, 0, 6], [10, 6, 11]),
             _ => shape.add([5, 0, 5], [11, 6, 10]),
         }
+        return shape;
     }
     if block.is_campfire() {
         shape.add([0; 3], [16, 7, 16]);
