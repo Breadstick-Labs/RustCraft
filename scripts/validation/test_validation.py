@@ -302,7 +302,7 @@ class Probes(unittest.TestCase):
         self.assertEqual(by_id["324"]["fuel_ticks"], "200")
 
     def test_crafting_preserves_block_material_tags_and_legacy_hook_metadata(self):
-        for item in (242, 243, 244, 245, 246, 249, 250, 254, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 656, 4096, 4102, 4103, 4110, 4111, 4121):
+        for item in (242, 243, 244, 245, 246, 249, 250, 254, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 4096, 4102, 4103, 4110, 4111, 4121):
             with self.subTest(item=item):
                 row = dict(type="shapeless", width="0", height="0", input_id_meta_count="1:0:1",
                            output_id_meta_count=f"{item}:0:1")

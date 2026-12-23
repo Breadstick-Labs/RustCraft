@@ -303,7 +303,7 @@ pub(super) fn spawn_floor(block: Block) -> bool {
         || (block.emission() == 0
             && rustcraft_voxel::lighting::opacity(block) == 15
             && block.launch_id() != 52
-            && !matches!(block, Block::Bedrock | Block::Cactus)
+            && !matches!(block, Block::Bedrock | Block::Cactus | Block::TintedGlass)
             && rustcraft_voxel::shape::at(block, [Block::Air; 4], true).full())
 }
 

@@ -139,6 +139,9 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4166 | 4170 => return Some(Block::CyanTerracotta),
             4217 | 4222 => return Some(Block::Bricks),
             4218 => return Some(Block::OrangeTerracotta),
+            4223 | 4226 => return Some(Block::Obsidian),
+            4224 | 4225 | 4228 => return Some(Block::Glowstone),
+            4227 => return Some(Block::Glass),
             4121 | 4132..=4134 | 4145..=4147 | 4158 | 4162 | 4221 => {
                 return Some(Block::CobblestoneWall.with_waterlogged(block.is_waterlogged()));
             }

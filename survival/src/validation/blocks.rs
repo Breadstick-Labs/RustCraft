@@ -321,7 +321,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Stone);
                     assert_eq!(silk, drops, "{b:?} with Silk Touch");
                 }
-                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 | 4171 | 4172 | 4178 => {
+                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 | 4171 | 4172 | 4178 | 4226 => {
                     assert!(drops.is_empty(), "{b:?}")
                 }
                 13 => assert!(matches!(
@@ -759,7 +759,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
                 Some(2)
             }
             14 | 41 | 56 | 57 | 73 | 74 | 142..=144 | 4105 | 4106 | 4109 => Some(3),
-            49 | 4103 => Some(4),
+            49 | 4103 | 4223 => Some(4),
             _ => None,
         };
         if minimum.is_some() || matches!(id, 30 | 78 | 80) {
@@ -842,6 +842,50 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             id,
             json!({"name":format!("{b:?}"),"material":id,
             "ticks":times,"drops":returns}),
+        );
+    }
+}
+
+#[test]
+fn froglight_and_dark_stone_drops_require_the_correct_tool_even_with_silk() {
+    use Block::*;
+    let mut world = World::new(64);
+    let mut silk = Stack::one(278);
+    let mut iron = Stack::one(257);
+    for tool in [&mut silk, &mut iron] {
+        tool.enchant(crate::enchant::Enchantments(1 << 42));
+        assert_eq!(tool.spells().level(33), 1);
+    }
+    assert_eq!(
+        break_block(&mut world, Glass, None, 5, Air),
+        (Some(9), vec![])
+    );
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| matches!(b.launch_id(), 4224 | 4225 | 4227 | 4228))
+    {
+        for held in [None, Some(silk)] {
+            assert_eq!(
+                break_block(&mut world, b, held, 5, Air),
+                (Some(9), vec![Stack::one(b.launch_id())]),
+                "{b:?}"
+            );
+        }
+    }
+    for held in [None, Some(silk), Some(enchanted(278, 32, 3))] {
+        assert_eq!(
+            break_block(&mut world, ReinforcedDeepslate, held, 5, Air),
+            (Some(1650), vec![])
+        );
+    }
+    for (held, ticks, drops) in [
+        (iron, 834, vec![]),
+        (Stack::one(278), 188, vec![Stack::one(4223)]),
+        (silk, 188, vec![Stack::one(4223)]),
+    ] {
+        assert_eq!(
+            break_block(&mut world, CryingObsidian, held, 5, Air),
+            (Some(ticks), drops)
         );
     }
 }

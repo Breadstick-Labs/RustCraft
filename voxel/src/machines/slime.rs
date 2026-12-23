@@ -153,6 +153,23 @@ mod tests {
         (world, m)
     }
     #[test]
+    fn sticky_pistons_cannot_push_or_pull_crying_obsidian_or_reinforced_deepslate() {
+        for block in [Block::CryingObsidian, Block::ReinforcedDeepslate] {
+            let (mut w, mut m) = setup();
+            w.set(15, 112, 0, block);
+            assert!(!m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert_eq!(w.get(15, 112, 0), block);
+            w.set(15, 112, 0, Block::TintedGlass);
+            assert!(m.piston(&mut w, BASE, true, 2, &mut |_, _| true));
+            assert_eq!(w.get(16, 112, 0), Block::TintedGlass);
+            w.set(16, 112, 0, block);
+            assert!(m.piston(&mut w, BASE, false, 3, &mut |_, _| true));
+            assert_eq!(w.get(16, 112, 0), block);
+            assert_eq!(w.get(15, 112, 0), Block::Air);
+        }
+    }
+
+    #[test]
     fn honey_carries_riders_and_attached_blocks_both_ways_without_launching() {
         let (mut w, mut m) = setup();
         w.set(15, 112, 0, Block::HoneyBlock);

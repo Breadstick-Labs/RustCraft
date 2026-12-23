@@ -284,6 +284,7 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
     assert!(l.chest(P).is_none() && l.chest(Q).is_none());
     for b in [
         Block::Glass,
+        Block::TintedGlass,
         Block::Leaves,
         Block::Slab,
         Block::Ice,

@@ -138,7 +138,7 @@ fn resistance(block: Block) -> f32 {
         8 | 9 | 11 => 100.0,
         17 | 118 | 151..=153 | 204 => 2.0,
         18 | 26 | 80 | 99 | 100 | 106 | 4173 => 0.2,
-        20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 | 4114 => 0.3,
+        20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 | 4114 | 4224 | 4225 | 4227 | 4228 => 0.3,
         23 | 61 | 62 | 149 | 4174 | 4175 | 4179..=4186 => 3.5,
         24 | 25 | 35 | 130 | 132 => 0.8,
         27 | 28 | 66 | 154 | 155 | 211 => 0.7,
@@ -147,7 +147,7 @@ fn resistance(block: Block) -> f32 {
         222 | 237 => 0.6,
         223 | 238 | 249 => 0.0,
         47 => 1.5,
-        49 | 116 => 1200.0,
+        49 | 116 | 4223 | 4226 => 1200.0,
         52 | 71 => 5.0,
         54 | 58 | 125 | 239 => 2.5,
         240 => 600.,
@@ -696,5 +696,21 @@ fn frost_profiles_preserve_resistance_until_waterlogged() {
 fn straw_bed_halves_are_equally_fragile() {
     for &b in Block::ALL.iter().filter(|b| b.is_straw_bed()) {
         assert_eq!(resistance(b), 0.2, "{b:?}");
+    }
+}
+
+#[test]
+fn froglights_and_tinted_glass_shatter_while_dark_stones_resist_blasts() {
+    use Block::*;
+    for block in [CryingObsidian, ReinforcedDeepslate] {
+        assert_eq!(resistance(block), resistance(Obsidian));
+    }
+    for block in [
+        OchreFroglight,
+        PearlescentFroglightX,
+        VerdantFroglightZ,
+        TintedGlass,
+    ] {
+        assert_eq!(resistance(block), resistance(Glass));
     }
 }

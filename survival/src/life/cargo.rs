@@ -693,10 +693,9 @@ mod acceptance {
         for id in (182..=201)
             .chain(242..=246)
             .chain([249, 250])
-            .chain(644..=654)
-            .chain([656])
+            .chain(644..=656)
             .chain(4096..=4177)
-            .chain(4179..=4222)
+            .chain(4179..=4228)
         {
             let mut life = Life::default();
             let cart = life

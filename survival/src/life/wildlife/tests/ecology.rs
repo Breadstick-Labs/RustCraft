@@ -44,7 +44,19 @@ fn spawn_sites_fit_the_whole_animal_and_reject_unsafe_floors() {
     assert_eq!(life.spawn_position(&mut w, p, Skeleton), Some(point(0, 0)));
     w.set(1, Y + 1, 0, Air);
     for base in [
-        Air, Lava, Water, Bedrock, Glowstone, Glass, Fence, FenceGate, Cactus, Chest, Slab, Leaves,
+        Air,
+        Lava,
+        Water,
+        Bedrock,
+        Glowstone,
+        Glass,
+        TintedGlass,
+        Fence,
+        FenceGate,
+        Cactus,
+        Chest,
+        Slab,
+        Leaves,
         Spawner,
     ] {
         w.set(0, Y - 1, 0, base);

@@ -422,6 +422,33 @@ impl ColumnLight {
 mod tests {
     use super::*;
     #[test]
+    fn tinted_glass_seals_both_channels_while_plain_glass_transmits_light() {
+        use Block::*;
+        let mut column = Column::empty();
+        // Enclose the sample on five sides. Only the roof can transmit light.
+        for (x, y, z) in [(7, 60, 8), (9, 60, 8), (8, 60, 7), (8, 60, 9), (8, 59, 8)] {
+            column.set(x, y, z, Stone);
+        }
+        for (roof, source, expected) in [
+            (Glass, Air, 0xf0),
+            (TintedGlass, Air, 0),
+            (Glass, OchreFroglightX, 13),
+            (TintedGlass, OchreFroglightX, 0),
+            (CryingObsidian, Air, 9),
+        ] {
+            column.set(8, 61, 8, roof);
+            column.set(8, 62, 8, source);
+            let field = ColumnLight::build(&column, [None; 8]);
+            let light = field.sample([8, 60, 8]);
+            assert_eq!(
+                if source == Air { light } else { light & 15 },
+                expected,
+                "{roof:?} {source:?}"
+            );
+        }
+    }
+
+    #[test]
     fn lateral_skylight_turns_up_a_covered_shaft() {
         let mut column = Column::empty();
         for y in 48..80 {

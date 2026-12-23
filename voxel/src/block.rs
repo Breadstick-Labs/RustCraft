@@ -2371,6 +2371,15 @@ with_boards! {{
     WetResinBrickStairs = ResinBrickStairs => [WetResinBrickStairsNorth, WetResinBrickStairsEast, WetResinBrickStairsWest],
     WetUpperResinBrickStairs = ResinBrickStairs => [WetUpperResinBrickStairsNorth, WetUpperResinBrickStairsEast, WetUpperResinBrickStairsWest],
     WetResinBrickWall = ResinBrickWall => [];
+    CryingObsidian = 4223 => [],
+    OchreFroglight = 4224 => [],
+    PearlescentFroglight = 4225 => [],
+    ReinforcedDeepslate = 4226 => [],
+    TintedGlass = 4227 => [],
+    VerdantFroglight = 4228 => [];
+    OchreFroglightX = OchreFroglight => [OchreFroglightZ],
+    PearlescentFroglightX = PearlescentFroglight => [PearlescentFroglightZ],
+    VerdantFroglightX = VerdantFroglight => [VerdantFroglightZ];
 }
 
 mod activator;
@@ -3073,6 +3082,8 @@ impl Block {
         match self {
             Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
             Self::FireflyBush => 2,
+            Self::CryingObsidian => 10,
+            b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
             b if matches!(b.launch_id(), 4174 | 4179..=4186) => 15,
             b if matches!(b.launch_id(), 4175 | 4176) => 10,
             b if b.launch_id() == 4177 => 14,

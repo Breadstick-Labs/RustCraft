@@ -320,3 +320,10 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4220,Resin Brick Stairs,resin_brick_stairs,resin_brick_stairs,64,0,0
 4221,Resin Brick Wall,resin_brick_wall,resin_brick_wall,64,0,0
 4222,Resin Bricks,resin_bricks,resin_bricks,64,0,0
+4223,Crying Obsidian,crying_obsidian,crying_obsidian,64,0,0
+4224,Ochre Froglight,ochre_froglight,ochre_froglight,64,0,0
+4225,Pearlescent Froglight,pearlescent_froglight,pearlescent_froglight,64,0,0
+4226,Reinforced Deepslate,reinforced_deepslate,reinforced_deepslate,64,0,0
+4227,Tinted Glass,tinted_glass,tinted_glass,64,0,0
+4228,Verdant Froglight,verdant_froglight,verdant_froglight,64,0,0
+655,Amethyst Shard,,amethyst_shard,64,0,0

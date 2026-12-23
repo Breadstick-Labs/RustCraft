@@ -45,6 +45,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
             + 204
             + 34
             + 26
+            + 12
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
@@ -116,7 +117,13 @@ async fn added_blocks_cross_chunk_seams_on_native_and_five_browser_protocols() -
                     assert_eq!(shown.emission() > 0, lit);
                     assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
                 }
-                if b == Block::SeaLantern {
+                if matches!(b.launch_id(), 4223 | 4226) {
+                    assert_eq!(shown, Block::Obsidian);
+                }
+                if b == Block::TintedGlass {
+                    assert_eq!(shown, Block::Glass);
+                }
+                if b == Block::SeaLantern || matches!(b.launch_id(), 4224 | 4225 | 4228) {
                     assert_eq!(shown, Block::Glowstone);
                 }
                 if let Some(dir) = b.end_rod_facing() {

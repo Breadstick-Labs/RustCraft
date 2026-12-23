@@ -185,6 +185,8 @@ impl Machines {
             && !matches!(
                 b,
                 Block::Obsidian
+                    | Block::CryingObsidian
+                    | Block::ReinforcedDeepslate
                     | Block::Bedrock
                     | Block::NoteBlock
                     | Block::Jukebox

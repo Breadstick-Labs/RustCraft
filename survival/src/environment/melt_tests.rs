@@ -83,7 +83,13 @@ fn light_takes_open_face_steps_and_never_loads_cold_columns() {
     w.install(west, Column::empty());
     w.set(-2, 120, 0, CopperTorch);
     w.set(1, 121, 1, Air);
-    for (barrier, expected) in [(Stone, Ice), (Glass, Water), (Water, Water), (Ice, Water)] {
+    for (barrier, expected) in [
+        (Stone, Ice),
+        (Glass, Water),
+        (TintedGlass, Ice),
+        (Water, Water),
+        (Ice, Water),
+    ] {
         w.set(-1, 120, 0, barrier);
         w.set(0, 120, 0, Ice);
         env.plant_tick(&mut w, TICK, 6000, SITE);

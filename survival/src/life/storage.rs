@@ -105,7 +105,7 @@ fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
 // stacked chests and partial shapes may be walked on without sealing it.
 fn blocks_lid(b: Block) -> bool {
     b.is_solid()
-        && b != Block::Glowstone
+        && !matches!(b, Block::Glowstone | Block::TintedGlass)
         && rustcraft_voxel::lighting::opacity(b) == 15
         && rustcraft_voxel::shape::at(b, [Block::Air; 4], true).full()
 }

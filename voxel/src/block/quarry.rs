@@ -11,6 +11,15 @@ impl Block {
     /// Upright source and long axis, indexed in XYZ order.
     pub const fn stone_pillar(self) -> Option<(Self, usize)> {
         Some(match self {
+            OchreFroglight => (OchreFroglight, 1),
+            OchreFroglightX => (OchreFroglight, 0),
+            OchreFroglightZ => (OchreFroglight, 2),
+            PearlescentFroglight => (PearlescentFroglight, 1),
+            PearlescentFroglightX => (PearlescentFroglight, 0),
+            PearlescentFroglightZ => (PearlescentFroglight, 2),
+            VerdantFroglight => (VerdantFroglight, 1),
+            VerdantFroglightX => (VerdantFroglight, 0),
+            VerdantFroglightZ => (VerdantFroglight, 2),
             BoneBlock => (BoneBlock, 1),
             BoneBlockX => (BoneBlock, 0),
             BoneBlockZ => (BoneBlock, 2),
@@ -42,6 +51,9 @@ impl Block {
     pub(super) fn orient_pillar(self, offset: [i32; 3]) -> Option<Self> {
         let (base, _) = self.stone_pillar()?;
         let horizontal = match base {
+            OchreFroglight => [OchreFroglightX, OchreFroglightZ],
+            PearlescentFroglight => [PearlescentFroglightX, PearlescentFroglightZ],
+            VerdantFroglight => [VerdantFroglightX, VerdantFroglightZ],
             BoneBlock => [BoneBlockX, BoneBlockZ],
             HayBlock => [HayBlockX, HayBlockZ],
             PurpurPillar => [PurpurPillarX, PurpurPillarZ],

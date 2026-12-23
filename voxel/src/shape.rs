@@ -147,7 +147,7 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
                 && !neighbor.is_wall()
                 && !matches!(
                     neighbor.launch_id(),
-                    18 | 20 | 85 | 101 | 102 | 107 | 113 | 160 | 226 | 253
+                    18 | 20 | 85 | 101 | 102 | 107 | 113 | 160 | 226 | 253 | 4227
                 )
                 && full_face(neighbor, offsets[side]))
     }
@@ -410,7 +410,7 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
 pub(crate) fn conducts_redstone(b: Block) -> bool {
     b.is_solid()
         && b.copper_bulb().is_none()
-        && !matches!(b, Block::Glowstone | Block::SeaLantern)
+        && !matches!(b, Block::Glowstone | Block::SeaLantern | Block::TintedGlass)
         && crate::lighting::opacity(b) == 15
         && at(b, [Block::Air; 4], true).full()
 }
@@ -908,9 +908,13 @@ fn copper_lattice_support_and_conduction_are_independent() {
 }
 
 #[test]
-fn sea_lanterns_block_sunlight_without_conducting_redstone() {
+fn blocking_sunlight_does_not_imply_redstone_conduction() {
     use Block::*;
-    for (block, conducts) in [(SeaLantern, false), (Prismarine, true)] {
+    for (block, conducts) in [
+        (SeaLantern, false),
+        (TintedGlass, false),
+        (Prismarine, true),
+    ] {
         assert!(at(block, [Air; 4], true).full());
         assert_eq!(crate::lighting::opacity(block), 15);
         assert_eq!(conducts_redstone(block), conducts);
