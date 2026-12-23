@@ -19,7 +19,8 @@ fn fresh_terrain_has_no_fixed_route_in_either_load_order() {
             (35, Generator::Cages, true),
             (37, Generator::Tall, true),
             (32, Generator::NaturalWilderness, false),
-            (41, Generator::CURRENT, true),
+            (41, Generator::CopperVeins, true),
+            (46, Generator::CURRENT, true),
             (42, Generator::WILDERNESS, false),
             (38, Generator::TallWilderness, false),
         ] {
