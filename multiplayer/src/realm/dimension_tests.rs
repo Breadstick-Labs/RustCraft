@@ -595,6 +595,124 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     Ok(())
 }
 #[test]
+fn defeated_end_city_sentries_stay_gone_after_unload_park_and_checkpoint() -> Result<()> {
+    use Dimension::{End, Overworld};
+    use rustcraft_survival::{
+        Difficulty, Stack,
+        life::{Body, Creature},
+    };
+    use rustcraft_voxel::ChunkPos;
+    use std::collections::BTreeSet;
+
+    const VISITOR: [u8; 32] = [8; 32];
+    const SHIP: [f32; 3] = [-941.5, 65., -1199.5];
+    const WALL: [f32; 3] = [-939.5, 66., -1199.5];
+    let ship_chunk = ChunkPos::at(-940, -1200);
+    let residents = |realm: &Realm| -> BTreeSet<_> {
+        realm.layers[&End]
+            .life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Creature(Creature::Shulker)) && e.health != 0)
+            .map(|e| e.id)
+            .collect()
+    };
+    let cross = |realm: &mut Realm, from| {
+        let world = &mut realm.layers.get_mut(&from).unwrap().world;
+        world.set(0, 118, 0, Block::Stone);
+        world.set(0, 119, 0, Block::EndPortal);
+        realm
+            .online
+            .get_mut(&VISITOR)
+            .unwrap()
+            .relocate([0.5, 119., 0.5]);
+        realm.step();
+    };
+    let advance = |realm: &mut Realm, ticks| {
+        for _ in 0..ticks {
+            realm.step();
+        }
+    };
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "3905553", None)?;
+    for layer in realm.layers.values_mut() {
+        layer.life.rules.difficulty = Difficulty::Peaceful;
+    }
+    let (_, mut baseline) = realm.join(VISITOR, "Fern".into(), 1)?;
+    cross(&mut realm, Overworld);
+    assert_eq!(
+        realm.frame(&VISITOR, &mut baseline)?.generator,
+        Generator::FurnishedEnd
+    );
+    let island = realm.online[&VISITOR].player.feet;
+    realm.online.get_mut(&VISITOR).unwrap().relocate(SHIP);
+    advance(&mut realm, 21);
+    let mut survivors = residents(&realm);
+    assert_eq!(survivors.len(), 8);
+    let frame = realm.frame(&VISITOR, &mut baseline)?;
+    let victim = frame
+        .entities
+        .iter()
+        .find(|e| e.at == WALL && matches!(e.body, Body::Creature(Creature::Shulker)))
+        .unwrap()
+        .id;
+    assert!(survivors.remove(&victim));
+    realm.explorers.get_mut(&VISITOR).unwrap().pack.items.belt[0] = Some(Stack::one(276));
+    for _ in 0..30 {
+        realm.input(
+            &VISITOR,
+            Input {
+                yaw: std::f32::consts::FRAC_PI_2,
+                command: Some(Command::Attack),
+                ..Default::default()
+            },
+        )?;
+        advance(&mut realm, 10);
+        if !residents(&realm).contains(&victim) {
+            break;
+        }
+    }
+    assert_eq!(realm.explorers[&VISITOR].journal.kills, 1);
+    assert_eq!(residents(&realm), survivors);
+    realm.online.get_mut(&VISITOR).unwrap().relocate(island);
+    advance(&mut realm, 81);
+    assert!(realm.layers[&End].world.loaded(ship_chunk).is_none());
+    cross(&mut realm, End);
+    assert_eq!(
+        realm.frame(&VISITOR, &mut baseline)?.generator,
+        Generator::CURRENT
+    );
+    realm.input(
+        &VISITOR,
+        Input {
+            command: Some(Command::DismissEnding),
+            ..Default::default()
+        },
+    )?;
+    let parked = realm.layers[&End].life.time;
+    advance(&mut realm, 3);
+    assert_eq!(realm.layers[&End].life.time, parked);
+    realm.checkpoint().write()?;
+    drop(realm);
+
+    let mut realm = Realm::open(dir.path(), "ignored", None)?;
+    let (arrival, mut baseline) = realm.join(VISITOR, "Fern".into(), 1)?;
+    assert_eq!(arrival.dimension, Overworld);
+    assert_eq!(realm.layers[&End].life.time, parked);
+    assert_eq!(residents(&realm), survivors);
+    advance(&mut realm, 81);
+    cross(&mut realm, Overworld);
+    assert_eq!(
+        realm.frame(&VISITOR, &mut baseline)?.generator,
+        Generator::FurnishedEnd
+    );
+    realm.online.get_mut(&VISITOR).unwrap().relocate(SHIP);
+    advance(&mut realm, 41);
+    assert_eq!(residents(&realm), survivors);
+    Ok(())
+}
+
+#[test]
 fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut realm = Realm::open(dir.path(), "paired", None)?;

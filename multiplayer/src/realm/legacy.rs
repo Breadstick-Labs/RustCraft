@@ -886,6 +886,48 @@ pub(super) fn action(
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Frame {
+    /// Sentry kinds and lift were introduced with the trial scene. Strip
+    /// their enum values before encoding either historic transport family.
+    pub(crate) fn hide_sentries(&mut self) {
+        use rustcraft_survival::{
+            alchemy::Effect,
+            life::{Body, Creature},
+        };
+        let mut hidden = std::collections::BTreeSet::new();
+        self.entities.retain(|e| {
+            if matches!(
+                e.body,
+                Body::Creature(Creature::Shulker)
+                    | Body::Young(Creature::Shulker)
+                    | Body::ShulkerBullet { .. }
+            ) {
+                hidden.insert(e.id);
+                return false;
+            }
+            true
+        });
+        if !hidden.is_empty() {
+            self.courting.retain(|id| !hidden.contains(id));
+            self.elixirs
+                .creatures
+                .retain(|(id, _)| !hidden.contains(id));
+        }
+        self.explorer
+            .gear
+            .effects
+            .retain(|d| d.effect != Effect::Levitation);
+        for status in self
+            .elixirs
+            .peers
+            .iter_mut()
+            .chain(self.elixirs.creatures.iter_mut().map(|(_, s)| s))
+        {
+            if status.effect == Some(Effect::Levitation) {
+                status.effect = None;
+            }
+        }
+    }
+
     pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
         use rustcraft_survival::life::{Body, Creature};
 
@@ -2634,6 +2676,73 @@ fn incubation_scaffolding_and_rime_poses_are_interactive_only_on_current_clients
         checked += 1;
     }
     assert_eq!(checked, 48 + 32 + 40);
+}
+
+#[test]
+fn older_frames_omit_sentries_shots_and_lift_without_mutating_other_players() -> Result<()> {
+    use rustcraft_survival::{
+        alchemy::{Dose, Effect},
+        life::{Body, Creature, Status},
+    };
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let id = [41; 32];
+    realm.join(id, "Player".into(), 2)?;
+    let mut frame = realm.frame(&id, &mut Baseline::default())?;
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Shulker), 30);
+    life.entity(
+        [0.; 3],
+        Body::ShulkerBullet {
+            velocity: [0.1, 0., 0.],
+        },
+        1,
+    );
+    life.entity([0.; 3], Body::Creature(Creature::Sheep), 8);
+    frame.entities = life.entities;
+    let sheep = frame.entities[2].id;
+    frame.courting = frame.entities.iter().map(|e| e.id).collect();
+    for effect in [Effect::Levitation, Effect::SlowFalling] {
+        frame.explorer.gear.effects.push(Dose {
+            effect,
+            ticks: 200,
+            amplifier: 0,
+            splash: false,
+        });
+        frame.elixirs.peers.push(Status {
+            effect: Some(effect),
+            ..Default::default()
+        });
+    }
+    frame.elixirs.creatures = frame
+        .entities
+        .iter()
+        .map(|e| (e.id, frame.elixirs.peers[0]))
+        .collect();
+    let mut projected = realm.frame(&id, &mut Baseline::default())?;
+    projected.entities.clone_from(&frame.entities);
+    projected
+        .explorer
+        .gear
+        .effects
+        .clone_from(&frame.explorer.gear.effects);
+    projected.courting.clone_from(&frame.courting);
+    projected.elixirs.clone_from(&frame.elixirs);
+    projected.hide_sentries();
+    assert_eq!(projected.entities.len(), 1);
+    assert_eq!(projected.entities[0].id, sheep);
+    assert_eq!(projected.courting, [sheep]);
+    assert_eq!(projected.elixirs.creatures, [(sheep, Status::default())]);
+    assert_eq!(projected.elixirs.peers[0].effect, None);
+    assert_eq!(projected.elixirs.peers[1].effect, Some(Effect::SlowFalling));
+    assert_eq!(projected.explorer.gear.effects.len(), 1);
+    assert_eq!(
+        projected.explorer.gear.effects[0].effect,
+        Effect::SlowFalling
+    );
+    assert_eq!(frame.entities.len(), 3);
+    assert_eq!(frame.explorer.gear.effects.len(), 2);
+    Ok(())
 }
 
 #[test]

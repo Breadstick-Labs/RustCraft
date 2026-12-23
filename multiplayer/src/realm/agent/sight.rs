@@ -78,6 +78,7 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::Young(_) if e.zombie_villager().is_some() => {
                 ("Young Zombie Villager".into(), 0.49, 0.25)
             }
+            Body::Creature(Creature::Shulker) => ("Shulker".into(), 0.5, 0.5),
             Body::Creature(Creature::Horse) => ("Horse".into(), 0.8, 0.69825),
             Body::Young(Creature::Horse) => ("Foal".into(), 0.56, 0.48875),
             Body::Creature(k) => {
@@ -95,6 +96,7 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::Missile { arrow, .. } => {
                 (if arrow { "Arrow" } else { "Projectile" }.into(), 0., 0.1)
             }
+            Body::ShulkerBullet { .. } => ("Shulker bullet".into(), 0., 0.15625),
             Body::Thrown { .. } => ("Thrown item".into(), 0., 0.1),
             Body::FallingBlock { id, .. } => (format!("Falling block {id}"), 0., 0.49),
             Body::PrimedTnt(_) => ("Primed TNT".into(), 0., 0.49),

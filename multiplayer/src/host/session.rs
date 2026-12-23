@@ -284,6 +284,9 @@ pub(super) async fn send_frame(
 ) -> Result<()> {
     let protocol = frames.version;
     let items = wire::item_set(protocol);
+    if !wire::supports_trials(protocol) && protocol != wire::AGENT_PROTOCOL {
+        frame.hide_sentries();
+    }
     if items != rustcraft_survival::ItemSet::Current {
         frame.legacy_view(items, warned);
     }
