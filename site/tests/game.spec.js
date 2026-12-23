@@ -816,6 +816,31 @@ test('gamepad changes and saves look speed using menu focus and tabs', async ({ 
   expect(prefs.controller.sensitivity).toBeGreaterThan(1)
 })
 
+test('gamepad opens chat, cancels, completes and sends without pausing', async ({ page }) => {
+  const { press, update } = await virtualGamepad(page)
+  await survivalFixture(page, () => {})
+  const editor = page.locator('input[type=text]')
+  const log = page.locator('#chat-log > div')
+  await update({}, 5)
+  await press(15) // D-pad right.
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('discard')
+  await frames(page)
+  await press(1) // B.
+  await screen(page, 'solo')
+  await expect(editor).not.toBeFocused()
+  await expect(log).toHaveCount(0)
+  await press(15)
+  await expect(editor).toBeFocused()
+  await page.keyboard.insertText('/he')
+  await frames(page)
+  await press(2) // X.
+  await expect(log).toHaveCount(0)
+  await press(0) // A.
+  await expect(log).toHaveText(['System · /help  /list  /me · Try /help <command>'])
+  await screen(page, 'solo')
+})
+
 test('gamepad navigates title, creates a world and saves without pointer lock', async ({ page }) => {
   const { press, update } = await virtualGamepad(page)
   await page.goto('/play/')
@@ -1131,7 +1156,7 @@ test.describe('touch controls', () => {
     await tap(505, 172)
     await page.keyboard.insertText('64') // text supplied by the on-screen keyboard
     await frames(page)
-    await tap(530, 265)
+    await tap(530, 286)
     await screen(page, 'solo')
     await expect(page.locator('#capture')).toBeHidden()
     // The center excludes the stick, action buttons and toolbar.

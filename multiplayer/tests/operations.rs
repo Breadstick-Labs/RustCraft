@@ -60,6 +60,21 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
             .flatten()
             .any(|item| item.id == 264)
     );
+    // Compare the daylight offset so elapsed simulation ticks cannot
+    // conceal a change by a guest or a replay on the following exchange.
+    let rejected = b
+        .exchange_chat(move_input, Some("/time set night".into()))
+        .await?;
+    assert!(
+        rejected
+            .chat
+            .iter()
+            .any(|line| line.contains("permission required"))
+    );
+    assert_eq!(
+        rejected.clock.wrapping_sub(rejected.simulation_clock),
+        denied.clock.wrapping_sub(denied.simulation_clock)
+    );
     let help = a.exchange_chat(move_input, Some("/help".into())).await?;
     assert!(!help.chat.iter().any(|s| s.contains("/give")));
     host.console("op Miner").await?;
@@ -72,6 +87,32 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
             .chat
             .iter()
             .any(|s| s == rustcraft_net::commands::GRANTED)
+    );
+    let night = a
+        .exchange_chat(move_input, Some("/time set night".into()))
+        .await?;
+    assert_eq!(
+        night
+            .chat
+            .iter()
+            .filter(|line| line.contains("Set world time to 13000"))
+            .count(),
+        1
+    );
+    assert!((13_000..14_000).contains(&night.clock));
+    let offset = night.clock.wrapping_sub(night.simulation_clock);
+    let follow = a.exchange(move_input).await?;
+    assert!(
+        !follow
+            .chat
+            .iter()
+            .any(|line| line.contains("Set world time"))
+    );
+    assert_eq!(offset, follow.clock.wrapping_sub(follow.simulation_clock));
+    let observer = b.exchange(move_input).await?;
+    assert_eq!(
+        offset,
+        observer.clock.wrapping_sub(observer.simulation_clock)
     );
     a.exchange_chat(move_input, Some("/give Scout 264 3".into()))
         .await?;
@@ -130,9 +171,13 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
         .await?;
     let (mut b, _) =
         Client::connect(Target::direct(host.address, String::new()), "Scout", &scout).await?;
+    let restored = b.exchange(move_input).await?;
+    assert_eq!(
+        offset,
+        restored.clock.wrapping_sub(restored.simulation_clock)
+    );
     assert!(
-        b.exchange(move_input)
-            .await?
+        restored
             .explorer
             .pack
             .items
