@@ -150,16 +150,31 @@ fn building_material(b: Block) -> bool {
     )
 }
 
+// Structure Void and holes in older saves carry no instruction. Only an
+// explicit air cell may clear terrain, and never as a standalone eraser.
+fn piece_cell(b: Block) -> bool {
+    b == Block::Air || building_material(b)
+}
+
+fn has_material(piece: &[(Cell, u16)]) -> bool {
+    piece
+        .iter()
+        .any(|&(_, state)| state != Block::Air.state_id())
+}
+
 fn restore_piece<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(Cell, u16)>, D::Error> {
     let piece = Vec::<(Cell, u16)>::deserialize(d)?;
     let mut seen = BTreeSet::new();
     for &(offset, state) in &piece {
         if !offset.iter().all(|i| (0..SIDE).contains(i))
             || !seen.insert(offset)
-            || !Block::from_state_id(state).is_some_and(building_material)
+            || !Block::from_state_id(state).is_some_and(piece_cell)
         {
             return Err(serde::de::Error::custom("Invalid structure piece"));
         }
+    }
+    if !piece.is_empty() && !has_material(&piece) {
+        return Err(serde::de::Error::custom("Empty structure piece"));
     }
     Ok(piece)
 }
@@ -421,7 +436,21 @@ impl Life {
                 now.launch_id()
             ))
         } else {
-            Ok(format!("{now:?}, {} saved cells", self.logic.piece.len()))
+            let warning = if matches!(edit.0, Action::Save(_) | Action::Detect | Action::Inspect)
+                && self
+                    .logic
+                    .piece
+                    .iter()
+                    .any(|&(_, state)| state == Block::Air.state_id())
+            {
+                ". Air clears basic blocks on load or connect. Structure Void skips them."
+            } else {
+                ""
+            };
+            Ok(format!(
+                "{now:?}, {} saved cells{warning}",
+                self.logic.piece.len()
+            ))
         }
     }
 
@@ -433,19 +462,80 @@ impl Life {
                 return Err("Piece outside world");
             }
             let b = at(w, q);
-            if matches!(b.launch_id(), 0 | 4391..=4393) {
+            if b == Block::StructureVoid {
                 continue;
             }
-            if !building_material(b) {
+            if !piece_cell(b) {
                 return Err("Only basic building materials and jigsaws can be saved");
             }
             piece.push((offset, b.state_id()));
         }
-        if piece.is_empty() {
+        if !has_material(&piece) {
             return Err("Empty piece");
         }
         self.logic.piece = piece;
         Ok(())
+    }
+
+    // A direct write can precede reconciliation of the previous owner. Leave
+    // that record and any detached drops to the ordinary simulation step.
+    fn has_piece_conflict(&self, p: Cell) -> bool {
+        self.chest(p).is_some()
+            || self.shulkers.contains(p)
+            || self.hopper(p).is_some()
+            || self.furnace_at(p).is_some()
+            || self.brewing.iter().any(|(q, _)| *q == p)
+            || self.automation.contains_key(&p)
+            || self.machines.dispenser_stacks(p).next().is_some()
+            || self.machines.primed(self.time).any(|(q, _)| q == p)
+            || self.campfires.contains_key(&p)
+            || self.earthen_signal(p).is_some()
+            || self.library.positions().any(|q| q == p)
+            || self.furnishings.records.contains_key(&p)
+            || self.furnishings.paintings.contains_key(&p)
+            || self.furnishings.attachments.contains_key(&p)
+            || self.furnishings.signs.contains_key(&p)
+            || self.furnishings.banners.contains_key(&p)
+            || self.bee_count(p) > 0
+            || self.logic.programs.contains_key(&p)
+    }
+
+    fn can_clear_piece_cell(
+        &self,
+        w: &mut World,
+        occupants: FarmOccupants<'_>,
+        p: Cell,
+        old: Block,
+    ) -> bool {
+        // Never tear down a portal frame, connector, or anything with
+        // attached parts. Check the floor as well as the occupied volume.
+        if !building_material(old) || old == Block::Obsidian || old.jigsaw().is_some() {
+            return false;
+        }
+        let shape = rustcraft_voxel::shape::at(old, [Block::Air; 4], true);
+        if !shape.full()
+            || self.placement_blocked(occupants, p, &shape)
+            || self.placement_blocked(occupants, shift(p, [0, 1, 0], 1), &shape)
+        {
+            return false;
+        }
+        for axis in 0..3 {
+            for direction in [-1, 1] {
+                let mut q = p;
+                q[axis] += direction;
+                // Resolve real neighbors even across an unloaded column seam.
+                let neighbor = at(w, q);
+                if !(neighbor == Block::Air
+                    || neighbor == Block::StructureLoad
+                    || building_material(neighbor))
+                    || self.furnishings.paintings.contains_key(&q)
+                    || self.furnishings.attachments.get(&q) == Some(&p)
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     fn stamp(
@@ -467,21 +557,45 @@ impl Life {
         for &(offset, state) in &self.logic.piece {
             let q = shift(origin, offset, 1);
             let b = Block::from_state_id(state).ok_or("Invalid piece")?;
-            if !w.contains_y(q[1])
-                || at(w, q) != Block::Air
-                || self.placement_blocked(
-                    occupants,
-                    q,
-                    &rustcraft_voxel::shape::at(b, [Block::Air; 4], true),
-                )
-            {
+            if !w.contains_y(q[1]) {
+                return Err("Piece outside world");
+            }
+            let old = at(w, q);
+            if b == Block::Air && old == Block::Air {
+                continue;
+            }
+            let allowed = if b == Block::Air {
+                self.can_clear_piece_cell(w, occupants, q, old)
+            } else {
+                old == Block::Air
+                    && !self.placement_blocked(
+                        occupants,
+                        q,
+                        &rustcraft_voxel::shape::at(b, [Block::Air; 4], true),
+                    )
+            };
+            if !allowed || self.has_piece_conflict(q) {
                 return Err("Placement obstructed");
             }
             plan.push((q, b));
         }
+        if !self.environment.detached.is_empty()
+            || !self.environment.grown_nests.is_empty()
+            || !self.environment.burned_homes.is_empty()
+            || !self.environment.lost_supports.is_empty()
+            || self.machines.lost_supports().next().is_some()
+        {
+            return Err("Wait for pending block changes");
+        }
         for (q, b) in plan {
             self.change(w, q, b);
-            self.machines.edit(w, q, [0., 0., 1.], [0, -1, 0]);
+            if b == Block::Air {
+                // Inert terrain owns no machine. Wake its neighbors without
+                // retiring a stale controller before normal reconciliation.
+                self.machines.neighbor_change(q);
+            } else {
+                self.machines.edit(w, q, [0., 0., 1.], [0, -1, 0]);
+            }
         }
         Ok(())
     }

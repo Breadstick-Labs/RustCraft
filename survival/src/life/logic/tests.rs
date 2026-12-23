@@ -670,6 +670,183 @@ fn saved_piece_preserves_pose_and_rejects_obstructed_or_misaligned_joins_atomica
 }
 
 #[test]
+fn saved_air_clears_stone_but_structure_void_and_historical_holes_preserve_it() {
+    let mut w = World::new(99);
+    let mut life = Life::default();
+    let dst = [8, 116, 0];
+    let lower = [8, 117, 0];
+    let upper = [8, 118, 0];
+    let marker = [8, 119, 0];
+    set(&mut w, P, Block::StructureSave);
+    set(&mut w, [0, 117, 0], Block::StructureVoid);
+    set(&mut w, [0, 119, 0], Block::Glass);
+    set(&mut w, dst, Block::StructureLoad);
+    for air in [Block::Air, Block::CaveAir, Block::VoidAir] {
+        set(&mut w, [0, 118, 0], air);
+        assert!(
+            run(&mut life, &mut w, P, "save 1 3 1")
+                .unwrap()
+                .contains("Air clears")
+        );
+        assert!(run(&mut life, &mut w, P, "save 1 2 1").is_err());
+        assert_eq!(w.block_state([0, 118, 0]), air);
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert_eq!(
+            life.logic.piece,
+            vec![
+                ([0, 1, 0], Block::Air.state_id()),
+                ([0, 2, 0], Block::Glass.state_id()),
+            ]
+        );
+        set(&mut w, lower, Block::Stone);
+        set(&mut w, upper, Block::Stone);
+        set(&mut w, marker, Block::Air);
+        run(&mut life, &mut w, dst, "load").unwrap();
+        assert_eq!(w.block_state(lower), Block::Stone);
+        assert_eq!(w.block_state(upper), Block::Air);
+        assert_eq!(w.block_state(marker), Block::Glass);
+        assert_eq!(life.take_changes(), vec![upper, marker]);
+        // An existing explicit air variant must not acquire another edit.
+        set(&mut w, upper, air);
+        set(&mut w, marker, Block::Air);
+        run(&mut life, &mut w, dst, "load").unwrap();
+        assert_eq!(w.block_state(upper), air);
+        assert_eq!(life.take_changes(), vec![marker]);
+    }
+
+    let mut data = serde_json::to_value(&life).unwrap();
+    let glass = Block::Glass.state_id();
+    let air = Block::Air.state_id();
+    data["logic"]["piece"] = serde_json::json!([[[0, 2, 0], glass]]);
+    let mut old: Life = serde_json::from_value(data.clone()).unwrap();
+    set(&mut w, upper, Block::Stone);
+    set(&mut w, marker, Block::Air);
+    run(&mut old, &mut w, dst, "load").unwrap();
+    assert_eq!(w.block_state(upper), Block::Stone);
+    assert_eq!(w.block_state(marker), Block::Glass);
+    for malformed in [
+        serde_json::json!([[[0, 0, 0], air]]),
+        serde_json::json!([[[0, 0, 0], glass], [[0, 0, 0], air]]),
+        serde_json::json!([[[0, 0, 0], glass], [[4, 0, 0], air]]),
+        serde_json::json!([
+            [[0, 0, 0], glass],
+            [[0, 1, 0], Block::StructureVoid.state_id()]
+        ]),
+    ] {
+        data["logic"]["piece"] = malformed;
+        assert!(serde_json::from_value::<Life>(data.clone()).is_err());
+    }
+}
+
+#[test]
+fn saved_air_checks_storage_supports_and_occupants_before_any_edit() {
+    let mut w = World::new(99);
+    let mut life = Life::default();
+    let dst = [14, 116, 0];
+    let marker = [14, 117, 0];
+    let floor = [15, 117, 0];
+    let edge = [16, 117, 0];
+    set(&mut w, P, Block::StructureSave);
+    set(&mut w, [0, 117, 0], Block::Glass);
+    set(&mut w, dst, Block::StructureLoad);
+    run(&mut life, &mut w, P, "save 2 1 1").unwrap();
+    let reject = |life: &mut Life, w: &mut World| {
+        let old = w.block_state(floor);
+        assert!(run(life, w, dst, "load").is_err(), "{old:?}");
+        assert_eq!(w.block_state(marker), Block::Air);
+        assert_eq!(w.block_state(floor), old);
+        assert!(life.take_changes().is_empty());
+    };
+    for protected in [
+        Block::Bedrock,
+        Block::Barrier,
+        Block::StructureVoid,
+        Block::Jigsaw,
+        Block::CommandBlock,
+        Block::Obsidian,
+        Block::Chest,
+        Block::Furnace,
+        Block::Water,
+        Block::Dispenser,
+    ] {
+        set(&mut w, floor, protected);
+        reject(&mut life, &mut w);
+    }
+    set(&mut w, floor, Block::Stone);
+    let mut chest = [None; 27];
+    chest[0] = Some(Stack::one(264));
+    life.environment.chests.insert(floor, chest);
+    reject(&mut life, &mut w);
+    assert_eq!(life.environment.chests.remove(&floor), Some(chest));
+    life.environment.detached.push((floor, Stack::one(50)));
+    reject(&mut life, &mut w);
+    assert_eq!(
+        life.environment.detached.pop(),
+        Some((floor, Stack::one(50)))
+    );
+    assert!(life.entities.is_empty());
+
+    set(&mut w, edge, Block::WallSign);
+    w.unload(rustcraft_voxel::ChunkPos::at(16, 0));
+    assert_eq!(w.loaded_cell(edge), None);
+    reject(&mut life, &mut w);
+    assert_eq!(w.block_state(edge), Block::WallSign);
+    set(&mut w, edge, Block::Air);
+    assert!(life.furnishings.picture(edge, [1, 0], 99));
+    reject(&mut life, &mut w);
+    assert!(life.furnishings.paintings.remove(&edge).is_some());
+
+    let actor = Explorer {
+        mode: Mode::Creative,
+        ..Explorer::default()
+    };
+    for feet in [[15.5, 117., 0.5], [15.5, 118., 0.5]] {
+        assert!(
+            life.edit_logic(
+                &mut w,
+                &actor,
+                &view(dst),
+                &[feet],
+                Edit::parse("load").unwrap()
+            )
+            .is_err()
+        );
+        assert_eq!(w.block_state(marker), Block::Air);
+        assert_eq!(w.block_state(floor), Block::Stone);
+    }
+    run(&mut life, &mut w, dst, "load").unwrap();
+    assert_eq!(w.block_state(marker), Block::Glass);
+    assert_eq!(w.block_state(floor), Block::Air);
+}
+
+#[test]
+fn saved_air_from_detect_respects_jigsaw_alignment_and_height_limits() {
+    let mut w = World::new(99);
+    let mut life = Life::default();
+    let dst = [8, 116, 0];
+    let join = [9, 116, 0];
+    let floor = [10, 116, 0];
+    let connector = Block::jigsaw_pose([-1, 0, 0], [0, 1, 0]);
+    set(&mut w, P, Block::StructureSave);
+    set(&mut w, [1, 117, 1], connector);
+    set(&mut w, [3, 118, 2], Block::StructureCorner);
+    run(&mut life, &mut w, P, "detect").unwrap();
+    set(&mut w, dst, connector);
+    set(&mut w, floor, Block::Cobblestone);
+    assert!(run(&mut life, &mut w, dst, "connect").is_err());
+    assert_eq!(w.block_state(floor), Block::Cobblestone);
+    set(&mut w, dst, Block::jigsaw_pose(EAST, [0, 1, 0]));
+    run(&mut life, &mut w, dst, "connect").unwrap();
+    assert_eq!(w.block_state(join), connector);
+    assert_eq!(w.block_state(floor), Block::Air);
+    let top = [8, w.max_y() - 1, 0];
+    life.capture(&mut w, [1, 117, 1], [1, 2, 1]).unwrap();
+    assert!(life.capture(&mut w, top, [1, 2, 1]).is_err());
+    assert!(life.stamp(&mut w, top, &[], view(P).feet).is_err());
+    assert_eq!(w.block_state(top), Block::Air);
+}
+
+#[test]
 fn private_creative_owner_grants_building_tools_and_exact_light_levels() {
     let mut life = Life::default();
     let mut w = World::new(99);
