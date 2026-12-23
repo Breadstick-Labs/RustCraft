@@ -19,6 +19,28 @@ struct CauldronUse {
 }
 
 fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
+    // A manually poured lava bucket replaces the old contents. A drip
+    // from a stalactite, in contrast, requires an empty vessel.
+    if hand.id == 327 && block.cauldron_fill().is_some() && block != Block::LavaCauldron {
+        return Some(CauldronUse {
+            hint: "fill cauldron with lava",
+            exchange: Some((Block::LavaCauldron, 325)),
+        });
+    }
+    if block == Block::LavaCauldron {
+        let (hint, exchange) = match hand.id {
+            325 => ("collect lava", Some((Block::Cauldron, 327))),
+            326 => ("replace lava with water", Some((Block::CauldronFull, 325))),
+            327 => ("Cauldron full", None),
+            652 => (
+                "replace lava with powder snow",
+                Some((Block::PowderCauldronFull, 325)),
+            ),
+            374 => ("Cannot collect lava in a bottle", None),
+            _ => return None,
+        };
+        return Some(CauldronUse { hint, exchange });
+    }
     if block == Block::Cauldron && hand.id == 652 {
         return Some(CauldronUse {
             hint: "fill cauldron with powder snow",
@@ -42,7 +64,6 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
         325 => ("Fill the cauldron to draw a bucket", None),
         326 if level == 0 => ("fill cauldron", Some((3, 325))),
         326 => ("Empty the cauldron to pour a bucket", None),
-        327 => ("Cannot pour lava here", None),
         373 if hand.meta == 0 && level < 3 => ("add water", Some((level + 1, 374))),
         373 if hand.meta == 0 => ("Cauldron full", None),
         374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
@@ -551,6 +572,8 @@ impl Life {
                 if let Some((next, item)) = action.exchange
                     && hand.valid()
                     && (item != 652 || hand == Stack::one(325))
+                    && ((next != Block::LavaCauldron && block != Block::LavaCauldron)
+                        || a.item_set == crate::ItemSet::Current)
                     && a.item_set.allows(hand)
                     && a.item_set.allows(Stack::one(item))
                     && self.change(w, h, next)
@@ -566,7 +589,7 @@ impl Life {
                         a.take_powder(slot);
                         return true;
                     }
-                    if hand.id != 652 {
+                    if !matches!(hand.id, 327 | 652) && item != 327 {
                         a.interaction.tell(
                             if matches!(item, 326 | 373) {
                                 Feedback::DrewWater

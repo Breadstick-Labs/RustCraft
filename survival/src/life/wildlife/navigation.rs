@@ -9,6 +9,8 @@ pub(super) struct Navigation {
     jump_at: u64,
     vertical: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    peak: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     impulse: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) recoil: Option<Point>,
@@ -94,6 +96,34 @@ pub(super) fn advance_recoil(
 }
 
 impl Navigation {
+    /// Follow continuous descents, resetting the peak on a jump, swim or
+    /// ordinary landing. Walking onto the edge of a spike is harmless.
+    pub(super) fn impalement(&mut self, w: &mut World, me: Mob, feet: Point) -> Option<u8> {
+        let peak = self.peak.take().unwrap_or(me.at[1]);
+        if feet[1] >= me.at[1]
+            || matches!(
+                me.kind,
+                Creature::Chicken
+                    | Creature::Slime
+                    | Creature::MagmaCube
+                    | Creature::Blaze
+                    | Creature::Ghast
+                    | Creature::SnowGolem
+            )
+            || water(at(w, cell(feet)))
+        {
+            return None;
+        }
+        let Some((_, floor)) =
+            terrain::surface_contact(w, feet, me.radius(), feet[1] - 0.001, feet[1] + 0.001)
+        else {
+            self.peak = Some(peak);
+            return None;
+        };
+        (floor == Block::PointedDripstone)
+            .then(|| ((peak - feet[1]) * 2. - 1.).floor().max(0.) as u8)
+    }
+
     pub(super) fn clear_route(&mut self) {
         self.route.clear();
         self.retry_at = 0;

@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod copper;
+mod dripstone;
+mod spikes;
 mod storm;
 mod sulfur;
 
@@ -347,6 +349,10 @@ pub struct Environment {
     tilts: BTreeMap<Cell, dripleaf::Delay>,
     #[serde(default, with = "entries", skip_serializing_if = "BTreeMap::is_empty")]
     springs: BTreeMap<Cell, sulfur::Cycle>,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    water_drips: Updates,
+    #[serde(default, skip_serializing_if = "Updates::is_empty")]
+    lava_drips: Updates,
     #[serde(skip)]
     spike_impacts: Vec<(Cell, u8)>,
     pending: Updates,
@@ -479,6 +485,10 @@ impl Environment {
             }
             if old.launch_id() == 4248 && b.launch_id() != 4248 {
                 self.springs.remove(&p);
+            }
+            if old.launch_id() == 118 {
+                self.water_drips.cancel(p);
+                self.lava_drips.cancel(p);
             }
             if old.coral().is_some() {
                 self.drying.cancel(p);
@@ -736,6 +746,7 @@ impl Environment {
         if players.is_empty() {
             return;
         }
+        self.tick_drips(w, t, players);
         self.tick_gravity(w, t, players);
         self.tick_currents(w, t, players);
         self.tick_fluids(w, t, players);
@@ -995,7 +1006,7 @@ impl Environment {
             }
             return;
         }
-        if let Some((down, profile)) = block.sulfur_spike() {
+        if let Some((down, profile)) = block.spike_profile() {
             self.update_spike(w, t, p, block, down, profile);
             return;
         }

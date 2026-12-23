@@ -10,6 +10,8 @@ pub(super) struct Falling {
     id: u16,
     #[serde(default)]
     variant: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spike_length: Option<u16>,
     bottom: f32,
     speed: f32,
 }
@@ -21,7 +23,7 @@ mod falling_id {
     use crate::Stack;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(id: &u16, ser: S) -> Result<S::Ok, S::Error> {
-        if ser.is_human_readable() && matches!(*id, 163 | 4249) {
+        if ser.is_human_readable() && matches!(*id, 163 | 4249 | 4252) {
             Stack::one(*id).serialize(ser)
         } else {
             id.serialize(ser)
@@ -38,9 +40,11 @@ mod falling_id {
             Material(Stack),
         }
         match Stored::deserialize(de)? {
-            Stored::Original(id) if id != 4249 && !Stack::one(id).is_quarry() => Ok(id),
+            Stored::Original(id) if !matches!(id, 4249 | 4252) && !Stack::one(id).is_quarry() => {
+                Ok(id)
+            }
             Stored::Material(stack)
-                if matches!(stack.id, 163 | 4249) && stack == Stack::one(stack.id) =>
+                if matches!(stack.id, 163 | 4249 | 4252) && stack == Stack::one(stack.id) =>
             {
                 Ok(stack.id)
             }
@@ -56,7 +60,14 @@ pub(super) fn deserialize_falls<'de, D: serde::Deserializer<'de>>(
     for f in &falling {
         let stack = f.stack();
         if !stack.valid()
-            || (stack.id != 4249 && !crate::placement::block(stack).is_some_and(loose))
+            || !match f.spike_length {
+                Some(length) => {
+                    matches!(stack.id, 4249 | 4252)
+                        && stack == Stack::one(stack.id)
+                        && (1..=384).contains(&length)
+                }
+                None => crate::placement::block(stack).is_some_and(loose),
+            }
         {
             return Err(serde::de::Error::custom("Expected a loose block"));
         }
@@ -122,7 +133,7 @@ impl Environment {
             }
             // A moved rail can lose its floor before the caller drains
             // machine changes. Store the check in the saved update queue.
-            if block.sulfur_spike().is_some()
+            if block.spike_profile().is_some()
                 || loose(block)
                 || rail_or_coral
                 || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
@@ -205,11 +216,12 @@ impl Environment {
         })
     }
 
-    pub(super) fn falling_spike(&mut self, origin: Cell) {
+    pub(super) fn falling_spike(&mut self, origin: Cell, id: u16, length: u16) {
         self.falling.push(Falling {
             origin,
-            id: 4249,
+            id,
             variant: 0,
+            spike_length: Some(length),
             bottom: origin[1] as f32,
             speed: 0.,
         });
@@ -238,6 +250,7 @@ impl Environment {
                     origin: p,
                     id: b.launch_id(),
                     variant: b.variant(),
+                    spike_length: None,
                     bottom: p[1] as f32,
                     speed: 0.,
                 });
@@ -257,12 +270,13 @@ impl Environment {
             // Sweep every crossed cell. Tall drops can exceed one block/tick.
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
-                if f.id == 4249 {
+                if let Some(length) = f.spike_length {
                     if material.is_solid() || (y == w.min_y() && next == w.min_y() as f32) {
                         let landing = y + i32::from(material.is_solid());
                         let cell = [x, landing, z];
                         let distance = f.origin[1] - landing;
-                        let damage = (2 * (distance - 1)).clamp(0, 40) as u8;
+                        let scale = if f.id == 4249 { 2 } else { i32::from(length.max(6)) };
+                        let damage = (scale * (distance - 1)).clamp(0, 40) as u8;
                         if damage > 0 {
                             self.spike_impacts.push((cell, damage));
                         }

@@ -14,9 +14,10 @@ pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell)
     if !base.is_solid() {
         return false;
     }
-    if let Some((hanging, _)) = part.sulfur_spike() {
+    if let Some((hanging, _)) = part.spike_profile() {
         return offset == if hanging { CEILING } else { FLOOR }
-            && (base.sulfur_spike().is_some_and(|s| s.0 == hanging)
+            && (base.launch_id() == part.launch_id()
+                && base.spike_profile().is_some_and(|s| s.0 == hanging)
                 || shape::full_face(base, offset));
     }
     if part.candle().is_some() && offset != FLOOR {

@@ -499,6 +499,13 @@ impl Life {
             if me.kind == Creature::Horse && senses.ridden && !horses::room_for_rider(w, e.at) {
                 e.at = me.at;
             }
+            if let Some(amount) = brain.navigation.impalement(w, me, e.at) {
+                let damage = self.alchemy.fall(e.id, amount);
+                e.health = e.health.saturating_sub(self.alchemy.damage(e, damage));
+                if e.health == 0 {
+                    continue;
+                }
+            }
             if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
                 // A completed graze clears both records even in a checkpoint
                 // that only has the appearance bit.
@@ -621,6 +628,20 @@ impl Life {
                         if e.health == 0 {
                             continue;
                         }
+                    }
+                    if w.edited_block(cell(e.at)) == Some(Block::LavaCauldron)
+                        && !mob.kind.fireproof()
+                        && !self.alchemy.fireproof(e.id)
+                        && rustcraft_voxel::player::body_contact(
+                            e.at,
+                            mob.radius(),
+                            mob.height(),
+                            |p| w.edited_block(p).unwrap_or(Block::Air),
+                        )
+                        .lava
+                    {
+                        let end = self.burning.entry(e.id).or_default();
+                        *end = (*end).max(now + 300);
                     }
                 }
                 if simulated

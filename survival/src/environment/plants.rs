@@ -435,6 +435,9 @@ impl Environment {
             if random % 5625 < 64 {
                 self.grow_spike(w, t, p, random >> 63 == 1);
             }
+        }
+        if b.pointed_dripstone().is_some_and(|s| s.0) {
+            self.tick_dripstone(w, t, p, b);
             return;
         }
         if let Some(level) = b.cauldron_level().or(b.powder_level()) {

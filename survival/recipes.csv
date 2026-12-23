@@ -1015,3 +1015,4 @@ CAMP002,shaped,3,3,4247:0:1,Soul Campfire,- | 280:0:1 | - / 280:0:1 | 88:0:1 | 2
 SUL013,shaped,3,3,4248:0:1,Potent Sulfur,4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1 / 4135:0:1 | 4135:0:1 | 4135:0:1,Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur / Sulfur | Sulfur | Sulfur
 SUL014,shaped,2,2,4135:0:1,Sulfur,4249:0:1 | 4249:0:1 / 4249:0:1 | 4249:0:1,Sulfur Spike | Sulfur Spike / Sulfur Spike | Sulfur Spike
 BARREL001,shaped,3,3,4250:0:1,Barrel,5:-1:1 | 138:-1:1 | 5:-1:1 / 5:-1:1 | - | 5:-1:1 / 5:-1:1 | 138:-1:1 | 5:-1:1,Planks | Wooden Slab | Planks / Planks | _ | Planks / Planks | Wooden Slab | Planks
+DRIP001,shaped,2,2,4251:0:1,Dripstone Block,4252:0:1 | 4252:0:1 / 4252:0:1 | 4252:0:1,Pointed Dripstone | Pointed Dripstone / Pointed Dripstone | Pointed Dripstone

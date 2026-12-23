@@ -185,6 +185,7 @@ pub fn body_contact(
                                     at[i] - radius >= lo[i] - EPS && at[i] + radius <= hi[i] + EPS
                                 })
                             {
+                                result.lava |= b == Block::LavaCauldron;
                                 result.cauldron_water = b.cauldron_level().unwrap_or_default();
                                 result.cauldron_powder = b.powder_level().unwrap_or_default();
                             }

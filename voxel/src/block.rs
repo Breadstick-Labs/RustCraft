@@ -2478,6 +2478,18 @@ with_boards! {{
         BarrelSouth, BarrelWest, BarrelUp, BarrelDown,
         OpenBarrel, OpenBarrelEast, OpenBarrelSouth, OpenBarrelWest, OpenBarrelUp, OpenBarrelDown
     ];
+    DripstoneBlock = 4251 => [],
+    PointedDripstone = 4252 => [];
+    PointedDripstoneMerge = PointedDripstone => [
+        PointedDripstoneFrustum, PointedDripstoneMiddle, PointedDripstoneBase,
+        HangingPointedDripstone, HangingPointedDripstoneMerge, HangingPointedDripstoneFrustum,
+        HangingPointedDripstoneMiddle, HangingPointedDripstoneBase,
+        WetPointedDripstone, WetPointedDripstoneMerge, WetPointedDripstoneFrustum,
+        WetPointedDripstoneMiddle, WetPointedDripstoneBase,
+        WetHangingPointedDripstone, WetHangingPointedDripstoneMerge, WetHangingPointedDripstoneFrustum,
+        WetHangingPointedDripstoneMiddle, WetHangingPointedDripstoneBase
+    ],
+    LavaCauldron = Cauldron => [];
 }
 
 mod activator;
@@ -2570,6 +2582,35 @@ impl Block {
         }
         let pose = state - Self::CandleCake.state_id();
         Some((4200 + pose / 2, pose % 2 == 1))
+    }
+
+    /// (hanging, thickness). In palette order the profiles are tip, joined
+    /// tip, frustum, middle and base. The portable item has no pose bits.
+    pub const fn pointed_dripstone(self) -> Option<(bool, u8)> {
+        if self.launch_id() != 4252 {
+            return None;
+        }
+        let i = (self.state_id() - Self::PointedDripstone.state_id()) % 10;
+        Some((i >= 5, (i % 5) as u8))
+    }
+
+    pub const fn dripstone(hanging: bool, thickness: u8, wet: bool) -> Self {
+        assert!(thickness < 5);
+        Self::ALL[Self::PointedDripstone as usize
+            + thickness as usize
+            + 5 * hanging as usize
+            + 10 * wet as usize]
+    }
+
+    /// Signal strength and liquid or powder level, including an empty vessel.
+    pub const fn cauldron_fill(self) -> Option<u8> {
+        match self {
+            Self::LavaCauldron => Some(3),
+            _ => match self.powder_level() {
+                Some(n) => Some(n),
+                None => self.cauldron_level(),
+            },
+        }
     }
 
     /// Water stays in the terrain patch. The portable item always places
@@ -3083,6 +3124,7 @@ impl Block {
     pub const fn ticks_randomly(self) -> bool {
         self.ticks_as_plant()
             || matches!(self, Self::HangingSulfurSpike)
+            || matches!(self.pointed_dripstone(), Some((true, _)))
             || self.can_oxidize()
             || self.is_lit_redstone_ore()
             || matches!(self, Self::SnowLayer | Self::Ice | Self::BuddingAmethyst)
@@ -3220,6 +3262,7 @@ impl Block {
             Self::Fire
             | Self::Lava
             | Self::FlowingLava
+            | Self::LavaCauldron
             | Self::Shroomlight
             | Self::Glowstone
             | Self::SeaLantern

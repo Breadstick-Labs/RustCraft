@@ -165,3 +165,32 @@ fn sulfur_spring_renews_mob_nausea_and_raises_creatures_and_drops() {
         assert!(e.at[1] > 101.4, "{e:?}");
     }
 }
+
+#[test]
+fn dripstone_landings_hurt_ground_creatures_and_contained_lava_burns_a_chick() {
+    let (mut life, mut w) = arena();
+    let feet = [0.5, Y as f32 + 0.3125, 0.5];
+    w.set(0, Y, 0, Block::LavaCauldron);
+    life.entity(feet, Body::Young(Creature::Chicken), 4);
+    let id = life.next_id;
+    life.tick(&mut w, &[point(5, 0)]);
+    assert!(life.burning.contains_key(&id));
+    assert_eq!(w.get(0, Y, 0), Block::LavaCauldron);
+    w.set(3, Y, 0, Block::PointedDripstone);
+    let mut nav = navigation::Navigation::default();
+    for (kind, expected) in [(Creature::Pig, Some(7)), (Creature::Chicken, None)] {
+        let landing = [3.5, Y as f32 + 0.6875, 0.5];
+        let high = [3.5, landing[1] + 4., 0.5];
+        let mid = [3.5, landing[1] + 1., 0.5];
+        assert_eq!(
+            nav.impalement(&mut w, Mob::unowned(kind, high, false), mid),
+            None
+        );
+        let save = serde_json::to_vec(&nav).unwrap();
+        nav = serde_json::from_slice(&save).unwrap();
+        assert_eq!(
+            nav.impalement(&mut w, Mob::unowned(kind, mid, false), landing),
+            expected
+        );
+    }
+}

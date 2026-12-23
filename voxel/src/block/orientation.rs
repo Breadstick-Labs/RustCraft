@@ -309,9 +309,9 @@ impl Block {
     }
 
     pub fn attached(self, offset: [i32; 3]) -> Option<Self> {
-        if self.sulfur_spike().is_some() {
+        if self.spike_profile().is_some() {
             return matches!(offset, [0, 1 | -1, 0])
-                .then(|| Self::spike(offset[1] > 0, 0, self.is_waterlogged()));
+                .then(|| self.spike_pose(offset[1] > 0, 0, self.is_waterlogged()));
         }
         if let Some(coral) = self.coral() {
             return coral.attached(offset);
@@ -399,7 +399,7 @@ impl Block {
         }
         if let Some(hanging) = self
             .lantern_hanging()
-            .or_else(|| self.sulfur_spike().map(|s| s.0))
+            .or_else(|| self.spike_profile().map(|s| s.0))
         {
             return Some([0, if hanging { 1 } else { -1 }, 0]);
         }

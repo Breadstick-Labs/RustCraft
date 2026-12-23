@@ -109,15 +109,18 @@ fn proxy(block: Block, items: ItemSet) -> Option<Block> {
             4148 | 4149 => return Some(Block::MagentaTerracotta),
             4152 => return Some(Block::Obsidian),
             4135..=4138 | 4248 => return Some(Block::YellowTerracotta),
-            4249 if items.supports_inscriptions() => {
+            4249 | 4252 if items.supports_inscriptions() => {
                 return Some(Block::chain(1, block.is_waterlogged()));
             }
-            4249 if block.is_waterlogged() => return Some(Block::Water),
-            4249 => return Some(Block::Torch),
+            4249 | 4252 if block.is_waterlogged() => return Some(Block::Water),
+            4249 | 4252 => return Some(Block::Torch),
+            4251 => return Some(Block::Granite),
             4154 | 4155 | 4171 | 4172 => return Some(Block::Ice),
             4159 | 4178 => return Some(Block::Snow),
             // A water level would advertise bottle and irrigation actions.
-            118 if block.powder_level().is_some() => return Some(Block::Cauldron),
+            118 if block.powder_level().is_some() || block == Block::LavaCauldron => {
+                return Some(Block::Cauldron);
+            }
             // Both halves have the same walking height as a legacy bed.
             // Project separately so even old single-cell clients see the full length.
             4173 => return Some(Block::Bed),

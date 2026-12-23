@@ -346,7 +346,7 @@ pub fn cauldron_water(block: Block) -> Option<Bounds> {
 
 /// Contents share a surface height but only water can fill a bottle.
 pub fn cauldron_contents(block: Block) -> Option<Bounds> {
-    let level = block.cauldron_level().or(block.powder_level())?;
+    let level = block.cauldron_fill()?;
     (level > 0).then_some(Bounds {
         min: [2, 5, 2],
         max: [14, 5 + 3 * level, 14],
@@ -590,8 +590,8 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             }
             shape.add(lo, hi);
         }
-        4249 => {
-            let (down, thickness) = block.sulfur_spike().unwrap();
+        4249 | 4252 => {
+            let (down, thickness) = block.spike_profile().unwrap();
             let (foot, neck, length) = match thickness {
                 0 => (3, 1, 11),
                 1 => (3, 2, 16),

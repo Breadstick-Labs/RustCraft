@@ -1,6 +1,22 @@
 use crate::{Block, ChunkPos, World};
 
 impl Block {
+    pub const fn spike_profile(self) -> Option<(bool, u8)> {
+        if self.launch_id() == 4249 {
+            self.sulfur_spike()
+        } else {
+            self.pointed_dripstone()
+        }
+    }
+
+    pub const fn spike_pose(self, hanging: bool, thickness: u8, wet: bool) -> Self {
+        match self.launch_id() {
+            4249 => Self::spike(hanging, thickness, wet),
+            4252 => Self::dripstone(hanging, thickness, wet),
+            _ => panic!("expected a spike"),
+        }
+    }
+
     /// (hanging, thickness). In palette order the profiles are tip, joined
     /// tip, frustum, middle and base. The portable item has no pose bits.
     pub const fn sulfur_spike(self) -> Option<(bool, u8)> {

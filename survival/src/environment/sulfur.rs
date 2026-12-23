@@ -68,73 +68,6 @@ impl Environment {
         }
     }
 
-    /// Join only on a new, non-sneaking placement or growth. Two free
-    /// tips intentionally left apart must survive later neighbor updates.
-    pub(crate) fn join_spikes(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
-        let Some((down, 0)) = b.sulfur_spike() else {
-            return;
-        };
-        let q = add(p, [0, if down { -1 } else { 1 }, 0]);
-        let other = get(w, q);
-        if other.sulfur_spike() == Some((!down, 0)) {
-            self.set(w, t, p, Block::spike(down, 1, b.is_waterlogged()));
-            self.set(w, t, q, Block::spike(!down, 1, other.is_waterlogged()));
-        }
-    }
-
-    pub(super) fn update_spike(
-        &mut self,
-        w: &mut World,
-        t: u64,
-        p: Cell,
-        b: Block,
-        down: bool,
-        profile: u8,
-    ) {
-        let anchor = b.support().unwrap();
-        let back = add(p, anchor);
-        let step = [0, -anchor[1], 0];
-        if !crate::placement::supports(w, back, b, anchor) {
-            // Release the entire unsupported run together. The opposite
-            // side of a joined column is independently supported.
-            let mut q = p;
-            loop {
-                let segment = get(w, q);
-                if segment.sulfur_spike().is_none_or(|s| s.0 != down)
-                    || !self.set(w, t, q, if segment.is_waterlogged() { Water } else { Air })
-                {
-                    break;
-                }
-                if down {
-                    self.falling_spike(q);
-                } else {
-                    self.detached.push((q, Stack::one(4249)));
-                }
-                q = add(q, step);
-            }
-            return;
-        }
-        let ahead = add(p, step);
-        let next = match get(w, ahead).sulfur_spike() {
-            Some((direction, thickness)) if direction == down => {
-                if thickness < 2 {
-                    2
-                } else if get(w, back).sulfur_spike().is_some() {
-                    3
-                } else {
-                    4
-                }
-            }
-            Some((_, 1)) if profile == 1 => 1,
-            _ => 0,
-        };
-        let current = Block::spike(down, next, b.is_waterlogged());
-        if b != current {
-            self.set(w, t, p, current);
-        }
-        self.schedule_fluid(w, t, p, current);
-    }
-
     pub(super) fn grow_spike(&mut self, w: &mut World, t: u64, p: Cell, upward: bool) {
         if get(w, p) != HangingSulfurSpike {
             return;
@@ -174,19 +107,6 @@ impl Environment {
                 self.join_spikes(w, t, target, tip);
             }
         }
-    }
-
-    pub(crate) fn spike_damage(&self, feet: Point, radius: f32, height: f32) -> Option<u8> {
-        self.spike_impacts
-            .iter()
-            .filter_map(|&([x, y, z], damage)| {
-                ((feet[0] - x as f32 - 0.5).abs() < radius + 0.49
-                    && (feet[2] - z as f32 - 0.5).abs() < radius + 0.49
-                    && feet[1] < y as f32 + 0.98
-                    && feet[1] + height > y as f32)
-                    .then_some(damage)
-            })
-            .max()
     }
 }
 

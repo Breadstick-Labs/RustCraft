@@ -172,10 +172,15 @@ impl Life {
         if world.sulfur_gas(feet, 0.3, 1.8) {
             actor.apply(crate::alchemy::SULFUR_GAS);
         }
-        if let Some(damage) = self.environment.spike_damage(feet, 0.3, 1.8)
-            && actor.apply_hit(damage, 0, true)
-        {
-            actor.vitals.fatal(crate::vitals::FatalHit::Stalactite);
+        if let Some(damage) = self.environment.spike_damage(feet, 0.3, 1.8) {
+            let helmet = actor.gear.armor[0].is_some();
+            let damage = if helmet { damage * 3 / 4 } else { damage };
+            if actor.apply_hit(damage, 0, true) {
+                if helmet {
+                    crate::wear_tool(&mut actor.gear.armor[0], u16::from((damage / 4).max(1)));
+                }
+                actor.vitals.fatal(crate::vitals::FatalHit::Stalactite);
+            }
         }
         if world.generator().is_end()
             && feet[1] <= world.min_y() as f32 - 64.
@@ -207,7 +212,12 @@ impl Life {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
             // A fraction of the first block beyond the safe distance is
             // not a full health point. Measure from the actual surface.
-            let mut damage = (distance - 3. - jump).floor().max(0.) as u8;
+            let impaled = support == Some(rustcraft_voxel::Block::PointedDripstone);
+            let mut damage = if impaled {
+                (distance * 2. - 1. - jump).floor().max(0.) as u8
+            } else {
+                (distance - 3. - jump).floor().max(0.) as u8
+            };
             let (honey, hay) = if motion.touchdown.is_some() {
                 (motion.honey_landing, motion.hay_landing)
             } else {
@@ -246,7 +256,10 @@ impl Life {
             if actor.interaction.resting() {
                 actor.pending_fall = actor.pending_fall.max(damage);
             } else if damage > 0 {
-                actor.hurt(damage, 2, false);
+                let hit = actor.apply_hit(damage, 2, false);
+                if hit && impaled {
+                    actor.vitals.fatal(crate::vitals::FatalHit::Stalagmite);
+                }
             }
         }
         actor.last_height = Some(if stopped || landing.is_some() {

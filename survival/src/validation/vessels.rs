@@ -68,7 +68,8 @@ fn a_fresh_press_moves_water_once_or_leaves_both_sides_alone() {
                 let hand = Stack::one(id);
                 a.pack.items.belt[p.slot] = Some(hand);
                 let hint = cauldron_hint(block, hand, "Tap Use").unwrap();
-                let moved = level != expected;
+                let lava = id == 327;
+                let moved = lava || level != expected;
                 assert_eq!(hint.starts_with("Tap Use to"), moved);
                 let change = press(&mut w, &mut life, &p, &mut a);
                 assert_eq!(change, moved.then_some(SITE));
@@ -87,7 +88,14 @@ fn a_fresh_press_moves_water_once_or_leaves_both_sides_alone() {
                 }
                 assert!(!a.interaction.eating());
                 let after = w.get(0, 116, -2);
-                assert_eq!(after, Block::cauldron(expected));
+                assert_eq!(
+                    after,
+                    if lava {
+                        Block::LavaCauldron
+                    } else {
+                        Block::cauldron(expected)
+                    }
+                );
                 let adjacent = w.get(0, 116, -1);
                 assert_eq!(adjacent, Block::Air);
                 let hand = a.pack.items.belt[p.slot].unwrap();
@@ -425,4 +433,48 @@ fn only_fire_inside_the_waterline_spends_a_measure() {
             );
         }
     }
+}
+
+#[test]
+fn lava_cauldron_exchanges_are_atomic_and_legacy_actors_cannot_create_it() {
+    use Block::*;
+    let (mut w, p) = scene(Generator::Tall);
+    for mode in MODES {
+        for (before, held, after, received) in [
+            (Cauldron, 327, LavaCauldron, 325),
+            (LavaCauldron, 325, Cauldron, 327),
+            (LavaCauldron, 326, CauldronFull, 325),
+            (LavaCauldron, 652, PowderCauldronFull, 325),
+            (PowderCauldronOne, 327, LavaCauldron, 325),
+            (PowderCauldronTwo, 327, LavaCauldron, 325),
+            (PowderCauldronFull, 327, LavaCauldron, 325),
+            (LavaCauldron, 374, LavaCauldron, 374),
+            (LavaCauldron, 327, LavaCauldron, 327),
+        ] {
+            let mut life = Life::default();
+            let mut a = Explorer::default();
+            a.mode = mode;
+            w.set(0, 116, -2, before);
+            a.pack.items.belt[p.slot] = Some(Stack::one(held));
+            let moved = before != after;
+            assert_eq!(press(&mut w, &mut life, &p, &mut a), moved.then_some(SITE));
+            assert_eq!(w.get(0, 116, -2), after);
+            assert_eq!(w.get(0, 116, -1), Air);
+            let kept = if mode == Mode::Creative {
+                held
+            } else {
+                received
+            };
+            assert_eq!(a.pack.items.belt[p.slot], Some(Stack::one(kept)));
+            assert!(life.entities.is_empty());
+        }
+    }
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.item_set = crate::ItemSet::Chest;
+    a.pack.items.belt[p.slot] = Some(Stack::one(327));
+    w.set(0, 116, -2, Cauldron);
+    assert_eq!(press(&mut w, &mut life, &p, &mut a), None);
+    assert_eq!(w.get(0, 116, -2), Cauldron);
+    assert_eq!(a.pack.items.belt[p.slot], Some(Stack::one(327)));
 }

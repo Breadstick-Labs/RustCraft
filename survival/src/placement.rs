@@ -31,7 +31,9 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
     match id {
         325 => Some(hit),
         326 if face.can_waterlog() && !face.is_waterlogged() => Some(hit),
-        652 if face == Block::Cauldron => Some(hit),
+        327 if face.cauldron_fill().is_some() => Some(hit),
+        326 if matches!(face, Block::Cauldron | Block::LavaCauldron) => Some(hit),
+        652 if matches!(face, Block::Cauldron | Block::LavaCauldron) => Some(hit),
         326 | 327 | 652 => Some(adjacent),
         _ => None,
     }
@@ -388,12 +390,12 @@ pub(crate) fn prepare(
     };
     // Side hits prefer the nearer horizontal face for lanterns. A torch
     // aimed at a narrow post can rest on the floor. Keep the actual anchor.
-    let offset = if b.sulfur_spike().is_some() && offset[1] == 0 {
+    let offset = if b.spike_profile().is_some() && offset[1] == 0 {
         let dy = if direction[1] > 0. { 1 } else { -1 };
         if supports(
             w,
             [at[0], at[1] + dy, at[2]],
-            Block::spike(dy > 0, 0, false),
+            b.spike_pose(dy > 0, 0, false),
             [0, dy, 0],
         ) {
             [0, dy, 0]
