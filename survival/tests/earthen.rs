@@ -126,6 +126,31 @@ fn earthen_shelf_selects_each_book_only_on_its_front_and_remembers_removal() {
 }
 
 #[test]
+fn frost_walker_book_keeps_its_rank_across_shelf_reload() {
+    let mut life = Life::default();
+    let mut w = World::new(72);
+    let mut a = Explorer::default();
+    let hit = aim(1, 4);
+    let b = Block::ChiseledBookshelf.facing(hit.direction);
+    assert!(life.change(&mut w, P, b));
+    let book = Stack {
+        meta: 1,
+        ..Stack::one(403)
+    };
+    a.pack.items.belt[0] = Some(book);
+    life.act(&mut w, &mut a, hit, false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt[0], None);
+    reload(&mut life, &mut w);
+    a.item_set = ItemSet::Chest;
+    life.act(&mut w, &mut a, hit, false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt[0], None);
+    a.item_set = ItemSet::Current;
+    life.act(&mut w, &mut a, hit, false, Some(Command::Use));
+    assert_eq!(a.pack.items.belt[0], Some(book));
+    assert_eq!(w.get(15, 115, 0), b);
+}
+
+#[test]
 fn earthen_pot_stores_one_stack_rejects_mixed_items_and_shatters_without_wear() {
     let mut life = Life::default();
     let mut w = World::new(77);

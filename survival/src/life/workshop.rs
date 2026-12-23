@@ -21,7 +21,7 @@ impl Life {
         {
             return out;
         }
-        // All current outputs are single, non-stackable equipment. Do not
+        // Workshop results transfer one item to an empty slot. Do not
         // swap into the result and do not consume anything on failure.
         let dest = match target {
             Target::Cursor => Some(&mut a.pack.cursor),

@@ -100,12 +100,16 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
         .position(Option::is_none);
     let hint = match (kind, missing) {
         (_, None) => return ("These items cannot combine".to_owned(), ERROR),
-        (Kind::Anvil, Some(0)) => "Add gear to repair or combine",
+        (Kind::Anvil, Some(0)) => "Add gear or an enchanted book",
+        (Kind::Anvil, _) if grid[0].is_some_and(|s| s.id == 403) => "Add a matching book",
+        (Kind::Anvil, _) if grid[0].is_some_and(|s| s.armor_slot() == Some(3)) => {
+            "Add material, boots or a Frost Walker book"
+        }
         (Kind::Anvil, _) => "Add material or matching gear",
         (Kind::Grindstone, _) if grid[0].or(grid[1]).is_some() => {
             return ("Add matching gear to repair".to_owned(), ERROR);
         }
-        (Kind::Grindstone, _) => "Add enchanted or matching gear",
+        (Kind::Grindstone, _) => "Add enchanted gear, a book or a repair pair",
         (Kind::Smithing, Some(0)) => "Add a netherite upgrade template",
         (Kind::Smithing, Some(1)) => "Add diamond gear",
         (Kind::Smithing, _) => "Add a netherite ingot",
@@ -124,8 +128,8 @@ pub(super) fn show(
     let (status, color) = status(actor, kind, offer);
     let roles: &[(&str, &str)] = match kind {
         Kind::Anvil => &[
-            ("Gear", "Gear to repair or combine"),
-            ("Add", "Material or matching gear"),
+            ("Base", "Gear or enchanted book"),
+            ("Add", "Material, matching gear or enchanted book"),
         ],
         Kind::Grindstone => &[("Gear", "First item"), ("Gear", "Second item")],
         Kind::Smithing => &[

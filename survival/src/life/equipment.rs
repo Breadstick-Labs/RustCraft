@@ -212,6 +212,12 @@ impl Gear {
     }
 }
 impl Explorer {
+    pub(super) fn frost_walker(&self) -> Option<(u16, u8)> {
+        let boots = self.gear.armor[3]?;
+        let level = boots.frost_walker_boots();
+        (level != 0 && self.item_set.allows(boots)).then_some((boots.id, level))
+    }
+
     pub(super) fn brew_edited(&mut self, stand: &mut BrewingStand) {
         stand.contents_changed();
         // validate_station captured the live contents before this command.

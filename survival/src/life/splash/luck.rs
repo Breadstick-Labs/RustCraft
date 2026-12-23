@@ -27,6 +27,19 @@ impl Alchemy {
         {
             return Stack::one(691);
         }
+        // One of the six open-water treasure entries. Keep the shell
+        // roll first and the historical catch stream for older clients.
+        let book = mix(roll ^ 403);
+        if a.item_set == crate::ItemSet::Current
+            && book.is_multiple_of(120)
+            && self.closed_water.get(&a.owner) != Some(&line.cast)
+            && open_water(w, line.float)
+        {
+            return Stack {
+                meta: book >> 63,
+                ..Stack::one(403)
+            };
+        }
         if a.item_set.supports_elixirs()
             && let Some(amp) = a.gear.active(Effect::Luck)
         {
@@ -271,6 +284,75 @@ mod validation {
                 expected,
                 "{tier:?} closed"
             );
+        }
+    }
+    #[test]
+    fn frost_walker_treasure_requires_current_and_unbroken_open_water() {
+        let mut w = pool();
+        let aim = Aim {
+            feet: [0.5, 111., 2.5],
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        for meta in 0..=1 {
+            let seed = w.seed() ^ 31u64.rotate_left(19) ^ 77u64.rotate_left(37);
+            let nibble = (90..3000)
+                .find(|&t| {
+                    let roll = mix(seed ^ t);
+                    let book = mix(roll ^ 403);
+                    book.is_multiple_of(120)
+                        && book >> 63 == meta
+                        && !mix(roll ^ 691).is_multiple_of(120)
+                })
+                .unwrap();
+            for (item_set, interrupted) in [
+                (crate::ItemSet::Current, false),
+                (crate::ItemSet::Current, true),
+                (crate::ItemSet::Chest, false),
+            ] {
+                let mut a = Explorer {
+                    owner: 77,
+                    item_set,
+                    ..Default::default()
+                };
+                a.pack.items.belt[0] = Some(Stack::one(346));
+                let mut life = Life {
+                    time: 31,
+                    ..Default::default()
+                };
+                life.furnishings.lines.insert(
+                    a.owner,
+                    FishingLine {
+                        hand: aim.feet,
+                        float: FLOAT,
+                        cast: 31,
+                        nibble,
+                    },
+                );
+                if interrupted {
+                    w.set(2, 109, -2, Block::FlowingWater);
+                }
+                life.tick_actor(&mut w, &mut a, aim.feet, false);
+                w.set(2, 109, -2, Block::Water);
+                life.time = nibble;
+                life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+                let expected = if item_set == crate::ItemSet::Current && !interrupted {
+                    Stack {
+                        meta,
+                        ..Stack::one(403)
+                    }
+                } else {
+                    crate::fish::catch(mix(seed ^ nibble))
+                };
+                assert!(
+                    life.entities
+                        .iter()
+                        .any(|e| matches!(e.body, Body::Drop(s) if s == expected))
+                );
+                assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+            }
         }
     }
     #[test]

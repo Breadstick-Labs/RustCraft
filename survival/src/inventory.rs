@@ -1,4 +1,5 @@
 use crate::{
+    enchant::FROST_WALKER,
     item,
     life::horses::{Armor, TackSlot},
     placement::FIRST_EXTENDED_BLOCK,
@@ -304,7 +305,7 @@ impl Stack {
             && matches!(id, 256..=259 | 261 | 267..=279 | 283..=286 | 290..=294 | 298..=317 | 346 | 359 | 643)
             && let Some(def) = item(id)
             && def.wear > 0
-            && (Stack { id, meta, count }).damage() == def.wear
+            && meta & 8191 == u64::from(def.wear)
         {
             meta - 1
         } else {
@@ -355,7 +356,8 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and item-set guards.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 644..=671 | 675..=692 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 386 | 403 | 644..=671 | 675..=692 | FIRST_EXTENDED_BLOCK..)
+            || self.frost_walker_boots() != 0
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -470,23 +472,62 @@ impl Stack {
             || Armor::from_item(self.id).is_some()
     }
 
+    /// Even netherite boots have fewer than 512 uses. Tags 101 and 110
+    /// in wear bits 10..12 were invalid for every historical pair of boots.
+    /// Leave the other 51 bits (including prior work) in their old positions.
+    pub const fn frost_walker_boots(self) -> u8 {
+        if matches!(self.id, 301 | 305 | 309 | 313 | 317 | 671) {
+            match (self.meta >> 10) & 7 {
+                5 => 1,
+                6 => 2,
+                _ => 0,
+            }
+        } else {
+            0
+        }
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
         if self.id == 358 || self.data_item() {
             return Default::default();
         }
-        crate::enchant::Enchantments((self.meta ^ self.work_tag()) >> 13)
+        let mut spells = crate::enchant::Enchantments::default();
+        if self.id == 403 {
+            spells.add(FROST_WALKER, 1 + (self.meta & 1) as u8);
+        } else {
+            spells.0 = (self.meta ^ self.work_tag()) >> 13;
+            spells.add(FROST_WALKER, self.frost_walker_boots());
+        }
+        spells
     }
     pub fn damage(self) -> u16 {
-        if self.data_item() {
+        if self.id == 403 || self.data_item() {
             return 0;
         }
-        (self.meta & 8191) as u16
+        let mask = if self.frost_walker_boots() == 0 {
+            8191
+        } else {
+            1023
+        };
+        (self.meta & mask) as u16
     }
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
         if self.data_item() {
             return;
         }
+        let rank = spells.level(FROST_WALKER);
+        if self.id == 403 {
+            if matches!(rank, 1 | 2) {
+                self.meta = self.work_tag() | u64::from(rank - 1);
+            }
+            return;
+        }
+        // Shifting the original 51 spell bits into place discards the in-memory
+        // Frost Walker rank. Only boots store that rank in their wear tag.
         self.meta = self.work_tag() | u64::from(self.damage()) | (spells.0 << 13);
+        if matches!(rank, 1 | 2) && self.armor_slot() == Some(3) {
+            self.meta |= u64::from(4 + rank) << 10;
+        }
     }
 
     pub(crate) fn matches(self, other: Self) -> bool {
@@ -526,6 +567,7 @@ impl Stack {
                 373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
                     crate::alchemy::Formula::read(self).is_some()
                 }
+                403 => self.meta ^ self.work_tag() <= 1,
                 692 => self.meta == 0 || self.lodestone_binding().is_some(),
                 386 => self.meta == 0 || (4..(1 << 53)).contains(&self.meta) && self.meta & 3 != 3,
                 181

@@ -45,6 +45,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
         386 => 973,
+        403 => 1009,
         388 => 247, // No extended duration for instant splash damage.
         405 => 207, // Unused bottle index 19, including potion aliases.
         512 => 223,
@@ -641,6 +642,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         338 => harvest::cane(c),
         339 => keepsakes::paper(c),
         340 => keepsakes::book(c),
+        403 => keepsakes::frost_book(c),
         386 => keepsakes::manuscript(c),
         344 => materials::egg(c),
         345 => keepsakes::compass(c),

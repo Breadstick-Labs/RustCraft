@@ -122,6 +122,8 @@ pub fn name(stack: Option<Stack>) -> String {
             variant_name(s)
         } else if let Some(dimension) = s.map_dimension() {
             format!("{base} · {dimension:?} #{}", s.meta as u16)
+        } else if s.id == 403 {
+            base.to_owned()
         } else if s.spells().0 != 0 {
             format!("Enchanted {base}")
         } else {

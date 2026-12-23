@@ -1,11 +1,11 @@
-use super::{ENCHANTMENTS, Enchantments, launch};
+use super::{Enchantments, FROST_WALKER, launch, spells};
 
 impl Enchantments {
     pub(crate) fn merge(mut self, other: Self) -> Option<(Self, u8)> {
         let mut cost = 0u8;
         let mut conflict = false;
         let mut accepted = false;
-        for (slot, (id, _)) in ENCHANTMENTS.iter().copied().enumerate() {
+        for (slot, (id, _)) in spells().enumerate() {
             let donor = other.rank(slot);
             if donor == 0 {
                 continue;
@@ -16,7 +16,11 @@ impl Enchantments {
                 cost = cost.saturating_add(1);
                 continue;
             }
-            let max = launch::BANDS.iter().rev().find(|band| band.0 == id)?.1;
+            let max = if id == FROST_WALKER {
+                2
+            } else {
+                launch::BANDS.iter().rev().find(|band| band.0 == id)?.1
+            };
             let rank = (if old == donor {
                 old + 1
             } else {
@@ -42,10 +46,9 @@ impl Enchantments {
 
     // Modern minimum costs differ from the launch enchanting table bands.
     pub(crate) fn grinding_power(self) -> u32 {
-        ENCHANTMENTS
-            .iter()
+        spells()
             .enumerate()
-            .map(|(slot, &(id, _))| {
+            .map(|(slot, (id, _))| {
                 let rank = self.rank(slot);
                 if rank == 0 {
                     return 0;
@@ -56,7 +59,7 @@ impl Enchantments {
                     2 => (5, 6),
                     3 | 17 | 18 | 34 => (5, 8),
                     4 => (3, 6),
-                    5 => (10, 10),
+                    5 | FROST_WALKER => (10, 10),
                     6 => (1, 0),
                     19 => (5, 20),
                     20 => (10, 20),

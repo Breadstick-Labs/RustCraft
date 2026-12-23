@@ -341,3 +341,219 @@ fn anvil_prior_work_cap_does_not_charge_creative() {
         };
     }
 }
+
+#[test]
+fn frost_walker_books_apply_only_to_boots_and_keep_real_wear() {
+    use crate::enchant::FROST_WALKER;
+    let book = Stack::one(403);
+    assert_eq!(crate::labels::name(Some(book)), "Enchanted Book");
+    assert_eq!(
+        book.spells().names().collect::<Vec<_>>(),
+        [("Frost Walker", 1)]
+    );
+    assert!(!Stack { count: 2, ..book }.valid());
+    assert!(!Stack { meta: 2, ..book }.valid());
+    let (_, _, pair) = open(Block::Anvil, &[book, book]);
+    let combined = pair.workshop().unwrap();
+    assert_eq!(combined.levels, 4);
+    let second = combined.result;
+    assert_eq!(second.spells().level(FROST_WALKER), 2);
+    let (_, _, grind) = open(Block::Grindstone, &[second]);
+    assert_eq!(grind.workshop().unwrap().result, Stack::one(340));
+    assert_eq!(grind.workshop().unwrap().power, 20);
+    for id in [310, 311, 312, 276, 346] {
+        let (_, _, actor) = open(Block::Anvil, &[Stack::one(id), book]);
+        assert!(actor.workshop().is_none());
+    }
+    for id in [301, 305, 309, 313, 317, 671] {
+        let boots = Stack {
+            meta: 20 | (2 << 13),
+            ..Stack::one(id)
+        };
+        let (mut life, mut w, mut actor) = open(Block::Anvil, &[boots, book]);
+        actor.gear.levels = 3;
+        let quote = actor.workshop().unwrap();
+        assert_eq!(quote.levels, 2);
+        life.act(
+            &mut w,
+            &mut actor,
+            AIM,
+            false,
+            Some(quote.command(Target::Cursor)),
+        );
+        assert_eq!(actor.gear.levels, 1);
+        assert_eq!(actor.pack.cursor, Some(quote.result));
+        let first = quote.result;
+        assert_eq!(first.damage(), 20);
+        assert_eq!(
+            first.spells().names().collect::<Vec<_>>(),
+            [("Protection", 2), ("Frost Walker", 1)]
+        );
+        assert_eq!(first.durability(), boots.durability());
+        let (_, _, pair) = open(Block::Anvil, &[first, first]);
+        let next = pair.workshop().unwrap().result;
+        assert_eq!(next.spells().level(FROST_WALKER), 2);
+        assert_eq!(next.spells().level(0), 3);
+        let (_, _, grind) = open(Block::Grindstone, &[first]);
+        assert_eq!(
+            grind.workshop().unwrap().result,
+            Stack {
+                meta: 20,
+                ..Stack::one(id)
+            }
+        );
+        let broken = Stack {
+            meta: first.meta + u64::from(first.durability().unwrap().remaining),
+            ..first
+        };
+        assert!(!broken.valid());
+        assert!(serde_json::from_value::<Stack>(serde_json::to_value(broken).unwrap()).is_err());
+        let mut grid = crate::CraftGrid::default();
+        grid.slots[..2].fill(Some(first));
+        assert_eq!(grid.result(false), Some(Stack::one(id)));
+        let mut slot = Some(first);
+        crate::wear_tool(&mut slot, first.durability().unwrap().remaining - 1);
+        assert_eq!(slot.unwrap().spells(), first.spells());
+        crate::wear_tool(&mut slot, 1);
+        assert_eq!(slot, None);
+        for stack in [book, second, first, next] {
+            let saved = serde_json::to_value(stack).unwrap();
+            assert_eq!(saved["meta"]["material"], stack.meta);
+            assert_eq!(serde_json::from_value::<Stack>(saved).unwrap(), stack);
+            assert!(!ItemSet::Chest.allows(stack));
+        }
+        if id == 313 {
+            let (_, _, smith) = open(
+                Block::SmithingTable,
+                &[Stack::one(662), first, Stack::one(644)],
+            );
+            assert_eq!(smith.workshop().unwrap().result, Stack { id: 671, ..first });
+            let (_, _, repair) = open(Block::Anvil, &[first, Stack::one(264)]);
+            let repaired = repair.workshop().unwrap().result;
+            assert_eq!(repaired.damage(), 0);
+            assert_eq!(repaired.spells(), first.spells());
+        }
+    }
+}
+
+#[test]
+fn frost_walker_step_tracks_equipping_landing_movement_and_other_players() {
+    let book = Stack {
+        meta: 1,
+        ..Stack::one(403)
+    };
+    let (mut life, mut w, mut a) = open(Block::Anvil, &[Stack::one(301), book]);
+    a.gear.levels = 4;
+    let quote = a.workshop().unwrap();
+    life.act(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(quote.command(Target::Inventory)),
+    );
+    life.act(&mut w, &mut a, AIM, false, Some(Command::Close));
+    let mut p = Player::new(77);
+    p.relocate([15.5, 111., -15.5]);
+    for x in 15..=20 {
+        for y in 111..=113 {
+            w.set(x, y, -16, Block::Air);
+        }
+        w.set(
+            x,
+            110,
+            -16,
+            if x == 15 { Block::Stone } else { Block::Water },
+        );
+    }
+    w.set(19, 110, -17, Block::Water);
+    w.set(19, 111, -17, Block::Air);
+    p.step(&mut w, Default::default(), false, 1. / 60.);
+    assert!(p.grounded());
+    life.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(w.get(16, 110, -16), Block::Water);
+    a.station = Station::Pack;
+    life.act(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(Command::QuickMove(Slot::Belt(0))),
+    );
+    assert_eq!(a.gear.armor[3], Some(quote.result));
+    let other = Explorer::default();
+    let mut swimmer = Player::new(77);
+    swimmer.relocate([17.5, 110., -15.5]);
+    life.tick_players(&mut w, [(&a, &p), (&other, &swimmer)]);
+    life.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(w.get(16, 110, -16), Block::FrostedIce);
+    assert_eq!(w.get(17, 110, -16), Block::Water);
+    assert_eq!(w.get(19, 110, -16), Block::FrostedIce);
+    assert_eq!(w.get(19, 110, -17), Block::Water);
+    assert_eq!(w.get(20, 110, -16), Block::Water);
+    w.set(16, 110, -16, Block::Water);
+    life.tick_avatar(&mut w, &mut a, &mut p, true);
+    assert_eq!(w.get(16, 110, -16), Block::Water);
+    let mut a: Explorer = serde_json::from_value(serde_json::to_value(a).unwrap()).unwrap();
+    life.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(w.get(16, 110, -16), Block::FrostedIce);
+    life.tick_actor(&mut w, &mut a, [16.5, 111.5, -15.5], true);
+    assert_eq!(w.get(20, 110, -16), Block::Water);
+    life.tick_actor(&mut w, &mut a, [16.5, 111., -15.5], false);
+    assert_eq!(w.get(20, 110, -16), Block::FrostedIce);
+    assert_eq!(a.gear.armor[3], Some(quote.result));
+}
+
+#[test]
+fn frost_walker_spares_boots_on_contact_but_does_not_protect_from_lava() {
+    let (_, _, actor) = open(Block::Anvil, &[Stack::one(301), Stack::one(403)]);
+    let boots = actor.workshop().unwrap().result;
+    for (block, y) in [
+        (Block::MagmaBlock, 111.),
+        (Block::Campfire, 110.4375),
+        (Block::SoulCampfire, 110.4375),
+        (Block::Lava, 110.),
+    ] {
+        let mut w = World::new(77);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.gear.armor[3] = Some(boots);
+        w.set(15, 110, -16, block);
+        life.tick_actor(&mut w, &mut actor, [15.5, y, -15.5], false);
+        assert_eq!(actor.vitals.health < 20, block == Block::Lava, "{block:?}");
+        if block != Block::Lava {
+            assert_eq!(actor.gear.armor[3], Some(boots));
+        }
+    }
+}
+
+#[test]
+fn frost_walker_uses_the_ground_plane_and_stops_while_riding_or_flying() {
+    let (mut life, mut w, mut actor) = open(Block::Anvil, &[Stack::one(309), Stack::one(403)]);
+    actor.gear.armor[3] = Some(actor.workshop().unwrap().result);
+    let feet = [8.5, 116.5, 8.5];
+    w.set(8, 116, 8, Block::Slab);
+    for x in 10..=12 {
+        w.set(x, 115, 8, Block::Water);
+        w.set(x, 116, 8, if x == 10 { Block::Stone } else { Block::Air });
+    }
+    w.set(9, 116, 8, Block::Water);
+    w.set(9, 117, 8, Block::Air);
+    actor.mount = Some(Ride::Craft(77));
+    life.frost_walk(&mut w, &mut actor, feet, None);
+    assert_eq!(w.get(11, 115, 8), Block::Water);
+    actor.mount = None;
+    actor.flying = true;
+    life.frost_walk(&mut w, &mut actor, feet, None);
+    assert_eq!(w.get(11, 115, 8), Block::Water);
+    actor.flying = false;
+    actor.item_set = ItemSet::Chest;
+    life.tick_actor(&mut w, &mut actor, feet, false);
+    assert_eq!(w.get(11, 115, 8), Block::Water);
+    actor.item_set = ItemSet::Current;
+    life.tick_actor(&mut w, &mut actor, feet, false);
+    assert_eq!(w.get(11, 115, 8), Block::FrostedIce);
+    assert_eq!(w.get(12, 115, 8), Block::Water);
+    assert_eq!(w.get(10, 115, 8), Block::Water);
+    assert_eq!(w.get(9, 116, 8), Block::Water);
+}

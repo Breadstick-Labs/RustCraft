@@ -243,6 +243,9 @@ pub struct Explorer {
     pub flying: bool,
     #[serde(skip)]
     last_position: Option<Point>,
+    // Joining or landing retriggers the effect, standing through a thaw does not.
+    #[serde(skip)]
+    frost_step: Option<(Cell, u16, u8)>,
     #[serde(default)]
     rail_origin: Option<Point>,
     #[serde(default)]
@@ -1444,6 +1447,7 @@ impl Life {
         });
         let previous = a.last_position;
         self.check_pig_ride(a);
+        self.frost_walk(w, a, feet, player.as_deref());
         if a.mount.is_none() && a.vitals.health > 0 {
             let step = cell([feet[0], feet[1] - 0.01, feet[2]]);
             if let Some(surface) = w.loaded_block(step) {

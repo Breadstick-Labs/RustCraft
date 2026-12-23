@@ -44,7 +44,7 @@ fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Stor
                     && books
                         .iter()
                         .flatten()
-                        .all(|s| s.id == 340 && s.count == 1 && s.valid())
+                        .all(|s| matches!(s.id, 340 | 403) && s.count == 1 && s.valid())
             }
             Store::Pot(slot) => slot.is_none_or(|s| s.valid()),
         };
@@ -216,7 +216,7 @@ impl Life {
         let Some(mask) = b.shelf_mask() else {
             return false;
         };
-        if s.id != 340 {
+        if !matches!(s.id, 340 | 403) {
             return false;
         }
         let Store::Shelf { books, last } = self.earthen.cells.entry(p).or_insert(Store::Shelf {
@@ -316,7 +316,9 @@ impl Life {
         } else if let Some(mask) = b.shelf_mask() {
             let i = slot_at(b, p, adjacent, eye, aim.direction)?;
             if mask & (1 << i) != 0 {
-                if let Some(book) = self.empty_earthen(w, p, Some(i), |_| true) {
+                if let Some(book) =
+                    self.empty_earthen(w, p, Some(i), |book| a.item_set.allows(book))
+                {
                     if held.is_none() {
                         a.pack.items.belt[aim.slot] = Some(book);
                     } else if let Some(left) = a.pack.items.insert_for(a.item_set, book) {
@@ -326,7 +328,7 @@ impl Life {
                 }
                 return Some(out);
             }
-            if held.is_none_or(|s| s.id != 340) {
+            if held.is_none_or(|s| !matches!(s.id, 340 | 403)) {
                 return None;
             }
             Some(i)

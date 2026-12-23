@@ -386,6 +386,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 4289,Composter,composter,composter,64,0,300
 4290,Lectern,lectern,lectern,64,0,300
 386,Book and Quill,,writable_book,1,0,0
+403,Enchanted Book,,enchanted_book,1,0,0
 4291,Cartography Table,cartography_table,cartography_table,64,0,300
 4292,Fletching Table,fletching_table,fletching_table,64,0,300
 4293,Loom,loom,loom,64,0,300

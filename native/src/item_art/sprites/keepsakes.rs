@@ -213,6 +213,31 @@ pub(super) fn book(c: &mut Sprite) {
     );
 }
 
+pub(super) fn frost_book(c: &mut Sprite) {
+    book(c);
+    // A blue crystal clasp over the gilt tooling and a glint at the corner.
+    c.stamp(
+        [4, 1],
+        &[
+            b".........1.",
+            b"........131",
+            b"...1.....1.",
+            b".10201.....",
+            b"..131......",
+            b"1233321....",
+            b"..131......",
+            b".10201.....",
+            b"...1.......",
+        ],
+        &[
+            [39, 55, 104],
+            [57, 155, 205],
+            [125, 222, 248],
+            [235, 255, 255],
+        ],
+    );
+}
+
 pub(super) fn manuscript(c: &mut Sprite) {
     book(c);
     // Pale split plume, slate shaft and a nib over the gilded cover.

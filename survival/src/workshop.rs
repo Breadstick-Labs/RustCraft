@@ -38,9 +38,10 @@ impl Kind {
     }
 
     pub(crate) fn accepts(self, index: u8, stack: Stack) -> bool {
+        let equipment = stack.id == 403 || stack.durability().is_some();
         match self {
-            Self::Anvil => index == 1 || (index == 0 && stack.durability().is_some()),
-            Self::Grindstone => index < 2 && stack.durability().is_some(),
+            Self::Anvil => index == 1 || (index == 0 && equipment),
+            Self::Grindstone => index < 2 && equipment,
             Self::Smithing => match index {
                 0 => stack.id == 662,
                 1 => upgrade(stack.id).is_some(),
@@ -93,7 +94,7 @@ impl Stack {
     pub(crate) fn work_tag(self) -> u64 {
         let shift = self.work_shift();
         let bits = self.meta >> shift & 63;
-        if bits & 7 == 7 && bits > 7 && self.durability().is_some() {
+        if bits & 7 == 7 && bits > 7 && (self.id == 403 || self.durability().is_some()) {
             bits << shift
         } else {
             0
@@ -149,6 +150,13 @@ impl Explorer {
                 result = second?;
                 result.id = upgrade(result.id)?;
             }
+            Kind::Grindstone if result.id == 403 => {
+                if first.is_some() && second.is_some() {
+                    return None;
+                }
+                power = result.spells().grinding_power();
+                result = Stack::one(340);
+            }
             Kind::Grindstone => {
                 let durability = result.durability()?;
                 for stack in inputs.into_iter().flatten() {
@@ -171,11 +179,23 @@ impl Explorer {
             Kind::Anvil => {
                 let a = first?;
                 let b = second?;
-                let total = a.durability()?.total;
+
                 let mut work = a.previous_work();
                 let penalty = |n| (1u8 << n) - 1;
                 levels = penalty(work);
-                if repairs(a.id, Stack { count: 1, ..b }) {
+                if b.id == 403 && (a.id == 403 || a.armor_slot() == Some(3)) {
+                    let (spells, cost) = a.spells().merge(b.spells())?;
+                    if spells == a.spells() {
+                        return None;
+                    }
+                    // A book costs half the equipment multiplier.
+                    levels = levels
+                        .saturating_add(penalty(b.previous_work()))
+                        .saturating_add(cost / 2);
+                    work = work.max(b.previous_work());
+                    result.enchant(spells);
+                } else if repairs(a.id, Stack { count: 1, ..b }) {
+                    let total = a.durability()?.total;
                     let unit = total / 4;
                     if unit == 0 || a.damage() == 0 {
                         return None;
@@ -184,6 +204,7 @@ impl Explorer {
                     result.meta -= u64::from(a.damage().min(unit * u16::from(used[1])));
                     levels = levels.saturating_add(used[1]);
                 } else if a.id == b.id {
+                    let total = a.durability()?.total;
                     let damage = a
                         .damage()
                         .saturating_sub(b.durability()?.remaining + total * 12 / 100);

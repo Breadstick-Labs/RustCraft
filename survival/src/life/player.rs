@@ -48,6 +48,43 @@ impl Life {
         }
     }
 
+    pub(super) fn frost_walk(
+        &mut self,
+        w: &mut World,
+        actor: &mut Explorer,
+        feet: Point,
+        player: Option<&rustcraft_voxel::player::Player>,
+    ) {
+        let previous = actor.frost_step.take();
+        let Some((id, level)) = actor.frost_walker() else {
+            return;
+        };
+        if actor.vitals.health == 0
+            || actor.flying
+            || actor.mount.is_some()
+            || actor.interaction.resting()
+            || actor.journey.ending == crate::encounter::Ending::Reading
+            || player.is_some_and(|p| !p.grounded())
+            || rustcraft_voxel::player::support(w, feet).is_none()
+        {
+            return;
+        }
+        // The Java effect offsets the wearer's block position by -1.
+        // A partial surface in the feet cell must not raise the water disk.
+        let [x, y, z] = cell(feet);
+        let ground = [x, y - 1, z];
+        actor.frost_step = Some((ground, id, level));
+        if actor.frost_step != previous {
+            // The world tick already captured active bodies after piston
+            // pushes. Position-only callers may not have supplied the wearer.
+            let mut players = std::mem::take(&mut self.growth_players);
+            players.push(feet);
+            self.freeze_water(w, ground, level, &players);
+            players.pop();
+            self.growth_players = players;
+        }
+    }
+
     /// Returns whether the body touched a thorny bush during this tick.
     pub(super) fn tick_survival(
         &mut self,
@@ -121,7 +158,8 @@ impl Life {
             },
         );
         // Contact heat still hurts underwater, but never ignites the player.
-        if !fireproof && !motion.sneaking && actor.mount.is_none() {
+        let protected = fireproof || actor.frost_walker().is_some();
+        if !protected && !motion.sneaking && actor.mount.is_none() {
             let [x, y, z] = cell(feet);
             if feet[1] - y as f32 <= 3. / 16.
                 && world.get(x, y - 1, z) == rustcraft_voxel::Block::MagmaBlock
@@ -130,7 +168,7 @@ impl Life {
                 actor.hurt(1, 1, true);
             }
         }
-        if !fireproof && body.campfire_damage != 0 {
+        if !protected && body.campfire_damage != 0 {
             actor.hurt(body.campfire_damage, 1, false);
         }
         if self.flowers.players.tick(

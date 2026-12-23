@@ -29,7 +29,20 @@ const ENCHANTMENTS: [(u8, &str); 17] = [
     (35, "Fortune"),
 ];
 
+// Treasure spells follow the 17 saved ranks in memory only. Keep the
+// table's sorted launch registry and its draw order unchanged.
+pub const FROST_WALKER: u8 = 9;
+
+fn spells() -> impl Iterator<Item = (u8, &'static str)> {
+    ENCHANTMENTS
+        .into_iter()
+        .chain([(FROST_WALKER, "Frost Walker")])
+}
+
 fn slot(id: u8) -> Option<usize> {
+    if id == FROST_WALKER {
+        return Some(ENCHANTMENTS.len());
+    }
     ENCHANTMENTS.binary_search_by_key(&id, |&(key, _)| key).ok()
 }
 
@@ -46,16 +59,13 @@ impl Enchantments {
     }
 
     pub fn names(self) -> impl Iterator<Item = (&'static str, u8)> {
-        ENCHANTMENTS
-            .into_iter()
-            .enumerate()
-            .filter_map(move |(index, (_, name))| {
-                let level = self.rank(index);
-                (level > 0).then_some((name, level))
-            })
+        spells().enumerate().filter_map(move |(index, (_, name))| {
+            let level = self.rank(index);
+            (level > 0).then_some((name, level))
+        })
     }
 
-    fn add(&mut self, id: u8, level: u8) {
+    pub(crate) fn add(&mut self, id: u8, level: u8) {
         if let Some(index) = slot(id) {
             self.0 |= u64::from(level) << (index * 3);
         }

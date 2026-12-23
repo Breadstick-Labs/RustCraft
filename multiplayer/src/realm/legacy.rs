@@ -890,7 +890,32 @@ impl Frame {
             self.explorer.books = Default::default();
             self.furnishings.shelves.clear();
             self.furnishings.banners.clear();
+            // Old readers interpret Frost Walker as broken boots. Hide only
+            // in this viewer's copy, just as for unavailable hopper contents.
+            let frost = |s: Stack| s.id == 403 || s.frost_walker_boots() != 0;
+            let furnace = self
+                .furnace
+                .iter_mut()
+                .flat_map(|f| [&mut f.input, &mut f.output, &mut f.fuel]);
+            for slot in self.chest.iter_mut().flatten().chain(furnace) {
+                if slot.is_some_and(frost) {
+                    *slot = None;
+                    affected = true;
+                }
+            }
+            self.entities.retain(|e| {
+                let hide = matches!(e.body, Body::Drop(stack) if frost(stack));
+                affected |= hide;
+                !hide
+            });
+            self.collections.retain(|c| {
+                !matches!(c.kind, rustcraft_survival::life::Collected::Item { stack, .. } if frost(stack))
+            });
             for peer in &mut self.peers {
+                if peer.held.is_some_and(frost) {
+                    peer.held = None;
+                    affected = true;
+                }
                 if matches!(peer.armor[0], 4320..=4326) {
                     peer.armor[0] = 0;
                     affected = true;
@@ -2419,6 +2444,51 @@ fn relic_proxies_hide_every_phase_only_from_older_peers() {
         }
         assert_eq!(proxy(block, ItemSet::Current), None);
     }
+}
+
+#[test]
+fn frost_walker_books_and_boots_require_current_readers() -> Result<()> {
+    use rustcraft_survival::life::Body;
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "49", None)?;
+    let viewer = [41; 32];
+    let wearer = [42; 32];
+    realm.join(viewer, "Viewer".into(), 2)?;
+    realm.join(wearer, "Wearer".into(), 2)?;
+    let book = Stack {
+        meta: 1,
+        ..Stack::one(403)
+    };
+    let mut boots = Stack::one(313);
+    boots.enchant(book.spells());
+    realm.explorers.get_mut(&wearer).unwrap().gear.armor[3] = Some(boots);
+    assert!(realm.check_legacy(&wearer, ItemSet::Chest).is_err());
+    realm.check_legacy(&wearer, ItemSet::Current)?;
+    for stack in [boots, book] {
+        let copy: Stack = postcard::from_bytes(&postcard::to_allocvec(&stack)?)?;
+        assert_eq!(copy, stack);
+        for items in [ItemSet::Chest, ItemSet::Current] {
+            let mut frame = realm.frame(&viewer, &mut Baseline::default())?;
+            frame.peers[0].held = Some(stack);
+            frame.chest = Some(vec![Some(stack), Some(Stack::one(340))]);
+            frame.furnace = Some(Furnace {
+                input: Some(stack),
+                ..Default::default()
+            });
+            let mut life = Life::default();
+            life.entity([0.; 3], Body::Drop(stack), 1);
+            frame.entities = life.entities;
+            let mut warned = false;
+            frame.legacy_view(items, &mut warned);
+            let expected = (items == ItemSet::Current).then_some(stack);
+            assert_eq!(frame.peers[0].held, expected);
+            assert_eq!(frame.chest.unwrap(), [expected, Some(Stack::one(340))]);
+            assert_eq!(frame.furnace.unwrap().input, expected);
+            assert_eq!(frame.entities.is_empty(), expected.is_none());
+            assert_eq!(warned, expected.is_none());
+        }
+    }
+    Ok(())
 }
 
 #[test]
