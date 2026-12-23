@@ -5,6 +5,7 @@ use web_time::{Duration, Instant};
 mod activity;
 mod appearance;
 mod benchmark;
+mod books;
 mod chat;
 mod chests;
 mod embedded;
@@ -103,6 +104,7 @@ pub struct Desktop {
     equip: crate::held::Equip,
     encounter: rustcraft_survival::encounter::View,
     furnishings: rustcraft_survival::furnishings::Furnishings,
+    book: Option<books::Book>,
     inscription: crate::field_art::Inscription,
     tick: u32,
     elapsed: f32,
@@ -229,6 +231,7 @@ impl Desktop {
             equip: Default::default(),
             encounter: Default::default(),
             furnishings: Default::default(),
+            book: None,
             inscription: Default::default(),
             tick: 0,
             elapsed: 0.,
@@ -338,7 +341,8 @@ impl eframe::App for Desktop {
 
         // A resume or an online station close can be applied before play().
         // The UI still owns every event delivered with that transition.
-        let was_playing = self.menu == Menu::Play && !input::locked(&self.explorer);
+        let reading = self.book.is_some();
+        let was_playing = self.menu == Menu::Play && !reading && !input::locked(&self.explorer);
         self.menu_escape(ctx);
         self.special_keys(ctx);
         self.network_updates(ctx);
@@ -359,8 +363,17 @@ impl eframe::App for Desktop {
             if !self.benchmark_frame(ctx, dt) {
                 return;
             }
-        } else if self.menu == Menu::Play && (was_playing || input::locked(&self.explorer)) {
+        } else if self.menu == Menu::Play
+            && (was_playing || self.book.is_some() || input::locked(&self.explorer))
+        {
             self.play(ctx, dt);
+        }
+
+        // A dimension transition can clear a book in reset_scene, before
+        // the HUD has a chance to close it and release its queued actions.
+        if reading && self.book.is_none() && self.menu == Menu::Play {
+            self.input.reset_commands();
+            self.capture(ctx, !input::locked(&self.explorer));
         }
 
         self.fov.advance(self.explorer.flying, dt);
@@ -392,7 +405,7 @@ impl eframe::App for Desktop {
                 Menu::Load => "load",
                 Menu::Loading => "loading",
                 Menu::Multiplayer => "join",
-                Menu::Play if input::locked(&self.explorer) => "inventory",
+                Menu::Play if self.book.is_some() || input::locked(&self.explorer) => "inventory",
                 Menu::Play if self.online.playing => "online",
                 Menu::Play => "solo",
                 Menu::Paused => "paused",

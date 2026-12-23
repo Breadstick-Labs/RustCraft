@@ -199,7 +199,7 @@ impl Desktop {
             self.settings_open,
             self.wardrobe.open,
             self.journal.open,
-            self.chat.open,
+            (self.chat.open, self.book.is_some()),
             self.rename.is_some(),
             self.confirm_delete,
             std::mem::discriminant(&self.explorer.station),
@@ -213,7 +213,10 @@ impl Desktop {
 
     pub(super) fn controller_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let screen = self.pad_screen();
-        let playing = self.menu == Menu::Play && !input::locked(&self.explorer) && !self.chat.open;
+        let playing = self.menu == Menu::Play
+            && !input::locked(&self.explorer)
+            && !self.chat.open
+            && self.book.is_none();
         let sample = self.controller.device.poll();
         let settings = &mut self.prefs.controller;
         let controller = &mut self.controller;
@@ -285,7 +288,8 @@ impl Desktop {
                 frame,
                 self.chat.open,
                 self.settings_open,
-                !matches!(self.explorer.station, Station::Closed) && self.menu == Menu::Play,
+                (self.book.is_some() || !matches!(self.explorer.station, Station::Closed))
+                    && self.menu == Menu::Play,
             );
         }
     }
@@ -294,7 +298,11 @@ impl Desktop {
         if !self.controller.state.active {
             return;
         }
-        if self.menu == Menu::Play && !input::locked(&self.explorer) && !self.chat.open {
+        if self.menu == Menu::Play
+            && !input::locked(&self.explorer)
+            && !self.chat.open
+            && self.book.is_none()
+        {
             if self.input.pad.held(VIEW) {
                 egui::Area::new("pad-roster".into())
                     .anchor(egui::Align2::CENTER_TOP, [0., 14.])
@@ -319,7 +327,9 @@ impl Desktop {
         if self.menu == Menu::Loading {
             return;
         }
-        let prompt = if self.chat.open {
+        let prompt = if self.menu == Menu::Play && self.book.is_some() {
+            "LT / RT  Pages    A  Select    B  Back"
+        } else if self.chat.open {
             "A  Send    B  Cancel"
         } else if self.palette.guide_depth().is_some() {
             "A  Select    LT / RT  Browse    B  Back"

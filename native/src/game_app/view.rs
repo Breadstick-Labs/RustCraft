@@ -344,6 +344,7 @@ impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
         self.lake = None;
+        self.book = None;
         self.inscription.reset();
         self.chime = Default::default();
         self.audio.reset_wildlife();
@@ -697,6 +698,7 @@ impl Desktop {
             && !self.explorer.interaction.resting()
             && !self.hide_hud
             && matches!(self.menu, Menu::Play | Menu::Paused)
+            && self.book.is_none()
             && !super::input::locked(&self.explorer))
         .then(|| {
             let hand = self.equip.view(

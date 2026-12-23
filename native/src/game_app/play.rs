@@ -32,7 +32,7 @@ impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
         self.player.sneaking = false;
         ctx.input(|i| self.input.suspend(i));
-        let on = on && self.menu == Menu::Play && !self.chat.open;
+        let on = on && self.menu == Menu::Play && !self.chat.open && self.book.is_none();
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
@@ -53,6 +53,10 @@ impl Desktop {
     pub(super) fn play(&mut self, ctx: &egui::Context, dt: f32) {
         if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
             self.demo_frame(ctx);
+            return;
+        }
+        if self.book.is_some() {
+            self.book_frame(ctx, dt);
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -112,6 +116,10 @@ impl Desktop {
         }
         if let Some(slot) = frame.slot {
             self.player.slot = slot;
+        }
+        if self.open_book(ctx) {
+            self.book_frame(ctx, dt);
+            return;
         }
         if self.online.playing {
             self.send_network_input(frame);

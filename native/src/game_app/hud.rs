@@ -109,6 +109,9 @@ fn fps_counts_elapsed_time_including_slow_frames() {
 
 impl Desktop {
     pub(super) fn hud(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
+        if self.book.is_some() && self.book_hud(ctx, target) {
+            return;
+        }
         if self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading {
             if crate::ending::credits(ctx) {
                 self.input.command = Some(Command::DismissEnding);
