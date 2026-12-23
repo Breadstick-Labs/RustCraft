@@ -433,6 +433,9 @@ mod tests {
             ("cartography_table", 7, CartographyTable),
             ("fletching_table", 6, FletchingTable),
             ("damaged_anvil", 2, DamagedAnvil),
+            ("mushroom_stem", 16, MushroomStem),
+            ("closed_eyeblossom", 13, ClosedEyeblossom),
+            ("creaking_heart", 1, CreakingHeart),
             ("blue_ice", 88, BlueIce),
             ("cactus_flower", 8, CactusFlower),
             ("cinnabar", 841, Cinnabar),
@@ -596,7 +599,9 @@ mod tests {
                                 | SmithingTable
                                 | CartographyTable
                                 | FletchingTable
-                                | DamagedAnvil => {
+                                | DamagedAnvil
+                                | MushroomStem
+                                | CreakingHeart => {
                                     assert_eq!(block.launch_id(), base.launch_id(), "{name}")
                                 }
                                 _ => assert_eq!(block, base, "{name}"),
@@ -616,13 +621,13 @@ mod tests {
     #[test]
     fn substitutions_are_reported_for_every_alternate_palette() {
         let report = substitutions();
-        assert_eq!(report.len(), 11);
+        assert_eq!(report.len(), 8);
         assert_eq!(
             report
                 .values()
                 .flat_map(|poses| poses.values())
                 .sum::<usize>(),
-            74
+            44
         );
         let by_piece: usize = catalog()
             .map(|p| {
@@ -631,7 +636,7 @@ mod tests {
                     .sum::<usize>()
             })
             .sum();
-        assert_eq!(by_piece, 74);
+        assert_eq!(by_piece, 44);
         assert!(!report.contains_key("purpur_block"));
         assert!(!report.contains_key("stone"));
     }

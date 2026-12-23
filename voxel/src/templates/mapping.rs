@@ -41,6 +41,18 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
             _ if (axis == "x") == turn.is_multiple_of(2) => [1, 0, 0],
             _ => [0, 0, 1],
         };
+        if base == CreakingHeart {
+            let phase = match prop("creaking_heart_state") {
+                "dormant" => 1,
+                "awake" => 2,
+                _ => 0,
+            };
+            return Block::creaking_heart(
+                along.iter().position(|&v| v != 0).unwrap(),
+                phase,
+                flag("natural"),
+            );
+        }
         return base.attached(along).unwrap_or(base).with_waterlogged(wet);
     }
 
@@ -190,6 +202,22 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
             return base.with_workshop_pose(mount, dir as u8);
         }
         _ => {}
+    }
+    if base == MushroomStem {
+        // A false face touches another mushroom block and exposes its pores.
+        let mut pores = 0u8;
+        for (i, key) in ["north", "east", "south", "west"].iter().enumerate() {
+            if prop(key) == "false" {
+                pores |= 1 << [4, 1, 5, 0][(i + turn) % 4];
+            }
+        }
+        if prop("down") == "false" {
+            pores |= 4;
+        }
+        if prop("up") == "false" {
+            pores |= 8;
+        }
+        return Block::mushroom_stem(pores);
     }
     if base.flower_count().is_some() {
         return base.flower_patch(dir as u8, number("flower_amount").clamp(1, 4));
@@ -348,6 +376,9 @@ fn extended_material(name: &str) -> Option<Block> {
         "cartography_table" => CartographyTable,
         "fletching_table" => FletchingTable,
         "damaged_anvil" => DamagedAnvil,
+        "mushroom_stem" => MushroomStem,
+        "closed_eyeblossom" => ClosedEyeblossom,
+        "creaking_heart" => CreakingHeart,
         "blue_ice" => BlueIce,
         "cactus_flower" => CactusFlower,
         "cinnabar" => Cinnabar,
@@ -1135,6 +1166,38 @@ mod tests {
                 );
                 assert!(stove.is_lit_furnace());
             }
+        }
+    }
+
+    #[test]
+    fn furnished_stems_and_hearts_keep_their_exposed_faces_and_activity() {
+        for turn in 0..4 {
+            let at = |s: &str| super::map(Materials::Extended, s, turn as u64);
+            for (key, bits) in [
+                ("north", [16, 2, 32, 1]),
+                ("east", [2, 32, 1, 16]),
+                ("south", [32, 1, 16, 2]),
+                ("west", [1, 16, 2, 32]),
+            ] {
+                assert_eq!(
+                    at(&format!("mushroom_stem[down=false,{key}=false,up=false]")).stem_pores(),
+                    Some(12 | bits[turn])
+                );
+            }
+            assert_eq!(
+                at("mushroom_stem[down=true,east=true,north=true,south=true,up=false,west=true]")
+                    .stem_pores(),
+                Some(8)
+            );
+            assert_eq!(at("closed_eyeblossom"), ClosedEyeblossom);
+            assert_eq!(
+                at("creaking_heart[axis=y,creaking_heart_state=dormant,natural=false]").heart(),
+                Some((1, 1, false))
+            );
+            assert_eq!(
+                at("creaking_heart[axis=x,creaking_heart_state=awake,natural=true]").heart(),
+                Some((turn % 2 * 2, 2, true))
+            );
         }
     }
 
