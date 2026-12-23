@@ -187,6 +187,16 @@ impl Button {
         }
     }
     pub const MODIFIERS: [Self; 3] = [Shift, Ctrl, Alt];
+    fn browser_shortcut(self) -> bool {
+        match self {
+            Ctrl | Alt | Mouse(Extra1 | Extra2) => true,
+            Self::Key(k) => k
+                .name()
+                .strip_prefix('F')
+                .is_some_and(|n| n.parse::<u8>().is_ok()),
+            _ => false,
+        }
+    }
     pub fn ui_pointer(self) -> bool {
         matches!(
             self,
@@ -271,6 +281,28 @@ impl<'de> Deserialize<'de> for Bindings {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Proposal {
+    action: Binding,
+    button: Button,
+    other: Option<Binding>,
+}
+
+impl Proposal {
+    fn apply(self, bindings: &Bindings, swap: bool) -> Option<Bindings> {
+        let mut next = bindings.clone();
+        if let Some(other) = self.other {
+            next.0[other as usize] = if swap {
+                bindings.0[self.action as usize]
+            } else {
+                None
+            };
+        }
+        next.0[self.action as usize] = Some(self.button);
+        next.valid_quick_move().then_some(next)
+    }
+}
+
 impl Preferences {
     pub fn button(&self, a: Binding) -> Option<Button> {
         self.bindings.0[a as usize]
@@ -290,30 +322,103 @@ impl Preferences {
             self.hint(Binding::Use)
         }
     }
-    fn assign(&mut self, a: Binding, button: Option<Button>) {
+    fn assign(&mut self, action: Binding, button: Option<Button>) {
         self.notice.clear();
-        let before = self.bindings.clone();
-        if a != Binding::QuickMove
-            && let Some(other) = button.and_then(|b| self.action(b))
-            && a != other
-        {
-            self.bindings.0.swap(a as usize, other as usize);
-            self.notice = format!(
-                "{} now uses {}. {} → {}",
-                a.label(),
-                self.hint(a),
-                other.label(),
-                self.hint(other)
-            );
-        } else {
-            self.bindings.0[a as usize] = button;
+        let Some(button) = button else {
+            self.bindings.0[action as usize] = None;
+            return;
+        };
+        if self.button(action) == Some(button) {
+            return;
         }
-        if !self.bindings.valid_quick_move() {
-            self.bindings = before;
-            self.notice =
-                "Quick move needs a hold key separate from Inventory and slot keys.".into();
-        } else if a == Binding::QuickMove && button.is_some() {
-            self.notice = "Quick move works in inventory. Its key can also be used in play.".into();
+        let other = self.action(button).filter(|_| action != Binding::QuickMove);
+        let proposal = Proposal {
+            action,
+            button,
+            other,
+        };
+        if proposal.apply(&self.bindings, false).is_none() {
+            self.notice = format!(
+                "{} cannot be shared. Quick move needs a hold key separate from Inventory and slot keys.",
+                button.name()
+            );
+            return;
+        }
+        self.pending = Some(proposal);
+        if other.is_none() && !(cfg!(target_arch = "wasm32") && button.browser_shortcut()) {
+            self.accept_binding(false);
+        }
+    }
+
+    pub(super) fn accept_binding(&mut self, swap: bool) {
+        let Some(change) = self.pending.take() else {
+            return;
+        };
+        if let Some(next) = change.apply(&self.bindings, swap) {
+            self.bindings = next;
+            if let Some(other) = change.other {
+                self.notice = format!(
+                    "{} → {}. {} → {}",
+                    change.action.label(),
+                    self.hint(change.action),
+                    other.label(),
+                    self.hint(other)
+                );
+            } else if change.action == Binding::QuickMove {
+                self.notice =
+                    "Quick move works in inventory. Its key can also be used in play.".into();
+            }
+        }
+    }
+
+    pub(super) fn confirm_binding(&mut self, ctx: &egui::Context) {
+        let Some(change) = self.pending else { return };
+        if ctx.input(|i| !i.focused || i.events.contains(&Event::WindowFocused(false)))
+            || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            self.pending = None;
+            return;
+        }
+        let key = change.button.name();
+        let modal = egui::Modal::new("binding-choice".into()).show(ctx, |ui| {
+            ui.set_width((ctx.screen_rect().width() - 64.).clamp(186., 375.));
+            ui.heading(format!("Use {key} for {}?", change.action.label()));
+            if cfg!(target_arch = "wasm32") && change.button.browser_shortcut() {
+                ui.colored_label(crate::game_app::HINT,
+                    "Your browser may use this shortcut first. Choose a letter for more reliable input.");
+            }
+            if let Some(other) = change.other {
+                ui.label(format!("{key} is already assigned to {}.", other.label()));
+                let can_swap = self.button(change.action).is_some()
+                    && change.apply(&self.bindings, true).is_some();
+                if can_swap {
+                    ui.label(format!("Swap gives {} the {} control.", other.label(), self.hint(change.action)));
+                }
+                ui.label(format!("Replace leaves {} unbound.", other.label()));
+                ui.horizontal_wrapped(|ui| {
+                    if can_swap && ui.button("Swap").clicked() {
+                        self.accept_binding(true);
+                    }
+                    if ui.button("Replace").clicked() {
+                        self.accept_binding(false);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.pending = None;
+                    }
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Use anyway").clicked() {
+                        self.accept_binding(false);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.pending = None;
+                    }
+                });
+            }
+        });
+        if modal.should_close() {
+            self.pending = None;
         }
     }
     pub(super) fn capture_binding(&mut self, ctx: &egui::Context) -> bool {
@@ -372,10 +477,12 @@ impl Preferences {
                 "Press a key, mouse button or wheel. Esc cancels.",
             );
         } else if self.notice.is_empty() {
-            ui.label("Choosing an assigned key swaps the two controls.");
+            ui.label("If a control is taken, choose Swap, Replace or Cancel.");
         } else {
             ui.colored_label(crate::game_app::HINT, &self.notice);
         }
+        #[cfg(target_arch = "wasm32")]
+        ui.small("Browsers may intercept function keys, Ctrl, Alt and mouse navigation buttons.");
         let query = self.filter.trim().to_lowercase();
         if query.is_empty() || "mouse sensitivity invert mouse y".contains(&query) {
             ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text("Mouse sensitivity"));
@@ -474,6 +581,7 @@ mod tests {
         prefs.assign(Sneak, key(Key::Z));
         prefs.assign(Debug, None);
         prefs.assign(Perspective, Some(WheelUp));
+        prefs.accept_binding(true);
         prefs.save(root.path())?;
         let restored = Preferences::load(root.path());
         assert_eq!(restored.bindings.0, prefs.bindings.0);
@@ -507,7 +615,40 @@ mod tests {
         assert_eq!(restored.button(Inventory), key(Key::E));
         restored.assign(QuickMove, None);
         restored.assign(Inventory, key(Key::W));
+        restored.accept_binding(true);
         assert_eq!(restored.button(Inventory), key(Key::W));
+    }
+
+    #[test]
+    fn proposals_are_transient_and_replacing_clears_only_the_displaced_action() {
+        let mut prefs = Preferences::default();
+        prefs.assign(Use, key(Key::Q));
+        assert_eq!(prefs.pending.unwrap().other, Some(Drop));
+        assert_eq!(prefs.button(Use), Some(Mouse(Secondary)));
+        let saved: Preferences =
+            serde_json::from_value(serde_json::to_value(&prefs).unwrap()).unwrap();
+        assert!(saved.pending.is_none());
+        assert_eq!(saved.button(Drop), key(Key::Q));
+        prefs.accept_binding(false);
+        assert_eq!(prefs.button(Use), key(Key::Q));
+        assert_eq!(prefs.button(Drop), None);
+        assert_eq!(prefs.button(Attack), Some(Mouse(Primary)));
+        prefs.assign(Drop, Drop.default_button());
+        assert_eq!(prefs.pending.unwrap().other, Some(Use));
+        prefs.accept_binding(false);
+        assert_eq!(prefs.button(Use), None);
+        assert_eq!(prefs.button(Drop), key(Key::Q));
+        for shortcut in [
+            Ctrl,
+            Alt,
+            Button::Key(Key::F5),
+            Button::Key(Key::F11),
+            Mouse(Extra1),
+        ] {
+            assert!(shortcut.browser_shortcut());
+        }
+        assert!(!Button::Key(Key::F).browser_shortcut());
+        assert!(!Shift.browser_shortcut());
     }
 
     #[test]
@@ -556,6 +697,8 @@ mod tests {
             });
             prefs.waiting = Some(Perspective);
             assert!(prefs.capture_binding(&ctx));
+            assert_ne!(prefs.action(expected), Some(Perspective));
+            prefs.accept_binding(true);
             assert_eq!(prefs.action(expected), Some(Perspective));
             assert!(!prefs.notice.is_empty());
             assert!(ctx.input(|i| i.events.is_empty()));
@@ -564,6 +707,7 @@ mod tests {
         prefs.assign(Perspective, None);
         assert_eq!(prefs.hint(Perspective), "Unbound");
         prefs.assign(Perspective, Perspective.default_button());
+        prefs.accept_binding(false);
         assert_eq!(prefs.hint(Perspective), "F5");
         assert_eq!(prefs.button(Use), None);
     }

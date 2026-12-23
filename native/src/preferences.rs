@@ -58,6 +58,8 @@ pub struct Preferences {
     #[serde(skip)]
     waiting: Option<Binding>,
     #[serde(skip)]
+    pending: Option<controls::Proposal>,
+    #[serde(skip)]
     section: Section,
 }
 
@@ -97,6 +99,7 @@ impl Default for Preferences {
             filter: String::new(),
             notice: String::new(),
             waiting: None,
+            pending: None,
             section: Section::Display,
         }
     }
@@ -217,7 +220,7 @@ impl Preferences {
 
     /// The caller persists settings when the panel closes.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
-        let capturing = self.capture_binding(ctx);
+        let capturing = self.pending.is_some() || self.capture_binding(ctx);
         let mut done =
             !capturing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         if done && self.controller.cancel() {
@@ -248,7 +251,7 @@ impl Preferences {
                         (Section::Folders, "Folders"),
                     ];
                     let step = crate::game_app::pad_ui::navigation(ctx).section;
-                    if step != 0 && let Some(i) = sections.iter().position(|s| s.0 == self.section) {
+                    if !capturing && step != 0 && let Some(i) = sections.iter().position(|s| s.0 == self.section) {
                         self.section = sections[(i as i8 + step).rem_euclid(sections.len() as i8) as usize].0;
                         self.waiting = None;
                         self.controller.cancel();
@@ -346,6 +349,7 @@ impl Preferences {
                     });
                 });
             });
+        self.confirm_binding(ctx);
         done
     }
 
@@ -592,6 +596,14 @@ fn key_capture_swaps_conflicts_and_escape_only_exits_one_level() {
         closed
     };
     assert!(!draw(&mut prefs, Key::W));
+    assert!(prefs.pending.is_some());
+    assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::E)));
+    assert!(!draw(&mut prefs, Key::Escape));
+    assert!(prefs.pending.is_none());
+    assert_eq!(prefs.button(Binding::Forward), Some(Button::Key(Key::W)));
+    prefs.waiting = Some(Binding::Inventory);
+    assert!(!draw(&mut prefs, Key::W));
+    prefs.accept_binding(true);
     assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::W)));
     assert_eq!(prefs.button(Binding::Forward), Some(Button::Key(Key::E)));
     prefs.waiting = Some(Binding::Inventory);
