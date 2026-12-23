@@ -160,7 +160,9 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     for id in [657, 659, 660, 661, 677, 682, 685, 686] {
         assert!(seen.contains(&id));
     }
-    assert_eq!(seen.len(), 89);
+    // The base stew and the torchflower recipe both appear in the catalog.
+    assert_eq!(seen.iter().filter(|&&id| id == 682).count(), 2);
+    assert_eq!(seen.len(), 90);
 }
 
 #[test]
@@ -597,6 +599,43 @@ fn a_hanging_sign_takes_light_from_the_board_instead_of_the_beam() -> anyhow::Re
         assert_eq!((v.tile >> 9) & 255, u32::from(light));
     }
     Ok(())
+}
+
+#[test]
+fn ancient_catalog_distinguishes_crop_age_pair_and_portable_input() {
+    let rows = catalog::items();
+    let states = catalog::states(&rows);
+    let mut count = 0;
+    for state in states
+        .iter()
+        .filter(|s| matches!(s.block.launch_id(), 4367..=4371))
+    {
+        let b = state.block;
+        count += 1;
+        let input = match b.launch_id() {
+            4367 => 684,
+            4368 => 687,
+            4371 => 688,
+            id => id,
+        };
+        assert_eq!(rows[state.item.unwrap()].stack, Stack::one(input));
+        assert_eq!(state.tiles.procedural, Some("textures::ancient"));
+        assert_eq!(
+            state.tiles.terrain,
+            Some([textures::ancient::source(b.launch_id()); 3])
+        );
+        if let Some(age) = b.crop_age() {
+            assert!(state.caption.contains(&format!("Age {age}")));
+        }
+        if let Some(upper) = b.meadow_half() {
+            assert!(
+                state
+                    .caption
+                    .contains(if upper { "Upper" } else { "Lower" })
+            );
+        }
+    }
+    assert_eq!(count, 16);
 }
 
 #[test]

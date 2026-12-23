@@ -403,6 +403,9 @@ fn select_tile(block: Block, face: u32) -> u32 {
         return pack_tile(crate::textures::staves::spike(hanging, thickness));
     }
     let block = block.infested_host().unwrap_or(block);
+    if let Some(tile) = crate::textures::ancient::selector(block, face) {
+        return pack_tile(tile);
+    }
     if let Some(tile) = crate::textures::orchard::tile(block, face) {
         return pack_tile(tile);
     }
@@ -609,6 +612,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     }
     if block.launch_id() == 250 {
         return crate::textures::flora::source(block.variant());
+    }
+    if matches!(block.launch_id(), 4367..=4371) {
+        return crate::textures::ancient::source(block.launch_id());
     }
     if matches!(block.launch_id(), 4305..=4308) {
         return crate::textures::pale::source(block.launch_id(), face);
@@ -852,6 +858,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if b.launch_id() == 237 => [0.69, 0.49, 0.31],
         Block::HoneyBlock => [0.93, 0.56, 0.13],
         b if b.is_joinery() => crate::textures::joinery::pigment(b),
+        b if matches!(b.launch_id(), 4367..=4371) => {
+            crate::textures::ancient::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
+        }
         b if matches!(b.launch_id(), 4305..=4308) => {
             crate::textures::pale::pigment(b.launch_id()).map(|x| f32::from(x) / 255.)
         }
@@ -1092,6 +1101,7 @@ fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
 // Thin cutouts need two diagonals, each visible from both sides.
 pub(crate) const fn plant(b: Block) -> bool {
     b.is_meadow()
+        || matches!(b.launch_id(), 4367..=4371)
         || b.spike_profile().is_some()
         || b.amethyst_facing().is_some()
         || matches!(
@@ -1175,7 +1185,22 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         return;
     }
     let mut y = [0., 1.];
-    if let Some(age) = block.carrot_age().or(block.potato_age()) {
+    if let Some(age) = block.beetroot_age() {
+        y = [-1. / 16., f32::from(2 + 2 * age) / 16.];
+    } else if let Some(age) = block.torchflower_age() {
+        y = [-1. / 16., f32::from(6 + 4 * age) / 16.];
+    } else if block == Block::Torchflower {
+        // Also cover the one-texel gap when grown on farmland.
+        y = [-1. / 16., 14. / 16.];
+    } else if let Some(age) = block.pitcher_age()
+        && block.meadow_half() != Some(true)
+    {
+        ancient::bulb(out, base, age == 0, color, light);
+        if age == 0 {
+            return;
+        }
+        y = [3. / 16., if age == 1 { 14. / 16. } else { 1. }];
+    } else if let Some(age) = block.carrot_age().or(block.potato_age()) {
         y = [-1. / 16., crate::textures::garden::carrot_top(age)];
     } else if let Some(age) = block.wheat_age() {
         // Meet the lowered farmland surface. Green blades gradually reach
@@ -1186,7 +1211,10 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
             color = [0.12 + f32::from(age) * 0.073, 0.48, 0.08];
         }
     }
-    if block.carrot_age().is_some() || block.potato_age().is_some() {
+    if block.beetroot_age().is_some()
+        || block.carrot_age().is_some()
+        || block.potato_age().is_some()
+    {
         // Two short rows of roots. Each root meets its perpendicular
         // fronds at a quarter or three quarters of the cell, so the
         // patch stays full even when viewed straight down a row.
@@ -1277,6 +1305,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 206..=208 | 210 | 214 | 217 | 221 | 223 | 226..=229 | 247..=249 | 254 | 4254 | 4275
         )
 }
+mod ancient;
 pub(crate) mod brewing;
 pub(crate) mod candles;
 pub(crate) mod chests;

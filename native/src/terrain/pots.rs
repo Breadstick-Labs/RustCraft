@@ -151,6 +151,24 @@ mod tests {
     }
 
     #[test]
+    fn ancient_torchflower_fits_the_soil_and_keeps_the_clay_vessel() {
+        let mut pot = Vec::new();
+        append(&mut pot, [0; 3], Block::PottedTorchflower, 0xa7);
+        let (vessel, bloom) = pot.split_at(pot.len() - 16);
+        assert!(
+            vessel
+                .iter()
+                .all(|&v| (pots::FIRST..=pots::INSIDE).contains(&selector(v)))
+        );
+        for &v in bloom {
+            assert_eq!(selector(v), crate::textures::ancient::POTTED);
+            let [x, y, z] = v.position().map(|f| (16. * f) as i32);
+            assert!(matches!(x, 3 | 13) && matches!(z, 3 | 13));
+            assert!(matches!(y, 5 | 15));
+        }
+    }
+
+    #[test]
     fn all_filled_meshes_keep_their_stems_on_the_soil_and_their_crowns_in_the_cell() {
         let mut seen = std::collections::HashSet::new();
         for &block in Block::ALL.iter().filter(|b| b.potted_plant().is_some()) {
@@ -174,6 +192,6 @@ mod tests {
             assert_eq!(bottom, 127. + 5. / 16., "{block:?}");
             assert!(seen.insert(tiles), "{block:?}");
         }
-        assert_eq!(seen.len(), 23 + 13 + 2);
+        assert_eq!(seen.len(), 23 + 13 + 2 + 1);
     }
 }

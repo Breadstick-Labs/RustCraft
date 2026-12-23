@@ -1,10 +1,10 @@
 //! Contiguous 16-pixel rows after the animated ocean faces. Shape variants
 //! share a finish, and both the atlas and inventory use the same slices.
 use super::{
-    RgbaImage, amber, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge, frost,
-    geodes, heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power, prism,
-    purpur, relic, sculk, sediment, sensors, shelves, shulker, staves, straw, sulfur, village,
-    volcanic, wild_growth,
+    RgbaImage, amber, ancient, bulb, candles, crafts, currents, earthen, effigy, fixtures, forge,
+    frost, geodes, heads, hearth, kilns, meadow, ocean, orchard, pale, pennants, powder, power,
+    prism, purpur, relic, sculk, sediment, sensors, shelves, shulker, staves, straw, sulfur,
+    village, volcanic, wild_growth,
 };
 
 const _: () = {
@@ -41,6 +41,8 @@ const _: () = {
     assert!(orchard::FIRST == staves::FIRST + staves::HEIGHT);
     assert!(pennants::TOP == orchard::TOP + orchard::HEIGHT);
     assert!(pennants::FIRST == orchard::FIRST + orchard::HEIGHT);
+    assert!(ancient::TOP == shelves::TOP + shelves::HEIGHT);
+    assert!(ancient::FIRST == shelves::FIRST + shelves::HEIGHT);
     assert!(shelves::TOP == shulker::TOP + shulker::HEIGHT);
     assert!(shelves::FIRST == shulker::FIRST + shulker::HEIGHT);
     assert!(shulker::TOP == sediment::TOP + sediment::HEIGHT);
@@ -77,9 +79,9 @@ const _: () = {
     assert!(power::FIRST == pennants::FIRST + pennants::HEIGHT);
     assert!(orchard::TOP == staves::TOP + staves::HEIGHT);
 };
-pub(crate) const END: u32 = shelves::TOP + shelves::HEIGHT;
+pub(crate) const END: u32 = ancient::TOP + ancient::HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 34] {
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 35] {
     [
         (volcanic::TOP, volcanic::sheet(pack)),
         (purpur::TOP, purpur::sheet(pack)),
@@ -115,6 +117,7 @@ pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 34] {
         (sediment::TOP, sediment::sheet(pack)),
         (shulker::TOP, shulker::sheet(pack)),
         (shelves::TOP, shelves::sheet(pack)),
+        (ancient::TOP, ancient::sheet(pack)),
     ]
 }
 
@@ -154,6 +157,7 @@ pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
         .or_else(|| sediment::index(tile).map(|slot| (31, slot)))
         .or_else(|| shulker::index(tile).map(|slot| (32, slot)))
         .or_else(|| shelves::index(tile).map(|slot| (33, slot)))
+        .or_else(|| ancient::index(tile).map(|slot| (34, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

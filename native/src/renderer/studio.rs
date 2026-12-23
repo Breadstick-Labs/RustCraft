@@ -651,7 +651,7 @@ impl Exhibit {
         // Mesh both halves together, then leave the floor clear for pickups.
         let at = [8, y, 8];
         let support = match block.launch_id() {
-            59 | 104 | 105 | 180 | 4255 | 4273 | 4274 => Block::Farmland,
+            59 | 104 | 105 | 180 | 4255 | 4273 | 4274 | 4367 | 4368 | 4371 => Block::Farmland,
             81 => Block::Sand,
             111 => Block::Water,
             115 => Block::SoulSand,

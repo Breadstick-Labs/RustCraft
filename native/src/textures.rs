@@ -3,6 +3,7 @@
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
 //! Air needs no artwork. Its spare slots 1 and 2 hold the shared concrete masks.
 pub(crate) mod amber;
+pub(crate) mod ancient;
 pub(crate) mod apiary;
 mod building;
 pub(crate) mod bulb;

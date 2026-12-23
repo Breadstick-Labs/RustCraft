@@ -118,6 +118,7 @@ impl Tiles {
                         || b.is_campfire()
                         || matches!(b.launch_id(), 4317..=4319)
                         || b.brush_host().is_some()
+                        || matches!(b.launch_id(), 4367..=4371)
                         || b.is_quarry()
                         || b.is_shulker_box()
                         || matches!(b.launch_id(), 4096..=4152 | 4154..=4239 | 4248..=4256 | 4273..=4277 | 75 | 76 | 4284..=4308 | 4327 | 4328)
@@ -150,6 +151,7 @@ impl Tiles {
                     b if matches!(b.launch_id(), 4288..=4290) => "textures::village",
                     b if matches!(b.launch_id(), 4301..=4304) => "textures::wild_growth",
                     b if b.is_head() => "textures::heads",
+                    b if matches!(b.launch_id(), 4367..=4371) => "textures::ancient",
                     b if b.is_meadow() => "textures::meadow",
                     b if matches!(b.launch_id(), 4217..=4228) => "textures::amber",
                     b if matches!(b.launch_id(), 4229..=4233) => "textures::currents",
@@ -580,6 +582,17 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 };
                 // The item name above already identifies the finish.
                 // Reserve the short line for independent state properties.
+                if matches!(block.launch_id(), 4367..=4371) {
+                    if let Some(age) = block.crop_age() {
+                        caption.push_str(&format!("  Age {age}"));
+                        search.push_str(&format!(" age {age}"));
+                    }
+                    if let Some(upper) = block.meadow_half() {
+                        let half = if upper { "Upper" } else { "Lower" };
+                        caption.push_str(&format!("  {half}"));
+                        search.push_str(if upper { " upper" } else { " lower" });
+                    }
+                }
                 if block.is_shulker_box() {
                     let facing = match block.shulker_face() {
                         [0,1,0] => "Up",
@@ -1909,7 +1922,7 @@ mod tests {
                 assert!(state.plant.is_none());
             }
         }
-        assert_eq!(plants.len(), 23 + 13 + 2);
+        assert_eq!(plants.len(), 23 + 13 + 2 + 1);
     }
 
     #[test]

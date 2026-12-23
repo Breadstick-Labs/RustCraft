@@ -2,6 +2,7 @@
 //! Each icon is rasterized only once. Silhouettes get one pixel of dark edging.
 use super::*;
 mod amber;
+mod ancient;
 mod aquatic;
 mod archaeology;
 mod barding;
@@ -63,6 +64,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         4282 => 967,
         653..=655 => 956 + u32::from(s.id - 653),
         662..=671 => 974 + u32::from(s.id - 662),
+        684..=688 => 995 + u32::from(s.id - 684),
         656 => 941,
         657..=661 => 968 + u32::from(s.id - 657),
         679..=682 => 990 + u32::from(s.id - 679),
@@ -499,6 +501,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         287 => materials::string(c),
         288 => materials::feather(c),
         289 => powders::ash(c),
+        684..=688 => ancient::draw(c, id),
         295 | 361 | 362 => harvest::seeds(c, id),
         296 => harvest::wheat(c),
         297 => food::bread(c),

@@ -199,6 +199,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
         4288..=4290 => crate::textures::village::pigment(id),
         4305..=4308 => crate::textures::pale::pigment(id),
+        4367..=4371 => crate::textures::ancient::pigment(id),
         4187..=4199 => crate::textures::meadow::pigment(id),
         4200..=4216 => crate::textures::candles::pigment(id),
         4253..=4256 | 4273 | 4274 => crate::textures::orchard::pigment(id),
@@ -511,6 +512,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
                 .map(|b| crate::textures::pennants::icon(b.color))
                 .or_else(|| crate::textures::meadow::icon(block.launch_id()))
                 .or_else(|| crate::textures::pale::icon(block.launch_id()))
+                .or_else(|| crate::textures::ancient::icon(block.launch_id()))
                 .or_else(|| crate::textures::geodes::icon(block.launch_id()))
                 .or_else(|| crate::textures::sulfur::icon(block.launch_id()))
                 .or_else(|| crate::textures::staves::icon(block.launch_id()))
@@ -2300,6 +2302,42 @@ fn chest_inventory_and_held_models_cover_both_packs() {
                 assert!(!model.is_empty(), "{stack:?}");
             }
         }
+    }
+}
+
+#[test]
+fn ancient_inventory_keeps_seed_packets_and_both_flower_portraits() {
+    use crate::textures::{Look, ancient};
+    use rustcraft_voxel::Block;
+
+    for look in Look::ALL {
+        let pack = look.terrain();
+        let art = ancient::sheet(&pack);
+        let (icons, visible) = icon_pixels(&pack);
+        for id in [4369, 4370] {
+            let block = Block::from_item(id, 0).unwrap();
+            assert!(visible[block as usize]);
+            assert_eq!(flat_icon_face(block), Some(0));
+            let slot = ancient::index(ancient::icon(id).unwrap()).unwrap();
+            let icon = icon_tile(block, 0) as u32;
+            for y in 0..16 {
+                for x in 0..16 {
+                    assert_eq!(
+                        icon_pixel(&icons, icon, x, y),
+                        art[(slot % 16 * 16 + x, slot / 16 * 16 + y)]
+                    );
+                }
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for id in 684..=688 {
+        let [x, y] = sprite_origin(Stack::one(id));
+        assert_eq!(y + x / 16, 995 + u32::from(id - 684));
+        assert!(sprite_item(id));
+        let art = image::imageops::crop_imm(sprite_sheet(), x, y, 16, 16).to_image();
+        assert!((50..230).contains(&art.pixels().filter(|p| p[3] != 0).count()));
+        assert!(seen.insert(art.into_raw()));
     }
 }
 

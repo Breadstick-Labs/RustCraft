@@ -270,7 +270,7 @@ impl Hand {
         // baked skin readable above the lower edge on narrow screens.
         let produce = self
             .stack
-            .is_some_and(|s| matches!(s.id, 657..=661 | 86 | 4256));
+            .is_some_and(|s| matches!(s.id, 657..=661 | 685 | 86 | 4256));
         if let Some(stack) = self.stack.filter(|_| produce) {
             if matches!(stack.id, 86 | 4256) {
                 pose = Pose::new([15.4, -6.25, -24.], [0.01, -0.48, -0.03], 0.665);
@@ -709,6 +709,32 @@ mod tests {
                         .collect();
                     assert_eq!(tiles, [icon; 12], "{id}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn ancient_flowers_and_seeds_share_their_slot_art_with_hands_and_drops() {
+        use crate::{terrain::tile_index, textures::ancient};
+        for id in [684, 685, 686, 687, 688, 4369, 4370] {
+            let stack = Stack::one(id);
+            let mut drop = Vec::new();
+            crate::avatars::miniature(&mut drop, [1., 2., 3.], 0.5, stack);
+            let hand = model(Some(stack), 0.5, 1.);
+            assert_eq!(drop.len(), 12);
+            if let Some(icon) = ancient::icon(id) {
+                for mesh in [&drop, &hand] {
+                    assert_eq!(
+                        mesh.iter().filter(|v| tile_index(v.tile) == icon).count(),
+                        12
+                    );
+                }
+            } else {
+                let [x, y] = crate::item_art::sprite_origin(stack).map(|v| v as f32);
+                assert!(drop.iter().all(|v| tile_index(v.tile) == 480
+                    && (x..x + 16.).contains(&v.color[0])
+                    && (y..y + 16.).contains(&v.color[1])));
+                assert!(hand.len() > 12 && hand.iter().all(|v| Vec3::from(v.pos).is_finite()));
             }
         }
     }

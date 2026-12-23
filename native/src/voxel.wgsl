@@ -763,6 +763,9 @@ fn copper(tile: u32) -> bool {
     return tile >= 1480u && tile < 1576u;
 }
 
+fn ancient_plant(tile: u32) -> bool {
+    return tile >= 3561u && tile < 3585u;
+}
 fn relic(tile: u32) -> bool {
     return tile >= 3145u && tile < 3205u;
 }
@@ -777,7 +780,7 @@ fn has_block_texture(tile: u32) -> bool {
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 3561u);
+        || (tile >= 1929u && tile < 3625u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -842,7 +845,7 @@ fn block_color(
         uv.y = clamp(fract(uv.y) * (16. / 13.), 0.001, 0.999);
     }
     let shoots = (garden(tile) && tile <= 867u) || (tile >= 2509u && tile < 2513u)
-        || (tile >= 2532u && tile < 2537u);
+        || (tile >= 2532u && tile < 2537u) || (tile >= 3561u && tile <= 3567u);
     let gel = (garden(tile) && tile >= 868u) || (tile >= 1704u && tile <= 1706u);
     if (id == 59u || shoots) && (s.tile & MINIATURE) == 0u {
         uv.y -= 1. / 16.;
@@ -963,7 +966,7 @@ fn block_color(
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
-    } else if tile >= 1929u && tile < 3561u {
+    } else if tile >= 1929u && tile < 3625u {
         origin = finish_origin(crystal_tile - 1929u);
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
@@ -1004,7 +1007,7 @@ fn block_color(
         || (tile >= 2444u && tile <= 2464u)
         || (tile >= 2483u && tile <= 2493u)
         || (tile >= 2505u && tile < 2509u)
-        || (tile >= 3017u && tile <= 3021u) || tile == 3031u || tile == 3032u || tile == 3341u;
+        || (tile >= 3017u && tile <= 3021u) || tile == 3031u || tile == 3032u || tile == 3341u || ancient_plant(tile);
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.

@@ -52,6 +52,9 @@ pub(crate) fn pigment() -> [u8; 3] {
 }
 
 pub(crate) fn plant_tile(plant: Block) -> u32 {
+    if plant == Block::Torchflower {
+        return super::ancient::POTTED;
+    }
     if plant.is_eyeblossom() {
         return super::pale::FIRST + 2 + u32::from(plant == Block::OpenEyeblossom);
     }
