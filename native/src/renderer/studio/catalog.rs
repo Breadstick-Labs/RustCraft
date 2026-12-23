@@ -928,7 +928,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     let mount = if hanging { "Hanging" } else { "Standing" };
                     caption.push_str(&format!("  {mount}"));
                     search.push_str(&format!(" {mount}").to_lowercase());
-                } else if !matches!(block.launch_id(), 4275 | 4318..=4329 | 4331..=4334) {
+                } else if !matches!(block.launch_id(), 4275 | 4318..=4329 | 4331..=4334 | 4389..=4391) {
                     caption.push_str(separator);
                     caption.push_str(&items[i].key);
                 }

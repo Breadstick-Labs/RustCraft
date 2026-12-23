@@ -657,7 +657,25 @@ impl Studio {
         });
         heading(ui, "TEXTURE SOURCE");
         let mut lookup = None;
-        if let (Some(item), Some(worn)) = (entry.tiles.sprite, entry.tiles.worn) {
+        if let Some(block) = self.controls.state.or_else(|| entry.placed())
+            && let Some((sheet, slot)) = guide_source(block)
+        {
+            ui.horizontal(|ui| {
+                let atlas = &self.finishes[sheet];
+                let (response, uv) = tile_sample(ui, atlas, slot, 72., Sense::hover());
+                response.on_hover_ui(|ui| {
+                    ui.add(egui::Image::new((atlas.id(), vec2(240., 240.))).uv(uv));
+                    ui.monospace("textures::indicators");
+                });
+                ui.vertical(|ui| {
+                    ui.small("Creative guide");
+                    ui.small("Invisible in play");
+                    if let Some(level) = block.light_level() {
+                        ui.monospace(format!("Level {level}"));
+                    }
+                });
+            });
+        } else if let (Some(item), Some(worn)) = (entry.tiles.sprite, entry.tiles.worn) {
             ui.horizontal(|ui| {
                 for (tile, label) in [(item, "Item"), (worn, "Worn")] {
                     ui.vertical(|ui| {
@@ -1415,6 +1433,11 @@ pub(super) fn heading(ui: &mut Ui, text: &str) {
     );
 }
 
+// Invisible blocks have no base terrain tile. Show the current level's guide.
+fn guide_source(block: Block) -> Option<(usize, u32)> {
+    textures::finishes::index(textures::indicators::selector(block)?)
+}
+
 // Keep the terrain search keyed to the raw pack. A rendered face may
 // occupy a different sheet or a different slot for each placed state.
 fn finish_faces(block: Block) -> [Option<(usize, u32)>; 3] {
@@ -1464,6 +1487,20 @@ fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, k
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indicator_swatch_keeps_the_level_when_waterlogged() {
+        let mut guides = std::collections::BTreeSet::new();
+        for level in 0..=15 {
+            let dry = guide_source(Block::light(level, false)).unwrap();
+            assert_eq!(Some(dry), guide_source(Block::light(level, true)));
+            assert!(guides.insert(dry));
+        }
+        assert!(guides.insert(guide_source(Block::Barrier).unwrap()));
+        assert!(guides.insert(guide_source(Block::StructureVoid).unwrap()));
+        assert_eq!(guide_source(Block::Air), None);
+        assert_eq!(guide_source(Block::EndGateway), None);
+    }
 
     #[test]
     fn finished_faces_use_the_selected_pose_and_active_pack() {
